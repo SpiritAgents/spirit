@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, test, vi } from "vitest";
+import { createTempDir } from "./fixtures/temp-dir.mjs";
 
 import {
   readWindowStateFromFile,
@@ -11,14 +11,6 @@ import {
   resolveInitialWindowBounds,
   writeWindowStateToFile,
 } from "../../electron/window-state.ts";
-
-const tempDirs = [];
-
-function createTempDir(prefix) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
 
 class FakeBrowserWindow extends EventEmitter {
   constructor(initialRect, options = {}) {
@@ -76,10 +68,6 @@ class FakeBrowserWindow extends EventEmitter {
 
 afterEach(() => {
   vi.useRealTimers();
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 describe("resolveInitialWindowBounds", () => {

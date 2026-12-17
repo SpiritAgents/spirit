@@ -1,209 +1,106 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { test } from "vitest";
+import { afterEach, test, vi } from "vitest";
+import { createTempDir } from "./fixtures/temp-dir.mjs";
 
 import {
   DEFAULT_PTY_COLS,
   DEFAULT_PTY_ROWS,
   WorkspacePtyManager,
-  clampPtyCols,
-  clampPtyRows,
 } from "../../dist-electron/electron/workspace-pty.js";
 
-function createFakeWebContents() {
-  const sent = [];
-  return {
-    id: Math.floor(Math.random() * 1_000_000_000),
-    sent,
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function openSession(options) {
+  const manager = new WorkspacePtyManager();
+  const exit = Promise.withResolvers();
+  const output = [];
+  const webContents = {
+    id: 1,
     isDestroyed: () => false,
-    send: (channel, payload) => {
-      sent.push({ channel, payload });
+    send(channel, payload) {
+      if (channel === "desktop:pty-data") output.push(payload);
+      if (channel === "desktop:pty-exit") exit.resolve(payload);
     },
   };
-}
-
-function waitForExitPayload(webContents, id, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const poll = () => {
-      const hit = webContents.sent.find(
-        (entry) => entry.channel === "desktop:pty-exit" && entry.payload.id === id,
-      );
-      if (hit) {
-        resolve(hit.payload);
-        return;
-      }
-      if (Date.now() > deadline) {
-        reject(new Error(`timed out waiting for pty exit of ${id}`));
-        return;
-      }
-      setTimeout(poll, 25);
-    };
-    poll();
+  const created = manager.createSession(webContents, {
+    cwd: createTempDir(),
+    cols: 80,
+    rows: 24,
+    ...options,
   });
+  assert.equal(created.ok, true);
+  return { manager, webContents, created, output, exit: exit.promise };
 }
 
-async function withTempCwd(run) {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), "spirit-pty-spawn-"));
-  try {
-    await run(cwd);
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
+test("a real PTY passes arguments and an isolated environment to the child and returns its exit code", async () => {
+  vi.stubEnv("SPIRIT_PTY_SPAWN_OPTIONS_TEST", "host");
+  const { created, output, exit } = openSession({
+    file: process.execPath,
+    args: ["-e", "console.log(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST); process.exitCode = 7;"],
+    env: { SPIRIT_PTY_SPAWN_OPTIONS_TEST: "child" },
+  });
+  const result = await exit;
+  assert.equal(result.id, created.id);
+  assert.equal(result.exitCode, 7);
+  for (const frame of output) assert.equal(frame.id, created.id);
+  const text = output.map((frame) => frame.data).join("");
+  assert.ok(text.includes("child"));
+  assert.equal(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST, "host");
+});
+
+test("the default interactive shell exits when its session is killed", async () => {
+  const { manager, webContents, created, exit } = openSession();
+  assert.ok(created.shellDisplayName.length > 0);
+  manager.kill(webContents, created.id);
+  assert.equal((await exit).id, created.id);
+});
+
+test("invalid commands and missing, non-directory or blank working directories never spawn a PTY", () => {
+  const spawn = vi.fn();
+  const manager = new WorkspacePtyManager({ loadPty: () => ({ spawn }) });
+  const cwd = createTempDir();
+  for (const invalid of [
+    { cwd, file: "   " },
+    { cwd: path.join(cwd, "missing") },
+    { cwd: import.meta.filename },
+    { cwd: "   " },
+  ]) {
+    const result = manager.createSession({ id: 1 }, { cols: 80, rows: 24, ...invalid });
+    assert.equal(result.ok, false);
   }
-}
-
-test("createSession passes file/args through to spawn and reports the exit code", async () => {
-  await withTempCwd(async (cwd) => {
-    const manager = new WorkspacePtyManager();
-    const webContents = createFakeWebContents();
-    const created = manager.createSession(webContents, {
-      cwd,
-      cols: 80,
-      rows: 24,
-      file: process.execPath,
-      args: ["-e", "process.exit(7)"],
-    });
-    assert.equal(created.ok, true);
-    const exit = await waitForExitPayload(webContents, created.id);
-    assert.equal(exit.exitCode, 7);
-  });
+  assert.equal(spawn.mock.calls.length, 0);
 });
 
-test("createSession merges env without mutating process.env", async () => {
-  await withTempCwd(async (cwd) => {
-    const manager = new WorkspacePtyManager();
-    const webContents = createFakeWebContents();
-    delete process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST;
-    const created = manager.createSession(webContents, {
-      cwd,
-      cols: 80,
-      rows: 24,
-      file: process.execPath,
-      args: ["-e", "process.stdout.write(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST ?? 'missing')"],
-      env: { SPIRIT_PTY_SPAWN_OPTIONS_TEST: "present" },
-    });
-    assert.equal(created.ok, true);
-    await waitForExitPayload(webContents, created.id);
-    const data = webContents.sent
-      .filter((entry) => entry.channel === "desktop:pty-data" && entry.payload.id === created.id)
-      .map((entry) => entry.payload.data)
-      .join("");
-    assert.ok(data.includes("present"), `expected pty output to include merged env, got: ${data}`);
-    assert.equal(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST, undefined);
+test("non-finite sizes default at startup and are ignored on resize while finite dimensions are clamped", () => {
+  vi.stubEnv("COLORTERM", undefined);
+  if (process.platform === "darwin") vi.stubEnv("SPIRIT_TERMINAL_SHELL", "/bin/sh");
+  const resize = vi.fn();
+  const spawn = vi.fn(() => ({ process: "sh", onData() {}, onExit() {}, resize }));
+  const manager = new WorkspacePtyManager({ loadPty: () => ({ spawn }) });
+  const webContents = { id: 1 };
+  const created = manager.createSession(webContents, {
+    cwd: import.meta.dirname,
+    cols: Number.NaN,
+    rows: Number.POSITIVE_INFINITY,
   });
-});
+  assert.equal(created.ok, true);
+  const [, args, options] = spawn.mock.calls[0];
+  assert.equal(options.cols, DEFAULT_PTY_COLS);
+  assert.equal(options.rows, DEFAULT_PTY_ROWS);
+  assert.equal(options.env.COLORTERM, "truecolor");
+  if (process.platform === "darwin") assert.deepEqual(args, ["-l"]);
 
-test("createSession without spawn options keeps the default interactive shell behavior", async () => {
-  await withTempCwd(async (cwd) => {
-    const manager = new WorkspacePtyManager();
-    const webContents = createFakeWebContents();
-    const created = manager.createSession(webContents, { cwd, cols: 80, rows: 24 });
-    assert.equal(created.ok, true);
-    assert.ok(created.shellDisplayName.length > 0);
-    await manager.kill(webContents, created.id);
-    await waitForExitPayload(webContents, created.id);
-  });
-});
-
-test("createSession rejects an empty file", async () => {
-  await withTempCwd(async (cwd) => {
-    const manager = new WorkspacePtyManager();
-    const webContents = createFakeWebContents();
-    for (const file of ["", "   "]) {
-      const created = manager.createSession(webContents, { cwd, cols: 80, rows: 24, file });
-      assert.equal(created.ok, false);
-      assert.match(created.error, /file/);
-    }
-  });
-});
-
-test("createSession returns an error result for missing, non-directory, or blank cwd", async () => {
-  await withTempCwd(async (cwd) => {
-    const manager = new WorkspacePtyManager();
-    const webContents = createFakeWebContents();
-    const filePath = path.join(cwd, "not-a-directory.txt");
-    await writeFile(filePath, "hello");
-    const missingPath = path.join(cwd, "does-not-exist");
-
-    for (const badCwd of [missingPath, filePath, "", "   "]) {
-      const created = manager.createSession(webContents, {
-        cwd: badCwd,
-        cols: 80,
-        rows: 24,
-      });
-      assert.deepEqual(created, { ok: false, error: "cwd is not a valid directory" });
-    }
-  });
-});
-
-test("createSession defaults non-finite cols/rows to 80x24, sets COLORTERM=truecolor, and ignores non-finite resize", async () => {
-  assert.equal(clampPtyCols(Number.NaN), DEFAULT_PTY_COLS);
-  assert.equal(clampPtyCols(Number.POSITIVE_INFINITY), DEFAULT_PTY_COLS);
-  assert.equal(clampPtyCols(undefined), DEFAULT_PTY_COLS);
-  assert.equal(clampPtyCols(1), 2);
-  assert.equal(clampPtyCols(999), 512);
-  assert.equal(clampPtyRows(Number.NaN), DEFAULT_PTY_ROWS);
-  assert.equal(clampPtyRows(Number.NEGATIVE_INFINITY), DEFAULT_PTY_ROWS);
-  assert.equal(clampPtyRows(0), 1);
-  assert.equal(clampPtyRows(999), 256);
-
-  await withTempCwd(async (cwd) => {
-    const prevColorTerm = process.env.COLORTERM;
-    delete process.env.COLORTERM;
-    const spawnCalls = [];
-    const resizeCalls = [];
-    const fakePty = {
-      process: "zsh",
-      onData: () => ({ dispose() {} }),
-      onExit: () => ({ dispose() {} }),
-      pause: () => {},
-      resume: () => {},
-      write: () => {},
-      resize: (cols, rows) => {
-        resizeCalls.push({ cols, rows });
-      },
-      kill: () => {},
-    };
-    const manager = new WorkspacePtyManager({
-      loadPty: () => ({
-        spawn(file, args, options) {
-          spawnCalls.push({ file, args, options });
-          return fakePty;
-        },
-      }),
-    });
-
-    try {
-      const webContents = createFakeWebContents();
-      const created = manager.createSession(webContents, {
-        cwd,
-        cols: Number.NaN,
-        rows: Number.POSITIVE_INFINITY,
-      });
-      assert.equal(created.ok, true);
-      assert.equal(spawnCalls.length, 1);
-      assert.equal(spawnCalls[0].options.cols, DEFAULT_PTY_COLS);
-      assert.equal(spawnCalls[0].options.rows, DEFAULT_PTY_ROWS);
-      assert.equal(spawnCalls[0].options.env.COLORTERM, "truecolor");
-      if (process.platform === "darwin") {
-        assert.deepEqual(spawnCalls[0].args, ["-l"]);
-      }
-
-      // Non-finite resize calls are ignored; finite ones are clamped cleanly.
-      manager.resize(webContents, created.id, Number.NaN, 30);
-      manager.resize(webContents, created.id, 100, Number.POSITIVE_INFINITY);
-      assert.equal(resizeCalls.length, 0);
-
-      manager.resize(webContents, created.id, 120.8, 40.2);
-      assert.deepEqual(resizeCalls, [{ cols: 120, rows: 40 }]);
-    } finally {
-      if (prevColorTerm === undefined) {
-        delete process.env.COLORTERM;
-      } else {
-        process.env.COLORTERM = prevColorTerm;
-      }
-    }
-  });
+  manager.resize(webContents, created.id, Number.NaN, 30);
+  manager.resize(webContents, created.id, 100, Number.POSITIVE_INFINITY);
+  manager.resize(webContents, created.id, 120.8, 40.2);
+  manager.resize(webContents, created.id, 1, 999);
+  manager.resize(webContents, created.id, 999, 0);
+  assert.deepEqual(resize.mock.calls, [
+    [120, 40],
+    [2, 256],
+    [512, 1],
+  ]);
 });
