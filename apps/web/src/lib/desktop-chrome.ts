@@ -75,7 +75,7 @@ export const DESKTOP_COMMAND_PALETTE_ITEM_CLASS = cn(
   instantHoverMotionClass,
 );
 
-export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "p-1";
+export { DESKTOP_OVERLAY_SHORT_LIST_PADDING } from "@spiritagent/ui/chrome";
 
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
 
