@@ -44,7 +44,7 @@ import {
   instantHoverMotionClass,
 } from "../chrome.js";
 import {
-  DESKTOP_COMPOSER_EDGE,
+  DESKTOP_COMPOSER_SURFACE_EDGE,
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "../chrome.js";
@@ -534,7 +534,7 @@ export function ComposerSurface({
       className={cn(
         "relative w-full overflow-hidden focus-within:ring-0",
         isSingleLinePill ? "rounded-[20px]" : "rounded-2xl",
-        DESKTOP_COMPOSER_EDGE,
+        DESKTOP_COMPOSER_SURFACE_EDGE,
         DESKTOP_ELEVATION_SHADOW_SM,
         fileDragOver && "border-ring/40 dark:border-white/12",
         surfaceBackdropClass,

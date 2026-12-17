@@ -47,7 +47,9 @@ export const DESKTOP_OVERLAY_SHADOW = "shadow-[0_2px_20px_-4px_rgb(0_0_0/0.06)] 
 
 export const DESKTOP_OVERLAY_SHADOW_LG = "shadow-[0_2px_20px_-4px_rgb(0_0_0/0.06)] dark:shadow-lg";
 
-export const DESKTOP_OVERLAY_EDGE = "border border-border/80 dark:border-border/60";
+const LIGHT_OVERLAY_EDGE = "border border-border/80";
+
+export const DESKTOP_OVERLAY_EDGE = `${LIGHT_OVERLAY_EDGE} dark:border-border/60`;
 
 export const DESKTOP_OVERLAY_LIST_SHELL = cn("min-w-0 rounded-lg ring-0", DESKTOP_OVERLAY_SHADOW);
 
@@ -223,7 +225,10 @@ export const DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT = "bg-content-translucen
 
 export const DESKTOP_COMPOSER_EDGE = "border border-composer-edge";
 
-export const DESKTOP_COMPOSER_EDGE_HOVER = "hover:border-composer-edge-hover";
+export const DESKTOP_COMPOSER_SURFACE_EDGE = `${LIGHT_OVERLAY_EDGE} dark:border-composer-edge`;
+
+export const DESKTOP_COMPOSER_EDGE_HOVER =
+  "hover:border-composer-edge dark:hover:border-composer-edge-hover";
 
 export function desktopComposerSurfaceBackdropClass(useTranslucency: boolean): string {
   return useTranslucency
@@ -249,22 +254,18 @@ export function desktopFloatingComposerSurfaceBackdropClass(useTranslucency: boo
     : DESKTOP_COMPOSER_SURFACE_BACKDROP;
 }
 
+const COMPOSER_CHIP_CLASS = cn(
+  DESKTOP_COMPOSER_SURFACE_EDGE,
+  DESKTOP_COMPOSER_EDGE_HOVER,
+  DESKTOP_ELEVATION_SHADOW_SM,
+);
+
 export function desktopComposerChipSurfaceClass(useTranslucency: boolean): string {
-  return [
-    DESKTOP_COMPOSER_EDGE,
-    DESKTOP_COMPOSER_EDGE_HOVER,
-    DESKTOP_ELEVATION_SHADOW_SM,
-    desktopComposerSurfaceBackdropClass(useTranslucency),
-  ].join(" ");
+  return cn(COMPOSER_CHIP_CLASS, desktopComposerSurfaceBackdropClass(useTranslucency));
 }
 
 export function desktopFloatingComposerChipSurfaceClass(useTranslucency: boolean): string {
-  return [
-    DESKTOP_COMPOSER_EDGE,
-    DESKTOP_COMPOSER_EDGE_HOVER,
-    DESKTOP_ELEVATION_SHADOW_SM,
-    desktopFloatingComposerSurfaceBackdropClass(useTranslucency),
-  ].join(" ");
+  return cn(COMPOSER_CHIP_CLASS, desktopFloatingComposerSurfaceBackdropClass(useTranslucency));
 }
 
 export const DESKTOP_GIT_ACTION_BTN = cn("border-e-0 shadow-none", instantHoverMotionClass);
