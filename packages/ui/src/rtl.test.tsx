@@ -22,7 +22,6 @@ import { ChipIcon, ChipLeadingSpacer, ChipShell } from "./composer/chips/chip-sh
 import { SkillChip } from "./composer/chips/skill-chip.js";
 import { WorkspaceFileChip } from "./composer/chips/workspace-file-chip.js";
 import { ComposerRichInput, type RichSegment } from "./composer/composer-rich-input.js";
-import { measureAgentModeChipPlaceholderInsetStart } from "./composer/use-agent-mode-chip-placeholder.js";
 import { ContextMenu, ContextMenuTrigger } from "./context-menu.js";
 import { DirectionProvider, useDirection } from "./direction.js";
 import { Kbd, KbdGroup } from "./kbd.js";
@@ -246,7 +245,6 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
     const host = render(
       <div dir="rtl">
         <WorkspaceFileChip path="src/app.ts" />
-        <WorkspaceFileChip path="plan.md" isPlan planLabel="Plan" />
         <SkillChip alias="/review" />
         <ElementChip
           attachment={{
@@ -299,10 +297,6 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
 
     const fileChipLabel = host.querySelector('[data-chip-kind="workspaceFile"] [data-chip-label]');
     expect(fileChipLabel?.getAttribute("dir")).toBe("ltr");
-    const allFileChipLabels = host.querySelectorAll(
-      '[data-chip-kind="workspaceFile"] [data-chip-label]',
-    );
-    expect(allFileChipLabels[1]?.getAttribute("dir")).toBeNull();
     expect(
       host.querySelector('[data-chip-kind="skill"] [data-chip-label]')?.getAttribute("dir"),
     ).toBe("ltr");
@@ -423,127 +417,6 @@ describe("Directional icons & chrome RTL behavior", () => {
 });
 
 describe("JS geometric RTL helpers", () => {
-  it("measureAgentModeChipPlaceholderInsetStart measures from shellRect.right and paddingRight in RTL", () => {
-    const shell = document.createElement("div");
-    const editor = document.createElement("div");
-    editor.style.direction = "rtl";
-    editor.style.paddingRight = "12px";
-    const chip = document.createElement("span");
-    chip.setAttribute("data-chip-kind", "plan");
-    editor.appendChild(chip);
-    shell.appendChild(editor);
-    document.body.appendChild(shell);
-
-    try {
-      shell.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      editor.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      // In RTL, chip sits near the right edge (440..488 -> 12px from right, width 48 -> end at 60px from right).
-      chip.getBoundingClientRect = () =>
-        ({ left: 440, right: 488, top: 6, bottom: 26, width: 48, height: 20 }) as DOMRect;
-
-      const measured = measureAgentModeChipPlaceholderInsetStart(shell, editor, [{ kind: "plan" }]);
-      expect(measured.chipEndInShell).toBe(60);
-      expect(measured.insetStart).toBe(60);
-    } finally {
-      shell.remove();
-    }
-  });
-
-  it("measureAgentModeChipPlaceholderInsetStart rejects zero-rect and out-of-bounds carets in RTL", () => {
-    const shell = document.createElement("div");
-    const editor = document.createElement("div");
-    editor.style.direction = "rtl";
-    editor.style.paddingRight = "12px";
-    const paragraph = document.createElement("p");
-    const chipWrapper = document.createElement("span");
-    const chip = document.createElement("span");
-    chip.setAttribute("data-chip-kind", "plan");
-    chipWrapper.appendChild(chip);
-    const emptyText = document.createTextNode("");
-    paragraph.append(chipWrapper, emptyText);
-    editor.appendChild(paragraph);
-    shell.appendChild(editor);
-    document.body.appendChild(shell);
-
-    const originalGetClientRects = Range.prototype.getClientRects;
-    const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
-    const selection = window.getSelection();
-
-    try {
-      shell.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      editor.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      chip.getBoundingClientRect = () =>
-        ({ left: 440, right: 488, top: 6, bottom: 26, width: 48, height: 20 }) as DOMRect;
-
-      // Unmeasured collapsed caret (empty client rects + zero DOMRect) must NOT publish off-screen insetStart=500.
-      Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-      Range.prototype.getBoundingClientRect = () =>
-        ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }) as DOMRect;
-
-      const activeRange = document.createRange();
-      activeRange.setStart(emptyText, 0);
-      activeRange.collapse(true);
-      selection?.removeAllRanges();
-      selection?.addRange(activeRange);
-
-      const zeroMeasured = measureAgentModeChipPlaceholderInsetStart(shell, editor, [
-        { kind: "plan" },
-        { kind: "text", value: "" },
-      ]);
-      expect(zeroMeasured.publishable).toBe(false);
-      expect(zeroMeasured.source).toBe("chip-end-fallback");
-      expect(zeroMeasured.insetStart).toBe(60);
-
-      // Out-of-bounds caret past trailing edge (rect.right < shellRect.left -> insetStart > shellRect.width) is rejected.
-      const outOfBoundsRect = {
-        left: 50,
-        right: 50,
-        top: 8,
-        bottom: 24,
-        width: 0,
-        height: 16,
-      } as DOMRect;
-      Range.prototype.getClientRects = () => [outOfBoundsRect] as unknown as DOMRectList;
-      Range.prototype.getBoundingClientRect = () => outOfBoundsRect;
-
-      const outOfBoundsMeasured = measureAgentModeChipPlaceholderInsetStart(shell, editor, [
-        { kind: "plan" },
-        { kind: "text", value: "" },
-      ]);
-      expect(outOfBoundsMeasured.publishable).toBe(false);
-      expect(outOfBoundsMeasured.source).toBe("chip-end-fallback");
-
-      // Valid measured RTL caret inside shell to the left of the chip is published.
-      const validRect = {
-        left: 432,
-        right: 432,
-        top: 8,
-        bottom: 24,
-        width: 0,
-        height: 16,
-      } as DOMRect;
-      Range.prototype.getClientRects = () => [validRect] as unknown as DOMRectList;
-      Range.prototype.getBoundingClientRect = () => validRect;
-
-      const validMeasured = measureAgentModeChipPlaceholderInsetStart(shell, editor, [
-        { kind: "plan" },
-        { kind: "text", value: "" },
-      ]);
-      expect(validMeasured.publishable).toBe(true);
-      expect(validMeasured.source).toBe("selection");
-      expect(validMeasured.insetStart).toBe(68);
-    } finally {
-      selection?.removeAllRanges();
-      Range.prototype.getClientRects = originalGetClientRects;
-      Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
-      shell.remove();
-    }
-  });
-
   it("DOM RTL helpers respect explicit dir='ltr' subtrees under <html dir='rtl'>", () => {
     document.documentElement.dir = "rtl";
 
@@ -572,19 +445,7 @@ describe("JS geometric RTL helpers", () => {
     });
     expect(observedX).toEqual([124]);
 
-    // 2. measureAgentModeChipPlaceholderInsetStart inside dir="ltr" measures from shellRect.left.
-    const ltrIsland = document.createElement("div");
-    ltrIsland.dir = "ltr";
-    const shell = document.createElement("div");
-    const editor = document.createElement("div");
-    const chip = document.createElement("span");
-    chip.setAttribute("data-chip-kind", "plan");
-    editor.appendChild(chip);
-    shell.appendChild(editor);
-    ltrIsland.appendChild(shell);
-    document.body.appendChild(ltrIsland);
-
-    // 3. getWorkspaceToolsShellDividerInsetBounds on dir="ltr" split uses LTR leftPx.
+    // 2. getWorkspaceToolsShellDividerInsetBounds on dir="ltr" split uses LTR leftPx.
     const split = document.createElement("div");
     split.dir = "ltr";
     const panelShell = document.createElement("div");
@@ -600,23 +461,12 @@ describe("JS geometric RTL helpers", () => {
     document.body.appendChild(split);
 
     try {
-      shell.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      editor.getBoundingClientRect = () =>
-        ({ left: 100, right: 500, top: 0, bottom: 40, width: 400, height: 40 }) as DOMRect;
-      chip.getBoundingClientRect = () =>
-        ({ left: 112, right: 160, top: 6, bottom: 26, width: 48, height: 20 }) as DOMRect;
-      const measured = measureAgentModeChipPlaceholderInsetStart(shell, editor, [{ kind: "plan" }]);
-      expect(measured.chipEndInShell).toBe(60);
-      expect(measured.insetStart).toBe(60);
-
       split.getBoundingClientRect = () =>
         ({ left: 0, right: 1000, top: 0, bottom: 600, width: 1000, height: 600 }) as DOMRect;
       line.getBoundingClientRect = () =>
         ({ left: 400, right: 401, top: 0, bottom: 600, width: 1, height: 600 }) as DOMRect;
       expect(getWorkspaceToolsShellDividerInsetBounds(split)).toEqual({ leftPx: 401, rightPx: 0 });
     } finally {
-      ltrIsland.remove();
       split.remove();
     }
   });

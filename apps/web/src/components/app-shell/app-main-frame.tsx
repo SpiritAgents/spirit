@@ -318,7 +318,6 @@ export function AppMainFrame({
                     hidden={surfaceNav.settingsMode}
                     runtime={runtime}
                     snapshot={snapshot}
-                    conversation={conversation}
                     composer={composer}
                     workspaceTools={workspaceTools}
                     subagentViewActive={subagentViewActive}

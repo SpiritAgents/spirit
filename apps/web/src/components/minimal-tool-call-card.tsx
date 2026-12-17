@@ -6,6 +6,7 @@ import { DelayToolDuration } from "./delay-tool-duration";
 import { Command, SquareArrowOutUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { DiffCodeScrollView } from "@/components/diff-code-scroll-view";
 import { EditFileLineDeltaBadge } from "@spiritagent/ui/rendering/edit-file-line-delta-badge";
 import { FileToolLspDiagnosticsBadge } from "@/components/file-tool-lsp-diagnostics-badge";
@@ -27,7 +28,6 @@ const ShellToolXtermOutput = lazy(() =>
     default: mod.ShellToolXtermOutput,
   })),
 );
-import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { useCollapsibleChildMount } from "@spiritagent/ui/hooks/use-collapsible-child-mount";
 import { TodoItemsList } from "@/components/composer-todo-card";
 import { Button } from "@spiritagent/ui/button";
@@ -42,7 +42,6 @@ import {
   type FileToolDiffSource,
   isFileDiffTool,
   resolveFileToolDiffSource,
-  resolvePlanRelativePath,
 } from "@/lib/file-tool-diff-source";
 import {
   genericExpandableDetailLines,
@@ -497,53 +496,15 @@ function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
 
 function FileToolDiffExpandedBody({ tool, open }: { tool: ToolBlockSnapshot; open: boolean }) {
   const { t } = useTranslation();
-  const diffHost = useToolCallDiffHost();
-  const readWorkspaceTextFile = diffHost?.readWorkspaceTextFile;
   const diffMounted = useCollapsibleChildMount(open);
   const [cachedDiff, setCachedDiff] = useState<FileToolDiffSource | null>(null);
-  const [planBaselineText, setPlanBaselineText] = useState<string | undefined>();
-
-  const planRelativePath = useMemo(() => {
-    if (!open || tool.toolName !== "create_plan") {
-      return undefined;
-    }
-    return resolvePlanRelativePath(tool);
-  }, [open, tool]);
-  const [baselinePath, setBaselinePath] = useState(planRelativePath);
-  if (baselinePath !== planRelativePath) {
-    setBaselinePath(planRelativePath);
-    setPlanBaselineText(undefined);
-  }
-
-  useEffect(() => {
-    if (!open || !planRelativePath || !readWorkspaceTextFile) {
-      return;
-    }
-    let cancelled = false;
-    void readWorkspaceTextFile(planRelativePath, { optional: true })
-      .then((result) => {
-        if (!cancelled) {
-          setPlanBaselineText(result.text);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPlanBaselineText(undefined);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [readWorkspaceTextFile, open, planRelativePath]);
 
   const diffResult = useMemo(
     () =>
       resolveFileToolDiffSource(tool, {
         open,
-        workspaceRoot: diffHost?.workspaceRoot,
-        planBaselineText,
       }),
-    [open, tool, diffHost?.workspaceRoot, planBaselineText],
+    [open, tool],
   );
 
   if (diffResult && typeof diffResult === "object") {
@@ -803,14 +764,12 @@ export function MinimalToolCallCard({
   workspaceRoot = "",
   onOpenSubagentViewer,
   onOpenReadFile,
-  onOpenPlan,
   onAbortShell,
 }: {
   tool: ToolBlockSnapshot;
   workspaceRoot?: string;
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
-  onOpenPlan?: () => void;
   onAbortShell?: (toolCallId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -827,10 +786,6 @@ export function MinimalToolCallCard({
     [tool, workspaceRoot],
   );
   const canOpenReadFile = Boolean(readFileTarget && onOpenReadFile);
-  const isFileDiffNavTool =
-    tool.toolName === "create_file" ||
-    tool.toolName === "edit_file" ||
-    tool.toolName === "create_plan";
   const fileDiffEditorTarget = useMemo(
     () =>
       tool.toolName === "create_file" || tool.toolName === "edit_file"
@@ -838,11 +793,7 @@ export function MinimalToolCallCard({
         : null,
     [tool, workspaceRoot],
   );
-  const canOpenFileDiffNav = Boolean(
-    !shimmerActive &&
-    isFileDiffNavTool &&
-    ((tool.toolName === "create_plan" && onOpenPlan) || (fileDiffEditorTarget && onOpenReadFile)),
-  );
+  const canOpenFileDiffNav = Boolean(!shimmerActive && fileDiffEditorTarget && onOpenReadFile);
   const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
   const isFileDiff = isFileDiffTool(tool.toolName);
   const isProviderToolCard =
@@ -998,10 +949,6 @@ export function MinimalToolCallCard({
       <button
         type="button"
         onClick={() => {
-          if (tool.toolName === "create_plan") {
-            onOpenPlan?.();
-            return;
-          }
           if (fileDiffEditorTarget) {
             onOpenReadFile?.(fileDiffEditorTarget);
           }

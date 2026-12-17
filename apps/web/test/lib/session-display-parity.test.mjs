@@ -226,12 +226,6 @@ describe("Web and Sessions display semantics parity", () => {
         undefined,
         { added: 2, removed: 0 },
       ],
-      [
-        "create_plan",
-        '{"name":"Plan","content":"step 1\\nstep 2',
-        undefined,
-        { added: 2, removed: 0 },
-      ],
       // Pure delete_file returns undefined (host resolves file lines from disk before deletion).
       ["delete_file", '{"path":"gone.ts"}', undefined, undefined],
       ["delete_file", '{"path":"gone', undefined, undefined],

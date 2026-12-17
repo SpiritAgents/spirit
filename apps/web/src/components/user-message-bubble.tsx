@@ -6,7 +6,6 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
-  ListTodo,
   MessageCircle,
   MessageCircleMore,
   PenTool,
@@ -124,39 +123,27 @@ function WorkspaceFileCard({
   path: string;
   navigateMeta?: ComposerChipNavigateMeta;
 }) {
-  const { t } = useTranslation();
   const normalized = path.replace(/\\/gu, "/");
-  const isPlan = navigateMeta?.isPlan === true;
   const presentation = resolveWorkspaceFileChipPresentation(normalized);
   return (
     <NavigableChipShell
       target={{
         kind: "workspaceFile",
         path: normalized,
-        ...(isPlan ? { isPlan: true } : {}),
         ...sourceTabIdFields(navigateMeta),
       }}
       title={normalized}
       className={MESSAGE_BUBBLE_CHIP_CLASS}
       trailingSpacer={false}
     >
-      {isPlan ? (
-        <ListTodo
-          size={WORKSPACE_FILE_ICON_CHIP_SIZE_PX}
-          aria-hidden
-          strokeWidth={1.75}
-          className={cn("shrink-0", presentation.iconClass)}
-        />
-      ) : (
-        <WorkspaceFileIcon
-          path={presentation.iconPath}
-          kind={presentation.iconKind}
-          size={WORKSPACE_FILE_ICON_CHIP_SIZE_PX}
-          colorMode="inherit"
-          className={cn("shrink-0", presentation.iconClass)}
-        />
-      )}
-      <ChipLabel>{isPlan ? t("workspace.plan") : workspaceFileBasename(normalized)}</ChipLabel>
+      <WorkspaceFileIcon
+        path={presentation.iconPath}
+        kind={presentation.iconKind}
+        size={WORKSPACE_FILE_ICON_CHIP_SIZE_PX}
+        colorMode="inherit"
+        className={cn("shrink-0", presentation.iconClass)}
+      />
+      <ChipLabel>{workspaceFileBasename(normalized)}</ChipLabel>
     </NavigableChipShell>
   );
 }

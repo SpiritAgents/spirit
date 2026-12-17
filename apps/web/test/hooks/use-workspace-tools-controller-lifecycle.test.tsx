@@ -57,93 +57,14 @@ function ControllerProbe({
   return null;
 }
 
-function makeSnapshot(options: {
-  sessionId: string | null;
-  planExists: boolean;
-  planModifiedAt?: number;
-}): DesktopSnapshot {
+function makeSnapshot(options: { sessionId: string | null }): DesktopSnapshot {
   return {
     workspaceRoot: "/workspace",
     activeSession: options.sessionId ? { sessionId: options.sessionId } : null,
-    plan: {
-      path: options.planExists ? "/workspace/.spirit/plan.md" : "",
-      exists: options.planExists,
-      ...(options.planModifiedAt !== undefined ? { modifiedAtUnixMs: options.planModifiedAt } : {}),
-    },
   } as unknown as DesktopSnapshot;
 }
 
 describe("useWorkspaceToolsController lifecycle", () => {
-  test("does not falsely auto-open plan panel when switching from null session to a session with an existing plan, but opens on plan creation/update within a session", () => {
-    const runtime = {
-      apiReady: false,
-      hostKind: "electron",
-      webHostAuthRequired: false,
-      getWorkspaceToolTabs: vi.fn(async () => ({
-        revision: 1,
-        tabs: [],
-        activeTabId: "",
-      })),
-      subscribeWorkspaceToolTabsUpdates: vi.fn(() => () => {}),
-      syncWorkspaceToolTabs: vi.fn(async () => ({
-        revision: 2,
-        tabs: [],
-        activeTabId: "",
-      })),
-      openExternalUrl: vi.fn(async () => {}),
-      statHostTextFile: vi.fn(async () => ({ exists: false, isDirectory: false })),
-    } as unknown as DesktopRuntime;
-
-    let latest!: ProbeResult;
-
-    const { rerender } = render(
-      <WorkspaceToolsChromeProvider>
-        <ControllerProbe
-          runtime={runtime}
-          snapshot={makeSnapshot({ sessionId: null, planExists: false })}
-          onCapture={(value) => {
-            latest = value;
-          }}
-        />
-      </WorkspaceToolsChromeProvider>,
-    );
-
-    expect(latest.toolsOpen).toBe(false);
-    expect(latest.controller.workspaceFilesPlanRevealNonce).toBe(0);
-
-    // Switching from null session to an existing session that already has a plan must NOT auto-open.
-    rerender(
-      <WorkspaceToolsChromeProvider>
-        <ControllerProbe
-          runtime={runtime}
-          snapshot={makeSnapshot({ sessionId: "session-1", planExists: true, planModifiedAt: 100 })}
-          onCapture={(value) => {
-            latest = value;
-          }}
-        />
-      </WorkspaceToolsChromeProvider>,
-    );
-
-    expect(latest.toolsOpen).toBe(false);
-    expect(latest.controller.workspaceFilesPlanRevealNonce).toBe(0);
-
-    // Modifying the plan within the same session DOES auto-open and bump reveal nonce.
-    rerender(
-      <WorkspaceToolsChromeProvider>
-        <ControllerProbe
-          runtime={runtime}
-          snapshot={makeSnapshot({ sessionId: "session-1", planExists: true, planModifiedAt: 200 })}
-          onCapture={(value) => {
-            latest = value;
-          }}
-        />
-      </WorkspaceToolsChromeProvider>,
-    );
-
-    expect(latest.toolsOpen).toBe(true);
-    expect(latest.controller.workspaceFilesPlanRevealNonce).toBe(1);
-  });
-
   test("gates tab persistence on runtimeApiReady and prevents a stale failed persist from clearing a newer signature", async () => {
     const initialTabs: DesktopWorkspaceToolTab[] = [
       { id: "files-1", kind: "built-in", builtInKind: "files" },
@@ -181,7 +102,7 @@ describe("useWorkspaceToolsController lifecycle", () => {
         statHostTextFile: vi.fn(async () => ({ exists: false, isDirectory: false })),
       } as unknown as DesktopRuntime;
 
-      const snapshot = makeSnapshot({ sessionId: "session-1", planExists: false });
+      const snapshot = makeSnapshot({ sessionId: "session-1" });
       let latest!: ProbeResult;
 
       render(
@@ -277,7 +198,7 @@ describe("useWorkspaceToolsController lifecycle", () => {
       statHostTextFile: vi.fn(async () => ({ exists: false, isDirectory: false })),
     } as unknown as DesktopRuntime;
 
-    const snapshot = makeSnapshot({ sessionId: "session-1", planExists: false });
+    const snapshot = makeSnapshot({ sessionId: "session-1" });
     let latest!: ProbeResult;
 
     render(

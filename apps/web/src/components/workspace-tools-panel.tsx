@@ -129,7 +129,6 @@ import type {
   GitHistorySnapshot,
   GitWorkingTreeSnapshot,
   SubmitGitChipRequest,
-  PlanSnapshot,
   ReadGitHistoryRequest,
   WorkspaceExplorerListResult,
   WorkspaceReadTextFileResult,
@@ -197,12 +196,6 @@ export type WorkspaceToolsDockProps = {
   readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: (filePath: string) => Promise<string | null>;
   readLocalVideoPreviewUrl?: (filePath: string) => Promise<string | null>;
-  plan: PlanSnapshot;
-  onStartImplementing?: () => void;
-  startImplementingDisabled?: boolean;
-  autoRevealPlanNonce?: number;
-  /** Only this files tab responds to Plan auto-expansion */
-  planRevealTabId?: string | null;
   autoRevealFileNonce?: number;
   fileRevealTabId?: string | null;
   fileRevealPath?: string;
@@ -633,11 +626,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
-  plan,
-  onStartImplementing,
-  startImplementingDisabled = false,
-  autoRevealPlanNonce = 0,
-  planRevealTabId = null,
   autoRevealFileNonce = 0,
   fileRevealTabId = null,
   fileRevealPath = "",
@@ -692,7 +680,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   const [mountedTerminalTabIds, setMountedTerminalTabIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [planTabIds, setPlanTabIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [pendingTaskClose, setPendingTaskClose] = useState<{ tabId: string; label: string } | null>(
     null,
@@ -821,14 +808,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         updated.delete(closeId);
         return updated;
       });
-      setPlanTabIds((prev) => {
-        if (!prev.has(closeId)) {
-          return prev;
-        }
-        const updated = new Set(prev);
-        updated.delete(closeId);
-        return updated;
-      });
       if (!next.tabs.some(isTabVisible)) {
         setWorkspaceToolsOpen(false);
       }
@@ -921,21 +900,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     },
     [onTabsChange],
   );
-
-  const handleTabFilesPlanChange = useCallback((tabId: string, isPlan: boolean) => {
-    setPlanTabIds((prev) => {
-      if (prev.has(tabId) === isPlan) {
-        return prev;
-      }
-      const updated = new Set(prev);
-      if (isPlan) {
-        updated.add(tabId);
-      } else {
-        updated.delete(tabId);
-      }
-      return updated;
-    });
-  }, []);
 
   const handleTabFilesViewModeChange = useCallback(
     (tabId: string, viewMode: "edit" | "preview") => {
@@ -1056,7 +1020,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                 const meta = TAB_KIND_META[item.builtInKind];
                 const displayTitle = item.tabTitle;
                 const filesTabIcon = isWorkspaceToolTabKind(item, "files")
-                  ? resolveWorkspaceFilesTabIcon(displayTitle, { isPlan: planTabIds.has(item.id) })
+                  ? resolveWorkspaceFilesTabIcon(displayTitle)
                   : undefined;
                 const Icon = filesTabIcon ?? meta.icon;
                 return (
@@ -1301,10 +1265,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             );
           }
           const selected = item.id === activeTabId;
-          const planRevealEnabled =
-            isWorkspaceToolTabKind(item, "files") &&
-            planRevealTabId != null &&
-            item.id === planRevealTabId;
           const fileRevealEnabled =
             isWorkspaceToolTabKind(item, "files") &&
             fileRevealTabId != null &&
@@ -1333,7 +1293,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   <Suspense fallback={null}>
                     <WorkspaceFilesTab
                       workspaceRoot={workspaceRoot}
-                      plan={plan}
                       listExplorerChildren={listExplorerChildren}
                       gitRevision={gitSnapshot?.revision}
                       workspaceContentInvalidation={workspaceContentInvalidation}
@@ -1344,10 +1303,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                       readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                       readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                      onStartImplementing={onStartImplementing}
-                      startImplementingDisabled={startImplementingDisabled}
-                      autoRevealPlanNonce={planRevealEnabled ? autoRevealPlanNonce : 0}
-                      planRevealEnabled={planRevealEnabled}
                       autoRevealFileNonce={
                         fileRevealEnabled ? autoRevealFileNonce : restoredFileRevealEnabled ? 1 : 0
                       }
@@ -1369,7 +1324,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       onFilesWorkspacePathChange={(path) =>
                         handleTabFilesWorkspacePathChange(item.id, path)
                       }
-                      onFilesPlanChange={(isPlan) => handleTabFilesPlanChange(item.id, isPlan)}
                       onFilesViewModeChange={(viewMode) =>
                         handleTabFilesViewModeChange(item.id, viewMode)
                       }

@@ -2,7 +2,7 @@ import { ChevronLeft } from "@spiritagent/icons/chevron-left";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ListTodo, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 
 import { ComposerSuggestionMenuItem } from "@/components/composer-suggestion-menu-item";
 import { useComposerSuggestionMenuHighlight } from "@/hooks/useComposerSuggestionMenuHighlight";
@@ -16,7 +16,7 @@ type WorkspaceFileReferenceMenuProps = {
   items: AtReferenceMenuItem[];
   selectedIndex: number;
   onSelectedIndexChange?: (index: number) => void;
-  onApplyFile(path: string, options?: { isPlan?: boolean }): void;
+  onApplyFile(path: string): void;
   onApplySession(session: { path: string; title: string; sessionId?: string }): void;
   onOpenSessions(): void;
   onBack(): void;
@@ -73,7 +73,7 @@ export function WorkspaceFileReferenceMenu({
             </ComposerSuggestionMenuItem>
           );
         }
-        if (item.kind === "file" || item.kind === "plan") {
+        if (item.kind === "file") {
           return (
             <ComposerSuggestionMenuItem
               key={`file:${item.path}`}
@@ -81,19 +81,10 @@ export function WorkspaceFileReferenceMenu({
               selected={index === highlightedIndex}
               title={item.path}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onApplyFile(item.path, { isPlan: item.kind === "plan" })}
+              onClick={() => onApplyFile(item.path)}
               {...getItemPointerHandlers(index)}
             >
-              {item.kind === "plan" ? (
-                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                  <ListTodo className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                  <span className={cn("min-w-0 truncate", DESKTOP_OVERLAY_LIST_ITEM_PRIMARY)}>
-                    {t("workspace.plan")}
-                  </span>
-                </div>
-              ) : (
-                <WorkspaceFilePickerRow path={item.path} tone="menu" layout="stacked" />
-              )}
+              <WorkspaceFilePickerRow path={item.path} tone="menu" layout="stacked" />
             </ComposerSuggestionMenuItem>
           );
         }

@@ -90,8 +90,8 @@ describe("ChipShell keyboard accessibility", () => {
 
   it("omits role, tabIndex, aria-label, and focus ring on non-navigable chips", () => {
     const chip = renderChip(
-      <ChipShell navigable={false} trailingSpacer={false} aria-label="Plan">
-        <ChipLabel>Plan</ChipLabel>
+      <ChipShell navigable={false} trailingSpacer={false} aria-label="Review">
+        <ChipLabel>Review</ChipLabel>
       </ChipShell>,
     );
 

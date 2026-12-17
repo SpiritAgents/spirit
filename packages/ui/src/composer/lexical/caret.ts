@@ -14,7 +14,7 @@ import {
 } from "lexical";
 
 import type { SpiritChipPayload } from "./spirit-chip-payload.js";
-import { normalizeCaretForComposer } from "../composer-caret-normalize.js";
+import { normalizeCaretForInlineAttachmentChips } from "../composer-inline-chip-caret.js";
 import {
   caretAtEnd,
   mergeAdjacentTextSegments,
@@ -24,11 +24,10 @@ import {
   type SegmentCaret,
 } from "../composer-segment-model.js";
 import { $isSpiritChipNode } from "./nodes/spirit-chip-node.js";
-import { $isSpiritParagraphNode } from "./nodes/spirit-paragraph-node.js";
 
 function getComposerParagraph(): ElementNode | null {
   const firstChild = $getRoot().getFirstChild();
-  if (!$isSpiritParagraphNode(firstChild) && !$isParagraphNode(firstChild)) {
+  if (!$isParagraphNode(firstChild)) {
     return null;
   }
   return firstChild;
@@ -155,7 +154,7 @@ function caretAdjacentToChip(segs: RichSegment[], chipIndex: number): SegmentCar
 
 function resolveSegmentCaretForLexical(segs: RichSegment[], caret: SegmentCaret): SegmentCaret {
   const merged = mergeAdjacentTextSegments(segs);
-  const normalized = normalizeCaretForComposer(merged, caret);
+  const normalized = normalizeCaretForInlineAttachmentChips(merged, caret);
   const at = merged[normalized.segmentIndex];
   if (at && at.kind !== "text") {
     return caretAdjacentToChip(merged, normalized.segmentIndex);

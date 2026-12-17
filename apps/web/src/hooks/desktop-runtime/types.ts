@@ -6,11 +6,7 @@ import type {
   ProviderEntryMeta,
   ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
-import type {
-  ComposerLocalFileAttachmentView,
-  DesktopAgentMode,
-  RichSegment,
-} from "@spiritagent/ui/composer";
+import type { ComposerLocalFileAttachmentView, RichSegment } from "@spiritagent/ui/composer";
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
 import type { SettingsFormState } from "@/components/settings/types";
 import type { ComposerDraftStore } from "@/hooks/composer-draft-store";
@@ -95,7 +91,6 @@ import type {
   QueryWorkspaceFileReferenceSuggestionsRequest,
   ReadGitCommitMessageRequest,
   ReadGitHistoryRequest,
-  ReadWorkspaceTextFileOptions,
   RemoveMarketplaceSourceRequest,
   ReplyExtensionHostRequest,
   RequestExtensionUiGrantRequest,
@@ -146,7 +141,6 @@ export interface DesktopRuntimeCore {
   settingsRef: MutableRefObject<SettingsFormState>;
   busyActionRef: MutableRefObject<BusyAction>;
   paneWorkspaceBusySessionIdRef: MutableRefObject<string | null>;
-  agentModeChipDismissedRef: MutableRefObject<boolean>;
   webViewingSessionId: string;
   webViewingSessionIdRef: MutableRefObject<string>;
   sessionNavigationGenerationRef: MutableRefObject<number>;
@@ -175,10 +169,7 @@ export interface DesktopRuntimeCore {
   restoreSessionUi: (
     targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined,
   ) => void;
-  resetComposerAfterSend: (
-    agentMode: DesktopAgentMode,
-    options?: { loopEnabled?: boolean },
-  ) => void;
+  resetComposerAfterSend: () => void;
   applyComposerSeed: (seed: string, targetSnapshot: Pick<DesktopSnapshot, "activeSession">) => void;
 }
 
@@ -190,7 +181,6 @@ export interface DesktopRuntime {
   paneSendBusySessionId: string | null;
   layoutNavigationPending: boolean;
   setLayoutNavigationPending: (pending: boolean) => void;
-  agentModeChipDismissed: boolean;
   composerDraftStore: ComposerDraftStore;
   getComposerSegments: () => RichSegment[];
   readonly composer: string;
@@ -198,10 +188,7 @@ export interface DesktopRuntime {
   composerLocalFileAttachments: ComposerLocalFileAttachmentView[];
   setComposerSegments: (next: SetStateAction<RichSegment[]>) => void;
   setComposerFromPlain: (text: string) => void;
-  resetComposerAfterSend: (
-    agentMode: DesktopAgentMode,
-    options?: { loopEnabled?: boolean },
-  ) => void;
+  resetComposerAfterSend: () => void;
   hostKind: "electron" | "web" | null;
   viewingSessionId: string | null;
   pendingQuestions: DesktopSnapshot["conversation"]["pendingQuestions"] | null;
@@ -249,7 +236,6 @@ export interface DesktopRuntime {
     serviceTier: ModelServiceTier | undefined,
   ) => Promise<boolean>;
   setApprovalGuidance: Dispatch<SetStateAction<string>>;
-  setAgentModeChipDismissed: Dispatch<SetStateAction<boolean>>;
   setComposerLocalFileAttachments: Dispatch<SetStateAction<ComposerLocalFileAttachmentView[]>>;
   setQuestionDrafts: Dispatch<SetStateAction<Record<string, QuestionDraft>>>;
   setSettings: Dispatch<SetStateAction<SettingsFormState>>;
@@ -323,7 +309,6 @@ export interface DesktopRuntime {
   abortConversation: (request?: AbortConversationRequest) => Promise<boolean>;
   abortShell: (toolCallId: string) => Promise<boolean>;
   moveToBackground: (toolCallId: string) => Promise<boolean>;
-  setLoopEnabled: (enabled: boolean, sessionId?: string) => Promise<boolean>;
   setSubagentViewerTarget: (parentToolCallId: string | null) => Promise<boolean>;
   setApprovalLevel: (approvalLevel: ApprovalLevel, sessionId?: string) => Promise<boolean>;
   setPendingGitBranch: (branch: string) => Promise<boolean>;
@@ -365,10 +350,7 @@ export interface DesktopRuntime {
   readGitWorkingTree: () => Promise<GitWorkingTreeSnapshot>;
   readGitHistory: (request?: ReadGitHistoryRequest) => Promise<GitHistorySnapshot>;
   readGitCommitMessage: (request: ReadGitCommitMessageRequest) => Promise<GitCommitMessageSnapshot>;
-  readWorkspaceTextFile: (
-    relativePath: string,
-    options?: ReadWorkspaceTextFileOptions,
-  ) => Promise<WorkspaceReadTextFileResult>;
+  readWorkspaceTextFile: (relativePath: string) => Promise<WorkspaceReadTextFileResult>;
   searchWorkspaceContent: (
     request: WorkspaceContentSearchRequest,
   ) => Promise<WorkspaceContentSearchResult>;
@@ -393,7 +375,6 @@ export interface DesktopRuntime {
   rejectRemoteControlPairing: (pairingId: string) => Promise<RemoteControlEnrollment>;
   cancelRemoteControlPairing: (pairingId: string) => Promise<void>;
   sendMessage: (request?: SubmitUserTurnRequest) => Promise<boolean>;
-  submitStartImplementing: () => Promise<boolean>;
   skipQuestions: (
     sessionId?: string,
     questionsSource?: DesktopSnapshot["conversation"]["pendingQuestions"] | null,

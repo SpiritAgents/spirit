@@ -31,10 +31,6 @@ export function formatAssistantMessageCopySegments(message: ConversationMessageS
   if (content) {
     segments.push(content);
   }
-  const finishTaskNotice = message.aux?.finishTaskNotice?.trim() ?? "";
-  if (finishTaskNotice) {
-    segments.push(finishTaskNotice);
-  }
   if (message.tool) {
     segments.push(formatToolCallSummaryPlainText(message.tool));
   }

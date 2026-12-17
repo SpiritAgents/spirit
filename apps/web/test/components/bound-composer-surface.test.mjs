@@ -13,9 +13,7 @@ function createFixtures(overrides = {}) {
     pickerModels: [],
     pickerProviders: [],
     pickerProviderCatalog: {},
-    settings: { activeModel: activeA, agentMode: "build" },
-    agentModeChipDismissed: false,
-    setAgentModeChipDismissed: (v) => calls.push(["dismiss", v]),
+    settings: { activeModel: activeA },
     abortConversation: async (opts) => {
       calls.push(["abort", opts]);
     },
@@ -35,9 +33,6 @@ function createFixtures(overrides = {}) {
     },
     setModelThinkingEnabled: () => {},
     setModelServiceTier: () => {},
-    setLoopEnabled: async (enabled, sessionId) => {
-      calls.push(["setLoopEnabled", enabled, sessionId]);
-    },
     saveLocalImageAs: async () => {},
     ...overrides.runtime,
   };
@@ -49,9 +44,7 @@ function createFixtures(overrides = {}) {
     composerBrowserElementAttachments: [],
     onComposerBrowserElementAttachmentsChange: () => {},
     composerPlaceholder: "Type a message",
-    composerAgentModeChipPlaceholder: undefined,
     composerLocalFileAttachments: [],
-    onComposerAgentModeChange: () => {},
     onComposerKeyDown: () => {},
     onComposerCursorCodeUnitsChange: (offset) => calls.push(["cursor", offset]),
     composerCanSend: true,
@@ -77,7 +70,7 @@ describe("buildBoundComposerSurfaceProps", () => {
       runtime,
       snapshot: {
         config: { activeModel: { providerId: "prov-a", name: "model-a" } },
-        conversation: { lastInputTokens: 420, loopEnabled: true },
+        conversation: { lastInputTokens: 420 },
       },
       dock,
       paneSessionId: "sess-pane-2",
@@ -89,7 +82,6 @@ describe("buildBoundComposerSurfaceProps", () => {
       surfaceAppearance: "floating-frosted",
     });
 
-    assert.equal(props.loopEnabled, true);
     assert.equal(props.lastInputTokens, 420);
     assert.equal(props.canPickLocalFile, true);
     assert.equal(props.layoutMode, "adaptive-pill");
@@ -99,7 +91,6 @@ describe("buildBoundComposerSurfaceProps", () => {
     props.onModelSelect(modelB);
     props.onModelEffortSelect(modelB, "high");
     props.onModelModeSelect(modelB, "fast");
-    props.onLoopEnabledChange(false);
     props.onSelectionChange(null);
     props.onSelectionChange(7);
 
@@ -110,7 +101,6 @@ describe("buildBoundComposerSurfaceProps", () => {
       ["switchPaneModel", "sess-pane-2", modelB],
       ["setModelEffort", modelB, "high"],
       ["setModelMode", modelB, "fast"],
-      ["setLoopEnabled", false, "sess-pane-2"],
       ["cursor", 7],
       ["switchPaneModel", "sess-pane-2", modelB],
       ["switchPaneModel", "sess-pane-2", modelB],
@@ -135,14 +125,12 @@ describe("buildBoundComposerSurfaceProps", () => {
 
     assert.equal(props.canPickLocalFile, false);
     assert.equal(props.readOnly, true);
-    assert.equal(props.loopEnabled, false);
     assert.deepEqual(props.activeModel, activeA);
 
     props.onAbort();
     props.onModelSelect(modelB);
     props.onModelEffortSelect(modelB, "medium"); // effortOk=false -> no switch
     props.onModelModeSelect(activeA, "standard"); // same as active -> no switch
-    props.onLoopEnabledChange(true);
 
     await Promise.resolve();
 
@@ -151,7 +139,6 @@ describe("buildBoundComposerSurfaceProps", () => {
       ["setActiveModel", modelB],
       ["setModelEffort", modelB, "medium"],
       ["setModelMode", activeA, "standard"],
-      ["setLoopEnabled", true, undefined],
     ]);
   });
 });

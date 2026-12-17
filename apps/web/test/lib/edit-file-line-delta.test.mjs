@@ -30,14 +30,6 @@ test("preview skips LCS for large edits; final pass still computes", () => {
   });
 });
 
-test("create_plan partial content streams in", () => {
-  const partial = '{"name":"plan","content":"line one';
-  assert.deepEqual(toolLineDeltaFromArgumentsJson("create_plan", partial), {
-    added: 1,
-    removed: 0,
-  });
-});
-
 test("toolLineDeltaFromRequest counts apply_patch marker lines", () => {
   const request = {
     name: "apply_patch",

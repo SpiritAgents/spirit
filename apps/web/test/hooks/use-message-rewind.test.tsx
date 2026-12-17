@@ -104,7 +104,6 @@ function RewindHarness({
             rewindBusy={busyAction === "rewind"}
             models={[]}
             activeModel={{ providerId: "", name: "" }}
-            agentMode="agent"
             onContinue={() => {}}
             onRewindStart={rewind.startMessageRewind}
             onRewindSegmentsChange={(segments) =>
@@ -118,7 +117,6 @@ function RewindHarness({
             onRewindDrop={rewind.handleRewindComposerDrop}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
-            onAgentModeChange={() => {}}
             readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
             readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
             readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}

@@ -7,12 +7,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TFunction } from "i18next";
 
-import {
-  ComposerSurface,
-  emptySegments,
-  type DesktopAgentMode,
-  type RichSegment,
-} from "@spiritagent/ui/composer";
+import { ComposerSurface, emptySegments, type RichSegment } from "@spiritagent/ui/composer";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
@@ -55,19 +50,14 @@ let selectionRect = new DOMRect();
 function ComposerControllerHarness({
   initialSegments = emptySegments(),
   initialCursor = 0,
-  onSaveSettingsPatch,
 }: {
   initialSegments?: RichSegment[];
   initialCursor?: number;
-  onSaveSettingsPatch: (patch: { agentMode?: DesktopAgentMode }) => void;
 }) {
   const [segments, setSegments] = useState<RichSegment[]>(initialSegments);
-  const [agentMode, setAgentMode] = useState<DesktopAgentMode>("agent");
-  const [agentModeChipDismissed, setAgentModeChipDismissed] = useState(false);
 
   const runtime = {
     settings: {
-      agentMode,
       activeModel: model.ref,
       theme: "system",
       uiLocale: "en-US",
@@ -77,16 +67,7 @@ function ComposerControllerHarness({
     setComposerSegments: setSegments,
     composerLocalFileAttachments: [],
     setComposerLocalFileAttachments: () => {},
-    agentModeChipDismissed,
-    setAgentModeChipDismissed,
     busyAction: null,
-    saveSettingsPatch: async (patch: { agentMode?: DesktopAgentMode }) => {
-      onSaveSettingsPatch(patch);
-      if (patch.agentMode) {
-        setAgentMode(patch.agentMode);
-      }
-    },
-    setLoopEnabled: async () => {},
     submitApproval: async () => {},
     primeWorkspaceFileReferenceIndex,
     getWorkspaceFileReferenceIndex,
@@ -104,12 +85,10 @@ function ComposerControllerHarness({
     conversation: {
       messages: [],
       isBusy: false,
-      loopEnabled: false,
       pendingToolApproval: null,
     },
     config: {
       activeModel: model.ref,
-      agentMode,
       models: [],
     },
     skills: [],
@@ -141,7 +120,6 @@ function ComposerControllerHarness({
       <UiTestProviders>
         <div>
           <button type="button">Before Composer</button>
-          <span data-testid="agent-mode">{agentMode}</span>
           <ComposerSurface
             segments={controller.composerSegments}
             onSegmentsChange={controller.setComposerSegments}
@@ -149,15 +127,12 @@ function ComposerControllerHarness({
             placeholder="Message"
             models={[model]}
             activeModel={model.ref}
-            agentMode={agentMode}
-            loopEnabled={false}
             canSend={false}
             busy={false}
             richInputRef={controller.composerRichInputRef}
             onSubmit={() => {}}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
-            onAgentModeChange={controller.handleComposerAgentModeChange}
             onKeyDown={controller.handleComposerKeyDown}
             onSelectionChange={(selectionStart) => {
               if (selectionStart !== null) {
@@ -203,12 +178,10 @@ afterEach(() => {
 });
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {
-  const onSaveSettingsPatch = vi.fn();
   render(
     <ComposerControllerHarness
-      initialSegments={[{ kind: "text", value: "/pl" }]}
+      initialSegments={[{ kind: "text", value: "/co" }]}
       initialCursor={3}
-      onSaveSettingsPatch={onSaveSettingsPatch}
     />,
   );
   await flush();
@@ -227,8 +200,7 @@ test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain
   });
 
   expect(shiftTab.defaultPrevented).toBe(false);
-  expect(onSaveSettingsPatch).not.toHaveBeenCalled();
-  expect(screen.getByTestId("agent-mode").textContent).toBe("agent");
+  expect(textbox.textContent).toBe("/co");
 
   const plainTab = new KeyboardEvent("keydown", {
     key: "Tab",
@@ -241,17 +213,14 @@ test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain
   });
 
   expect(plainTab.defaultPrevented).toBe(true);
-  expect(onSaveSettingsPatch).toHaveBeenCalledWith({ agentMode: "plan" });
-  expect(screen.getByTestId("agent-mode").textContent).toBe("plan");
+  expect(textbox.textContent).toContain("/compact");
 });
 
 test("Shift+Tab is not swallowed while @ file suggestions are open, whereas plain Tab still applies", async () => {
-  const onSaveSettingsPatch = vi.fn();
   render(
     <ComposerControllerHarness
       initialSegments={[{ kind: "text", value: "@READ" }]}
       initialCursor={5}
-      onSaveSettingsPatch={onSaveSettingsPatch}
     />,
   );
   await flush();
@@ -270,7 +239,6 @@ test("Shift+Tab is not swallowed while @ file suggestions are open, whereas plai
   });
 
   expect(shiftTab.defaultPrevented).toBe(false);
-  expect(onSaveSettingsPatch).not.toHaveBeenCalled();
 
   const plainTab = new KeyboardEvent("keydown", {
     key: "Tab",

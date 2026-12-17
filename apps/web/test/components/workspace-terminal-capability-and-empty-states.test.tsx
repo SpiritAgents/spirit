@@ -88,7 +88,6 @@ describe("Workspace Terminal capability gating and padded empty states", () => {
               <WorkspaceToolsDock
                 workspaceRoot="/workspace"
                 sessionKey="session-1"
-                plan={{ path: "", exists: false }}
                 tabs={[]}
                 activeTabId=""
                 onTabsChange={onTabsChange}
@@ -150,7 +149,6 @@ describe("Workspace Terminal capability gating and padded empty states", () => {
               <WorkspaceToolsDock
                 workspaceRoot="/workspace"
                 sessionKey="session-1"
-                plan={{ path: "", exists: false }}
                 tabs={[]}
                 activeTabId=""
                 onTabsChange={onTabsChange}
@@ -218,11 +216,7 @@ describe("Workspace Terminal capability gating and padded empty states", () => {
 
     render(
       <UiTestProviders>
-        <WorkspaceFilesPanel
-          workspaceRoot=""
-          plan={{ path: "", exists: false }}
-          listExplorerChildren={noopListExplorerChildren}
-        />
+        <WorkspaceFilesPanel workspaceRoot="" listExplorerChildren={noopListExplorerChildren} />
       </UiTestProviders>,
     );
     const filesStatus = screen.getByRole("status");

@@ -12,14 +12,6 @@ export function isSpiritChipPayload(value: RichSegment): value is SpiritChipPayl
   return value.kind !== "text";
 }
 
-// The node layer cannot access ComposerChipLabelsContext (the host may localize labels), so clipboard text always uses the default English labels
-const CHIP_KIND_DEFAULT_LABEL = {
-  plan: "Plan",
-  ask: "Ask",
-  debug: "Debug",
-  loop: "Loop",
-} as const;
-
 /** Canonical clipboard text for a chip: what Lexical copy / selection text should carry. */
 export function spiritChipPlainText(payload: SpiritChipPayload): string {
   switch (payload.kind) {
@@ -53,11 +45,6 @@ export function spiritChipPlainText(payload: SpiritChipPayload): string {
       );
     case "messageQuote":
       return formatMessageQuoteChipLabel(payload.attachment.selectedText);
-    case "loop":
-    case "plan":
-    case "ask":
-    case "debug":
-      return CHIP_KIND_DEFAULT_LABEL[payload.kind];
     default: {
       const _exhaustive: never = payload;
       return _exhaustive;

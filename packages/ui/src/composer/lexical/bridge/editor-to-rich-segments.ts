@@ -13,7 +13,6 @@ import {
   type RichSegment,
 } from "../../composer-segment-model.js";
 import { $isSpiritChipNode } from "../nodes/spirit-chip-node.js";
-import { $isSpiritParagraphNode } from "../nodes/spirit-paragraph-node.js";
 
 function paragraphChildrenToSegments(paragraph: ElementNode): RichSegment[] {
   const out: RichSegment[] = [];
@@ -60,7 +59,7 @@ export function editorStateToRichSegments(editor: LexicalEditor): RichSegment[] 
     const root = $getRoot();
     const firstChild = root.getFirstChild();
 
-    if (!$isSpiritParagraphNode(firstChild) && !$isParagraphNode(firstChild)) {
+    if (!$isParagraphNode(firstChild)) {
       segments = emptySegments();
       return;
     }

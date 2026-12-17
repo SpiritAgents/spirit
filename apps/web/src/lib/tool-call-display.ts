@@ -74,7 +74,6 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   todo_list: "tool.todoList",
   tool_call: "tool.lazyCall",
   fetch_mcp_resource: "tool.fetchMcpResource",
-  create_plan: "tool.create",
   create_automation: "tool.create",
   [EXECUTE_TOOL_NAME]: "tool.execute",
 };

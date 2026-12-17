@@ -44,7 +44,7 @@ const EXPLORE_TOOLS = new Set([
   "todo_list",
 ]);
 
-const CREATE_TOOLS = new Set(["create_file", "create_plan", "create_automation"]);
+const CREATE_TOOLS = new Set(["create_file", "create_automation"]);
 
 const EDIT_TOOLS = new Set(["edit_file", "todo_write", "dream_update", "dream_record"]);
 
@@ -54,7 +54,7 @@ const DELETE_TOOLS = new Set(["delete_file", "dream_delete"]);
  * Tool calls that update dedicated surfaces (TODO panel, finish notice) instead of rendering as
  * cards or counting in group summaries.
  */
-export const HIDDEN_TOOL_NAMES = new Set(["finish_task", "todo_write"]);
+export const HIDDEN_TOOL_NAMES = new Set(["todo_write"]);
 
 /**
  * Tools excluded from process card grouping (rendered inline outside the process card).

@@ -41,7 +41,6 @@ function makeSnapshot(overrides?: {
       activeModel: { providerId: "prov-1", name: "model-a" },
       models: [],
       providers: [],
-      agentMode: "agent",
     },
     remoteControl: {
       config: { enabled: false, host: "127.0.0.1", port: 7788 },

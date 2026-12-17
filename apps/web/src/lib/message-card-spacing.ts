@@ -22,10 +22,7 @@ export function isGrayMetaLeadingMessage(
   // A pending row without body or tool renders at most the live Thinking placeholder, which
   // keeps the meta rhythm before its reasoning text arrives.
   return Boolean(
-    message.pending ||
-    message.aux?.thinking?.trim() ||
-    message.aux?.compaction?.trim() ||
-    message.aux?.finishTaskNotice?.trim(),
+    message.pending || message.aux?.thinking?.trim() || message.aux?.compaction?.trim(),
   );
 }
 
@@ -44,11 +41,7 @@ export function isGrayMetaTrailingMessage(
   if (message.tool) {
     return isMinimalToolCallMessage(message);
   }
-  return Boolean(
-    message.aux?.thinking?.trim() ||
-    message.aux?.compaction?.trim() ||
-    message.aux?.finishTaskNotice?.trim(),
-  );
+  return Boolean(message.aux?.thinking?.trim() || message.aux?.compaction?.trim());
 }
 
 export function shouldTightenAfterPreviousMetaMessage(

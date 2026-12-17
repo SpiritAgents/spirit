@@ -1,6 +1,6 @@
 import { Compose } from "@spiritagent/icons/compose";
 import { Search } from "@spiritagent/icons/search";
-import { Eye, ListTree, Play } from "lucide-react";
+import { Eye, ListTree } from "lucide-react";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -29,10 +29,6 @@ export type WorkspaceFilesExplorerToolbarProps = {
   markdownViewMode: MarkdownViewMode;
   onToggleMarkdownViewMode: (value: string) => void;
   docReady: boolean;
-  docReadOnly: boolean;
-  showStartImplementing: boolean;
-  startImplementingDisabled: boolean;
-  onStartImplementing?: () => void;
 };
 
 export function WorkspaceFilesExplorerToolbar({
@@ -47,10 +43,6 @@ export function WorkspaceFilesExplorerToolbar({
   markdownViewMode,
   onToggleMarkdownViewMode,
   docReady,
-  docReadOnly,
-  showStartImplementing,
-  startImplementingDisabled,
-  onStartImplementing,
 }: WorkspaceFilesExplorerToolbarProps) {
   const { t } = useTranslation();
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -178,7 +170,7 @@ export function WorkspaceFilesExplorerToolbar({
                   asChild
                   tabStopId="edit"
                   active={markdownViewMode === "edit"}
-                  focusable={docReady && !docReadOnly}
+                  focusable={docReady}
                 >
                   <Toggle
                     variant="default"
@@ -194,10 +186,8 @@ export function WorkspaceFilesExplorerToolbar({
                     aria-checked={markdownViewMode === "edit"}
                     aria-pressed={undefined}
                     aria-label={t("workspace.markdownEdit")}
-                    title={
-                      docReadOnly ? t("workspace.currentDocReadOnly") : t("workspace.markdownEdit")
-                    }
-                    disabled={!docReady || docReadOnly}
+                    title={t("workspace.markdownEdit")}
+                    disabled={!docReady}
                   >
                     <Compose className="size-3.5" aria-hidden strokeWidth={1.75} />
                     {t("workspace.edit")}
@@ -205,18 +195,6 @@ export function WorkspaceFilesExplorerToolbar({
                 </RovingFocusItem>
               </div>
             </RovingFocusGroup>
-          ) : null}
-          {showStartImplementing ? (
-            <button
-              type="button"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none enabled:hover:bg-canvas-hover enabled:hover:text-chrome-emphasis focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
-              disabled={startImplementingDisabled}
-              aria-label={t("workspace.startImplementing")}
-              title={t("workspace.startImplementing")}
-              onClick={onStartImplementing}
-            >
-              <Play className="size-3.5" aria-hidden strokeWidth={1.75} />
-            </button>
           ) : null}
         </div>
       ) : null}

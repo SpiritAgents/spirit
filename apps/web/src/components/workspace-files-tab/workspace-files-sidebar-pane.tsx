@@ -13,7 +13,6 @@ import { useIsRtl } from "@/lib/direction";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
 import type {
-  PlanSnapshot,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
   WorkspaceExplorerListResult,
@@ -22,7 +21,6 @@ import type { SearchHighlightSession } from "./types";
 
 export type WorkspaceFilesSidebarPaneProps = {
   workspaceRoot: string;
-  plan: PlanSnapshot;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
   gitRevision?: number;
   selectedEntryKey: string | null;
@@ -38,7 +36,6 @@ export type WorkspaceFilesSidebarPaneProps = {
     request: WorkspaceContentSearchRequest,
   ) => Promise<WorkspaceContentSearchResult>;
   onOpenFile: (relativePath: string) => void;
-  onOpenPlan: () => void;
   onWorkspaceEntryRemapped: (oldRelativePath: string, newRelativePath: string) => void;
   onWorkspaceEntryDeleted: (relativePath: string) => void;
   onWorkspaceFileAddToThread?: (relativePath: string) => void;
@@ -53,7 +50,6 @@ export type WorkspaceFilesSidebarPaneProps = {
 
 export function WorkspaceFilesSidebarPane({
   workspaceRoot,
-  plan,
   listExplorerChildren,
   gitRevision,
   selectedEntryKey,
@@ -67,7 +63,6 @@ export function WorkspaceFilesSidebarPane({
   directoryRevealNonce,
   searchWorkspaceContent,
   onOpenFile,
-  onOpenPlan,
   onWorkspaceEntryRemapped,
   onWorkspaceEntryDeleted,
   onWorkspaceFileAddToThread,
@@ -115,14 +110,12 @@ export function WorkspaceFilesSidebarPane({
           >
             <WorkspaceFilesPanel
               workspaceRoot={workspaceRoot}
-              plan={plan}
               listExplorerChildren={listExplorerChildren}
               gitRevision={gitRevision}
               selectedEntryKey={selectedEntryKey}
               expandDirectoryPath={directoryRevealPath}
               expandDirectoryNonce={directoryRevealNonce}
               onOpenFile={onOpenFile}
-              onOpenPlan={onOpenPlan}
               onWorkspaceEntryRenamed={onWorkspaceEntryRemapped}
               onWorkspaceEntryMoved={onWorkspaceEntryRemapped}
               onWorkspaceEntryDeleted={onWorkspaceEntryDeleted}

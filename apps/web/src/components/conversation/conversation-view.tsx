@@ -28,7 +28,6 @@ import {
   segmentsToPlainText,
   syncSegmentsFromExternalValue,
   type ComposerRichInputHandle,
-  type DesktopAgentMode,
   type BrowserElementAttachment,
 } from "@spiritagent/ui/composer";
 import { CONVERSATION_GUTTER_X, CONVERSATION_MAX_W } from "@/lib/conversation-layout-constants";
@@ -96,7 +95,6 @@ export type ConversationListSectionProps = {
   models: DesktopSnapshot["config"]["models"];
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
   onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
-  onOpenPlan: (() => void) | undefined;
   onStartMessageRewind: (message: ConversationMessageSnapshot, listIndex: number) => void;
   onForkMessage: (message: ConversationMessageSnapshot, listIndex: number) => void;
   onSubmitMessageRewind: () => void;
@@ -105,7 +103,6 @@ export type ConversationListSectionProps = {
   onRewindPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onRewindDragOver: (event: ReactDragEvent<HTMLElement>) => void;
   onRewindDrop: (event: ReactDragEvent<HTMLElement>) => void;
-  onComposerAgentModeChange: (mode: DesktopAgentMode) => void;
 };
 
 export type ComposerDockSectionProps = {
@@ -155,7 +152,6 @@ export type ComposerDockSectionProps = {
   onDismissSlashSuggestions: () => void;
   composerCursorCodeUnits: number;
   composerPlaceholder: string;
-  composerAgentModeChipPlaceholder?: string;
   composerCanSend: boolean;
   composerHasPayload: boolean;
   composerBusy: boolean;
@@ -163,7 +159,6 @@ export type ComposerDockSectionProps = {
   composerBrowserElementAttachments: BrowserElementAttachment[];
   onComposerBrowserElementAttachmentsChange: (attachments: BrowserElementAttachment[]) => void;
   onSubmitComposerMessage: () => void;
-  onComposerAgentModeChange: (mode: DesktopAgentMode) => void;
   composerRichInputRef: RefObject<ComposerRichInputHandle | null>;
   onMessageQuoteAddToThread: (attachment: MessageQuoteAttachment) => void;
   onComposerKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
@@ -990,10 +985,8 @@ export function ConversationView({
                           activeModel={
                             snapshot?.config.activeModel ?? list.runtime.settings.activeModel
                           }
-                          agentMode={list.runtime.settings.agentMode}
                           onOpenSubagentViewer={list.onOpenSubagentViewer}
                           onOpenReadFile={list.onOpenReadFile}
-                          onOpenPlan={list.onOpenPlan}
                           onStartMessageRewind={list.onStartMessageRewind}
                           onForkMessage={list.onForkMessage}
                           onSubmitMessageRewind={list.onSubmitMessageRewind}
@@ -1002,7 +995,6 @@ export function ConversationView({
                           onRewindPaste={list.onRewindPaste}
                           onRewindDragOver={list.onRewindDragOver}
                           onRewindDrop={list.onRewindDrop}
-                          onComposerAgentModeChange={list.onComposerAgentModeChange}
                           moveBackgroundShortcutTarget={split.moveBackgroundShortcutTarget}
                         />
                         <div
@@ -1074,7 +1066,6 @@ export function ConversationView({
                   onDismissSlashSuggestions={composerDock.onDismissSlashSuggestions}
                   composerCursorCodeUnits={composerDock.composerCursorCodeUnits}
                   composerPlaceholder={composerDock.composerPlaceholder}
-                  composerAgentModeChipPlaceholder={composerDock.composerAgentModeChipPlaceholder}
                   composerCanSend={composerDock.composerCanSend}
                   composerHasPayload={composerDock.composerHasPayload}
                   composerBusy={composerDock.composerBusy}
@@ -1085,7 +1076,6 @@ export function ConversationView({
                     composerDock.onComposerBrowserElementAttachmentsChange
                   }
                   onSubmitComposerMessage={composerDock.onSubmitComposerMessage}
-                  onComposerAgentModeChange={composerDock.onComposerAgentModeChange}
                   composerRichInputRef={composerDock.composerRichInputRef}
                   onComposerKeyDown={composerDock.onComposerKeyDown}
                   onComposerCursorCodeUnitsChange={composerDock.onComposerCursorCodeUnitsChange}

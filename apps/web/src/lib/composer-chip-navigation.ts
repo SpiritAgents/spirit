@@ -41,7 +41,6 @@ export type ComposerChipNavigateAction =
       directory?: boolean;
     }
   | { type: "open-external-file"; absolutePath: string }
-  | { type: "open-plan" }
   | { type: "focus-tab"; tabId: string }
   | { type: "open-git"; preferTabId?: string }
   | { type: "open-url"; url: string; sourceTabId?: string }
@@ -193,11 +192,6 @@ export function resolveComposerChipNavigate(
       const path = target.path.trim();
       if (!path) {
         return { navigable: false };
-      }
-      // Plan identity travels with the chip (segment isPlan / navigate meta); it never
-      // depends on which session currently owns the foreground plan file.
-      if (target.isPlan === true) {
-        return { navigable: true, action: { type: "open-plan" } };
       }
       return workspaceFileAction(path, env.tabs, target.sourceTabId, {
         directory: isWorkspaceDirectoryChipPath(path),

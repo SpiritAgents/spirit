@@ -1,5 +1,4 @@
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import type { FontPreference } from "@/lib/font";
 import type { TranslucencyPreference } from "@/lib/translucency";
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
@@ -47,7 +46,6 @@ export type SettingsFormState = {
   trayIcon: boolean;
   /** Whether first-run onboarding (OOBE) has completed. */
   onboardingCompleted: boolean;
-  agentMode: DesktopAgentMode;
   webHostEnabled: boolean;
   webHostHost: string;
   webHostPort: number;

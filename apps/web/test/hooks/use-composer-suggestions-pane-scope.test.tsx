@@ -4,7 +4,6 @@ import "../components/setup";
 
 import { act, renderHook } from "@testing-library/react";
 import type { RefObject } from "react";
-import type { TFunction } from "i18next";
 import { expect, test, vi } from "vitest";
 
 import { useComposerSuggestions } from "@/hooks/composer/use-composer-suggestions";
@@ -16,9 +15,6 @@ function makeRuntimeStub(): DesktopRuntime {
   return {
     busyAction: null,
     sessions: [],
-    setLoopEnabled: vi.fn(async () => true),
-    saveSettingsPatch: vi.fn(async () => true),
-    setAgentModeChipDismissed: vi.fn(),
     forkSession: vi.fn(async () => true),
     sendMessage: vi.fn(async () => true),
     primeWorkspaceFileReferenceIndex: vi.fn(async () => {}),
@@ -47,7 +43,6 @@ function makeSnapshot(): DesktopSnapshot {
         { id: 2, role: "assistant", content: "Reply", pending: false },
       ],
       isBusy: false,
-      loopEnabled: false,
       approvalLevel: "default",
     },
   } as unknown as DesktopSnapshot;
@@ -59,17 +54,13 @@ function makeRichInputRef(): RefObject<ComposerRichInputHandle | null> {
       focus: vi.fn(),
       removeSkillSlashQuery: vi.fn(),
       replaceSkillSlashQuery: vi.fn(),
-      insertLoopChip: vi.fn(),
-      insertPlanChip: vi.fn(),
-      insertAskChip: vi.fn(),
-      insertDebugChip: vi.fn(),
       insertWorkspaceFileReference: vi.fn(),
       insertSessionReference: vi.fn(),
     } as unknown as ComposerRichInputHandle,
   };
 }
 
-test("scopes /loop, /fork, /compact, and /export-session to paneSessionId when isolated", () => {
+test("scopes /fork, /compact, and /export-session to paneSessionId when isolated", () => {
   const runtime = makeRuntimeStub();
   const snapshot = makeSnapshot();
 
@@ -77,7 +68,6 @@ test("scopes /loop, /fork, /compact, and /export-session to paneSessionId when i
     useComposerSuggestions({
       runtime,
       snapshot,
-      t: ((key: string) => key) as unknown as TFunction,
       activeSessionReadOnly: false,
       isPaneIsolated: true,
       paneSessionId: "sess-pane-2",
@@ -94,12 +84,6 @@ test("scopes /loop, /fork, /compact, and /export-session to paneSessionId when i
   );
 
   act(() => {
-    result.current.applySlashSuggestionItem({
-      id: "loop",
-      kind: "loop",
-      alias: "/loop",
-      name: "Loop",
-    });
     result.current.applyForkSlash();
     result.current.runActionPaletteItem({
       id: "compact",
@@ -117,7 +101,6 @@ test("scopes /loop, /fork, /compact, and /export-session to paneSessionId when i
     });
   });
 
-  expect(runtime.setLoopEnabled).toHaveBeenCalledWith(true, "sess-pane-2");
   expect(runtime.forkSession).toHaveBeenCalledWith({ messageId: 2, sessionId: "sess-pane-2" });
   expect(runtime.sendMessage).toHaveBeenNthCalledWith(1, {
     text: "/compact",
@@ -137,7 +120,6 @@ test("omits paneSessionId when pane is not isolated", () => {
     useComposerSuggestions({
       runtime,
       snapshot,
-      t: ((key: string) => key) as unknown as TFunction,
       activeSessionReadOnly: false,
       isPaneIsolated: false,
       paneSessionId: "sess-pane-2",
@@ -154,12 +136,6 @@ test("omits paneSessionId when pane is not isolated", () => {
   );
 
   act(() => {
-    result.current.applySlashSuggestionItem({
-      id: "loop",
-      kind: "loop",
-      alias: "/loop",
-      name: "Loop",
-    });
     result.current.applyForkSlash();
     result.current.runActionPaletteItem({
       id: "compact",
@@ -170,7 +146,6 @@ test("omits paneSessionId when pane is not isolated", () => {
     });
   });
 
-  expect(runtime.setLoopEnabled).toHaveBeenCalledWith(true, undefined);
   expect(runtime.forkSession).toHaveBeenCalledWith({ messageId: 2 });
   expect(runtime.sendMessage).toHaveBeenCalledWith({ text: "/compact" });
 });

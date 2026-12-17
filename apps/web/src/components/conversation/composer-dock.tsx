@@ -29,7 +29,6 @@ import { PendingQuestionsCard } from "@/components/pending-questions-card";
 import { SkillSlashMenu } from "@/components/skill-slash-menu";
 import { WorkLocationMenu } from "@/components/work-location-menu";
 import { WorkspaceFileReferenceMenu } from "@/components/workspace-file-reference-menu";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import type { BrowserElementAttachment } from "@spiritagent/ui/composer";
 import {
   CONVERSATION_GUTTER_NEG_X,
@@ -88,7 +87,7 @@ export type ComposerDockProps = {
   onFileReferenceSelectedIndexChange: (index: number) => void;
   fileReferenceMenuView: import("@/lib/composer-at-reference-demo").AtReferenceMenuView;
   atReferenceMenuItems: import("@/lib/composer-at-reference-demo").AtReferenceMenuItem[];
-  onApplyFileReferenceSuggestion: (path: string, options?: { isPlan?: boolean }) => void;
+  onApplyFileReferenceSuggestion: (path: string) => void;
   onApplySessionReferenceSuggestion: (session: {
     path: string;
     title: string;
@@ -106,7 +105,6 @@ export type ComposerDockProps = {
   onDismissSlashSuggestions: () => void;
   composerCursorCodeUnits: number;
   composerPlaceholder: string;
-  composerAgentModeChipPlaceholder?: string;
   composerCanSend: boolean;
   composerHasPayload: boolean;
   composerBusy: boolean;
@@ -115,7 +113,6 @@ export type ComposerDockProps = {
   composerBrowserElementAttachments: BrowserElementAttachment[];
   onComposerBrowserElementAttachmentsChange: (attachments: BrowserElementAttachment[]) => void;
   onSubmitComposerMessage: () => void;
-  onComposerAgentModeChange: (mode: DesktopAgentMode) => void;
   composerRichInputRef: RefObject<ComposerRichInputHandle | null>;
   onComposerKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onComposerCursorCodeUnitsChange: (selectionStart: number) => void;
@@ -189,7 +186,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     onDismissSlashSuggestions,
     composerCursorCodeUnits,
     composerPlaceholder,
-    composerAgentModeChipPlaceholder,
     composerCanSend,
     composerHasPayload,
     composerBusy,
@@ -198,7 +194,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     composerBrowserElementAttachments,
     onComposerBrowserElementAttachmentsChange,
     onSubmitComposerMessage,
-    onComposerAgentModeChange,
     composerRichInputRef,
     onComposerKeyDown,
     onComposerCursorCodeUnitsChange,
@@ -651,9 +646,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     composerBrowserElementAttachments,
                     onComposerBrowserElementAttachmentsChange,
                     composerPlaceholder,
-                    composerAgentModeChipPlaceholder,
                     composerLocalFileAttachments,
-                    onComposerAgentModeChange,
                     onComposerKeyDown,
                     onComposerCursorCodeUnitsChange,
                     composerCanSend,

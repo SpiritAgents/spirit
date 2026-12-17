@@ -46,7 +46,6 @@ function createBaseSnapshot(): DesktopSnapshot {
       systemNotifications: true,
       trayIcon: true,
       onboardingCompleted: true,
-      agentMode: "agent",
     },
     remoteControl: {
       config: { enabled: false, host: "127.0.0.1", port: 7788 },
@@ -63,7 +62,6 @@ function createBaseSnapshot(): DesktopSnapshot {
     marketplaceCatalogs: {},
     marketplaceCatalogAll: [],
     extensionCss: [],
-    plan: { path: "", exists: false },
     mcpStatus: { connectedCount: 0, totalCount: 0, servers: [] },
     mcpServers: [],
     hooksList: [],
@@ -74,7 +72,6 @@ function createBaseSnapshot(): DesktopSnapshot {
     conversation: {
       revision: 1,
       isBusy: true,
-      loopEnabled: false,
       approvalLevel: "default",
       pendingImagePaths: [],
       pendingMcpResources: [],
@@ -147,7 +144,6 @@ vi.mock("@/host-api", () => ({
 
 const EMPTY_MESSAGES: DesktopSnapshot["conversation"]["messages"] = [];
 const EMPTY_EXTENSIONS: DesktopSnapshot["extensionsList"] = [];
-const EMPTY_PLAN: DesktopSnapshot["plan"] = { path: "", exists: false };
 
 beforeEach(() => {
   liveListeners.clear();
@@ -217,7 +213,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
     workspaceRoot: string;
     sessionKey: string;
     extensionsList: DesktopSnapshot["extensionsList"];
-    plan: DesktopSnapshot["plan"];
     gitSnapshot: DesktopSnapshot["git"] | undefined;
     onBrowserElementPicked: (attachment: never) => void | Promise<void>;
     onWorkspaceFileAddToThread: (relativePath: string, sourceTabId?: string) => void;
@@ -298,7 +293,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
           workspaceRoot={snapshot?.workspaceRoot ?? ""}
           sessionKey={snapshot?.activeSession?.sessionId ?? ""}
           extensionsList={snapshot?.extensionsList ?? EMPTY_EXTENSIONS}
-          plan={snapshot?.plan ?? EMPTY_PLAN}
           gitSnapshot={snapshot?.git}
           onBrowserElementPicked={composerInsert.handleBrowserElementPicked}
           onWorkspaceFileAddToThread={composerInsert.handleWorkspaceFileAddToThread}
@@ -338,7 +332,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
       revision: i + 1,
       conversationHead: {
         isBusy: true,
-        loopEnabled: false,
         approvalLevel: "default",
         pendingImagePaths: [],
         pendingMcpResources: [],

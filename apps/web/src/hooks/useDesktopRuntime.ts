@@ -5,12 +5,9 @@ import {
   parseTranslucencyPreference,
 } from "@spiritagent/api/lib/translucency";
 import {
-  buildPostSendComposerSegments,
   emptySegments,
-  isAgentModeChipKind,
   syncSegmentsFromExternalValue,
   type ComposerLocalFileAttachmentView,
-  type DesktopAgentMode,
   type RichSegment,
 } from "@spiritagent/ui/composer";
 import { emptyModelRef } from "@spiritagent/ui/model-picker";
@@ -93,7 +90,6 @@ function confirmedSettingsFromSnapshot(
     systemNotifications: next.config.systemNotifications !== false,
     trayIcon: next.config.trayIcon !== false,
     onboardingCompleted: next.config.onboardingCompleted === true,
-    agentMode: (effectiveNext.config.agentMode ?? "agent") as DesktopAgentMode,
     webHostEnabled: next.remoteControl.config.enabled,
     webHostHost: next.remoteControl.config.host,
     webHostPort: next.remoteControl.config.port,
@@ -136,7 +132,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     systemNotifications: true,
     trayIcon: true,
     onboardingCompleted: false,
-    agentMode: "agent",
     webHostEnabled: false,
     webHostHost: "127.0.0.1",
     webHostPort: 7788,
@@ -167,8 +162,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   const [composerLocalFileAttachments, setComposerLocalFileAttachmentsState] = useState<
     ComposerLocalFileAttachmentView[]
   >([]);
-  const [agentModeChipDismissed, setAgentModeChipDismissedState] = useState(false);
-  const agentModeChipDismissedRef = useRef(false);
   const sessionNavigationGenerationRef = useRef(0);
   const busyActionRef = useRef<BusyAction>("");
   const paneWorkspaceBusySessionIdRef = useRef<string | null>(null);
@@ -225,12 +218,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     setPaneWorkspaceBusySessionIdState(resolved);
   }, []);
 
-  const setAgentModeChipDismissedInternal = useCallback((next: SetStateAction<boolean>) => {
-    const resolved = typeof next === "function" ? next(agentModeChipDismissedRef.current) : next;
-    agentModeChipDismissedRef.current = resolved;
-    setAgentModeChipDismissedState(resolved);
-  }, []);
-
   const sessionUiKey = useCallback(
     (sessionKey: string | undefined) => sessionKey?.trim() || "",
     [],
@@ -248,14 +235,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     draftDirtySessionKeyRef.current = key;
     scheduleDraftPersistRef.current?.();
   }, [sessionUiKey]);
-
-  const setAgentModeChipDismissed = useCallback(
-    (next: SetStateAction<boolean>) => {
-      setAgentModeChipDismissedInternal(next);
-      markCurrentSessionDraftDirty();
-    },
-    [markCurrentSessionDraftDirty, setAgentModeChipDismissedInternal],
-  );
 
   const setSettings = useCallback((next: SetStateAction<SettingsFormState>) => {
     const resolved = typeof next === "function" ? next(settingsRef.current) : next;
@@ -310,36 +289,29 @@ export function useDesktopRuntime(): DesktopRuntime {
     [],
   );
 
-  const resetComposerAfterSend = useCallback(
-    (agentMode: DesktopAgentMode, options?: { loopEnabled?: boolean }) => {
-      const loopEnabled =
-        options?.loopEnabled ?? snapshotRef.current?.conversation.loopEnabled === true;
-      const segments = buildPostSendComposerSegments(agentMode, loopEnabled);
-      const key = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
+  const resetComposerAfterSend = useCallback(() => {
+    const segments = emptySegments();
+    const key = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
 
-      setComposerSegments(segments);
-      draftDirtySessionKeyRef.current = null;
-      setComposerLocalFileAttachmentsState([]);
-      setAgentModeChipDismissedInternal(false);
+    setComposerSegments(segments);
+    draftDirtySessionKeyRef.current = null;
+    setComposerLocalFileAttachmentsState([]);
 
-      if (!key) {
-        return;
-      }
+    if (!key) {
+      return;
+    }
 
-      const cached = sessionUiCacheRef.current.get(key);
-      sessionUiCacheRef.current.set(key, {
-        composerSegments: segments,
-        questionDrafts: cached?.questionDrafts ?? {},
-        localFilePaths: [],
-        agentModeChipDismissed: false,
-      });
-      persistSessionUiDraft(key, {
-        localFilePaths: [],
-        composerSegments: segments,
-      });
-    },
-    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
-  );
+    const cached = sessionUiCacheRef.current.get(key);
+    sessionUiCacheRef.current.set(key, {
+      composerSegments: segments,
+      questionDrafts: cached?.questionDrafts ?? {},
+      localFilePaths: [],
+    });
+    persistSessionUiDraft(key, {
+      localFilePaths: [],
+      composerSegments: segments,
+    });
+  }, [sessionUiKey, setComposerSegments]);
 
   const stashSessionUi = useCallback(
     (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
@@ -356,7 +328,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         composerSegments: currentComposerSegments,
         questionDrafts,
         localFilePaths: pathsFromComposerAttachments(composerLocalFileAttachments),
-        agentModeChipDismissed,
       };
       sessionUiCacheRef.current.set(key, state);
       persistSessionUiDraft(key, {
@@ -367,13 +338,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         draftDirtySessionKeyRef.current = null;
       }
     },
-    [
-      agentModeChipDismissed,
-      composerDraftStore,
-      composerLocalFileAttachments,
-      questionDrafts,
-      sessionUiKey,
-    ],
+    [composerDraftStore, composerLocalFileAttachments, questionDrafts, sessionUiKey],
   );
 
   const restoreSessionUi = useCallback(
@@ -385,7 +350,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         draftDirtySessionKeyRef.current = null;
         setQuestionDraftsState({});
         setComposerLocalFileAttachmentsState([]);
-        setAgentModeChipDismissedInternal(false);
         setQuestionErrorState("");
         return;
       }
@@ -395,7 +359,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         draftDirtySessionKeyRef.current = null;
         setQuestionDraftsState(cached.questionDrafts);
         setComposerLocalFileAttachmentsState(attachmentsFromPaths(cached.localFilePaths));
-        setAgentModeChipDismissedInternal(cached.agentModeChipDismissed ?? false);
         setQuestionErrorState("");
         return;
       }
@@ -404,10 +367,9 @@ export function useDesktopRuntime(): DesktopRuntime {
       draftDirtySessionKeyRef.current = null;
       setQuestionDraftsState({});
       setComposerLocalFileAttachmentsState(attachmentsFromPaths(stored?.localFilePaths ?? []));
-      setAgentModeChipDismissedInternal(false);
       setQuestionErrorState("");
     },
-    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
+    [sessionUiKey, setComposerSegments],
   );
 
   const applyComposerSeed = useCallback(
@@ -421,7 +383,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       setComposerSegments(seedSegments);
       draftDirtySessionKeyRef.current = null;
       setComposerLocalFileAttachmentsState([]);
-      setAgentModeChipDismissedInternal(false);
       if (!key || targetSnapshot.activeSession?.readOnly) {
         return;
       }
@@ -429,7 +390,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         composerSegments: seedSegments,
         questionDrafts: {},
         localFilePaths: [],
-        agentModeChipDismissed: false,
       });
       persistSessionUiDraft(key, seedPayload);
       const paneDraftKey = targetSnapshot.activeSession?.sessionId
@@ -442,7 +402,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         });
       }
     },
-    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
+    [sessionUiKey, setComposerSegments],
   );
 
   const setComposerFromPlain = useCallback(
@@ -470,7 +430,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       composerSegments: currentSegments,
       questionDrafts,
       localFilePaths,
-      agentModeChipDismissed,
     });
     persistSessionUiDraft(key, {
       localFilePaths,
@@ -665,27 +624,6 @@ export function useDesktopRuntime(): DesktopRuntime {
           field: K,
           incoming: SettingsFormState[K],
         ): SettingsFormState[K] => (isFieldInFlight(field) ? current[field] : incoming);
-        const configAgentMode = (effectiveNext.config.agentMode ?? "agent") as DesktopAgentMode;
-        // While a turn is in flight, poll may still carry the old config.agentMode; do not overwrite the optimistic agentMode set by saveSettingsPatch after the user dismissed the Chip.
-        const turnInFlight =
-          effectiveNext.conversation.isBusy === true || busyActionRef.current === "send";
-        const chipDismissed = agentModeChipDismissedRef.current;
-        let agentMode: DesktopAgentMode =
-          (turnInFlight || isFieldInFlight("agentMode")) && current.agentMode !== configAgentMode
-            ? current.agentMode
-            : configAgentMode;
-        // After saveSettingsPatch's optimistic update, while the poll snapshot has not caught up, do not overwrite the local chip mode.
-        if (
-          !chipDismissed &&
-          isAgentModeChipKind(current.agentMode) &&
-          current.agentMode !== configAgentMode
-        ) {
-          agentMode = current.agentMode;
-        }
-        // After the user removed the chip with Backspace, poll must not set settings.agentMode back to ask/plan (otherwise the agentMode effect would re-insert the chip).
-        if (chipDismissed && isAgentModeChipKind(agentMode)) {
-          agentMode = "agent";
-        }
 
         const snapshotTranslucency = parseTranslucencyPreference(next.config.translucency);
         const translucency = preserveIfInFlight("translucency", snapshotTranslucency);
@@ -733,7 +671,6 @@ export function useDesktopRuntime(): DesktopRuntime {
             "onboardingCompleted",
             next.config.onboardingCompleted === true,
           ),
-          agentMode,
           webHostEnabled: preserveIfInFlight("webHostEnabled", next.remoteControl.config.enabled),
           webHostHost: preserveIfInFlight("webHostHost", next.remoteControl.config.host),
           webHostPort: preserveIfInFlight("webHostPort", next.remoteControl.config.port),
@@ -996,7 +933,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       settingsRef,
       busyActionRef,
       paneWorkspaceBusySessionIdRef,
-      agentModeChipDismissedRef,
       webViewingSessionId,
       webViewingSessionIdRef,
       sessionNavigationGenerationRef,
@@ -1207,7 +1143,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     pendingQuestions,
     questionDrafts,
     setApprovalGuidance,
-    setAgentModeChipDismissed,
   });
 
   const hasBusySession = useMemo(
@@ -1251,7 +1186,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     paneSendBusySessionId,
     layoutNavigationPending: session.layoutNavigationPending,
     setLayoutNavigationPending: session.setLayoutNavigationPending,
-    agentModeChipDismissed,
     composerDraftStore,
     getComposerSegments,
     get composer() {
@@ -1306,7 +1240,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     setModelThinkingEnabled: providers.setModelThinkingEnabled,
     setModelServiceTier: providers.setModelServiceTier,
     setApprovalGuidance,
-    setAgentModeChipDismissed,
     setComposerLocalFileAttachments,
     setQuestionDrafts,
     setSettings,
@@ -1368,7 +1301,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     abortConversation: session.abortConversation,
     abortShell: session.abortShell,
     moveToBackground: session.moveToBackground,
-    setLoopEnabled: session.setLoopEnabled,
     setSubagentViewerTarget: session.setSubagentViewerTarget,
     setApprovalLevel: session.setApprovalLevel,
     setPendingGitBranch: git.setPendingGitBranch,
@@ -1417,7 +1349,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     rejectRemoteControlPairing: remoteControl.rejectRemoteControlPairing,
     cancelRemoteControlPairing: remoteControl.cancelRemoteControlPairing,
     sendMessage: session.sendMessage,
-    submitStartImplementing: session.submitStartImplementing,
     skipQuestions: session.skipQuestions,
     submitApproval: session.submitApproval,
     replyWorkspaceCapabilityTrust: workspace.replyWorkspaceCapabilityTrust,

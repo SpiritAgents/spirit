@@ -1,11 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
-import {
-  currentAgentModeSegment,
-  isAgentModeChipKind,
-  type ComposerRichInputHandle,
-  type DesktopAgentMode,
-} from "@spiritagent/ui/composer";
+import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import type { DesktopRuntime, QuestionDraft } from "@/hooks/useDesktopRuntime";
 import { resolveComposerDirectMediaTool } from "@/lib/composer-direct-media";
 import { resolvePaneCanSend, resolvePaneComposerBusy } from "@/lib/pane-conversation-controls";
@@ -77,7 +72,6 @@ export function useComposerController({
   const suggestions = useComposerSuggestions({
     runtime,
     snapshot,
-    t,
     activeSessionReadOnly,
     isPaneIsolated: draft.isPaneIsolated,
     paneSessionId,
@@ -134,22 +128,6 @@ export function useComposerController({
           ? t("composer.placeholderEmptySession")
           : t("composer.placeholderContinueSession");
 
-  const composerAgentModeChipPlaceholder = useMemo(() => {
-    const mode = isAgentModeChipKind(runtime.settings.agentMode)
-      ? runtime.settings.agentMode
-      : currentAgentModeSegment(draft.composerSegments);
-    if (mode === undefined || !isAgentModeChipKind(mode)) {
-      return undefined;
-    }
-    if (mode === "plan") {
-      return t("composer.placeholderWithPlanChip");
-    }
-    if (mode === "ask") {
-      return t("composer.placeholderWithAskChip");
-    }
-    return t("composer.placeholderWithDebugChip");
-  }, [draft.composerSegments, runtime.settings.agentMode, t]);
-
   const messageRewindComposerEnabled =
     !compactionDemoActive &&
     !longConversationListDemoActive &&
@@ -193,25 +171,6 @@ export function useComposerController({
     ? resolvePaneComposerBusy(snapshot, paneSendBusy)
     : runtime.busyAction === "send" || snapshot?.conversation.isBusy === true;
 
-  const handleComposerAgentModeChange = useCallback(
-    (agentMode: DesktopAgentMode) => {
-      void runtime.saveSettingsPatch({ agentMode });
-      if (agentMode === "plan" || agentMode === "ask" || agentMode === "debug") {
-        runtime.setAgentModeChipDismissed(false);
-      }
-      if (agentMode === "plan") {
-        composerRichInputRef.current?.insertPlanChip({ clearText: false });
-      } else if (agentMode === "ask") {
-        composerRichInputRef.current?.insertAskChip({ clearText: false });
-      } else if (agentMode === "debug") {
-        composerRichInputRef.current?.insertDebugChip({ clearText: false });
-      } else {
-        composerRichInputRef.current?.removeAgentModeChip();
-      }
-    },
-    [runtime],
-  );
-
   const focusComposer = useCallback(() => {
     const richInput = composerRichInputRef.current;
     if (!richInput) {
@@ -248,7 +207,6 @@ export function useComposerController({
     branchCheckoutBlockedByChanges: send.branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange: send.handleBranchCheckoutDialogOpenChange,
     composerRichInputRef,
-    handleComposerAgentModeChange,
     slashQuery: suggestions.slashQuery,
     slashSuggestions: suggestions.slashSuggestions,
     applySlashSuggestionItem: suggestions.applySlashSuggestionItem,
@@ -284,7 +242,6 @@ export function useComposerController({
     workspaceFileIndex: suggestions.workspaceFileIndex,
     recentFilePool: suggestions.recentFilePool,
     composerPlaceholder,
-    composerAgentModeChipPlaceholder,
     composerCanSend,
     composerHasPayload: draft.composerHasPayload,
     composerBusy,

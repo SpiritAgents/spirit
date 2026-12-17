@@ -16,7 +16,7 @@ export function isComposerEditorFocused(editor: LexicalEditor): boolean {
 }
 
 /**
- * Update tags for host-driven Lexical syncs (mount hydrate, controlled `segments`, mode/loop chips).
+ * Update tags for host-driven Lexical syncs (mount hydrate, controlled `segments`).
  *
  * When the editor does not currently own DOM focus, include `SKIP_DOM_SELECTION_TAG`:
  * `SKIP_SELECTION_FOCUS_TAG` only skips an explicit `root.focus()`, whereas Lexical's

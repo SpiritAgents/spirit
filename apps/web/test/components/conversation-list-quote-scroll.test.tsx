@@ -98,10 +98,8 @@ function createHarness() {
       models: [],
       providerCatalog: [],
       activeModel: { providerId: "test", name: "model-a" } satisfies ModelRef,
-      agentMode: "agent",
       onOpenSubagentViewer: undefined,
       onOpenReadFile: undefined,
-      onOpenPlan: undefined,
       onStartMessageRewind: vi.fn(),
       onSubmitMessageRewind: vi.fn(),
       onRewindRemoveLocalFileAttachment: vi.fn(),
@@ -109,7 +107,6 @@ function createHarness() {
       onRewindPaste: vi.fn(),
       onRewindDragOver: vi.fn(),
       onRewindDrop: vi.fn(),
-      onComposerAgentModeChange: vi.fn(),
       onForkMessage: vi.fn(),
       ...overrides,
     };

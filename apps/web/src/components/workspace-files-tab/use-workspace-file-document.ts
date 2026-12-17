@@ -3,14 +3,13 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import type { HostApi } from "@/host-api";
 import { workspaceContentInvalidationTouchesPath } from "@/lib/workspace-content-invalidation";
 import type {
-  PlanSnapshot,
   WorkspaceContentInvalidation,
   WorkspaceReadTextFileResult,
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
 } from "@spiritagent/api/types";
 import {
-  buildInitialDocumentState,
+  getSelectedEntryIdentity,
   buildLoadedDocFromReadResult,
   describeError,
   pathBasename,
@@ -22,8 +21,6 @@ export type UseWorkspaceFileDocumentOptions = {
   selectedEntry: SelectedEntry;
   selectedPath: string;
   workspaceRoot: string;
-  plan: PlanSnapshot;
-  planLabel: string;
   readWorkspaceTextFile: (relativePath: string) => Promise<WorkspaceReadTextFileResult>;
   writeWorkspaceTextFile: (request: WriteWorkspaceTextFileRequest) => Promise<void>;
   readHostTextFile: (absolutePath: string) => Promise<WorkspaceReadTextFileResult>;
@@ -37,8 +34,6 @@ export function useWorkspaceFileDocument({
   selectedEntry,
   selectedPath,
   workspaceRoot,
-  plan,
-  planLabel,
   readWorkspaceTextFile,
   writeWorkspaceTextFile,
   readHostTextFile,
@@ -61,21 +56,18 @@ export function useWorkspaceFileDocument({
   const draftSavedRef = useRef({ draftText, savedText });
   const workspaceContentInvalidationRef = useRef(workspaceContentInvalidation);
 
-  const documentStateKey = selectedEntry
-    ? selectedEntry.kind === "plan"
-      ? `plan\u0000${plan.exists}\u0000${plan.content ?? ""}\u0000${plan.path}`
-      : selectedEntry.kind === "external"
-        ? `external\u0000${selectedEntry.absolutePath}`
-        : `workspace\u0000${selectedEntry.relativePath}`
-    : "";
+  const documentStateKey = getSelectedEntryIdentity(selectedEntry);
   const [previousDocumentStateKey, setPreviousDocumentStateKey] = useState(documentStateKey);
   if (previousDocumentStateKey !== documentStateKey) {
     setPreviousDocumentStateKey(documentStateKey);
     setSaveError("");
-    const initial = buildInitialDocumentState(selectedEntry, plan, planLabel);
-    setDoc(initial.doc);
-    setDraftText(initial.text);
-    setSavedText(initial.text);
+    setDoc(
+      selectedEntry
+        ? { status: "loading", title: pathBasename(selectedPath), subtitle: selectedPath }
+        : null,
+    );
+    setDraftText("");
+    setSavedText("");
     if (!selectedEntry) {
       onClearEditorRevealLocation();
     }
@@ -132,37 +124,28 @@ export function useWorkspaceFileDocument({
   }, [api, selectedPath]);
 
   const selectedEntryKind = selectedEntry?.kind ?? null;
-  const selectedFilePath =
-    selectedEntry?.kind === "external"
-      ? selectedEntry.absolutePath
-      : selectedEntry?.kind === "workspace"
-        ? selectedEntry.relativePath
-        : null;
 
   const readSelectedFile = useEffectEvent((kind: "external" | "workspace", filePath: string) =>
     kind === "external" ? readHostTextFile(filePath) : readWorkspaceTextFile(filePath),
   );
 
   useEffect(() => {
-    if (
-      (selectedEntryKind !== "external" && selectedEntryKind !== "workspace") ||
-      !selectedFilePath
-    ) {
+    if (!selectedEntryKind || !selectedPath) {
       return;
     }
     const targetEntry =
       selectedEntryKind === "external"
-        ? ({ kind: "external", absolutePath: selectedFilePath } as const)
-        : ({ kind: "workspace", relativePath: selectedFilePath } as const);
+        ? ({ kind: "external", absolutePath: selectedPath } as const)
+        : ({ kind: "workspace", relativePath: selectedPath } as const);
     let cancelled = false;
-    void readSelectedFile(selectedEntryKind, selectedFilePath)
+    void readSelectedFile(selectedEntryKind, selectedPath)
       .then((result) => {
         if (cancelled) {
           return;
         }
         const loaded = buildLoadedDocFromReadResult(
           targetEntry,
-          selectedFilePath,
+          selectedPath,
           workspaceRoot,
           result,
         );
@@ -179,16 +162,15 @@ export function useWorkspaceFileDocument({
           setDoc({
             status: "error",
             message: describeError(error),
-            readOnly: false,
-            title: pathBasename(selectedFilePath),
-            subtitle: selectedFilePath,
+            title: pathBasename(selectedPath),
+            subtitle: selectedPath,
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedEntryKind, selectedFilePath, workspaceRoot]);
+  }, [selectedEntryKind, selectedPath, workspaceRoot]);
 
   const readWorkspaceFileForInvalidation = useEffectEvent((relativePath: string) =>
     readWorkspaceTextFile(relativePath),
@@ -244,7 +226,6 @@ export function useWorkspaceFileDocument({
             : {
                 status: "ready",
                 text: result.text,
-                readOnly: false,
                 title: pathBasename(targetPath),
                 subtitle: targetPath,
               },
@@ -260,10 +241,7 @@ export function useWorkspaceFileDocument({
 
   const onEditorSave = useCallback(
     async (text: string) => {
-      if (
-        !selectedEntry ||
-        (selectedEntry.kind !== "workspace" && selectedEntry.kind !== "external")
-      ) {
+      if (!selectedEntry) {
         return;
       }
       setSaveError("");

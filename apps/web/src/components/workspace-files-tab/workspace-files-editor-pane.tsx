@@ -18,7 +18,6 @@ export type WorkspaceFilesEditorPaneProps = {
   selectedPath: string;
   draftText: string;
   savedText: string;
-  readOnly: boolean;
   isMarkdownDocument: boolean;
   codeCompletionEnabled: boolean;
   selectionEnabled: boolean;
@@ -37,7 +36,6 @@ export function WorkspaceFilesEditorPane({
   selectedPath,
   draftText,
   savedText,
-  readOnly,
   isMarkdownDocument,
   codeCompletionEnabled,
   selectionEnabled,
@@ -63,8 +61,7 @@ export function WorkspaceFilesEditorPane({
         baselineText={savedText}
         onSave={onSave}
         onTextChange={isMarkdownDocument ? onTextChange : undefined}
-        onDirtyChange={readOnly ? undefined : onDirtyChange}
-        readOnly={readOnly}
+        onDirtyChange={onDirtyChange}
         codeCompletionEnabled={codeCompletionEnabled}
         onEditorReady={setMonacoEditor}
         revealLocation={revealLocation}

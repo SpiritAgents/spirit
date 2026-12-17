@@ -11,11 +11,10 @@ import { EmptyCard } from "@spiritagent/ui/empty";
 import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { useHostApi } from "@/hooks/useHostApi";
-import type { PlanSnapshot, WorkspaceExplorerListResult } from "@spiritagent/api/types";
+import type { WorkspaceExplorerListResult } from "@spiritagent/api/types";
 
 import { ExplorerDialogs } from "./workspace-files-panel/explorer-dialogs";
 import { ExplorerDirBody } from "./workspace-files-panel/explorer-dir-body";
-import { ExplorerPlanItem } from "./workspace-files-panel/explorer-plan-item";
 import { ExplorerRootHeader } from "./workspace-files-panel/explorer-root-header";
 import { fileBasename, isExplorerTreeBlankTarget } from "./workspace-files-panel/helpers";
 import { useExplorerContextMenu } from "./workspace-files-panel/use-explorer-context-menu";
@@ -26,15 +25,12 @@ import { useExplorerTreeState } from "./workspace-files-panel/use-explorer-tree-
 
 export type WorkspaceFilesPanelProps = {
   workspaceRoot: string;
-  plan: PlanSnapshot;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
-  /** Currently selected entry; `plan` is the managed plan file, `workspace:*` is a workspace-relative path. */
   selectedEntryKey?: string | null;
   /** Expands, focuses, and keeps selected this directory (without trailing `/`). */
   expandDirectoryPath?: string;
   expandDirectoryNonce?: number;
   onOpenFile?: (relativePath: string) => void;
-  onOpenPlan?: () => void;
   /** Notifies the parent to update the editor path after a workspace entry is renamed. */
   onWorkspaceEntryRenamed?: (oldRelativePath: string, newRelativePath: string) => void;
   /** Notifies the parent to update the editor path after a workspace entry is moved. */
@@ -48,13 +44,11 @@ export type WorkspaceFilesPanelProps = {
 
 export function WorkspaceFilesPanel({
   workspaceRoot,
-  plan,
   listExplorerChildren,
   selectedEntryKey = null,
   expandDirectoryPath = "",
   expandDirectoryNonce = 0,
   onOpenFile,
-  onOpenPlan,
   onWorkspaceEntryRenamed,
   onWorkspaceEntryMoved,
   onWorkspaceEntryDeleted,
@@ -175,11 +169,6 @@ export function WorkspaceFilesPanel({
     [onToggleDir, setFocusedDirectoryRel],
   );
 
-  const handlePlanSelect = useCallback(() => {
-    clearFocusedDirectory();
-    onOpenPlan?.();
-  }, [clearFocusedDirectory, onOpenPlan]);
-
   if (!workspaceRoot.trim()) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -199,16 +188,6 @@ export function WorkspaceFilesPanel({
     kind: "dir",
     name: workspaceRootLabel,
   };
-
-  const planItem = (
-    <ExplorerPlanItem
-      planPath={plan.path}
-      selected={selectedEntryKey === "plan" && tree.focusedDirectoryRel === null}
-      hasOpenHandler={Boolean(onOpenPlan)}
-      onSelect={handlePlanSelect}
-      onFocusRoot={focusRoot}
-    />
-  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-xs">
@@ -266,14 +245,11 @@ export function WorkspaceFilesPanel({
                           onDirectoryClick={handleDirectoryClick}
                           onFocusRoot={focusRoot}
                         />
-                        <div className="mt-1">{planItem}</div>
                       </div>
                     </RovingFocusGroup>
                   </ScrollArea>
                 </div>
-              ) : (
-                <div className="mb-1">{planItem}</div>
-              )}
+              ) : null}
             </div>
           </ContextMenuTrigger>
           <WorkspaceFileContextMenuContent

@@ -1,6 +1,5 @@
 import type { FileSnippetAttachment } from "@spiritagent/ui/composer";
 import { useCallback, useMemo } from "react";
-import { useTranslation } from "react-i18next";
 
 import type {
   ReadLocalImagePreview,
@@ -14,7 +13,6 @@ import type {
   WorkspaceEditorViewMode,
 } from "@/lib/workspace-editor-navigation";
 import type {
-  PlanSnapshot,
   WorkspaceContentInvalidation,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
@@ -42,7 +40,6 @@ import { WorkspaceFilesSidebarPane } from "./workspace-files-tab/workspace-files
 
 export type WorkspaceFilesTabProps = {
   workspaceRoot: string;
-  plan: PlanSnapshot;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
   readWorkspaceTextFile: (relativePath: string) => Promise<WorkspaceReadTextFileResult>;
   writeWorkspaceTextFile: (request: WriteWorkspaceTextFileRequest) => Promise<void>;
@@ -51,11 +48,6 @@ export type WorkspaceFilesTabProps = {
   readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
-  onStartImplementing?: () => void;
-  startImplementingDisabled?: boolean;
-  autoRevealPlanNonce?: number;
-  /** When false, does not respond to Plan auto-expansion (only the target tab is true when multiple files tabs exist) */
-  planRevealEnabled?: boolean;
   autoRevealFileNonce?: number;
   /** When false, does not respond to external open-file requests (only the target tab is true when multiple files tabs exist) */
   fileRevealEnabled?: boolean;
@@ -85,8 +77,6 @@ export type WorkspaceFilesTabProps = {
   ) => void;
   /** Currently open workspace-relative path; undefined when no workspace file is selected */
   onFilesWorkspacePathChange?: (relativePath: string | undefined) => void;
-  /** Whether the tab currently displays the session Plan document */
-  onFilesPlanChange?: (isPlan: boolean) => void;
   onFilesViewModeChange?: (viewMode: WorkspaceEditorViewMode) => void;
   onFileSnippetAddToThread?: (attachment: FileSnippetAttachment) => void;
   onWorkspaceFileAddToThread?: (relativePath: string) => void;
@@ -98,7 +88,6 @@ export type WorkspaceFilesTabProps = {
 
 export function WorkspaceFilesTab({
   workspaceRoot,
-  plan,
   listExplorerChildren,
   readWorkspaceTextFile,
   writeWorkspaceTextFile,
@@ -107,10 +96,6 @@ export function WorkspaceFilesTab({
   readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
-  onStartImplementing,
-  startImplementingDisabled = false,
-  autoRevealPlanNonce = 0,
-  planRevealEnabled = true,
   autoRevealFileNonce = 0,
   fileRevealEnabled = false,
   fileRevealPath = "",
@@ -126,7 +111,6 @@ export function WorkspaceFilesTab({
   onOpenWorkspaceFile,
   onOpenWorkspaceFileInNewTab,
   onFilesWorkspacePathChange,
-  onFilesPlanChange,
   onFilesViewModeChange,
   onFileSnippetAddToThread,
   onWorkspaceFileAddToThread,
@@ -135,8 +119,6 @@ export function WorkspaceFilesTab({
   useTranslucency = false,
   codeCompletionEnabled = true,
 }: WorkspaceFilesTabProps) {
-  const { t } = useTranslation();
-  const planLabel = t("workspace.plan");
   const { api } = useHostApi();
 
   const {
@@ -167,14 +149,11 @@ export function WorkspaceFilesTab({
     onToggleMarkdownViewMode,
     onToggleFileTree,
     onToggleFileSearch,
-    onOpenPlan,
     onWorkspaceEntryRemapped,
     onWorkspaceEntryDeleted,
     selectWorkspaceEntry,
     prepareSearchMatchReveal,
   } = useWorkspaceFileNavigation({
-    autoRevealPlanNonce,
-    planRevealEnabled,
     autoRevealFileNonce,
     fileRevealEnabled,
     fileRevealPath,
@@ -186,7 +165,7 @@ export function WorkspaceFilesTab({
     fileRevealColumn,
   });
 
-  const selectedPath = resolveSelectedPath(selectedEntry, plan.path);
+  const selectedPath = resolveSelectedPath(selectedEntry);
 
   const { doc, saveError, draftText, setDraftText, savedText, onEditorSave } =
     useWorkspaceFileDocument({
@@ -194,8 +173,6 @@ export function WorkspaceFilesTab({
       selectedEntry,
       selectedPath,
       workspaceRoot,
-      plan,
-      planLabel,
       readWorkspaceTextFile,
       writeWorkspaceTextFile,
       readHostTextFile,
@@ -210,7 +187,7 @@ export function WorkspaceFilesTab({
     readLocalImagePreviewDataUrl,
   );
 
-  const headerTitle = resolveHeaderTitle(selectedEntry, doc, planLabel);
+  const headerTitle = resolveHeaderTitle(selectedEntry, doc);
   const headerSubtitle = doc?.subtitle ?? selectedPath;
   const isMarkdownDocument = Boolean(selectedPath && isMarkdownPath(selectedPath));
   const isPreviewVisible =
@@ -220,16 +197,13 @@ export function WorkspaceFilesTab({
 
   const { editorDirty, onMonacoDirtyChange } = useWorkspaceFilesTabCallbacks({
     selectedEntry,
-    planLabel,
     markdownViewMode,
     isPreviewVisible,
-    docReadOnly: doc?.readOnly ?? false,
     draftText,
     savedText,
     onTitleChange,
     onDirtyChange,
     onFilesWorkspacePathChange,
-    onFilesPlanChange,
     onFilesViewModeChange,
   });
 
@@ -310,10 +284,6 @@ export function WorkspaceFilesTab({
         markdownViewMode={markdownViewMode}
         onToggleMarkdownViewMode={onToggleMarkdownViewMode}
         docReady={doc?.status === "ready"}
-        docReadOnly={doc?.readOnly ?? false}
-        showStartImplementing={selectedEntry?.kind === "plan"}
-        startImplementingDisabled={startImplementingDisabled}
-        onStartImplementing={onStartImplementing}
       />
       {saveError ? (
         <p className="shrink-0 px-2 pt-1 text-xs text-destructive/90">{saveError}</p>
@@ -327,7 +297,6 @@ export function WorkspaceFilesTab({
       >
         <WorkspaceFilesSidebarPane
           workspaceRoot={workspaceRoot}
-          plan={plan}
           listExplorerChildren={listExplorerChildren}
           gitRevision={gitRevision}
           selectedEntryKey={selectedEntryKey}
@@ -341,7 +310,6 @@ export function WorkspaceFilesTab({
           directoryRevealNonce={directoryRevealNonce}
           searchWorkspaceContent={searchWorkspaceContent}
           onOpenFile={onOpenFile}
-          onOpenPlan={onOpenPlan}
           onWorkspaceEntryRemapped={onWorkspaceEntryRemapped}
           onWorkspaceEntryDeleted={onWorkspaceEntryDeleted}
           onWorkspaceFileAddToThread={onWorkspaceFileAddToThread}
@@ -359,7 +327,6 @@ export function WorkspaceFilesTab({
             doc={doc}
             selectedEntry={selectedEntry}
             workspaceRoot={workspaceRoot}
-            planPath={plan.path}
             selectedEntryKey={selectedEntryKey}
             selectedPath={selectedPath}
             draftText={draftText}

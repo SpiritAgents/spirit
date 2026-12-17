@@ -79,22 +79,6 @@ test("resolveFileToolDiffSource renders an executor delete diff for apply_patch"
   });
 });
 
-test("resolveFileToolDiffSource uses planBaselineText for create_plan overwrite", () => {
-  const tool = {
-    toolName: "create_plan",
-    phase: "running",
-    headline: "Plan",
-    detailLines: [],
-    argsExcerpt: '{"name":"my-plan","content":"# New"}',
-  };
-  const result = resolveFileToolDiffSource(tool, {
-    open: true,
-    planBaselineText: "# Old\n",
-  });
-  assert.equal(result.original, "# Old\n");
-  assert.equal(result.modified, "# New");
-});
-
 test("resolveFileToolDiffSource reports truncated argsExcerpt", () => {
   const tool = {
     toolName: "create_file",
@@ -121,24 +105,4 @@ test("resolveFileToolDiffSource uses fileToolDiffArgumentsJson when argsExcerpt 
   assert.ok(result && typeof result === "object" && "modified" in result);
   assert.equal(result.modified, content);
   assert.equal(result.relativePath, "test-messy.txt");
-});
-
-test("resolveFileToolDiffSource resolves create_plan from host request plan_name", () => {
-  const request = {
-    name: "create_plan",
-    plan_name: "my-plan",
-    content: "# Plan body",
-  };
-  const tool = {
-    toolName: "create_plan",
-    phase: "pending-approval",
-    headline: "Plan",
-    detailLines: [],
-    argsExcerpt: '{"name":"create_plan","plan_name":"my-plan"...<truncated>',
-    fileToolDiffArgumentsJson: JSON.stringify(request),
-  };
-  const result = resolveFileToolDiffSource(tool, { open: true });
-  assert.ok(result && typeof result === "object" && "modified" in result);
-  assert.equal(result.relativePath, "plans/my-plan.md");
-  assert.equal(result.modified, "# Plan body");
 });

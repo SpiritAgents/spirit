@@ -95,7 +95,6 @@ function makeSnapshot(overrides?: {
         { ref: { providerId: "prov-1", name: "model-b" }, apiBase: "" },
       ],
       providers: [],
-      agentMode: "agent",
       translucency: "off",
       systemNotifications: true,
       trayIcon: true,

@@ -8,7 +8,6 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { TFunction } from "i18next";
 import {
   codeUnitIndexToCharCount,
   mergeRecentIntoSuggestions,
@@ -57,7 +56,6 @@ import type {
 export interface UseComposerSuggestionsOptions {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
-  t: TFunction;
   activeSessionReadOnly: boolean;
   isPaneIsolated?: boolean;
   paneSessionId?: string;
@@ -76,7 +74,6 @@ export interface UseComposerSuggestionsOptions {
 export function useComposerSuggestions({
   runtime,
   snapshot,
-  t,
   activeSessionReadOnly,
   isPaneIsolated = false,
   paneSessionId,
@@ -199,8 +196,6 @@ export function useComposerSuggestions({
   const recentFilePool = useRecentFilePool({
     workspaceRoot: snapshot?.workspaceRoot ?? "",
     statHostTextFile: runtime.statHostTextFile,
-    // Only an existing Plan is referenceable; a missing Plan stays out of the @ menu.
-    planPath: snapshot?.plan?.exists ? snapshot.plan.path : undefined,
   });
   const recentFileDisplayPaths = recentFilePool.displayPaths;
   const validateRecentFilePoolEntries = recentFilePool.validateEntries;
@@ -246,7 +241,6 @@ export function useComposerSuggestions({
       ),
     [paneSessionId, runtime.sessions, snapshot?.activeSession?.sessionId],
   );
-  const referencePlan = snapshot?.plan;
 
   const atReferenceMenuItems = useMemo((): AtReferenceMenuItem[] => {
     if (!fileReferenceSuggestions?.query) {
@@ -257,16 +251,8 @@ export function useComposerSuggestions({
       rawQuery: fileReferenceSuggestions.query.raw,
       fileSuggestions: fileReferenceSuggestions.suggestions,
       sessions: atReferenceSessionCandidates,
-      planPath: referencePlan?.exists ? referencePlan.path : null,
-      planLabel: t("workspace.plan"),
     });
-  }, [
-    atReferenceSessionCandidates,
-    fileReferenceMenuView,
-    fileReferenceSuggestions,
-    referencePlan,
-    t,
-  ]);
+  }, [atReferenceSessionCandidates, fileReferenceMenuView, fileReferenceSuggestions]);
 
   const nextSlashSelectionQueryKey = rawSlashQuery ? skillSlashQueryKey(rawSlashQuery) : "";
   const slashQueryChanged = slashSelectionQueryKey !== nextSlashSelectionQueryKey;
@@ -317,37 +303,6 @@ export function useComposerSuggestions({
 
   const scopedPaneSessionId = isPaneIsolated && paneSessionId ? paneSessionId : undefined;
 
-  const applyLoopSlash = useCallback(() => {
-    setSlashSelectedIndex(-1);
-    setDismissedSlashQueryKey(null);
-    if (slashQuery) {
-      composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
-    }
-    void runtime.setLoopEnabled(true, scopedPaneSessionId);
-    composerRichInputRef.current?.insertLoopChip({ clearText: false });
-  }, [composerRichInputRef, runtime, scopedPaneSessionId, slashQuery]);
-
-  const applyModeSlash = useCallback(
-    (mode: "plan" | "ask" | "debug") => {
-      setSlashSelectedIndex(-1);
-      setDismissedSlashQueryKey(null);
-      // Clear the slash text before inserting the chip, so remove does not rewrite chip-containing segments with stale offsets
-      if (slashQuery) {
-        composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
-      }
-      void runtime.saveSettingsPatch({ agentMode: mode });
-      runtime.setAgentModeChipDismissed(false);
-      if (mode === "plan") {
-        composerRichInputRef.current?.insertPlanChip({ clearText: false });
-      } else if (mode === "ask") {
-        composerRichInputRef.current?.insertAskChip({ clearText: false });
-      } else {
-        composerRichInputRef.current?.insertDebugChip({ clearText: false });
-      }
-    },
-    [composerRichInputRef, runtime, slashQuery],
-  );
-
   const applyForkSlash = useCallback(() => {
     const messages = snapshot?.conversation.messages ?? [];
     const messageId = findLastForkableAssistantMessageId(messages);
@@ -396,14 +351,6 @@ export function useComposerSuggestions({
 
   const applySlashSuggestionItem = useCallback(
     (suggestion: SkillSlashSuggestion) => {
-      if (suggestion.kind === "loop") {
-        applyLoopSlash();
-        return;
-      }
-      if (suggestion.kind === "plan" || suggestion.kind === "ask" || suggestion.kind === "debug") {
-        applyModeSlash(suggestion.kind);
-        return;
-      }
       if (suggestion.kind === "fork") {
         applyForkSlash();
         return;
@@ -427,15 +374,7 @@ export function useComposerSuggestions({
       }
       applySlashSuggestion(`${suggestion.alias} `);
     },
-    [
-      applyForkSlash,
-      applyLoopSlash,
-      applyModeSlash,
-      applySideChatSlash,
-      applySlashSuggestion,
-      composerRichInputRef,
-      slashQuery,
-    ],
+    [applyForkSlash, applySideChatSlash, applySlashSuggestion, composerRichInputRef, slashQuery],
   );
 
   const prefillSkillChip = useCallback(
@@ -525,14 +464,6 @@ export function useComposerSuggestions({
         return;
       }
       ensureConversationSurface();
-      if (item.kind === "loop") {
-        applyLoopSlash();
-        return;
-      }
-      if (item.kind === "plan" || item.kind === "ask" || item.kind === "debug") {
-        applyModeSlash(item.kind);
-        return;
-      }
       if (item.kind === "fork") {
         applyForkSlash();
         return;
@@ -552,8 +483,6 @@ export function useComposerSuggestions({
     },
     [
       applyForkSlash,
-      applyLoopSlash,
-      applyModeSlash,
       applySideChatSlash,
       applySlashSuggestion,
       ensureConversationSurface,
@@ -564,15 +493,13 @@ export function useComposerSuggestions({
   );
 
   const applyFileReferenceSuggestion = useCallback(
-    (path: string, options?: { isPlan?: boolean }) => {
+    (path: string) => {
       const query = fileReferenceSuggestionQuery;
       if (!query) {
         return;
       }
 
-      composerRichInputRef.current?.insertWorkspaceFileReference(path, query, true, {
-        isPlan: options?.isPlan === true,
-      });
+      composerRichInputRef.current?.insertWorkspaceFileReference(path, query, true);
       // The chip counts as a reference even if the message is never sent.
       recentFilePool.recordAtReference(path);
       setFileReferenceSelectedIndex(-1);
@@ -617,10 +544,8 @@ export function useComposerSuggestions({
         backAtReferenceMenu();
         return;
       }
-      if (item.kind === "file" || item.kind === "plan") {
-        // The Plan row's identity is part of the inserted chip, so it survives send,
-        // rewind, history reload and split-pane focus changes.
-        applyFileReferenceSuggestion(item.path, { isPlan: item.kind === "plan" });
+      if (item.kind === "file") {
+        applyFileReferenceSuggestion(item.path);
         return;
       }
       if (item.kind === "sessions-entry") {

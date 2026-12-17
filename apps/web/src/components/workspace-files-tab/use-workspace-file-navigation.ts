@@ -12,8 +12,6 @@ import {
 import type { MarkdownViewMode, SearchHighlightSession, SelectedEntry } from "./types";
 
 export type UseWorkspaceFileNavigationOptions = {
-  autoRevealPlanNonce: number;
-  planRevealEnabled: boolean;
   autoRevealFileNonce: number;
   fileRevealEnabled: boolean;
   fileRevealPath: string;
@@ -26,8 +24,6 @@ export type UseWorkspaceFileNavigationOptions = {
 };
 
 export function useWorkspaceFileNavigation({
-  autoRevealPlanNonce,
-  planRevealEnabled,
   autoRevealFileNonce,
   fileRevealEnabled,
   fileRevealPath,
@@ -49,19 +45,6 @@ export function useWorkspaceFileNavigation({
   );
   const [searchHighlightSession, setSearchHighlightSession] =
     useState<SearchHighlightSession | null>(null);
-
-  const planRevealKey = `${planRevealEnabled}\u0000${autoRevealPlanNonce}`;
-  const [previousPlanRevealKey, setPreviousPlanRevealKey] = useState<string | null>(
-    planRevealEnabled && autoRevealPlanNonce > 0 ? null : planRevealKey,
-  );
-  // Treat a reveal pending at mount (restored or newly opened tab) as an immediate transition.
-  if (previousPlanRevealKey !== planRevealKey) {
-    setPreviousPlanRevealKey(planRevealKey);
-    if (planRevealEnabled && autoRevealPlanNonce > 0) {
-      setMarkdownViewMode("preview");
-      setSelectedEntry({ kind: "plan" });
-    }
-  }
 
   const fileRevealRequestKey = JSON.stringify([
     fileRevealEnabled,
@@ -149,12 +132,6 @@ export function useWorkspaceFileNavigation({
     setFileTreeOpen(true);
   }, [fileSearchOpen]);
 
-  const onOpenPlan = useCallback(() => {
-    setEditorRevealLocation(null);
-    setMarkdownViewMode("preview");
-    setSelectedEntry({ kind: "plan" });
-  }, []);
-
   const onWorkspaceEntryRemapped = useCallback(
     (oldRelativePath: string, newRelativePath: string) => {
       setSelectedEntry((current) => {
@@ -208,7 +185,6 @@ export function useWorkspaceFileNavigation({
     onToggleMarkdownViewMode,
     onToggleFileTree,
     onToggleFileSearch,
-    onOpenPlan,
     onWorkspaceEntryRemapped,
     onWorkspaceEntryDeleted,
     selectWorkspaceEntry,

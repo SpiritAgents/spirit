@@ -378,9 +378,6 @@ export function createWebHostApi(): HostApi {
     submitGitChip(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/chip", request);
     },
-    submitStartImplementing() {
-      return post<DesktopSnapshot>(baseUrl, "/api/start-implementing");
-    },
     compactHistory(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/compact", withWebViewingSessionId(request ?? {}));
     },
@@ -390,13 +387,6 @@ export function createWebHostApi(): HostApi {
           rememberWebViewingSessionAfterSubmit(request, snapshot);
           return snapshot;
         },
-      );
-    },
-    setLoopEnabled(enabled, sessionId) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        "/api/loop",
-        withWebViewingSessionId({ enabled, ...(sessionId ? { sessionId } : {}) }),
       );
     },
     setApprovalLevel(approvalLevel, sessionId) {
@@ -719,10 +709,9 @@ export function createWebHostApi(): HostApi {
         relativePath,
       });
     },
-    readWorkspaceTextFile(relativePath, options) {
+    readWorkspaceTextFile(relativePath) {
       return post<WorkspaceReadTextFileResult>(baseUrl, "/api/workspace/file", {
         relativePath,
-        ...(options?.optional ? { optional: true } : {}),
       });
     },
     searchWorkspaceContent(request) {

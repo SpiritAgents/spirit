@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { COMMAND_PRIORITY_EDITOR } from "lexical";
 
+import type { ComposerCommitSegments } from "../../use-composer-keydown-command.js";
 import { lexicalSelectionToSegmentCaret } from "../caret.js";
 import {
   INSERT_ATTACHMENT_CHIP_COMMAND,
@@ -27,22 +28,9 @@ import {
   type SegmentCaret,
 } from "../../composer-segment-model.js";
 
-export type ComposerSegmentsCommitOptions = {
-  notifyParent?: boolean;
-  syncLoop?: boolean;
-  syncAgentMode?: boolean;
-  pushEditor?: boolean;
-};
-
-export type ComposerSegmentsCommitFn = (
-  next: RichSegment[],
-  caret?: SegmentCaret | null,
-  options?: ComposerSegmentsCommitOptions,
-) => void;
-
 type ComposerCommandsPluginProps = {
   segmentsRef: React.MutableRefObject<RichSegment[]>;
-  commitSegments: ComposerSegmentsCommitFn;
+  commitSegments: ComposerCommitSegments;
 };
 
 export function ComposerCommandsPlugin({
@@ -91,14 +79,13 @@ export function ComposerCommandsPlugin({
 
     const unregisterInsertWorkspaceFileReference = editor.registerCommand(
       INSERT_WORKSPACE_FILE_REFERENCE_COMMAND,
-      ({ path, query, finalize = true, isPlan }) => {
+      ({ path, query, finalize = true }) => {
         editor.focus();
         const { segments: next, caret } = replaceWorkspaceFileReferenceInSegments(
           segmentsRef.current,
           query,
           path,
           finalize,
-          { isPlan: isPlan === true },
         );
         commitSegments(next, caret);
         return true;

@@ -4,7 +4,6 @@ import "../components/setup";
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
-import type { TFunction } from "i18next";
 import { expect, test, vi } from "vitest";
 
 import { useComposerSuggestions } from "@/hooks/composer/use-composer-suggestions";
@@ -16,9 +15,6 @@ function makeRuntimeStub(overrides: Partial<DesktopRuntime> = {}): DesktopRuntim
   return {
     busyAction: null,
     sessions: [],
-    setLoopEnabled: vi.fn(async () => true),
-    saveSettingsPatch: vi.fn(async () => true),
-    setAgentModeChipDismissed: vi.fn(),
     forkSession: vi.fn(async () => true),
     sendMessage: vi.fn(async () => true),
     primeWorkspaceFileReferenceIndex: vi.fn(async () => {}),
@@ -45,7 +41,6 @@ function makeSnapshot(overrides: Partial<DesktopSnapshot> = {}): DesktopSnapshot
       sessionId: "session-1",
       messages: [],
       isBusy: false,
-      loopEnabled: false,
       approvalLevel: "default",
     },
     ...overrides,
@@ -57,10 +52,7 @@ function makeRichInputRef() {
     focus: vi.fn(),
     removeSkillSlashQuery: vi.fn(),
     replaceSkillSlashQuery: vi.fn(),
-    insertLoopChip: vi.fn(),
-    insertPlanChip: vi.fn(),
-    insertAskChip: vi.fn(),
-    insertDebugChip: vi.fn(),
+    insertSkillChip: vi.fn(),
     insertWorkspaceFileReference: vi.fn(),
     insertSessionReference: vi.fn(),
   };
@@ -92,20 +84,19 @@ function makeKeyEvent(
   return { event, preventDefault };
 }
 
-test("slash autocomplete ignores Enter and navigation keys during IME composition", () => {
+test("slash autocomplete ignores Enter and navigation keys during IME composition", async () => {
   const runtime = makeRuntimeStub();
   const snapshot = makeSnapshot();
   const { ref, handle } = makeRichInputRef();
-  const segments: RichSegment[] = [{ kind: "text", value: "/lo" }];
+  const segments: RichSegment[] = [{ kind: "text", value: "/co" }];
 
   const { result } = renderHook(() =>
     useComposerSuggestions({
       runtime,
       snapshot,
-      t: ((key: string) => key) as unknown as TFunction,
       activeSessionReadOnly: false,
       composerSegments: segments,
-      composerText: "/lo",
+      composerText: "/co",
       setComposerSegments: vi.fn(),
       setComposerText: vi.fn(),
       getLiveComposerSegments: () => segments,
@@ -127,14 +118,14 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     result.current.handleComposerSuggestionKeyDown(composingEnter.event);
   });
   expect(composingEnter.preventDefault).not.toHaveBeenCalled();
-  expect(runtime.setLoopEnabled).not.toHaveBeenCalled();
+  expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
 
   const keyCode229Enter = makeKeyEvent("Enter", { keyCode: 229 });
   act(() => {
     result.current.handleComposerSuggestionKeyDown(keyCode229Enter.event);
   });
   expect(keyCode229Enter.preventDefault).not.toHaveBeenCalled();
-  expect(runtime.setLoopEnabled).not.toHaveBeenCalled();
+  expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
 
   const composingEscape = makeKeyEvent("Escape", { isComposing: true });
   act(() => {
@@ -148,8 +139,8 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     result.current.handleComposerSuggestionKeyDown(committedEnter.event);
   });
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
-  expect(runtime.setLoopEnabled).toHaveBeenCalledWith(true, undefined);
-  expect(handle.insertLoopChip).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  expect(handle.insertSkillChip).toHaveBeenCalledWith("/compact");
 });
 
 test("mention (@) autocomplete ignores Enter and navigation keys during IME composition", async () => {
@@ -168,7 +159,6 @@ test("mention (@) autocomplete ignores Enter and navigation keys during IME comp
     useComposerSuggestions({
       runtime,
       snapshot,
-      t: ((key: string) => key) as unknown as TFunction,
       activeSessionReadOnly: false,
       composerSegments: segments,
       composerText: "@app",

@@ -6,7 +6,7 @@ import type { QuoteChipOrigin } from "./message-quote-attachment.js";
 /** Where a chip click navigates; the host decides resolvability and performs the navigation. */
 export type ComposerChipNavigateTarget =
   | { kind: "skill"; alias: string }
-  | { kind: "workspaceFile"; path: string; sourceTabId?: string; isPlan?: boolean }
+  | { kind: "workspaceFile"; path: string; sourceTabId?: string }
   | {
       kind: "fileSnippet";
       filePath: string;

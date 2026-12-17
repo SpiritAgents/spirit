@@ -1,7 +1,6 @@
 import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 import type { ModelRef } from "@spiritagent/api/types";
 import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 
 export interface ComparableSettingsFormState {
   activeModel: ModelRef;
@@ -13,7 +12,6 @@ export interface ComparableSettingsFormState {
   systemNotifications: boolean;
   trayIcon: boolean;
   onboardingCompleted: boolean;
-  agentMode: DesktopAgentMode;
   webHostEnabled: boolean;
   webHostHost: string;
   webHostPort: number;
@@ -54,7 +52,6 @@ export function settingsFormStateEqual(
     left.systemNotifications === right.systemNotifications &&
     left.trayIcon === right.trayIcon &&
     left.onboardingCompleted === right.onboardingCompleted &&
-    left.agentMode === right.agentMode &&
     left.webHostEnabled === right.webHostEnabled &&
     left.webHostHost === right.webHostHost &&
     left.webHostPort === right.webHostPort &&

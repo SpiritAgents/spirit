@@ -12,7 +12,7 @@ import {
   normalizeWorkspaceEntryRel,
 } from "@/lib/workspace-entry-path-sync";
 import { ripgrepSubmatchToCodeUnitRange } from "@/lib/workspace-files-search";
-import type { PlanSnapshot, WorkspaceReadTextFileResult } from "@spiritagent/api/types";
+import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 import type {
   LoadedDoc,
   SearchHighlightSession,
@@ -42,7 +42,6 @@ export function isMarkdownPath(rel: string): boolean {
 export function resolveMarkdownPreviewImageBaseDir(
   selectedEntry: SelectedEntry,
   workspaceRoot: string,
-  planPath: string,
 ): string {
   if (!selectedEntry) {
     return workspaceRoot;
@@ -50,14 +49,7 @@ export function resolveMarkdownPreviewImageBaseDir(
   if (selectedEntry.kind === "external") {
     return dirnameLocalPath(selectedEntry.absolutePath);
   }
-  if (selectedEntry.kind === "workspace") {
-    return dirnameLocalPath(joinWorkspaceAbsolutePath(workspaceRoot, selectedEntry.relativePath));
-  }
-  const rel = planPath.trim();
-  if (!rel) {
-    return workspaceRoot;
-  }
-  return dirnameLocalPath(joinWorkspaceAbsolutePath(workspaceRoot, rel));
+  return dirnameLocalPath(joinWorkspaceAbsolutePath(workspaceRoot, selectedEntry.relativePath));
 }
 
 /** Containment root for Markdown local images: workspace for in-repo files, file dir for external. */
@@ -78,10 +70,7 @@ export function scrollAreaViewport(
   return root?.querySelector("[data-radix-scroll-area-viewport]") ?? null;
 }
 
-export function resolveSelectedPath(selectedEntry: SelectedEntry, planPath: string): string {
-  if (selectedEntry?.kind === "plan") {
-    return planPath;
-  }
+export function resolveSelectedPath(selectedEntry: SelectedEntry): string {
   if (selectedEntry?.kind === "workspace") {
     return selectedEntry.relativePath;
   }
@@ -91,14 +80,7 @@ export function resolveSelectedPath(selectedEntry: SelectedEntry, planPath: stri
   return "";
 }
 
-export function resolveHeaderTitle(
-  selectedEntry: SelectedEntry,
-  doc: LoadedDoc | null,
-  planLabel: string,
-): string {
-  if (selectedEntry?.kind === "plan") {
-    return planLabel;
-  }
+export function resolveHeaderTitle(selectedEntry: SelectedEntry, doc: LoadedDoc | null): string {
   if (doc?.title !== undefined) {
     return doc.title;
   }
@@ -114,9 +96,6 @@ export function resolveHeaderTitle(
 export function resolveSelectedEntryKey(selectedEntry: SelectedEntry): string | null {
   if (!selectedEntry) {
     return null;
-  }
-  if (selectedEntry.kind === "plan") {
-    return "plan";
   }
   if (selectedEntry.kind === "workspace") {
     return `workspace:${selectedEntry.relativePath}`;
@@ -151,33 +130,8 @@ export function computeMonacoSearchMatchRanges(
   return ranges;
 }
 
-export function buildInitialDocumentState(
-  selectedEntry: SelectedEntry,
-  plan: PlanSnapshot,
-  planLabel: string,
-): { doc: LoadedDoc | null; text: string } {
-  if (!selectedEntry) {
-    return { doc: null, text: "" };
-  }
-  if (selectedEntry.kind === "plan") {
-    if (!plan.exists) {
-      return {
-        doc: { status: "empty", readOnly: true, title: planLabel, subtitle: plan.path },
-        text: "",
-      };
-    }
-    const text = plan.content ?? "";
-    return {
-      doc: { status: "ready", text, readOnly: true, title: planLabel, subtitle: plan.path },
-      text,
-    };
-  }
-  const filePath =
-    selectedEntry.kind === "external" ? selectedEntry.absolutePath : selectedEntry.relativePath;
-  return {
-    doc: { status: "loading", readOnly: false, title: pathBasename(filePath), subtitle: filePath },
-    text: "",
-  };
+export function getSelectedEntryIdentity(selectedEntry: SelectedEntry): string {
+  return selectedEntry ? `${selectedEntry.kind}\u0000${resolveSelectedPath(selectedEntry)}` : "";
 }
 
 export function buildLoadedDocFromReadResult(
@@ -194,7 +148,6 @@ export function buildLoadedDocFromReadResult(
     return {
       doc: {
         status: "image",
-        readOnly: true,
         title: pathBasename(filePath),
         subtitle: filePath,
         absolutePath,
@@ -205,7 +158,7 @@ export function buildLoadedDocFromReadResult(
   }
   if (result.binary) {
     return {
-      doc: { status: "binary", readOnly: true, title: pathBasename(filePath), subtitle: filePath },
+      doc: { status: "binary", title: pathBasename(filePath), subtitle: filePath },
       text: "",
     };
   }
@@ -213,7 +166,6 @@ export function buildLoadedDocFromReadResult(
     doc: {
       status: "ready",
       text: result.text,
-      readOnly: false,
       title: pathBasename(filePath),
       subtitle: filePath,
     },

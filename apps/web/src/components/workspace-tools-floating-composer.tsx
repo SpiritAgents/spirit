@@ -509,9 +509,9 @@ export function WorkspaceToolsFloatingComposer({
         ensureExpanded();
         floatingRichInputRef.current?.insertMessageQuote(a);
       },
-      insertWorkspaceFileReference(path, query, finalize, options) {
+      insertWorkspaceFileReference(path, query, finalize) {
         ensureExpanded();
-        floatingRichInputRef.current?.insertWorkspaceFileReference(path, query, finalize, options);
+        floatingRichInputRef.current?.insertWorkspaceFileReference(path, query, finalize);
       },
       insertSessionReference(session, query, finalize) {
         ensureExpanded();
@@ -520,28 +520,6 @@ export function WorkspaceToolsFloatingComposer({
       insertWorkspaceFileAtCaret(path, sourceTabId) {
         ensureExpanded();
         floatingRichInputRef.current?.insertWorkspaceFileAtCaret(path, sourceTabId);
-      },
-      insertLoopChip(options) {
-        ensureExpanded();
-        floatingRichInputRef.current?.insertLoopChip(options);
-      },
-      removeLoopChip() {
-        floatingRichInputRef.current?.removeLoopChip();
-      },
-      insertPlanChip(options) {
-        ensureExpanded();
-        floatingRichInputRef.current?.insertPlanChip(options);
-      },
-      insertAskChip(options) {
-        ensureExpanded();
-        floatingRichInputRef.current?.insertAskChip(options);
-      },
-      insertDebugChip(options) {
-        ensureExpanded();
-        floatingRichInputRef.current?.insertDebugChip(options);
-      },
-      removeAgentModeChip() {
-        floatingRichInputRef.current?.removeAgentModeChip();
       },
       insertSkillChip(alias, options) {
         ensureExpanded();
@@ -556,9 +534,6 @@ export function WorkspaceToolsFloatingComposer({
       insertPlainTextAtCaret(text) {
         ensureExpanded();
         floatingRichInputRef.current?.insertPlainTextAtCaret(text);
-      },
-      resetAfterSend(agentMode) {
-        floatingRichInputRef.current?.resetAfterSend(agentMode);
       },
       getSegments() {
         return floatingRichInputRef.current?.getSegments() ?? [];

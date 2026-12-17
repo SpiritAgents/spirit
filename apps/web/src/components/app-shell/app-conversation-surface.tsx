@@ -6,7 +6,7 @@ import { ConversationWorkspaceToolsDock } from "@/components/conversation/conver
 import type { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
 import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import type { useComposerController } from "@/hooks/useComposerController";
-import type { useConversationViewState } from "@/hooks/useConversationViewState";
+
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
@@ -21,7 +21,6 @@ export interface AppConversationSurfaceProps {
   hidden: boolean;
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
-  conversation: ReturnType<typeof useConversationViewState>;
   composer: ReturnType<typeof useComposerController>;
   workspaceTools: ReturnType<typeof useWorkspaceToolsController>;
   subagentViewActive: boolean;
@@ -42,7 +41,6 @@ export function AppConversationSurface({
   hidden,
   runtime,
   snapshot,
-  conversation,
   composer,
   workspaceTools,
   subagentViewActive,
@@ -133,7 +131,6 @@ export function AppConversationSurface({
           useTranslucency={useContentTranslucency}
           snapshot={snapshot}
           runtime={runtime}
-          conversation={conversation}
           composer={composer}
           workspaceTools={workspaceTools}
         />

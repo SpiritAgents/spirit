@@ -34,7 +34,6 @@ export type WorkspaceFilesMarkdownPreviewProps = {
   api: HostApi | null;
   selectedEntry: SelectedEntry;
   workspaceRoot: string;
-  planPath: string;
   draftText: string;
   selectedPath: string;
   useTranslucency: boolean;
@@ -58,7 +57,6 @@ export function WorkspaceFilesMarkdownPreview({
   api,
   selectedEntry,
   workspaceRoot,
-  planPath,
   draftText,
   selectedPath,
   useTranslucency,
@@ -77,8 +75,8 @@ export function WorkspaceFilesMarkdownPreview({
   const previewRootRef = useRef<HTMLElement | null>(null);
 
   const markdownPreviewImageBaseDir = useMemo(
-    () => resolveMarkdownPreviewImageBaseDir(selectedEntry, workspaceRoot, planPath),
-    [planPath, selectedEntry, workspaceRoot],
+    () => resolveMarkdownPreviewImageBaseDir(selectedEntry, workspaceRoot),
+    [selectedEntry, workspaceRoot],
   );
   const markdownPreviewImageAllowedRootDir = useMemo(
     () =>

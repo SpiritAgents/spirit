@@ -5,7 +5,7 @@ import "./setup";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { ComposerSurface, type DesktopAgentMode, type RichSegment } from "@spiritagent/ui/composer";
+import { ComposerSurface, type RichSegment } from "@spiritagent/ui/composer";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
@@ -22,15 +22,7 @@ const model: ModelPickerModelProfile = {
 
 let selectionRect = new DOMRect();
 
-function Fixture({
-  agentMode,
-  loopEnabled,
-  segments = [],
-}: {
-  agentMode: DesktopAgentMode;
-  loopEnabled: boolean;
-  segments?: readonly RichSegment[];
-}) {
+function Fixture({ segments = [] }: { segments?: readonly RichSegment[] }) {
   return (
     <TooltipProvider>
       <UiTestProviders>
@@ -41,14 +33,11 @@ function Fixture({
           placeholder="Message"
           models={[model]}
           activeModel={model.ref}
-          agentMode={agentMode}
-          loopEnabled={loopEnabled}
           canSend={false}
           busy={false}
           onSubmit={() => {}}
           onModelSelect={() => {}}
           onModelEffortSelect={() => {}}
-          onAgentModeChange={() => {}}
         />
       </UiTestProviders>
     </TooltipProvider>
@@ -86,25 +75,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test.each([
-  { chip: "agent mode", agentMode: "plan" as const, loopEnabled: false },
-  { chip: "loop", agentMode: "agent" as const, loopEnabled: true },
-])("mounting the $chip chip does not focus the editor", async ({ agentMode, loopEnabled }) => {
-  render(<Fixture agentMode={agentMode} loopEnabled={loopEnabled} />);
+test("mounting a skill chip preserves focus outside the editor", async () => {
+  render(<Fixture segments={[{ kind: "skill", alias: "/review" }]} />);
   await flushHostSync();
 
   expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Message" }));
 });
 
 test("host-driven chip updates preserve focus outside the editor", async () => {
-  const { rerender } = render(<Fixture agentMode="agent" loopEnabled={false} />);
+  const { rerender } = render(<Fixture />);
   await flushHostSync();
 
   const outside = document.createElement("button");
   document.body.append(outside);
   outside.focus();
 
-  rerender(<Fixture agentMode="plan" loopEnabled />);
+  rerender(<Fixture segments={[{ kind: "skill", alias: "/review" }]} />);
   await flushHostSync();
 
   expect(document.activeElement).toBe(outside);
@@ -114,9 +100,7 @@ test("host-driven chip updates preserve focus outside the editor", async () => {
 
 test("host-driven content updates do not scroll a focused editor into view", async () => {
   const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
-  const { rerender } = render(
-    <Fixture agentMode="plan" loopEnabled={false} segments={[{ kind: "text", value: "Demo" }]} />,
-  );
+  const { rerender } = render(<Fixture segments={[{ kind: "text", value: "Demo" }]} />);
   await flushHostSync();
 
   const editor = screen.getByRole("textbox", { name: "Message" });
@@ -135,7 +119,7 @@ test("host-driven content updates do not scroll a focused editor into view", asy
     },
   });
 
-  rerender(<Fixture agentMode="plan" loopEnabled={false} segments={[]} />);
+  rerender(<Fixture segments={[]} />);
   await flushHostSync();
 
   expect(scrollTopWrites).toBe(0);
