@@ -117,13 +117,12 @@ final class SpiritRemoteClient: Sendable {
     ) async throws -> RemoteDesktopSnapshot {
         struct Body: Encodable {
             let sessionId: String
-            let activate: Bool
         }
         return try await post(
             origin: origin,
             path: "/api/sessions/open",
             token: token,
-            body: Body(sessionId: sessionID, activate: false)
+            body: Body(sessionId: sessionID)
         )
     }
 
@@ -323,13 +322,15 @@ final class SpiritRemoteClient: Sendable {
                     }
                     continuation.yield(.connected)
 
+                    // Full snapshots and deltas describe the host foreground. Both invalidate
+                    // the isolated session, which is fetched using its own session ID.
+                    struct EventHeader: Decodable { let kind: String }
+                    let decoder = JSONDecoder()
                     for try await line in bytes.lines {
                         if Task.isCancelled { break }
                         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { continue }
-                        if let data = trimmed.data(using: .utf8),
-                           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                           let kind = object["kind"] as? String,
+                        if let kind = try? decoder.decode(EventHeader.self, from: Data(trimmed.utf8)).kind,
                            kind == "workspace-tool-tabs" || kind == "extension-tab-event"
                         {
                             continuation.yield(.nonSnapshotEvent)

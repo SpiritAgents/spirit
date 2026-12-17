@@ -41,7 +41,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
 
     private static let createTools: Set<String> = [
         "create_file",
-        "create_plan",
         "create_automation",
     ]
 
@@ -58,7 +57,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
     ]
 
     static let hiddenToolNames: Set<String> = [
-        "finish_task",
         "todo_write",
     ]
 

@@ -399,13 +399,9 @@ final class RemoteHostController {
         viewingSessionID = snapshot.activeSession?.sessionId
         threadStore.selectThread(viewingSessionID)
         deviceStore.setStatus(.online, for: deviceID)
-        applySnapshot(snapshot, expectedSessionID: viewingSessionID)
+        lastSessionListRevision = nil
+        applySnapshot(snapshot, expectedSessionID: viewingSessionID, bootstrap: true)
         startEventStream(for: deviceID, origin: origin, token: token)
-        Task { [weak self] in
-            guard let self else { return }
-            await self.refreshSessions()
-            await self.refreshModelCatalog()
-        }
     }
 
     // MARK: - Event Stream & Coalesced Polling
@@ -631,7 +627,7 @@ final class RemoteHostController {
         }
     }
 
-    private func applySnapshot(_ snapshot: RemoteDesktopSnapshot, expectedSessionID: String?) {
+    private func applySnapshot(_ snapshot: RemoteDesktopSnapshot, expectedSessionID: String?, bootstrap: Bool = false) {
         let responseSessionID = snapshot.activeSession?.sessionId
 
         // Always notice session list updates even if the snapshot was for Desktop's foreground.
@@ -654,6 +650,11 @@ final class RemoteHostController {
             }
         }
 
+        if bootstrap || latestSnapshot?.config.providerRevision != snapshot.config.providerRevision {
+            Task { [weak self] in
+                await self?.refreshModelCatalog()
+            }
+        }
         latestSnapshot = snapshot
         activeSessionDisplayName = snapshot.activeSession?.displayName
         isActiveSessionDraft = snapshot.activeSession?.draft == true
@@ -709,13 +710,16 @@ final class RemoteHostController {
 
     func refreshModelCatalog() async {
         guard let creds = activeCredentials else { return }
+        let revision = latestSnapshot?.config.providerRevision
         do {
             let response = try await client.listProviderInstances(
                 origin: creds.origin,
                 token: creds.token,
                 locale: currentLocaleIdentifier
             )
-            guard !Task.isCancelled, activeConnectionDeviceID == creds.deviceID else { return }
+            guard !Task.isCancelled, activeConnectionDeviceID == creds.deviceID,
+                  latestSnapshot?.config.providerRevision == revision
+            else { return }
             cachedProviderInstances = response.instances
             let groups = RemoteSnapshotMapper.mapModelGroups(
                 instances: response.instances,

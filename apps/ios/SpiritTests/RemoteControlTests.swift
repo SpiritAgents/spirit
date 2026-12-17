@@ -113,6 +113,7 @@ private func minimalSnapshotJSON(
     sessionID: String = "sess-1",
     displayName: String = "Session One",
     workspaceRoot: String = "/Users/dev/project-alpha",
+    providerRevision: Int = 0,
     revision: Int = 1,
     isBusy: Bool = false
 ) -> Data {
@@ -124,13 +125,13 @@ private func minimalSnapshotJSON(
       "workspaceBinding": "project",
       "runtimeReady": true,
       "config": {
+        "providerRevision": \(providerRevision),
         "providers": [{ "id": "prov-a", "label": "Provider Alpha", "provider": "alpha" }],
         "models": [
           {
             "providerId": "prov-a",
             "ref": { "providerId": "prov-a", "name": "core-1" },
-            "name": "core-1",
-            "keyConfigured": true
+            "name": "core-1"
           }
         ],
         "activeModel": { "providerId": "prov-a", "name": "core-1" },
@@ -289,7 +290,6 @@ func remoteClientCommandPayloads() async throws {
 
     #expect(recorder.entries.count == 6)
     #expect(recorder.entries[1].path == "/api/sessions/open")
-    #expect(recorder.entries[1].body?["activate"] as? Bool == false)
     #expect(recorder.entries[1].body?["sessionId"] as? String == "s1")
 
     #expect(recorder.entries[2].path == "/api/approval")
@@ -323,10 +323,10 @@ func remoteClientEventStreamParsing() async throws {
         )!
         let body = """
 
-        {"sessionListRevision":1}
+        {"kind":"full","seq":1,"snapshot":{"sessionListRevision":1}}
         {"kind":"workspace-tool-tabs","windowId":"main"}
         {"kind":"extension-tab-event","event":{}}
-        {"sessionListRevision":2}
+        {"kind":"conversation-delta","seq":2,"sessionId":"desktop","baseRevision":1,"revision":2}
         """
         return (resp, Data(body.utf8))
     }
@@ -454,7 +454,7 @@ func remoteSnapshotMapperCoverage() throws {
                     editLineDelta: RemoteEditLineDelta(added: 1, removed: 1),
                     fileChangeDiff: RemoteFileChangeDiff(path: "README.md", before: "old\nline", after: "new\nline")
                 ),
-                aux: RemoteMessageAuxSnapshot(thinking: "Planning edit", compaction: nil, finishTaskNotice: nil, turnError: nil),
+                aux: RemoteMessageAuxSnapshot(thinking: "Planning edit", compaction: nil, turnError: nil),
                 pending: false,
                 queued: false
             ),
@@ -463,7 +463,7 @@ func remoteSnapshotMapperCoverage() throws {
                 role: "assistant",
                 content: "",
                 tool: nil,
-                aux: RemoteMessageAuxSnapshot(thinking: "Still reasoning...", compaction: nil, finishTaskNotice: nil, turnError: nil),
+                aux: RemoteMessageAuxSnapshot(thinking: "Still reasoning...", compaction: nil, turnError: nil),
                 pending: true,
                 queued: false
             ),
@@ -599,7 +599,7 @@ func remoteSnapshotMapperCoverage() throws {
     #expect(questions.questions.count == 1)
     #expect(questions.questions.first?.options.first?.label == "Fast")
 
-    // 5. Model catalog grouping filters unavailable/disabled/delisted and appends uncovered snapshot models
+    // 5. Model catalog grouping filters unavailable providers and appends uncovered snapshot models
     let groups = RemoteSnapshotMapper.mapModelGroups(
         instances: [
             RemoteProviderInspectedInstance(
@@ -611,8 +611,8 @@ func remoteSnapshotMapperCoverage() throws {
                 status: "ready",
                 contribution: nil,
                 models: [
-                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One"), delisted: false),
-                    RemoteProviderInspectedModel(name: "old-1", profile: nil, delisted: true),
+                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One")),
+                    RemoteProviderInspectedModel(name: "manual-1", profile: nil),
                 ]
             ),
             RemoteProviderInspectedInstance(
@@ -623,16 +623,14 @@ func remoteSnapshotMapperCoverage() throws {
                 enabled: true,
                 status: "unavailable",
                 contribution: nil,
-                models: [RemoteProviderInspectedModel(name: "b-1", profile: nil, delisted: false)]
+                models: [RemoteProviderInspectedModel(name: "b-1", profile: nil)]
             ),
         ],
         snapshotModels: [
             RemoteModelProfileSnapshot(
                 providerId: "inst-fallback",
                 ref: RemoteModelRef(providerId: "inst-fallback", name: "fb-1"),
-                name: "fb-1",
-                apiBase: nil,
-                keyConfigured: true
+                name: "fb-1"
             ),
         ],
         snapshotProviders: [
@@ -641,8 +639,8 @@ func remoteSnapshotMapperCoverage() throws {
     )
     #expect(groups.count == 2)
     #expect(groups[0].providerName == "Alpha Studio")
-    #expect(groups[0].models.map(\.id) == ["inst-1::core-1"])
-    #expect(groups[0].models.map(\.name) == ["Core One"])
+    #expect(groups[0].models.map(\.id) == ["inst-1::core-1", "inst-1::manual-1"])
+    #expect(groups[0].models.map(\.name) == ["Core One", "manual-1"])
     #expect(groups[1].providerName == "Fallback Hub")
     #expect(groups[1].models.map(\.id) == ["inst-fallback::fb-1"])
 }
@@ -720,6 +718,62 @@ func remoteHostControllerPairingApprovalAndHealth() async throws {
 
     await controller.probeAllDevicesHealth()
     #expect(store.selectedDevice?.status == .online)
+}
+
+@Test("RemoteHostController refreshes catalog and manual models when the provider revision changes")
+@MainActor
+func remoteProviderCatalogRevision() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Catalog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var requests = 0
+
+        func response() -> Data {
+            lock.withLock {
+                requests += 1
+                let models = requests == 1
+                    ? #"[{"name":"core-1","inCatalog":true,"isManual":false}]"#
+                    : #"[{"name":"core-1","inCatalog":true,"isManual":false},{"name":"custom","inCatalog":false,"isManual":true}]"#
+                return Data("""
+                {"instances":[{"id":"prov-a","provider":"alpha","status":"ready","enabled":true,"models":\(models)}]}
+                """.utf8)
+            }
+        }
+    }
+    let catalog = Catalog()
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap": return (response, minimalSnapshotJSON())
+        case "/api/poll": return (response, minimalSnapshotJSON(providerRevision: 1))
+        case "/api/providers/instances": return (response, catalog.response())
+        case "/api/sessions": return (response, Data("[]".utf8))
+        case "/api/events": return (response, Data("\n".utf8))
+        default: throw URLError(.unsupportedURL)
+        }
+    }
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let controller = RemoteHostController(
+        client: SpiritRemoteClient(session: session, streamSession: session),
+        deviceStore: DeviceStore(credentialStore: InMemoryDeviceCredentialStore()),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"))
+    _ = await controller.startPairing(with: code)
+    for _ in 0..<80 where controller.modelPickerStore.groups.first?.providerName != "alpha" {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(controller.modelPickerStore.groups.first?.models.map(\.modelName) == ["core-1"])
+    await controller.pollCurrentSession()
+    for _ in 0..<80 where controller.modelPickerStore.groups.first?.models.count != 2 {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(controller.modelPickerStore.groups.first?.models.map(\.modelName) == ["core-1", "custom"])
+    #expect(controller.modelPickerStore.selectedModelID == "prov-a::core-1")
 }
 
 @Test("RemoteHostController isolates viewing session from Desktop foreground snapshots and syncs turns, approvals, questions, and models")

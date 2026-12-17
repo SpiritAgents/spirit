@@ -217,7 +217,7 @@ enum RemoteSnapshotMapper {
         switch toolName {
         case "read_file":
             return ("tool.read_running", "tool.read_succeeded", true)
-        case "create_file", "create_plan":
+        case "create_file":
             return ("tool.create_running", "tool.create_succeeded", true)
         case "edit_file", "apply_patch":
             return ("tool.edit_running", "tool.edit_succeeded", true)
@@ -267,7 +267,7 @@ enum RemoteSnapshotMapper {
             let path = extractJSONStringField("path", from: tool.argsExcerpt) ?? tool.headlineDetail ?? ""
             return .readFile(path: path, lineRange: nil, content: outputText)
 
-        case "create_file", "create_plan", "edit_file", "delete_file", "apply_patch":
+        case "create_file", "edit_file", "delete_file", "apply_patch":
             let path = tool.fileChangeDiff?.path
                 ?? tool.headlineDetail
                 ?? extractJSONStringField("path", from: tool.fileToolDiffArgumentsJson ?? tool.argsExcerpt)
@@ -335,7 +335,7 @@ enum RemoteSnapshotMapper {
         }
 
         switch toolName {
-        case "create_file", "create_plan":
+        case "create_file":
             guard let content = dict["content"] as? String else { return nil }
             return mapDiffLines(SpiritLineDiffBuilder.build(before: "", after: content).lines)
         case "edit_file":
@@ -508,8 +508,7 @@ enum RemoteSnapshotMapper {
                 coveredProviderIDs.insert(instance.id)
                 guard instance.status != "unavailable", instance.enabled != false else { continue }
                 let providerTitle = instance.displayTitle
-                let options: [ModelOption] = (instance.models ?? []).compactMap { model in
-                    guard model.delisted != true else { return nil }
+                let options: [ModelOption] = (instance.models ?? []).map { model in
                     let displayName = model.profile?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let name = (displayName?.isEmpty == false ? displayName! : model.name)
                     let ref = RemoteModelRef(providerId: instance.id, name: model.name)

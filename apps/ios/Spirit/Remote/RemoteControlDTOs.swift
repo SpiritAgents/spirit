@@ -29,8 +29,6 @@ struct RemoteModelProfileSnapshot: Decodable, Equatable, Sendable {
     let providerId: String
     let ref: RemoteModelRef
     let name: String
-    let apiBase: String?
-    let keyConfigured: Bool?
 }
 
 struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
@@ -38,14 +36,14 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
     let models: [RemoteModelProfileSnapshot]
     let activeModel: RemoteModelRef
     let activeApiKeyConfigured: Bool?
-    let agentMode: String?
+    let providerRevision: Int?
 
     enum CodingKeys: String, CodingKey {
         case providers
         case models
         case activeModel
         case activeApiKeyConfigured
-        case agentMode
+        case providerRevision
     }
 
     init(from decoder: Decoder) throws {
@@ -55,7 +53,7 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
         self.activeModel = (try? container.decode(RemoteModelRef.self, forKey: .activeModel))
             ?? RemoteModelRef(providerId: "", name: "")
         self.activeApiKeyConfigured = try? container.decodeIfPresent(Bool.self, forKey: .activeApiKeyConfigured)
-        self.agentMode = try? container.decodeIfPresent(String.self, forKey: .agentMode)
+        self.providerRevision = try? container.decodeIfPresent(Int.self, forKey: .providerRevision)
     }
 
     init(
@@ -63,13 +61,13 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
         models: [RemoteModelProfileSnapshot] = [],
         activeModel: RemoteModelRef = RemoteModelRef(providerId: "", name: ""),
         activeApiKeyConfigured: Bool? = nil,
-        agentMode: String? = nil
+        providerRevision: Int? = nil
     ) {
         self.providers = providers
         self.models = models
         self.activeModel = activeModel
         self.activeApiKeyConfigured = activeApiKeyConfigured
-        self.agentMode = agentMode
+        self.providerRevision = providerRevision
     }
 }
 
@@ -87,7 +85,6 @@ struct RemoteResolvedModelProfile: Decodable, Equatable, Sendable {
 struct RemoteProviderInspectedModel: Decodable, Equatable, Sendable {
     let name: String
     let profile: RemoteResolvedModelProfile?
-    let delisted: Bool?
 }
 
 struct RemoteProviderInspectedInstance: Decodable, Equatable, Sendable {
@@ -277,7 +274,6 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
 struct RemoteMessageAuxSnapshot: Decodable, Equatable, Sendable {
     let thinking: String?
     let compaction: String?
-    let finishTaskNotice: String?
     let turnError: Bool?
 }
 
