@@ -20,9 +20,9 @@ test("authorizeLazyToolGatewayRequest requires approval for tool_call under defa
   const decision = authorizeLazyToolGatewayRequest(
     lazyRequest(TOOL_CALL_TOOL_NAME, {
       provider: "mcp",
-      server: "msftlearn",
-      tool: "microsoft_docs_search",
-      arguments: { query: "azure" },
+      server: "docs",
+      tool: "search",
+      arguments: { query: "workspace" },
     }),
     "default",
   );
@@ -31,11 +31,10 @@ test("authorizeLazyToolGatewayRequest requires approval for tool_call under defa
     assert.deepEqual(decision.approval, {
       kind: "lazy_tool_call",
       provider: "mcp",
-      server: "msftlearn",
-      tool: "microsoft_docs_search",
-      arguments: { query: "azure" },
+      server: "docs",
+      tool: "search",
+      arguments: { query: "workspace" },
     });
-    // No MCP permission domain in v1: lazy-gateway approvals carry no remember target.
     assert.equal(decision.rememberTarget, undefined);
   }
 });
@@ -67,8 +66,8 @@ test("authorizeLazyToolGatewayRequest allows tool_call under bypass-approval", (
   const decision = authorizeLazyToolGatewayRequest(
     lazyRequest(TOOL_CALL_TOOL_NAME, {
       provider: "mcp",
-      server: "msftlearn",
-      tool: "microsoft_docs_search",
+      server: "docs",
+      tool: "search",
     }),
     "bypass-approval",
   );

@@ -293,10 +293,7 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     return;
   }
 
-  // Keep the finished execution occupying the slot for the whole async commit below.
-  // The slot is released only synchronously with starting the next deferred execution;
-  // clearing it earlier would open a window where a concurrently-scheduled early execution
-  // starts in the free slot and is then overwritten by the deferred start, losing its result.
+  // Reserve the slot through commit so a late arrival cannot be overwritten by the next queued call.
   runtime.pendingBackgroundToolStatusStore = undefined;
   runtime.emitEvent({
     kind: "background-tool-status",
@@ -360,16 +357,14 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       },
     });
   } catch (error) {
-    // On commit failure, release the slot so the finished execution is not re-committed on
-    // the next poll; the result is lost either way, so surface the error unchanged.
+    // A failed commit must not run again on the next poll.
     if (runtime.pendingBackgroundToolExecution === pending) {
       runtime.pendingBackgroundToolExecution = undefined;
     }
     throw error;
   }
 
-  // Release the slot and hand off to the next deferred execution atomically (no await in
-  // between), so no concurrently-scheduled execution can slip into the free slot here.
+  // Hand off synchronously so another execution cannot claim the free slot.
   runtime.pendingBackgroundToolExecution = undefined;
   if (runtime.deferredBackgroundToolExecutions.length > 0) {
     startNextDeferredBackgroundToolExecution(runtime, continuationState);

@@ -308,7 +308,7 @@ async function drainUntilIdle(
   }
 }
 
-describe("codeModeInnerHostToolName (C7)", () => {
+describe("codeModeInnerHostToolName", () => {
   it("reports built-in lazy tools under their own name and MCP lazy tools under tool_call", () => {
     assert.equal(codeModeInnerHostToolName("read_file"), "read_file");
     assert.equal(
@@ -320,7 +320,7 @@ describe("codeModeInnerHostToolName (C7)", () => {
 });
 
 describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifacts, nested AGENTS, subagents)", () => {
-  it("applies inner PreToolUse/PostToolUse additionalContexts and uses consistent C7 tool names", async () => {
+  it("applies inner PreToolUse/PostToolUse additionalContexts with consistent inner tool names", async () => {
     const hookToolNames: string[] = [];
     const seenRound2History: LlmMessage[] = [];
     const hookRunner: HookRunner = {
@@ -405,7 +405,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       "post:execute",
     ]);
 
-    // Lifecycle events also use "create_automation" for built-in lazy and "tool_call" for MCP lazy.
     const startedNames = events
       .filter(
         (event) => event.kind === "tool-call-started" && event.parentToolCallId === "call_hooks",
@@ -726,7 +725,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       },
       { kind: "final", text: "both done" },
     ]);
-    // Override startToolAgentRoundStreaming for child subagent runtimes.
     const parentStart = transport.startToolAgentRound.bind(transport);
     transport.startToolAgentRound = async (config, state, tools) => {
       const firstUser = state.messages.find((m) => m.role === "user");
@@ -1131,17 +1129,14 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     const turnResult = await runtime.submitUserTurn("detach then move foreground");
     expect(turnResult.kind).toBe("completed");
 
-    // Foreground turn already moved to workspace-b and ran call_fg_after_move there.
     const fgToolResult = runtime
       .history()
       .find((entry) => entry.role === "tool" && entry.toolCallId === "call_fg_after_move");
     expect(JSON.stringify(fgToolResult?.content ?? "")).toContain("workspace-b");
 
-    // Wait for the detached background script to start its first step, then release it.
     await firstStepStarted;
     releaseBackgroundStep();
 
-    // Wait for the detached background task to complete.
     const bgRecords = runtime.backgroundTaskRecords();
     expect(bgRecords.length).toBeGreaterThan(0);
     for (let i = 0; i < 100; i += 1) {
@@ -1152,8 +1147,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
-    // Both calls made by the detached background script must have stayed on workspace-a,
-    // while the foreground call ran on workspace-b.
     expect(recordedCalls.filter((call) => call.executor === "workspace-a")).toEqual([
       { executor: "workspace-a", tool: "wait_then_write" },
       { executor: "workspace-a", tool: "pwd_tool" },

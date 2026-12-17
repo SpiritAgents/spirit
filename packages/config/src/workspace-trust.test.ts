@@ -50,8 +50,8 @@ test("concurrent persistPermanentWorkspaceCapabilityTrust calls are serialized a
   }
 });
 
-test("legacy on-disk trust store without tasks/mcp keys normalizes to empty arrays in sync and async loaders", async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), "spirit-trust-legacy-"));
+test("sync and async trust loaders default missing tasks and MCP entries to empty lists", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-trust-partial-"));
   try {
     await writeFile(
       workspaceCapabilityTrustPath(dataDir),

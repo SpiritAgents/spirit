@@ -86,7 +86,6 @@ test("resolveProviderCredentialSlot follows value -> env -> external keyring -> 
 
   const env = { DEMO_TOKEN: "from-env" };
 
-  // 1. value wins
   assert.equal(
     resolveProviderCredentialSlot(
       "demo",
@@ -101,7 +100,6 @@ test("resolveProviderCredentialSlot follows value -> env -> external keyring -> 
     "from-value",
   );
 
-  // 2. blank value falls through to env
   assert.equal(
     resolveProviderCredentialSlot(
       "demo",
@@ -116,7 +114,6 @@ test("resolveProviderCredentialSlot follows value -> env -> external keyring -> 
     "from-env",
   );
 
-  // 3. missing env falls through to external keyring
   assert.equal(
     resolveProviderCredentialSlot(
       "demo",
@@ -130,7 +127,6 @@ test("resolveProviderCredentialSlot follows value -> env -> external keyring -> 
     "from-external",
   );
 
-  // 4. missing external keyring falls through to internal keyring
   assert.equal(
     resolveProviderCredentialSlot(
       "demo",
@@ -144,7 +140,6 @@ test("resolveProviderCredentialSlot follows value -> env -> external keyring -> 
     "from-internal",
   );
 
-  // 5. no channel checks internal keyring directly
   assert.equal(
     resolveProviderCredentialSlot("demo", "apiKey", undefined, { env, store }),
     "from-internal",

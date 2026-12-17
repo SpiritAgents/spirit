@@ -519,9 +519,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       }
       return { kind: "allowed" };
     }
-    // No rule matched: built-in location fallback. Workspace-internal and
-    // Spirit-managed reads did not prompt before permission rules existed, so
-    // the fail-safe ask lands only on paths outside those locations.
     if (this.isAllowedReadLocation(canonical) || foldAskToAllow) {
       return { kind: "allowed" };
     }
@@ -616,11 +613,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     };
   }
 
-  /**
-   * Built-in no-rule fallback for reads: locations that were always readable
-   * without prompting (workspace, Spirit-managed user area, Spirit data
-   * internal dirs). Only consulted when no read_file rule matches.
-   */
+  /** Only applies when no read_file rule matches. */
   private isAllowedReadLocation(canonical: string): boolean {
     return (
       isWithinRoot(canonical, canonicalWorkspaceRoot(this.ctx.workspaceRoot)) ||

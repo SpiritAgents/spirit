@@ -37,17 +37,14 @@ function subagentModelSchema(executor: HostToolExecutorProxy) {
 }
 
 test("subagent model is optional and its available selectors refresh live inside Code Mode", async () => {
-  let selectors = ["legacy::shared"];
+  let selectors = ["initial::shared"];
   const executor = createExecutor();
   executor.setSubagentLanguageModelSelectorResolver(() => selectors);
   await executor.refreshCaches();
 
   const initial = subagentModelSchema(executor);
   assert.deepEqual(initial.required, ["prompt"]);
-  assert.match(String(initial.model.description), /providerId::modelId/);
-  assert.match(String(initial.model.description), /inherit the current main agent model/);
-  assert.match(String(initial.model.description), /keep the target session's current model/);
-  assert.deepEqual(initial.model.enum, ["legacy::shared"]);
+  assert.deepEqual(initial.model.enum, ["initial::shared"]);
 
   selectors = ["beta::vendor/reasoning", "alpha::shared"];
   const refreshed = subagentModelSchema(executor);
@@ -58,7 +55,7 @@ test("subagent model is optional and its available selectors refresh live inside
   assert.equal("enum" in emptied.model, false);
 });
 
-test("compiled Code Mode subagent signature preserves large model catalogs without 512-char comment truncation", async () => {
+test("compiled Code Mode signature exposes the full set of subagent models", async () => {
   const selectors = Array.from(
     { length: 40 },
     (_, index) =>
@@ -69,7 +66,7 @@ test("compiled Code Mode subagent signature preserves large model catalogs witho
   await executor.refreshCaches();
 
   const description = buildExecuteToolDescription(executor.codeModeToolDescriptors());
-  assert.match(description, /"provider-01::long-model-name-variant-1"/);
-  assert.match(description, /"provider-40::long-model-name-variant-40"/);
-  assert.doesNotMatch(description, /provider-40::long-model-name-variant-40…/);
+  for (const selector of selectors) {
+    assert.ok(description.includes(JSON.stringify(selector)), selector);
+  }
 });

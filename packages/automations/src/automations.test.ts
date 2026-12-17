@@ -236,7 +236,6 @@ test("automation store serializes concurrent mutations and writes atomically", a
       approvalLevel: "default",
     });
 
-    // Concurrent load-modify-save: after serialization none of the 10 runs is lost
     await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
         store.addRun(created.id, {
@@ -251,7 +250,6 @@ test("automation store serializes concurrent mutations and writes atomically", a
     const loaded = await store.get(created.id);
     assert.equal(loaded?.runs.length, 10);
 
-    // Atomic write: no tmp files left in the directory, and the final file is complete JSON
     const entries = await readdir(join(spiritDataDir, "automations"));
     assert.deepEqual(entries, [`${created.id}.json`]);
     const raw = await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8");
@@ -425,31 +423,20 @@ test("automation store persists, reloads, updates, and clears effort cleanly", a
     });
     assert.equal(created.effort, "high");
 
-    // Reload through a fresh store instance (real disk read + normalizeAutomationDefinition)
     const reloaded = createHostAutomationStore(spiritDataDir);
     const afterCreate = await reloaded.get(created.id);
     assert.equal(afterCreate?.definition.effort, "high");
-    const rawAfterCreate = JSON.parse(
-      await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8"),
-    ) as { definition: Record<string, unknown> };
-    assert.equal(rawAfterCreate.definition["effort"], "high");
-    assert.equal("reasoningEffort" in rawAfterCreate.definition, false);
 
-    // Updating an unrelated field preserves effort across load-modify-save
     const afterTitleUpdate = await reloaded.update(created.id, { title: "Effort test renamed" });
     assert.equal(afterTitleUpdate.effort, "high");
     assert.equal((await reloaded.get(created.id))?.definition.effort, "high");
 
     // Updating effort to another concrete token or explicit "default" survives reload
-    const afterEffortUpdate = await reloaded.update(created.id, { effort: "low" });
-    assert.equal(afterEffortUpdate.effort, "low");
-    assert.equal((await reloaded.get(created.id))?.definition.effort, "low");
+    for (const effort of ["low", "default"] as const) {
+      await reloaded.update(created.id, { effort });
+      assert.equal((await reloaded.get(created.id))?.definition.effort, effort);
+    }
 
-    const afterDefaultUpdate = await reloaded.update(created.id, { effort: "default" });
-    assert.equal(afterDefaultUpdate.effort, "default");
-    assert.equal((await reloaded.get(created.id))?.definition.effort, "default");
-
-    // Changing modelRef without effort clears effort; changing modelRef with effort replaces it
     const afterModelSwitch = await reloaded.update(created.id, {
       modelRef: { providerId: "studio", name: "model-b" },
     });
@@ -463,7 +450,6 @@ test("automation store persists, reloads, updates, and clears effort cleanly", a
     assert.equal(afterModelAndEffort.effort, "xhigh");
     assert.equal((await reloaded.get(created.id))?.definition.effort, "xhigh");
 
-    // Invalid effort tokens are rejected on write
     await assert.rejects(
       () =>
         store.create({

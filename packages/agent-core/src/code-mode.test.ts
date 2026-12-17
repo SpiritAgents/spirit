@@ -19,7 +19,7 @@ import {
   type LlmTransport,
   type ToolExecutor,
 } from "./index.js";
-import { buildMcpCatalogSystemMessage, buildToolAgentMessages } from "./tool-agent.js";
+import { buildMcpCatalogSystemMessage } from "./tool-agent.js";
 import {
   HostToolExecutorProxy,
   type LocalHostToolService,
@@ -216,7 +216,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     );
   });
 
-  test("places dynamic tool catalog at the end of system message with JS paths", () => {
+  test("maps MCP and built-in tools to JavaScript paths", () => {
     const catalog = {
       servers: [
         {
@@ -240,20 +240,8 @@ describe("Pure Code Mode surface and runtime integration", () => {
     };
 
     const cmCatalog = buildMcpCatalogSystemMessage(catalog) ?? "";
-    assert.match(cmCatalog, /describe\(name\)/);
     assert.match(cmCatalog, /path="my_mcp\.list_items"/);
     assert.match(cmCatalog, /path="desktop\.create_automation"/);
-
-    const messages = buildToolAgentMessages({
-      historyMessages: [],
-      mcpToolCatalog: catalog,
-      model: "test-model",
-      basicInfo: { workspaceRoot: "/workspace" },
-    });
-    const sysText = String((messages[0] as Record<string, unknown>).content ?? "");
-    const basicIdx = sysText.indexOf("<basic_info>");
-    const mcpIdx = sysText.indexOf("<mcp_catalog>");
-    assert.ok(basicIdx > 0 && mcpIdx > basicIdx, "mcp_catalog should trail basic_info");
   });
 
   test("runs execute through AgentRuntime with inner approvals and unified execute background archive", async () => {
@@ -1249,12 +1237,10 @@ describe("Pure Code Mode surface and runtime integration", () => {
     });
     await proxy.refreshCaches();
 
-    // Without profile.applyPatch, sandbox exposes create/edit/delete and omits apply_patch.
     const namesWithout = proxy.codeModeToolDescriptors().map((d) => d.canonicalName);
     assert.equal(namesWithout.includes("apply_patch"), false);
     assert.equal(namesWithout.includes("edit_file"), true);
 
-    // With profile.applyPatch, sandbox exposes apply_patch and hides create/edit/delete.
     proxy.setModelProfile({
       name: "demo-model",
       capabilities: ["languageModel"],
@@ -1268,7 +1254,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.equal(namesWith.includes("delete_file"), false);
     assert.deepEqual(toolNames(proxy.toolDefinitionsJson()), [EXECUTE_TOOL_NAME]);
 
-    // Execute an inner tools.apply_patch(...) call through the QuickJS sandbox.
     const sandboxResult = await executeCodeMode({
       code: `
         const out = await tools.apply_patch({

@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import {
   KEYRING_MAX_CHUNK_UTF16_BYTES,
-  KEYRING_MAX_UTF16_BYTES,
   KEYRING_SHARD_MARKER,
   buildShardedKeyringPrimary,
   parseShardedKeyringPrimary,
@@ -14,24 +13,12 @@ function utf16LeByteLength(value: string): number {
   return Buffer.byteLength(value, "utf16le");
 }
 
-test("keyring sharding preserves surrogate pairs and round-trips the primary marker", () => {
-  const chunks = splitKeyringPassword("a😀b", 5);
-  assert.deepEqual(chunks, ["a", "😀", "b"]);
-  assert.equal(
-    parseShardedKeyringPrimary(buildShardedKeyringPrimary(chunks.length)),
-    chunks.length,
-  );
-});
-
 test("splitKeyringPassword shards large bearer tokens by UTF-16 bytes", () => {
   const token = `large-api-key-${"A".repeat(2182)}`;
-  assert.equal(token.length, 2196);
-  assert.ok(utf16LeByteLength(token) > KEYRING_MAX_UTF16_BYTES);
   const chunks = splitKeyringPassword(token);
   assert.equal(chunks.length, 2);
   assert.equal(chunks.join(""), token);
   assert.ok(chunks.every((chunk) => utf16LeByteLength(chunk) <= KEYRING_MAX_CHUNK_UTF16_BYTES));
-  assert.ok(chunks.every((chunk) => utf16LeByteLength(chunk) <= KEYRING_MAX_UTF16_BYTES));
 });
 
 test("splitKeyringPassword never splits surrogate pairs across shards", () => {

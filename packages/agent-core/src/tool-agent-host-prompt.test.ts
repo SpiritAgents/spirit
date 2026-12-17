@@ -58,7 +58,6 @@ test("buildToolAgentMessages orders static sections before volatile sections", (
   assert.ok(typeof content === "string");
 
   const expectedOrder = [
-    "You are Spirit.",
     "HOST_UI_GUIDANCE_SECTION",
     "<rules>",
     "<skills_catalog>",
@@ -112,7 +111,6 @@ test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dyn
       ? system.content
       : undefined;
   assert.ok(typeof content === "string");
-  assert.ok(content.includes("HOST_UI_GUIDANCE_SECTION"));
   assert.equal(content.split("HOST_UI_GUIDANCE_SECTION").length - 1, 1);
   assert.ok(content.indexOf("HOST_UI_GUIDANCE_SECTION") < content.indexOf("<basic_info>"));
 });

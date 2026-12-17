@@ -459,6 +459,7 @@ test("supports tool-level spirit/provider scoping on mixed servers and hides too
     const betaProvider = { extensionId: "built-in/beta", providerId: "beta" };
     const alphaProvider = { extensionId: "built-in/alpha", providerId: "alpha" };
 
+    assert.deepEqual(service.toolDefinitionsJson(), []);
     const betaCatalog = service.catalogSnapshot({ activeProvider: betaProvider });
     assert.deepEqual(
       betaCatalog.servers.map((s) => ({ name: s.name, tools: s.tools.map((t) => t.name) })),

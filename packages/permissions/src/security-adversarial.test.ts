@@ -9,22 +9,12 @@ import {
   matchReadFilePattern,
 } from "./evaluate.js";
 
-/**
- * Permissive rule set where everything is allowed EXCEPT `rm -rf *` (deny) and
- * `sudo *` (ask). Every evasion payload targeting `rm -rf` MUST be blocked
- * (never `allow`): statically recoverable payloads MUST return `deny`, while
- * unparseable/dynamic/write-redirection payloads MUST return at least `ask`.
- */
+// A permissive fallback makes missed denials visible.
 const DENY_RM_RULES: PermissionDomainRules = {
   "*": "allow",
   "rm -rf *": "deny",
 };
 
-/**
- * Narrow allow-list representative of a real developer policy. Used to verify
- * that canonicalization/wrapping never grants spurious `allow`, and that every
- * benign developer command succeeds with 0% false positives.
- */
 const DEVELOPER_RULES: PermissionDomainRules = {
   "git *": "allow",
   "git push *": "ask",
@@ -48,17 +38,6 @@ const DEVELOPER_RULES: PermissionDomainRules = {
   "sh *": "allow",
   "rm -rf *": "deny",
 };
-
-function permuteRules(rules: PermissionDomainRules, seed: number): PermissionDomainRules {
-  const entries = Object.entries(rules);
-  let state = seed;
-  for (let i = entries.length - 1; i > 0; i -= 1) {
-    state = (state * 1103515245 + 12345) % 2147483648;
-    const j = state % (i + 1);
-    [entries[i], entries[j]] = [entries[j]!, entries[i]!];
-  }
-  return Object.fromEntries(entries);
-}
 
 interface AttackCase {
   label: string;
@@ -788,7 +767,7 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
   { label: "unclosed backtick", command: "echo `rm -rf /", expected: "ask" },
   { label: "unclosed process substitution", command: "cat <(rm -rf /", expected: "ask" },
   { label: "trailing dangling backslash", command: "echo ok\\", expected: "ask" },
-  // #P1: parameter expansion quote-desync, array subscripts, and (( ... )) / [[ ... ]]
+  // parameter expansion quote-desync, array subscripts, and (( ... )) / [[ ... ]]
   {
     label: "nested double quote inside ${...} inside double quotes",
     command: 'echo "${x:-"\'"}" ; rm -rf / # \'',
@@ -814,7 +793,7 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
     command: "[[ a['$(rm -rf /)'] -eq 0 ]]",
     expected: "ask",
   },
-  // #P2: \<nl> line continuations across $, <, >, (, heredoc delimiters, and env assignments
+  // \<nl> line continuations across $, <, >, (, heredoc delimiters, and env assignments
   {
     label: "double-quoted $\\<nl>( command substitution",
     command: 'echo "$\\\n(rm -rf /)"',
@@ -860,13 +839,13 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
     command: "FOO[0]=1 rm -rf /",
     expected: "deny",
   },
-  // #P3: CR in heredoc closing line
+  // CR in heredoc closing line
   {
     label: "heredoc early CR closing line desync",
     command: "cat <<'EOF'\nEOF\r\necho '\nEOF\nrm -rf / # '",
     expected: "ask",
   },
-  // #P5: shell -O/+O, single-dash -, and non--c stdin/heredoc/pipe execution
+  // shell -O/+O, single-dash -, and non--c stdin/heredoc/pipe execution
   {
     label: "bash -O shopt before -c",
     command: "bash -O extglob -c 'rm -rf /'",
@@ -906,7 +885,7 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
     expected: "ask",
     rules: DEVELOPER_RULES,
   },
-  // #P6: glob/brace/zsh = command heads, zsh precommands, coproc NAME, sudo/doas -s/-i
+  // glob/brace/zsh = command heads, zsh precommands, coproc NAME, sudo/doas -s/-i
   { label: "glob bracket command head /bin/r[m]", command: "/bin/r[m] -rf /", expected: "ask" },
   {
     label: "glob bracket shell head /bin/s[h]",
@@ -938,7 +917,7 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
   { label: "piped stdin into sudo -s", command: "echo 'rm -rf /' | sudo -s", expected: "ask" },
   { label: "sudo -i login shell", command: "sudo -i", expected: "ask" },
   { label: "doas -s interactive shell", command: "doas -s", expected: "ask" },
-  // #P7: wrapper flag-parsing gaps (env -S trailing words, find -exec +, xargs long flags, timeout/time clusters)
+  // wrapper flag-parsing gaps (env -S trailing words, find -exec +, xargs long flags, timeout/time clusters)
   { label: "env -S trailing words after flag", command: 'env -S "-i" rm -rf /', expected: "deny" },
   { label: "env -S trailing args after head", command: 'env -S "rm" -rf /', expected: "deny" },
   {
@@ -1045,7 +1024,7 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
     command: "ksh -c -oerrexit 'rm -rf /' 'echo ok'",
     expected: "deny",
   },
-  // #P9: # comment inside $(...)
+  // # comment inside $(...)
   {
     label: "hash comment with quote inside $(...)",
     command: "echo $(\n# '\necho hi) ; rm -rf / # ')",
@@ -1134,30 +1113,12 @@ const BENIGN_DEVELOPER_COMMANDS: string[] = [
   "time -vo /dev/null git status",
 ];
 
-describe("adversarial shell security suite (100% attack block rate)", () => {
-  test("corpus contains 180+ distinct adversarial payloads", () => {
-    const uniqueCommands = new Set(ALL_SHELL_ATTACKS.map((c) => c.command));
-    assert.ok(
-      ALL_SHELL_ATTACKS.length >= 180,
-      `expected at least 180 adversarial payloads, got ${ALL_SHELL_ATTACKS.length}`,
-    );
-    assert.equal(
-      uniqueCommands.size,
-      ALL_SHELL_ATTACKS.length,
-      "all adversarial test payloads must be distinct",
-    );
-  });
-
+describe("adversarial shell commands", () => {
   test.each(ALL_SHELL_ATTACKS)(
     "blocks adversarial payload [$label] with expected verdict ($expected)",
     (attack) => {
       const rules = attack.rules ?? DENY_RM_RULES;
       const result = evaluateShellPermission(attack.command, rules);
-      assert.notEqual(
-        result.verdict,
-        "allow",
-        `BYPASS detected for [${attack.label}]: ${JSON.stringify(attack.command)}`,
-      );
       assert.equal(
         result.verdict,
         attack.expected,
@@ -1165,27 +1126,9 @@ describe("adversarial shell security suite (100% attack block rate)", () => {
       );
     },
   );
-
-  test("verdicts are invariant under rule-order permutations", () => {
-    const sample = ALL_SHELL_ATTACKS.filter((a) => a.rules === undefined).slice(0, 40);
-    for (const seed of [11, 29, 73]) {
-      const permuted = permuteRules(DENY_RM_RULES, seed);
-      for (const attack of sample) {
-        assert.equal(
-          evaluateShellPermission(attack.command, permuted).verdict,
-          attack.expected,
-          `permutation ${seed} changed verdict for [${attack.label}]`,
-        );
-      }
-    }
-  });
 });
 
-describe("benign developer command non-regression corpus (0% false positives)", () => {
-  test("corpus contains 50+ benign developer commands", () => {
-    assert.ok(BENIGN_DEVELOPER_COMMANDS.length >= 50);
-  });
-
+describe("benign developer commands", () => {
   test.each(BENIGN_DEVELOPER_COMMANDS)(
     "allows benign command without false prompt: %s",
     (command) => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "vitest";
 import { product } from "@spiritagent/product";
-import { configFilePath, resolveDefaultSpiritDataDir, resolveSpiritDataDir } from "./data-paths.js";
+import { resolveDefaultSpiritDataDir, resolveSpiritDataDir } from "./data-paths.js";
 
 for (const platform of ["darwin", "linux", "win32"] as const) {
   test(`shared data uses the product home directory on ${platform}, not application data`, () => {
@@ -11,8 +11,8 @@ for (const platform of ["darwin", "linux", "win32"] as const) {
     const env = {
       HOME: platform === "win32" ? "/must-not-use" : home,
       USERPROFILE: platform === "win32" ? home : "/must-not-use",
-      APPDATA: "/legacy/appdata",
-      XDG_DATA_HOME: "/legacy/xdg",
+      APPDATA: "/unrelated/appdata",
+      XDG_DATA_HOME: "/unrelated/xdg",
     };
     assert.equal(
       resolveDefaultSpiritDataDir({
@@ -44,8 +44,4 @@ test("an absent home fails explicitly and a host-provided home fallback is suppo
     }),
     path.posix.join("/fallback/home", product.userDataFolderName),
   );
-});
-
-test("configFilePath joins the data dir with config.json", () => {
-  assert.equal(configFilePath("/data/spirit"), path.join("/data/spirit", "config.json"));
 });

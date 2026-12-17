@@ -66,7 +66,7 @@ export function authorizeLazyToolGatewayRequest(
   const isMcp = parsed.provider === LAZY_TOOL_PROVIDER_MCP;
   const serverTitle = isMcp ? mcpDisplayTitles?.serverTitle?.trim() : undefined;
   const toolTitle = isMcp ? mcpDisplayTitles?.toolTitle?.trim() : undefined;
-  // There is no MCP permission domain in v1, so lazy-gateway approvals offer no "remember" target.
+  // MCP has no permission domain for persisting approvals.
   return {
     kind: "need-approval",
     approval: {

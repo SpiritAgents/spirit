@@ -161,7 +161,7 @@ function assistantToolCallIdsMissingResults(history: readonly LlmMessage[]): str
   return missing;
 }
 
-/** Whether every tool call declared by assistant messages in history has a corresponding tool message (consistent with the AI SDK MissingToolResults check). */
+/** Detect interrupted tool rounds before replaying history to the provider. */
 export function hasUnansweredAssistantToolCalls(history: readonly LlmMessage[]): boolean {
   return assistantToolCallIdsMissingResults(history).length > 0;
 }

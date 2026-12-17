@@ -41,13 +41,6 @@ test("readFileToolDisplayBase extracts SKILL.md frontmatter name from raw markdo
     }),
     "create-rule",
   );
-  // Legacy `[read]` text output is no longer parsed.
-  assert.equal(
-    readFileToolDisplayBase("skills/create-rule/SKILL.md", "File", {
-      skillMarkdownContent: "[read]\n     1 | ---\n     2 | name: create-rule\n     3 | ---\n",
-    }),
-    "",
-  );
 });
 
 test("parseSkillNameFromMarkdown reads name before closing frontmatter delimiter", () => {

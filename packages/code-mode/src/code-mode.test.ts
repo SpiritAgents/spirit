@@ -485,20 +485,16 @@ describe("@spiritagent/code-mode", () => {
 
     assert.equal(formatted.truncated, true);
     assert.ok(Buffer.byteLength(formatted.formattedText, "utf8") <= 2200);
-    // Every top-level key header is preserved and short fields remain completely intact.
     assert.match(formatted.formattedText, /=== smallFirst ===\nshort-first-value/u);
     assert.match(formatted.formattedText, /=== smallMiddle ===\nshort-middle-value/u);
     assert.match(formatted.formattedText, /=== smallLast ===\nshort-last-value/u);
-    // Oversized fields explicitly name the truncated key.
     assert.match(formatted.formattedText, /truncated \d+ bytes of "hugeDoc"/u);
     assert.match(formatted.formattedText, /truncated \d+ bytes of "hugeSecond"/u);
-    // Archive path + tools.read_file guidance is embedded.
     assert.match(
       formatted.formattedText,
       /Full output archived at: \/data\/tool-outputs\/call_1\.txt/u,
     );
     assert.match(formatted.formattedText, /tools\.read_file/u);
-    // Full untruncated text retains all original bytes.
     assert.ok(formatted.fullFormattedText.includes("H".repeat(8000)));
     assert.ok(formatted.fullFormattedText.includes("Z".repeat(8000)));
   });
@@ -526,7 +522,6 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(archivedPayloads.length, 0);
     assert.ok(Buffer.byteLength(multiToolOk.formattedText, "utf8") > 40 * 1024);
 
-    // Oversized output triggers persistOutputArchive with the COMPLETE untruncated text.
     const truncatedResult = await executeCodeMode({
       code: `return { keep: "ok", huge: "M".repeat(9000) };`,
       tools: sampleTools(),

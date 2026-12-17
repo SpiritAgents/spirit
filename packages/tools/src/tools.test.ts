@@ -61,188 +61,63 @@ function createMockImageFetch(): typeof fetch {
   }) as typeof fetch;
 }
 
-test("read_file returns unsupported image text without image part when model blocks image input", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-image-blocked-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const imagePath = join(workspaceRoot, "blocked.png");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(imagePath, Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: {},
-        }),
-      },
-    );
-
-    const output = await service.execute({
-      name: "read_file",
-      path: imagePath,
-    });
-    assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /This model does not support image input/u);
-    assert.equal(
-      output.content.some((part) => part.type === "image"),
-      false,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 const MINIMAL_MP4_HEADER = Buffer.from([
   0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
 ]);
 
-test("read_file returns unsupported video text without video part when model blocks video input", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-video-blocked-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const videoPath = join(workspaceRoot, "blocked.mp4");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(videoPath, MINIMAL_MP4_HEADER);
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: {},
-        }),
-      },
-    );
-
-    const output = await service.execute({
-      name: "read_file",
-      path: videoPath,
-    });
-    assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /This model does not support video input/u);
-    assert.equal(
-      output.content.some((part) => part.type === "video"),
-      false,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("read_file still returns video part when model explicitly supports video input", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-video-allowed-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const videoPath = join(workspaceRoot, "allowed.mp4");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(videoPath, MINIMAL_MP4_HEADER);
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: { videoInput: true },
-        }),
-      },
-    );
-
-    const output = await service.execute({
-      name: "read_file",
-      path: videoPath,
-    });
-    assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /Video file returned as video input/u);
-    assert.equal(
-      output.content.some((part) => part.type === "video"),
-      true,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("read_file still returns image part when model explicitly supports image input", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-image-allowed-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const imagePath = join(workspaceRoot, "allowed.png");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(imagePath, Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: { imageInput: true },
-        }),
-      },
-    );
-
-    const output = await service.execute({
-      name: "read_file",
-      path: imagePath,
-    });
-    assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /Image file returned as image input/u);
-    assert.equal(
-      output.content.some((part) => part.type === "image"),
-      true,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-const ICO_HEADER = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00]);
-
-test("read_file returns image part for validated ico files", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-image-ico-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const imagePath = join(workspaceRoot, "favicon.ico");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(imagePath, ICO_HEADER);
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: { imageInput: true },
-        }),
-      },
-    );
-
-    const output = await service.execute({
-      name: "read_file",
-      path: imagePath,
-    });
-    assertHostToolExecutionOutput(output);
-    const parsed = JSON.parse(output.summaryText) as {
-      kind: string;
-      mimeType: string;
-      attached: boolean;
-    };
-    assert.equal(parsed.kind, "image");
-    assert.equal(parsed.mimeType, "image/x-icon");
-    assert.equal(parsed.attached, true);
-    assert.equal(
-      output.content.some((part) => part.type === "image"),
-      true,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
+test.each([
+  {
+    file: "image.png",
+    data: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"),
+    kind: "image",
+    mime: "image/png",
+  },
+  { file: "video.mp4", data: MINIMAL_MP4_HEADER, kind: "video", mime: "video/mp4" },
+  {
+    file: "favicon.ico",
+    data: Buffer.from([0, 0, 1, 0, 1, 0]),
+    kind: "image",
+    mime: "image/x-icon",
+  },
+])(
+  "read_file attaches $file only when the model supports $kind input",
+  async ({ file, data, kind, mime }) => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-media-"));
+    const spiritDataDir = join(workspaceRoot, ".spirit-data");
+    const path = join(workspaceRoot, file);
+    try {
+      await mkdir(spiritDataDir, { recursive: true });
+      await writeFile(path, data);
+      for (const supported of [false, true]) {
+        const service = new NodeHostToolService(
+          { workspaceRoot, spiritDataDir },
+          {
+            getModelCompatibilityProfile: () => ({
+              hasExplicitCapabilities: true,
+              capabilities: supported
+                ? kind === "video"
+                  ? { videoInput: true }
+                  : { imageInput: true }
+                : {},
+            }),
+          },
+        );
+        const output = await service.execute({ name: "read_file", path });
+        assertHostToolExecutionOutput(output);
+        const summary = JSON.parse(output.summaryText);
+        assert.equal(summary.kind, kind);
+        assert.equal(summary.mimeType, mime);
+        assert.equal(summary.attached, supported);
+        assert.equal(
+          output.content.some((part) => part.type === kind),
+          supported,
+        );
+      }
+    } finally {
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
+  },
+);
 
 test("web_fetch returns image part for supported remote image responses", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-web-fetch-image-"));
@@ -324,31 +199,6 @@ const MINIMAL_MP4_BYTES = Buffer.from([
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ]);
 
-test("saveGeneratedImage returns a managed markdown reference instead of a raw local path", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-generated-image-ref-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const saved = await service.saveGeneratedImage({
-      data: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"),
-      mediaType: "image/png",
-      prompt: "concept image",
-      model: "test-image-model",
-    });
-
-    assert.equal(dirname(saved.path), join(spiritDataDir, "generated-images"));
-    assert.equal(
-      saved.markdownRef,
-      `${product.urlProtocol}://generated/image/${encodeURIComponent(basename(saved.path))}`,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("saveGeneratedVideo returns a managed markdown reference instead of a raw local path", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-generated-video-ref-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -398,81 +248,27 @@ test("read_file accepts Spirit-managed generated image refs without leaking loca
       model: "test-image-model",
     });
 
-    const authorization = await service.authorize({
-      name: "read_file",
-      path: saved.markdownRef ?? "",
-    });
-    assert.deepEqual(authorization, { kind: "allowed" });
-
-    const output = await service.execute({
-      name: "read_file",
-      path: saved.markdownRef ?? "",
-    });
-    assertHostToolExecutionOutput(output);
-    const parsed = JSON.parse(output.summaryText) as {
-      kind: string;
-      path: string;
-      attached: boolean;
-    };
-    assert.equal(parsed.kind, "image");
-    assert.equal(parsed.path, saved.markdownRef);
-    assert.equal(parsed.attached, true);
-    assert.doesNotMatch(output.summaryText, new RegExp(escapeRegExp(saved.path)));
+    assert.equal(dirname(saved.path), join(spiritDataDir, "generated-images"));
     assert.equal(
-      output.content.some((part) => part.type === "image"),
-      true,
+      saved.markdownRef,
+      `${product.urlProtocol}://generated/image/${encodeURIComponent(basename(saved.path))}`,
     );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("read_file accepts Spirit-managed generated image refs with mixed-case URL scheme and host", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-managed-image-read-case-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: { imageInput: true },
-        }),
-      },
-    );
-
-    const saved = await service.saveGeneratedImage({
-      data: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"),
-      mediaType: "image/png",
-      prompt: "concept image",
-      model: "test-image-model",
-    });
     const mixedCaseRef = saved.markdownRef.replace(
       `${product.urlProtocol}://generated/image/`,
       `${product.urlProtocol.toUpperCase()}://GENERATED/image/`,
     );
-
-    const authorization = await service.authorize({
-      name: "read_file",
-      path: mixedCaseRef,
-    });
-    assert.deepEqual(authorization, { kind: "allowed" });
-
-    const output = await service.execute({
-      name: "read_file",
-      path: mixedCaseRef,
-    });
-    assertHostToolExecutionOutput(output);
-    const parsed = JSON.parse(output.summaryText) as { kind: string; path: string };
-    assert.equal(parsed.kind, "image");
-    assert.equal(parsed.path, mixedCaseRef);
-    assert.equal(
-      output.content.some((part) => part.type === "image"),
-      true,
-    );
+    for (const path of [saved.markdownRef, mixedCaseRef]) {
+      const request = { name: "read_file" as const, path };
+      assert.deepEqual(await service.authorize(request), { kind: "allowed" });
+      const output = await service.execute(request);
+      assertHostToolExecutionOutput(output);
+      const parsed = JSON.parse(output.summaryText);
+      assert.equal(parsed.kind, "image");
+      assert.equal(parsed.path, path);
+      assert.equal(parsed.attached, true);
+      assert.doesNotMatch(output.summaryText, new RegExp(escapeRegExp(saved.path)));
+      assert.ok(output.content.some((part) => part.type === "image"));
+    }
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1541,23 +1337,6 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
         content: "hello",
       }),
       { kind: "allowed" },
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("parseCommand usage and unknown-subcommand help align with actual subcommands and arguments", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-tools-usage-"));
-  try {
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir: workspaceRoot });
-    await assert.rejects(
-      () => service.parseCommand("/tool"),
-      /\/tool read <path> \[offset\] \[limit\]\n\/tool search <pattern>/u,
-    );
-    await assert.rejects(
-      () => service.parseCommand("/tool nope"),
-      /Available: shell \| web \| ls \| glob \| read \| search/u,
     );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });

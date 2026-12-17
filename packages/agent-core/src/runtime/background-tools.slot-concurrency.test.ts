@@ -104,13 +104,6 @@ class DeferredShellExecutor implements ToolExecutor<ShellToolRequest> {
   }
 }
 
-// Regression test for the slot-overwrite race: pollPendingBackgroundToolExecution used to
-// clear the background slot, then await async work (side effects + archive persist) before
-// startNextDeferredBackgroundToolExecution. An early execution scheduling into the
-// momentarily-free slot during that gap was overwritten by the deferred start, and its later
-// settle was discarded (slot mismatch) — its tool result never reached historyStore.
-// The fix keeps the finished execution occupying the slot until the next one starts, so the
-// late schedule defers instead of overwriting, and its result lands.
 test("background slot handoff during commit gap defers late schedules without losing results", async () => {
   const executor = new DeferredShellExecutor();
   const turn: RuntimeTurnContext<ShellToolRequest> = {
@@ -130,7 +123,6 @@ test("background slot handoff during commit gap defers late schedules without lo
   const runtime = {
     options: {
       toolExecutor: executor,
-      // Hold the archive write inside pollCommit's async gap until we release it.
       persistToolOutputArchive: async () => {
         await archiveGate;
         return undefined;
@@ -177,7 +169,6 @@ test("background slot handoff during commit gap defers late schedules without lo
 
   const call = (command: string): ShellToolRequest => ({ name: "shell", command });
 
-  // call_1 takes the slot; call_2 defers.
   scheduleBackgroundToolExecutionAsync(runtime, {
     pendingUserInput: "run",
     state,
@@ -198,17 +189,13 @@ test("background slot handoff during commit gap defers late schedules without lo
   });
   assert.equal(runtime.deferredBackgroundToolExecutions.length, 1);
 
-  // Complete call_1; its settle stores output on the pending record.
   executor.completions.get("first")?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  // Start the commit of call_1. It clears the slot, then blocks on the held archive write.
+  // Keep the slot occupied during asynchronous commit so a late arrival cannot displace queued work.
   const commit = pollPendingBackgroundToolExecution(runtime);
-  // Let the commit reach the held archive write inside the gap.
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  // The finished call_1 still occupies the slot during the commit gap, so the early
-  // execution for call_3 defers instead of starting (and being overwritten later).
   scheduleBackgroundToolExecutionAsync(runtime, {
     pendingUserInput: "run",
     state,
@@ -226,7 +213,6 @@ test("background slot handoff during commit gap defers late schedules without lo
   );
   assert.equal(runtime.deferredBackgroundToolExecutions.length, 2);
 
-  // Release the archive write: pollCommit resumes and startNextDeferred starts call_2.
   releaseArchiveWrite?.();
   await commit;
   assert.equal(
@@ -236,7 +222,8 @@ test("background slot handoff during commit gap defers late schedules without lo
     "call_2",
   );
 
-  // Drain call_2, then call_3.
+  assert.deepEqual(state.messages, ["call_1:done:first"]);
+
   executor.completions.get("second")?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await pollPendingBackgroundToolExecution(runtime);
@@ -248,6 +235,12 @@ test("background slot handoff during commit gap defers late schedules without lo
     .filter((message) => message.role === "tool")
     .map((message) => message.toolCallId);
 
-  // No result is lost: every scheduled call lands in history.
+  assert.equal(runtime.pendingBackgroundToolExecution, undefined);
+  assert.equal(runtime.deferredBackgroundToolExecutions.length, 0);
+  assert.deepEqual(state.messages, [
+    "call_1:done:first",
+    "call_2:done:second",
+    "call_3:done:third",
+  ]);
   assert.deepEqual(toolResultIds, ["call_1", "call_2", "call_3"]);
 });

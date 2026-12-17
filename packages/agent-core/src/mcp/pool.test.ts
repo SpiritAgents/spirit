@@ -262,7 +262,7 @@ test("McpService isolates distinct overlapping spirit/ui/open openers on a poole
     assert.equal(fastSecondResult.kind, "opened");
     assert.equal(fastSecondResult.result, "fast-second");
 
-    // Case 2: first call is faster than second — previously misrouted under LIFO stack.
+    // Reverse completion order to catch callbacks routed by stack position.
     const fastFirstOpener = async () => ({ kind: "opened" as const, result: "fast-first" });
     const slowSecondOpener = async () => ({ kind: "opened" as const, result: "slow-second" });
     const fastFirst = service.callTool(

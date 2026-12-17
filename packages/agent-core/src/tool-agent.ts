@@ -350,9 +350,7 @@ export function buildToolAgentMessages(input: {
   const dreamsSystemMessage = buildDreamsSystemMessage(input.dreamsContextText);
   const basicInfoSystemMessage = buildBasicInfoSystemMessage(input.basicInfo);
 
-  // Order sections from most static to most dynamic to maximize KV prefix cache hits:
-  // 1. Static host/workspace instructions (UI guidance, rules, skills catalog, attribution, extensions)
-  // 2. Volatile runtime context (basic info, dreams, dynamic MCP/tool catalog)
+  // Keep volatile sections at the end to maximize prefix cache hits.
   const orderedSections = [
     input.hostUiPromptSection,
     rulesSystemMessage,

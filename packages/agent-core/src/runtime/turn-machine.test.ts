@@ -667,7 +667,6 @@ test("processToolCalls hook allow does not bypass host need-approval", async () 
     createTurnContext(),
   );
 
-  // Hook "allow" can only tighten or keep the host decision, never skip host approval.
   assert.equal(result.kind, "requires-approval");
   assert.equal(performExecutionCount, 0);
 });
@@ -819,7 +818,6 @@ test("processToolCalls hook ask on host-allowed call carries the described appro
 
   assert.equal(result.kind, "requires-approval");
   if (result.kind === "requires-approval") {
-    // The hook keeps its message; the described structured request rides along.
     assert.deepEqual(result.approval.prompt, {
       kind: "hook",
       message: "hook confirmation required",
@@ -1341,11 +1339,7 @@ test("startEarlyToolExecution invalidates queued approval when arguments change"
   assert.equal(outcome?.kind, "rejected");
 });
 
-// Regression: P0-5 parallel approval deadlock. In parallel tool calls, a call whose arguments
-// complete later (typically shell) may occupy the approval slot first via the early-stream path;
-// the formal gate must never overwrite it — the overwritten approval's resolveEarlyDecision would
-// never be called, its execution promise would never settle, and later continuations would await
-// forever (the whole Agent deadlocks).
+// Replacing a pending approval would strand its resolver and stall the turn.
 test("processToolCallsAsync parks the formal approval gate behind a pending early-stream approval", async () => {
   type ShellRequest = { name: string; command?: string; path?: string };
   const events: RuntimeEvent<ShellRequest>[] = [];
@@ -1414,7 +1408,6 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
     earlyToolExecutions: new Map(),
   });
 
-  // While the slot is occupied by the early-stream approval: the formal gate stays suspended and must not overwrite it or pop a second dialog
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-shell");
@@ -1425,7 +1418,6 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
     false,
   );
 
-  // The user approved the early-stream approval: the slot is released and pump wakes the formal gate
   runtime.approvals.pendingApproval = undefined;
   pumpEarlyApprovalQueue(runtime);
   await gate;
@@ -1440,9 +1432,6 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
   );
 });
 
-// Regression: the mirror timing of P0-5 — while a formal approval is active, the second call's
-// early approval can only queue; once the formal decision releases the slot, the queued waiter
-// must be pumped out, otherwise its promise is never settled.
 test("continuePendingApproval pumps the queued early approval after resolving a formal approval", async () => {
   const runtime = new AgentRuntime(
     buildAgentRuntimeOptions(
@@ -1494,9 +1483,6 @@ test("continuePendingApproval pumps the queued early approval after resolving a 
   assert.equal(queuedDecision, undefined);
 });
 
-// Regression: approval cards must be shown in argument-completion (early-start) order, not
-// authorization-race order. When the earlier call's authorize is slower (e.g. ls doing realpath
-// on an external path), a later call must not preempt the approval slot.
 test("startEarlyToolExecution shows approvals in start order even when a later authorize resolves first", async () => {
   type ShellRequest = { name: string; command: string };
   const turn = createTurnContext<ShellRequest>();
@@ -1545,7 +1531,6 @@ test("startEarlyToolExecution shows approvals in start order even when a later a
   assert.ok(first);
   assert.ok(second);
 
-  // The later call finishing authorization first must not get a card: the order chain requires waiting for the earlier call's approval decision
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(runtime.approvals.pendingApproval, undefined);
@@ -1558,7 +1543,6 @@ test("startEarlyToolExecution shows approvals in start order even when a later a
   assert.equal(firstPending?.toolCallId, "call-1");
   assert.equal(runtime.approvals.earlyApprovalQueue[0]?.toolCallId, "call-2");
 
-  // The second card only pops after the first is decided
   if (firstPending?.source === "early-stream") {
     firstPending.resolveEarlyDecision?.({ kind: "allow" });
   }
