@@ -759,8 +759,6 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
             let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
             let instances = runtime.provider_list_instances(None)?;
 
-            // If --provider matches an already-connected instance ID (and no connection options
-            // were passed), add a manual model directly to that instance.
             if let Some(provider_arg) = provider.as_deref()
                 && parsed_options.is_empty()
                 && credential_channels.is_empty()
@@ -809,7 +807,6 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                     )
                 })?;
 
-            // Populate connectForm defaults, then apply --option key=value overrides.
             let mut config = Map::new();
             for field in &contribution.connect_form.fields {
                 if field.target == ConnectFormFieldTarget::Config
@@ -828,8 +825,6 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 config.insert(key.clone(), coerced);
             }
 
-            // Headless authorization when the contribution declares `authorization` and
-            // credentials were not supplied via `--credential-env`.
             let mut auth_instance_id = None;
             if contribution.authorization.is_some() && credential_channels.is_empty() {
                 let (inst_id, patch) =
@@ -840,8 +835,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 }
             }
 
-            // Interactive prompt for any visible required credential slot not bound via env
-            // and not populated by authorization (secrets are NEVER passed via CLI flags).
+            // Prompt for missing secrets privately so they stay out of process arguments.
             let mut credentials = BTreeMap::new();
             if auth_instance_id.is_none() {
                 for field in &contribution.connect_form.fields {
@@ -1853,7 +1847,6 @@ mod tests {
         assert_eq!(updated.active_model.name, "acme-1");
         assert_eq!(*store.saves.lock().unwrap(), 1);
 
-        // Calling again with the already-active model does not re-save.
         let unchanged = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
         assert_eq!(unchanged.active_model.name, "acme-1");
         assert_eq!(*store.saves.lock().unwrap(), 1);
@@ -1895,7 +1888,6 @@ mod tests {
             unsafe { termios.assume_init() }.c_lflag
         };
 
-        // Ensure ECHO starts enabled on the PTY slave.
         {
             let mut initial = std::mem::MaybeUninit::<libc::termios>::uninit();
             assert_eq!(unsafe { libc::tcgetattr(slave, initial.as_mut_ptr()) }, 0);

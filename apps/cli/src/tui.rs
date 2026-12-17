@@ -722,7 +722,6 @@ impl TuiShell {
         self.overlay.is_model()
     }
 
-    /// Any full-screen model list overlay (switching the current model).
     pub fn is_model_list_overlay_active(&self) -> bool {
         self.overlay.is_model()
     }
@@ -1046,10 +1045,8 @@ impl TuiShell {
         self.session_notices.push(notice);
     }
 
-    /// Apply a pending desktop timeline update pushed by the authoritative
-    /// desktop host. Full-snapshot resync, applied only while idle so in-flight
-    /// streaming state (pending message indices, approval cards) is never
-    /// clobbered mid-turn; the flag persists until it can be applied.
+    /// Defer timeline replacement until idle to preserve in-flight message indices and
+    /// approval cards.
     fn maybe_resync_live_desktop_timeline(&mut self) -> bool {
         if !self.runtime.desktop_timeline_resync_pending() {
             return false;
@@ -1652,7 +1649,6 @@ mod tests {
 
     #[test]
     fn rewind_target_after_a_session_notice_matches_the_pushed_timeline_row() {
-        // A loaded conversation, the load notice, then a newly typed message.
         let stored = vec![
             stored_message(1, ConversationMessageRole::User, "First"),
             stored_message(2, ConversationMessageRole::Assistant, "Done."),
@@ -1670,7 +1666,6 @@ mod tests {
         let target = turn_rewind_target(&messages, &aux, &rows, |turns| turns)
             .expect("the new user message is rewindable");
 
-        // The timeline pushed for the same view.
         let persisted = rewind::persisted_snapshots(
             rewind::conversation_snapshots(&messages, &aux, None),
             &rows,
@@ -1700,7 +1695,6 @@ mod tests {
                 .all(|message| message.content != "Session loaded: Fixture")
         );
 
-        // The picker offers the row under the id the daemon checkpointed.
         let checkpointed = |message_id: usize| message_id == target.message_id;
         assert_eq!(
             rewindable_user_rows(&messages, &rows, checkpointed),

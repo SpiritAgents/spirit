@@ -124,10 +124,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     } else if full_left_width + 1 + right_width <= content_width {
         (full_left_width, right_width)
     } else if full_left_width + 1 + right_width.min(MIN_TRUNCATED_RIGHT_WIDTH) <= content_width {
-        // Keep full left status and truncate the right model name first.
         (full_left_width, content_width - full_left_width - 1)
     } else if core_left_width + 1 + right_width.min(MIN_TRUNCATED_RIGHT_WIDTH) <= content_width {
-        // Keep approval intact alongside a short truncated model name.
         let right_b = right_width.min(MIN_TRUNCATED_RIGHT_WIDTH);
         (content_width - right_b - 1, right_b)
     } else {

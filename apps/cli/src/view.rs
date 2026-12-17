@@ -215,7 +215,6 @@ pub enum BottomFormFieldEditorView {
     },
 }
 
-/// Lifecycle phase of a tool card in the conversation (used for TUI coloring and labels).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolUiPhase {
     Preview,

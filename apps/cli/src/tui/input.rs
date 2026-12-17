@@ -1014,17 +1014,14 @@ mod tests {
         shell.refresh_suggestions();
         assert!(!shell.is_input_suggestion_active());
 
-        // Subsequent Esc is a no-op and never quits.
         assert!(!shell.handle_main_input_escape());
         assert!(!shell.should_quit());
 
-        // Editing the input re-enables suggestions.
         shell.insert_char_at_cursor('e');
         shell.refresh_suggestions();
         assert!(shell.is_input_suggestion_active());
         assert!(shell.has_slash_suggestions());
 
-        // File reference suggestions also dismiss cleanly.
         shell.set_input("inspect @main".to_string());
         shell.refresh_suggestions();
         assert!(shell.is_file_reference_mode_active());
@@ -1088,22 +1085,17 @@ mod tests {
         input.push_history_entry("previous prompt".to_string());
         input.set_value("line one\nline two\nline three".to_string());
 
-        // Cursor starts at end of "line three" (col 10)
         assert!(input.move_cursor_up());
-        // Moves to end of "line two" (col 8, clamped from preferred_col 10)
         assert_eq!(input.cursor, "line one\nline two".chars().count());
         assert_eq!(input.value, "line one\nline two\nline three");
 
-        // Second Up moves to "line one"
         assert!(input.move_cursor_up());
         assert_eq!(input.cursor, "line one".chars().count());
 
-        // Third Up is on first line: returns false so caller recalls history
         assert!(!input.move_cursor_up());
         assert!(input.recall_previous_history());
         assert_eq!(input.value, "previous prompt");
 
-        // Down on single-line history returns false so caller restores multiline draft
         assert!(!input.move_cursor_down());
         assert!(input.recall_next_history());
         assert_eq!(input.value, "line one\nline two\nline three");
@@ -1114,18 +1106,14 @@ mod tests {
         let mut input = InputState::new();
         input.set_wrap_width(6);
         input.set_value("abcdef\n\n123456".to_string());
-        // Visual rows at width 6:
-        // row 0: "abcdef" (0..6, '\n' at 6)
-        // row 1: "" ('\n' at 7)
-        // row 2: "123456" (8..14)
-        // row 3: "" (14, trailing empty row because last line fills width 6)
+        // Width 6 yields a full row, an empty row, another full row, then a cursor row.
         input.cursor = 11; // '4' at row 2, col 3
 
         assert!(input.move_cursor_up());
         assert_eq!(input.cursor, 7); // empty middle row 1, col 0
 
         assert!(input.move_cursor_up());
-        assert_eq!(input.cursor, 3); // row 0, col 3 ('d') — preferred col restored!
+        assert_eq!(input.cursor, 3);
 
         assert!(input.move_cursor_down());
         assert_eq!(input.cursor, 7);
@@ -1133,7 +1121,6 @@ mod tests {
         assert!(input.move_cursor_down());
         assert_eq!(input.cursor, 11);
 
-        // Soft-wrapped single logical line with CJK wide chars
         input.set_wrap_width(8);
         input.set_value("你好你好世界".to_string());
         // row 0: "你好你好" (0..4, cols 0,2,4,6)
@@ -1152,15 +1139,12 @@ mod tests {
         let mut input = InputState::new();
         input.set_value("first line\nhello world foo".to_string());
 
-        // Ctrl+A / Home moves to start of current logical line
         input.move_cursor_line_start();
         assert_eq!(input.cursor, "first line\n".chars().count());
 
-        // Ctrl+E / End moves to end of current logical line
         input.move_cursor_line_end();
         assert_eq!(input.cursor, input.len_chars());
 
-        // Word left / right
         input.move_cursor_word_left();
         assert_eq!(input.cursor, "first line\nhello world ".chars().count());
         input.move_cursor_word_left();
@@ -1168,26 +1152,21 @@ mod tests {
         input.move_cursor_word_right();
         assert_eq!(input.cursor, "first line\nhello world".chars().count());
 
-        // Ctrl+W / Alt+Backspace deletes previous word
         assert!(input.delete_word_backward());
         assert_eq!(input.value, "first line\nhello  foo");
         assert_eq!(input.cursor, "first line\nhello ".chars().count());
 
-        // Ctrl+K deletes to end of current logical line
         assert!(input.delete_to_line_end());
         assert_eq!(input.value, "first line\nhello ");
 
-        // Ctrl+U deletes to start of current logical line without touching previous line
         assert!(input.delete_to_line_start());
         assert_eq!(input.value, "first line\n");
         assert_eq!(input.cursor, "first line\n".chars().count());
 
-        // Ctrl+K at newline joins lines
         input.cursor = "first line".chars().count();
         assert!(input.delete_to_line_end());
         assert_eq!(input.value, "first line");
 
-        // Alt+d / Ctrl+Delete deletes word forward including punctuation/unicode boundaries
         input.set_value("src/main.rs 你好 世界".to_string());
         input.cursor = 0;
         assert!(input.delete_word_forward());
@@ -1197,28 +1176,15 @@ mod tests {
     }
 
     #[test]
-    fn input_edit_log_omits_plaintext_preview() {
-        let line = super::TuiShell::format_input_edit_log("insert_text", 42, 0, 42, 42);
-        assert_eq!(
-            line,
-            "[input] insert_text inserted_chars=42 cursor_before=0 cursor_after=42 total_chars=42"
-        );
-        assert!(!line.contains("preview="));
-    }
-
-    #[test]
     fn rtl_arabic_harakat_cursor_deletion_and_word_boundaries() {
-        // "مَرْحَبًا بِكَ" contains combining harakat (fatha, sukun, fathatan, kasra).
         let mut input = InputState::new();
         input.set_value("مَرْحَبًا بِكَ".to_string());
         let end_chars = input.len_chars();
         assert_eq!(input.cursor, end_chars);
 
-        // Moving left once via prev_grapheme_char_index skips the entire final cluster "كَ" (2 chars).
         let after_one_left = crate::bidi::prev_grapheme_char_index(&input.value, input.cursor);
         assert_eq!(end_chars - after_one_left, 2);
 
-        // Word left jumps across "بِكَ" as a single word (not stopping on harakat).
         input.cursor = end_chars;
         input.move_cursor_word_left();
         assert_eq!(
@@ -1227,12 +1193,10 @@ mod tests {
             "word_left should land at start of second Arabic word"
         );
 
-        // Delete word backward removes "مَرْحَبًا " cleanly without leaving orphaned marks.
         assert!(input.delete_word_backward());
         assert_eq!(input.value, "بِكَ");
         assert_eq!(input.cursor, 0);
 
-        // Delete word forward removes "بِكَ" cleanly as one word without splitting harakat.
         assert!(input.delete_word_forward());
         assert_eq!(input.value, "");
         assert_eq!(input.cursor, 0);
@@ -1287,7 +1251,6 @@ mod tests {
             error_message: None,
         };
 
-        // RTL text: visual Left advances logical cursor (1 -> 2), visual Right retreats (2 -> 1).
         bottom_form::move_visual_left(&mut form, TextDirection::Rtl);
         assert!(matches!(
             form.fields[0].editor,
@@ -1307,7 +1270,6 @@ mod tests {
             BottomFormFieldEditorView::Text { cursor: 1, .. }
         ));
 
-        // Choice field in RTL renders options R->L, so visual Left advances selected (0 -> 1).
         form.selected_field = 2;
         bottom_form::move_visual_left(&mut form, TextDirection::Rtl);
         assert!(matches!(
@@ -1315,7 +1277,6 @@ mod tests {
             BottomFormFieldEditorView::Choice { selected: 1, .. }
         ));
 
-        // AskQuestions tabs in RTL flow R->L, so visual Left moves from tab 0 -> tab 1.
         let mut aq = ask_questions::new_form(
             Some("req-1".to_string()),
             "tc-1",

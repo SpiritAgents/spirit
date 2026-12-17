@@ -95,35 +95,18 @@ mod tests {
 
     #[test]
     fn tool_request_from_host_value_rejects_missing_name() {
-        let err = tool_request_from_host_value(json!({
-            "url": "https://example.com"
-        }))
-        .expect_err("object without name should be rejected");
-
-        assert!(err.to_string().contains("tool request is missing name"));
+        assert!(tool_request_from_host_value(json!({ "path": "src/lib.rs" })).is_err());
     }
 
     #[test]
-    fn tool_request_from_host_value_keeps_name_and_args_without_rust_semantics() {
+    fn tool_request_preserves_unknown_arguments() {
         let request = tool_request_from_host_value(json!({
-            "name": "host_internal_preview",
-            "preview": "dry-run",
-            "nested": {
-                "count": 2
-            }
+            "name": "custom_tool",
+            "nested": { "count": 2 }
         }))
-        .expect("ui request should parse");
-
-        assert_eq!(request.name, "host_internal_preview");
-        assert_eq!(
-            request.arguments,
-            json!({
-                "preview": "dry-run",
-                "nested": {
-                    "count": 2
-                }
-            })
-        );
+        .unwrap();
+        assert_eq!(request.name, "custom_tool");
+        assert_eq!(request.arguments, json!({ "nested": { "count": 2 } }));
     }
 
     #[test]

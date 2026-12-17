@@ -1,10 +1,5 @@
-//! Thin Rust presentation adapter for daemon-owned session timelines.
-//!
-//! Canonical timeline hydration, presentation-journal replay, and `llmHistory`
-//! fallback projection run inside the TypeScript daemon (`@spiritagent/sessions`
-//! / `@spiritagent/server`) and arrive as `projectedMessages`. This module keeps
-//! only the minimal wire structs, local shell-card presentation normalization,
-//! outgoing turn serialization, and incremental `TimelinePushState` diffing.
+//! The daemon hydrates timelines and replays the presentation journal. The CLI
+//! normalizes shell cards and sends incremental changes to the projected turns.
 
 use crate::host_runtime::normalize_shell_tool_snapshot;
 use crate::rewind::{
@@ -55,10 +50,7 @@ pub struct PersistedTimelineTurn {
     pub segments: Vec<PersistedTimelineSegment>,
 }
 
-/// Normalizes daemon-projected conversation messages for CLI terminal rendering.
-///
-/// The daemon (`@spiritagent/server`) always owns timeline hydration and returns
-/// canonical `projectedMessages`; when omitted on an empty session, returns empty.
+/// An empty session may omit `projectedMessages`.
 pub fn normalize_projected_messages(
     mut messages: Vec<ConversationMessageSnapshot>,
 ) -> Vec<ConversationMessageSnapshot> {
@@ -292,8 +284,7 @@ pub fn derive_archive_projection(
     (archive_messages, assistant_aux)
 }
 
-/// Re-projects a daemon-projected conversation view into this client's canonical
-/// serialized turn representation so incremental push diffs align with the view.
+/// Serialize the projected turns in the same form used for incremental pushes.
 pub(crate) fn reproject_view_timeline(
     view: &[ConversationMessageSnapshot],
 ) -> Vec<PersistedTimelineTurn> {

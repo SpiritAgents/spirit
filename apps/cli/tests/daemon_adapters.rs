@@ -89,7 +89,6 @@ mod daemon {
         serde_json::from_slice(&output.stdout).expect("stdout is JSON")
     }
 
-    /// Whether the session store still holds a session with this id.
     fn is_stored(repository: &DaemonChatRepository, session_id: &str) -> bool {
         match repository.load(session_id) {
             Ok(_) => true,
@@ -150,7 +149,6 @@ mod daemon {
         assert!(is_stored(&repository, &startup_draft));
         assert!(repository.list().expect("list stored sessions").is_empty());
 
-        // A session stored with its timeline is listed and loaded by id.
         let with_timeline: ThreadSessionListItem = runtime
             .import_forked_session(
                 "Fixture",
@@ -217,7 +215,6 @@ mod daemon {
                 .expect("open the stored session"),
             OpenSessionOutcome::Restored
         );
-        // Leaving the startup session without a turn dropped it from the store.
         assert!(!is_stored(&repository, &startup_draft));
         let live = runtime
             .fetch_live_chat_archive()
@@ -280,7 +277,6 @@ mod daemon {
             .expect("replace the fork's todos");
         assert_eq!(runtime.list_session_todos().expect("list todos").len(), 1);
 
-        // Starting a new session leaves the stored ones in place.
         runtime.start_new_session().expect("start a new session");
         assert!(
             runtime
@@ -292,9 +288,7 @@ mod daemon {
         assert!(runtime.list_session_todos().expect("list todos").is_empty());
         assert_eq!(repository.list().expect("list stored sessions").len(), 3);
 
-        // Leaving that unused session for a stored one drops it. Leaving the
-        // stored one asks the daemon to discard it too, because this client
-        // never looked at its history, and the daemon keeps it.
+        // The daemon discards drafts on detach and keeps sessions with stored history.
         let unused = attached_session_id(&runtime);
         runtime
             .open_stored_session(&with_timeline, &[])
@@ -304,15 +298,12 @@ mod daemon {
         assert!(is_stored(&repository, &with_timeline.session_id));
         assert_eq!(repository.list().expect("list stored sessions").len(), 3);
 
-        // Exiting with a session that never received a turn drops it as well.
         let exit_draft = attached_session_id(&runtime);
         assert!(is_stored(&repository, &exit_draft));
         runtime.close_session();
         assert!(!is_stored(&repository, &exit_draft));
         assert!(is_stored(&repository, &with_timeline.session_id));
 
-        // The non-interactive commands list the sessions and export one by an
-        // id prefix, passing the daemon's JSON through.
         let listed = stdout_json(&spirit(&root, &workspace, &["session", "list", "--json"]));
         let listed_ids = listed
             .as_array()
@@ -345,6 +336,17 @@ mod daemon {
             exported["timeline"]["turns"].as_array().map(Vec::len),
             Some(1)
         );
+
+        let plain = spirit(&root, &workspace, &["session", "export", prefix]);
+        assert!(
+            plain.status.success(),
+            "session export failed: {}",
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        let text = String::from_utf8_lossy(&plain.stdout);
+        let request = text.find("Imported request.").expect("exported request");
+        let answer = text.find("Imported answer.").expect("exported answer");
+        assert!(request < answer);
 
         let missing = spirit(
             &root,

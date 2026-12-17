@@ -127,9 +127,7 @@ impl DaemonRuntime {
             self.pending_local_client_turn_ids.remove(&client_turn_id);
             return Err(err);
         }
-        // The turn is now running (or queued); the daemon's pushed snapshots
-        // maintain the busy flag from here. Set the edge locally so callers
-        // that immediately check is_busy (headless loop) don't exit early.
+        // Headless callers check is_busy immediately, before the first snapshot can arrive.
         self.mark_turn_started();
         if let Some(rewind) = rewind {
             self.rewindable_message_ids.insert(rewind.message_id);
@@ -337,8 +335,6 @@ impl DaemonRuntime {
         Ok((archive, stored))
     }
 
-    // ------------------------------------------------------------ subagents
-
     pub fn subagent_sessions(&self) -> &[SubagentSessionSummary] {
         &self.sync.child_sessions_cache
     }
@@ -409,8 +405,6 @@ impl DaemonRuntime {
         })
     }
 
-    // -------------------------------------------------------- trust prompt
-
     pub fn set_interactive_workspace_trust(&mut self, enabled: bool) {
         self.interactive_workspace_trust = enabled;
     }
@@ -445,8 +439,6 @@ impl DaemonRuntime {
             );
         }
     }
-
-    // ------------------------------------------------------------- images
 
     pub fn add_pending_image(&mut self, path: String) {
         if let Err(err) = self.call_daemon("session.addPendingImage", Some(json!({ "path": path })))

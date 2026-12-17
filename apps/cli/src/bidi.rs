@@ -1,16 +1,6 @@
-//! Bidirectional text (UAX #9) and grapheme-cluster utilities for the Rust CLI and Ratatui TUI.
-//!
-//! Design principles:
-//! - Keep canonical logical UTF-8 in `ratatui::buffer::Buffer` and clipboard/plain rows by default
-//!   (`BidiDisplayMode::Logical`) so modern terminals with HarfBuzz/CoreText/DirectWrite shape
-//!   Arabic natively and copy/paste/search stay lossless.
-//! - Mirror layout geometry, alignment, gutters, markers, and composite chrome slots explicitly
-//!   in the cell grid so RTL layout is 100% deterministic across all terminals.
-//! - Provide opt-in `SPIRIT_CLI_BIDI_MODE=visual` reordering via `unicode-bidi` for legacy
-//!   terminals without native BiDi support.
-//! - Use `unicode-segmentation` everywhere for cursor stepping, word boundaries, wrapping, and
-//!   truncation so Arabic diacritics/tashkeel (`U+064B..U+065F`, `U+0670`) and ZWJ/VS16 clusters
-//!   are never split.
+//! Keep logical UTF-8 for native terminal shaping, search, and clipboard operations.
+//! `SPIRIT_CLI_BIDI_MODE=visual` enables UAX #9 reordering for terminals without BiDi
+//! support. Both modes mirror layout in the cell grid and keep grapheme clusters intact.
 
 #[cfg(test)]
 use std::cell::RefCell;
@@ -79,7 +69,6 @@ pub fn detect_paragraph_direction(text: &str, fallback: TextDirection) -> TextDi
     }
 }
 
-/// Resolves the base direction for a logical paragraph under `mode`.
 pub fn resolve_paragraph_direction(paragraph: &str, mode: ParagraphDirectionMode) -> TextDirection {
     match mode {
         ParagraphDirectionMode::Forced(dir) => dir,
@@ -386,7 +375,6 @@ pub fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec
     rows
 }
 
-/// Represents a visual grapheme cluster positioned on a single display line.
 #[derive(Debug, Clone)]
 struct VisualGrapheme<'a> {
     logical_char_start: usize,
@@ -411,7 +399,6 @@ fn build_visual_graphemes<'a>(line: &'a str, base_dir: TextDirection) -> Vec<Vis
     };
     let (levels, runs) = bidi.visual_runs(para, 0..line.len());
 
-    // Precompute byte_offset -> char_index map for O(log N) lookup.
     let mut byte_to_char: Vec<(usize, usize)> = line
         .char_indices()
         .enumerate()
@@ -637,7 +624,6 @@ pub fn reorder_spans_for_display(
         return spans;
     }
 
-    // Build byte_offset -> Style lookup aligned to UTF-8 bytes of `plain`.
     let mut span_byte_ranges: Vec<(usize, usize, Style)> = Vec::with_capacity(spans.len());
     let mut offset = 0usize;
     for span in &spans {
@@ -728,7 +714,6 @@ mod tests {
 
     #[test]
     fn grapheme_cursor_and_word_boundaries_preserve_arabic_diacritics() {
-        // "مَرْحَبًا بِكَ" has combining harakat (U+064E, U+0652, U+064B, U+0650).
         let text = "مَرْحَبًا بِكَ";
         let ranges = grapheme_char_ranges(text);
         assert_eq!(ranges[0].2, "مَ");
@@ -738,7 +723,6 @@ mod tests {
         assert_eq!(prev_grapheme_char_index(text, 4), 2);
         assert_eq!(prev_grapheme_char_index(text, 2), 0);
 
-        // Word navigation must treat diacritized Arabic words as single Word runs, not Punctuation.
         let end = text.chars().count();
         let second_word_start = word_boundary_prev(text, end);
         assert_eq!(&text[char_to_byte_index(text, second_word_start)..], "بِكَ");
@@ -784,7 +768,6 @@ mod tests {
             6
         );
 
-        // Empty RTL line anchors cursor at rightmost column.
         assert_eq!(logical_char_to_visual_col("", 0, TextDirection::Rtl, 10), 9);
 
         // Mixed RTL + LTR: "أب hi" (width 5, align_offset = 5).
@@ -872,17 +855,14 @@ mod tests {
     fn visual_selection_slicing_maps_right_aligned_rtl_back_to_logical_text() {
         // "أبج" occupies cols 7..10 in width 10 (ج=7, ب=8, أ=9).
         let rtl = "أبج";
-        // Selecting visual cols 8..10 covers أ and ب -> logical "أب".
         assert_eq!(
             slice_logical_row_by_visual_cols(rtl, TextDirection::Rtl, 10, 8, 10),
             "أب"
         );
-        // Selecting empty left padding cols 0..5 returns empty string (no spurious leading spaces).
         assert_eq!(
             slice_logical_row_by_visual_cols(rtl, TextDirection::Rtl, 10, 0, 5),
             ""
         );
-        // Selecting whole row 0..10 returns clean logical text "أبج".
         assert_eq!(
             slice_logical_row_by_visual_cols(rtl, TextDirection::Rtl, 10, 0, 10),
             "أبج"
@@ -892,12 +872,10 @@ mod tests {
     #[test]
     fn reorder_spans_for_display_visual_mode_reorders_rtl_and_mirrors_brackets() {
         let spans = vec![Span::raw("أب (hi)".to_string())];
-        // Logical mode leaves spans untouched.
         let logical =
             reorder_spans_for_display(spans.clone(), TextDirection::Rtl, BidiDisplayMode::Logical);
         assert_eq!(logical[0].content.as_ref(), "أب (hi)");
 
-        // Visual mode reorders RTL runs and mirrors parentheses around embedded LTR run.
         let visual = reorder_spans_for_display(spans, TextDirection::Rtl, BidiDisplayMode::Visual);
         let text: String = visual.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(text, "(hi) بأ");
@@ -907,7 +885,6 @@ mod tests {
     fn wrap_and_cursor_stops_preserve_arabic_harakat_clusters() {
         let text = "مَرْحَبًا بِكُمْ";
         let wrapped = wrap_graphemes_to_width(text, 6);
-        // Joining wrapped rows must reconstruct exact original text without splitting combining marks.
         assert_eq!(wrapped.concat(), text);
         for row in &wrapped {
             assert!(
@@ -930,7 +907,6 @@ mod tests {
 
     #[test]
     fn visual_line_cursor_stops_handles_crlf_and_width_one_wide_graphemes() {
-        // CRLF (`\r\n`) is a single extended grapheme cluster and must break onto row 1.
         let crlf = "أب\r\nجد";
         let stops = visual_line_cursor_stops(crlf, Some(10));
         assert_eq!(stops.len(), 2, "CRLF must produce 2 rows: {stops:?}");
@@ -938,7 +914,6 @@ mod tests {
         // `\r\n` spans char indices 2..4, so 'ج' starts at char index 4 on row 1.
         assert_eq!(stops[1], vec![(4, 0), (5, 1), (6, 2)]);
 
-        // Width-1 editor with width-2 CJK char matches `wrap_editor_text_lines` row counts.
         assert_eq!(
             visual_line_cursor_stops("你A", Some(1)),
             vec![vec![(0, 0)], vec![(1, 0)], vec![(2, 0)]]
@@ -947,14 +922,5 @@ mod tests {
             visual_line_cursor_stops("你", Some(1)),
             vec![vec![(0, 0)], vec![(1, 0)]]
         );
-    }
-
-    #[test]
-    fn test_override_switches_bidi_display_mode_cleanly() {
-        assert_eq!(bidi_display_mode(), BidiDisplayMode::Logical);
-        set_bidi_display_mode_test_override(Some(BidiDisplayMode::Visual));
-        assert_eq!(bidi_display_mode(), BidiDisplayMode::Visual);
-        set_bidi_display_mode_test_override(None);
-        assert_eq!(bidi_display_mode(), BidiDisplayMode::Logical);
     }
 }

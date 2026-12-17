@@ -356,7 +356,6 @@ mod tests {
                 let text = frame.to_string();
                 write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
             }
-            // Drop socket abruptly mid-stream without completing the turn.
             drop(socket);
         });
 

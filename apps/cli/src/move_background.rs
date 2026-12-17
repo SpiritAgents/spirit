@@ -104,17 +104,17 @@ mod tests {
     }
 
     #[test]
-    fn shows_the_hint_after_ten_seconds_on_the_same_target() {
+    fn changing_the_background_target_resets_the_hint_delay() {
         let now = Instant::now();
         let messages = vec![tool_message("call", "execute", ToolUiPhase::Running)];
         let mut state = MoveBackgroundHintState::default();
         state.sync(&messages, now);
-        assert!(!state.visible(now + Duration::from_secs(9)));
+        assert!(!state.visible(now + MOVE_BACKGROUND_HINT_DELAY / 2));
         assert!(state.visible(now + MOVE_BACKGROUND_HINT_DELAY));
 
         let next_messages = vec![tool_message("next", "execute", ToolUiPhase::Running)];
         state.sync(&next_messages, now + MOVE_BACKGROUND_HINT_DELAY);
         assert!(!state.visible(now + MOVE_BACKGROUND_HINT_DELAY));
-        assert!(state.visible(now + Duration::from_secs(20)));
+        assert!(state.visible(now + MOVE_BACKGROUND_HINT_DELAY * 2));
     }
 }

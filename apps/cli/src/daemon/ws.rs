@@ -1,9 +1,5 @@
-//! Minimal RFC 6455 WebSocket client over a blocking TcpStream — no extra
-//! crates (sha2 + base64 + uuid are already CLI dependencies).
-//!
-//! Client frames are masked as required by the spec; server frames arrive
-//! unmasked. Supports text/binary messages, fragmentation, ping/pong, and
-//! the close handshake.
+//! Blocking RFC 6455 client for the daemon. Client frames are masked and server frames
+//! are unmasked. Control frames can arrive between fragments of a message.
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -15,8 +11,7 @@ const MAX_FRAME_PAYLOAD: usize = 64 * 1024 * 1024;
 const MAX_HANDSHAKE_BYTES: usize = 16 * 1024;
 const WS_READ_BUFFER_CAPACITY: usize = 16 * 1024;
 
-/// SHA-1 (RFC 3174) — needed only for the Sec-WebSocket-Accept handshake.
-/// The `sha2` crate has no SHA-1 and adding crates is not an option here.
+/// SHA-1 is used only for the RFC 6455 `Sec-WebSocket-Accept` handshake.
 fn sha1_digest(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
 
@@ -490,8 +485,7 @@ mod tests {
                 })
                 .unwrap();
             let accept = BASE64.encode(sha1_digest(format!("{key}{WS_GUID}").as_bytes()));
-            // Write HTTP 101 response AND the first WS frame in a single write_all call
-            // so the client's BufReader receives both in one read().
+            // Coalesce the upgrade response and first frame to exercise buffered reads.
             let mut combined = format!(
                 "HTTP/1.1 101 Switching Protocols\r\n\
                  Upgrade: websocket\r\n\

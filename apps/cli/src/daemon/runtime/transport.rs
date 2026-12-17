@@ -134,8 +134,6 @@ impl DaemonRuntime {
             )));
     }
 
-    // ------------------------------------------------- notification intake
-
     /// Drains every buffered daemon notification into the sync projection.
     /// Called from `poll` / `drain_events` — the TUI's existing 50ms loop.
     pub(super) fn pump_notifications(&mut self) -> bool {

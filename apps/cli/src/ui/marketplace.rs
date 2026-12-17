@@ -76,8 +76,6 @@ pub(in crate::ui) fn marketplace_panel_height(
     }
 }
 
-/// Height of the detail page's borderless actions form: header rows (search /
-/// error) plus the rendered item lines.
 fn marketplace_detail_actions_height(view: &MarketplaceViewModel, width: u16) -> u16 {
     let header = slash_flow_header_height(&view.slash, view.error.as_deref());
     let items = build_slash_flow_lines(
@@ -90,15 +88,12 @@ fn marketplace_detail_actions_height(view: &MarketplaceViewModel, width: u16) ->
     header + items
 }
 
-/// Catalog step: search line on top, the borderless source bar below it, then
-/// the filtered list (matching the Desktop "search above, source bar below" order).
 pub(in crate::ui) fn draw_marketplace_catalog_picker(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     view: &MarketplaceViewModel,
     direction: TextDirection,
 ) {
-    // The source bar hides when no source tab is visible (all sources empty).
     let source_bar_height: u16 = if view.sources.is_empty() { 0 } else { 1 };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -139,8 +134,6 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
     );
 }
 
-/// Horizontal source bar without a border; the active source is highlighted.
-/// Left/Right switches sources while the list keeps focus.
 fn draw_marketplace_source_bar(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -185,9 +178,6 @@ fn draw_marketplace_source_bar(
     }
 }
 
-/// Borderless detail page, matching the catalog's minimal style: overview on
-/// top, a one-row gap, then the actions form. The gap keeps the actionable
-/// form visually separate from the read-only info above.
 pub(in crate::ui) fn draw_marketplace_detail_page(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,

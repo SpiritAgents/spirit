@@ -68,7 +68,6 @@ impl TuiShell {
         };
 
         match subcommand {
-            // Two-level marketplace TUI (list → detail) over the configured sources.
             "marketplace" => {
                 let query = tail
                     .strip_prefix("marketplace")

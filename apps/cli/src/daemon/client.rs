@@ -1,6 +1,5 @@
-//! JSON-RPC 2.0 client over the daemon WebSocket. Mirrors the bridge
-//! process model: a reader thread feeds an mpsc channel; the caller drives
-//! `call` (request/response) and drains server-initiated notifications.
+//! A reader thread receives daemon WebSocket frames. The caller drives JSON-RPC
+//! requests and drains notifications between responses.
 
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
@@ -92,10 +91,7 @@ impl DaemonRpcError {
     }
 }
 
-/// Typed classification of a daemon RPC failure.
-///
-/// - `Domain`: the daemon answered with a JSON-RPC error; the WebSocket transport is still healthy.
-/// - `Transport`: the connection broke, timed out, or failed I/O; the caller must reconnect.
+/// A domain error leaves the WebSocket usable. A transport failure requires reconnection.
 #[derive(Debug)]
 pub enum RpcFailure {
     Domain(DaemonRpcError),
@@ -383,7 +379,6 @@ impl DaemonClient {
                 }
                 continue;
             }
-            // A server-initiated notification: keep it for the event loop.
             self.notifications.push_back(message);
         }
     }
@@ -651,7 +646,6 @@ mod tests {
         use super::super::ws::test_support::{accept_ws_handshake, read_client_frame};
         use std::net::TcpListener;
 
-        // Case 1: explicit local close sets is_closed immediately.
         let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
         let port1 = listener1.local_addr().unwrap().port();
         let server1 = thread::spawn(move || {
@@ -665,7 +659,6 @@ mod tests {
         assert!(client1.is_closed());
         server1.join().unwrap();
 
-        // Case 2: peer disconnect sets is_closed once the reader thread observes EOF.
         let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
         let port2 = listener2.local_addr().unwrap().port();
         let server2 = thread::spawn(move || {
@@ -795,7 +788,6 @@ mod tests {
             "unexpected timeout error: {err}"
         );
 
-        // Subsequent RPC succeeds and drops the stale timed-out response instead of leaking it.
         let fresh = client
             .call_with_timeout("healthy.method", json!({}), Duration::from_secs(2))
             .expect("second RPC should succeed");

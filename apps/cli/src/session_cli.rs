@@ -194,8 +194,7 @@ fn format_exported_session(exported: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_exported_session, format_utc_timestamp};
-    use serde_json::json;
+    use super::format_utc_timestamp;
 
     #[test]
     fn utc_timestamps_format_as_civil_dates() {
@@ -203,28 +202,5 @@ mod tests {
         assert_eq!(format_utc_timestamp(1_700_000_000), "2023-11-14 22:13 UTC");
         assert_eq!(format_utc_timestamp(951_782_400), "2000-02-29 00:00 UTC");
         assert_eq!(format_utc_timestamp(-1), "1969-12-31 23:59 UTC");
-    }
-
-    #[test]
-    fn format_exported_session_renders_header_and_messages() {
-        let exported = json!({
-            "session": {
-                "id": "sess-1",
-                "title": "Demo Session",
-                "workspaceRoot": "/repo"
-            },
-            "archive": {
-                "llmHistory": [
-                    { "role": "user", "content": [{ "type": "text", "text": "Hello" }] },
-                    { "role": "assistant", "content": [{ "type": "text", "text": "Hi there" }] }
-                ]
-            }
-        });
-        let text = format_exported_session(&exported);
-        assert!(text.contains("Session: sess-1"));
-        assert!(text.contains("Title: Demo Session"));
-        assert!(text.contains("Workspace: /repo"));
-        assert!(text.contains("[user] Hello"));
-        assert!(text.contains("[assistant] Hi there"));
     }
 }

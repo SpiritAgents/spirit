@@ -1,7 +1,5 @@
-//! Typed protocol DTOs for Daemon `provider.*` JSON-RPC methods.
-//!
-//! Mirrors `packages/api/src/provider-types.ts`, `packages/provider/src/connect-form.ts`,
-//! and `packages/provider/src/profile.ts` without any vendor knowledge.
+//! `provider.*` payloads follow `packages/api/src/provider-types.ts` and
+//! `packages/provider/src/{connect-form,profile}.ts`.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};

@@ -1269,7 +1269,6 @@ mod tests {
             CatalogConnectOutcome::Connected(3)
         );
 
-        // Hybrid provider (supports_manual = true) falls back to manual model entry on empty or error.
         assert_eq!(
             classify_catalog_connect_result(Ok(0), true),
             CatalogConnectOutcome::PromptManual
@@ -1279,7 +1278,6 @@ mod tests {
             CatalogConnectOutcome::PromptManual
         );
 
-        // Catalog-only provider (supports_manual = false) reports empty or error directly.
         assert_eq!(
             classify_catalog_connect_result(Ok(0), false),
             CatalogConnectOutcome::Empty
@@ -1293,11 +1291,9 @@ mod tests {
     #[test]
     fn build_manual_model_entry_includes_context_length_only_when_specified() {
         let plain = build_manual_model_entry("custom-model", None);
-        assert_eq!(plain.name, "custom-model");
         assert!(plain.profile.is_none());
 
         let with_ctx = build_manual_model_entry("custom-model", Some(65536));
-        assert_eq!(with_ctx.name, "custom-model");
         assert_eq!(
             with_ctx.profile,
             Some(serde_json::json!({

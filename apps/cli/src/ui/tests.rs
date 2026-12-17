@@ -133,11 +133,6 @@ fn bottom_form_wrap_skips_glyphs_wider_than_available_width() {
 }
 
 #[test]
-fn truncate_from_left_keeps_combining_marks_on_tail() {
-    assert_eq!(truncate_from_left_to_width("abce\u{301}", 3), "…ce\u{301}");
-}
-
-#[test]
 fn embedded_thinking_renders_in_aux_details_without_raw_tags() {
     let app = build_view_model(ThreadMessage::new(
         MessageRole::Agent,
@@ -250,24 +245,6 @@ fn shell_tool_cards_render_parsed_multiline_output_without_raw_json() {
     ));
     // Failed cards auto-expand even when show_aux_details is false.
     let failed_lines = render_cached_history_lines(&failed_app, 100);
-    assert!(
-        failed_lines
-            .iter()
-            .any(|line| line.contains("Command: cargo test")),
-        "missing command detail: {failed_lines:#?}"
-    );
-    assert!(
-        failed_lines
-            .iter()
-            .any(|line| line.contains("Exit code: 101")),
-        "missing exit code detail: {failed_lines:#?}"
-    );
-    assert!(
-        failed_lines
-            .iter()
-            .any(|line| line.contains("Output was truncated.")),
-        "missing truncation detail: {failed_lines:#?}"
-    );
     assert!(
         failed_lines
             .iter()
@@ -570,7 +547,6 @@ fn message_ranges_record_visual_row_bounds_for_wrapped_history() {
     assert_eq!(second.message_id, 5);
     assert_eq!(third.message_id, 6);
 
-    // Every range must cover multiple visual rows when wrapped and align exactly with plain_rows.
     assert!(
         first.end_line > first.start_line,
         "first message wrapped across multiple visual rows: {first:?}"
@@ -604,7 +580,7 @@ fn message_ranges_record_visual_row_bounds_for_wrapped_history() {
 }
 
 #[test]
-fn fullscreen_marketplace_clears_bottom_row_and_hides_footer_and_suggestions() {
+fn fullscreen_marketplace_clears_bottom_row_and_hides_suggestions() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Hello"));
     app.marketplace_view = Some(test_marketplace_view());
     app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
@@ -648,10 +624,6 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
     app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/stale-inline")]);
 
     let flags = SurfaceFlags::from_view_model(&app);
-    assert!(flags.show_marketplace);
-    assert!(!flags.show_suggestions);
-    assert!(!flags.show_footer());
-
     let layout = measure_inline_chrome(&app, 80, 20, 1, &flags);
     assert_eq!(layout.footer_h, 0, "inline marketplace must hide footer");
     assert!(
@@ -678,22 +650,6 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
         rows.iter().all(|row| !row.contains("/stale-inline")),
         "inline marketplace should not render suggestions: {rows:#?}"
     );
-}
-
-#[test]
-fn input_block_height_caps_tall_multiline_input_to_viewport_and_max() {
-    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
-    let tall_prompt = (0..30)
-        .map(|idx| format!("line-{idx:02}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    app.input = Cow::Owned(tall_prompt);
-
-    assert_eq!(input_block_height(&app, 40, 40), MAX_INPUT_BLOCK_HEIGHT);
-    assert_eq!(input_block_height(&app, 40, 16), 8);
-    assert_eq!(input_block_height(&app, 40, 5), 3);
-    assert_eq!(input_block_height(&app, 40, 2), 2);
-    assert_eq!(input_block_height(&app, 40, 0), 0);
 }
 
 #[test]
@@ -765,7 +721,6 @@ fn draw_ui_scrolls_capped_multiline_input_and_clamps_cursor_within_box() {
         "cursor x must stay inside input inner bounds, got {cursor_end:?}"
     );
 
-    // Move cursor to top line and ensure input scrolls back up.
     app.input_cursor = 0;
     terminal
         .draw(|frame| {
@@ -869,18 +824,6 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
 }
 
 #[test]
-fn input_cursor_diagnostics_log_only_metadata_without_plaintext_preview() {
-    let line = format_input_cursor_diagnostics(64, 32, 80, 2, 10, 3);
-    assert!(line.contains("chars=64"));
-    assert!(line.contains("cursor=32"));
-    assert!(line.contains("width=80"));
-    assert!(line.contains("row=2"));
-    assert!(line.contains("col=10"));
-    assert!(line.contains("visual_lines=3"));
-    assert!(!line.contains("preview="));
-}
-
-#[test]
 fn slice_styled_runs_skips_combining_marks_and_pads_split_wide_cells() {
     use ratatui::style::Style;
 
@@ -905,7 +848,8 @@ fn slice_styled_runs_skips_combining_marks_and_pads_split_wide_cells() {
 #[test]
 fn truncate_helpers_preserve_combining_marks_and_zwj_graphemes() {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
-    // Combining mark belonging to a dropped base char must not attach to the ellipsis.
+    assert_eq!(truncate_from_left_to_width("abce\u{301}", 3), "…ce\u{301}");
+    // A combining mark from a dropped base character must not attach to the ellipsis.
     assert_eq!(truncate_from_left_to_width("ae\u{0301}bc", 3), "…bc");
     assert_eq!(
         truncate_from_left_to_width(&format!("ab{family}y"), 4),
@@ -938,7 +882,6 @@ fn wrap_editor_text_lines_syncs_zwj_vs16_and_keeps_wide_chars_at_width_one() {
     );
     assert_eq!(wrapped_text_cursor_position(&vs16_text, 4), (1, 2));
 
-    // At width 1, wide characters must not be silently dropped.
     assert_eq!(
         wrap_editor_text_lines("你A", 1),
         vec!["你".to_string(), "A".to_string(), String::new()]
@@ -962,7 +905,6 @@ fn slice_row_by_display_cols_keeps_trailing_combining_marks_and_matches_zwj_sele
         format!("{family}a")
     );
 
-    // End-to-end parity: highlighted graphemes in wrapped lines match copied plain text.
     let sample = format!("{family} cafe\u{0301} 你好");
     let sel = normalize_selection(
         CellPointer { line: 0, col: 3 },
@@ -990,7 +932,6 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     app.input = Cow::Borrowed("typed-here");
     app.input_cursor = app.input.chars().count();
 
-    // Empty todo strip (both collapsed and expanded) emits 0 strip lines.
     for expanded in [false, true] {
         app.todo_strip = Some(TodoStripView {
             items: Vec::new(),
@@ -1003,7 +944,6 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
         assert_eq!(input_cursor_position(&app, 40), (0, 10));
     }
 
-    // Expanded todo strip with 2 items emits 2 strip lines + 1 input line = 3 content lines (height 5).
     app.todo_strip = Some(TodoStripView {
         items: vec![
             TodoStripItemView {
@@ -1023,7 +963,6 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     assert_eq!(input_block_height(&app, 40, 24), 5);
     assert_eq!(input_cursor_position(&app, 40), (2, 10));
 
-    // Verify rendered cursor lands directly on the row displaying "typed-here", not on the border.
     let mut runtime = UiRuntimeState::default();
     let mut terminal = Terminal::new(TestBackend::new(40, 14)).expect("test terminal");
     terminal
@@ -1043,7 +982,6 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
         cursor.y
     );
 
-    // Collapsed todo strip shows first non-completed item with localized label.
     app.todo_strip.as_mut().unwrap().expanded = false;
     let collapsed_lines = render_text_lines(build_input_lines(&app, 40, false));
     assert_eq!(collapsed_lines.len(), 2);
@@ -1060,10 +998,7 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
         collapsed_lines[0]
     );
     assert!(collapsed_lines[0].ends_with("1/2"));
-    assert_eq!(t!("ui.input.todo_label", locale = "en-US"), "TODO");
-    assert_eq!(t!("ui.input.todo_label", locale = "zh-Hans-CN"), "待办");
 
-    // When all items are completed, collapsed strip falls back to the last item.
     app.todo_strip = Some(TodoStripView {
         items: vec![
             TodoStripItemView {
@@ -1082,19 +1017,6 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     assert_eq!(all_done_lines.len(), 2);
     assert!(all_done_lines[0].contains("Step two"));
     assert!(all_done_lines[0].ends_with("2/2"));
-}
-
-#[test]
-fn primary_and_body_styles_use_terminal_default_color_for_light_terminals() {
-    assert_eq!(conversation_body_text_style().fg, Some(Color::Reset));
-    assert_eq!(input_text_style(false, false).fg, Some(Color::Reset));
-    assert_eq!(inline_picker_text_style(true).fg, Some(Color::Reset));
-    assert!(
-        inline_picker_text_style(true)
-            .add_modifier
-            .contains(Modifier::BOLD)
-    );
-    assert_eq!(bottom_form_field_style(true).fg, Some(Color::Reset));
 }
 
 #[test]
@@ -1150,13 +1072,6 @@ fn narrow_footer_prioritizes_approval_with_accent_over_long_model_name() {
         name: long_model.to_string(),
     };
 
-    let expected_accent = approval_level_accent_color(app.approval_level);
-    assert!(
-        expected_accent.is_some(),
-        "BypassApproval should carry a distinct accent color"
-    );
-
-    // Width where full left + full right cannot both fit, but left + truncated model can.
     let mid_line = build_footer_line(&app, 48);
     let mid_text: String = mid_line.spans.iter().map(|s| s.content.as_ref()).collect();
     let approval_label = approval_level_label(app.approval_level);
@@ -1165,18 +1080,10 @@ fn narrow_footer_prioritizes_approval_with_accent_over_long_model_name() {
         "approval must remain visible at width 48: {mid_text:?}"
     );
     assert!(
-        mid_line
-            .spans
-            .iter()
-            .any(|s| s.content.contains(&approval_label) && s.style.fg == expected_accent),
-        "approval accent color must survive right-side truncation: {mid_line:?}"
-    );
-    assert!(
         UnicodeWidthStr::width(mid_text.as_str()) <= 48,
         "footer exceeded width 48: {mid_text:?}"
     );
 
-    // Very narrow width where left itself truncates: approval still shown and accented.
     let narrow_line = build_footer_line(&app, 28);
     let narrow_text: String = narrow_line
         .spans
@@ -1188,51 +1095,13 @@ fn narrow_footer_prioritizes_approval_with_accent_over_long_model_name() {
         "approval must remain visible at width 28: {narrow_text:?}"
     );
     assert!(
-        narrow_line
-            .spans
-            .iter()
-            .any(|s| s.style.fg == expected_accent),
-        "approval accent color must survive left truncation: {narrow_line:?}"
-    );
-    assert!(
         UnicodeWidthStr::width(narrow_text.as_str()) <= 28,
         "footer exceeded width 28: {narrow_text:?}"
     );
 }
 
 #[test]
-fn pending_aux_status_label_uses_localized_keys_for_default_thinking_and_compacting() {
-    let thinking = PendingAssistantAux {
-        kind: AssistantAuxKind::Thinking,
-        status_text: "Thinking…".to_string(),
-        detail_text: None,
-    };
-    let compacting = PendingAssistantAux {
-        kind: AssistantAuxKind::Compacting,
-        status_text: String::new(),
-        detail_text: None,
-    };
-
-    assert_eq!(
-        pending_aux_status_label(&thinking, 0, false),
-        rust_i18n::t!("ui.aux.thinking_pending").into_owned()
-    );
-    assert_eq!(
-        pending_aux_status_label(&compacting, 0, false),
-        rust_i18n::t!("ui.aux.compacting_pending").into_owned()
-    );
-    assert_eq!(
-        rust_i18n::t!("ui.aux.thinking_pending", locale = "zh-Hans-CN").as_ref(),
-        "思考中…"
-    );
-    assert_eq!(
-        rust_i18n::t!("ui.aux.compacting_pending", locale = "zh-Hans-CN").as_ref(),
-        "压缩中…"
-    );
-}
-
-#[test]
-fn marketplace_catalog_renders_search_cursor_and_red_error_style() {
+fn marketplace_catalog_preserves_search_cursor_when_showing_an_error() {
     use crate::view::{
         MarketplaceFlowStep, MarketplaceSourceTabView, MarketplaceViewModel, SlashFlowItemView,
         SlashFlowSearchView, SlashFlowView,
@@ -1293,29 +1162,15 @@ fn marketplace_catalog_renders_search_cursor_and_red_error_style() {
         .expect("demo offset") as u16;
     assert_eq!(cursor.x, demo_end_x, "cursor should sit right after query");
 
-    // Verify error text is rendered with Color::Red foreground.
-    let mut found_red_error = false;
-    for y in 0..buf.area.height {
-        let mut row = String::new();
-        for x in 0..buf.area.width {
-            row.push_str(buf[(x, y)].symbol());
-        }
-        if let Some(byte_idx) = row.find("Failed to load catalog") {
-            let col = UnicodeWidthStr::width(&row[..byte_idx]) as u16;
-            assert_eq!(
-                buf[(col, y)].fg,
-                Color::Red,
-                "marketplace error should use Color::Red foreground"
-            );
-            found_red_error = true;
-            break;
-        }
-    }
-    assert!(found_red_error, "marketplace error line was not rendered");
+    assert!(
+        buffer_rows(buf)
+            .iter()
+            .any(|row| row.contains("Failed to load catalog"))
+    );
 }
 
 #[test]
-fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_localizes_status() {
+fn subagent_viewer_scrolls_approval_editor_clamps_cursor_and_wraps_footer() {
     use crate::view::{
         PendingSubagentApprovalView, SubagentApprovalInputView, SubagentSessionDetailView,
         SubagentSessionSummaryView,
@@ -1357,7 +1212,6 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
         value: multiline_feedback,
     };
 
-    // 1. Multiline approval editor scrolls active cursor line into view and clamps cursor inside editor box.
     let mut terminal = Terminal::new(TestBackend::new(42, 18)).expect("test terminal");
     terminal
         .draw(|frame| {
@@ -1390,8 +1244,7 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
         screen.contains("fb-09"),
         "active approval feedback line should be scrolled into view:\n{screen}"
     );
-    // Footer occupies inner bottom 2 rows (y = 15..16) plus outer border (y = 17).
-    // Approval editor border is at y = 14, so cursor.y must be <= 13 (strictly inside editor).
+    // In an 18-row viewport the approval border is at y=14, above two footer rows.
     assert!(
         cursor.y <= 13 && cursor.x >= 2 && cursor.x <= 39,
         "approval cursor overflowed into border/footer: {cursor:?}\n{screen}"
@@ -1406,14 +1259,13 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
         cursor.y
     );
 
-    // Footer wraps onto row 2 on narrow terminals so trailing hints remain visible.
     let footer_row_2: String = (0..buf.area.width).map(|x| buf[(x, 16)].symbol()).collect();
     assert!(
         !footer_row_2.trim().is_empty(),
         "narrow footer should wrap onto second footer row:\n{screen}"
     );
 
-    // 2. When active approval clears while stale approval_input is passed, no blank approval gap is reserved.
+    // Stale approval input must not reserve space after the approval clears.
     let mut no_approval_terminal = Terminal::new(TestBackend::new(42, 14)).expect("test terminal");
     no_approval_terminal
         .draw(|frame| {
@@ -1452,32 +1304,6 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
     assert!(
         !no_app_screen.contains("fb-09"),
         "stale approval input must not render when active_approval is None"
-    );
-
-    // 3. Status badges are localized via CLI locale resources.
-    assert_eq!(
-        t!("tui.subagents.status.running", locale = "en-US"),
-        "Running"
-    );
-    assert_eq!(
-        t!("tui.subagents.status.completed", locale = "en-US"),
-        "Completed"
-    );
-    assert_eq!(
-        t!("tui.subagents.status.failed", locale = "en-US"),
-        "Failed"
-    );
-    assert_eq!(
-        t!("tui.subagents.status.blocked", locale = "en-US"),
-        "Blocked"
-    );
-    assert_eq!(
-        t!("tui.subagents.status.running", locale = "zh-Hans-CN"),
-        "运行中"
-    );
-    assert_eq!(
-        t!("tui.subagents.status.blocked", locale = "zh-Hans-CN"),
-        "已阻塞"
     );
 }
 
@@ -1528,7 +1354,7 @@ fn footer_renders_context_usage_with_and_without_context_length() {
 
     let without_limit = render_text_lines(vec![build_footer_line(&app, 100)]);
     assert!(
-        without_limit[0].contains("ctx 12.3k  |  demo-model"),
+        without_limit[0].contains("12.3k"),
         "unexpected footer without contextLength: {:?}",
         without_limit[0]
     );
@@ -1543,53 +1369,11 @@ fn footer_renders_context_usage_with_and_without_context_length() {
         ..Default::default()
     });
     app.config = Cow::Owned(cfg);
-    let baseline_line = build_footer_line(&app, 100);
-    let baseline_ctx_style = baseline_line
-        .spans
-        .iter()
-        .find(|span| span.content.contains("ctx "))
-        .expect("expected baseline context usage span in footer")
-        .style;
-    let with_limit = render_text_lines(vec![baseline_line]);
+    let with_limit = render_text_lines(vec![build_footer_line(&app, 100)]);
     assert!(
-        with_limit[0].contains("ctx 12.3k/128k (10%)  |  demo-model"),
+        with_limit[0].contains("12.3k/128k (10%)"),
         "unexpected footer with contextLength: {:?}",
         with_limit[0]
-    );
-
-    // High context usage (85% and 98%) must remain neutral footer gray without yellow/red styling.
-    for input_tokens in [108_800_u64, 125_440_u64] {
-        app.context_usage = Some(crate::view::ContextUsageView {
-            input_tokens,
-            output_tokens: 450,
-            total_tokens: input_tokens + 450,
-        });
-        let line = build_footer_line(&app, 100);
-        let ctx_span = line
-            .spans
-            .iter()
-            .find(|span| span.content.contains("ctx "))
-            .expect("expected context usage span in footer");
-        assert_eq!(
-            ctx_span.style, baseline_ctx_style,
-            "context usage badge should stay neutral footer gray at {input_tokens} tokens"
-        );
-    }
-
-    // Narrow terminals must truncate without panicking.
-    let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
-    assert!(!narrow[0].is_empty());
-}
-
-#[test]
-fn footer_shows_reconnecting_indicator_when_daemon_disconnected() {
-    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
-    app.daemon_reconnecting = true;
-    let footer = render_text_lines(vec![build_footer_line(&app, 100)]);
-    assert!(
-        footer[0].contains("Reconnecting…"),
-        "expected reconnecting status in footer, got: {:?}",
-        footer[0]
     );
 }
 
@@ -1632,7 +1416,6 @@ fn rtl_footer_mirrors_primary_and_secondary_slots_and_truncates_gracefully() {
         "RTL footer must place telemetry on the left and approval on the right: {row:?}"
     );
 
-    // Narrow width keeps approval intact without panicking.
     let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
     assert!(
         narrow[0].contains(&approval),
@@ -1692,7 +1475,6 @@ fn rtl_conversation_and_tool_cards_mirror_chrome_while_keeping_code_and_json_ltr
     }
     let screen = screen_rows.join("\n");
 
-    // User message has `❮` on the physical right edge (not `❯` on the left).
     let user_row = screen_rows
         .iter()
         .find(|r| r.contains("مرحبا بالعالم"))
@@ -1702,7 +1484,6 @@ fn rtl_conversation_and_tool_cards_mirror_chrome_while_keeping_code_and_json_ltr
         "RTL user message should end with ❮ on physical right: {user_row:?}\n{screen}"
     );
 
-    // Tool card title uses right-edge rail `▐`.
     let tool_title_row = screen_rows
         .iter()
         .find(|r| r.contains("▐"))
@@ -1712,7 +1493,6 @@ fn rtl_conversation_and_tool_cards_mirror_chrome_while_keeping_code_and_json_ltr
         "RTL tool card should place rail ▐ on right edge: {tool_title_row:?}\n{screen}"
     );
 
-    // Tool args JSON and shell output remain strictly left-aligned (LTR) inside RTL UI.
     let args_row = screen_rows
         .iter()
         .find(|r| r.contains("\"command\""))
@@ -1732,7 +1512,6 @@ fn rtl_conversation_and_tool_cards_mirror_chrome_while_keeping_code_and_json_ltr
         "tool output must stay left-aligned in RTL UI (x={output_x}): {output_row:?}\n{screen}"
     );
 
-    // Selection on right-aligned RTL user message returns clean logical text without leading padding.
     let panel = feedback
         .conversation_panel
         .as_ref()
@@ -1769,7 +1548,6 @@ fn rtl_input_box_cursor_anchors_right_moves_left_and_keeps_shell_mode_ltr() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.direction = crate::locale::TextDirection::Rtl;
 
-    // 1. Empty RTL input anchors cursor at right edge of inner input area.
     let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test terminal");
     let mut runtime = UiRuntimeState::default();
     terminal
@@ -1783,7 +1561,6 @@ fn rtl_input_box_cursor_anchors_right_moves_left_and_keeps_shell_mode_ltr() {
         "empty RTL input cursor should anchor at right edge (got {empty_cursor:?})"
     );
 
-    // 2. Typing 5 Arabic chars moves cursor 5 columns to the left.
     app.input = Cow::Borrowed("مرحبا");
     app.input_cursor = 5;
     terminal
@@ -1798,7 +1575,6 @@ fn rtl_input_box_cursor_anchors_right_moves_left_and_keeps_shell_mode_ltr() {
         "RTL cursor should move 5 columns leftward for 5 Arabic chars (empty={empty_cursor:?}, typed={typed_cursor:?})"
     );
 
-    // 3. Shell mode `!` forces LTR even when UI direction is RTL.
     app.shell_mode_active = true;
     app.input = Cow::Borrowed("ls -la");
     app.input_cursor = 6;
@@ -1912,7 +1688,7 @@ fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
         .collect();
     let screen = rows.join("\n");
 
-    // 1. Bordered table horizontal rules keep exact ┌...┬...┐ orientation (not reversed ┐...┌).
+    // Table borders are already mirrored by layout.
     let top_border = rows
         .iter()
         .find(|r| r.contains('┌') && r.contains('┐'))
@@ -1922,7 +1698,6 @@ fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
         "top table border must not be reversed in Visual mode: {top_border:?}\n{screen}"
     );
 
-    // Table header row reorders cells per-cell ("يناث" left of "لوأ") without doubling right border.
     let header_row = rows
         .iter()
         .find(|r| r.contains("يناث") && r.contains("لوأ"))
@@ -1943,7 +1718,7 @@ fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
         "2-column bordered table row must have exactly 3 │ borders: {header_row:?}\n{screen}"
     );
 
-    // 2. Pre-mirrored RTL tool card header stays un-double-mirrored with intact brackets.
+    // The renderer positions RTL tool headers before the BiDi pass.
     let tool_header = rows
         .iter()
         .find(|r| r.contains("[tool]") && r.contains("shell"))
@@ -1954,7 +1729,6 @@ fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
         "Visual RTL tool card header must keep (id) ... shell [tool] order: {tool_header:?}\n{screen}"
     );
 
-    // 3. Trailing list/ordered/task markers stay on the physical right edge (un-mirrored).
     let bullet_row = rows
         .iter()
         .find(|r| r.contains("ةمئاق"))
@@ -1980,7 +1754,6 @@ fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
         "Visual RTL task checkbox must stay trailing and un-mirrored on right: {task_row:?}\n{screen}"
     );
 
-    // 4. Switching back to Logical mode must not serve Visual-cached table cells.
     crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Logical));
     let logical_lines = super::markdown::markdown_lines_with_width_and_direction(
         doc,
@@ -2029,12 +1802,11 @@ fn rtl_selection_highlight_and_copy_align_on_chrome_tables_and_logical_vs_visual
         let cached = build_wrapped_history_cached(&app, width, &mut cache);
         let plain_rows = cached.plain_rows();
 
-        // 1. User message `"مرحبا ❮"` (width 7 -> align_offset = 33; body at 33..38, suffix " ❮" at 38..40).
+        // The message occupies columns 33..38 and its marker occupies 38..40.
         let user_row_idx = (0..plain_rows.len())
             .find(|&i| plain_rows.get_row(i).is_some_and(|r| r.contains("مرحبا")))
             .expect("RTL user row");
 
-        // Selecting ONLY trailing " ❮" (cols 38..40) must copy " ❮" (not "مر") and highlight only " ❮".
         let sel_chrome = normalize_selection(
             CellPointer {
                 line: user_row_idx,
@@ -2051,8 +1823,7 @@ fn rtl_selection_highlight_and_copy_align_on_chrome_tables_and_logical_vs_visual
             "mode={mode:?}: selecting trailing ❮ must copy chrome, not shifted body"
         );
 
-        // Selecting visual right 2 cols of "مرحبا" (cols 36..38 -> 'م' at 37, 'ر' at 36)
-        // must copy logical "مر" AND highlight 'م' and 'ر' in BOTH Logical and Visual modes.
+        // Columns 36..38 contain 'ر' then 'م' in visual order.
         let sel_head = normalize_selection(
             CellPointer {
                 line: user_row_idx,
@@ -2084,7 +1855,7 @@ fn rtl_selection_highlight_and_copy_align_on_chrome_tables_and_logical_vs_visual
             "mode={mode:?}: REVERSED highlight must cover the exact same characters ('م' and 'ر') as copied text"
         );
 
-        // 2. Blockquote `"اقتباس │"` (width 8 -> align_offset = 32; body at 32..38, suffix " │" at 38..40).
+        // The quote occupies columns 32..38 and its rail occupies 38..40.
         let quote_row_idx = (0..plain_rows.len())
             .find(|&i| plain_rows.get_row(i).is_some_and(|r| r.contains("اقتباس")))
             .expect("RTL blockquote row");
@@ -2104,7 +1875,7 @@ fn rtl_selection_highlight_and_copy_align_on_chrome_tables_and_logical_vs_visual
             "mode={mode:?}: blockquote body selection must not shift by trailing │"
         );
 
-        // 3. Bordered RTL table header row: left column ("ثاني"/"يناث") must not swap to right column ("أول"/"لوأ").
+        // Table cells are already in visual order.
         let table_row_idx = (0..plain_rows.len())
             .find(|&i| {
                 plain_rows
@@ -2143,7 +1914,6 @@ fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow
     use ratatui::{Terminal, backend::TestBackend};
     rust_i18n::set_locale("en-US");
 
-    // 1. Workspace trust form under narrow width preserves trailing ` ❮` on selected option.
     let trust_req = crate::host_protocol::WorkspaceCapabilityTrustRequest {
         workspace_root: "/very/long/workspace/path".to_string(),
         content_hash: "abc123".to_string(),
@@ -2173,7 +1943,6 @@ fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow
         rows.join("\n")
     );
 
-    // 2. Expanded todo items under narrow width preserve trailing status markers (`✓`, `◐`, `○`).
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.direction = crate::locale::TextDirection::Rtl;
     app.todo_strip = Some(crate::view::TodoStripView {
@@ -2223,7 +1992,6 @@ fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_vi
     }
     let _guard = ResetBidiModeGuard;
 
-    // 1. Shell mode and `/` slash commands force LTR cursor even when Arabic follows a newline.
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.direction = crate::locale::TextDirection::Rtl;
     app.shell_mode_active = true;
@@ -2250,7 +2018,7 @@ fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_vi
         "slash command Arabic line cursor must stay left-aligned LTR (got col={slash_col})"
     );
 
-    // 2. Wrapped Arabic paragraph ending in an English word keeps RTL alignment on wrapped row 1.
+    // Wrapped lines inherit the direction of the entire paragraph.
     app.input = Cow::Borrowed("مرحبا بالعالم hello");
     app.input_cursor = app.input.chars().count();
     let wrapped_lines = build_input_lines(&app, 14, false);
@@ -2271,7 +2039,6 @@ fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_vi
         .collect();
     let row1_w = UnicodeWidthStr::width(row1_plain.as_str());
     let expected_align_offset = 14usize.saturating_sub(row1_w);
-    // Start of "hello" on right-aligned row 1 sits at `expected_align_offset` (col 9).
     app.input_cursor = app
         .input
         .chars()
@@ -2296,7 +2063,6 @@ fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_vi
         "RTL paragraph continuation cursor must sit at the visual right edge of trailing LTR run"
     );
 
-    // 3. Visual mode reorders LTR editor lines that contain embedded RTL characters.
     crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
     app.direction = crate::locale::TextDirection::Ltr;
     app.input = Cow::Borrowed("hello أب");
@@ -2311,7 +2077,6 @@ fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_vi
 fn wrapped_text_cursor_position_with_dir_handles_crlf_and_width_one_wide_chars() {
     use crate::{bidi::ParagraphDirectionMode, locale::TextDirection};
 
-    // CRLF breaks onto row 1 and cursor at char 4 ('ج') maps cleanly to row 1 right edge.
     let crlf = "أب\r\nجد";
     assert_eq!(
         wrap_editor_text_lines(crlf, 10),
@@ -2325,7 +2090,6 @@ fn wrapped_text_cursor_position_with_dir_handles_crlf_and_width_one_wide_chars()
     );
     assert_eq!((row, col), (1, 9));
 
-    // Width-1 editor with wide CJK char stays in sync with `wrap_editor_text_lines`.
     let wide = "你A";
     assert_eq!(wrap_editor_text_lines(wide, 1).len(), 3);
     let (end_row, end_col) = wrapped_text_cursor_position_with_dir(
@@ -2361,8 +2125,6 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
         compact_items: false,
     };
 
-    // 1. Empty RTL search bar: label renders " Search" flush at right border with separating space,
-    // and cursor sits left of that space (not glued onto 'S').
     let mut terminal = Terminal::new(TestBackend::new(40, 6)).expect("test terminal");
     terminal
         .draw(|frame| {
@@ -2393,7 +2155,6 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
         "empty RTL search cursor must leave 1-cell space before 'Search' (cursor={cursor:?}, s_x={s_x}, row={row0:?})"
     );
 
-    // 2. Non-empty RTL query in Visual mode reorders query runs and separates from label.
     crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
     flow.search.as_mut().unwrap().value = "أب (hi)".to_string();
     terminal

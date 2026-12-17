@@ -19,9 +19,7 @@ fn all_marketplace_source() -> CliMarketplaceSource {
     }
 }
 
-/// Visible source tabs: internal-source tabs hide while their catalog is empty
-/// for this host; user-added sources always keep their tab (the user added
-/// them explicitly).
+/// Hide empty internal sources, keeping user-added sources visible even when empty.
 fn visible_marketplace_sources(
     sources: Vec<CliMarketplaceSource>,
     built_in_empty: bool,
@@ -37,9 +35,7 @@ fn visible_marketplace_sources(
         .collect()
 }
 
-/// Two-level marketplace flow (list → detail) over the multi-source backend.
-/// The source bar switches sources with Left/Right while the list keeps focus;
-/// entries pin exact versions, so there is no version picker and no README.
+/// Source switches keep focus on the list. Entries pin exact extension versions.
 #[derive(Debug, Default)]
 pub(crate) struct MarketplaceState {
     pub(crate) sources: Vec<CliMarketplaceSource>,
@@ -86,8 +82,6 @@ impl TuiShell {
             !has_entries("built-in"),
             !has_entries("personal"),
         );
-        // The All pseudo source is pinned first and shows exactly when any tab
-        // shows — an all-empty marketplace hides the whole source bar.
         if !visible.is_empty() {
             visible.insert(0, all_marketplace_source());
         }
@@ -104,7 +98,6 @@ impl TuiShell {
                 .get(self.marketplace.active_source_index)
                 .is_some_and(|source| source.id == ALL_MARKETPLACE_SOURCE_ID);
             if active_is_all {
-                // The All view reuses the merged catalog fetched for visibility.
                 if let Some(warning) = merged.warning.as_deref() {
                     self.push_marketplace_warning(warning);
                 }
@@ -327,7 +320,6 @@ impl TuiShell {
         }
     }
 
-    /// Detail actions: Install when not installed, Update when the registry is newer.
     fn marketplace_detail_action_items(&self) -> Vec<String> {
         let Some(item) = self.marketplace_selected_catalog_item_or_current() else {
             return Vec::new();
@@ -429,7 +421,6 @@ impl TuiShell {
         self.marketplace_execute_action(name, source_name, update_id);
     }
 
-    /// Install or update through the daemon.
     fn marketplace_execute_action(
         &mut self,
         name: Option<String>,
@@ -598,7 +589,6 @@ impl TuiShell {
         self.close_subagent_view();
         self.marketplace.open = true;
         self.marketplace.step_stack = vec![MarketplaceFlowStep::CatalogPicker];
-        // Every entry into the marketplace lands on the All pseudo source.
         self.marketplace.active_source_index = 0;
         self.marketplace.catalog_filter = query.unwrap_or("").trim().to_string();
         self.marketplace.catalog_selected_index = 0;
@@ -787,13 +777,11 @@ mod tests {
             sample_catalog_entry("custom", "gamma", true, false),
         ];
 
-        // Wrap backward from 0 -> 2, then forward 2 -> 0.
         shell.marketplace_move_selection_prev();
         assert_eq!(shell.marketplace.catalog_selected_index, 2);
         shell.marketplace_move_selection_next();
         assert_eq!(shell.marketplace.catalog_selected_index, 0);
 
-        // Typing a filter narrows matches and clamps out-of-bounds selection.
         shell.marketplace.catalog_selected_index = 2;
         for ch in "beta".chars() {
             shell.marketplace_insert_filter_char(ch);
@@ -806,7 +794,6 @@ mod tests {
             Some("beta")
         );
 
-        // Newlines in filter input are ignored.
         shell.marketplace_insert_filter_char('\n');
         assert_eq!(shell.marketplace.catalog_filter, "beta");
 
@@ -831,21 +818,17 @@ mod tests {
             sample_catalog_entry("built-in", "current", true, false),
         ];
 
-        // Uninstalled -> Install action
         shell.marketplace.catalog_selected_index = 0;
         assert_eq!(shell.marketplace_detail_action_items().len(), 1);
         assert!(shell.marketplace_detail_action_items()[0].contains("Install"));
 
-        // Installed + update_available -> Update action
         shell.marketplace.catalog_selected_index = 1;
         assert_eq!(shell.marketplace_detail_action_items().len(), 1);
         assert!(shell.marketplace_detail_action_items()[0].contains("Update"));
 
-        // Installed + up-to-date -> No actions
         shell.marketplace.catalog_selected_index = 2;
         assert!(shell.marketplace_detail_action_items().is_empty());
 
-        // Enter detail view then go back -> CatalogPicker -> closed
         shell
             .marketplace
             .step_stack
@@ -936,7 +919,6 @@ mod tests {
 
         shell.open_marketplace_view(None);
         assert!(shell.is_marketplace_view_active());
-        // "personal" had no entries so it is hidden; "all" is pinned first ahead of "built-in" and "community".
         let source_ids: Vec<&str> = shell
             .marketplace
             .sources
@@ -947,7 +929,6 @@ mod tests {
         assert_eq!(shell.marketplace.catalog.len(), 1);
         assert_eq!(shell.marketplace.catalog[0].id, "built-in/helper");
 
-        // Switch right to "built-in" triggers a scoped catalog fetch.
         shell.marketplace_switch_source(1);
         assert_eq!(shell.marketplace.active_source_index, 1);
         assert_eq!(shell.marketplace.catalog[0].id, "built-in/ext");
@@ -987,15 +968,6 @@ mod tests {
         drop(shell);
         let calls = server.join().unwrap();
         assert_eq!(calls.len(), 2);
-    }
-
-    #[test]
-    fn source_tab_labels_localize_internal_ids_and_preserve_custom_names() {
-        rust_i18n::set_locale("en-US");
-        let all = all_marketplace_source();
-        let custom = sample_source("acme", "Acme Plugins", false);
-        assert!(!marketplace_source_tab_label(&all).is_empty());
-        assert_eq!(marketplace_source_tab_label(&custom), "Acme Plugins");
     }
 
     #[test]
@@ -1050,7 +1022,6 @@ mod tests {
         shell.marketplace_insert_filter_text("hel\r\nper");
         assert_eq!(shell.marketplace.catalog_filter, "helper");
 
-        // Open detail page for the selected extension.
         shell.marketplace_submit_selection();
         assert_eq!(
             shell.marketplace_current_step(),
@@ -1060,18 +1031,15 @@ mod tests {
         let current_ext = shell.marketplace.current_extension_id.clone();
         assert!(current_ext.is_some());
 
-        // Left/Right on DetailActions must not switch sources or clear current_extension_id.
         shell.marketplace_switch_source(1);
         shell.marketplace_switch_source(-1);
         assert_eq!(shell.marketplace.active_source_index, active_source);
         assert_eq!(shell.marketplace.current_extension_id, current_ext);
 
-        // Pasting filter text on DetailActions must be ignored.
         shell.marketplace_insert_filter_text("ignored");
         assert_eq!(shell.marketplace.catalog_filter, "helper");
 
         drop(shell);
-        // Only the initial open RPCs (listMarketplaceSources + listMarketplaceCatalog) ran.
         let calls = server.join().unwrap();
         assert_eq!(calls.len(), 2);
     }

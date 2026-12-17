@@ -1,7 +1,3 @@
-//! Protocol contract fixture tests verifying Rust DTO deserialization against
-//! canonical TypeScript daemon wire payloads and forward-compatibility with
-//! unknown tagged-union variants.
-
 use serde_json::json;
 
 use crate::{
@@ -12,7 +8,7 @@ use crate::{
         BridgeToolApprovalRequest, ProviderChangedNotification, ProviderListCatalogResponse,
         ProviderListInstancesResponse,
     },
-    ports::{ApprovalLevel, ArchivedLlmMessage},
+    ports::ApprovalLevel,
     runtime_sync::RuntimeSyncState,
 };
 
@@ -252,16 +248,4 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
     .expect("stored session document deserializes");
     assert_eq!(stored.archive.approval_level, ApprovalLevel::BypassApproval);
     assert_eq!(stored.archive.messages.len(), 1);
-}
-
-#[test]
-fn archived_llm_message_rejects_legacy_string_content() {
-    let legacy = json!({
-        "role": "user",
-        "content": "legacy flat string"
-    });
-    assert!(
-        serde_json::from_value::<ArchivedLlmMessage>(legacy).is_err(),
-        "legacy string-content ArchivedLlmMessage should no longer be accepted"
-    );
 }

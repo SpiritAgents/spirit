@@ -1,4 +1,4 @@
-// Matches ratatui 0.29 `Paragraph` + `WordWrapper` behavior so in-app selection stays aligned with line wrapping.
+// Keep selection rows aligned with ratatui's `Paragraph` and `WordWrapper`.
 
 use std::{collections::VecDeque, mem};
 
@@ -13,7 +13,6 @@ fn styled_grapheme_is_whitespace(g: &StyledGrapheme<'_>) -> bool {
     symbol == ZWSP || symbol.chars().all(char::is_whitespace) && symbol != NBSP
 }
 
-/// A state machine to pack styled symbols into lines.
 pub trait LineComposer<'a> {
     fn next_line<'lend>(&'lend mut self) -> Option<WrappedLine<'lend, 'a>>;
 }

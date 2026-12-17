@@ -286,7 +286,6 @@ pub fn draw_ui(
         })
         .split(content_area);
 
-    // The conversation area has no border; content and hit area fill chunks[0].
     let inner_x = chunks[0].x;
     let inner_y = chunks[0].y;
     let inner_w = chunks[0].width.max(1);
@@ -576,8 +575,7 @@ fn measure_inline_chrome(
     }
 }
 
-/// The inline viewport height is determined by the current inline layout (input box + gap + footer + visible live/overlay),
-/// capped at the terminal row count. Do not pre-compensate with a fixed 24 rows.
+/// The inline viewport follows the current layout, capped by terminal height.
 pub(crate) fn inline_needed_viewport_height(
     app: &TuiViewModel<'_>,
     term_width: u16,
