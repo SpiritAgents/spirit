@@ -1,4 +1,4 @@
-import type { AgentMode, ChatArchive } from "@spiritagent/agent-core";
+import type { ChatArchive } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
 
@@ -14,7 +14,6 @@ import {
 export interface RuntimeSessionState {
   sessionId: string;
   workspaceRoot: string;
-  agentMode: AgentMode;
   modelRef?: ModelRef;
   title?: string;
   kind: StoredSessionKind;
@@ -23,7 +22,6 @@ export interface RuntimeSessionState {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  activePlanPath?: string;
   initialized: boolean;
   archive: ChatArchive;
   presentation?: RuntimePresentationState;
@@ -48,7 +46,6 @@ export class RuntimeSessionStore {
     return {
       sessionId: session.id,
       workspaceRoot: session.workspaceRoot,
-      agentMode: session.agentMode,
       ...(session.modelRef ? { modelRef: session.modelRef } : {}),
       ...(session.title ? { title: session.title } : {}),
       kind: session.kind,
@@ -57,7 +54,6 @@ export class RuntimeSessionStore {
       ...(session.workLocation ? { workLocation: session.workLocation } : {}),
       ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
       ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
-      ...(session.activePlanPath ? { activePlanPath: session.activePlanPath } : {}),
       initialized: session.initialized,
       archive: this.store.readArchive(session.id),
       presentation: this.store.readPresentation(session.id),
@@ -78,7 +74,6 @@ export class RuntimeSessionStore {
       this.store.updateSession(this.sessionId, {
         kind: state.kind,
         workspaceRoot: state.workspaceRoot,
-        agentMode: state.agentMode,
         modelRef: state.modelRef ?? null,
         title: state.title,
         origin: state.origin,
@@ -86,7 +81,6 @@ export class RuntimeSessionStore {
         workLocation: state.workLocation,
         worktreePath: state.worktreePath ?? null,
         worktreeBranch: state.worktreeBranch ?? null,
-        activePlanPath: state.activePlanPath ?? null,
         initialized: state.initialized,
       });
       this.store.saveArchive(this.sessionId, state.archive);

@@ -61,8 +61,6 @@ function approvalViewTitle(
         : t("approval.title.readFileOutsideWorkspace");
     case "create_file":
       return t("approval.title.createFile");
-    case "create_plan":
-      return t("approval.title.createPlan");
     case "edit_file":
       return t("approval.title.editFile");
     case "delete_file":
@@ -110,11 +108,6 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
     case "create_file":
       return [
         t("approval.field.path", { path: request.path }),
-        t("approval.field.contentLength", { chars: request.contentChars }),
-      ].join("\n");
-    case "create_plan":
-      return [
-        t("approval.field.name", { name: request.planName }),
         t("approval.field.contentLength", { chars: request.contentChars }),
       ].join("\n");
     case "edit_file":

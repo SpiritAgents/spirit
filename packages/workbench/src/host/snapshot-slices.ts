@@ -69,7 +69,6 @@ interface CachedConfigProjection {
   sourceSystemNotifications: DesktopConfigFile["systemNotifications"];
   sourceTrayIcon: DesktopConfigFile["trayIcon"];
   sourceOnboardingCompleted: DesktopConfigFile["onboardingCompleted"];
-  sourceAgentMode: DesktopConfigFile["agentMode"];
   sourceWorkspaceBinding: DesktopConfigFile["workspaceBinding"];
   workspaceBinding: DesktopSnapshot["workspaceBinding"];
   providers: DesktopSnapshot["config"]["providers"];
@@ -142,7 +141,6 @@ function isCachedConfigProjectionValid(
     cached.sourceSystemNotifications === config.systemNotifications &&
     cached.sourceTrayIcon === config.trayIcon &&
     cached.sourceOnboardingCompleted === config.onboardingCompleted &&
-    cached.sourceAgentMode === config.agentMode &&
     cached.sourceWorkspaceBinding === config.workspaceBinding
   );
 }
@@ -181,7 +179,6 @@ export function projectConfigSlices(
       sourceSystemNotifications: config.systemNotifications,
       sourceTrayIcon: config.trayIcon,
       sourceOnboardingCompleted: config.onboardingCompleted,
-      sourceAgentMode: config.agentMode,
       sourceWorkspaceBinding: config.workspaceBinding,
       workspaceBinding,
       providers,
@@ -225,7 +222,6 @@ export function projectConfigSlices(
       systemNotifications: config.systemNotifications !== false,
       trayIcon: config.trayIcon !== false,
       onboardingCompleted: config.onboardingCompleted === true,
-      agentMode: config.agentMode ?? "agent",
     };
     cachedConfigSlice = { providerRevision, slice };
     cached.configSliceByApiKey.set(activeApiKeyConfigured, cachedConfigSlice);

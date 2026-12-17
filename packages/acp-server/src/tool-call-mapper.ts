@@ -38,10 +38,6 @@ export function mapToolNameToKind(toolName: string): ToolKind {
     case "web_search":
       return "fetch";
 
-    // Planning / thinking
-    case "create_plan":
-      return "think";
-
     // Everything else (MCP tools, generate_image, generate_video, etc.)
     default:
       return "other";
@@ -90,8 +86,6 @@ export function buildToolCallTitle(toolName: string, argumentsInput: string | Js
       return `Fetching ${String(args["url"] ?? "")}`;
     case "web_search":
       return `Searching web: ${String(args["query"] ?? "")}`;
-    case "create_plan":
-      return "Creating plan";
     case "generate_image":
       return "Generating image";
     case "tool_call": {

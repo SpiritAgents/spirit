@@ -72,11 +72,9 @@ export interface HostCommandDelegate {
   deleteRule(request: CommandPayloads["deleteRule"]["request"]): Promise<unknown>;
   deleteSkill(request: CommandPayloads["deleteSkill"]["request"]): Promise<unknown>;
   submitGitChip(request: CommandPayloads["submitGitChip"]["request"]): Promise<unknown>;
-  submitStartImplementing(): Promise<unknown>;
   exportSession(request?: CommandPayloads["exportSession"]): Promise<unknown>;
   compactHistory(request?: CommandPayloads["compactHistory"]): Promise<unknown>;
   submitUserTurn(request: CommandPayloads["submitUserTurn"]): Promise<unknown>;
-  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<unknown>;
   setApprovalLevel(
     approvalLevel: CommandPayloads["setApprovalLevel"]["approvalLevel"],
     sessionId?: string,
@@ -204,10 +202,7 @@ export interface HostCommandDelegate {
     request: CommandPayloads["readGitCommitMessage"]["request"],
   ): Promise<unknown>;
 
-  readWorkspaceTextFile(
-    relativePath: string,
-    options?: import("@spiritagent/api/types").ReadWorkspaceTextFileOptions,
-  ): Promise<unknown>;
+  readWorkspaceTextFile(relativePath: string): Promise<unknown>;
   searchWorkspaceContent(
     request: import("@spiritagent/api/types").WorkspaceContentSearchRequest,
   ): Promise<unknown>;
@@ -294,12 +289,9 @@ const hostCommandDispatch = {
   deleteRule: (host, payload) => host.deleteRule(payload.request),
   deleteSkill: (host, payload) => host.deleteSkill(payload.request),
   submitGitChip: (host, payload) => host.submitGitChip(payload.request),
-  submitStartImplementing: (host) => host.submitStartImplementing(),
   exportSession: (host, payload) => host.exportSession(payload),
   compactHistory: (host, payload) => host.compactHistory(payload),
   submitUserTurn: (host, payload) => host.submitUserTurn(payload),
-  setLoopEnabled: (host, payload) =>
-    host.setLoopEnabled(payload.enabled === true, payload.sessionId),
   setApprovalLevel: (host, payload) =>
     host.setApprovalLevel(payload.approvalLevel, payload.sessionId),
   setPendingGitBranch: (host, payload) => host.setPendingGitBranch(payload.branch),
@@ -390,11 +382,7 @@ const hostCommandDispatch = {
   readGitHistory: (host, payload) => host.readGitHistory(payload.request ?? {}),
   readGitCommitMessage: (host, payload) => host.readGitCommitMessage(payload.request),
 
-  readWorkspaceTextFile: (host, payload) =>
-    host.readWorkspaceTextFile(
-      payload.relativePath,
-      payload.optional ? { optional: true } : undefined,
-    ),
+  readWorkspaceTextFile: (host, payload) => host.readWorkspaceTextFile(payload.relativePath),
   searchWorkspaceContent: (host, payload) => host.searchWorkspaceContent(payload.request),
   writeWorkspaceTextFile: (host, payload) => host.writeWorkspaceTextFile(payload.request),
   revealWorkspaceEntry: (host, payload) =>

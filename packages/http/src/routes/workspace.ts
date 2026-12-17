@@ -110,10 +110,8 @@ export const workspaceRoutes: readonly StaticApiRoute[] = [
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const relativePath = requireString(obj, "relativePath", { nonEmpty: true });
-      const optional = optionalBoolean(obj, "optional");
       return runHostCommand("readWorkspaceTextFile", {
         relativePath,
-        ...(optional !== undefined ? { optional } : {}),
       });
     },
   },

@@ -258,8 +258,7 @@ export function isRenderableAssistantRow(row: DesktopTimelineRow): boolean {
     row.kind === "tool" ||
     row.content.trim() ||
     row.aux?.thinking?.trim() ||
-    row.aux?.compaction?.trim() ||
-    row.aux?.finishTaskNotice?.trim(),
+    row.aux?.compaction?.trim(),
   );
 }
 
@@ -328,7 +327,6 @@ export function cloneAux(aux: MessageAuxSnapshot): MessageAuxSnapshot {
   return {
     ...(aux.thinking ? { thinking: aux.thinking } : {}),
     ...(aux.compaction ? { compaction: aux.compaction } : {}),
-    ...(aux.finishTaskNotice ? { finishTaskNotice: aux.finishTaskNotice } : {}),
     ...(aux.turnError ? { turnError: true } : {}),
     ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
     ...(aux.turnErrorRetry ? { turnErrorRetry: { ...aux.turnErrorRetry } } : {}),

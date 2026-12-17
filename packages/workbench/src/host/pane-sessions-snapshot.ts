@@ -103,7 +103,6 @@ export function buildPaneSessionsSnapshot(
       paneWorkspace?.workspaceBinding ?? "",
       paneWorkspace?.git?.revision ?? 0,
       paneWorkspace?.git?.selectedBranch ?? paneWorkspace?.git?.branch ?? "",
-      bundle.loopEnabled ? 1 : 0,
       bundle.approvalLevel,
       paneModel?.activeModel
         ? modelRefKey(paneModel.activeModel)

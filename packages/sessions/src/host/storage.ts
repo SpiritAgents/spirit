@@ -43,8 +43,6 @@ import {
   resolveSpiritDataDir,
 } from "@spiritagent/config/data-paths";
 
-import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/api/composer";
-
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
 const MAX_RECENT_WORKSPACES = 20;
@@ -97,7 +95,6 @@ export interface DesktopConfigFile {
   trayIcon?: boolean;
   /** Whether first-run onboarding (OOBE) has completed; treated as incomplete by default. */
   onboardingCompleted?: boolean;
-  agentMode?: DesktopAgentMode;
   webHost: DesktopWebHostConfigFile;
   dreams: DesktopDreamConfigFile;
   agents: DesktopAgentsConfigFile;
@@ -209,21 +206,14 @@ export function createDesktopExtensionStateStore(
 
 export async function loadHostMetadata(
   workspaceRoot: string,
-  agentMode: DesktopAgentMode = "agent",
-  options?: { activePlanPath?: string; workspaceBinding?: DesktopWorkspaceBinding },
+  options?: { workspaceBinding?: DesktopWorkspaceBinding },
 ): Promise<HostMetadataSummary> {
   const workspaceBinding = options?.workspaceBinding ?? "project";
-  return loadHostInstructionMetadata(
-    {
-      workspaceRoot,
-      spiritDataDir: spiritDataDir(),
-      includeWorkspaceScope: workspaceBinding === "project",
-    },
-    {
-      agentMode,
-      activePlanPath: options?.activePlanPath,
-    },
-  );
+  return loadHostInstructionMetadata({
+    workspaceRoot,
+    spiritDataDir: spiritDataDir(),
+    includeWorkspaceScope: workspaceBinding === "project",
+  });
 }
 
 function defaultConfig(): DesktopConfigFile {
@@ -236,7 +226,6 @@ function defaultConfig(): DesktopConfigFile {
     systemNotifications: true,
     trayIcon: true,
     onboardingCompleted: false,
-    agentMode: "agent",
     webHost: defaultWebHostConfig(),
     dreams: defaultDreamConfig(),
     agents: defaultAgentsConfig(),
@@ -367,7 +356,6 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
     systemNotifications: raw.systemNotifications !== false,
     trayIcon: raw.trayIcon !== false,
     onboardingCompleted: raw.onboardingCompleted === true,
-    agentMode: resolveDesktopAgentMode({ agentMode: raw.agentMode }),
     webHost: normalizeWebHostConfig(raw.webHost),
     dreams,
     agents: normalizeAgentsConfig(raw.agents),

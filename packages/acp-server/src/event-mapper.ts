@@ -109,9 +109,6 @@ export function mapRuntimeEventToUpdate(
       return undefined;
 
     case "streaming-tool-preview": {
-      if (event.toolName === "finish_task") {
-        return undefined;
-      }
       forgetReusedToolCall(state, event.toolCallId);
       const alreadyAnnounced = state.announcedToolCalls.has(event.toolCallId);
       state.announcedToolCalls.add(event.toolCallId);
@@ -132,9 +129,6 @@ export function mapRuntimeEventToUpdate(
     }
 
     case "tool-call-started": {
-      if (event.toolName === "finish_task") {
-        return undefined;
-      }
       forgetReusedToolCall(state, event.toolCallId);
       state.startedToolCalls.add(event.toolCallId);
       if (!state.announcedToolCalls.has(event.toolCallId)) {
@@ -170,22 +164,6 @@ export function mapRuntimeEventToUpdate(
     case "tool-execution-finished": {
       const ex = event.execution;
       forgetToolCall(state, ex.toolCallId);
-      if (ex.toolName === "finish_task") {
-        if (ex.failed) {
-          return undefined;
-        }
-        return {
-          sessionId,
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            content: {
-              type: "text",
-              // agent_message_chunk is append-only; keep the notice its own paragraph.
-              text: `\n\n${formatFinishTaskNotice(ex.request, ex.output)}\n\n`,
-            },
-          },
-        } as schema.SessionNotification;
-      }
       const providerTool = readProviderToolHostUi(ex.hostUi);
       const content =
         providerTool?.suppressExpand && !ex.failed
@@ -356,30 +334,6 @@ function formatToolExecutionOutput(
 function truncateOutput(text: string, maxLen = 4000): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n… [truncated ${text.length - maxLen} chars]`;
-}
-
-const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
-
-function formatFinishTaskNotice(
-  request: JsonValue,
-  output: string | import("@spiritagent/agent-core").ToolExecutionOutput,
-): string {
-  if (typeof request === "object" && request !== null && !Array.isArray(request)) {
-    const summary = (request as Record<string, unknown>)["summary"];
-    if (typeof summary === "string" && summary.trim().length > 0) {
-      return `Task completed: ${summary.trim()}.`;
-    }
-  }
-  const text =
-    typeof output === "string"
-      ? output.trim()
-      : typeof output === "object" && output !== null && "summaryText" in output
-        ? String((output as { summaryText?: unknown }).summaryText ?? "").trim()
-        : "";
-  if (text.length > 0 && text !== FINISH_TASK_DEFAULT_OUTPUT) {
-    return `Task completed: ${text}.`;
-  }
-  return "Task completed.";
 }
 
 function readProviderToolHostUi(

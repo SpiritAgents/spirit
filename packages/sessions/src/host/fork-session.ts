@@ -36,7 +36,6 @@ export function buildTruncatedChatArchiveForFork(
         truncatedDesktop,
       ),
     ),
-    loopEnabled: sourceArchive.loopEnabled,
     approvalLevel: sourceArchive.approvalLevel,
   };
 }

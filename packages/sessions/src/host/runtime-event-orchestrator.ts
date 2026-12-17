@@ -52,8 +52,6 @@ import type { DesktopMessageTimeline, DesktopTimelineSegmentKind } from "./messa
 import { hasAssistantToolInCurrentTurn } from "../lib/conversation-thinking-ui.js";
 import {
   assistantTurnHasPlainPrefixMessage,
-  finishTaskNoticeFromExecution,
-  finishTaskSummaryFromExecution,
   applyToolCallSummaryCopy,
   isSubagentStatusSurfaceText,
   providerToolCallSummaryCopy,
@@ -61,7 +59,6 @@ import {
   toolCallSummaryForStreamingPreview,
   type ToolCallSummaryCopy,
   type ToolCallSummaryOptions,
-  isFinishTaskToolName,
   latestUnsyncedAssistantTextInCurrentTurn,
   messageOrderDebugLevel,
   summarizeMessagesTailForOrderDebug,
@@ -134,8 +131,6 @@ export class DesktopRuntimeEventOrchestrator {
    * instance; split it into a standalone thinking row when this segment completes.
    */
   private deferredAfterStreamThinking: string | undefined;
-  /** Set when an inner `finish_task` call succeeds during the current turn. */
-  private turnFinishTaskNotice: { notice: string; summary: string } | undefined;
 
   constructor(private readonly options: DesktopRuntimeEventOrchestratorOptions) {}
 
@@ -196,7 +191,6 @@ export class DesktopRuntimeEventOrchestrator {
     this.activeGenerateImageTools.clear();
     this.activeGenerateVideoTools.clear();
     this.deferredAfterStreamThinking = undefined;
-    this.turnFinishTaskNotice = undefined;
   }
 
   /** After-stream thinking deferred in a tool-less turn: split into a standalone thinking row when the segment completes or ends with an empty body. */
@@ -255,14 +249,7 @@ export class DesktopRuntimeEventOrchestrator {
       case "completed": {
         this.options.clearCurrentTurnSkills();
         const aux = timeline.takeLatestPendingAux();
-        const finishNotice = this.turnFinishTaskNotice;
-        this.turnFinishTaskNotice = undefined;
-        if (finishNotice) {
-          timeline.materializeFinishTaskNotice(
-            finishNotice.notice,
-            finishNotice.summary || result.assistantText,
-          );
-        } else if (result.assistantText.trim()) {
+        if (result.assistantText.trim()) {
           this.clearTurnErrorRetryUi();
           timeline.materializeCompletedAssistantText(result.assistantText, aux);
         } else {
@@ -277,7 +264,6 @@ export class DesktopRuntimeEventOrchestrator {
       }
       case "failed":
         this.options.clearCurrentTurnSkills();
-        this.turnFinishTaskNotice = undefined;
         {
           const aux = timeline.takeLatestPendingAux();
           const errorAux = {
@@ -378,7 +364,6 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "begin-assistant-response") {
         this.deferredAfterStreamThinking = undefined;
-        this.turnFinishTaskNotice = undefined;
         timeline.beginAssistantSegment(this.options.takeNextAssistantSegmentKind?.() ?? "initial");
         continue;
       }
@@ -488,10 +473,6 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "tool-call-started") {
-        // Inner finish_task becomes the turn's finish notice on completion, not a tool card.
-        if (isFinishTaskToolName(event.toolName)) {
-          continue;
-        }
         const runningSummary =
           event.toolName === "generate_image"
             ? { headline: i18n.t("tool.generateImage", { context: "running" }) }
@@ -573,7 +554,7 @@ export class DesktopRuntimeEventOrchestrator {
           this.activeGenerateVideoTools.delete(event.execution.toolCallId);
         }
         this.integrateToolExecutions([event.execution], "event");
-        if (!this.turnFinishTaskNotice && this.options.runtime()?.isBusy()) {
+        if (this.options.runtime()?.isBusy()) {
           const placeholder = timeline.ensureAfterToolsThinkingPlaceholderRow();
           if (placeholder) {
             this.options.runtime()?.expectLiveReasoningPlaceholder?.();
@@ -812,17 +793,6 @@ export class DesktopRuntimeEventOrchestrator {
   ): void {
     const timeline = this.options.messageTimeline();
     for (const execution of executions) {
-      if (isFinishTaskToolName(execution.toolName)) {
-        if (!execution.failed) {
-          const summary = finishTaskSummaryFromExecution(execution);
-          const notice = finishTaskNoticeFromExecution(execution);
-          if (notice) {
-            this.turnFinishTaskNotice = { notice, summary };
-            timeline.materializeFinishTaskNotice(notice, summary);
-          }
-        }
-        continue;
-      }
       if (execution.toolName === "generate_image" && execution.toolCallId) {
         this.activeGenerateImageTools.delete(execution.toolCallId);
       }

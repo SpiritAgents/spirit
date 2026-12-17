@@ -291,7 +291,6 @@ export function syncRuntimeHistoryFromBundleArchive(bundle: SessionBundle): void
     assistantAux: buildArchiveAssistantAuxFromConversation(desktopMessages),
     llmHistory: bundle.archiveHistory,
     subagentSessions: bundle.archiveSubagentSessions ?? [],
-    loopEnabled: bundle.loopEnabled,
   });
 }
 

@@ -125,22 +125,14 @@ export class SessionTurnScheduler {
     return runtime.hasPendingApproval() || runtime.hasPendingQuestions();
   }
 
-  assertIdleForeground(message = "session is busy; wait for the current turn to finish"): void {
+  assertIdleForeground(): void {
     if (this.isBusy() || this.hasPendingInput()) {
-      throw new Error(message);
+      throw new Error("session is busy; wait for the current turn to finish");
     }
   }
 
   async submitUserTurn(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
-    const clientTurnId = params.clientTurnId?.trim() || undefined;
-    return this.runSerializedSubmit(clientTurnId, () => this.submitUserTurnNow(params));
-  }
-
-  async runSerializedSubmit(
-    clientTurnId: string | undefined,
-    action: (isCancelled: () => boolean) => Promise<SubmitUserTurnOutcome>,
-  ): Promise<SubmitUserTurnOutcome> {
-    const normalized = clientTurnId?.trim() || undefined;
+    const normalized = params.clientTurnId?.trim() || undefined;
     const entry = normalized ? { cancelled: false, consumed: false } : undefined;
     if (normalized && entry) {
       const list = this.pendingSerializedSubmits.get(normalized) ?? [];
@@ -165,14 +157,13 @@ export class SessionTurnScheduler {
         this.pendingSerializedSubmits.delete(normalized);
       }
     };
-    const isCancelled = (): boolean => Boolean(entry?.cancelled);
     try {
       return await this.host.serialize(async () => {
         try {
           if (normalized && entry?.cancelled) {
             return this.consumePreCancelledSubmit(normalized, entry);
           }
-          return await action(isCancelled);
+          return await this.submitUserTurnNow(params);
         } finally {
           cleanup();
         }
@@ -195,17 +186,9 @@ export class SessionTurnScheduler {
     return { accepted: true };
   }
 
-  async submitUserTurnNow(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
+  private async submitUserTurnNow(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
     const { runtime } = this.host.getRuntimeResult();
     const clientTurnId = params.clientTurnId?.trim() || undefined;
-    if (clientTurnId) {
-      const cancelledEntry = this.pendingSerializedSubmits
-        .get(clientTurnId)
-        ?.find((entry) => entry.cancelled && !entry.consumed);
-      if (cancelledEntry) {
-        return this.consumePreCancelledSubmit(clientTurnId, cancelledEntry);
-      }
-    }
 
     const text = params.text.trim();
     const imageCount = params.explicitImages?.length ?? 0;

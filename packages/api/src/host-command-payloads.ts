@@ -65,7 +65,6 @@ export type CommandPayloads = {
   forgetWorkspace: { request: ForgetWorkspaceRequest };
   commitChanges: { request: CommitChangesRequest };
   updateConfig: { request: UpdateConfigRequest };
-  setLoopEnabled: { enabled: boolean; sessionId?: string };
   setApprovalLevel: { approvalLevel: ApprovalLevel; sessionId?: string };
   setPendingGitBranch: { branch: string };
   setWorkLocation: { workLocation: WorkLocationKind };
@@ -119,7 +118,6 @@ export type CommandPayloads = {
   deleteRule: { request: DeleteRuleRequest };
   deleteSkill: { request: DeleteSkillRequest };
   submitGitChip: { request: SubmitGitChipRequest };
-  submitStartImplementing: undefined;
   exportSession: { sessionId?: string } | undefined;
   compactHistory: { sessionId?: string } | undefined;
   submitUserTurn: SubmitUserTurnRequest;
@@ -206,7 +204,7 @@ export type CommandPayloads = {
   primeWorkspaceFileReferenceIndex: undefined;
   getWorkspaceFileReferenceIndex: undefined;
   listWorkspaceExplorerChildren: { relativePath: string };
-  readWorkspaceTextFile: { relativePath: string; optional?: boolean };
+  readWorkspaceTextFile: { relativePath: string };
   searchWorkspaceContent: { request: import("./types.js").WorkspaceContentSearchRequest };
   writeWorkspaceTextFile: { request: WriteWorkspaceTextFileRequest };
   revealWorkspaceEntry: { relativePath: string; workspaceRoot?: string };

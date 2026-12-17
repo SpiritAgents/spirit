@@ -226,69 +226,6 @@ test("inner tool-call-started announces tool_call with _meta.parentToolCallId be
   assert.deepEqual(innerStart["_meta"], { parentToolCallId: "exec_1" });
 });
 
-test("inner finish_task suppresses tool_call and maps completion to an agent message notice", () => {
-  const state = createEventMapperState();
-  const started = map(
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec_1#cm9",
-      toolName: "finish_task",
-      parentToolCallId: "exec_1",
-      request: { name: "finish_task", summary: "All checks green" },
-    },
-    state,
-  );
-  assert.equal(started, undefined);
-
-  const finished = map(
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec_1#cm9",
-        toolName: "finish_task",
-        request: { name: "finish_task", summary: "All checks green" },
-        output: "All checks green",
-        failed: false,
-      },
-    },
-    state,
-  );
-  assert.ok(finished);
-  const update = (finished as any).update;
-  assert.equal(update.sessionUpdate, "agent_message_chunk");
-  assert.equal(update.content.text, "\n\nTask completed: All checks green.\n\n");
-
-  const defaultFinished = map(
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec_1#cm10",
-        toolName: "finish_task",
-        request: { name: "finish_task" },
-        output: "Task marked complete.",
-        failed: false,
-      },
-    },
-    state,
-  );
-  assert.equal((defaultFinished as any).update.content.text, "\n\nTask completed.\n\n");
-
-  const failed = map(
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec_1#cm11",
-        toolName: "finish_task",
-        request: { name: "finish_task" },
-        output: "Error",
-        failed: true,
-      },
-    },
-    state,
-  );
-  assert.equal(failed, undefined);
-});
-
 test("inner provider tool finish applies providerTool label and suppressExpand", () => {
   const state = createEventMapperState();
   map(

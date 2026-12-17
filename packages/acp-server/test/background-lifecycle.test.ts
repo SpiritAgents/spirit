@@ -241,7 +241,7 @@ it("cancels foreground work independently and reloads a closed session without m
     cwd: f.config.workspaceRoot,
     mcpServers: [],
   });
-  expect(loaded.modes?.currentModeId).toBe("agent");
+  expect(loaded.modes).toBeUndefined();
   const taskAnnouncements = second.updates.filter(
     (entry) =>
       entry.update.sessionUpdate === "tool_call" && entry.update.toolCallId.startsWith("task_"),
@@ -303,28 +303,27 @@ it("shares one daemon across multiple ACP clients and protects active background
     cwd: f.config.workspaceRoot,
     mcpServers: [],
   });
-  expect(loaded.modes?.currentModeId).toBe("agent");
+  expect(loaded.modes).toBeUndefined();
 
   // Closing the first client detaches without destroying while the second client is still attached.
   await first.client.closeSession({ sessionId });
   await expect(second.client.deleteSession({ sessionId })).resolves.toEqual({});
 });
 
-it("shares one restored session across concurrent loads and preserves its mode", async () => {
+it("shares one restored session across concurrent loads", async () => {
   const f = await fixture();
-  const original = new SessionManager(f.config, f.createConnection("mode-1"));
+  const original = new SessionManager(f.config, f.createConnection("original"));
   cleanups.push(() => original.shutdown());
-  const { sessionId } = await original.createSession(f.config.workspaceRoot, () => {}, "plan");
+  const { sessionId } = await original.createSession(f.config.workspaceRoot, () => {});
   await original.closeSession(sessionId);
 
-  const restored = new SessionManager(f.config, f.createConnection("mode-2"));
+  const restored = new SessionManager(f.config, f.createConnection("restored"));
   cleanups.push(() => restored.shutdown());
   const results = await Promise.all([
     restored.loadSession(sessionId, f.config.workspaceRoot, () => {}),
     restored.loadSession(sessionId, f.config.workspaceRoot, () => {}),
   ]);
   expect(results[0]).toEqual(results[1]);
-  expect(results[0]?.currentMode).toBe("plan");
   await restored.closeSession(sessionId);
   expect(restored.getSession(sessionId)).toBeUndefined();
 });

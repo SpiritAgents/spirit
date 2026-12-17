@@ -22,7 +22,6 @@ import type {
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
 import i18n from "@spiritagent/i18n/host";
-import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions/plans";
 import {
   disposeAllLspServices,
   disposeLspServicesExcept,
@@ -135,7 +134,6 @@ import { AsyncSerialQueue } from "../serial-queue.js";
 import { projectExtensionSkills } from "../snapshot-slices.js";
 import { buildDesktopSnapshot } from "../snapshot.js";
 import {
-  loadDesktopPlanSnapshot,
   type BundleOrchestration,
   type HostState,
   type WorkbenchServiceContext,
@@ -376,7 +374,7 @@ export class RuntimeController {
 
   async refreshRuntime(options?: {
     refreshDaemonConfig?: boolean;
-    skipPlanSync?: boolean;
+    skipMetadataRefresh?: boolean;
   }): Promise<void> {
     const bundle = this.ctx.activeBundle();
     const hadRuntime = bundle.runtime !== undefined;
@@ -396,7 +394,7 @@ export class RuntimeController {
     options: {
       inferencePreferenceOnly?: boolean;
       refreshDaemonConfig?: boolean;
-      skipPlanSync?: boolean;
+      skipMetadataRefresh?: boolean;
     } = {},
   ): Promise<void> {
     return this.runtimeRefreshQueue.enqueue(() =>
@@ -404,33 +402,11 @@ export class RuntimeController {
     );
   }
 
-  private resolveBundleActivePlanPath(bundle: SessionBundle): string | undefined {
-    const existing = bundle.activePlanPath?.trim();
-    if (existing) {
-      return existing;
-    }
-    const fromArchive = extractActivePlanPathFromLlmHistory(bundle.archiveHistory);
-    if (fromArchive) {
-      bundle.activePlanPath = fromArchive;
-    }
-    return fromArchive;
-  }
-
-  async syncPlanStateForBundle(bundle: SessionBundle): Promise<void> {
+  async refreshHostMetadata(): Promise<void> {
     const state = this.ctx.requireState();
-    const activePlanPath = this.resolveBundleActivePlanPath(bundle);
-    state.metadata = await loadHostMetadata(
-      state.workspaceRoot,
-      state.config.agentMode ?? "agent",
-      {
-        activePlanPath,
-        workspaceBinding: state.workspaceBinding,
-      },
-    );
-    state.plan = await loadDesktopPlanSnapshot(
-      state.metadata.planMetadata.path,
-      state.metadata.planMetadata.exists,
-    );
+    state.metadata = await loadHostMetadata(state.workspaceRoot, {
+      workspaceBinding: state.workspaceBinding,
+    });
   }
 
   private buildRuntimeArchive(bundle: SessionBundle): ChatArchive {
@@ -440,7 +416,6 @@ export class RuntimeController {
       assistantAux: buildArchiveAssistantAuxFromConversation(desktopMessages),
       llmHistory: bundle.archiveHistory,
       subagentSessions: bundle.archiveSubagentSessions ?? [],
-      loopEnabled: bundle.loopEnabled,
       approvalLevel: bundle.approvalLevel,
     };
   }
@@ -460,7 +435,6 @@ export class RuntimeController {
       ...(bundle.sessionKind === "side-chat" ? { sessionKind: "side-chat" as const } : {}),
       workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
       modelRef: effectiveActiveModel,
-      agentMode: state.config.agentMode ?? "agent",
       archive,
       approvalLevel: normalizeApprovalLevel(bundle.approvalLevel),
       workLocation: bundle.workLocation,
@@ -501,10 +475,7 @@ export class RuntimeController {
         this.projectRemoteUserTurn(bundle, input);
       },
       onFileChange: (change: unknown) => {
-        this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(
-          bundle,
-          change as HostRecordedFileChange,
-        );
+        this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(change as HostRecordedFileChange);
       },
       onSessionTitleUpdated: (sessionId: string, title: string) => {
         this.applyRemoteSessionTitle(sessionId, title);
@@ -567,7 +538,7 @@ export class RuntimeController {
     options: {
       inferencePreferenceOnly?: boolean;
       refreshDaemonConfig?: boolean;
-      skipPlanSync?: boolean;
+      skipMetadataRefresh?: boolean;
     } = {},
   ): Promise<void> {
     const state = this.ctx.requireState();
@@ -598,8 +569,8 @@ export class RuntimeController {
     if (hadRuntime && !inferencePreferenceOnly) {
       await this.runSessionEndForBundle(bundle, "switch");
     }
-    if (isActiveBundle && !inferencePreferenceOnly && options.skipPlanSync !== true) {
-      await this.syncPlanStateForBundle(bundle);
+    if (isActiveBundle && !inferencePreferenceOnly && options.skipMetadataRefresh !== true) {
+      await this.refreshHostMetadata();
     }
     const effectiveActiveModel = resolveEffectivePaneActiveModel(bundle, state);
 
@@ -730,10 +701,6 @@ export class RuntimeController {
       throw new Error(i18n.t("error.mcpExecutorNotInitialized"));
     }
     bundle.toolExecutor.setApprovalLevel(bundle.approvalLevel);
-    bundle.toolExecutor.setLoopToolExposure(bundle.loopEnabled);
-    bundle.toolExecutor.setAgentModeToolExposure(
-      this.ctx.requireState().config.agentMode ?? "agent",
-    );
     if (options?.ensureMcpToolingReady === true) {
       await bundle.toolExecutor.ensureMcpToolingReady();
     }
@@ -760,7 +727,7 @@ export class RuntimeController {
       fileChangeObserver: {
         recordFileChange: (change) => {
           void lsp?.syncFromRecordedChange(change);
-          this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(bundle, change);
+          this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(change);
         },
       },
       ...(dreamScope
@@ -963,7 +930,6 @@ export class RuntimeController {
       git: this.ctx.gitWorkspace.buildClientGitSnapshot(),
       ...(workspaceContentInvalidation ? { workspaceContentInvalidation } : {}),
       metadata: state.metadata,
-      plan: state.plan,
       extensionsList: state.extensionsList,
       marketplaceSources: state.marketplaceSources,
       marketplaceCatalogs: state.marketplaceCatalogs,
@@ -989,7 +955,6 @@ export class RuntimeController {
       conversation: {
         revision: activeBundle.conversationRevision,
         messages: conversationMessages,
-        loopEnabled: activeBundle.loopEnabled,
         approvalLevel: activeBundle.approvalLevel,
         ...(activeRuntime?.pendingUserTurn()
           ? { pendingUserTurn: activeRuntime.pendingUserTurn() }
@@ -1290,7 +1255,6 @@ export class RuntimeController {
     bundle.archiveSubagentSessions = cloneArchiveSubagentSessions(
       result.archive.subagentSessions ?? [],
     );
-    bundle.loopEnabled = result.archive.loopEnabled === true;
     bundle.rewindableMessageIds = new Set(result.rewindableMessageIds);
     bundle.rewindWarnings = result.warnings.map((warning) => ({ ...warning }));
     bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);

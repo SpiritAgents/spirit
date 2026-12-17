@@ -2,10 +2,7 @@ import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 import { isSessionId } from "@spiritagent/sessions";
 
-import {
-  normalizeHostToolDescriptionHints,
-  normalizeHostUiPromptSection,
-} from "../host-ui-prompt.js";
+import { normalizeHostUiPromptSection } from "../host-ui-prompt.js";
 import {
   SESSION_ABORT,
   SESSION_ABORT_SHELL,
@@ -43,10 +40,7 @@ import {
   SESSION_RUN_SESSION_END,
   SESSION_RUN_SESSION_START,
   SESSION_SET_APPROVAL_LEVEL,
-  SESSION_SET_LOOP_ENABLED,
-  SESSION_SET_MODE,
   SESSION_SET_WEB_TOOL_EXPOSURE,
-  SESSION_START_IMPLEMENTING,
   SESSION_START_MANUAL_TOOL_COMMAND,
   SESSION_SUBAGENT_ARCHIVE,
   SESSION_SUBAGENT_AUX,
@@ -75,13 +69,10 @@ export const SESSION_METHODS = new Set([
   SESSION_LIST,
   SESSION_CLOSE,
   SESSION_SUBMIT_USER_TURN,
-  SESSION_START_IMPLEMENTING,
   SESSION_ABORT,
   SESSION_ABORT_SHELL,
   SESSION_MOVE_TO_BACKGROUND,
   SESSION_SET_APPROVAL_LEVEL,
-  SESSION_SET_MODE,
-  SESSION_SET_LOOP_ENABLED,
   SESSION_CONTINUE_COMPLETION,
   SESSION_COMPACT_HISTORY,
   SESSION_POLL,
@@ -220,7 +211,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           }
           effort = normalizedEffort;
         }
-        const agentMode = params["agentMode"];
         const title = params["title"];
         const sessionKind = readSessionKind(params);
         const origin = readSessionOrigin(params);
@@ -230,9 +220,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         const dreamScopeRaw = params["dreamScope"];
         const dreamSourceSessionRaw = params["dreamSourceSession"];
         const hostUiPromptSection = normalizeHostUiPromptSection(params["hostUiPromptSection"]);
-        const hostToolDescriptionHints = normalizeHostToolDescriptionHints(
-          params["hostToolDescriptionHints"],
-        );
         const basicInfoHostRaw = params["basicInfoHost"];
         let basicInfoHost:
           | { kind: "Desktop" | "CLI" | "Web" | "ACP Server"; url?: string }
@@ -311,9 +298,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
               }
             : {}),
           ...(effort !== undefined ? { effort } : {}),
-          ...(agentMode === "plan" || agentMode === "ask" || agentMode === "debug"
-            ? { agentMode }
-            : {}),
           ...(sessionKind ? { sessionKind } : {}),
           ...(origin ? { origin } : {}),
           ...(workLocation === "local" || workLocation === "worktree" ? { workLocation } : {}),
@@ -326,7 +310,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           ...(dreamScope ? { dreamScope } : {}),
           ...(dreamSourceSession ? { dreamSourceSession } : {}),
           ...(hostUiPromptSection ? { hostUiPromptSection } : {}),
-          ...(hostToolDescriptionHints ? { hostToolDescriptionHints } : {}),
           ...(basicInfoHost ? { basicInfoHost } : {}),
         });
       }
@@ -353,13 +336,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       }
       case SESSION_LIST:
         return { sessions: sessionManager.listSessions() };
-      case SESSION_START_IMPLEMENTING:
-        return sessionManager.startImplementing(readSessionId(params), {
-          ...(typeof params["clientTurnId"] === "string" && params["clientTurnId"].trim()
-            ? { clientTurnId: params["clientTurnId"].trim() }
-            : {}),
-          ...readTurnRewindTarget(params["rewind"]),
-        });
       case SESSION_SUBMIT_USER_TURN: {
         const text = params["text"];
         if (typeof text !== "string") {
@@ -458,17 +434,6 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         sessionManager.resolveExtensionUi(sessionId, requestId, params["result"]);
         return { ok: true };
       }
-      case SESSION_SET_MODE: {
-        const mode = params["mode"];
-        if (mode !== "agent" && mode !== "plan" && mode !== "ask" && mode !== "debug") {
-          throw new Error("invalid mode");
-        }
-        await sessionManager.setAgentMode(readSessionId(params), mode);
-        return { ok: true };
-      }
-      case SESSION_SET_LOOP_ENABLED:
-        sessionManager.setLoopEnabled(readSessionId(params), params["enabled"] === true);
-        return { ok: true };
       case SESSION_CONTINUE_COMPLETION:
         await sessionManager.continueAssistantCompletion(readSessionId(params));
         return { accepted: true };
@@ -633,11 +598,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         return { ok: true };
       }
       case SESSION_RELOAD_METADATA: {
-        const mode = params["mode"];
-        await sessionManager.reloadHostMetadata(
-          readSessionId(params),
-          mode === "plan" || mode === "ask" || mode === "debug" ? mode : "agent",
-        );
+        await sessionManager.reloadHostMetadata(readSessionId(params));
         return { ok: true };
       }
       case SESSION_RUN_SESSION_START: {

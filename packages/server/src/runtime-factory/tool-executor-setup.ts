@@ -3,7 +3,6 @@ import {
   buildTodoHostToolDefinitions,
   LAZY_BUILT_IN_SERVER_DESKTOP,
   type ActiveMcpProviderContext,
-  type HostToolDescriptionHint,
   type JsonObject,
   type JsonValue,
   type McpService,
@@ -135,9 +134,7 @@ export interface SetupRuntimeToolExecutorInput {
   modelProfile?: ResolvedModelProfile;
   activeMcpProvider?: ActiveMcpProviderContext;
   webFetchEnabled: boolean;
-  hostToolDescriptionHints?: HostToolDescriptionHint[];
   getSubagentSelectors: () => string[];
-  onCreatePlanRecorded: (resolvedPath: string) => void;
   onFileChange?: (change: unknown) => void;
 }
 
@@ -161,9 +158,7 @@ export async function setupRuntimeToolExecutor(
     modelProfile,
     activeMcpProvider,
     webFetchEnabled,
-    hostToolDescriptionHints,
     getSubagentSelectors,
-    onCreatePlanRecorded,
     onFileChange,
   } = input;
 
@@ -194,14 +189,6 @@ export async function setupRuntimeToolExecutor(
         : {
             fileChangeObserver: {
               async recordFileChange(change: unknown): Promise<void> {
-                if (
-                  typeof change === "object" &&
-                  change !== null &&
-                  (change as { toolName?: unknown }).toolName === "create_plan" &&
-                  typeof (change as { resolvedPath?: unknown }).resolvedPath === "string"
-                ) {
-                  onCreatePlanRecorded((change as { resolvedPath: string }).resolvedPath);
-                }
                 await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
                 onFileChange?.(change);
               },
@@ -217,9 +204,6 @@ export async function setupRuntimeToolExecutor(
   toolExecutor.setModelProfile(modelProfile);
   toolExecutor.setActiveProvider(activeMcpProvider);
   toolExecutor.setWebFetchEnabled(webFetchEnabled);
-  if (hostToolDescriptionHints) {
-    toolExecutor.setHostToolDescriptionHints(hostToolDescriptionHints);
-  }
   toolExecutor.setApprovalLevel(currentApprovalLevel);
 
   if (isDreamCollector) {

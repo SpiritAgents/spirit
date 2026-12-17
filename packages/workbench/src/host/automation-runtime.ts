@@ -31,7 +31,6 @@ export function buildEmptyAutomationArchive(
     assistantAux: [],
     llmHistory: [],
     subagentSessions: [],
-    loopEnabled: false,
     approvalLevel: normalizeApprovalLevel(approvalLevel),
   };
 }
@@ -47,7 +46,6 @@ export function buildAutomationRemoteRuntimeCreateInput(input: CreateAutomationR
     workspaceRoot: input.definition.workspaceRoot,
     modelRef: input.definition.modelRef,
     ...(input.definition.effort !== undefined ? { effort: input.definition.effort } : {}),
-    agentMode: "agent" as const,
     archive: buildEmptyAutomationArchive(input.definition.approvalLevel),
     approvalLevel: normalizeApprovalLevel(input.definition.approvalLevel),
   };

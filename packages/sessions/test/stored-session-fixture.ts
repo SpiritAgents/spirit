@@ -27,7 +27,6 @@ export function buildStoredSessionDocument(
     workspaceRoot: "D:/Spirit/repo",
     modifiedAtUnixMs: 1,
     transcriptPath: "",
-    loopEnabled: false,
     approvalLevel: "default",
     llmHistory: [],
     subagentSessions: [],

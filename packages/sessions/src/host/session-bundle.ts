@@ -40,7 +40,7 @@ export interface PersistedSessionState {
 
 export interface DeferredRuntimeRefreshIntent {
   /**
-   * "full" performs a full runtime refresh (session-end hook, plan sync, reopen);
+   * "full" performs a full runtime refresh (session-end hook, metadata refresh, reopen);
    * "inference-preference" only re-syncs daemon transport/knob config when idle.
    */
   kind: "full" | "inference-preference";
@@ -99,7 +99,6 @@ export interface SessionBundle {
   messageTimeline: DesktopMessageTimeline;
   archiveHistory: ChatArchive["llmHistory"];
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
-  loopEnabled: boolean;
   approvalLevel: ApprovalLevel;
   activeModel?: ModelRef;
   pendingGitBranch?: string;
@@ -137,8 +136,6 @@ export interface SessionBundle {
   };
   /** Persistence throttling for busy ticks: last tick persistence time (in-memory only, not persisted). */
   lastTickPersistAtMs?: number;
-  /** Last successful create_plan absolute path for this session. */
-  activePlanPath?: string;
   /** Unix ms when the session was pinned; drives sidebar Pinned grouping. Absent when unpinned. */
   pinnedAtUnixMs?: number;
   contextUsage?: ConversationContextUsageSnapshot;
@@ -214,7 +211,6 @@ export function createEmptySessionBundle(
     }),
     archiveHistory: [],
     archiveSubagentSessions: [],
-    loopEnabled: false,
     approvalLevel: "default",
     workLocation: "local",
     rewindableMessageIds: new Set(),
@@ -290,7 +286,6 @@ export function sessionBundleFromRestored(
     messageTimeline,
     archiveHistory: restored.archiveHistory,
     archiveSubagentSessions: restored.archiveSubagentSessions,
-    loopEnabled: restored.loopEnabled,
     approvalLevel: restored.approvalLevel,
     ...(restored.activeModel ? { activeModel: restored.activeModel } : {}),
     workLocation: restored.workLocation ?? "local",
@@ -306,7 +301,6 @@ export function sessionBundleFromRestored(
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: restored.queuedUserTurns ? [...restored.queuedUserTurns] : [],
     conversationRevision: 0,
-    ...(restored.activePlanPath ? { activePlanPath: restored.activePlanPath } : {}),
     ...(restored.pinnedAtUnixMs ? { pinnedAtUnixMs: restored.pinnedAtUnixMs } : {}),
     ...(restored.contextUsage ? { contextUsage: { ...restored.contextUsage } } : {}),
     subagentDesktopMessagesBySessionId: restored.subagentDesktopMessagesBySessionId
@@ -325,7 +319,6 @@ export function resetDraftBundle(bundle: SessionBundle): void {
   // The runtime must be configured again before the next turn.
   bundle.runtimeActivationSignature = undefined;
   bundle.activeSession = draftActiveSession(bundle.id, bundle.sessionKind, bundle.paneId);
-  bundle.loopEnabled = false;
   bundle.approvalLevel = "default";
   bundle.activeModel = undefined;
   bundle.pendingGitBranch = undefined;
@@ -337,7 +330,6 @@ export function resetDraftBundle(bundle: SessionBundle): void {
   bundle.nextTimelineAssistantSegmentKind = "initial";
   bundle.deferredRuntimeRefreshWhileBusy = undefined;
   bundle.cachedTodoSnapshot = undefined;
-  bundle.activePlanPath = undefined;
   bundle.contextUsage = undefined;
   bundle.lastInputTokens = undefined;
   bundle.pendingWorktreeBootstrap = undefined;

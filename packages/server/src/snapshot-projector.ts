@@ -48,7 +48,6 @@ export function buildServerSnapshot(
     childSessions,
     ...(currentPendingQuestions !== undefined ? { currentPendingQuestions } : {}),
     isBusy: target.isBusy(),
-    loopEnabled: target.loopEnabled(),
     approvalLevel: runtimeResult.approvalLevelSnapshot(),
     ...(backgroundToolStatus !== undefined ? { backgroundToolStatus } : {}),
     backgroundTasks: target.backgroundTaskRecords(),

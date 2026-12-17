@@ -6,8 +6,6 @@ import { describe, it } from "vitest";
 
 import { HostService } from "../src/host-service.js";
 import {
-  AGENT_MODES,
-  decodeAgentMode,
   decodeBooleanRecord,
   decodeExtensionPageContext,
   decodeParamsObject,
@@ -42,20 +40,6 @@ describe("host-service typed param decoders", () => {
     assertInvalidParams(() => decodeParamsObject(["bad"]));
     assertInvalidParams(() => decodeParamsObject("bad"));
     assertInvalidParams(() => decodeParamsObject(42));
-  });
-
-  it("validates AgentMode strictly against agent | plan | ask | debug", () => {
-    for (const mode of AGENT_MODES) {
-      assert.equal(decodeAgentMode({ agentMode: mode }), mode);
-    }
-    assert.equal(decodeAgentMode({}), "agent");
-    assert.equal(decodeAgentMode({ agentMode: undefined }), "agent");
-    assert.equal(decodeAgentMode({ agentMode: null }), "agent");
-
-    assertInvalidParams(() => decodeAgentMode({ agentMode: "unknown-mode" }), /invalid agentMode/);
-    assertInvalidParams(() => decodeAgentMode({ agentMode: "PLAN" }), /invalid agentMode/);
-    assertInvalidParams(() => decodeAgentMode({ agentMode: "" }), /invalid agentMode/);
-    assertInvalidParams(() => decodeAgentMode({ agentMode: 123 }), /invalid agentMode/);
   });
 
   it("validates required and optional primitive/collection decoders", () => {
@@ -116,30 +100,10 @@ describe("host-service typed param decoders", () => {
     assertInvalidParams(() => decodeExtensionPageContext("not-an-object"));
   });
 
-  it("rejects invalid agentMode and malformed params through HostService.handle", async () => {
+  it("rejects malformed params through HostService.handle", async () => {
     const dir = await mkdtemp(join(tmpdir(), "spirit-host-params-"));
     try {
       const service = new HostService(dir, undefined as unknown as SessionManager);
-
-      await assert.rejects(
-        service.handle("host.loadPlanMetadata", {
-          workspaceRoot: dir,
-          agentMode: "invalid-mode",
-        }),
-        (err: unknown) =>
-          err instanceof JsonRpcInvalidParamsError &&
-          err.code === JSON_RPC_INVALID_PARAMS &&
-          /invalid agentMode/.test(err.message),
-      );
-
-      await assert.rejects(
-        service.handle("host.loadCliMetadata", {
-          workspaceRoot: dir,
-          agentMode: "not-a-mode",
-        }),
-        (err: unknown) =>
-          err instanceof JsonRpcInvalidParamsError && err.code === JSON_RPC_INVALID_PARAMS,
-      );
 
       await assert.rejects(
         service.handle("host.checkPermission", "not-an-object"),
@@ -152,12 +116,6 @@ describe("host-service typed param decoders", () => {
         (err: unknown) =>
           err instanceof JsonRpcInvalidParamsError && err.code === JSON_RPC_INVALID_PARAMS,
       );
-
-      const validPlan = (await service.handle("host.loadPlanMetadata", {
-        workspaceRoot: dir,
-        agentMode: "plan",
-      })) as { agentMode: string };
-      assert.equal(validPlan.agentMode, "plan");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

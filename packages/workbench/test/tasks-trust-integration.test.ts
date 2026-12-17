@@ -200,7 +200,6 @@ test("startup initialization evaluates tasks trust for the restored workspace", 
       deactivateExtensions: async () => {},
       invalidateExtensionWarmup: () => {},
       scheduleExtensionWarmup: () => {},
-      loadDesktopPlanSnapshot: async (planPath: string) => ({ path: planPath, exists: false }),
       evaluateWorkspaceTasksTrust: (reason: string) => {
         evaluations.push(reason);
       },

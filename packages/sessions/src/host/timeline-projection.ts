@@ -22,8 +22,6 @@ import {
 } from "./chat-schema.js";
 import { normalizeMessageAuxSnapshot, normalizeToolBlockSnapshot } from "./message-ordering.js";
 
-const HIDDEN_HISTORY_TOOLS = new Set(["todo_write", "finish_task"]);
-
 export interface ProjectSessionConversationInput {
   timeline?: unknown[] | undefined;
   presentationEntries?: unknown[] | undefined;
@@ -520,7 +518,7 @@ function projectFromLlmHistory(
         }
 
         for (const call of toolCalls) {
-          if (HIDDEN_HISTORY_TOOLS.has(call.name)) {
+          if (call.name === "todo_write") {
             continue;
           }
           const toolOut = outputsById.get(call.id);
@@ -707,7 +705,7 @@ function replayPresentationEntries(
       }
       case "tool-call-started": {
         const toolName = readString(event["toolName"]) ?? "";
-        if (HIDDEN_HISTORY_TOOLS.has(toolName)) {
+        if (toolName === "todo_write") {
           break;
         }
         const toolCallId = readNonEmptyString(event["toolCallId"]);
@@ -730,30 +728,7 @@ function replayPresentationEntries(
           break;
         }
         const toolName = readString(execution["toolName"]) ?? "";
-        if (toolName === "finish_task") {
-          if (!execution["failed"]) {
-            const notice = readNonEmptyString(execution["output"]);
-            if (notice) {
-              const last = messages[messages.length - 1];
-              if (last && last.role === "assistant" && !last.tool) {
-                messages[messages.length - 1] = {
-                  ...last,
-                  aux: { ...last.aux, finishTaskNotice: notice },
-                };
-              } else {
-                messages.push({
-                  id: nextId++,
-                  role: "assistant",
-                  content: "",
-                  aux: { finishTaskNotice: notice },
-                  pending: false,
-                });
-              }
-            }
-          }
-          break;
-        }
-        if (HIDDEN_HISTORY_TOOLS.has(toolName)) {
+        if (toolName === "todo_write") {
           break;
         }
         const toolCallId = readNonEmptyString(execution["toolCallId"]);

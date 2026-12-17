@@ -2,7 +2,6 @@ import i18n from "@spiritagent/i18n/host";
 import type { DesktopDreamCollectorSnapshot, DesktopGitSnapshot } from "@spiritagent/api/types";
 import type { DesktopConfigFile, HostMetadataSummary } from "@spiritagent/sessions/host/storage";
 import {
-  buildDreamCollectorPlanMetadata,
   DREAM_COLLECTOR_BACKOFF_MS,
   DREAM_COLLECTOR_MONITOR_INTERVAL_MS,
   DREAM_COLLECTOR_TICK_INTERVAL_MS,
@@ -93,7 +92,6 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
     gitBranch: state.git.branch,
     collectorModel: secondaryModel.profile.ref,
     config: cloneDesktopConfig(state.config),
-    planMetadata: buildDreamCollectorPlanMetadata(state.metadata.planMetadata),
   };
 
   void runDesktopDreamCollectorOnce(collectorInput, {

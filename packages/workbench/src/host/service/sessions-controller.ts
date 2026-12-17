@@ -129,7 +129,7 @@ export class SessionsController {
       findEphemeralSession: (sessionId) => this.findEphemeralSession(sessionId),
       createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
         this.ctx.runtime.createMessageTimelineFromMessages(messages, timelineSnapshot),
-      syncPlanStateForBundle: (bundle) => this.ctx.runtime.syncPlanStateForBundle(bundle),
+      refreshHostMetadata: () => this.ctx.runtime.refreshHostMetadata(),
       syncHostWorkspaceRootToActiveBundle: (bundle) =>
         this.ctx.gitWorkspace.syncHostWorkspaceRootToActiveBundle(bundle),
       syncHostActiveModelToActiveBundle: (bundle) => this.syncHostActiveModelToActiveBundle(bundle),

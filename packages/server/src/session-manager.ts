@@ -3,14 +3,12 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import {
-  buildStartImplementingPrompt,
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
   isBackgroundTaskTerminal,
   prependSubagentWorktreeMeta,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
-  type HostToolDescriptionHint,
   type JsonValue,
   type RuntimeApprovalDecision,
   type ToolAgentActiveSkill,
@@ -20,7 +18,6 @@ import {
   type RuntimeEvent,
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
-  type AgentMode,
   McpAccessGrants,
   McpAppToolApprovalRequiredError,
   type SubagentSessionExecutionRequest,
@@ -46,7 +43,6 @@ import {
   type HostRecordedFileChange,
 } from "@spiritagent/workspace/file-rewind";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
-import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type {
   WorkspaceCapabilityTrustDecision,
@@ -109,7 +105,6 @@ import {
   type ServerTurnResult,
   type SubmitUserTurnOutcome,
   type SubmitUserTurnParams,
-  type TurnRewindTarget,
   type TurnStopReason,
 } from "./session-turn-scheduler.js";
 
@@ -150,7 +145,6 @@ export interface ServerSessionInfo {
   title?: string;
   isBusy: boolean;
   approvalLevel: ApprovalLevel;
-  agentMode: AgentMode;
   providerId?: string;
   model: string;
   queuedTurns: number;
@@ -326,7 +320,6 @@ export interface CreateSessionParams {
   webFetchEnabled?: boolean;
   modelRef?: ModelRef;
   effort?: EffortToken;
-  agentMode?: AgentMode;
   sessionKind?: ServerSessionKind;
   /** Where the session came from; stored when the session is created. */
   origin?: StoredSessionOrigin;
@@ -334,8 +327,6 @@ export interface CreateSessionParams {
   dreamSourceSession?: HostDreamSourceSessionRef;
   /** Host UI Markdown / rendering hints (Desktop Mermaid). CLI omits. */
   hostUiPromptSection?: string;
-  /** Host-contributed tool description hints (Desktop Mermaid on create_plan). CLI omits. */
-  hostToolDescriptionHints?: HostToolDescriptionHint[];
   /** Optional `<basic_info>` host override (e.g. Desktop Web + page URL). */
   basicInfoHost?: {
     kind: "Desktop" | "CLI" | "Web" | "ACP Server";
@@ -701,14 +692,10 @@ export class SessionManager {
       hostKind: params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
       ...(params.webFetchEnabled !== undefined ? { webFetchEnabled: params.webFetchEnabled } : {}),
-      agentMode: params.agentMode ?? "agent",
       ...(params.sessionKind ? { sessionKind: params.sessionKind } : {}),
       ...(params.dreamScope ? { dreamScope: params.dreamScope } : {}),
       ...(params.dreamSourceSession ? { dreamSourceSession: params.dreamSourceSession } : {}),
       ...(params.hostUiPromptSection ? { hostUiPromptSection: params.hostUiPromptSection } : {}),
-      ...(params.hostToolDescriptionHints
-        ? { hostToolDescriptionHints: params.hostToolDescriptionHints }
-        : {}),
       basicInfoHost: resolveBasicInfoHost(params),
       onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
       onFileChange: (change) => this.recordFileChange(sessionId, change),
@@ -716,9 +703,6 @@ export class SessionManager {
         (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
     });
-    if (params.agentMode && runtimeResult.agentModeSnapshot() !== params.agentMode) {
-      await runtimeResult.setAgentMode(params.agentMode);
-    }
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
     this.attachMcpAccessGrants(sessionId, runtimeResult);
 
@@ -731,7 +715,6 @@ export class SessionManager {
       ...(runtimeResult.title ? { title: runtimeResult.title } : {}),
       isBusy: false,
       approvalLevel: params.approvalLevel ?? "default",
-      agentMode: runtimeResult.agentModeSnapshot(),
       ...(runtimeResult.transportConfig.instanceId
         ? { providerId: runtimeResult.transportConfig.instanceId }
         : {}),
@@ -924,13 +907,9 @@ export class SessionManager {
           ...(!selectedModel && parent.createParams.effort !== undefined
             ? { effort: parent.createParams.effort }
             : {}),
-          ...(parent.createParams.agentMode ? { agentMode: parent.createParams.agentMode } : {}),
           approvalLevel: parent.info.approvalLevel,
           ...(parent.createParams.hostUiPromptSection
             ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
-            : {}),
-          ...(parent.createParams.hostToolDescriptionHints
-            ? { hostToolDescriptionHints: parent.createParams.hostToolDescriptionHints }
             : {}),
           ...(parent.createParams.basicInfoHost
             ? { basicInfoHost: parent.createParams.basicInfoHost }
@@ -1314,7 +1293,6 @@ export class SessionManager {
 
     const fresh = await this.reconfigureSessionWorkspace(session, targetRoot, {
       allowWhileBusy: true,
-      preserveActivePlanPath: false,
       includeWorkspaceScope: !isNoWorkspace,
       ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
       includeWorkspaceMcp,
@@ -1393,7 +1371,6 @@ export class SessionManager {
       workLocation: "local",
       worktreePath: null,
       worktreeBranch: null,
-      activePlanPath: null,
       gitBranch: gitBranch ?? null,
       updatedAtUnixMs,
     });
@@ -1427,7 +1404,6 @@ export class SessionManager {
     workspaceRoot: string,
     options: {
       allowWhileBusy?: boolean;
-      preserveActivePlanPath?: boolean;
       includeWorkspaceScope?: boolean;
       allowWorkspaceHooks?: boolean;
       includeWorkspaceMcp?: boolean;
@@ -1455,7 +1431,6 @@ export class SessionManager {
         spiritDataDir: this.spiritDataDir,
         sessionId: current.sessionId,
         ...(session.info.title ? { title: session.info.title } : {}),
-        agentMode: current.agentModeSnapshot(),
         ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
         ...(session.createParams.effort !== undefined
           ? { effort: session.createParams.effort }
@@ -1475,9 +1450,6 @@ export class SessionManager {
         ...(session.createParams.hostUiPromptSection
           ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
           : {}),
-        ...(session.createParams.hostToolDescriptionHints
-          ? { hostToolDescriptionHints: session.createParams.hostToolDescriptionHints }
-          : {}),
         ...(lastInputTokens !== undefined ? { initialLastInputTokens: lastInputTokens } : {}),
         basicInfoHost: resolveBasicInfoHost(session.createParams),
         onEvent: (event, sequence) =>
@@ -1489,16 +1461,12 @@ export class SessionManager {
       },
       {
         ...(options.allowWhileBusy ? { allowWhileBusy: true } : {}),
-        ...(options.preserveActivePlanPath !== undefined
-          ? { preserveActivePlanPath: options.preserveActivePlanPath }
-          : {}),
         ...(options.beforeReplace ? { beforeReplace: options.beforeReplace } : {}),
       },
     );
     session.includeWorkspaceScope = includeWorkspaceScope;
     session.allowWorkspaceHooks = allowWorkspaceHooks;
     session.includeWorkspaceMcp = includeWorkspaceMcp;
-    fresh.setLoopEnabled(current.runtime.loopEnabled());
     this.attachDesktopMcpUiOpener(session.info.sessionId, fresh, session.createParams.hostKind);
     this.attachMcpAccessGrants(session.info.sessionId, fresh);
     return fresh;
@@ -1674,7 +1642,6 @@ export class SessionManager {
     return {
       ...session.info,
       isBusy: session.turns.isBusy(),
-      agentMode: session.runtimeResult.agentModeSnapshot(),
       approvalLevel: session.runtimeResult.approvalLevelSnapshot(),
       initialized: session.runtimeResult.isInitialized(),
       webFetchEnabled: session.runtimeResult.transportConfig.webFetchEnabled !== false,
@@ -1842,43 +1809,6 @@ export class SessionManager {
     return session.turns.submitUserTurn(params);
   }
 
-  async startImplementing(
-    sessionId: string,
-    options: { clientTurnId?: string; rewind?: TurnRewindTarget } = {},
-  ): Promise<SubmitUserTurnOutcome> {
-    const session = this.requireSession(sessionId);
-    const busyMessage =
-      "Finish the current turn and answer pending requests before starting implementation.";
-    session.turns.assertIdleForeground(busyMessage);
-    return session.turns.runSerializedSubmit(options.clientTurnId, async (isCancelled) => {
-      session.turns.assertIdleForeground(busyMessage);
-      const previousMode = session.runtimeResult.agentModeSnapshot();
-      const previousCreateMode = session.createParams.agentMode;
-      const planPath = session.runtimeResult.activePlanPathSnapshot();
-      session.runtimeResult.setActivePlanPath(planPath);
-      await session.runtimeResult.setAgentMode("agent");
-      session.createParams.agentMode = "agent";
-      if (!isCancelled()) {
-        await session.runtimeResult.persist();
-      }
-      if (isCancelled()) {
-        if (previousMode !== "agent") {
-          await session.runtimeResult.setAgentMode(previousMode);
-        }
-        if (previousCreateMode !== undefined) {
-          session.createParams.agentMode = previousCreateMode;
-        } else {
-          delete session.createParams.agentMode;
-        }
-        await session.runtimeResult.persist();
-      }
-      return session.turns.submitUserTurnNow({
-        text: buildStartImplementingPrompt(planPath),
-        ...options,
-      });
-    });
-  }
-
   /**
    * Bookkeeping at the boundary before a user turn changes the session: list ordering, a
    * seed title, and the rewind checkpoint of the turn's message.
@@ -1965,9 +1895,6 @@ export class SessionManager {
       const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
       runtime.replaceFromArchive(restored.archive);
       session.runtimeResult.presentation.clear();
-      session.runtimeResult.setActivePlanPath(
-        extractActivePlanPathFromLlmHistory(runtime.history()),
-      );
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
@@ -2086,21 +2013,6 @@ export class SessionManager {
     session.info.approvalLevel = level;
   }
 
-  async setAgentMode(sessionId: string, mode: AgentMode): Promise<void> {
-    const session = this.requireSession(sessionId);
-    await this.serializeSession(session, async () => {
-      await session.runtimeResult.setAgentMode(mode);
-      session.info.agentMode = mode;
-      session.createParams.agentMode = mode;
-      await session.runtimeResult.persist();
-    });
-  }
-
-  setLoopEnabled(sessionId: string, enabled: boolean): void {
-    const session = this.requireSession(sessionId);
-    session.runtimeResult.setLoopEnabled(enabled);
-  }
-
   async rename(sessionId: string, title: string): Promise<void> {
     const session = this.requireSession(sessionId);
     const trimmed = title.trim();
@@ -2137,9 +2049,6 @@ export class SessionManager {
       await runtime.settlePendingTaskNotifications();
       runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
-      session.runtimeResult.setActivePlanPath(
-        extractActivePlanPathFromLlmHistory(runtime.history()),
-      );
       // Import the matching UI baseline before any new journal events can arrive.
       if (importedTimeline) {
         this.store.replaceTimeline(sessionId, importedTimeline, {
@@ -2668,7 +2577,6 @@ export class SessionManager {
       }
       delete session.createParams.effort;
       const old = session.runtimeResult;
-      const mode = session.createParams.agentMode ?? old.agentModeSnapshot();
       await old.runSessionEnd("switch");
       old.runtime.abort();
       const lastInputTokens = old.lastInputTokens();
@@ -2677,7 +2585,6 @@ export class SessionManager {
         workspaceRoot: session.createParams.workspaceRoot,
         spiritDataDir: this.spiritDataDir,
         sessionId: old.sessionId,
-        agentMode: mode,
         ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
         mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
           enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
@@ -2695,9 +2602,6 @@ export class SessionManager {
         ...(session.createParams.hostUiPromptSection
           ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
           : {}),
-        ...(session.createParams.hostToolDescriptionHints
-          ? { hostToolDescriptionHints: session.createParams.hostToolDescriptionHints }
-          : {}),
         ...(lastInputTokens !== undefined ? { initialLastInputTokens: lastInputTokens } : {}),
         basicInfoHost: resolveBasicInfoHost(session.createParams),
         onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
@@ -2706,8 +2610,6 @@ export class SessionManager {
           (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
         ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
       });
-      fresh.setLoopEnabled(old.runtime.loopEnabled());
-      await fresh.setAgentMode(mode);
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
       this.attachMcpAccessGrants(sessionId, fresh);
       session.runtimeResult = fresh;
@@ -2723,10 +2625,9 @@ export class SessionManager {
     });
   }
 
-  async reloadHostMetadata(sessionId: string, mode: AgentMode): Promise<void> {
+  async reloadHostMetadata(sessionId: string): Promise<void> {
     const session = this.requireSession(sessionId);
-    await session.runtimeResult.reloadHostMetadata(mode);
-    session.runtimeResult.toolExecutor.setAgentModeToolExposure(mode);
+    await session.runtimeResult.reloadHostMetadata();
   }
 
   async runSessionStart(sessionId: string, source: "startup" | "resume" | "open"): Promise<void> {

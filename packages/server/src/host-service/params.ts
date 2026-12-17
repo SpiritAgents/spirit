@@ -1,14 +1,6 @@
-import type { AgentMode } from "@spiritagent/agent-core";
 import type { HostExtensionPageContext } from "@spiritagent/extensions";
 
 import { JsonRpcInvalidParamsError } from "../protocol/json-rpc.js";
-
-export const AGENT_MODES = [
-  "agent",
-  "plan",
-  "ask",
-  "debug",
-] as const satisfies readonly AgentMode[];
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -194,27 +186,6 @@ export function optionalEnum<T extends string>(
     return undefined;
   }
   return requireEnum(params, key, allowed, errorMessage);
-}
-
-export function isAgentMode(value: unknown): value is AgentMode {
-  return typeof value === "string" && (AGENT_MODES as readonly string[]).includes(value);
-}
-
-export function decodeAgentMode(
-  params: Record<string, unknown>,
-  key = "agentMode",
-  defaultValue: AgentMode = "agent",
-): AgentMode {
-  const value = params[key];
-  if (value === undefined || value === null) {
-    return defaultValue;
-  }
-  if (!isAgentMode(value)) {
-    throw new JsonRpcInvalidParamsError(
-      `invalid ${key} (expected "agent" | "plan" | "ask" | "debug")`,
-    );
-  }
-  return value;
 }
 
 export function requireWorkspaceRoot(params: Record<string, unknown>): string {

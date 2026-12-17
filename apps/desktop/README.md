@@ -8,7 +8,6 @@ Spirit Desktop is the graphical host for [Spirit](https://github.com/SpiritAgent
 
 ### Conversational agent
 
-- **Agent, Plan, and Ask modes** — full tool access, planning-only workflows, or read-only Q&A.
 - **Multi-session history** — open, switch, and delete saved conversations per workspace.
 - **Tool approval** — review and allow, deny, or always-trust host tool calls before they run.
 - **Subagent viewer** — inspect delegated `subagent` runs in a dedicated overlay.
@@ -22,7 +21,7 @@ Docked panels attach to the active workspace:
 
 | Panel       | Description                                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **Files**   | Browse and edit workspace files; Markdown preview; plan files under `plans/`.                                                            |
+| **Files**   | Browse and edit workspace files; Markdown preview.                                                                                       |
 | **Shell**   | Embedded PTY terminal (Electron only).                                                                                                   |
 | **Git**     | Working tree changes, commit history graph, commit / push / merge actions, and built-in `/git-commit`, `/git-push`, `/git-merge` skills. |
 | **Browser** | Probe local dev servers and browse pages inside the app (Electron only).                                                                 |

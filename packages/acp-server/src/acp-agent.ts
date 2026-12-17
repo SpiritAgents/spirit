@@ -24,7 +24,6 @@ import { buildAvailableCommands, parseSlashCommand } from "./skill-bridge.js";
 import { extractPromptImages } from "./prompt-images.js";
 import { SessionManager } from "./session-manager.js";
 import { mapSessionSetupError } from "./transport/map-setup-error.js";
-import { AVAILABLE_MODES } from "./types.js";
 import type { AcpServerConfig } from "./types.js";
 
 /**
@@ -106,7 +105,6 @@ export class SpiritAcpAgent implements acp.Agent {
       result = await this.sessionManager.createSession(
         workspaceRoot,
         (sessionId, event) => this.handleRuntimeEvent(sessionId, event),
-        "agent",
         {
           onTrustRequest: (sessionId, requestId, request) =>
             this.handleTrustRequest(sessionId, requestId, request),
@@ -127,14 +125,6 @@ export class SpiritAcpAgent implements acp.Agent {
 
     return {
       sessionId: result.sessionId,
-      modes: {
-        currentModeId: result.currentMode,
-        availableModes: AVAILABLE_MODES.map((m) => ({
-          id: m.id,
-          name: m.name,
-          description: m.description,
-        })),
-      },
     };
   }
 
@@ -234,9 +224,7 @@ export class SpiritAcpAgent implements acp.Agent {
       this.advertiseCommandsDeferred(params.sessionId, loaded.enabledSkillCatalog);
       this.runSessionStartHookDeferred(params.sessionId, "resume");
 
-      return {
-        modes: { currentModeId: loaded.currentMode, availableModes: [...AVAILABLE_MODES] },
-      };
+      return {};
     } catch (error) {
       throw mapSessionSetupError(error);
     } finally {
@@ -246,38 +234,6 @@ export class SpiritAcpAgent implements acp.Agent {
 
   async unstable_logout(_params: schema.LogoutRequest): Promise<schema.LogoutResponse | void> {
     this.authState.logout();
-    return {};
-  }
-
-  async setSessionMode(
-    params: schema.SetSessionModeRequest,
-  ): Promise<schema.SetSessionModeResponse | void> {
-    const mode = await this.sessionManager.setSessionMode(params.sessionId, params.modeId);
-
-    // Notify client of mode change
-    await this.connection.sessionUpdate({
-      sessionId: params.sessionId,
-      update: {
-        sessionUpdate: "current_mode_update",
-        currentModeId: mode,
-      },
-    });
-
-    const updated = this.sessionManager.getSession(params.sessionId);
-    if (updated) {
-      await this.connection
-        .sessionUpdate({
-          sessionId: params.sessionId,
-          update: {
-            sessionUpdate: "available_commands_update",
-            availableCommands: buildAvailableCommands(updated.enabledSkillCatalog),
-          },
-        })
-        .catch((err) => {
-          console.error("Failed to update available commands after mode switch:", err);
-        });
-    }
-
     return {};
   }
 

@@ -287,7 +287,6 @@ export class DesktopMessageTimeline {
     const aux = {
       ...(row.aux?.thinking ? { thinking: row.aux.thinking } : {}),
       ...(row.aux?.compaction ? { compaction: row.aux.compaction } : {}),
-      ...(row.aux?.finishTaskNotice ? { finishTaskNotice: row.aux.finishTaskNotice } : {}),
       ...(kind === "thinking" && normalized ? { thinking: text } : {}),
       ...(kind === "compacting" && normalized ? { compaction: text } : {}),
     } satisfies MessageAuxSnapshot;
@@ -824,60 +823,6 @@ export class DesktopMessageTimeline {
     return rowToMessage(row);
   }
 
-  materializeFinishTaskNotice(
-    notice: string,
-    completionText: string,
-  ): ConversationMessageSnapshot | undefined {
-    const normalizedNotice = notice.trim();
-    if (!normalizedNotice) {
-      return undefined;
-    }
-
-    this.markMutated();
-    const segment = this.activeSegment() ?? this.lastSegmentOfActiveTurn();
-    if (!segment) {
-      return undefined;
-    }
-
-    const normalizedCompletion = completionText.trim();
-    const hasTools = segmentHasToolRows(segment);
-    let target: DesktopTimelineRow | undefined;
-    if (hasTools) {
-      target = this.findAfterToolsAssistantTextRow(segment, { afterLastTool: true });
-      if (target && normalizedCompletion && target.content.trim() === normalizedCompletion) {
-        target.content = "";
-      }
-    } else {
-      target = this.findAssistantTextRowWithContent(segment, normalizedCompletion);
-      if (target) {
-        target.content = "";
-      } else {
-        target = this.findLastAssistantTextRow(segment);
-      }
-    }
-    if (!target) {
-      target = this.createAssistantTextRow(
-        segment,
-        hasTools ? "after-tools" : "before-tools",
-        false,
-      );
-    }
-
-    const normalizedAux = normalizeMessageAuxSnapshot({
-      ...(target.aux?.thinking ? { thinking: target.aux.thinking } : {}),
-      ...(target.aux?.compaction ? { compaction: target.aux.compaction } : {}),
-      finishTaskNotice: normalizedNotice,
-    });
-
-    target.pending = false;
-    target.aux = normalizedAux;
-    segment.status = "completed";
-    segment.activeAssistantTextRowId = undefined;
-    this.logCompletedAssistantMaterialization(segment, target, true, "");
-    this.logSegmentRows("finish-task-notice", segment);
-    return rowToMessage(target);
-  }
-
   completeActiveAssistantSegment(): void {
     this.markMutated();
     const segment = this.activeSegment();
@@ -1277,43 +1222,6 @@ export class DesktopMessageTimeline {
     return segment.rows.find(
       (row) => row.rowId === segment.activeAssistantTextRowId && row.kind === "assistant-text",
     );
-  }
-
-  private lastSegmentOfActiveTurn(): DesktopTimelineSegment | undefined {
-    const turn = this.activeTurn();
-    if (!turn || turn.segments.length === 0) {
-      return undefined;
-    }
-    return turn.segments[turn.segments.length - 1];
-  }
-
-  private findLastAssistantTextRow(
-    segment: DesktopTimelineSegment,
-  ): DesktopTimelineRow | undefined {
-    for (let index = segment.rows.length - 1; index >= 0; index -= 1) {
-      const row = segment.rows[index];
-      if (row?.kind === "assistant-text") {
-        return row;
-      }
-    }
-    return undefined;
-  }
-
-  private findAssistantTextRowWithContent(
-    segment: DesktopTimelineSegment,
-    content: string,
-  ): DesktopTimelineRow | undefined {
-    const normalized = content.trim();
-    if (!normalized) {
-      return undefined;
-    }
-    for (let index = segment.rows.length - 1; index >= 0; index -= 1) {
-      const row = segment.rows[index];
-      if (row?.kind === "assistant-text" && row.content.trim() === normalized) {
-        return row;
-      }
-    }
-    return undefined;
   }
 
   private findReusableCompletedAssistantTextRow(

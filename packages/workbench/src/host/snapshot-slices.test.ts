@@ -147,11 +147,6 @@ describe("memoizeShallowObject & projectConfigSlices", () => {
     assert.equal(first.remoteControl, second.remoteControl);
     assert.equal(first.dreamsSettings, second.dreamsSettings);
 
-    config.agentMode = "plan";
-    const afterModeChange = projectConfigSlices(config, true);
-    assert.notEqual(afterModeChange.configSlice, first.configSlice);
-    assert.equal(afterModeChange.configSlice.agentMode, "plan");
-
     const rev1 = projectConfigSlices(config, true, 1);
     const rev1Again = projectConfigSlices(config, true, 1);
     assert.equal(rev1.configSlice, rev1Again.configSlice);

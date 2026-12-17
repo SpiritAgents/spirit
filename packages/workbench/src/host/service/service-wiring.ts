@@ -86,7 +86,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       disposeAllLspServices: () => controllers.runtime.disposeAllLspServices(),
       applyWebToolExposureToRuntimes: (exposure) =>
         controllers.runtime.applyWebToolExposureToRuntimes(exposure),
-      syncPlanStateForBundle: (bundle) => controllers.runtime.syncPlanStateForBundle(bundle),
+      refreshHostMetadata: () => controllers.runtime.refreshHostMetadata(),
       runSessionStartForBundle: (bundle, source) =>
         controllers.runtime.runSessionStartForBundle(bundle, source),
       runSessionEndForBundle: (bundle, reason) =>
@@ -259,8 +259,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       runCoalescedGitRefresh: (options) => controllers.gitWorkspace.runCoalescedGitRefresh(options),
       workspaceContentInvalidationFor: (workspaceRoot) =>
         controllers.gitWorkspace.workspaceContentInvalidationFor(workspaceRoot),
-      applyRecordedWorkspaceFileChange: (bundle, change) =>
-        controllers.gitWorkspace.applyRecordedWorkspaceFileChange(bundle, change),
+      applyRecordedWorkspaceFileChange: (change) =>
+        controllers.gitWorkspace.applyRecordedWorkspaceFileChange(change),
       executeWorktreeBootstrapForActiveBundle: (userPrompt) =>
         controllers.gitWorkspace.executeWorktreeBootstrapForActiveBundle(userPrompt),
       syncHostWorkspaceRootToActiveBundle: (bundle) =>

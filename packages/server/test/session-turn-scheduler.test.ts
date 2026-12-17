@@ -500,10 +500,9 @@ describe("SessionTurnScheduler", () => {
     });
     await blockerEntered;
 
-    let actionCalls = 0;
-    const submitIdle = h.scheduler.runSerializedSubmit("turn-idle", async () => {
-      actionCalls += 1;
-      return h.scheduler.submitUserTurnNow({ text: "Should not run", clientTurnId: "turn-idle" });
+    const submitIdle = h.scheduler.submitUserTurn({
+      text: "Should not run",
+      clientTurnId: "turn-idle",
     });
     const cancelIdle = h.scheduler.abort({ clientTurnId: "turn-idle" });
     // Duplicate cancel of the same pre-cancelled submit is an immediate no-op.
@@ -521,47 +520,8 @@ describe("SessionTurnScheduler", () => {
       clientTurnId: "turn-idle",
     });
 
-    assert.equal(actionCalls, 0);
     assert.deepEqual(h.startedTurns, []);
     assert.deepEqual(h.queuedFinished, [{ stopReason: "cancelled", clientTurnId: "turn-idle" }]);
-  });
-
-  it("short-circuits a cancel arriving mid-action before submitUserTurnNow starts the turn", async () => {
-    const h = createHarness();
-    let releaseMidEntered!: () => void;
-    const midEntered = new Promise<void>((resolve) => {
-      releaseMidEntered = resolve;
-    });
-    let releaseMid!: () => void;
-    const midGate = new Promise<void>((resolve) => {
-      releaseMid = resolve;
-    });
-
-    // Mirrors startImplementing awaiting mode switch / persist before calling submitUserTurnNow.
-    let mode: "plan" | "agent" = "plan";
-    const submitImpl = h.scheduler.runSerializedSubmit("turn-impl", async (isCancelled) => {
-      mode = "agent";
-      releaseMidEntered();
-      await midGate;
-      if (isCancelled()) {
-        mode = "plan";
-      }
-      return h.scheduler.submitUserTurnNow({ text: "Implement plan", clientTurnId: "turn-impl" });
-    });
-    await midEntered;
-
-    const cancelImpl = h.scheduler.abort({ clientTurnId: "turn-impl" });
-    releaseMid();
-
-    assert.deepEqual(await submitImpl, { accepted: true });
-    assert.deepEqual(await cancelImpl, {
-      ok: true,
-      outcome: "cancelled-queued",
-      clientTurnId: "turn-impl",
-    });
-    assert.equal(mode, "plan");
-    assert.deepEqual(h.startedTurns, []);
-    assert.deepEqual(h.queuedFinished, [{ stopReason: "cancelled", clientTurnId: "turn-impl" }]);
   });
 
   it("cleans up pendingSerializedSubmits when host.serialize rejects before callback entry or on dispose", async () => {

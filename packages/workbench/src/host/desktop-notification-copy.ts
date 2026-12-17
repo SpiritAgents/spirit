@@ -109,10 +109,6 @@ function requestBody(
         request.path,
         input.workspaceRoot,
       );
-    case "create_plan":
-      return i18n.t("notification.approval.body.createPlan", {
-        name: request.planName.trim(),
-      });
     case "create_automation":
       return i18n.t("notification.approval.body.createAutomation", {
         title: request.title.trim(),

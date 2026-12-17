@@ -4,15 +4,12 @@ import {
   buildDreamCollectorSystemMessage,
   mergeEnabledExtensionSystemPrompts,
   type ActiveMcpProviderContext,
-  type AgentMode,
   type ToolAgentEnabledRule,
   type ToolAgentEnabledSkillCatalogEntry,
   type ToolAgentExtensionSystemPrompt,
-  type ToolAgentPlanMetadata,
   type ToolAgentBasicInfo,
   type McpService,
 } from "@spiritagent/agent-core";
-import type { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
 import { normalizeAgentsAttribution } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
@@ -28,7 +25,6 @@ import { createHookRunner } from "@spiritagent/hooks";
 import {
   loadHostInstructionMetadata,
   overlayExtensionRulesAndSkills,
-  planMetadataSnapshot,
 } from "@spiritagent/instructions";
 import { resolveTranscriptSessionDir } from "@spiritagent/sessions";
 import type { NodeHostToolService } from "@spiritagent/tools";
@@ -42,11 +38,8 @@ export interface RuntimeInstructionAssemblyOptions {
   spiritDataDir: string;
   isDreamCollector: boolean;
   includeWorkspaceScope?: boolean;
-  agentMode?: AgentMode;
-  activePlanPath?: string;
   mcpService: McpService;
   activeMcpProvider?: ActiveMcpProviderContext;
-  toolExecutor: HostToolExecutorProxy;
   extensionManager?: HostExtensionManager;
   extensionStateStore?: ExtensionStateStore;
   extensionHostBridge: ExtensionHostBridge;
@@ -58,10 +51,7 @@ export interface RuntimeInstructionState {
   readonly enabledRules: ToolAgentEnabledRule[];
   readonly enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
   readonly getDisabledAgentsPaths: () => string[];
-  readonly getPlanMetadata: () => ToolAgentPlanMetadata | undefined;
-  readonly setActivePlanPath: (activePlanPath?: string) => void;
-  readonly setAgentMode: (mode: AgentMode) => Promise<void>;
-  readonly reloadHostMetadata: (mode: AgentMode) => Promise<void>;
+  readonly reloadHostMetadata: () => Promise<void>;
   readonly refreshExtensionPromptSnapshot: () => Promise<void>;
   readonly applyExtensionInstructionOverlay: () => Promise<void>;
   readonly resolveExtensionSystemPrompts: () => ToolAgentExtensionSystemPrompt[];
@@ -76,7 +66,6 @@ export async function createRuntimeInstructionState(
     isDreamCollector,
     mcpService,
     activeMcpProvider,
-    toolExecutor,
     extensionManager,
     extensionStateStore,
     extensionHostBridge,
@@ -139,15 +128,6 @@ export async function createRuntimeInstructionState(
   let baseEnabledRules: ToolAgentEnabledRule[] = [];
   let baseEnabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[] = [];
   let disabledAgentsPaths: string[] = [];
-  let currentPlanMetadata: ToolAgentPlanMetadata | undefined;
-
-  const setActivePlanPath = (activePlanPath?: string): void => {
-    currentPlanMetadata = planMetadataSnapshot(
-      { workspaceRoot, spiritDataDir },
-      currentPlanMetadata?.agentMode ?? options.agentMode ?? "agent",
-      { activePlanPath: activePlanPath ?? "" },
-    );
-  };
 
   const applyExtensionInstructionOverlay = async (
     preloadedInstalled?: readonly HostInstalledExtension[],
@@ -178,27 +158,14 @@ export async function createRuntimeInstructionState(
     enabledSkillCatalog.push(...overlay.skills);
   };
 
-  if (isDreamCollector) {
-    currentPlanMetadata = {
-      path: "",
-      exists: false,
-      agentMode: "agent",
-    };
-    toolExecutor.setAgentModeToolExposure("agent");
-  } else {
+  if (!isDreamCollector) {
     const [installed, metadata] = await Promise.all([
       refreshExtensionPromptSnapshot(),
-      loadHostInstructionMetadata(
-        {
-          workspaceRoot,
-          spiritDataDir,
-          ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
-        },
-        {
-          agentMode: options.agentMode ?? "agent",
-          activePlanPath: options.activePlanPath ?? "",
-        },
-      ),
+      loadHostInstructionMetadata({
+        workspaceRoot,
+        spiritDataDir,
+        ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
+      }),
     ]);
     baseEnabledRules = [...metadata.rules.enabledRules];
     baseEnabledSkillCatalog = [...metadata.skills.enabledSkillCatalog];
@@ -206,60 +173,29 @@ export async function createRuntimeInstructionState(
       .filter((entry) => entry.exists && !entry.enabled)
       .map((entry) => entry.source.path);
     await applyExtensionInstructionOverlay(installed);
-    currentPlanMetadata = metadata.planMetadata;
-    toolExecutor.setAgentModeToolExposure(options.agentMode ?? "agent");
   }
 
-  const setAgentMode = async (mode: AgentMode): Promise<void> => {
+  const reloadHostMetadata = async (): Promise<void> => {
     if (isDreamCollector) {
       return;
     }
-    toolExecutor.setAgentModeToolExposure(mode);
-    const refreshed = await loadHostInstructionMetadata(
-      {
-        workspaceRoot,
-        spiritDataDir,
-        ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
-      },
-      {
-        agentMode: mode,
-        activePlanPath: currentPlanMetadata?.path ?? "",
-      },
-    );
-    currentPlanMetadata = refreshed.planMetadata;
-  };
-
-  const reloadHostMetadata = async (mode: AgentMode): Promise<void> => {
-    if (isDreamCollector) {
-      return;
-    }
-    const refreshed = await loadHostInstructionMetadata(
-      {
-        workspaceRoot,
-        spiritDataDir,
-        ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
-      },
-      {
-        agentMode: mode,
-        activePlanPath: currentPlanMetadata?.path ?? "",
-      },
-    );
+    const refreshed = await loadHostInstructionMetadata({
+      workspaceRoot,
+      spiritDataDir,
+      ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
+    });
     baseEnabledRules = [...refreshed.rules.enabledRules];
     baseEnabledSkillCatalog = [...refreshed.skills.enabledSkillCatalog];
     disabledAgentsPaths = refreshed.rules.entries
       .filter((entry) => entry.exists && !entry.enabled)
       .map((entry) => entry.source.path);
     await applyExtensionInstructionOverlay();
-    currentPlanMetadata = refreshed.planMetadata;
   };
 
   return {
     enabledRules,
     enabledSkillCatalog,
     getDisabledAgentsPaths: () => disabledAgentsPaths,
-    getPlanMetadata: () => currentPlanMetadata,
-    setActivePlanPath,
-    setAgentMode,
     reloadHostMetadata,
     refreshExtensionPromptSnapshot: async () => {
       await refreshExtensionPromptSnapshot();

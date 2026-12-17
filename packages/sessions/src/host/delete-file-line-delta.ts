@@ -40,7 +40,6 @@ function isInsideSpiritManagedUserArea(
   const allowed = [
     paths.userRuleFile,
     paths.userAgentsRuleFile,
-    paths.plansDir,
     paths.userSkillsDir,
     paths.userAgentsSkillsDir,
   ].map((entry) => path.resolve(entry));

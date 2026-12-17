@@ -1,6 +1,5 @@
 import path from "node:path";
 
-import type { PlanSnapshot } from "@spiritagent/api/types";
 import {
   discoverWorkspaceRoot,
   applyLlmClientVersionFromApp,
@@ -45,7 +44,6 @@ export interface InitializationState {
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   metadata: HostMetadataSummary;
-  plan: PlanSnapshot;
   extensionsList: DesktopExtensionListItem[];
   marketplaceSources: DesktopMarketplaceSource[];
   marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]>;
@@ -67,13 +65,12 @@ export interface HostInitializationContext {
   resetStreamingPlacementState(full: boolean): void;
   seedBuiltInExtensions(): Promise<void>;
   refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void>;
-  refreshRuntime(options?: { skipPlanSync?: boolean }): Promise<void>;
+  refreshRuntime(options?: { skipMetadataRefresh?: boolean }): Promise<void>;
   refreshLspSnapshot(): Promise<void>;
   deactivateExtensions(): Promise<void>;
   invalidateExtensionWarmup(): void;
   scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void;
   notifyWorkspaceStartup?(workspaceRoot: string): void;
-  loadDesktopPlanSnapshot(planPath: string, existsHint?: boolean): Promise<PlanSnapshot>;
   /** Fires once per full (re)initialization, after the workspace root lands in state. */
   evaluateWorkspaceTasksTrust(reason: string): void;
   clearCodeCompletionState?(workspaceRoot: string): void;
@@ -182,10 +179,6 @@ export async function ensureInitializedCommand(
     currentState.availableWorkspaces = availableWorkspaces;
     currentState.git = applyGitRevision(git, currentState.git.revision ?? 0);
     currentState.workspaceBinding = workspaceBinding;
-    currentState.plan = await ctx.loadDesktopPlanSnapshot(
-      currentState.metadata.planMetadata.path,
-      currentState.metadata.planMetadata.exists,
-    );
     await ctx.refreshLspSnapshot();
     return;
   }
@@ -195,14 +188,10 @@ export async function ensureInitializedCommand(
   const [, , metadata] = await Promise.all([
     saveConfigPromise,
     wasInitialized ? Promise.resolve() : ctx.seedBuiltInExtensions(),
-    loadHostMetadata(workspaceRoot, config.agentMode ?? "agent", {
+    loadHostMetadata(workspaceRoot, {
       workspaceBinding,
     }),
   ]);
-  const plan = await ctx.loadDesktopPlanSnapshot(
-    metadata.planMetadata.path,
-    metadata.planMetadata.exists,
-  );
   const state = ctx.state();
   const previousWorkspaceRoot = state?.workspaceRoot;
   const switchingWorkspace = Boolean(
@@ -247,7 +236,6 @@ export async function ensureInitializedCommand(
       { reset: true },
     ),
     metadata,
-    plan,
     extensionsList: state?.extensionsList ?? [],
     marketplaceSources: state?.marketplaceSources ?? [],
     marketplaceCatalogs: state?.marketplaceCatalogs ?? {},
@@ -275,7 +263,7 @@ export async function ensureInitializedCommand(
   }
   const [git] = await Promise.all([
     gitPromise,
-    skipRuntimeRefresh ? Promise.resolve() : ctx.refreshRuntime({ skipPlanSync: true }),
+    skipRuntimeRefresh ? Promise.resolve() : ctx.refreshRuntime({ skipMetadataRefresh: true }),
   ]);
   nextState.git = applyGitRevision(git, 0, { reset: true });
   ctx.evaluateWorkspaceTasksTrust("startup");

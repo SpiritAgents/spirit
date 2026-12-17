@@ -249,9 +249,6 @@ export class DesktopHostService {
 
   // ---- Conversation, turns, approvals & capability trust ----
 
-  submitStartImplementing(): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.submitStartImplementing();
-  }
   compactHistory(request?: { sessionId?: string }): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.compactHistory(request);
   }
@@ -262,9 +259,6 @@ export class DesktopHostService {
   }
   submitUserTurn(request: Api.SubmitUserTurnRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.submitUserTurn(request);
-  }
-  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.setLoopEnabled(enabled, sessionId);
   }
   setApprovalLevel(approvalLevel: ApprovalLevel, sessionId?: string): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.setApprovalLevel(approvalLevel, sessionId);
@@ -652,11 +646,8 @@ export class DesktopHostService {
   getWorkspaceFileReferenceIndex(): Promise<Api.WorkspaceFileReferenceIndexSnapshot> {
     return this.controllers.gitWorkspace.getWorkspaceFileReferenceIndex();
   }
-  readWorkspaceTextFile(
-    relativePath: string,
-    options?: Api.ReadWorkspaceTextFileOptions,
-  ): Promise<Api.WorkspaceReadTextFileResult> {
-    return this.controllers.gitWorkspace.readWorkspaceTextFile(relativePath, options);
+  readWorkspaceTextFile(relativePath: string): Promise<Api.WorkspaceReadTextFileResult> {
+    return this.controllers.gitWorkspace.readWorkspaceTextFile(relativePath);
   }
   searchWorkspaceContent(
     request: Api.WorkspaceContentSearchRequest,

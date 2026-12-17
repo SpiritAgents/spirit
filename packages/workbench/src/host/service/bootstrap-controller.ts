@@ -6,11 +6,7 @@ import {
   ensureInitializedCommand,
   type HostInitializationContext,
 } from "../host-initialization.js";
-import {
-  loadDesktopPlanSnapshot,
-  type EnsureInitializedOptions,
-  type WorkbenchServiceContext,
-} from "./service-context.js";
+import { type EnsureInitializedOptions, type WorkbenchServiceContext } from "./service-context.js";
 
 export interface BootstrapExtensionsPort {
   lastRelocalizedExtensionsLocale(): string | undefined;
@@ -51,7 +47,6 @@ export class BootstrapController {
       scheduleExtensionWarmup: (trigger) => this.ctx.extensions.scheduleExtensionWarmup(trigger),
       notifyWorkspaceStartup: (workspaceRoot) =>
         this.ctx.extensions.notifyWorkspaceStartup(workspaceRoot),
-      loadDesktopPlanSnapshot,
       evaluateWorkspaceTasksTrust: (reason) => {
         void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust(reason);
       },

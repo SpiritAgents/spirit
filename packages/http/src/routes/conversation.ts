@@ -8,7 +8,6 @@ import {
   optionalObject,
   optionalString,
   optionalStringArray,
-  requireBoolean,
   requireEnum,
   requireFiniteNumber,
   requireNullableString,
@@ -18,11 +17,6 @@ import {
 import type { StaticApiRoute } from "./router.js";
 
 export const conversationRoutes: readonly StaticApiRoute[] = [
-  {
-    method: "POST",
-    path: "/api/start-implementing",
-    handler: ({ runHostCommand }) => runHostCommand("submitStartImplementing"),
-  },
   {
     method: "POST",
     path: "/api/compact",
@@ -50,19 +44,6 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
         ...(referencedWorkspaceFilePaths !== undefined ? { referencedWorkspaceFilePaths } : {}),
         ...(skillChipAliases !== undefined ? { skillChipAliases } : {}),
         ...chipNavigateMeta,
-      });
-    },
-  },
-  {
-    method: "POST",
-    path: "/api/loop",
-    handler: ({ body, runHostCommand }) => {
-      const obj = requireObject(body);
-      const enabled = requireBoolean(obj, "enabled");
-      const sessionId = optionalString(obj, "sessionId", { trim: true });
-      return runHostCommand("setLoopEnabled", {
-        enabled,
-        ...(sessionId ? { sessionId } : {}),
       });
     },
   },

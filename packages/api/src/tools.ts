@@ -156,7 +156,6 @@ export interface ApplyPatchOperation {
 }
 
 export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
-  | { name: "finish_task"; summary?: string }
   | { name: "delay"; seconds?: number; task_id?: string }
   | { name: "stop_task"; task_id: string }
   | { name: "shell"; command: string; reason: string; background?: BackgroundOptions }
@@ -215,7 +214,6 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
       questions: QuestionSpec[];
     }
   | { name: "create_file"; path: string; content: string }
-  | { name: "create_plan"; plan_name: string; content: string }
   | { name: "edit_file"; path: string; old_text: string; new_text: string }
   | { name: "delete_file"; path: string }
   | { name: typeof APPLY_PATCH_HOST_TOOL_NAME; operation: ApplyPatchOperation }
@@ -298,7 +296,7 @@ export interface HostBuiltinToolService<QuestionSpec = HostAskQuestionsQuestionS
 
 export type HostFileToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> = Extract<
   HostToolRequest<QuestionSpec>,
-  { name: "create_file" | "create_plan" | "edit_file" | "delete_file" }
+  { name: "create_file" | "edit_file" | "delete_file" }
 >;
 
 export type HostWritableFileToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =

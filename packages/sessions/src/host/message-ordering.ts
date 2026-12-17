@@ -5,7 +5,6 @@ import type {
   RuntimePendingQuestions,
 } from "@spiritagent/agent-core";
 import {
-  finishTaskNoticeFromSummary,
   llmMessageTextContent,
   previewRequestFromStreamingArguments,
 } from "@spiritagent/agent-core";
@@ -190,16 +189,6 @@ export type ToolCallSummaryOptions = {
 const SUMMARY_DETAIL_MAX = 80;
 const SUBAGENT_TASK_PREVIEW_MAX = 48;
 
-/** Parsed host request uses `plan_name`; streaming preview JSON uses tool arg `name`. */
-function planSlugFromCreatePlanRequest(record: Record<string, unknown>): string {
-  const planName = typeof record.plan_name === "string" ? record.plan_name.trim() : "";
-  if (planName) {
-    return planName;
-  }
-  const streamedName = typeof record.name === "string" ? record.name.trim() : "";
-  return streamedName === "create_plan" ? "" : streamedName;
-}
-
 export function toolCallSummaryCopyForRequest(
   toolName: string,
   request: unknown,
@@ -248,16 +237,6 @@ export function toolCallSummaryCopyForRequest(
       return {
         headline: verb,
         headlineDetail: truncateSummaryDetail(basename),
-      };
-    }
-    case "create_plan": {
-      const planSlug = planSlugFromCreatePlanRequest(record);
-      const label = planSlug
-        ? `plans/${planSlug.endsWith(".md") ? planSlug : `${planSlug}.md`}`
-        : "plans/";
-      return {
-        headline: i18n.t("tool.create", tOpts),
-        headlineDetail: truncateSummaryDetail(displayBasename(label)),
       };
     }
     case "create_automation": {
@@ -829,7 +808,6 @@ export function normalizeMessageAuxSnapshot(
 
   const thinking = aux.thinking?.trim() ? aux.thinking : undefined;
   const compaction = aux.compaction?.trim() ? aux.compaction : undefined;
-  const finishTaskNotice = aux.finishTaskNotice?.trim() ? aux.finishTaskNotice : undefined;
   const turnError = aux.turnError === true ? true : undefined;
   const rawDetail = aux.turnErrorDetail;
   const turnErrorDetail =
@@ -871,63 +849,17 @@ export function normalizeMessageAuxSnapshot(
           maxAttempts: aux.turnErrorRetry.maxAttempts,
         }
       : undefined;
-  if (
-    !thinking &&
-    !compaction &&
-    !finishTaskNotice &&
-    !turnError &&
-    !turnErrorDetail &&
-    !turnErrorRetry
-  ) {
+  if (!thinking && !compaction && !turnError && !turnErrorDetail && !turnErrorRetry) {
     return undefined;
   }
 
   return {
     ...(thinking ? { thinking } : {}),
     ...(compaction ? { compaction } : {}),
-    ...(finishTaskNotice ? { finishTaskNotice } : {}),
     ...(turnError ? { turnError: true } : {}),
     ...(turnErrorDetail ? { turnErrorDetail } : {}),
     ...(turnErrorRetry ? { turnErrorRetry } : {}),
   };
-}
-
-const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
-
-export function finishTaskSummaryFromExecution(input: {
-  request: unknown;
-  output?: string;
-}): string {
-  if (input.request && typeof input.request === "object") {
-    const request = input.request as { name?: unknown; summary?: unknown };
-    if (
-      (request.name === undefined || request.name === "finish_task") &&
-      typeof request.summary === "string"
-    ) {
-      const summary = request.summary.trim();
-      if (summary) {
-        return summary;
-      }
-    }
-  }
-
-  const output = (input.output ?? "").trim();
-  if (output && output !== FINISH_TASK_DEFAULT_OUTPUT) {
-    return output;
-  }
-
-  return "";
-}
-
-export function finishTaskNoticeFromExecution(input: {
-  request: unknown;
-  output?: string;
-}): string {
-  return finishTaskNoticeFromSummary(finishTaskSummaryFromExecution(input));
-}
-
-export function isFinishTaskToolName(toolName: string): boolean {
-  return toolName === "finish_task";
 }
 
 export function shouldDropEmptyAssistantMessage(

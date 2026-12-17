@@ -44,7 +44,6 @@ describe("timeline-projection", () => {
         content: "Looks healthy.",
         aux: {
           thinking: "Checked imports",
-          finishTaskNotice: "All done",
         },
         pending: false,
       },
@@ -62,7 +61,6 @@ describe("timeline-projection", () => {
     expect(projected[1]?.tool?.parentToolCallId).toBe("exec-1");
     expect(projected[1]?.tool?.providerToolLabel).toBe("Custom Reader");
     expect(projected[2]?.content).toBe("Looks healthy.");
-    expect(projected[2]?.aux?.finishTaskNotice).toBe("All done");
   });
 
   it("replays unacknowledged presentation entries after the stored timeline", () => {
@@ -367,92 +365,5 @@ describe("timeline-projection", () => {
     expect(projected[0]?.tool?.suppressExpand).toBe(true);
     expect(projected[1]?.tool?.phase).toBe("failed");
     expect(projected[1]?.tool?.suppressExpand).toBeUndefined();
-  });
-
-  it("applies finish_task only when succeeded and attaches only to a trailing non-tool assistant message", () => {
-    const afterTool = projectConversationMessagesFromSession({
-      timeline: [],
-      llmHistory: [],
-      presentationEntries: [
-        { kind: "user", text: "Check status", sequence: 1 },
-        {
-          kind: "runtime",
-          sequence: 2,
-          event: {
-            kind: "tool-execution-finished",
-            execution: {
-              toolCallId: "t-1",
-              toolName: "read_file",
-              request: { path: "README.md" },
-              output: "hello",
-              failed: false,
-            },
-          },
-        },
-        {
-          kind: "runtime",
-          sequence: 3,
-          event: {
-            kind: "tool-execution-finished",
-            execution: {
-              toolCallId: "ft-failed",
-              toolName: "finish_task",
-              request: {},
-              output: "Should be ignored",
-              failed: true,
-            },
-          },
-        },
-        {
-          kind: "runtime",
-          sequence: 4,
-          event: {
-            kind: "tool-execution-finished",
-            execution: {
-              toolCallId: "ft-ok",
-              toolName: "finish_task",
-              request: {},
-              output: "Task wrapped up",
-              failed: false,
-            },
-          },
-        },
-      ],
-    });
-
-    expect(afterTool).toHaveLength(3);
-    expect(afterTool[1]?.tool?.toolCallId).toBe("t-1");
-    expect(afterTool[1]?.aux?.finishTaskNotice).toBeUndefined();
-    expect(afterTool[2]?.role).toBe("assistant");
-    expect(afterTool[2]?.tool).toBeUndefined();
-    expect(afterTool[2]?.aux?.finishTaskNotice).toBe("Task wrapped up");
-
-    const afterAssistant = projectConversationMessagesFromSession({
-      timeline: [],
-      llmHistory: [],
-      presentationEntries: [
-        { kind: "runtime", event: { kind: "begin-assistant-response" }, sequence: 1 },
-        { kind: "runtime", event: { kind: "assistant-chunk", text: "All complete." }, sequence: 2 },
-        { kind: "runtime", event: { kind: "assistant-response-completed" }, sequence: 3 },
-        {
-          kind: "runtime",
-          sequence: 4,
-          event: {
-            kind: "tool-execution-finished",
-            execution: {
-              toolCallId: "ft-ok-2",
-              toolName: "finish_task",
-              request: {},
-              output: "Summary attached",
-              failed: false,
-            },
-          },
-        },
-      ],
-    });
-
-    expect(afterAssistant).toHaveLength(1);
-    expect(afterAssistant[0]?.content).toBe("All complete.");
-    expect(afterAssistant[0]?.aux?.finishTaskNotice).toBe("Summary attached");
   });
 });

@@ -35,7 +35,6 @@ export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollector
     ...(input.title ? { title: input.title } : {}),
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
-    agentMode: "agent" as const,
     archive: buildEmptyAutomationArchive(input.approvalLevel ?? "default"),
     approvalLevel: input.approvalLevel ?? ("default" as const),
     sessionKind: "dream-collector" as const,

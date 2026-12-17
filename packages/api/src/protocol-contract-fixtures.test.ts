@@ -140,7 +140,6 @@ const canonicalFixtures = {
         aux: {
           thinking: "Verified all fixture invariants.",
           compaction: "Compacted 4 earlier turns.",
-          finishTaskNotice: "Task completed cleanly.",
           turnError: true,
           turnErrorDetail: {
             code: "rate_limit_exceeded",
@@ -323,7 +322,6 @@ const canonicalFixtures = {
         messageIndex: 1,
         thinking: "Checked manifest fields.",
         compaction: "Summarized earlier turns.",
-        finishTaskNotice: "All contract checks succeeded.",
       },
     ] satisfies ChatArchive["assistantAux"],
     pendingAssistantAux: [

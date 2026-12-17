@@ -36,7 +36,6 @@ function makeSnapshot(revision: number, tailContent: string) {
       systemNotifications: true,
       trayIcon: true,
       onboardingCompleted: true,
-      agentMode: "agent",
     },
     remoteControl: {
       config: { enabled: true, host: "127.0.0.1", port: 7788 },
@@ -53,7 +52,6 @@ function makeSnapshot(revision: number, tailContent: string) {
     marketplaceCatalogs: {},
     marketplaceCatalogAll: [],
     extensionCss: [],
-    plan: { active: false },
     mcpStatus: { connectedCount: 0, totalCount: 0, servers: [] },
     mcpServers: [],
     hooksList: [],

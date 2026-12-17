@@ -199,7 +199,7 @@ describe("daemon RPC boundary validators", () => {
     // Rust CLI emits null for unset optional archive fields and optional terminalEventId
     const rustArchive = parseChatArchive({
       llmHistory: [],
-      assistantAux: [{ messageIndex: 0, thinking: null, compaction: null, finishTaskNotice: null }],
+      assistantAux: [{ messageIndex: 0, thinking: null, compaction: null }],
       subagentSessions: [
         {
           summary: {
@@ -273,7 +273,6 @@ describe("daemon RPC boundary validators", () => {
           pending: false,
           aux: {
             thinking: "considering options",
-            finishTaskNotice: "done",
             turnError: false,
             turnErrorDetail: { code: "rate_limit", status: 429, providerId: "demo" },
             turnErrorRetry: { attempt: 1, maxAttempts: 3 },
@@ -513,10 +512,8 @@ describe("daemon RPC boundary validators", () => {
 
     const updateConfig = parseUpdateConfigRequest({
       activeModel: { providerId: "studio", name: "studio-pro" },
-      agentMode: "plan",
     });
     expect(updateConfig.activeModel).toEqual({ providerId: "studio", name: "studio-pro" });
-    expect(updateConfig.agentMode).toBe("plan");
     expectInvalidParams(() => parseUpdateConfigRequest({ activeModel: "bad" }), /activeModel/);
   });
 });

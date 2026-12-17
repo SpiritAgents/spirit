@@ -4,14 +4,12 @@ import { validateHooksConfig } from "@spiritagent/hooks";
 import {
   discoverSkillEntries,
   loadHostInstructionMetadata,
-  planMetadataSnapshot,
   resolveInstructionPaths,
   type HostSkillEntry,
 } from "@spiritagent/instructions";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
 
 import {
-  decodeAgentMode,
   decodeBooleanRecord,
   optionalEnum,
   optionalRecord,
@@ -88,13 +86,8 @@ export const instructionHandlers: HostRpcHandlerMap = {
     const workspaceBinding = optionalEnum(params, "workspaceBinding", WORKSPACE_BINDINGS);
     const includeWorkspaceScope = workspaceBinding !== "none";
     const context = { workspaceRoot, spiritDataDir: ctx.spiritDataDir, includeWorkspaceScope };
-    const agentMode = decodeAgentMode(params);
-    const activePlanPath = optionalString(params, "activePlanPath");
     const [metadata, contributions] = await Promise.all([
-      loadHostInstructionMetadata(context, {
-        agentMode,
-        ...(activePlanPath ? { activePlanPath } : {}),
-      }),
+      loadHostInstructionMetadata(context),
       ctx
         .getExtensionRuntime()
         .manager.list()
@@ -114,24 +107,11 @@ export const instructionHandlers: HostRpcHandlerMap = {
         path: skill.path,
         content: skill.content,
       })),
-      planMetadata: metadata.planMetadata,
       hooksSummary: validateHooksConfig({
         spiritDataDir: context.spiritDataDir,
         workspaceRoot: includeWorkspaceScope ? context.workspaceRoot : undefined,
       }).summary,
     };
-  },
-
-  "host.loadPlanMetadata": (params, ctx) => {
-    const workspaceRoot = requireWorkspaceRoot(params);
-    const context = { workspaceRoot, spiritDataDir: ctx.spiritDataDir };
-    const agentMode = decodeAgentMode(params);
-    const activePlanPath = optionalString(params, "activePlanPath");
-    return planMetadataSnapshot(
-      context,
-      agentMode,
-      activePlanPath ? { activePlanPath } : undefined,
-    );
   },
 
   "host.writeRuleState": (params, ctx) => writeInstructionToggleState("rules", params, ctx),
