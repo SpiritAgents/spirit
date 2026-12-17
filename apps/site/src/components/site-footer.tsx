@@ -71,6 +71,7 @@ export function SiteFooter() {
       titleKey: "resources",
       items: [
         { label: nav.docs, href: localizedPath("/docs") },
+        { label: nav.blog, href: localizedPath("/blog") },
         { label: fm.changelog, href: SPIRIT_RELEASES_URL, external: true },
         { label: fm.openSourceLicenses, href: "/notice.md" },
       ],

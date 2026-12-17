@@ -40,6 +40,7 @@ Marcador de posición por ahora.
 ### Recursos
 
 - [Docs](/es/docs)
+- [Blog](/es/blog)
 - [Registro de cambios](https://github.com/SpiritAgents/spirit/releases)
 - [Licencias de código abierto](/notice.md)
 

@@ -40,6 +40,7 @@
 ### 리소스
 
 - [문서](/ko/docs)
+- [블로그](/ko/blog)
 - [변경 로그](https://github.com/SpiritAgents/spirit/releases)
 - [오픈소스 라이선스](/notice.md)
 

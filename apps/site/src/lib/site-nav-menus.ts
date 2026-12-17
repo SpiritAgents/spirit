@@ -38,6 +38,7 @@ export function getSiteNavMenus(
       explore: nav.exploreResources,
       links: [
         { href: localizedPath("/docs"), label: nav.docs },
+        { href: localizedPath("/blog"), label: nav.blog },
         { href: SPIRIT_RELEASES_URL, label: nav.changelog, external: true },
       ],
     },

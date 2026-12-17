@@ -40,6 +40,7 @@
 ### リソース
 
 - [ドキュメント](/ja/docs)
+- [ブログ](/ja/blog)
 - [チェンジログ](https://github.com/SpiritAgents/spirit/releases)
 - [オープンソースライセンス](/notice.md)
 

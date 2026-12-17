@@ -40,6 +40,7 @@ Platzhalter vorerst.
 ### Ressourcen
 
 - [Dokumentation](/de/docs)
+- [Blog](/de/blog)
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
 - [Open-Source-Lizenzen](/notice.md)
 

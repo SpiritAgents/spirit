@@ -53,11 +53,12 @@ export function buildAlternateLanguages(options) {
  *   locales: readonly string[];
  *   getLocalePath: (locale: string, suffix?: string) => string;
  *   docsPageUrls: readonly string[];
+ *   blogPageUrls?: readonly string[];
  * }} options
  * @returns {SitemapEntry[]}
  */
 export function buildSitemapEntries(options) {
-  const { origin, locales, getLocalePath, docsPageUrls } = options;
+  const { origin, locales, getLocalePath, docsPageUrls, blogPageUrls = [] } = options;
   const seen = new Set();
   /** @type {SitemapEntry[]} */
   const entries = [];
@@ -91,6 +92,14 @@ export function buildSitemapEntries(options) {
   }
 
   for (const pageUrl of docsPageUrls) {
+    pushUnique({
+      url: `${origin}${pageUrl}`,
+      changeFrequency: "weekly",
+      priority: 0.7,
+    });
+  }
+
+  for (const pageUrl of blogPageUrls) {
     pushUnique({
       url: `${origin}${pageUrl}`,
       changeFrequency: "weekly",

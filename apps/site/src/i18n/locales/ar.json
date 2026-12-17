@@ -19,6 +19,7 @@
       "connectors": "الموصّلات",
       "resources": "الموارد",
       "docs": "المستندات",
+      "blog": "المدونة",
       "changelog": "سجل التغييرات",
       "github": "GitHub",
       "explore": "استكشاف",
@@ -347,5 +348,28 @@
     "description": "الصفحة التي تبحث عنها غير موجودة أو تم نقلها.",
     "backHome": "العودة إلى الرئيسية",
     "browseDocs": "تصفّح المستندات"
+  },
+  "blog": {
+    "metaTitle": "مدونة {{product.name}}",
+    "metaDescription": "ملاحظات هندسية وتحديثات المنتج وأبحاث من فريق {{product.name}}.",
+    "sectionAria": "مدونة {{product.name}}",
+    "eyebrow": "Blog",
+    "title": "المدونة",
+    "categoryFilterAria": "تصفية المقالات حسب الفئة",
+    "allCategories": "الكل",
+    "categories": {
+      "engineering": "الهندسة",
+      "product": "المنتج",
+      "research": "الأبحاث"
+    },
+    "searchPlaceholder": "ابحث في المقالات",
+    "clearSearch": "مسح البحث",
+    "rss": "RSS",
+    "minRead": "{{minutes}} دقائق للقراءة",
+    "noPostsTitle": "لا توجد مقالات بعد",
+    "noPostsDescription": "ستظهر المقالات الجديدة من فريق {{product.name}} هنا.",
+    "emptyTitle": "لا توجد مقالات مطابقة",
+    "emptyDescription": "جرّب كلمة مفتاحية أخرى أو عُد إلى جميع الفئات.",
+    "resetFilters": "إعادة تعيين الفلاتر"
   }
 }

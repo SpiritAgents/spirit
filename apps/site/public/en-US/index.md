@@ -40,6 +40,7 @@ Placeholder for now.
 ### Resources
 
 - [Docs](/en-US/docs)
+- [Blog](/en-US/blog)
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
 - [Open Source Licenses](/notice.md)
 

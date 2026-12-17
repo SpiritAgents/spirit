@@ -40,6 +40,7 @@
 ### 资源
 
 - [文档](/zh-Hans-CN/docs)
+- [博客](/zh-Hans-CN/blog)
 - [更新日志](https://github.com/SpiritAgents/spirit/releases)
 - [开源许可](/notice.md)
 

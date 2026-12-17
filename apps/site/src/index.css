@@ -652,36 +652,47 @@ html[dir="rtl"]
   display: none;
 }
 
-[data-docs-layout] .prose {
+[data-docs-layout] .prose,
+[data-blog-prose].prose {
   font-family: var(--font-sans);
 }
 
 [data-docs-layout] #nd-page > h1,
-[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6) {
+[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6),
+[data-blog-prose].prose :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--font-sans);
   font-weight: 500;
   letter-spacing: -0.025em;
 }
 
 [data-docs-layout] #nd-page > h1,
-[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6, [id]) {
+[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6, [id]),
+[data-blog-prose].prose :is(h1, h2, h3, h4, h5, h6, [id]) {
   scroll-margin-top: calc(var(--site-nav-height) + var(--fd-toc-popover-height, 0px) + 2rem);
 }
 
-[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6) :is(a, strong) {
+[data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6) :is(a, strong),
+[data-blog-prose].prose :is(h1, h2, h3, h4, h5, h6) :is(a, strong) {
   font-weight: 500;
 }
 
-[data-docs-layout] .prose strong {
+[data-docs-layout] .prose strong,
+[data-blog-prose].prose strong {
   font-weight: 500;
 }
 
-[data-docs-layout] .prose a:not([data-card]) {
+[data-docs-layout] .prose a:not([data-card]),
+[data-blog-prose].prose a:not([data-card]) {
   font-weight: 400;
 }
 
-/* Keep inline code (paths, flags, filenames) LTR-isolated in RTL docs prose. */
+/* Keep inline code (paths, flags, filenames) LTR-isolated in RTL docs/blog prose. */
 [data-docs-layout] .prose :not(pre) > code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[data-blog-prose].prose :not(pre) > code {
   direction: ltr;
   unicode-bidi: isolate;
 }

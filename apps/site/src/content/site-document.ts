@@ -74,6 +74,7 @@ export function renderSiteMarkdown(locale: AppLocale): string {
     `### ${fm.columns.resources}`,
     "",
     `- [${nav.docs}](${localePath(locale, "/docs")})`,
+    `- [${nav.blog}](${localePath(locale, "/blog")})`,
     `- [${fm.changelog}](${SPIRIT_RELEASES_URL})`,
     `- [${fm.openSourceLicenses}](/notice.md)`,
     "",

@@ -2,9 +2,12 @@ import { interpolateWithCjkSpacing } from "@spiritagent/ui/cjk";
 import type { Messages } from "@/i18n/messages";
 import { hydrateProductCopy } from "@/i18n/product-copy";
 
-type JsonMessages = Omit<Messages, "common" | "footer" | "desktop"> & {
+type JsonMessages = Omit<Messages, "common" | "footer" | "desktop" | "blog"> & {
   common: Omit<Messages["common"], "downloadForPlatform"> & {
     downloadForPlatform: string;
+  };
+  blog: Omit<Messages["blog"], "minRead"> & {
+    minRead: string;
   };
   footer: Omit<Messages["footer"], "copyrightLine"> & {
     copyrightLine: string;
@@ -51,6 +54,10 @@ export function hydrateMessages(raw: unknown): Messages {
     common: {
       ...json.common,
       downloadForPlatform: (platform) => fill(json.common.downloadForPlatform, { platform }),
+    },
+    blog: {
+      ...json.blog,
+      minRead: (minutes) => fill(json.blog.minRead, { minutes }),
     },
     footer: {
       ...json.footer,

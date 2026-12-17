@@ -206,6 +206,7 @@
       "connectors": "コネクター",
       "resources": "リソース",
       "docs": "ドキュメント",
+      "blog": "ブログ",
       "changelog": "変更履歴",
       "github": "GitHub",
       "explore": "探索",
@@ -350,5 +351,28 @@
     "description": "お探しのページは存在しないか、移動した可能性があります。",
     "backHome": "ホームへ戻る",
     "browseDocs": "ドキュメントを見る"
+  },
+  "blog": {
+    "metaTitle": "{{product.name}} ブログ",
+    "metaDescription": "{{product.name}} チームによるエンジニアリング、プロダクト、リサーチの記事。",
+    "sectionAria": "{{product.name}} ブログ",
+    "eyebrow": "Blog",
+    "title": "ブログ",
+    "categoryFilterAria": "カテゴリで記事を絞り込む",
+    "allCategories": "すべて",
+    "categories": {
+      "engineering": "エンジニアリング",
+      "product": "プロダクト",
+      "research": "リサーチ"
+    },
+    "searchPlaceholder": "記事を検索",
+    "clearSearch": "検索をクリア",
+    "rss": "RSS",
+    "minRead": "{{minutes}} 分で読了",
+    "noPostsTitle": "記事はまだありません",
+    "noPostsDescription": "{{product.name}} チームの新しい記事はここに掲載されます。",
+    "emptyTitle": "一致する記事がありません",
+    "emptyDescription": "別のキーワードを試すか、すべてのカテゴリに戻してください。",
+    "resetFilters": "フィルターをリセット"
   }
 }

@@ -203,6 +203,7 @@
       "connectors": "連接器",
       "resources": "資源",
       "docs": "文件",
+      "blog": "部落格",
       "changelog": "更新日誌",
       "github": "GitHub",
       "explore": "探索",
@@ -347,5 +348,28 @@
     "description": "你造訪的頁面不存在或已移動。",
     "backHome": "返回首頁",
     "browseDocs": "瀏覽文件"
+  },
+  "blog": {
+    "metaTitle": "{{product.name}} 部落格",
+    "metaDescription": "來自{{product.name}}團隊的工程實踐、產品更新與研究紀錄。",
+    "sectionAria": "{{product.name}} 部落格",
+    "eyebrow": "Blog",
+    "title": "部落格",
+    "categoryFilterAria": "依分類篩選文章",
+    "allCategories": "全部",
+    "categories": {
+      "engineering": "工程",
+      "product": "產品",
+      "research": "研究"
+    },
+    "searchPlaceholder": "搜尋文章",
+    "clearSearch": "清除搜尋",
+    "rss": "RSS",
+    "minRead": "閱讀約 {{minutes}} 分鐘",
+    "noPostsTitle": "尚無文章",
+    "noPostsDescription": "來自{{product.name}}團隊的新文章將發佈在這裡。",
+    "emptyTitle": "沒有符合的文章",
+    "emptyDescription": "試試其他關鍵字，或切回全部分類。",
+    "resetFilters": "重設篩選"
   }
 }

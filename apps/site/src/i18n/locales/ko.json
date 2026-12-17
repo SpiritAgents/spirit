@@ -203,6 +203,7 @@
       "connectors": "커넥터",
       "resources": "리소스",
       "docs": "문서",
+      "blog": "블로그",
       "changelog": "변경 로그",
       "github": "GitHub",
       "explore": "탐색",
@@ -347,5 +348,28 @@
     "description": "요청한 페이지가 존재하지 않거나 이동되었습니다.",
     "backHome": "홈으로 이동",
     "browseDocs": "문서 보기"
+  },
+  "blog": {
+    "metaTitle": "{{product.name}} 블로그",
+    "metaDescription": "{{product.name}} 팀의 엔지니어링, 제품 업데이트, 리서치 기록.",
+    "sectionAria": "{{product.name}} 블로그",
+    "eyebrow": "Blog",
+    "title": "블로그",
+    "categoryFilterAria": "카테고리별 글 필터",
+    "allCategories": "전체",
+    "categories": {
+      "engineering": "엔지니어링",
+      "product": "제품",
+      "research": "리서치"
+    },
+    "searchPlaceholder": "글 검색",
+    "clearSearch": "검색 지우기",
+    "rss": "RSS",
+    "minRead": "{{minutes}}분 읽기",
+    "noPostsTitle": "아직 게시물이 없습니다",
+    "noPostsDescription": "{{product.name}} 팀의 새 글이 여기에 게시됩니다.",
+    "emptyTitle": "일치하는 글이 없습니다",
+    "emptyDescription": "다른 검색어를 입력하거나 전체 카테고리로 돌아가세요.",
+    "resetFilters": "필터 초기화"
   }
 }

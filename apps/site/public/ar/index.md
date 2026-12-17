@@ -40,6 +40,7 @@
 ### الموارد
 
 - [المستندات](/ar/docs)
+- [المدونة](/ar/blog)
 - [سجل التغييرات](https://github.com/SpiritAgents/spirit/releases)
 - [تراخيص المصدر المفتوح](/notice.md)
 

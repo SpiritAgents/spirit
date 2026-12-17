@@ -6,6 +6,7 @@ import type { Messages } from "@/i18n/messages";
 export function getRootSectionTitle(messages: Messages, segment: string): string | null {
   if (segment === "download") return messages.common.download;
   if (segment === "docs") return messages.hero.nav.docs;
+  if (segment === "blog") return messages.hero.nav.blog;
   if (segment === "changelog") return messages.hero.nav.changelog;
   return null;
 }

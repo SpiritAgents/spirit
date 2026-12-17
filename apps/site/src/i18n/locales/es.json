@@ -206,6 +206,7 @@
       "connectors": "Conectores",
       "resources": "Recursos",
       "docs": "Docs",
+      "blog": "Blog",
       "changelog": "Cambios",
       "github": "GitHub",
       "explore": "Explorar",
@@ -350,5 +351,28 @@
     "description": "La página que buscas no existe o se ha movido.",
     "backHome": "Ir al inicio",
     "browseDocs": "Explorar la documentación"
+  },
+  "blog": {
+    "metaTitle": "Blog de {{product.name}}",
+    "metaDescription": "Notas de ingeniería, novedades de producto e investigación del equipo de {{product.name}}.",
+    "sectionAria": "Blog de {{product.name}}",
+    "eyebrow": "Blog",
+    "title": "Blog",
+    "categoryFilterAria": "Filtrar artículos por categoría",
+    "allCategories": "Todo",
+    "categories": {
+      "engineering": "Ingeniería",
+      "product": "Producto",
+      "research": "Investigación"
+    },
+    "searchPlaceholder": "Buscar artículos",
+    "clearSearch": "Limpiar búsqueda",
+    "rss": "RSS",
+    "minRead": "{{minutes}} min de lectura",
+    "noPostsTitle": "Aún no hay publicaciones",
+    "noPostsDescription": "Las nuevas publicaciones del equipo de {{product.name}} aparecerán aquí.",
+    "emptyTitle": "No hay artículos coincidentes",
+    "emptyDescription": "Prueba con otra palabra clave o vuelve a todas las categorías.",
+    "resetFilters": "Restablecer filtros"
   }
 }

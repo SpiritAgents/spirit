@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { watch } from "node:fs";
+import { mkdirSync, watch } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { generateProductContent } from "../../../scripts/product/generate-content.mjs";
@@ -20,17 +20,26 @@ function fail(error) {
 function stop(signal = "SIGTERM") {
   stopping = true;
   clearTimeout(timer);
-  watcher.close();
+  for (const watcher of watchers) {
+    watcher.close();
+  }
   child?.kill(signal);
 }
 
-const watcher = watch(new URL("../content/docs", import.meta.url), { recursive: true }, () => {
+const scheduleRegenerate = () => {
   clearTimeout(timer);
   timer = setTimeout(() => {
     pending = pending.then(() => generateProductContent({ scope: "site" })).catch(fail);
   }, 100);
+};
+
+const watchers = ["../content/docs", "../content/blog"].map((relativeDir) => {
+  const dirUrl = new URL(relativeDir, import.meta.url);
+  mkdirSync(dirUrl, { recursive: true });
+  const watcher = watch(dirUrl, { recursive: true }, scheduleRegenerate);
+  watcher.on("error", fail);
+  return watcher;
 });
-watcher.on("error", fail);
 process.on("SIGINT", () => stop("SIGINT"));
 process.on("SIGTERM", () => stop());
 

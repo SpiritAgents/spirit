@@ -203,6 +203,7 @@
       "connectors": "Коннекторы",
       "resources": "Ресурсы",
       "docs": "Документация",
+      "blog": "Блог",
       "changelog": "Журнал изменений",
       "github": "GitHub",
       "explore": "Обзор",
@@ -347,5 +348,28 @@
     "description": "Запрашиваемая страница не существует или была перемещена.",
     "backHome": "На главную",
     "browseDocs": "Открыть документацию"
+  },
+  "blog": {
+    "metaTitle": "Блог {{product.name}}",
+    "metaDescription": "Инженерные заметки, обновления продукта и исследования команды {{product.name}}.",
+    "sectionAria": "Блог {{product.name}}",
+    "eyebrow": "Blog",
+    "title": "Блог",
+    "categoryFilterAria": "Фильтр статей по категориям",
+    "allCategories": "Все",
+    "categories": {
+      "engineering": "Инженерия",
+      "product": "Продукт",
+      "research": "Исследования"
+    },
+    "searchPlaceholder": "Поиск статей",
+    "clearSearch": "Очистить поиск",
+    "rss": "RSS",
+    "minRead": "{{minutes}} мин чтения",
+    "noPostsTitle": "Публикаций пока нет",
+    "noPostsDescription": "Новые публикации команды {{product.name}} появятся здесь.",
+    "emptyTitle": "Статьи не найдены",
+    "emptyDescription": "Попробуйте другой запрос или вернитесь ко всем категориям.",
+    "resetFilters": "Сбросить фильтры"
   }
 }

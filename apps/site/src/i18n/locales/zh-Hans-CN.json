@@ -19,6 +19,7 @@
       "connectors": "连接器",
       "resources": "资源",
       "docs": "文档",
+      "blog": "博客",
       "changelog": "更新日志",
       "github": "GitHub",
       "explore": "探索",
@@ -347,5 +348,28 @@
     "description": "你访问的页面不存在或已被移动。",
     "backHome": "返回首页",
     "browseDocs": "浏览文档"
+  },
+  "blog": {
+    "metaTitle": "{{product.name}} 博客",
+    "metaDescription": "来自{{product.name}}团队的工程实践、产品更新与研究记录。",
+    "sectionAria": "{{product.name}} 博客",
+    "eyebrow": "Blog",
+    "title": "博客",
+    "categoryFilterAria": "按分类筛选文章",
+    "allCategories": "全部",
+    "categories": {
+      "engineering": "工程",
+      "product": "产品",
+      "research": "研究"
+    },
+    "searchPlaceholder": "搜索文章",
+    "clearSearch": "清空搜索",
+    "rss": "RSS",
+    "minRead": "阅读约 {{minutes}} 分钟",
+    "noPostsTitle": "暂无文章",
+    "noPostsDescription": "来自{{product.name}}团队的新文章将发布在这里。",
+    "emptyTitle": "没有匹配的文章",
+    "emptyDescription": "换个关键词试试，或切回全部分类。",
+    "resetFilters": "重置筛选"
   }
 }

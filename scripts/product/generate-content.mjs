@@ -99,15 +99,22 @@ export async function generateProductContent({
   };
   const entries = [];
   const generatedRoots = [];
-  const addTree = async (sourceRoot, outputRoot) => {
-    for (const source of await filesUnder(sourceRoot)) {
+  const addTree = async (sourceRoot, outputRoot, optional = false) => {
+    for (const source of await filesUnder(sourceRoot, optional)) {
       entries.push({ source, output: path.join(outputRoot, path.relative(sourceRoot, source)) });
     }
   };
   if (scope === "all" || scope === "site") {
-    const outputRoot = path.join(root, "apps/site/.generated/product/docs");
-    await addTree(path.join(root, "apps/site/content/docs"), outputRoot);
-    generatedRoots.push(outputRoot);
+    const docsOutputRoot = path.join(root, "apps/site/.generated/product/docs");
+    await addTree(path.join(root, "apps/site/content/docs"), docsOutputRoot);
+    generatedRoots.push(docsOutputRoot);
+
+    const blogOutputRoot = path.join(root, "apps/site/.generated/product/blog");
+    await addTree(path.join(root, "apps/site/content/blog"), blogOutputRoot, true);
+    if (!check) {
+      await mkdir(blogOutputRoot, { recursive: true });
+    }
+    generatedRoots.push(blogOutputRoot);
   }
   if (scope === "all" || scope === "built-in") {
     const sourceRoot = path.join(root, "packages/extensions/built-in");

@@ -1,6 +1,7 @@
 import { loader } from "fumadocs-core/source";
-import { defineDocs } from "fumadocs-mdx/macro";
+import { defineCollections, defineDocs } from "fumadocs-mdx/macro";
 
+import { blogFrontmatterSchema } from "@/lib/blog-schema";
 import { docsI18n } from "@/lib/docs-i18n";
 
 const docs = defineDocs({
@@ -12,10 +13,25 @@ const docs = defineDocs({
   },
 });
 
+const blog = defineCollections({
+  type: "doc",
+  dir: ".generated/product/blog",
+  schema: blogFrontmatterSchema,
+  postprocess: {
+    includeProcessedMarkdown: true,
+  },
+});
+
 export const source = loader({
   baseUrl: "/docs",
   i18n: docsI18n,
   source: docs.toFumadocsSource(),
+});
+
+export const blogSource = loader({
+  baseUrl: "/blog",
+  i18n: docsI18n,
+  source: blog.toFumadocsSource(),
 });
 
 type RelativeLinkPage = {

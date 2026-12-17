@@ -40,6 +40,7 @@
 ### 資源
 
 - [文件](/zh-Hant-TW/docs)
+- [部落格](/zh-Hant-TW/blog)
 - [變更日誌](https://github.com/SpiritAgents/spirit/releases)
 - [開放原始碼授權](/notice.md)
 

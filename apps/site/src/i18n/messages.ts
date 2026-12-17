@@ -229,6 +229,7 @@ export type Messages = {
       connectors: string;
       resources: string;
       docs: string;
+      blog: string;
       changelog: string;
       github: string;
       explore: string;
@@ -367,6 +368,29 @@ export type Messages = {
     closeSearch: string;
     previousPage: string;
     nextPage: string;
+  };
+  blog: {
+    metaTitle: string;
+    metaDescription: string;
+    sectionAria: string;
+    eyebrow: string;
+    title: string;
+    categoryFilterAria: string;
+    allCategories: string;
+    categories: {
+      engineering: string;
+      product: string;
+      research: string;
+    };
+    searchPlaceholder: string;
+    clearSearch: string;
+    rss: string;
+    minRead(minutes: number): string;
+    noPostsTitle: string;
+    noPostsDescription: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    resetFilters: string;
   };
   notFound: {
     title: string;

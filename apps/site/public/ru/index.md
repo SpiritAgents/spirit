@@ -40,6 +40,7 @@
 ### Ресурсы
 
 - [Документация](/ru/docs)
+- [Блог](/ru/blog)
 - [История изменений](https://github.com/SpiritAgents/spirit/releases)
 - [Лицензии с открытым исходным кодом](/notice.md)
 

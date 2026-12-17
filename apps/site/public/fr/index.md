@@ -40,6 +40,7 @@ Espace réservé pour l'instant.
 ### Ressources
 
 - [Docs](/fr/docs)
+- [Blog](/fr/blog)
 - [Journal des modifications](https://github.com/SpiritAgents/spirit/releases)
 - [Licences open source](/notice.md)
 
