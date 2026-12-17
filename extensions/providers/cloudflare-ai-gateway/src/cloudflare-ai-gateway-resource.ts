@@ -1,5 +1,3 @@
-/** Cloudflare AI Gateway REST API base URL and validation helpers. */
-
 export const CLOUDFLARE_AI_GATEWAY_ACCOUNT_ID_PLACEHOLDER = "YOUR_ACCOUNT_ID";
 
 export const CLOUDFLARE_AI_GATEWAY_PRESET_API_BASE = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_AI_GATEWAY_ACCOUNT_ID_PLACEHOLDER}/ai/v1`;
@@ -8,7 +6,6 @@ export const CLOUDFLARE_GATEWAY_ID_HEADER = "cf-aig-gateway-id";
 
 const CLOUDFLARE_ACCOUNT_ID_PATTERN = /^[a-f0-9]{32}$/iu;
 
-/** Gateway name: letters, digits, hyphens, and underscores; 1–64 characters. */
 const CLOUDFLARE_GATEWAY_ID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,62}[a-zA-Z0-9])?$/u;
 
 export function normalizeCloudflareAccountId(accountId: string): string {

@@ -8,7 +8,6 @@ export type ProviderInstanceUnavailableReason =
   | "capability-mismatch"
   | "instance-disabled";
 
-/** Thrown when a configured provider instance cannot be activated or used. */
 export class ProviderInstanceUnavailableError extends Error {
   readonly instanceId: string;
   readonly reason: ProviderInstanceUnavailableReason;
@@ -31,7 +30,6 @@ export class ProviderInstanceUnavailableError extends Error {
   }
 }
 
-/** Thrown when a requested model is not configured on the target provider instance. */
 export class ProviderModelNotFoundError extends Error {
   readonly instanceId: string;
   readonly modelName: string;
@@ -44,7 +42,6 @@ export class ProviderModelNotFoundError extends Error {
   }
 }
 
-/** Thrown when an instance is invoked for a capability facet it does not implement. */
 export class ProviderCapabilityUnsupportedError extends Error {
   readonly instanceId: string;
   readonly capability: ProviderManifestCapability;

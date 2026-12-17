@@ -3,52 +3,14 @@
 import "./setup";
 
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { DesktopCreateAutomationRequest, DesktopSnapshot } from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 const validModelRef = { providerId: "studio", name: "model-alpha" };
 const staleModelRef = { providerId: "studio", name: "removed-model" };
@@ -152,8 +114,8 @@ describe("CreateAutomationDialog", () => {
   });
 
   test("awaits onSubmit before closing, preserves draft on error, and closes on success", async () => {
-    const firstSubmit = createDeferred<void>();
-    const secondSubmit = createDeferred<void>();
+    const firstSubmit = Promise.withResolvers<void>();
+    const secondSubmit = Promise.withResolvers<void>();
     const onSubmit = vi
       .fn<(request: DesktopCreateAutomationRequest) => Promise<void>>()
       .mockImplementationOnce(() => firstSubmit.promise)
@@ -184,13 +146,11 @@ describe("CreateAutomationDialog", () => {
     const cancelButton = screen.getByRole("button", { name: "Cancel" });
     fireEvent.click(createButton);
 
-    // Must not close before onSubmit finishes, and buttons stay disabled while submitting.
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(createButton.hasAttribute("disabled")).toBe(true);
     expect(cancelButton.hasAttribute("disabled")).toBe(true);
 
-    // On failure, dialog remains open with draft intact and renders inline alert.
     await act(async () => {
       firstSubmit.reject(new Error("Invalid schedule"));
       await Promise.resolve();
@@ -202,7 +162,6 @@ describe("CreateAutomationDialog", () => {
     expect(overviewInput.value).toBe("Check build status");
     expect(createButton.hasAttribute("disabled")).toBe(false);
 
-    // Retry succeeds -> dialog closes.
     fireEvent.click(createButton);
     await act(async () => {
       secondSubmit.resolve();

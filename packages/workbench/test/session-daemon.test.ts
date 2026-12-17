@@ -49,23 +49,6 @@ test("a persist tick sends nothing for an unchanged timeline and only the turn t
   );
 });
 
-test("a draft keeps its ID through the first turn and is listed afterwards", async () => {
-  host = await startDaemonHost();
-  const draftId = activeId(host.snapshot);
-  assert.equal(host.snapshot.activeSession?.draft, true);
-  assert.deepEqual(await host.service.listSessions(), []);
-
-  await host.turn("Name this session");
-  const snapshot = await host.service.poll();
-  assert.equal(activeId(snapshot), draftId);
-  assert.notEqual(snapshot.activeSession?.draft, true);
-  const listed = await host.service.listSessions();
-  assert.deepEqual(
-    listed.map((entry) => [entry.sessionId, entry.displayName]),
-    [[draftId, "Name this session"]],
-  );
-});
-
 test.each([false, true])(
   "switching workspaces during the first turn replays the detached session exactly once (preview: %s)",
   async (previewFirst) => {
@@ -132,7 +115,6 @@ test("a draft that never ran a turn is discarded from the store", async () => {
   const rows = () => host!.storedSessions().map((row) => [row.id, row.initialized]);
   assert.deepEqual(rows(), [[firstDraft, 0]]);
 
-  // A pane draft is dropped when its pane closes.
   const { sessionId: paneDraft } = await host.service.beginSplitPaneSession({ paneId: "pane-a" });
   assert.notEqual(paneDraft, firstDraft);
   await host.service.focusPaneSession({ sessionId: paneDraft });
@@ -148,7 +130,6 @@ test("a draft that never ran a turn is discarded from the store", async () => {
   );
   assert.deepEqual(rows(), [[firstDraft, 0]]);
 
-  // The foreground draft is dropped when the Workbench stops.
   await host.restart();
   const nextDraft = activeId(host.snapshot);
   assert.notEqual(nextDraft, firstDraft);
@@ -186,10 +167,19 @@ test("a session that is not loaded can be renamed, pinned and deleted", async ()
   await assert.rejects(host.service.openSession(sessionId));
 });
 
-test("the loaded session can be renamed, pinned and deleted", async () => {
+test("a draft keeps its ID through the first turn and supports rename, pin and delete", async () => {
   host = await startDaemonHost();
   const sessionId = activeId(host.snapshot);
+  assert.equal(host.snapshot.activeSession?.draft, true);
+  assert.deepEqual(await host.service.listSessions(), []);
   await host.turn("Loaded session");
+  const snapshot = await host.service.poll();
+  assert.equal(activeId(snapshot), sessionId);
+  assert.notEqual(snapshot.activeSession?.draft, true);
+  assert.deepEqual(
+    (await host.service.listSessions()).map((entry) => [entry.sessionId, entry.displayName]),
+    [[sessionId, "Loaded session"]],
+  );
 
   const renamed = await host.service.renameSession(sessionId, "Renamed");
   assert.equal(renamed.activeSession?.displayName, "Renamed");
@@ -252,7 +242,6 @@ test("a fork and a side chat are stored sessions that open by ID", async () => {
     targetPaneId: "side-pane",
     messageId: firstAnswer.id,
   });
-  // The pane keeps the ID it was given when it opened.
   const sideChatId = paneDraft;
   const split = await host.service.syncSplitPaneSessions({
     sessionIds: [forkId, sideChatId],
@@ -264,7 +253,6 @@ test("a fork and a side chat are stored sessions that open by ID", async () => {
     ["assistant", "ok"],
   ]);
 
-  // Side chats are stored but not part of the session list.
   const kinds = Object.fromEntries(host.storedSessions().map((row) => [row.id, row.kind]));
   assert.equal(kinds[forkId], "default");
   assert.equal(kinds[sideChatId], "side-chat");
@@ -325,7 +313,6 @@ test("a rewind goes through the daemon and the session continues from the rewoun
   assert.ok(lastRequest.includes("Two again"));
   assert.ok(!lastRequest.includes('"Two"') && !/Two(?! again)/u.test(lastRequest));
 
-  // The daemon holds the rewound session: a fresh Workbench shows the same conversation.
   await host.restart();
   assert.deepEqual(conversation(await host.service.openSession(sessionId)), expected);
 });
@@ -363,7 +350,7 @@ function lastUserText(request: ScriptedModelRequest): string {
 const answeredTool = (request: ScriptedModelRequest): boolean =>
   request.messages.at(-1)?.role === "tool";
 
-test("todos live in the store: they survive a daemon restart and a rewind restores them", async () => {
+test("restores tool-managed todos across daemon restart and rewind", async () => {
   host = await startDaemonHost({
     model: (request) => {
       if (answeredTool(request)) {
@@ -463,7 +450,6 @@ test("subagent timelines are stored with the session and come back when it is re
   assert.deepEqual(conversation(reopened).at(-1), ["assistant", "Parent answer"]);
   assert.deepEqual(childConversations(host.bundle(sessionId)), live);
 
-  // A reopened session that changes nothing sends no subagent timeline again.
   const since = host.rpcCalls.length;
   await host.settle(sessionId);
   assert.ok(

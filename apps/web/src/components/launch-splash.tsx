@@ -22,15 +22,6 @@ type LaunchSplashProps = {
   onPhaseChange?: (phase: ShellOverlayPhase) => void;
 };
 
-/**
- * First-screen launch: centered brand icon + skeleton-style linear shimmer, fading out once the
- * host is ready.
- * When Blur is enabled, uses the fullscreen overlay tint (`bg-background/70`).
- * On exit, the whole layer (including the background tint) fades out with the container opacity;
- * the app-body below is hidden early by a styles.css rule via opacity and kept rasterized, fading
- * in with a compensation curve during the exit — background and main content thus cross-fade into
- * place instead of a hard cut.
- */
 export function LaunchSplash({
   active,
   useTranslucency = false,

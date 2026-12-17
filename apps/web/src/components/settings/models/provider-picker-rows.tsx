@@ -15,7 +15,6 @@ export type ProviderPickerRow = {
   contribution: ProviderContributionSummaryDto;
 };
 
-/** Maps Daemon-localized provider contributions into sorted picker rows. */
 export function providerRowsFromCatalog(
   catalog: readonly ProviderContributionSummaryDto[],
   locale?: string,
@@ -34,7 +33,6 @@ export function providerRowsFromCatalog(
     .sort((left, right) => left.label.localeCompare(right.label, locale));
 }
 
-/** Live-filters by localized display name or provider ID (case-insensitive). */
 export function filterProviderRows(
   rows: readonly ProviderPickerRow[],
   query: string,
@@ -50,7 +48,6 @@ export function filterProviderRows(
   );
 }
 
-/** Provider row button shared by the settings-page picker and the OOBE list. */
 export function ProviderPickerRowButton({
   row,
   onSelect,

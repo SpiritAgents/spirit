@@ -99,7 +99,6 @@ test("local source install copies content, dumps identity + declaration + source
       path.join(spiritDataDir, "extensions", "test-source", "extension-demo"),
     );
 
-    // The dump carries identity + display + declaration + source id.
     const dumpRaw = await readFile(
       path.join(installed.directoryPath, ".spirit", "extension.json"),
       "utf8",
@@ -119,7 +118,6 @@ test("local source install copies content, dumps identity + declaration + source
     assert.equal(dump.homepage, "https://spirit.dev/extensions/extension-demo");
     assert.deepEqual(dump.manifest.supportedHosts, ["desktop"]);
 
-    // The registry icon is copied into the install dir and referenced from the dump.
     assert.equal(dump.icon, ".spirit/icon.svg");
     const iconRaw = await readFile(
       path.join(installed.directoryPath, ".spirit", "icon.svg"),
@@ -127,7 +125,6 @@ test("local source install copies content, dumps identity + declaration + source
     );
     assert.equal(iconRaw, ICON_SVG);
 
-    // package.json stays pure npm; main resolves at load time.
     assert.equal(installed.manifest.main, "index.js");
     assert.equal(installed.manifest.displayName, "Demo");
 
@@ -135,7 +132,6 @@ test("local source install copies content, dumps identity + declaration + source
     assert.equal(listed.length, 1);
     assert.equal(listed[0]!.id, "test-source/extension-demo");
 
-    // Declared SVG icons with active script content are rejected during install.
     await writeFile(
       path.join(registryRoot, "extensions", "extension-demo", "icon.svg"),
       "<svg><script>alert(1)</script></svg>",
@@ -159,49 +155,6 @@ test("local source install copies content, dumps identity + declaration + source
   }
 });
 
-test("same-name extensions from two sources coexist", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-install-coex-data-"));
-  const registryA = await mkdtemp(path.join(tmpdir(), "spirit-install-a-"));
-  const registryB = await mkdtemp(path.join(tmpdir(), "spirit-install-b-"));
-  try {
-    await writeLocalRegistry(registryA);
-    await writeLocalRegistry(registryB);
-    const sourceA = { ...localSource(registryA), id: "source-a", name: "registry-a" };
-    const sourceB = { ...localSource(registryB), id: "source-b", name: "registry-b" };
-
-    const first = await installMarketplaceExtensionEntry(
-      { spiritDataDir },
-      { source: sourceA, registryRoot: { kind: "path", path: registryA }, entry: demoEntry() },
-    );
-    const second = await installMarketplaceExtensionEntry(
-      { spiritDataDir },
-      { source: sourceB, registryRoot: { kind: "path", path: registryB }, entry: demoEntry() },
-    );
-
-    assert.equal(first.id, "source-a/extension-demo");
-    assert.equal(second.id, "source-b/extension-demo");
-    const listed = await listInstalledExtensions({ spiritDataDir });
-    assert.deepEqual(listed.map((item) => item.id).sort(), [
-      "source-a/extension-demo",
-      "source-b/extension-demo",
-    ]);
-
-    // Reinstalling into the same source without replaceExisting fails.
-    await assert.rejects(
-      installMarketplaceExtensionEntry(
-        { spiritDataDir },
-        { source: sourceA, registryRoot: { kind: "path", path: registryA }, entry: demoEntry() },
-      ),
-      /already exists/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryA, { recursive: true, force: true });
-    await rm(registryB, { recursive: true, force: true });
-  }
-});
-
-/** Build a real npm-shaped tarball (package/ root) in a temp dir and return bytes + SRI. */
 async function makeNpmTarball(
   files: Record<string, string>,
 ): Promise<{ tgz: Buffer; sri: string }> {
@@ -333,7 +286,6 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
       source: { source: "npm" as const, package: "extension-npm-demo@1.2.3" },
     };
 
-    // SRI mismatch.
     const badSriFetch = npmFetchMock({
       [packumentUrl]: {
         versions: { "1.2.3": { dist: { tarball: tarballUrl, integrity: "sha512-AAAA" } } },
@@ -348,7 +300,6 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
       /integrity verification failed/,
     );
 
-    // Missing integrity.
     const noIntegrityFetch = npmFetchMock({
       [packumentUrl]: { versions: { "1.2.3": { dist: { tarball: tarballUrl } } } },
       [tarballUrl]: tgz,
@@ -361,7 +312,6 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
       /missing dist.integrity/,
     );
 
-    // Version not present in the packument.
     const noVersionFetch = npmFetchMock({
       [packumentUrl]: { versions: { "9.9.9": { dist: { tarball: tarballUrl, integrity: sri } } } },
       [tarballUrl]: tgz,

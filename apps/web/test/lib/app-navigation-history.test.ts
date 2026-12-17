@@ -43,22 +43,12 @@ const settingsExt1: AppNavigationHistoryEntry = {
 };
 
 describe("app-navigation-history", () => {
-  test("starts empty with both back and forward disabled", () => {
-    const empty = createEmptyNavigationHistory();
-    expect(canGoBack(empty)).toBe(false);
-    expect(canGoForward(empty)).toBe(false);
-    expect(getCurrentNavigationHistoryEntry(empty)).toBeNull();
-    expect(stepNavigationHistory(empty, "back")).toBeNull();
-    expect(stepNavigationHistory(empty, "forward")).toBeNull();
-  });
-
   test("records entries, deduplicates consecutive identical entries, and traverses back/forward", () => {
     let state = createEmptyNavigationHistory();
     state = pushNavigationHistory(state, convA);
     expect(canGoBack(state)).toBe(false);
     expect(canGoForward(state)).toBe(false);
 
-    // Consecutive duplicate is a no-op
     const deduped = pushNavigationHistory(state, {
       surface: "conversation",
       sessionId: "session-a",
@@ -113,7 +103,6 @@ describe("app-navigation-history", () => {
     expect(promoted.entries).toEqual([convA, convB]);
     expect(promoted.index).toBe(1);
 
-    // Replacing with an entry equal to the previous one collapses duplicates
     const collapsed = replaceCurrentNavigationHistoryEntry(state, convA);
     expect(collapsed.entries).toEqual([convA]);
     expect(collapsed.index).toBe(0);

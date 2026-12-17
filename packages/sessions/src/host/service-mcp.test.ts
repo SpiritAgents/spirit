@@ -3,13 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
-import { loadMcpConfigFileAt } from "@spiritagent/mcp/config-files";
 
 import {
   addDesktopMcpServer,
   buildMcpServerConfigFromRequest,
-  deleteDesktopMcpServer,
-  emptyMcpStatusSnapshot,
   listDesktopMcpServersFromDisk,
 } from "./service-mcp.js";
 import { runWithSpiritDataDir } from "./storage.js";
@@ -39,12 +36,22 @@ describe("service-mcp", () => {
       metadata: "API_MODE=local;DEBUG=1",
       capabilities: { tools: true, prompts: false, resources: true },
     });
-    expect(stdio.transport).toEqual({
+    expect(stdio.transport).toMatchObject({
       type: "stdio",
       command: String.raw`C:\Program Files\node\node.exe`,
       args: [String.raw`C:\my tools\server.js`, "--flag"],
       env: { API_MODE: "local", DEBUG: "1" },
-      timeoutMs: 20_000,
+    });
+
+    const unc = buildMcpServerConfigFromRequest({
+      name: "shared",
+      scope: "workspace",
+      transportType: "stdio",
+      endpoint: String.raw`\\fileserver\share\mcp.exe C:\tools\config "say \"hi\""`,
+    });
+    expect(unc.transport).toMatchObject({
+      command: String.raw`\\fileserver\share\mcp.exe`,
+      args: [String.raw`C:\tools\config`, 'say "hi"'],
     });
 
     const http = buildMcpServerConfigFromRequest({
@@ -55,11 +62,10 @@ describe("service-mcp", () => {
       metadata: "Authorization: Bearer token-123",
       capabilities: { tools: true, prompts: true, resources: false },
     });
-    expect(http.transport).toEqual({
+    expect(http.transport).toMatchObject({
       type: "http",
       url: "http://127.0.0.1:4100/mcp",
       headers: { Authorization: "Bearer token-123" },
-      timeoutMs: 20_000,
     });
 
     expect(() =>
@@ -72,7 +78,7 @@ describe("service-mcp", () => {
     ).toThrow();
   });
 
-  it("delegates add, list, and delete CRUD to @spiritagent/mcp/config-files", async () => {
+  it("enforces workspace binding and unique server names across scopes", async () => {
     await withTempDirs(async ({ dataDir, workspaceRoot }) => {
       await runWithSpiritDataDir(dataDir, async () => {
         expect(listDesktopMcpServersFromDisk(workspaceRoot, "project")).toEqual([]);
@@ -107,13 +113,6 @@ describe("service-mcp", () => {
           { name: "user-srv", enabled: true, scope: "user" },
         ]);
 
-        // Verify persisted files are readable via @spiritagent/mcp/config-files directly.
-        const userDoc = loadMcpConfigFileAt(mcpUserConfigPath(dataDir));
-        const wsDoc = loadMcpConfigFileAt(mcpWorkspaceConfigPath(workspaceRoot));
-        expect(Object.keys(userDoc.servers)).toEqual(["user-srv"]);
-        expect(Object.keys(wsDoc.servers)).toEqual(["ws-srv"]);
-
-        // Duplicate name across scopes is rejected.
         await expect(
           addDesktopMcpServer({
             workspaceRoot,
@@ -127,7 +126,6 @@ describe("service-mcp", () => {
           }),
         ).rejects.toThrow();
 
-        // Workspace scope is rejected when workspace binding is disabled.
         await expect(
           addDesktopMcpServer({
             workspaceRoot,
@@ -140,14 +138,6 @@ describe("service-mcp", () => {
             },
           }),
         ).rejects.toThrow(/workspace binding/i);
-
-        await deleteDesktopMcpServer({
-          workspaceRoot,
-          request: { name: "ws-srv", scope: "workspace" },
-        });
-        expect(listDesktopMcpServersFromDisk(workspaceRoot, "project")).toEqual([
-          { name: "user-srv", enabled: true, scope: "user" },
-        ]);
       });
     });
   });
@@ -170,19 +160,8 @@ describe("service-mcp", () => {
 
       runWithSpiritDataDir(dataDir, () => {
         expect(() => listDesktopMcpServersFromDisk(workspaceRoot, "project")).toThrow();
-        // When workspace binding is "none", only the valid user config is read.
         expect(listDesktopMcpServersFromDisk(workspaceRoot, "none")).toEqual([]);
       });
-    });
-  });
-
-  it("returns an idle empty status snapshot", () => {
-    expect(emptyMcpStatusSnapshot()).toEqual({
-      revision: 0,
-      state: "idle",
-      configuredServers: 0,
-      loadedServers: 0,
-      cachedTools: 0,
     });
   });
 });

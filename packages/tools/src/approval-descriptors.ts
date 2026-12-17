@@ -203,11 +203,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     }
   }
 
-  /**
-   * Structured approval descriptor for a call the host would auto-allow, used to enrich
-   * hook-gated approvals with the same rich form (ToolExecutor.describeApproval). Best-effort:
-   * unresolvable paths or unknown tools return undefined and the hook message stands alone.
-   */
+  /** Unresolvable paths and unsupported tools leave the hook message as the only prompt. */
   async describeApproval(
     request: HostToolRequest<QuestionSpec>,
   ): Promise<ToolApprovalRequest | undefined> {
@@ -413,15 +409,12 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     canonical: string,
     operation: "read_file" | "ls",
   ): Promise<ToolApprovalRequest> {
-    // Best-effort like the diff previews: an unreadable/binary/over-sized target just drops the
-    // content preview, and the approval form falls back to the plain path text.
     let fileContentPreview;
     try {
       fileContentPreview = await buildApprovalFileContentPreview(canonical, operation);
     } catch {
       fileContentPreview = undefined;
     }
-    // Display path: workspace-relative when inside the workspace, else the global absolute path.
     const workspaceRoot = canonicalWorkspaceRoot(this.ctx.workspaceRoot);
     const isInsideWorkspace = isWithinRoot(canonical, workspaceRoot);
     let displayPath = canonical;
@@ -443,9 +436,8 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
   }
 
   /**
-   * Best-effort diff preview for the approval form: the target may vanish or the patch may not
-   * apply between the tool call and the approval decision, so preview failures degrade to the
-   * plain text prompt instead of failing the authorization.
+   * A stale patch or missing target may prevent a preview. Authorization can still use the text
+   * prompt.
    */
   private async approvalFileDiffPreview(
     source: ApprovalFileDiffPreviewSource,
@@ -459,11 +451,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     }
   }
 
-  /**
-   * Current permission rules from `config.json`. The loader caches by file
-   * mtime, so calling it on every authorize is cheap; lint warnings are
-   * logged once per actual load (a reload returns a new warnings array).
-   */
+  /** The loader caches by mtime and returns a new warnings array on each reload. */
   private loadPermissionRules(): PermissionConfig {
     const { config, warnings } = this.permissionConfigLoader();
     if (warnings.length > 0 && warnings !== this.lastLoggedPermissionWarnings) {
@@ -519,9 +507,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       }
       return { kind: "allowed" };
     }
-    // No rule matched: built-in location fallback. Workspace-internal and
-    // Spirit-managed reads did not prompt before permission rules existed, so
-    // the fail-safe ask lands only on paths outside those locations.
     if (this.isAllowedReadLocation(canonical) || foldAskToAllow) {
       return { kind: "allowed" };
     }
@@ -616,11 +601,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     };
   }
 
-  /**
-   * Built-in no-rule fallback for reads: locations that were always readable
-   * without prompting (workspace, Spirit-managed user area, Spirit data
-   * internal dirs). Only consulted when no read_file rule matches.
-   */
+  /** Only applies when no read_file rule matches. */
   private isAllowedReadLocation(canonical: string): boolean {
     return (
       isWithinRoot(canonical, canonicalWorkspaceRoot(this.ctx.workspaceRoot)) ||

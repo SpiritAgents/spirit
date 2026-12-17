@@ -203,7 +203,6 @@ describe("@spiritagent/provider/mcp", () => {
       buildRequestBody: (query: string) => ({ q: query }),
     };
 
-    // Lowercase authorization overrides default Bearer without duplicating the header.
     await executeProviderWebSearch(
       {
         ...baseConfig,
@@ -214,7 +213,6 @@ describe("@spiritagent/provider/mcp", () => {
     );
     expect(capturedHeaders[0]?.get("authorization")).toBe("Token secret-a");
 
-    // Returning undefined removes Authorization cleanly for API-key header providers.
     await executeProviderWebSearch(
       {
         ...baseConfig,
@@ -226,7 +224,6 @@ describe("@spiritagent/provider/mcp", () => {
     expect(capturedHeaders[1]?.has("authorization")).toBe(false);
     expect(capturedHeaders[1]?.get("x-api-key")).toBe("secret-a");
 
-    // Adding an unrelated header keeps default Bearer Authorization intact.
     await executeProviderWebSearch(
       {
         ...baseConfig,

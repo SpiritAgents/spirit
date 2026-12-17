@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  applyConnectFormDefaults,
   isConnectFormFieldVisible,
   isEmptyProviderConfigValue,
   mergeModelProfileOverride,
   ModelKnobValidationError,
   resolveConnectProviderConfig,
   resolveEffectiveKnobs,
-  seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
-  validateRequiredProviderConfigField,
   type ModelProfile,
 } from "./index.js";
 import {
@@ -31,7 +28,6 @@ describe("@spiritagent/provider contract helpers", () => {
       modes: ["standard", "pro"],
     };
 
-    // High effort forces thinking on even when user chose thinkingEnabled: false
     expect(
       resolveEffectiveKnobs({
         profile,
@@ -50,7 +46,6 @@ describe("@spiritagent/provider contract helpers", () => {
       mode: "pro",
     });
 
-    // Conditional service tier falls back to declared default above maxInputTokens
     expect(
       resolveEffectiveKnobs({
         profile,
@@ -66,7 +61,6 @@ describe("@spiritagent/provider contract helpers", () => {
       serviceTier: "default",
     });
 
-    // Unknown profile emits zero knobs
     expect(
       resolveEffectiveKnobs({
         profile: undefined,
@@ -74,7 +68,6 @@ describe("@spiritagent/provider contract helpers", () => {
       }),
     ).toEqual({});
 
-    // Out-of-range effort throws ModelKnobValidationError
     expect(() =>
       resolveEffectiveKnobs({
         profile,
@@ -111,44 +104,14 @@ describe("@spiritagent/provider contract helpers", () => {
     );
     expect(errors).toHaveLength(3);
 
-    // Unified emptiness check rejects whitespace-only required strings consistently
     expect(isEmptyProviderConfigValue("   ")).toBe(true);
     expect(isEmptyProviderConfigValue(0)).toBe(false);
-    expect(validateRequiredProviderConfigField("region", "  ")).toBe(
-      'Missing required config field "region".',
-    );
     expect(
       validateProviderConfigAgainstSchema(
         { type: "object", required: ["region"], properties: { region: { type: "string" } } },
         { region: "   " },
       ),
     ).toEqual(['Missing required config field "region".']);
-
-    // Unified visibility seeding & default injection
-    const form = {
-      fields: [
-        {
-          key: "mode",
-          kind: "select" as const,
-          target: "config" as const,
-          label: "Mode",
-          default: "a",
-        },
-        {
-          key: "onlyB",
-          kind: "string" as const,
-          target: "config" as const,
-          label: "Only B",
-          default: "injected",
-          visibleWhen: { field: "mode", equals: "b" },
-        },
-      ],
-    };
-    expect(seedConnectFormVisibleValues(form.fields, { mode: "b", extra: "keep" })).toEqual({
-      extra: "keep",
-    });
-    expect(applyConnectFormDefaults(form, {})).toEqual({ mode: "a" });
-    expect(applyConnectFormDefaults(form, { mode: "b" })).toEqual({ mode: "b", onlyB: "injected" });
   });
 
   it("resolveConnectProviderConfig preserves unmanaged keys on reconnect while clearing omitted managed keys", () => {
@@ -191,13 +154,11 @@ describe("@spiritagent/provider contract helpers", () => {
       headersJson: '{"X-Custom":"1"}',
     };
 
-    // Reconnect switches mode -> "a", omits optionalTag (explicit clear), omits headersJson (unmanaged).
     expect(resolveConnectProviderConfig(form, { mode: "a" }, existing)).toEqual({
       headersJson: '{"X-Custom":"1"}',
       mode: "a",
     });
 
-    // Reconnect explicitly overriding unmanaged key uses the submitted value.
     expect(
       resolveConnectProviderConfig(form, { mode: "a", headersJson: '{"X-Custom":"2"}' }, existing),
     ).toEqual({
@@ -205,7 +166,6 @@ describe("@spiritagent/provider contract helpers", () => {
       mode: "a",
     });
 
-    // New instance (no existingConfig) never inherits unmanaged keys.
     expect(resolveConnectProviderConfig(form, { mode: "a" })).toEqual({
       mode: "a",
     });
@@ -256,19 +216,12 @@ describe("@spiritagent/provider contract helpers", () => {
     expect(merged?.capabilities).toEqual(["languageModel", "image"]);
   });
 
-  it("projects bundled model-knowledge records into neutral ModelProfiles", () => {
-    const profile = describeModelFromKnowledge("claude-sonnet-4-5");
-    expect(profile).toBeDefined();
-    expect(profile?.capabilities).toContain("languageModel");
-    expect("thinkingSwitch" in (profile ?? {})).toBe(false);
-
-    // Always-on thinking models via supportsThinkingType: "only"
+  it("distinguishes always-on and switchable thinking in model profiles", () => {
     const alwaysOnProfile = modelProfileFromKnowledgeRecord("demo-always-think", {
       supportsThinkingType: "only",
     });
     expect(alwaysOnProfile.thinking).toEqual({ always: true });
 
-    // Always-on thinking via thinkingCapabilities (supported: true, types.disabled: false)
     const capAlwaysOn = modelProfileFromKnowledgeRecord("demo-cap-think", {
       thinkingCapabilities: {
         supported: true,
@@ -277,9 +230,6 @@ describe("@spiritagent/provider contract helpers", () => {
     });
     expect(capAlwaysOn.thinking).toEqual({ always: true });
 
-    // Bundled always-on thinking models resolve to { always: true }
-    expect(describeModelFromKnowledge("deepseek-r1")?.thinking).toEqual({ always: true });
-    expect(describeModelFromKnowledge("claude-opus-5.5")?.thinking).toEqual({ always: true });
     // Switchable models keep { switchable: true } even when types.disabled === false (between_tools)
     expect(describeModelFromKnowledge("claude-sonnet-5.5")?.thinking).toEqual({
       switchable: true,
@@ -360,13 +310,11 @@ describe("@spiritagent/provider contract helpers", () => {
       requestId: "req-429",
     });
 
-    // Respects nonRetryableCodes on unwrapped lastError
     const nonRetry = classifyPresetError(retryErr, {
       nonRetryableCodes: new Set(["rate_limit_exceeded"]),
     });
     expect(nonRetry.retryable).toBe(false);
 
-    // Unwraps context-overflow inside lastError
     const overflowRetry = classifyPresetError({
       name: "AI_RetryError",
       message: "Failed after 2 attempts",

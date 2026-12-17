@@ -408,5 +408,4 @@ export function focusComposerAtEnd(editor: LexicalEditor, segments: RichSegment[
   editor.focus();
 }
 
-// Re-export for tests that assert plain-offset roundtrips on unambiguous caret positions.
 export { plainTextOffsetToCaret };

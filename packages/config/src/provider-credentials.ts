@@ -27,10 +27,6 @@ export interface ProviderCredentialWriteOptions extends ProviderCredentialLockOp
   store?: KeyringStore;
 }
 
-/**
- * Uniform internal keyring account for every provider credential slot (including `apiKey`):
- * `provider::{instanceId}::{slot}` under service `"Spirit"`.
- */
 export function providerUnifiedSlotAccount(instanceId: string, slot: string): string {
   return `provider::${instanceId}::${slot}`;
 }
@@ -102,7 +98,6 @@ export function resolveProviderCredentialSlot(
   );
 }
 
-/** Computes the lock file path `<spiritDataDir>/.locks/provider-cred-<b64url(id)>-<b64url(slot)>.lock`. */
 export function providerCredentialLockPath(
   spiritDataDir: string,
   instanceId: string,
@@ -133,7 +128,6 @@ export async function withProviderCredentialLock<T>(
   });
 }
 
-/** Writes one provider credential slot to the internal keyring under the cross-process lock. */
 export async function setProviderCredentialSlotLocked(
   spiritDataDir: string,
   instanceId: string,
@@ -154,7 +148,6 @@ export async function setProviderCredentialSlotLocked(
   );
 }
 
-/** Deletes one provider credential slot (and any shards) from the internal keyring under lock. */
 export async function deleteProviderCredentialSlotLocked(
   spiritDataDir: string,
   instanceId: string,
@@ -210,7 +203,6 @@ export async function updateProviderCredentialSlotLocked(
   );
 }
 
-/** Deletes every listed credential slot (including shards) for a provider instance under lock. */
 export async function deleteAllProviderInstanceCredentialsLocked(
   spiritDataDir: string,
   instanceId: string,

@@ -2,9 +2,9 @@
 
 import "../components/setup";
 
-import { cleanup, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { useConversationViewState } from "@/hooks/useConversationViewState";
 import type { ConversationAbortShortcutTarget } from "@/lib/conversation-abort-shortcut";
@@ -58,10 +58,6 @@ function createSnapshot({
     ...(subagentViewer ? { subagentViewer } : {}),
   } as unknown as DesktopSnapshot;
 }
-
-afterEach(() => {
-  cleanup();
-});
 
 describe("useConversationViewState split-pane subagent viewer scoping", () => {
   test("non-focused pane session switch does not close focused pane's active subagentViewer", () => {
@@ -117,7 +113,6 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
 
     expect(close).not.toHaveBeenCalled();
 
-    // Non-focused pane switches from session-other-1 to session-other-2.
     rerender(
       <>
         <Pane snapshot={focusedSnapshot} subagentViewActive />
@@ -130,7 +125,6 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
 
     expect(close).not.toHaveBeenCalled();
 
-    // Switching the focused pane's own session DOES close the subagent viewer.
     rerender(
       <>
         <Pane snapshot={createSnapshot({ sessionId: "session-focused-next" })} subagentViewActive />
@@ -208,8 +202,6 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
 
     expect(close).not.toHaveBeenCalled();
 
-    // Once the focused pane's tool call is no longer pending and snapshot.subagentViewer is still absent,
-    // the focused pane closes the viewer once.
     const focusedCompletedWithoutViewerSnapshot = createSnapshot({
       sessionId: "session-focused",
       messages: [

@@ -1,12 +1,8 @@
-// Information section for the extension detail page: label / value rows
-// without a card surface; rows without data are omitted.
-
 import { getElectronShellBridge } from "@/adapters/electron";
 import { useTranslation } from "react-i18next";
 
 import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
 
-/** Display text for a website link: strip the protocol scheme and trailing slashes. */
 function websiteDisplayText(url: string): string {
   return url.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
 }
@@ -27,7 +23,6 @@ export function MarketplaceInformationSection({ item }: { item: DesktopMarketpla
       value: t(`marketplace.categories.${category}`),
     });
   }
-  // Version is always present on a catalog entry.
   rows.push({ key: "version", label: t("marketplace.infoVersion"), value: item.version });
   // The Website row is the project homepage; author.url is the author's own
   // page and stays unused here.

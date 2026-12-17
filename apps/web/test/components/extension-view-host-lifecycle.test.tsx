@@ -65,7 +65,6 @@ test("dismissed hostRequest is not reopened when props change before parent clea
 
   expect(getOpenExtensionView()?.requestId).toBe(baseHostRequest.requestId);
 
-  // Replace onHostResult and extensionsList while the dialog is still open.
   rerender(
     <ExtensionViewHost
       extensionsList={makeExtensionsList("Updated Title")}
@@ -74,7 +73,6 @@ test("dismissed hostRequest is not reopened when props change before parent clea
     />,
   );
 
-  // User closes/resolves the dialog via EXTENSION_PAGE_CLOSE.
   const openView = getOpenExtensionView()!;
   const frame = document.querySelector("iframe")!;
   act(() => {
@@ -97,7 +95,6 @@ test("dismissed hostRequest is not reopened when props change before parent clea
     await Promise.resolve();
   });
 
-  // Must invoke the latest callback, never the stale initial one.
   expect(firstOnHostResult).not.toHaveBeenCalled();
   expect(secondOnHostResult).toHaveBeenCalledTimes(1);
   expect(secondOnHostResult).toHaveBeenCalledWith(baseHostRequest.requestId, { accepted: true });
@@ -113,11 +110,9 @@ test("dismissed hostRequest is not reopened when props change before parent clea
     />,
   );
 
-  // The already-handled hostRequest must stay closed.
   expect(getOpenExtensionView()).toBeNull();
   expect(thirdOnHostResult).not.toHaveBeenCalled();
 
-  // Once parent clears hostRequest and later sends a new requestId, the new request opens normally.
   rerender(
     <ExtensionViewHost
       extensionsList={makeExtensionsList("Another Title")}
@@ -166,12 +161,10 @@ test("StrictMode double-mount does not dismiss a pre-opened global extension vie
     await Promise.resolve();
   });
 
-  // StrictMode simulated unmount+remount must NOT dismiss the open view.
   expect(settled).toBe(false);
   expect(getOpenExtensionView()?.requestId).toBe("strict-req-1");
   expect(document.querySelector("iframe")).toBeTruthy();
 
-  // Real unmount cleanly dismisses the remaining open view.
   unmount();
   await act(async () => {
     await Promise.resolve();
@@ -288,7 +281,6 @@ test("retrying a view without requestUiGrant posts EXTENSION_PAGE_CLOSED to both
     connected: true,
   });
 
-  // Closing the view must send EXTENSION_PAGE_CLOSED to the retried iframe while still connected.
   act(() => {
     closeAllOpenExtensionViews();
   });

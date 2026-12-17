@@ -25,7 +25,7 @@ export interface InstructionDiscoveryContext {
   workspaceRoot: string;
   spiritDataDir: string;
   includeWorkspaceScope?: boolean;
-  /** Defaults to ~/.agents; tests can inject an isolated user-level generic root. */
+  /** Defaults to ~/.agents. */
   userAgentsDir?: string | undefined;
 }
 

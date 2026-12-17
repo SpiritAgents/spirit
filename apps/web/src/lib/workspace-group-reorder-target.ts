@@ -57,7 +57,6 @@ export function clampWorkspaceGroupDragOffsetY(
   return Math.min(maxOffset, Math.max(minOffset, offsetY));
 }
 
-/** Reorder probe point: dragged card header row center (layout + translateY + header row half height) */
 export function computeWorkspaceGroupDragProbeY(
   draggedLayoutTop: number,
   dragOffsetY: number,

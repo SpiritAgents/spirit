@@ -404,7 +404,6 @@ export interface HostExtensionManifest {
   sourceId: string;
   /** Spirit-owned extension name (kebab-case), unique within its source. */
   name: string;
-  /** User-visible display name. */
   displayName: string;
   /** Icon path relative to the install directory. */
   icon?: string;
@@ -415,7 +414,6 @@ export interface HostExtensionManifest {
   keywords?: string[];
   homepage?: string;
   main?: string;
-  /** Hosts the extension declares it can be installed on (cli / desktop). */
   supportedHosts: ExtensionHostKind[];
   activationEvents?: HostExtensionActivationEventName[];
   requestedCapabilities?: HostExtensionRequestedCapability[];
@@ -434,7 +432,6 @@ export interface HostMarketplaceCatalogItem extends HostInstalledExtension {
 
 export type HostExtensionInstallSource = "built-in" | "archive" | "marketplace";
 
-/** Classify an owning marketplace source id into its install-source category. */
 export function installSourceForSourceId(sourceId: string): HostExtensionInstallSource {
   if (sourceId === "built-in") {
     return "built-in";
@@ -466,7 +463,6 @@ export interface HostExtensionRegistryEntry {
 export interface HostInstalledExtension {
   /** Composite identity: `<sourceId>/<name>`. */
   id: string;
-  /** Owning marketplace source id. */
   sourceId: string;
   /** Install path relative to the extensions directory: `<sourceId>/<name>`. */
   relativePath: string;

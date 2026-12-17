@@ -174,9 +174,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isDesktopToolRequest(value: unknown): value is DesktopToolRequest {
-  // DesktopToolRequest is a heterogeneous union (host tools with `name`, MCP resource fetches
-  // with `kind: "fetchMcpResource"`, and schema-error stubs). `isRuntimeToolExecution` validates
-  // the surrounding `toolCallId`, `toolName`, `output`, and `failed` fields.
+  // Host tools, MCP fetches and schema errors have no shared discriminator. Validate the enclosing execution.
   return isPlainRecord(value);
 }
 
@@ -1216,8 +1214,7 @@ export class RemoteDesktopRuntime {
         this.thinkingTextStore = event.text;
         break;
       case "assistant-thinking-segment-finalized":
-        // Align with the embedded runtime (agent-core runtime/streaming.ts): clear the staging buffer as
-        // soon as thinking finalizes, otherwise synthesizeLocalPendingAux reuses the previous thinking segment as the next placeholder detailText.
+        // Clear finalized text before the next placeholder can reuse it as live thinking.
         this.thinkingTextStore = "";
         break;
       case "remove-pending-assistant":

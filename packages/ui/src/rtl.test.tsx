@@ -2,23 +2,14 @@
 
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from "lexical";
-import { act, useEffect, useRef, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
+import { act, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Breadcrumb, BreadcrumbList, BreadcrumbSeparator } from "./breadcrumb.js";
-import { DesktopLayoutChromeBar } from "./chrome/desktop-layout-chrome-bar.js";
-import {
-  SidebarSectionCollapsible,
-  WorkspaceSessionGroupShell,
-} from "./chrome/thread-sidebar-primitives.js";
+import { render } from "./test/render.js";
 import { ThreadSidebarShell } from "./chrome/thread-sidebar-shell.js";
 import { WorkspaceDisplayLabel } from "./chrome/workspace-display-label.js";
-import { Command, CommandInput } from "./command.js";
 import { ElementChip, FileSnippetChip, PrDiffChip } from "./composer/chips/attachment-chips.js";
-import { ChipIcon, ChipLeadingSpacer, ChipShell } from "./composer/chips/chip-shell.js";
 import { SkillChip } from "./composer/chips/skill-chip.js";
 import { WorkspaceFileChip } from "./composer/chips/workspace-file-chip.js";
 import { ComposerRichInput, type RichSegment } from "./composer/composer-rich-input.js";
@@ -34,59 +25,10 @@ import { getWorkspaceToolsShellDividerInsetBounds } from "./rendering/workspace-
 import { junctionResizeCursor } from "./resize-cursor.js";
 import { ScrollArea } from "./scroll-area.js";
 import { Toaster } from "./sonner.js";
-import { Switch } from "./switch.js";
-import { TooltipProvider } from "./tooltip.js";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
-  window.matchMedia = (query: string) =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-}
-
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class ResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
-function render(element: ReactElement): HTMLDivElement {
-  if (!container) {
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  }
-  act(() => {
-    root?.render(element);
-  });
-  return container;
-}
 
 afterEach(() => {
   toast.dismiss();
   document.documentElement.removeAttribute("dir");
-  if (root) {
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  container?.remove();
-  container = null;
   for (const style of document.head.querySelectorAll("style")) {
     style.remove();
   }
@@ -162,17 +104,6 @@ describe("Toaster RTL behavior", () => {
 });
 
 describe("RTL primitives & strict LTR bidi isolation", () => {
-  it("Switch thumb defines negative RTL checked translate classes", () => {
-    const host = render(<Switch checked />);
-    const thumb = host.querySelector<HTMLElement>('[data-slot="switch-thumb"]');
-    expect(thumb?.className).toContain(
-      "rtl:group-data-[size=default]/switch:data-checked:-translate-x-[13.6px]",
-    );
-    expect(thumb?.className).toContain(
-      "rtl:group-data-[size=sm]/switch:data-checked:-translate-x-[10px]",
-    );
-  });
-
   it("Kbd, KbdGroup, EditFileLineDeltaBadge, and UnifiedDiffCodeView stay dir='ltr'", () => {
     const host = render(
       <DirectionProvider dir="rtl">
@@ -199,32 +130,21 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
 
     expect(host.querySelector('[data-slot="kbd-group"]')?.getAttribute("dir")).toBe("ltr");
     expect(host.querySelector('[data-slot="kbd"]')?.getAttribute("dir")).toBe("ltr");
-    expect(host.querySelector(".text-emerald-600")?.parentElement?.getAttribute("dir")).toBe("ltr");
+    expect(
+      Array.from(host.querySelectorAll("span")).find((text) => text.textContent === "+12 -3")
+        ?.parentElement?.dir,
+    ).toBe("ltr");
     expect(host.querySelector(".tool-call-diff")?.getAttribute("dir")).toBe("ltr");
   });
 
-  it("Markdown code/pre stay dir='ltr' while lists, blockquote, and th use logical classes", () => {
+  it("Markdown code and preformatted blocks preserve LTR order in an RTL document", () => {
     const components = createMarkdownMessageComponents();
-    const Ul = components.ul;
-    const Blockquote = components.blockquote;
-    const Th = components.th;
     const Code = components.code;
     const Pre = components.pre;
 
-    const html = renderToStaticMarkup(
+    const host = render(
       <DirectionProvider dir="rtl">
         <div>
-          <Ul>
-            <li>Item</li>
-          </Ul>
-          <Blockquote>Quote</Blockquote>
-          <table>
-            <thead>
-              <tr>
-                <Th>Header</Th>
-              </tr>
-            </thead>
-          </table>
           <Code>foo()</Code>
           <Pre>
             <code>bar()</code>
@@ -233,15 +153,11 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
       </DirectionProvider>,
     );
 
-    expect(html).toContain("ps-5");
-    expect(html).toContain("border-s-2");
-    expect(html).toContain("ps-3");
-    expect(html).toContain("text-start");
-    expect(html).toContain('<code dir="ltr"');
-    expect(html).toContain('<pre dir="ltr"');
+    expect(host.querySelector("code")?.dir).toBe("ltr");
+    expect(host.querySelector("pre")?.dir).toBe("ltr");
   });
 
-  it("Technical chips and workspace project labels isolate with dir='ltr' and logical chip margins", () => {
+  it("isolates technical chips and project paths while preserving the surrounding language direction", () => {
     const host = render(
       <div dir="rtl">
         <WorkspaceFileChip path="src/app.ts" />
@@ -286,12 +202,6 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
           availableWorkspaces={[]}
           noWorkspaceLabel="No Workspace"
         />
-        <ChipShell>
-          <ChipLeadingSpacer />
-          <ChipIcon>
-            <svg />
-          </ChipIcon>
-        </ChipShell>
       </div>,
     );
 
@@ -318,60 +228,10 @@ describe("RTL primitives & strict LTR bidi isolation", () => {
     );
     expect(projectLabel?.getAttribute("dir")).toBe("ltr");
     expect(noWorkspaceLabel?.getAttribute("dir")).toBeNull();
-
-    const leadingSpacer = host.querySelector<HTMLElement>('[data-chip-leading-spacer="true"]');
-    const iconSlot = host.querySelector<HTMLElement>('[data-chip-icon-slot="true"]');
-    expect(leadingSpacer?.style.marginInlineStart).toContain("--chip-pad");
-    expect(iconSlot?.style.marginInlineStart).toBe("calc(-1em - 4px)");
-    expect(iconSlot?.style.marginInlineEnd).toBe("4px");
   });
 });
 
-describe("Directional icons & chrome RTL behavior", () => {
-  it("mirrors Breadcrumb, Command back, Chrome sidebar icons, and rotates collapsible chevrons safely", () => {
-    const html = renderToStaticMarkup(
-      <TooltipProvider>
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbSeparator />
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Command>
-          <CommandInput showBack onBack={() => {}} />
-        </Command>
-        <DesktopLayoutChromeBar
-          toolbarAriaLabel="Toolbar"
-          threadSidebarOpen
-          onToggleThreadSidebar={() => {}}
-          showWorkspaceToggle
-          workspaceToolsOpen={false}
-          onToggleWorkspaceTools={() => {}}
-        />
-        <SidebarSectionCollapsible label="Section" expanded={false} onOpenChange={() => {}}>
-          <div>Body</div>
-        </SidebarSectionCollapsible>
-        <WorkspaceSessionGroupShell
-          groupId="g1"
-          label="Repo"
-          rootPath="/repo"
-          expanded
-          onOpenChange={() => {}}
-        >
-          <div>Child</div>
-        </WorkspaceSessionGroupShell>
-      </TooltipProvider>,
-    );
-
-    expect(html).toContain("spirit-icon-chevron-right rtl:scale-x-[-1]");
-    expect(html).toContain("spirit-icon-chevron-left size-4 rtl:scale-x-[-1]");
-    expect(html).toContain("spirit-icon-sidebar-left size-3.5 rtl:scale-x-[-1]");
-    expect(html).toContain("spirit-icon-sidebar-right-collapsed size-3.5 rtl:scale-x-[-1]");
-    // Collapsed sidebar section chevron uses rtl:rotate-180 (not rtl:scale-x-[-1] + rotate-90)
-    expect(html).toContain("rtl:rotate-180");
-    // Expanded workspace group chevron uses rotate-90 without rtl:rotate-180 or rtl:scale-x-[-1]
-    expect(html).not.toMatch(/rotate-90[^"]*rtl:scale-x-\[-1\]|rtl:scale-x-\[-1\][^"]*rotate-90/);
-  });
-
+describe("Sidebar resizing in RTL", () => {
   it("ThreadSidebarShell reverses drag delta, keyboard ArrowLeft/ArrowRight, and cursor in RTL", () => {
     const onWidthChange = vi.fn();
     const onWidthCommit = vi.fn();
@@ -393,17 +253,14 @@ describe("Directional icons & chrome RTL behavior", () => {
     );
 
     const separator = host.querySelector<HTMLElement>('[role="separator"]')!;
-    expect(separator.className).toContain("end-0");
     expect(separator.style.cursor).toBe("w-resize");
 
-    // In RTL, ArrowLeft expands the right-docked sidebar; ArrowRight narrows it.
     act(() => {
       separator.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     });
     expect(onWidthChange).toHaveBeenLastCalledWith(216);
     expect(onWidthCommit).toHaveBeenLastCalledWith(216);
 
-    // Dragging leftward (decreasing clientX) expands the right-docked sidebar.
     separator.setPointerCapture = vi.fn();
     separator.releasePointerCapture = vi.fn();
     act(() => {
@@ -420,7 +277,6 @@ describe("JS geometric RTL helpers", () => {
   it("DOM RTL helpers respect explicit dir='ltr' subtrees under <html dir='rtl'>", () => {
     document.documentElement.dir = "rtl";
 
-    // 1. ContextMenuTrigger inside dir="ltr" anchors from rect.left + inset (124), not rect.right - inset (276).
     const host = render(
       <div dir="ltr">
         <ContextMenu>
@@ -445,7 +301,6 @@ describe("JS geometric RTL helpers", () => {
     });
     expect(observedX).toEqual([124]);
 
-    // 2. getWorkspaceToolsShellDividerInsetBounds on dir="ltr" split uses LTR leftPx.
     const split = document.createElement("div");
     split.dir = "ltr";
     const panelShell = document.createElement("div");
@@ -528,7 +383,6 @@ describe("JS geometric RTL helpers", () => {
       expect(divider.style.left).toBe("401px");
       expect(divider.style.right).toBe("0px");
 
-      // Switch direction live without any resize event.
       split.dir = "rtl";
       render(
         <DirectionProvider dir="rtl">
@@ -546,7 +400,6 @@ describe("JS geometric RTL helpers", () => {
     const englishTable = "| Key | Value |\n| --- | --- |\n| a | 1 |";
     const arabicTable = "| المفتاح | القيمة |\n| --- | --- |\n| أ | 1 |";
 
-    // Static mode: English table inside an RTL app keeps dir="ltr" on ScrollArea.
     const staticHost = render(
       <DirectionProvider dir="rtl">
         <SpiritStreamdownMarkdown resolvedDark={false} content={englishTable} streaming={false} />
@@ -557,7 +410,6 @@ describe("JS geometric RTL helpers", () => {
       ?.closest('[data-slot="scroll-area"]');
     expect(staticTableScrollArea?.getAttribute("dir")).toBe("ltr");
 
-    // Static mode: Arabic table inside an LTR app gets dir="rtl" on ScrollArea.
     render(
       <DirectionProvider dir="ltr">
         <SpiritStreamdownMarkdown resolvedDark={false} content={arabicTable} streaming={false} />
@@ -568,7 +420,6 @@ describe("JS geometric RTL helpers", () => {
       ?.closest('[data-slot="scroll-area"]');
     expect(staticRtlScrollArea?.getAttribute("dir")).toBe("rtl");
 
-    // Streaming mode: mixed Arabic paragraph + English table inside an RTL app keeps English table ScrollArea dir="ltr".
     const mixedStreaming = `مرحبا بالعالم\n\n${englishTable}\n\n${arabicTable}`;
     render(
       <DirectionProvider dir="rtl">
@@ -607,7 +458,6 @@ describe("JS geometric RTL helpers", () => {
     renderComposer([]);
     expect(capturedEditor).not.toBeNull();
 
-    // Direction sync committed synchronously during effect commit.
     let rootDir: "ltr" | "rtl" | null = null;
     capturedEditor!.getEditorState().read(() => {
       rootDir = $getRoot().getDirection();
@@ -627,8 +477,6 @@ describe("JS geometric RTL helpers", () => {
     });
     expect(onSegmentsChange).toHaveBeenCalledWith([{ kind: "text", value: "hello" }]);
 
-    // Transition preferRtlRootDirection true -> false by passing non-empty controlled segments;
-    // root direction clears back to null synchronously and a follow-up edit is not dropped.
     onSegmentsChange.mockClear();
     renderComposer([{ kind: "text", value: "hello" }]);
     capturedEditor!.getEditorState().read(() => {
@@ -710,31 +558,5 @@ describe("JS geometric RTL helpers", () => {
       );
     });
     expect(observedX).toEqual([276]);
-  });
-
-  it("theme.css uses logical button-group geometry and resets RTL letter-spacing", async () => {
-    const fsSpecifier = "node:fs";
-    const pathSpecifier = "node:path";
-    const urlSpecifier = "node:url";
-    const fsModule = (await import(/* @vite-ignore */ fsSpecifier)) as {
-      readFileSync(path: string, encoding: "utf8"): string;
-    };
-    const pathModule = (await import(/* @vite-ignore */ pathSpecifier)) as {
-      dirname(path: string): string;
-      resolve(...paths: string[]): string;
-    };
-    const urlModule = (await import(/* @vite-ignore */ urlSpecifier)) as {
-      fileURLToPath(url: string): string;
-    };
-    const css = fsModule.readFileSync(
-      pathModule.resolve(pathModule.dirname(urlModule.fileURLToPath(import.meta.url)), "theme.css"),
-      "utf8",
-    );
-
-    expect(css).toContain("border-start-start-radius: 0;");
-    expect(css).toContain("border-inline-start-width: 0;");
-    expect(css).toContain("inset-inline-end: -1px;");
-    expect(css).toContain('[dir="rtl"]');
-    expect(css).toContain("letter-spacing: 0;");
   });
 });

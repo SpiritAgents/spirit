@@ -83,7 +83,6 @@ type LocalSurface = {
   interactive: boolean;
   element: SpiritWebviewTag;
   lastSize?: { width: number; height: number };
-  /** An extension debugger drives the view; see layoutSurface. */
   automated?: boolean;
 };
 

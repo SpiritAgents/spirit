@@ -13,7 +13,6 @@ import {
 } from "./local-file-attachments.js";
 import { cn } from "../cn.js";
 
-/** Matches the desktop's floating preview-action styling hook (kept as a stable class handle). */
 const LOCAL_IMAGE_FLOATING_ACTION_BUTTON_CLASS = "spirit-floating-action-button";
 
 export type { ComposerLocalFileAttachmentView };

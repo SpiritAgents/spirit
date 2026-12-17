@@ -33,7 +33,6 @@ export type DesktopLayoutChromeBarProps = {
   workspaceToolsChromePinned?: boolean;
   /** Fade center breadcrumb and trailing controls while tools panel is fullscreen. */
   workspaceToolsFullScreen?: boolean;
-  /** Center breadcrumb or session header content. */
   breadcrumb?: ReactNode;
   /** Optional controls rendered before the workspace tools toggle (e.g. split/session menu). */
   trailingLeadingSlot?: ReactNode;

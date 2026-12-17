@@ -1,11 +1,4 @@
-/**
- * `extension-toolkit check <dir>`: validate an extension package directory (or
- * an installed extension directory carrying `.spirit/extension.json`).
- *
- * A bare package ships no manifest — the declaration lives in the registry
- * entry — so package mode validates everything that is present. Dump mode has
- * the declaration and runs the full declared-vs-content check.
- */
+// Bare packages have no manifest. Check the files present and enforce declared contributions only for dumps.
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -64,7 +57,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Run `check` and turn a thrown error into a finding; returns undefined when clean. */
 function capture(pathLabel: string, check: () => void): CheckFinding | undefined {
   try {
     check();
@@ -177,11 +169,6 @@ export async function checkDeclaredContributionPointIcons(
   return findings;
 }
 
-/**
- * Declared-vs-content check with fs readers rooted at `dir`. Shared by the
- * package command (dump mode) and the marketplace command (per local entry);
- * not part of the library's public API.
- */
 export async function checkDeclaredContributions(
   dir: string,
   contributes: MarketplaceInstructionContributionDeclarations | undefined,
@@ -224,7 +211,6 @@ export async function checkExtensionPackage(dir: string): Promise<CheckFinding[]
   return checkBarePackage(dir);
 }
 
-/** Dump mode: an installed extension directory with `.spirit/extension.json`. */
 async function checkInstalledExtension(dir: string, dumpRaw: string): Promise<CheckFinding[]> {
   const dumpRelativePath = `${MARKETPLACE_SPIRIT_DIR_NAME}/${EXTENSION_DUMP_FILE_NAME}`;
   let dump;
@@ -251,7 +237,6 @@ async function checkInstalledExtension(dir: string, dumpRaw: string): Promise<Ch
   return findings;
 }
 
-/** Package mode: a bare extension package; validate everything that exists. */
 async function checkBarePackage(dir: string): Promise<CheckFinding[]> {
   const findings: CheckFinding[] = [];
 

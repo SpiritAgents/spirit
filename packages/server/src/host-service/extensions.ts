@@ -177,7 +177,6 @@ export const extensionHandlers: HostRpcHandlerMap = {
     return serializeListedHostExtension(item);
   },
 
-  // ------------------------------------------- marketplace sources (multi-source)
   "host.listMarketplaceSources": async (params, ctx) => {
     const context = ctx.marketplaceHostContext(optionalLocale(params));
     const sources = await listAllMarketplaceSources(context);

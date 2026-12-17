@@ -244,7 +244,6 @@ test("publish rejects a package that fails check and writes nothing", async () =
     "package.json": '{"name": "demo-ext", "version": "1.2.0"}\n',
     ".spirit/extension.json": dumpJson(),
     "icon.svg": VALID_ICON,
-    // Declared skills contribution but no skills directory.
   });
   const marketplaceDir = await marketplaceWith([OTHER_ENTRY]);
   const before = await readFile(path.join(marketplaceDir, ".spirit", "marketplace.json"), "utf8");

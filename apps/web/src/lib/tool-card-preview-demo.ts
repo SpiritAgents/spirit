@@ -8,11 +8,6 @@ import {
 import { formatLazyToolCallDetail } from "@spiritagent/api/lib/lazy-tool-call-display";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
-/**
- * UI-only demo: one completed tool card per agent tool, mirroring the snapshots the host writes
- * into the conversation timeline. Cards render through the real MinimalToolCallCard, so the
- * collapsed summary lines and expanded details always match the real conversation area.
- */
 export const TOOL_CARD_PREVIEW_DEMO_WORKSPACE = "/workspace/demo-project";
 export const TOOL_CARD_PREVIEW_DEMO_IMAGE_PATH = `${TOOL_CARD_PREVIEW_DEMO_WORKSPACE}/out/approval-frame-mock.png`;
 export const TOOL_CARD_PREVIEW_DEMO_SOLID_BLACK_IMAGE_PATH = `${TOOL_CARD_PREVIEW_DEMO_WORKSPACE}/out/solid-black-mock.png`;
@@ -110,7 +105,6 @@ const DEMO_ASK_QUESTIONS_ARGS = {
   ],
 };
 
-// The runtime answers ask_questions with JSON.stringify of the result (selected option ids).
 const DEMO_ASK_QUESTIONS_OUTPUT = JSON.stringify(
   {
     status: "answered",
@@ -510,7 +504,6 @@ export function buildToolCardPreviewDemoTools(): ToolBlockSnapshot[] {
       outputExcerpt: "[dream]\naction: dream_record\nid: demo-dream-approval-frames",
     },
     {
-      // Permanently generating: the running phase keeps the shimmer placeholder up.
       toolCallId: "demo-generate-image-loading",
       toolName: "generate_image",
       phase: "running",

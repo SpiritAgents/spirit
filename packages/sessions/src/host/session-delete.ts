@@ -54,9 +54,8 @@ export async function deleteSessionCommand(
       : visibleSessionIds;
     const needsSuccessor = wasActive || !registry.hasActive();
 
-    // Preload the successor: finish loading it before removing the old bundle,
-    // so that "remove old bundle → establish new active" below completes atomically and synchronously,
-    // avoiding a dangling activeId across an await (the throttled snapshot timer firing in the await gap would crash in requireActive).
+    // Load the successor first. A snapshot timer firing between removal and activation
+    // would otherwise read a dangling active session ID.
     let successor: SessionBundle | undefined;
     if (needsSuccessor && deletedFromMultiPane) {
       for (const visibleId of nextVisible) {

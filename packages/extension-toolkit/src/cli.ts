@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * extension-toolkit CLI. Thin shell over the command modules: argument
- * parsing, output, exit codes. oxlint-style contract for CI: findings on
- * stdout, one per line, non-zero exit when any finding exists.
- *
- * Output uses process.stdout/stderr.write directly: the repo lints
- * console.log out of packages, and explicit streams give exact control.
- */
 
 import path from "node:path";
 import { parseArgs } from "node:util";

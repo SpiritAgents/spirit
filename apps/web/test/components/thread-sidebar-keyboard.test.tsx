@@ -2,9 +2,10 @@
 
 import "./setup";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
+import i18n from "@/lib/i18n";
 import { ThreadSidebar } from "@/components/thread-sidebar";
 import { installMacControlEnterActivationGuard } from "@spiritagent/ui/context-menu";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
@@ -19,32 +20,8 @@ vi.mock("@/hooks/useHostApi", () => ({
   }),
 }));
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
 beforeEach(() => {
   localStorage.clear();
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 const USER_HOME = "/home/demo";
@@ -106,8 +83,8 @@ function createSessions(): SessionListItem[] {
   ];
 }
 
-function renderSidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> = {}) {
-  return render(
+function sidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> = {}) {
+  return (
     <TooltipProvider delayDuration={0}>
       <ThreadSidebar
         narrow={false}
@@ -123,59 +100,40 @@ function renderSidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> =
         onRemoveWorkspace={vi.fn()}
         {...overrides}
       />
-    </TooltipProvider>,
+    </TooltipProvider>
   );
 }
 
-test("pinned and no-workspace lists sit inside collapsible content and accept roving focus entry", async () => {
-  renderSidebar();
+function renderSidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> = {}) {
+  return render(sidebar(overrides));
+}
 
-  const pinnedHeader = screen.getByRole("button", { name: "Pinned" });
-  const pinnedNav = screen.getByRole("navigation", { name: "Pinned" });
-  const pinnedAlpha = screen.getByRole("button", { name: "Pinned Alpha" });
-  const pinnedBeta = screen.getByRole("button", { name: "Pinned Beta" });
+test.each([
+  { section: "Pinned", first: "Pinned Alpha", second: "Pinned Beta", back: "ArrowUp" },
+  { section: "No Workspace", first: "Unbound Alpha", second: "Unbound Beta", back: "Home" },
+])(
+  "$section supports roving focus independently of its header",
+  async ({ section, first, second, back }) => {
+    renderSidebar();
+    const header = screen.getByRole("button", { name: section });
+    const nav = screen.getByRole("navigation", { name: section });
+    const alpha = within(nav).getByRole("button", { name: first });
+    const beta = within(nav).getByRole("button", { name: second });
 
-  expect(pinnedHeader.tabIndex).toBe(0);
-  expect(pinnedHeader.closest("nav")).toBeNull();
-  expect(pinnedNav.closest('[data-slot="animated-collapse-content"]')).not.toBeNull();
-  expect(pinnedNav.tabIndex).toBe(0);
+    expect(header.tabIndex).toBe(0);
+    expect(nav.tabIndex).toBe(0);
+    act(() => nav.focus());
+    expect(document.activeElement).toBe(alpha);
 
-  act(() => {
-    pinnedNav.focus();
-  });
-  expect(document.activeElement).toBe(pinnedAlpha);
+    fireEvent.keyDown(alpha, { key: "ArrowDown" });
+    await flushRovingFocus();
+    expect(document.activeElement).toBe(beta);
 
-  fireEvent.keyDown(pinnedAlpha, { key: "ArrowDown" });
-  await flushRovingFocus();
-  expect(document.activeElement).toBe(pinnedBeta);
-
-  fireEvent.keyDown(pinnedBeta, { key: "ArrowUp" });
-  await flushRovingFocus();
-  expect(document.activeElement).toBe(pinnedAlpha);
-
-  const noWorkspaceHeader = screen.getByRole("button", { name: "No Workspace" });
-  const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
-  const unboundAlpha = screen.getByRole("button", { name: "Unbound Alpha" });
-  const unboundBeta = screen.getByRole("button", { name: "Unbound Beta" });
-
-  expect(noWorkspaceHeader.tabIndex).toBe(0);
-  expect(noWorkspaceHeader.closest("nav")).toBeNull();
-  expect(unboundNav.closest('[data-slot="animated-collapse-content"]')).not.toBeNull();
-  expect(unboundNav.tabIndex).toBe(0);
-
-  act(() => {
-    unboundNav.focus();
-  });
-  expect(document.activeElement).toBe(unboundAlpha);
-
-  fireEvent.keyDown(unboundAlpha, { key: "ArrowDown" });
-  await flushRovingFocus();
-  expect(document.activeElement).toBe(unboundBeta);
-
-  fireEvent.keyDown(unboundBeta, { key: "Home" });
-  await flushRovingFocus();
-  expect(document.activeElement).toBe(unboundAlpha);
-});
+    fireEvent.keyDown(beta, { key: back });
+    await flushRovingFocus();
+    expect(document.activeElement).toBe(alpha);
+  },
+);
 
 test("entering pinned or no-workspace lists focuses the active session when selected", () => {
   const { rerender } = renderSidebar({ activeSessionId: "pinned-2" });
@@ -186,23 +144,7 @@ test("entering pinned or no-workspace lists focuses the active session when sele
   });
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pinned Beta" }));
 
-  rerender(
-    <TooltipProvider delayDuration={0}>
-      <ThreadSidebar
-        narrow={false}
-        userHomeDirectory={USER_HOME}
-        sessions={createSessions()}
-        activeSessionId="unbound-2"
-        onSelectSession={vi.fn()}
-        onNewThread={vi.fn()}
-        onOpenSettings={vi.fn()}
-        onTogglePinSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onDeleteSession={vi.fn()}
-        onRemoveWorkspace={vi.fn()}
-      />
-    </TooltipProvider>,
-  );
+  rerender(sidebar({ activeSessionId: "unbound-2" }));
 
   const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
   act(() => {
@@ -211,14 +153,14 @@ test("entering pinned or no-workspace lists focuses the active session when sele
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Unbound Beta" }));
 });
 
-test("collapsing pinned or no-workspace keeps the header tabbable and hides list focus until re-expanded", () => {
+test("collapsing Pinned keeps its header tabbable and hides navigation until re-expanded", () => {
   renderSidebar();
 
   const pinnedHeader = screen.getByRole("button", { name: "Pinned" });
   fireEvent.click(pinnedHeader);
   expect(pinnedHeader.getAttribute("aria-expanded")).toBe("false");
-  const pinnedContent = document.getElementById(pinnedHeader.getAttribute("aria-controls")!);
-  expect(pinnedContent?.getAttribute("data-state")).toBe("closed");
+  expect(pinnedHeader.tabIndex).toBe(0);
+  expect(screen.queryByRole("navigation", { name: "Pinned" })).toBeNull();
 
   fireEvent.click(pinnedHeader);
   expect(pinnedHeader.getAttribute("aria-expanded")).toBe("true");
@@ -249,7 +191,6 @@ test("Shift+F10 and ContextMenu key open the row context menu on focused session
   });
   expect(document.activeElement).toBe(pinnedAlpha);
 
-  // Opening via Shift+F10 works without adding visible overflow buttons.
   fireEvent.keyDown(pinnedAlpha, { key: "F10", shiftKey: true });
 
   const unpinItem = await screen.findByRole("menuitem", { name: "Unpin" });
@@ -259,7 +200,6 @@ test("Shift+F10 and ContextMenu key open the row context menu on focused session
   fireEvent.click(unpinItem);
   expect(onTogglePinSession).toHaveBeenCalledWith("pinned-1", false);
 
-  // ContextMenu key also opens the workspace group context menu.
   const workspaceRow = screen.getByRole("button", { name: "alpha" });
   act(() => {
     workspaceRow.focus();
@@ -285,16 +225,7 @@ test("macOS Control+Enter opens row context menus without activating session, wo
     });
     expect(document.activeElement).toBe(pinnedAlpha);
 
-    const sessionKeyDown = new KeyboardEvent("keydown", {
-      key: "Enter",
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    act(() => {
-      pinnedAlpha.dispatchEvent(sessionKeyDown);
-    });
-    expect(sessionKeyDown.defaultPrevented).toBe(true);
+    expect(fireEvent.keyDown(pinnedAlpha, { key: "Enter", ctrlKey: true })).toBe(false);
     expect(onSelectSession).not.toHaveBeenCalled();
     expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeTruthy();
 
@@ -305,39 +236,76 @@ test("macOS Control+Enter opens row context menus without activating session, wo
     act(() => {
       workspaceRow.focus();
     });
-    const workspaceKeyDown = new KeyboardEvent("keydown", {
-      key: "Enter",
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    act(() => {
-      workspaceRow.dispatchEvent(workspaceKeyDown);
-    });
-    expect(workspaceKeyDown.defaultPrevented).toBe(true);
+    expect(fireEvent.keyDown(workspaceRow, { key: "Enter", ctrlKey: true })).toBe(false);
     expect(workspaceRow.getAttribute("aria-expanded")).toBe(expandedBefore);
     expect(await screen.findByRole("menuitem", { name: "Remove" })).toBeTruthy();
 
     fireEvent.keyDown(document.activeElement ?? workspaceRow, { key: "Escape" });
 
-    // Non-context-menu sidebar buttons (like Pinned section header) also prevent default on Control+Enter.
     const pinnedHeader = screen.getByRole("button", { name: "Pinned" });
     act(() => {
       pinnedHeader.focus();
     });
-    const headerKeyDown = new KeyboardEvent("keydown", {
-      key: "Enter",
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    act(() => {
-      pinnedHeader.dispatchEvent(headerKeyDown);
-    });
-    expect(headerKeyDown.defaultPrevented).toBe(true);
+    expect(fireEvent.keyDown(pinnedHeader, { key: "Enter", ctrlKey: true })).toBe(false);
     expect(screen.queryByRole("menu")).toBeNull();
   } finally {
     disposeGuard();
     platformSpy.mockRestore();
   }
+});
+
+test("the active session suppresses blocked and completed announcements while background rows expose their status", () => {
+  const sessions = createSessions().map((session) => ({
+    ...session,
+    isBusy: session.sessionId === "pinned-1",
+    isBlocked: session.sessionId === "ws-1" || session.sessionId === "ws-2",
+  }));
+  renderSidebar({ sessions, unseenCompletedSessionIds: new Set(["ws-1", "unbound-1"]) });
+  const active = screen.getByRole("button", { name: "Workspace Thread 1" });
+  expect(within(active).queryByRole("status")).toBeNull();
+  for (const [title, label] of [
+    ["Pinned Alpha", "common.running"],
+    ["Workspace Thread 2", "threadSidebar.threadBlocked"],
+    ["Unbound Alpha", "threadSidebar.threadCompleted"],
+  ] as const) {
+    const name = i18n.t(label);
+    const button = screen.getByRole("button", { name: `${title}, ${name}` });
+    within(button).getByRole("status", { name });
+  }
+});
+
+test("right-clicking session rows toggles pin across sections without rename or delete access", async () => {
+  const onTogglePinSession = vi.fn();
+  renderSidebar({
+    onTogglePinSession,
+    onRenameSession: undefined,
+    onDeleteSession: undefined,
+    onRemoveWorkspace: undefined,
+  });
+  fireEvent.contextMenu(screen.getByRole("button", { name: "alpha" }));
+  expect(screen.queryByRole("menu")).toBeNull();
+  for (const [name, sessionId, pinned] of [
+    ["Pinned Alpha", "pinned-1", false],
+    ["Workspace Thread 1", "ws-1", true],
+    ["Unbound Alpha", "unbound-1", true],
+  ] as const) {
+    fireEvent.contextMenu(screen.getByRole("button", { name }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: pinned ? "Pin" : "Unpin" }));
+    expect(onTogglePinSession).toHaveBeenLastCalledWith(sessionId, pinned);
+  }
+});
+
+test("workspace actions alone cannot open session menus or enable pinning", async () => {
+  const { rerender } = renderSidebar({
+    onTogglePinSession: undefined,
+    onRenameSession: undefined,
+    onDeleteSession: undefined,
+  });
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Workspace Thread 1" }));
+  expect(screen.queryByRole("menu")).toBeNull();
+
+  rerender(sidebar({ onTogglePinSession: undefined }));
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Workspace Thread 1" }));
+  await screen.findByRole("menuitem", { name: "Rename" });
+  expect(screen.queryByRole("menuitem", { name: /^(Un)?Pin$/i })).toBeNull();
 });

@@ -106,7 +106,6 @@ export function workspaceSourceAliases() {
       }
       let srcFile: string | undefined;
       if (file.startsWith("./dist/")) {
-        // Drop the .js extension and let Vite resolve .ts/.tsx.
         srcFile = file.slice("./dist/".length).replace(/\.js$/, "");
       } else if (file.startsWith("./src/")) {
         srcFile = file.slice("./src/".length);

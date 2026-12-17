@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import type { SettingsFormState } from "@/components/settings/types";
@@ -14,26 +14,6 @@ import type {
   ProviderInspectedInstanceDto,
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 test("reconnecting a 0-model provider pre-fills existingConfig and manual providers can add models to the existing instance", async () => {
   const manualContribution: ProviderContributionSummaryDto = {
@@ -113,13 +93,11 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     </UiTestProviders>,
   );
 
-  // Reconnect pre-fills existingConfig from snapshot.config.providers.
   fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
   const urlInput = screen.getByLabelText("Endpoint URL") as HTMLInputElement;
   expect(urlInput.value).toBe("https://existing.example/v1");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-  // Add Model Manually opens directly in models phase for the existing instance.
   fireEvent.click(screen.getByRole("button", { name: "Add Model Manually" }));
   fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "second-model" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -139,14 +117,13 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     setActiveModel: true,
   });
 
-  // Re-picking the already-connected provider in Connect Provider reuses its existing instanceId and config.
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
   fireEvent.click(screen.getByRole("button", { name: "Custom" }));
   const repickedUrlInput = screen.getByLabelText("Endpoint URL") as HTMLInputElement;
   expect(repickedUrlInput.value).toBe("https://existing.example/v1");
 });
 
-test("model rows stay free of inline status badges and surface capabilities or unknown capabilities on hover", async () => {
+test("updates the capabilities tooltip when hovering a different model", async () => {
   const manualContribution: ProviderContributionSummaryDto = {
     extensionId: "built-in/manual-provider",
     providerId: "manual-provider",
@@ -264,22 +241,17 @@ test("model rows stay free of inline status badges and surface capabilities or u
     </UiTestProviders>,
   );
 
-  // Model list rows themselves never render inline Unknown Capabilities badges.
   expect(screen.queryByText("Unknown Capabilities")).toBeNull();
 
   const unknownRow = screen.getByRole("button", { name: /custom-alpha/i });
   const knownRow = screen.getByRole("button", { name: /Catalog Beta/i });
 
-  expect(unknownRow.textContent).not.toContain("Unknown Capabilities");
-
   const originalElementFromPoint = document.elementFromPoint;
   try {
-    // Hovering an unknown-capabilities model without profile/catalog still opens its detail tooltip.
     document.elementFromPoint = () => unknownRow;
     fireEvent.pointerEnter(unknownRow, { clientX: 10, clientY: 10 });
     await screen.findByText("Unknown Capabilities");
 
-    // Hovering a catalog model with known capabilities surfaces capabilities in the tooltip.
     document.elementFromPoint = () => knownRow;
     fireEvent.pointerEnter(knownRow, { clientX: 10, clientY: 20 });
     await screen.findByText("Language Model");

@@ -54,7 +54,6 @@
 :root {
   /* UI font stack: overridden at runtime by applyFontToDocument; must go through var() in @theme so font-sans is not compiled into a literal. */
   --spirit-ui-font-stack: system-ui, sans-serif;
-  /* Integrated terminal (xterm): light-theme ANSI palette */
   --terminal-bg: #ffffff;
   --terminal-fg: #0a0a0a;
   --terminal-cursor: #0a0a0a;
@@ -149,7 +148,6 @@ body {
 
 :root {
   --spirit-dir-sign: 1;
-  /* Shared with the sidebar's content spacing. */
   --spirit-chrome-controls-padding: 0.625rem;
   /* Height of [data-spirit-surface="layout-chrome"]; reused to center empty-session content over the full pane. */
   --spirit-layout-chrome-height: 2rem;
@@ -182,9 +180,6 @@ html.spirit-desktop-darwin #thread-sidebar-panel {
   padding-top: var(--spirit-macos-titlebar-inset);
 }
 
-/* Transparent drag band along the expanded sidebar column's top edge, inset horizontally to span
-   only the blank gap between the pinned sidebar toggle and the pinned back/forward buttons so
-   -webkit-app-region: drag never covers either control in Electron's hit-test region. */
 html.spirit-desktop-darwin #thread-sidebar-panel::before {
   content: "";
   position: absolute;
@@ -300,9 +295,6 @@ html.spirit-reduce-motion
   transition: none;
 }
 
-/* Fullscreen right-panel floating composer: slides up from below the bottom edge and retracts
- * off-screen on the exact Sidebar / workspace-tools 300ms curve. Only transform (never opacity)
- * animates so CSS backdrop-filter composites cleanly on every frame. */
 [data-spirit-surface="workspace-tools-floating-composer"] {
   transform: translate3d(0, calc(100% + 2rem), 0);
   visibility: hidden;
@@ -358,7 +350,6 @@ html.spirit-reduce-motion
   border-radius: 20px;
 }
 
-/* Subtle border emphasis when hovering or keyboard-focusing the collapsed indicator bar hit zone. */
 [data-spirit-surface="workspace-tools-floating-composer"]
   [data-floating-composer-shell-wrap]:has([data-spirit-action="expand-floating-composer"]:hover)
   [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"],
@@ -395,7 +386,6 @@ html.spirit-reduce-motion
     scale 150ms ease-out 110ms;
 }
 
-/* Changes badge: glides toward the Composer center as inner copy vanishes, dissolves on contact; reverses on expand. */
 [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-changes-shell] {
   transform-origin: center center;
 }
@@ -439,7 +429,6 @@ html.spirit-reduce-motion
   transition: opacity 130ms ease-out 140ms;
 }
 
-/* Docked TODOs card: content fades first, then folds downward into the Composer's top seam; reverses on expand. */
 [data-spirit-surface="workspace-tools-floating-composer"]
   [data-spirit-layout="floating-composer-todo-dock"] {
   display: grid;
@@ -488,7 +477,6 @@ html.spirit-reduce-motion
   transition: opacity 140ms ease-out 160ms;
 }
 
-/* Pending Approval & Ask Questions cards: content fades first, then height smoothly folds down into Composer; reverses on expand. */
 [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-blocking-dock] {
   display: grid;
   grid-template-rows: 1fr;
@@ -588,7 +576,6 @@ html.spirit-reduce-motion {
   }
 }
 
-/* Top bar blank area is draggable; only buttons/links are no-drag (same as the Windows custom-drawn title bar) */
 html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"] {
   -webkit-app-region: drag;
 }
@@ -614,7 +601,6 @@ html.spirit-desktop-darwin [data-spirit-surface="workspace-tool-tabs"] a {
   -webkit-app-region: no-drag;
 }
 
-/* Browser chrome has no native traffic lights, but keeps the same comfortable top content row. */
 html:not(.spirit-desktop-native) {
   --spirit-layout-chrome-height: calc(1.75rem + var(--spirit-chrome-controls-padding));
 }
@@ -746,7 +732,6 @@ html
   user-select: text;
 }
 
-/* On Desktop with native window-level translucent material enabled: make the root layers transparent so the host window can draw the system material; the Web version stays opaque. */
 html.spirit-desktop-native.spirit-desktop-translucency,
 html.spirit-desktop-native.spirit-desktop-translucency body,
 html.spirit-desktop-native.spirit-desktop-translucency #spirit-ui-scale-root,
@@ -754,10 +739,7 @@ html.spirit-desktop-native.spirit-desktop-translucency #app {
   background: transparent;
 }
 
-/*
- * Since 510f5a00 the Windows custom-drawn title bar lives in desktop-chrome-root and must be hidden separately during the launch overlay.
- * On exit it cross-fades in sync with the launch overlay's opacity.
- */
+/* The Windows title bar lives outside the app body, so it fades separately with the launch overlay. */
 html.spirit-launch-splash-active [data-spirit-surface="desktop-title-bar"] {
   opacity: 0;
   pointer-events: none;
@@ -805,7 +787,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--spirit-ui-font-stack);
-  /* Sidebar reordering moves with AnimatedCollapse's expand (tokens in @spiritagent/ui/theme.css). */
   --ease-sidebar-reorder: var(--ease-collapsible-expand);
   --duration-sidebar-reorder: 280ms;
 }
@@ -827,7 +808,7 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   html.spirit-font-smoothing {
     -webkit-font-smoothing: antialiased;
   }
-  /* WebView2: `<pre>` by default easily triggers the Chinese serif fallback, inconsistent with the UI sans stack */
+  /* Prevent the Chinese serif fallback in preformatted text. */
   pre {
     @apply font-sans;
   }
@@ -879,7 +860,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   }
 }
 
-/* WebView2 / Chrome: use a thin track with no arrows, replacing the system default "classic" scrollbar */
 @layer components {
   .spirit-sidebar-reorder-flip {
     will-change: transform;
@@ -922,10 +902,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     background: color-mix(in srgb, var(--foreground) 28%, transparent);
   }
 
-  /*
-   * Glass brand logo theme colors: matches n123999/me `project-spirit-agent-preview`.
-   * Light UI by default; `html.dark` is the dark variant (the original spiritagent.app CTA white-stroke scheme).
-   */
   .spirit-glass-logo {
     --spirit-fill-strong: rgba(31, 31, 31, 0.06);
     --spirit-fill-mid: rgba(31, 31, 31, 0.025);
@@ -984,7 +960,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     will-change: background-position;
   }
 
-  /* Thinking: `background-clip: text`; two layers (bottom muted + top translating highlight) so a single layer cannot expose a transparent hole at extreme `background-position` values. */
   @keyframes spirit-thinking-text-shimmer-pos {
     0% {
       background-position:
@@ -1085,7 +1060,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     }
   }
 
-  /* OOBE step transitions: directional non-linear fade in/out (exit faster than enter), no blur */
   @keyframes spirit-oobe-step-exit-forward {
     from {
       opacity: 1;
@@ -1156,7 +1130,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     animation: spirit-oobe-step-exit-backward 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 
-  /* Enter animates per content block (title → content → navigation) with a 40ms stagger; the container itself does not animate to avoid opacity multiplication */
   .spirit-oobe-step-enter-forward [data-oobe-block] {
     animation: spirit-oobe-step-enter-forward 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
     animation-delay: calc(var(--spirit-oobe-block, 0) * 40ms);
@@ -1213,13 +1186,11 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   }
 }
 
-/* Workspace terminal tab + shell-tool xterm: clickable links show the pointer cursor when the pointer preference is enabled */
 html.spirit-clickable-pointer :is(.workspace-terminal-xterm, .shell-tool-xterm) .xterm-link {
   cursor: pointer;
   text-decoration: underline;
 }
 
-/* Workspace terminal tab + shell-tool xterm: thin track + translucent thumb, avoiding the system default solid gray/white bar */
 :is(.workspace-terminal-xterm, .shell-tool-xterm) .xterm-viewport {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--foreground) 16%, transparent) transparent;
@@ -1238,7 +1209,6 @@ html.spirit-clickable-pointer :is(.workspace-terminal-xterm, .shell-tool-xterm) 
   background: color-mix(in oklab, var(--foreground) 24%, transparent);
 }
 
-/* Before the Composer suggestion menu open animation settles: temporary text cursor to avoid flashing the pointer when expanding under the cursor; the settings-page rules resume once settled */
 .spirit-composer-suggestion-open-settle,
 .spirit-composer-suggestion-open-settle * {
   cursor: text !important;

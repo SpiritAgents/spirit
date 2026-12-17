@@ -1,5 +1,3 @@
-//! Conversation area wrapping, selection normalization, and slicing by "display column" — using ratatui's public API (WordWrapper).
-
 use ratatui::{
     layout::Alignment,
     style::{Modifier, Style},
@@ -13,7 +11,6 @@ use crate::{
     word_wrap::{LineComposer, WordWrapper},
 };
 
-/// Layout metadata for a logical line passed into conversation history wrapping.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LogicalLineMeta {
     /// Line spans are already in final physical left-to-right visual order (e.g. bordered RTL
@@ -27,7 +24,6 @@ pub struct LogicalLineMeta {
     pub rtl_trailing_chrome_graphemes: Option<usize>,
 }
 
-/// Logical history line paired with layout metadata for wrapping and BiDi selection.
 #[derive(Clone, Debug)]
 pub struct LogicalHistoryLine {
     pub line: Line<'static>,
@@ -63,7 +59,6 @@ impl LogicalHistoryLine {
     }
 }
 
-/// Per-wrapped-row layout metadata stored alongside `wrapped_lines` and `plain_rows`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WrappedRowMeta {
     pub is_rtl: bool,
@@ -93,7 +88,7 @@ pub struct NormRange {
     pub line_start: usize,
     pub col_start: usize,
     pub line_end: usize,
-    /// The upper bound of the last column is **exclusive** (display column coordinates).
+    /// End columns are exclusive and measured in display cells.
     pub col_end_excl: usize,
 }
 
@@ -898,7 +893,6 @@ pub fn flatten_wrapped_history_with_offsets(
     (out_lines, plain_rows, offsets)
 }
 
-/// Same pipeline as `Paragraph::wrap(Wrap { trim: false })`: wraps into viewport rows by width.
 pub fn flatten_wrapped_history(
     logical_lines: Vec<Line<'static>>,
     width: u16,
@@ -1111,8 +1105,7 @@ mod tests {
         ] {
             bidi::set_bidi_display_mode_test_override(Some(mode));
 
-            // 1. Plain LTR row containing an RTL run: "abc مرحبا" (width 9).
-            // Visual order: a(0) b(1) c(2) ' '(3) ا(4) ب(5) ح(6) ر(7) م(8).
+            // Visual columns 4..9 contain ا ب ح ر م, in that order.
             let logical = vec![LogicalHistoryLine::plain(Line::from("abc مرحبا"))];
             let (mut wrapped, plain, metas, _) = flatten_wrapped_history_with_meta(&logical, 20);
             assert_eq!(wrapped.len(), 1);
@@ -1128,25 +1121,21 @@ mod tests {
                 assert_eq!(rendered, "abc ابحرم");
             }
 
-            // Selecting visual col 4..5 targets 'ا' (visual leftmost of RTL run, logical end).
             assert_eq!(
                 slice_history_row_by_meta(&plain[0], metas[0], 20, 4, 5),
                 "ا",
                 "mode={mode:?}: visual col 4 must copy 'ا', not logical 'م'"
             );
-            // Selecting visual cols 7..9 targets 'ر' (col 7) and 'م' (col 8) -> logical "مر".
             assert_eq!(
                 slice_history_row_by_meta(&plain[0], metas[0], 20, 7, 9),
                 "مر",
                 "mode={mode:?}: visual cols 7..9 must copy logical 'مر'"
             );
-            // Selecting entire row returns canonical logical text.
             assert_eq!(
                 slice_history_row_by_meta(&plain[0], metas[0], 20, 0, 20),
                 "abc مرحبا"
             );
 
-            // Selection highlighting must reverse the exact same characters ('م' and 'ر').
             let sel = normalize_selection(
                 CellPointer { line: 0, col: 7 },
                 CellPointer { line: 0, col: 8 },
@@ -1167,8 +1156,7 @@ mod tests {
                 "mode={mode:?}: highlighted characters must match copied logical text"
             );
 
-            // 2. LTR row with hanging-indent prefix: "> abc אבג" (prefix "> " at 0..2, body at 2..9).
-            // Visual body: a(2) b(3) c(4) ' '(5) ג(6) ב(7) א(8).
+            // The hanging indent occupies columns 0..2. The Hebrew run spans 6..9.
             let prefixed = vec![LogicalHistoryLine::plain(Line::from("> abc אבג"))];
             let (mut p_wrapped, p_plain, p_metas, _) =
                 flatten_wrapped_history_with_meta(&prefixed, 20);

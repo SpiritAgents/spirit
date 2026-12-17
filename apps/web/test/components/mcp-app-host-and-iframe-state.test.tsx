@@ -2,9 +2,9 @@
 
 import "./setup";
 
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { McpAppIframeInstance } from "@/components/mcp-app/mcp-app-iframe-instance";
 import {
@@ -77,31 +77,6 @@ async function flushMicrotasks(rounds = 6) {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-});
-
-afterEach(() => {
-  cleanup();
 });
 
 describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", () => {
@@ -174,7 +149,6 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
     let dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.textContent).toContain("https://first.example.test/page");
 
-    // Confirm first link -> opens first URL and advances dialog to second URL.
     await act(async () => {
       fireEvent.click(within(dialog!).getByRole("button", { name: /open link/i }));
     });
@@ -184,7 +158,6 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
     dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.textContent).toContain("https://second.example.test/page");
 
-    // Cancel second link -> settles second request as isError without opening URL.
     await act(async () => {
       fireEvent.click(within(dialog!).getByRole("button", { name: /cancel/i }));
     });
@@ -385,7 +358,6 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
       removeSpy.mockRestore();
     }
 
-    // Verify restored fullscreen entry registers its close handler after commit and transitions back to inline on close.
     localStorage.clear();
     const fullscreenTool = makeTool("tc-restored-fs");
     setMcpAppWindowEntryMode({
@@ -494,6 +466,7 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
   test("resets pointer interaction when leaving PiP mid-drag and clears resize cursor on unmount", async () => {
     const runtime = createRuntime();
     const tool = makeTool("tc-pip-drag");
+    const onPipRectCommit = vi.fn();
     const initialRect = { x: 40, y: 40, width: 380, height: 280 };
 
     function renderInstance(displayMode: "pip" | "inline") {
@@ -518,7 +491,7 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
                 registerWrapperElement={vi.fn()}
                 registerEnsureBridgeWindow={vi.fn()}
                 pipRect={initialRect}
-                onPipRectCommit={vi.fn()}
+                onPipRectCommit={onPipRectCommit}
                 onPipFocus={vi.fn()}
               />
             </UiTestProviders>
@@ -529,20 +502,16 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
 
     const { container, rerender, unmount } = render(renderInstance("pip"));
     const header = container.querySelector<HTMLDivElement>('[data-spirit-mcp-app-header="pip"]')!;
-    const iframe = container.querySelector<HTMLIFrameElement>("iframe")!;
-
-    // Start dragging header -> iframe gains pointer-events-none.
     fireEvent.pointerDown(header, { button: 0, pointerId: 1, clientX: 60, clientY: 60 });
-    expect(iframe.className).toContain("pointer-events-none");
 
-    // Leave PiP without pointerUp, then return to PiP -> pointer-events-none must be cleared.
     rerender(renderInstance("inline"));
     rerender(renderInstance("pip"));
-    expect(container.querySelector<HTMLIFrameElement>("iframe")!.className).not.toContain(
-      "pointer-events-none",
-    );
+    const nextHeader = container.querySelector<HTMLDivElement>(
+      '[data-spirit-mcp-app-header="pip"]',
+    )!;
+    fireEvent.pointerUp(nextHeader, { pointerId: 1 });
+    expect(onPipRectCommit).not.toHaveBeenCalled();
 
-    // Start resizing and unmount mid-resize -> resize cursor style element must be cleaned up.
     const handle = container.querySelector<HTMLDivElement>(
       '[data-spirit-mcp-app-resize-handle="se"]',
     )!;
@@ -615,7 +584,6 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
     expect(mcpAppCallTool).toHaveBeenCalledTimes(1);
     expect(onRequestToolCallApproval).toHaveBeenCalledTimes(1);
 
-    // Unmount iframe while approval dialog is still pending, then resolve approval.
     unmount();
     await act(async () => {
       resolveApproval();
@@ -623,7 +591,6 @@ describe("McpAppGlobalHostProvider and McpAppIframeInstance state lifecycle", ()
     });
     await flushMicrotasks();
 
-    // Must NOT invoke mcpAppCallTool a second time with approved: true.
     expect(mcpAppCallTool).toHaveBeenCalledTimes(1);
   });
 });

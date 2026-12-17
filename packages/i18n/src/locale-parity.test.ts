@@ -1,125 +1,52 @@
 import i18next from "i18next";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import { resources } from "./all-resources.js";
+import { VALID_LANGUAGES } from "./ui-locale.js";
 
-const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
-
-function flattenStrings(record: Record<string, unknown>, prefix = ""): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(record)) {
-    const fullKey = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      Object.assign(result, flattenStrings(value as Record<string, unknown>, fullKey));
-    } else if (typeof value === "string") {
-      result[fullKey] = value;
+function translationShape(bundle: Record<string, unknown>, prefix = ""): Record<string, string[]> {
+  const shape: Record<string, string[]> = {};
+  for (const [name, value] of Object.entries(bundle)) {
+    const key = prefix ? `${prefix}.${name}` : name;
+    if (typeof value === "object" && value && !Array.isArray(value)) {
+      Object.assign(shape, translationShape(value as Record<string, unknown>, key));
+    } else if (typeof value === "string" && value.trim()) {
+      // Singular and dual forms may express the count through inflection.
+      shape[key] = [...value.matchAll(/\{\{([^}]+)\}\}/g)]
+        .map((match) => match[1]!.trim())
+        .filter((field) => field !== "count" || !/_(one|two)$/.test(key))
+        .sort();
     }
   }
-  return result;
+  return shape;
 }
 
-function extractPlaceholders(value: string): string[] {
-  return [...value.matchAll(/\{\{([^}]+)\}\}/g)].map((match) => match[1]!.trim()).sort();
-}
-
-describe("locale key parity with en-US", () => {
-  const enFlat = flattenStrings(resources["en-US"].translation as Record<string, unknown>);
-  const enNonPluralKeys = Object.keys(enFlat).filter((key) => !PLURAL_SUFFIX.test(key));
-  const enPluralGroups = new Map<string, Set<string>>();
-
-  for (const key of Object.keys(enFlat)) {
-    const match = key.match(PLURAL_SUFFIX);
-    if (!match) {
-      continue;
-    }
-    const base = key.slice(0, -match[0].length);
-    const forms = enPluralGroups.get(base) ?? new Set<string>();
-    forms.add(match[1]!);
-    enPluralGroups.set(base, forms);
-  }
-
-  const nonEnglishLocales = (Object.keys(resources) as Array<keyof typeof resources>).filter(
-    (locale) => locale !== "en-US",
-  );
-
-  it("includes every en-US non-plural key, plural group, and placeholder in all locales", () => {
-    expect(nonEnglishLocales.length).toBe(10);
-
-    for (const locale of nonEnglishLocales) {
-      const flat = flattenStrings(resources[locale].translation as Record<string, unknown>);
-
-      for (const key of enNonPluralKeys) {
-        expect(typeof flat[key], `missing key ${key} in ${locale}`).toBe("string");
-        expect(flat[key]!.trim().length, `empty key ${key} in ${locale}`).toBeGreaterThan(0);
-        expect(
-          extractPlaceholders(flat[key]!),
-          `mismatched interpolation placeholders for ${key} in ${locale}`,
-        ).toEqual(extractPlaceholders(enFlat[key]!));
-      }
-
-      for (const [base, enForms] of enPluralGroups) {
-        expect(
-          base in flat,
-          `unexpected bare key ${base} in ${locale}; expected pluralized forms`,
-        ).toBe(false);
-
-        for (const requiredForm of enForms) {
-          const pluralKey = `${base}_${requiredForm}`;
-          expect(typeof flat[pluralKey], `missing plural key ${pluralKey} in ${locale}`).toBe(
-            "string",
-          );
-          expect(
-            flat[pluralKey]!.trim().length,
-            `empty plural key ${pluralKey} in ${locale}`,
-          ).toBeGreaterThan(0);
-        }
-      }
-
-      for (const key of Object.keys(flat)) {
-        if (PLURAL_SUFFIX.test(key)) {
-          const base = key.replace(PLURAL_SUFFIX, "");
-          expect(
-            enPluralGroups.has(base),
-            `unexpected plural key ${key} in ${locale} absent from en-US`,
-          ).toBe(true);
-        } else {
-          expect(key in enFlat, `unexpected extra key ${key} in ${locale}`).toBe(true);
+it("ships matching translation keys, interpolation fields and plural forms for each locale", async () => {
+  expect(new Set(Object.keys(resources))).toEqual(new Set(VALID_LANGUAGES));
+  const base = translationShape(resources["en-US"].translation);
+  for (const locale of VALID_LANGUAGES) {
+    if (locale === "en-US") continue;
+    const expected = { ...base };
+    if (locale === "ar" || locale === "ru") {
+      const forms = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+      for (const [key, fields] of Object.entries(base)) {
+        if (!key.endsWith("_other")) continue;
+        for (const form of forms) {
+          const variant = key.replace(/_other$/, `_${form}`);
+          expected[variant] ??=
+            form === "two" ? fields.filter((field) => field !== "count") : fields;
         }
       }
     }
-  });
+    expect(translationShape(resources[locale].translation), locale).toEqual(expected);
+  }
 
-  it("resolves zh-Hans-CN destructive workspace confirmation plurals accurately", async () => {
-    const instance = i18next.createInstance();
-    await instance.init({
-      lng: "zh-Hans-CN",
-      fallbackLng: "en-US",
-      resources,
-      interpolation: { escapeValue: false },
-    });
-
-    const zero = instance.t("threadSidebar.removeWorkspaceConfirmDescription", {
-      count: 0,
-      product: { name: "Spirit" },
-    });
-    expect(zero).toBe("将从Spirit移除此工作区。电脑上的文件不会删除。");
-    expect(zero).not.toContain("线程");
-
-    const one = instance.t("threadSidebar.removeWorkspaceConfirmDescription", {
-      count: 1,
-      product: { name: "Spirit" },
-    });
-    expect(one).toContain("1");
-    expect(one).toContain("线程");
-
-    const three = instance.t("threadSidebar.removeWorkspaceConfirmDescription", {
-      count: 3,
-      product: { name: "Spirit" },
-    });
-    expect(three).toBe("将从Spirit移除此工作区，并删除3个线程。电脑上的文件不会删除。");
-
-    expect(
-      instance.t("threadSidebar.deleteAllNoWorkspaceThreadsConfirmDescription", { count: 4 }),
-    ).toBe("将删除4个线程。此操作无法撤销。");
-  });
+  // Russian uses the one form for counts such as 21, which still need an explicit number.
+  const t = await i18next.createInstance().init({ lng: "ru", fallbackLng: false, resources });
+  const processCounts = Object.keys(base)
+    .filter((key) => key.startsWith("process.") && key.endsWith("_one"))
+    .map((key) => key.replace(/_one$/, ""));
+  for (const key of [...processCounts, "tool.diagnosticsIssueCount"]) {
+    expect(t(key, { count: 21 }), key).toContain("21");
+  }
 });

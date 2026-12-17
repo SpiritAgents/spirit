@@ -29,7 +29,6 @@ function cssVar(name: string): string | undefined {
   return value || undefined;
 }
 
-/** Reads the xterm ITheme from CSS variables on the document root. */
 export function readTerminalThemeFromDocument(): ITheme {
   const theme: ITheme = {};
   for (const [key, varName] of Object.entries(TERMINAL_CSS)) {

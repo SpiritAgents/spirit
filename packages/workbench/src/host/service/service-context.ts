@@ -103,10 +103,6 @@ export interface BundleOrchestration {
   conversationSnapshotView: DesktopConversationSnapshotView;
 }
 
-/**
- * Shared state and narrow cross-controller ports owned by `DesktopHostService`.
- * Each controller receives this typed context rather than mutating arbitrary host internals.
- */
 export interface WorkbenchServiceContext {
   // Core host state
   readonly sessionRegistry: SessionRegistry;

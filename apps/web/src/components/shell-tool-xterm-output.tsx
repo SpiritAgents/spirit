@@ -27,7 +27,6 @@ const SHELL_TOOL_XTERM_FONT_FAMILY =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 const SHELL_TOOL_XTERM_FONT_SIZE = 12;
 const SHELL_TOOL_XTERM_LINE_HEIGHT = 1.625;
-/** max-h-96 */
 const SHELL_TOOL_XTERM_MAX_HEIGHT_PX = 384;
 const SHELL_TOOL_XTERM_MIN_HEIGHT_PX = 96;
 const SHELL_TOOL_XTERM_SCROLLBACK = 5_000;
@@ -62,7 +61,6 @@ function clampHeightPx(height: number): number {
   );
 }
 
-/** Keeps only the tail display window for initial mount or full reset writes. */
 function takeDisplayTail(text: string): string {
   if (text.length <= SHELL_TOOL_XTERM_DISPLAY_MAX_CHARS) {
     return text;
@@ -70,7 +68,6 @@ function takeDisplayTail(text: string): string {
   return text.slice(text.length - SHELL_TOOL_XTERM_DISPLAY_MAX_CHARS);
 }
 
-/** Estimates the height delta from the number of visible text lines (scans only the delta, avoiding a full split every time). */
 function estimateHeightDeltaPx(deltaText: string, cols: number): number {
   if (deltaText.length === 0) {
     return 0;

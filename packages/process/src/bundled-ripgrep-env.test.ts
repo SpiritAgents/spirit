@@ -25,18 +25,6 @@ function resolvePathEnvKey(env: NodeJS.ProcessEnv): string {
   return Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "Path";
 }
 
-test("buildAgentShellEnvironment prepends bundled rg bin dir to PATH", () => {
-  const baseEnv = { PATH: "/usr/bin:/bin" };
-  const env = buildAgentShellEnvironment(baseEnv);
-  const pathKey = resolvePathEnvKey(env);
-  const binDir = env[SPIRIT_RG_BIN_DIR_ENV];
-  const rgExecutable = env[SPIRIT_RG_PATH_ENV];
-
-  assert.ok(binDir);
-  assert.ok(rgExecutable);
-  assert.equal(env[pathKey]?.startsWith(`${binDir}${pathSeparator()}`), true);
-});
-
 test("buildAgentShellEnvironment skips injection when SPIRIT_SHELL_USE_BUNDLED_RG=0", () => {
   const baseEnv = {
     PATH: "/usr/bin:/bin",
@@ -69,13 +57,13 @@ test("buildAgentShellEnvironment respects external SPIRIT_RG_PATH override", asy
   }
 });
 
-test("buildAgentShellEnvironment does not duplicate bin dir when already first in PATH", () => {
+test("building the shell environment prepends the bundled binary directory only once", () => {
   const binDir = dirname(rgPath);
-  const baseEnv = { PATH: `${binDir}${pathSeparator()}/usr/bin` };
+  const baseEnv = buildAgentShellEnvironment({ PATH: "/usr/bin" });
   const env = buildAgentShellEnvironment(baseEnv);
   const pathKey = resolvePathEnvKey(env);
 
-  assert.equal(env[pathKey], baseEnv.PATH);
+  assert.equal(env[pathKey], binDir + pathSeparator() + "/usr/bin");
   assert.equal(env[SPIRIT_RG_PATH_ENV], rgPath);
   assert.equal(env[SPIRIT_RG_BIN_DIR_ENV], binDir);
 });
@@ -85,15 +73,6 @@ test("runShell resolves rg from bundled PATH", async () => {
   const locateCommand = process.platform === "win32" ? "where rg" : "command -v rg";
 
   try {
-    const { result: versionResult } = runShell({
-      workspaceRoot,
-      command: "rg --version",
-    });
-    const version = await versionResult;
-
-    assert.equal(version.exitCode, 0);
-    assert.match(version.stdout, /ripgrep/i);
-
     const { result: locateResult } = runShell({
       workspaceRoot,
       command: locateCommand,

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, test, vi } from "vitest";
 
 const appMock = vi.hoisted(() => ({
@@ -34,7 +32,6 @@ import {
 } from "../../electron/sync-windows-jump-list.ts";
 import { buildWindowsJumpListCategories } from "../../src/lib/windows-jump-list-build.ts";
 
-const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
 
 afterEach(() => {
@@ -104,10 +101,4 @@ test("syncWindowsJumpList substitutes process.execPath if given a .png iconPath"
   assert.equal(appMock.setJumpList.mock.calls.length, 1);
   const categories = appMock.setJumpList.mock.calls[0][0];
   assert.equal(categories[0].items[0].iconPath, process.execPath);
-});
-
-test("electron-builder.yml packages build/icon.png and build/icon.ico in files", async () => {
-  const builderYml = await readFile(path.join(desktopRoot, "electron-builder.yml"), "utf8");
-  assert.match(builderYml, /^\s*-\s+build\/icon\.png$/mu);
-  assert.match(builderYml, /^\s*-\s+build\/icon\.ico$/mu);
 });

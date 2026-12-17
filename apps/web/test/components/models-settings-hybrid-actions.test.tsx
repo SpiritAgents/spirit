@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import type { SettingsFormState } from "@/components/settings/types";
@@ -14,17 +14,6 @@ import type {
   ProviderInspectedInstanceDto,
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-});
-
-afterEach(() => {
-  cleanup();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable role banner", () => {
   const hybridContribution: ProviderContributionSummaryDto = {
@@ -212,8 +201,6 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
     secondaryLanguageModel: { providerId: "", name: "" },
   });
 
-  // Hybrid (even with catalog models present) and manual-only cards render Add Model Manually;
-  // catalog-only cards do not.
   const hybridCard = cardForLabel("Hybrid Catalog Mode");
   const loadingCard = cardForLabel("Catalog Only Loading");
   const emptyCard = cardForLabel("Catalog Only Empty");
@@ -224,7 +211,6 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
   expect(within(emptyCard).queryByRole("button", { name: "Add Model Manually" })).toBeNull();
   expect(within(loadingCard).queryByRole("button", { name: "Add Model Manually" })).toBeNull();
 
-  // Catalog-capable cards show Refresh Models; refreshing cards disable it; manual-only cards omit it.
   const hybridRefreshBtn = within(hybridCard).getByRole("button", { name: "Refresh Models" });
   fireEvent.click(hybridRefreshBtn);
   expect(onProviderModelsRefresh).toHaveBeenCalledWith({
@@ -238,13 +224,11 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
   expect(loadingRefreshBtn.disabled).toBe(true);
   expect(within(manualCard).queryByRole("button", { name: "Refresh Models" })).toBeNull();
 
-  // Loading vs empty catalog body states.
   expect(loadingCard.textContent).toContain("Loading models…");
   expect(emptyCard.textContent).toContain(
     "No models are currently available. Reconnect to refresh the catalog.",
   );
 
-  // Manual models expose Remove Manual Model; catalog-only models never do.
   const hybridRemoveButtons = within(hybridCard).getAllByRole("button", {
     name: "Remove Manual Model",
   });

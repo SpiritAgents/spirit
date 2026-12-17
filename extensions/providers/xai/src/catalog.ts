@@ -99,12 +99,10 @@ function hasImageTierPricingEntries(value: unknown): boolean {
   });
 }
 
-/** Identifies SpaceXSI image-generation model names (e.g. `grok-imagine-image*`). */
 export function isXaiImageGenerationModelName(modelName: string): boolean {
   return XAI_IMAGE_GENERATION_MODEL_PATTERN.test(modelName.trim());
 }
 
-/** Identifies SpaceXSI video-generation model names (e.g. `grok-imagine-video*`). */
 export function isXaiVideoGenerationModelName(modelName: string): boolean {
   return XAI_VIDEO_MODEL_PATTERN.test(modelName.trim());
 }
@@ -298,10 +296,6 @@ function readXaiImagePricing(record: Record<string, unknown>): ModelPricingProfi
   };
 }
 
-/**
- * Parses a single SpaceXSI `GET /v1/models` item into a normalized `ModelProfile`.
- * Parses both language models and image-generation models; skips video-generation entries.
- */
 export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefined {
   const record = asRecord(item);
   if (!record) {

@@ -186,9 +186,7 @@ function parseDesktopMcpMetadata(
   return result;
 }
 
-// Backslash is not a general escape character: Windows paths (C:\tools\server.exe, \\server\share)
-// are normal input for stdio commands, and collapsing `\x` to `x` would corrupt them. The only escapes
-// kept are `\"` / `\'` inside quotes (matching the current quote), for embedding a literal quote.
+// Preserve Windows and UNC paths. Only a matching quote can be escaped inside a quoted argument.
 function splitDesktopCommandLine(input: string): string[] {
   const tokens: string[] = [];
   let current = "";

@@ -61,9 +61,7 @@ export type WorkspaceFilesTabProps = {
   searchWorkspaceContent?: (
     request: WorkspaceContentSearchRequest,
   ) => Promise<WorkspaceContentSearchResult>;
-  /** Notifies the parent when the currently open file name changes, for the tab title display; undefined when nothing is selected */
   onTitleChange?: (title: string | undefined) => void;
-  /** Notifies the parent when the currently open file's dirty state changes, for the tab's unsaved indicator */
   onDirtyChange?: (dirty: boolean) => void;
   /** Opens a file from a workspace path such as the file tree (an existing files tab may be reused in the normal state) */
   onOpenWorkspaceFile?: (
@@ -75,7 +73,6 @@ export type WorkspaceFilesTabProps = {
     relativePath: string,
     options?: { viewMode?: WorkspaceEditorViewMode; reveal?: EditorFileRevealLocation },
   ) => void;
-  /** Currently open workspace-relative path; undefined when no workspace file is selected */
   onFilesWorkspacePathChange?: (relativePath: string | undefined) => void;
   onFilesViewModeChange?: (viewMode: WorkspaceEditorViewMode) => void;
   onFileSnippetAddToThread?: (attachment: FileSnippetAttachment) => void;

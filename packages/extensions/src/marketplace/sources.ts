@@ -20,11 +20,9 @@ import type { MarketplaceSourceIndexRead, MarketplaceSourceRecord } from "./type
 
 export interface MarketplaceSourceManagerContext {
   spiritDataDir: string;
-  /** Injectable fetch (http-index sources); tests must not touch the network. */
   fetchImpl?: MarketplaceIndexFetch;
   /** Injectable git runner; defaults to the system git executable. */
   gitRunner?: MarketplaceGitRunner;
-  /** Injectable fs probes for locator classification. */
   pathExists?: (candidate: string) => boolean;
   pathIsFile?: (candidate: string) => boolean;
   /** Base for resolving relative local paths; defaults to process.cwd(). */
@@ -58,8 +56,6 @@ export async function addMarketplaceSource(
 
   const record: MarketplaceSourceRecord = {
     id: marketplaceSourceIdForLocator(classified.locator),
-    // Placeholder until the index is read; the registry stores the
-    // marketplace.json name/displayName, not user-supplied flags.
     name: "",
     displayName: "",
     kind: classified.kind,

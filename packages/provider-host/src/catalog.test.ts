@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -34,7 +34,6 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
     const extDir = path.join(srcDir, "alpha-provider");
     await writePreparedProviderExtension(extDir, {
       name: "alpha-provider",
-      main: "index.mjs",
       messages: {
         "en-US": {
           metadata: { displayName: "Alpha Ext", description: "Alpha", keyword: "provider" },
@@ -45,39 +44,30 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
           provider: { displayName: "Alpha 云服务", keyLabel: "API 密钥" },
         },
       },
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "alpha-cloud",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icons/logo.svg", monochrome: true },
-              featured: true,
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "apiKey", envHint: "ALPHA_KEY", required: true }],
-              connectForm: {
-                fields: [
-                  {
-                    key: "apiKey",
-                    kind: "secret",
-                    target: "credential",
-                    label: { message: "provider.keyLabel" },
-                    required: true,
-                  },
-                ],
+      providers: [
+        {
+          id: "alpha-cloud",
+          icon: { type: "file", path: "icons/logo.svg", monochrome: true },
+          featured: true,
+          capabilities: ["chat", "catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [{ key: "apiKey", envHint: "ALPHA_KEY", required: true }],
+          connectForm: {
+            fields: [
+              {
+                key: "apiKey",
+                kind: "secret",
+                target: "credential",
+                label: { message: "provider.keyLabel" },
+                required: true,
               },
-              catalogTtl: "15m",
-            },
-          ],
+            ],
+          },
+          catalogTtl: "15m",
         },
-      },
-      files: {
-        "icons/logo.svg": svgText,
-        "index.mjs": `globalThis.${markerKey} = true; export function activate() { globalThis.${markerKey} = true; return {}; }\n`,
-      },
+      ],
+      files: { "icons/logo.svg": svgText },
+      entry: `globalThis.${markerKey} = true; export function activate() { globalThis.${markerKey} = true; return {}; }\n`,
     });
 
     const manager = createHostExtensionManager({ spiritDataDir, locale: "zh-Hans-CN" });
@@ -97,7 +87,6 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
       first.iconDataUrl,
       `data:image/svg+xml;base64,${Buffer.from(svgText, "utf8").toString("base64")}`,
     );
-    // Crucial invariant: zero extension JS was imported or executed.
     assert.equal((globalThis as Record<string, unknown>)[markerKey], false);
   } finally {
     delete (globalThis as Record<string, unknown>)[markerKey];
@@ -112,13 +101,7 @@ test("readConfinedProviderIconDataUrl rejects symlink escapes outside extension 
     const extDir = path.join(root, "ext");
     const secretFile = path.join(root, "outside.svg");
     await writeFile(secretFile, "<svg></svg>", "utf8");
-    await writePreparedProviderExtension(extDir, {
-      name: "escape-demo",
-      messages: {
-        "en-US": { metadata: { displayName: "Escape", description: "Desc", keyword: "demo" } },
-      },
-      manifest: { supportedHosts: ["cli", "desktop"] },
-    });
+    await mkdir(extDir);
     await symlink(secretFile, path.join(extDir, "escape.svg"));
 
     await assert.rejects(

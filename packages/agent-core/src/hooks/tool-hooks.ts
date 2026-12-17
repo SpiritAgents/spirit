@@ -54,19 +54,10 @@ export type ToolApprovalGateResolution =
 export function resolveApprovalGateAfterAuthorize<ToolRequest>(
   preGate: PreToolUseGateResult<ToolRequest>,
   authorization: AuthorizationDecision,
-  /**
-   * Structured descriptor built on demand (ToolExecutor.describeApproval) for the corner where
-   * a hook asks on a call the host auto-allowed — the hook prompt then renders the same rich
-   * form as a direct tool approval.
-   */
+  /** Supplies the structured preview when a hook requests approval for an allowed call. */
   describedApproval?: ToolApprovalRequest,
 ): ToolApprovalGateResolution | null {
-  // A hook returning permission "allow" no longer skips host approval: hooks can only
-  // tighten (allow -> ask/deny) or block, never loosen the host authorization outcome.
-  // An allowlist deny denies outright; hook ask or an allowlist ask both end in
-  // needs-approval (a hook ask keeps its own prompt, but carries the host's structured
-  // request when one exists, so hosts can render the same rich approval form); only
-  // allow + allow proceeds.
+  // Hooks may tighten host authorization, but cannot bypass it.
   if (authorization.kind === "denied") {
     return { kind: "denied", reason: authorization.reason };
   }
@@ -102,10 +93,8 @@ export function resolveApprovalGateAfterAuthorize<ToolRequest>(
 }
 
 /**
- * Resolves the approval gate after authorization. For the corner where a hook asks on a call
- * the host auto-allowed, the executor lazily describes the structured approval, so the hook
- * prompt renders the same rich form as a direct tool approval. Only that corner pays for
- * descriptor building (describeApproval may read file contents for previews).
+ * Building a preview can read files. Only request one when a hook needs approval and the host
+ * supplied none.
  */
 export async function resolveDescribedApprovalGate<ToolRequest>(
   toolExecutor: Pick<ToolExecutor<ToolRequest>, "describeApproval">,

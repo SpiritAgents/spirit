@@ -62,7 +62,6 @@ export function editCommandStateKey(state: EditCommandState): string {
   ].join(":");
 }
 
-/** Single-path focus classifier: first matching probe wins, no fallback stacking. */
 export function classifyEditFocus(probe: EditFocusProbe): EditCommandSourceKind {
   if (probe.monacoFocused) {
     return "monaco";

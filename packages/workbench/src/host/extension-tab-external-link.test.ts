@@ -87,17 +87,7 @@ function createControllerFixture() {
   return { opened, rpcCalls, controller, request };
 }
 
-test("Tab external links use the Host opener rather than a vendor request handler", async () => {
-  const { controller, request, opened } = createControllerFixture();
-  try {
-    await controller.invokeExtensionTabRequest(request);
-    assert.deepEqual(opened, [request.params.url]);
-  } finally {
-    setDesktopExtensionHostAdapter(undefined);
-  }
-});
-
-test("Tab external links retain live identity and URL input validation", async () => {
+test("only a live tab with a valid URL can invoke the host opener", async () => {
   const { controller, request, opened } = createControllerFixture();
   try {
     await assert.rejects(
@@ -115,6 +105,8 @@ test("Tab external links retain live identity and URL input validation", async (
       /URL/,
     );
     assert.deepEqual(opened, []);
+    await controller.invokeExtensionTabRequest(request);
+    assert.deepEqual(opened, [request.params.url]);
   } finally {
     setDesktopExtensionHostAdapter(undefined);
   }

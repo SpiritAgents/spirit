@@ -540,7 +540,6 @@ mod tests {
             (1usize, "TURN_ONE_MARKER"),
         ];
 
-        // Start at bottom on the latest user turn.
         let initial_screen =
             draw_and_capture(&mut terminal, &mut runtime, &mut state, targets[0].0);
         assert!(
@@ -548,7 +547,6 @@ mod tests {
             "initial target missing from viewport:\n{initial_screen}"
         );
 
-        // Step up through all earlier turns.
         for pair in targets.windows(2) {
             state.anchor_rewind_message_to_current_row(pair[0].0, pair[1].0);
             let screen = draw_and_capture(&mut terminal, &mut runtime, &mut state, pair[1].0);
@@ -560,7 +558,6 @@ mod tests {
             );
         }
 
-        // Step back down through all later turns.
         let forward_targets = [
             (1usize, "TURN_ONE_MARKER"),
             (3usize, "TURN_TWO_MARKER"),

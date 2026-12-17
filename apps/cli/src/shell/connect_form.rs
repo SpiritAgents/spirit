@@ -1,8 +1,4 @@
-//! Generic Daemon-driven `connectForm` and headless `ProviderAuth` TUI bottom forms.
-//!
-//! Renders `ProviderContributionSummary.connect_form` dynamically for every field kind
-//! (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text`), `default`, `required`,
-//! and `visibleWhen` predicate with zero vendor or provider-ID branches.
+//! Provider connection and authorization forms follow the daemon-supplied field schema.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -363,7 +359,6 @@ fn rebuild_model_add_fields(
     let mut next_fields = Vec::new();
     let mut next_bindings = Vec::new();
 
-    // 1. Provider selector
     let provider_labels = catalog
         .iter()
         .map(|entry| entry.display_name.clone())
@@ -376,7 +371,6 @@ fn rebuild_model_add_fields(
     ));
     next_bindings.push(ModelAddFieldBinding::ProviderSelect);
 
-    // 2. Headless authorization notice when the contribution declares `authorization`
     if plan.has_authorization {
         next_fields.push(BottomFormFieldView {
             label: String::new(),
@@ -388,7 +382,6 @@ fn rebuild_model_add_fields(
         next_bindings.push(ModelAddFieldBinding::AuthNotice);
     }
 
-    // 3. Dynamic connectForm fields filtered by `visibleWhen`
     for field in &plan.visible_fields {
         let help = format_field_help(field);
         let placeholder = field.placeholder.clone().unwrap_or_default();
@@ -441,7 +434,6 @@ fn rebuild_model_add_fields(
         });
     }
 
-    // 4. Manual model name + context length for manual-only providers
     if plan.manual_single {
         next_fields.push(build_text_field(
             t!("form.model.field.model_name.label").into_owned(),
@@ -1065,25 +1057,21 @@ mod tests {
         rust_i18n::set_locale("en-US");
         let mut form = new_model_add_form(sample_catalog());
 
-        // Initially region="us" and useProxy=false, so Tenant ID and Proxy URL are hidden.
         assert!(!field_labels(&form).contains(&"Tenant ID".to_string()));
         assert!(!field_labels(&form).contains(&"Proxy URL".to_string()));
         assert!(field_labels(&form).contains(&"Max Retries".to_string()));
         assert!(field_labels(&form).contains(&"API Key".to_string()));
 
-        // Switch Region from US -> EU via move_right; Tenant ID becomes visible.
         form.selected_field = field_index_by_label(&form, "Region");
         move_right(&mut form);
         assert!(field_labels(&form).contains(&"Tenant ID".to_string()));
         assert!(!field_labels(&form).contains(&"Proxy URL".to_string()));
 
-        // Toggle Use Proxy checkbox; Proxy URL becomes visible.
         form.selected_field = field_index_by_label(&form, "Use Proxy");
         assert!(model_add_form_enter_toggles_checkbox(&form));
         activate(&mut form);
         assert!(field_labels(&form).contains(&"Proxy URL".to_string()));
 
-        // Fill conditional + secret + multiline text fields and parse.
         form.selected_field = field_index_by_label(&form, "Tenant ID");
         insert_text(&mut form, "tenant-eu-1");
         form.selected_field = field_index_by_label(&form, "Proxy URL");
@@ -1118,21 +1106,17 @@ mod tests {
         rust_i18n::set_locale("en-US");
         let mut form = new_model_add_form(sample_catalog());
 
-        // Missing required API Key fails.
         let err = parse_model_add_connection(&form).expect_err("missing API Key");
         assert!(err.contains("API Key"), "got: {err}");
 
-        // Switch to second provider (manual + authorization).
         form.selected_field = 0;
         move_right(&mut form);
 
-        // Invalid URL fails.
         form.selected_field = field_index_by_label(&form, "Endpoint");
         insert_text(&mut form, "not-a-url");
         let err = parse_model_add_connection(&form).expect_err("invalid url");
         assert!(err.contains("http://"), "got: {err}");
 
-        // Fix URL, fill manual model name & context length.
         let endpoint_idx = field_index_by_label(&form, "Endpoint");
         if let BottomFormFieldEditorView::Text { value, cursor, .. } =
             &mut form.fields[endpoint_idx].editor

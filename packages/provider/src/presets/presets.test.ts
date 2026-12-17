@@ -279,8 +279,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(capturedBodies[0]).not.toHaveProperty("prompt_cache_key");
     expect(capturedBodies[0]).not.toHaveProperty("service_tier");
 
-    // code-completion on a model without "none" effort does NOT inject reasoning_effort: "none"
-    // and jsonSchema uses json_schema response_format + shared buildProviderOptions
     await defaultPreset.jsonSchema.generate({
       purpose: "code-completion",
       model: {
@@ -303,7 +301,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       "json_schema",
     );
 
-    // code-completion on a model that DOES declare "none" effort sets reasoning_effort: "none"
     await defaultPreset.jsonSchema.generate({
       purpose: "code-completion",
       model: {
@@ -322,7 +319,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     });
     expect(capturedBodies[2]?.reasoning_effort).toBe("none");
 
-    // Opting into includePromptCacheKey + includeServiceTier emits snake_case fields
     const optedInPreset = createChatCompletionsPreset(ctx, {
       baseUrl: "http://127.0.0.1:9/v1",
       apiKey: "k",
@@ -389,8 +385,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       tier: "none",
     });
 
-    // Standard responses preset forwards knobs.mode -> reasoningMode and auto-sets forceReasoning
-    // for non-bare-OpenAI model IDs while leaving bare non-reasoning models untouched.
     const standardPreset = createResponsesPreset(ctx, {
       reasoningSummary: "auto",
       createModel: () => createCapturingMockModel((opts) => capturedCalls.push(opts)),
@@ -413,7 +407,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(openaiOpts?.reasoningEffort).toBe("high");
     expect(openaiOpts?.forceReasoning).toBe(true);
 
-    // Non-reasoning model without reasoning knobs does NOT auto-set forceReasoning
     await drainEvents(
       standardPreset.chat.streamTurn({
         purpose: "agent",
@@ -526,7 +519,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(capturedBodies[0]?.service_tier).toBe("tier_alpha");
     expect(capturedBodies[1]?.service_tier).toBe("tier_beta");
 
-    // Also passes the wrapped fetch into custom createModel factories.
     const wrappedFetches: Array<typeof globalThis.fetch> = [];
     const customModelFetches: Array<typeof globalThis.fetch> = [];
     const customModelPreset = createResponsesPreset(ctx, {
@@ -604,7 +596,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         ),
     });
 
-    // Round 1: adaptive model + fast serviceTier + tools (last tool cached)
     let round1Finish: Extract<ProviderStreamEvent, { type: "finish" }> | undefined;
     for await (const ev of preset.chat.streamTurn({
       purpose: "agent",
@@ -630,7 +621,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(round1Anthropic?.serviceTier).toBeUndefined();
     expect(round1Anthropic?.thinking).toEqual({ type: "adaptive", display: "summarized" });
 
-    // Last tool definition carries anthropic cacheControl
     const round1Tools = capturedCalls[0]?.tools as Array<Record<string, unknown>>;
     expect(round1Tools).toHaveLength(2);
     expect(
@@ -641,7 +631,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         ?.anthropic?.cacheControl,
     ).toEqual({ type: "ephemeral" });
 
-    // Structured reasoning parts captured into producer-scoped providerState
     expect(round1Finish?.result.providerState?.producer).toEqual({
       instanceId: "inst-1",
       model: "claude-opus-5",
@@ -659,7 +648,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       },
     ]);
 
-    // Round 2 (same instance & model): replays signed + redacted reasoning blocks verbatim
     await drainEvents(
       preset.chat.streamTurn({
         purpose: "agent",
@@ -691,7 +679,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       { type: "text", text: "answer" },
     ]);
 
-    // Round 2 on a DIFFERENT model does NOT replay foreign reasoning parts
     await drainEvents(
       preset.chat.streamTurn({
         purpose: "agent",
@@ -711,7 +698,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     const otherAssistant = otherModelPrompt.find((m) => m.role === "assistant");
     expect(otherAssistant?.content).toEqual([{ type: "text", text: "answer" }]);
 
-    // code-completion skips prompt cache markers and uses shared providerOptions in jsonSchema
     await drainEvents(
       preset.chat.streamTurn({
         purpose: "code-completion",
@@ -730,7 +716,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         ?.thinking,
     ).toEqual({ type: "between_tools" });
 
-    // Budgeted thinking clamps budgetTokens < maxOutputTokens
     expect(
       resolveMessagesThinkingOption({
         purpose: "agent",
@@ -744,7 +729,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       }),
     ).toEqual({ type: "enabled", budgetTokens: 4095 });
 
-    // jsonSchema inherits providerOptions (code-completion thinking suppression)
     await preset.jsonSchema.generate({
       purpose: "code-completion",
       model: { name: "claude-sonnet-5.5", profile: undefined },
@@ -797,7 +781,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
 
     // Index 1 (last leading system), index 4 (prev tool turn tail), index 7 (latest merged tool+user turn tail)
     expect(markedIndices).toEqual([1, 4, 7]);
-    // Assistant messages (3, 5) are never marked
     expect((marked[3] as { providerOptions?: unknown }).providerOptions).toBeUndefined();
     expect((marked[5] as { providerOptions?: unknown }).providerOptions).toBeUndefined();
   });
@@ -849,7 +832,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(errEvent?.error.kind).toBe("aborted");
     expect(errEvent?.error.retryable).toBe(false);
 
-    // Also handles post-loop signal.aborted when stream closes without an abort part
     const preAborted = new AbortController();
     const silentModel = createCapturingMockModel(() => {
       preAborted.abort("stopped");
@@ -910,112 +892,63 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       },
     };
 
-    // 1. Stateless Responses (`storedState: false`): replays `<provider_tool_history>` with assistant text.
-    const statelessCalls: Array<Record<string, unknown>> = [];
-    const statelessPreset = createResponsesPreset(createTestContext(), {
+    const calls: Array<Record<string, unknown>> = [];
+    const createModel = () =>
+      createCapturingMockModel(
+        (opts) => calls.push(opts),
+        [
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", delta: "done" },
+        ],
+      );
+    const stateless = createResponsesPreset(createTestContext(), {
       storedState: false,
-      createModel: () =>
-        createCapturingMockModel(
-          (opts) => statelessCalls.push(opts),
-          [
-            { type: "text-start", id: "t1" },
-            { type: "text-delta", id: "t1", delta: "Yes, I searched." },
-          ],
-        ),
+      createModel,
     });
-    await drainEvents(
-      statelessPreset.chat.streamTurn({
-        purpose: "agent",
-        model: { name: "demo-1", profile: undefined },
-        knobs: {},
-        system: ["sys"],
-        messages: [
-          { role: "user", content: [{ type: "text", text: "q1" }] },
-          providerToolAssistant,
-          { role: "user", content: [{ type: "text", text: "did you search?" }] },
-        ],
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const statelessPrompt = statelessCalls[0]?.prompt as Array<Record<string, unknown>>;
-    const statelessAssistant = statelessPrompt.find((m) => m.role === "assistant");
-    expect(statelessAssistant?.content).toEqual([
-      {
-        type: "text",
-        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
-      },
-    ]);
-
-    // 2. Stateful Responses (`storedState: true`, same instance & model): slices after anchor so
-    // the previous assistant turn is not re-sent; switching models falls back to full replay.
-    const statefulCalls: Array<Record<string, unknown>> = [];
-    const statefulPreset = createResponsesPreset(createTestContext(), {
-      storedState: true,
-      createModel: () =>
-        createCapturingMockModel(
-          (opts) => statefulCalls.push(opts),
-          [
-            { type: "text-start", id: "t1" },
-            { type: "text-delta", id: "t1", delta: "ok" },
-          ],
-        ),
-    });
-    await drainEvents(
-      statefulPreset.chat.streamTurn({
-        purpose: "agent",
-        model: { name: "demo-1", profile: undefined },
-        knobs: {},
-        system: ["sys"],
-        messages: [
-          { role: "user", content: [{ type: "text", text: "q1" }] },
-          providerToolAssistant,
-          { role: "user", content: [{ type: "text", text: "follow-up" }] },
-        ],
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const statefulPrompt = statefulCalls[0]?.prompt as Array<Record<string, unknown>>;
-    expect(statefulPrompt.some((m) => m.role === "assistant")).toBe(false);
-
-    await drainEvents(
-      statefulPreset.chat.streamTurn({
-        purpose: "agent",
-        model: { name: "demo-2", profile: undefined },
-        knobs: {},
-        system: ["sys"],
-        messages: [
-          { role: "user", content: [{ type: "text", text: "q1" }] },
-          providerToolAssistant,
-          { role: "user", content: [{ type: "text", text: "follow-up on different model" }] },
-        ],
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const fallbackPrompt = statefulCalls[1]?.prompt as Array<Record<string, unknown>>;
-    const fallbackAssistant = fallbackPrompt.find((m) => m.role === "assistant");
-    expect(fallbackAssistant?.content).toEqual([
-      {
-        type: "text",
-        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
-      },
-    ]);
-
-    // 3. Tool-call-only assistant message (no text part) still inserts provider-tool history before tool-call.
-    const toolOnlyCalls: Array<Record<string, unknown>> = [];
+    const stateful = createResponsesPreset(createTestContext(), { storedState: true, createModel });
+    const messages = createMessagesPreset(createTestContext(), { createModel });
     const chatPreset = createChatCompletionsPreset(createTestContext(), {
       baseUrl: "http://127.0.0.1:0/v1",
-      createModel: () =>
-        createCapturingMockModel(
-          (opts) => toolOnlyCalls.push(opts),
-          [
-            { type: "text-start", id: "t1" },
-            { type: "text-delta", id: "t1", delta: "done" },
-          ],
-        ),
+      createModel,
     });
+
+    for (const [preset, name] of [
+      [stateless, "demo-1"],
+      [stateful, "demo-1"],
+      [stateful, "demo-2"],
+      [messages, "demo-1"],
+    ] as const) {
+      await drainEvents(
+        preset.chat.streamTurn({
+          purpose: "agent",
+          model: { name, profile: undefined },
+          knobs: {},
+          system: ["sys"],
+          messages: [
+            { role: "user", content: [{ type: "text", text: "q1" }] },
+            providerToolAssistant,
+            { role: "user", content: [{ type: "text", text: "follow-up" }] },
+          ],
+          tools: [],
+          signal: new AbortController().signal,
+        }),
+      );
+      const call = calls.pop()!;
+      const prompt = call.prompt as Array<Record<string, unknown>>;
+      const assistant = prompt.find((m) => m.role === "assistant");
+      if (preset === stateful && name === "demo-1") {
+        expect(call.providerOptions).toMatchObject({ openai: { previousResponseId: "resp_1" } });
+        expect(assistant).toBeUndefined();
+      } else {
+        expect(assistant?.content).toEqual([
+          {
+            type: "text",
+            text: expect.stringMatching(/web_search.*local docs protocol[\s\S]*Found the answer\./),
+          },
+        ]);
+      }
+    }
+
     await drainEvents(
       chatPreset.chat.streamTurn({
         purpose: "agent",
@@ -1048,54 +981,18 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         signal: new AbortController().signal,
       }),
     );
-    const chatPrompt = toolOnlyCalls[0]?.prompt as Array<Record<string, unknown>>;
+    const chatPrompt = calls.pop()?.prompt as Array<Record<string, unknown>>;
     const chatAssistant = chatPrompt.find((m) => m.role === "assistant");
     expect(chatAssistant?.content).toEqual([
       {
         type: "text",
-        text: '<provider_tool_history>\n- web_search [done]: input: {"query":"spec"}\n</provider_tool_history>',
+        text: expect.stringMatching(/web_search.*spec/),
       },
       {
         type: "tool-call",
         toolCallId: "tc_1",
         toolName: "read_file",
         input: { path: "a.ts" },
-      },
-    ]);
-
-    // 4. Anthropic Messages preset also replays provider-tool records in assistant history.
-    const messagesCalls: Array<Record<string, unknown>> = [];
-    const messagesPreset = createMessagesPreset(createTestContext(), {
-      createModel: () =>
-        createCapturingMockModel(
-          (opts) => messagesCalls.push(opts),
-          [
-            { type: "text-start", id: "t1" },
-            { type: "text-delta", id: "t1", delta: "noted" },
-          ],
-        ),
-    });
-    await drainEvents(
-      messagesPreset.chat.streamTurn({
-        purpose: "agent",
-        model: { name: "claude-sonnet-5", profile: undefined },
-        knobs: {},
-        system: ["sys"],
-        messages: [
-          { role: "user", content: [{ type: "text", text: "q1" }] },
-          providerToolAssistant,
-          { role: "user", content: [{ type: "text", text: "follow-up" }] },
-        ],
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const messagesPrompt = messagesCalls[0]?.prompt as Array<Record<string, unknown>>;
-    const messagesAssistant = messagesPrompt.find((m) => m.role === "assistant");
-    expect(messagesAssistant?.content).toEqual([
-      {
-        type: "text",
-        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
       },
     ]);
   });

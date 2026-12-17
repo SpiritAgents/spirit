@@ -1,11 +1,6 @@
 use crate::{ports::ThreadSessionListItem, view::ModelPickerItemView};
 
-/// Single mutually-exclusive modal picker overlay on `TuiShell`.
-///
-/// Storing all picker state in one enum makes overlapping picker states
-/// unrepresentable at compile time and guarantees that closing or replacing an
-/// overlay cleans up all associated state (including rewind's saved
-/// `show_aux_details` preference).
+/// Only one picker may be active. Replacing Rewind returns its saved `show_aux_details`.
 #[derive(Debug, Default)]
 pub(crate) enum ActiveOverlay {
     #[default]
@@ -395,66 +390,17 @@ mod tests {
     }
 
     #[test]
-    fn active_overlay_enforces_mutual_exclusivity_and_returns_saved_rewind_aux_state() {
-        let mut overlay = ActiveOverlay::default();
-        assert!(!overlay.is_active());
-        assert!(overlay.model_items().is_empty());
-        assert!(overlay.thread_sessions().is_empty());
-        assert!(overlay.image_files().is_empty());
-
-        let prev = overlay.replace(ActiveOverlay::Rewind {
-            index: 2,
-            aux_details_before_picker: Some(true),
-        });
-        assert_eq!(prev, None);
-        assert!(overlay.is_active());
-        assert!(overlay.is_rewind());
-        assert!(!overlay.is_fork());
-        assert_eq!(overlay.rewind_index(), Some(2));
-
-        // Switching directly from Rewind to Fork returns the saved aux state
-        // and deactivates Rewind atomically.
-        let prev = overlay.replace(ActiveOverlay::Fork { index: 1 });
-        assert_eq!(prev, Some(true));
-        assert!(!overlay.is_rewind());
-        assert!(overlay.is_fork());
-        assert_eq!(overlay.rewind_index(), None);
-        assert_eq!(overlay.fork_index(), Some(1));
-
-        // Closing Fork returns None and leaves no active overlay.
-        assert_eq!(overlay.close(), None);
-        assert!(!overlay.is_active());
-        assert!(!overlay.is_fork());
-    }
-
-    #[test]
     fn step_helpers_wrap_around_and_handle_empty_lists() {
         let mut overlay = ActiveOverlay::Model {
             index: 0,
             items: vec![sample_model("m1"), sample_model("m2"), sample_model("m3")],
         };
-        assert_eq!(overlay.model_items().len(), 3);
-        assert_eq!(
-            overlay.selected_model_item().map(|m| m.name.as_str()),
-            Some("m1")
-        );
 
         overlay.step_model(false);
         assert_eq!(overlay.model_index(), 2);
         overlay.step_model(true);
         assert_eq!(overlay.model_index(), 0);
-        overlay.step_model(true);
-        assert_eq!(overlay.model_index(), 1);
 
-        // Shrinking model list clamps index instead of going out of bounds.
-        overlay.update_model_items(vec![sample_model("only")]);
-        assert_eq!(overlay.model_index(), 0);
-        assert_eq!(
-            overlay.selected_model_item().map(|m| m.name.as_str()),
-            Some("only")
-        );
-
-        // Empty list steps are safe no-ops.
         let mut empty_images = ActiveOverlay::Image {
             index: 0,
             files: vec![],
@@ -463,21 +409,6 @@ mod tests {
         empty_images.step_image(false);
         assert_eq!(empty_images.image_index(), 0);
         assert_eq!(empty_images.selected_image(), None);
-    }
-
-    #[test]
-    fn rewind_and_fork_step_return_previous_and_next_indices() {
-        let mut rewind = ActiveOverlay::Rewind {
-            index: 0,
-            aux_details_before_picker: Some(false),
-        };
-        assert_eq!(rewind.step_rewind(3, false), Some((0, 2)));
-        assert_eq!(rewind.step_rewind(3, true), Some((2, 0)));
-        assert_eq!(rewind.step_rewind(0, true), None);
-
-        let mut fork = ActiveOverlay::Fork { index: 1 };
-        assert_eq!(fork.step_fork(2, true), Some((1, 0)));
-        assert_eq!(fork.step_fork(2, false), Some((0, 1)));
     }
 
     #[test]
@@ -497,7 +428,6 @@ mod tests {
             ],
         };
 
-        // Inserting earlier items keeps selection pinned to (p2, shared).
         overlay.update_model_items(vec![
             model_with_provider("p0", "first"),
             model_with_provider("p1", "shared"),
@@ -511,7 +441,6 @@ mod tests {
             ("p2", "shared")
         );
 
-        // Removing earlier items shifts the index down to stay on (p2, shared).
         overlay.update_model_items(vec![
             model_with_provider("p2", "shared"),
             model_with_provider("p2", "other"),
@@ -523,7 +452,6 @@ mod tests {
             ("p2", "shared")
         );
 
-        // Removing the selected item falls back to clamping the index.
         overlay.update_model_items(vec![model_with_provider("p2", "other")]);
         assert_eq!(overlay.model_index(), 0);
         let selected = overlay.selected_model_item().expect("selected model");

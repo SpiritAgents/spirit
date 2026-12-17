@@ -32,13 +32,10 @@ import { useProviderHeadlessAuth } from "./provider-connect-dialog/use-provider-
 import { useProviderSetupView } from "./provider-connect-dialog/use-provider-setup-view";
 
 export type ProviderConnectDialogProps = {
-  /** Provider contribution summary from Daemon `provider.listCatalog` (zero vendor branches). */
   contribution: ProviderContributionSummaryDto;
   /** Optional existing instance ID when reconnecting an existing instance. */
   existingInstanceId?: string;
-  /** Optional existing instance config values to pre-fill the form. */
   existingConfig?: Record<string, unknown>;
-  /** Optional existing display label for the instance. */
   existingLabel?: string;
   /** Optional initial phase (e.g. `"models"` to add models directly on an existing instance). */
   initialPhase?: "models";
@@ -60,15 +57,6 @@ export type ProviderConnectDialogProps = {
   onConnected?: (instanceId: string) => void;
 };
 
-/**
- * Pure declarative provider connection dialog shared by Settings and Onboarding.
- * Driven strictly by `ProviderContributionSummaryDto`:
- * - `setupView` → opens extension iframe view via `ExtensionViewHost` (Desktop & Web Host)
- * - `authorization` (`provider-instance`) without required pre-fields → launches headless auth immediately
- * - `connectForm` → renders all 7 declarative field kinds with `visibleWhen`
- * - After connect / auth → closes immediately for catalog-only providers (catalog is primed in Daemon),
- *   or opens manual entry when the provider requires manual models or hybrid catalog discovery is empty
- */
 export function ProviderConnectDialog({
   contribution,
   existingInstanceId,

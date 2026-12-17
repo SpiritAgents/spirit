@@ -1,6 +1,14 @@
+import { ReadableStream, type ReadableStreamDefaultController } from "node:stream/web";
+import { setImmediate } from "node:timers/promises";
+
+import { emptyHookRunResult, type HookRunner } from "../hooks/types.js";
+import type { AgentRuntimeOptions } from "../runtime/types.js";
+import { assistantToolCallMessageFromState } from "../tool-agent.js";
 import { isJsonObject } from "../json-guards.js";
 import type {
   AuthorizationDecision,
+  JsonObject,
+  ToolCallRequest,
   JsonValue,
   LlmMessage,
   LlmStreamEvent,
@@ -28,6 +36,132 @@ export interface ScriptedState {
 export interface ScriptedToolRequest {
   name: string;
   argumentsJson: string;
+}
+
+type ScriptedSuccess = Extract<ToolAgentRoundCompletion<ScriptedState>, { kind: "success" }>;
+
+export function finalResponse(state: ScriptedState, text: string): ScriptedSuccess {
+  return {
+    kind: "success",
+    result: {
+      state: {
+        messages: [...state.messages, { role: "assistant", content: text }],
+        steps: state.steps + 1,
+      },
+      step: { kind: "final-response-ready" },
+      requestTrace: [],
+    },
+  };
+}
+
+export function toolCalls(
+  state: ScriptedState,
+  calls: ToolCallRequest[],
+  assistantFields: JsonObject = {},
+): ScriptedSuccess {
+  return {
+    kind: "success",
+    result: {
+      state: {
+        messages: [
+          ...state.messages,
+          {
+            role: "assistant",
+            content: "",
+            ...assistantFields,
+            tool_calls: calls.map((call) => ({
+              id: call.id,
+              type: "function",
+              function: { name: call.name, arguments: call.argumentsJson },
+            })),
+          },
+        ],
+        steps: state.steps + 1,
+      },
+      step: { kind: "tool-calls", calls },
+      requestTrace: [],
+    },
+  };
+}
+
+export function createScriptedRuntimeOptions(
+  transport: Partial<LlmTransport<undefined, ScriptedState>>,
+): AgentRuntimeOptions<undefined, ScriptedState, ScriptedToolRequest> {
+  return {
+    config: undefined,
+    llmTransport: {
+      async startToolAgentRound() {
+        throw new Error("Unexpected model round");
+      },
+      async compactHistoryManual() {
+        throw new Error("Unexpected compaction");
+      },
+      ...transport,
+    },
+    toolExecutor: new HostExecutor(),
+    createToolAgentState: createScriptedState,
+    createContinuationState: (history) => ({
+      messages: historyAsPlainApiMessages(history),
+      steps: 0,
+    }),
+    appendToolResultMessage: appendScriptedToolResult,
+    appendUserMessage: appendScriptedUserMessage,
+    assistantToolCallMessageFromState,
+    extractAssistantText: extractScriptedAssistantText,
+  };
+}
+
+export function createScriptedStream() {
+  let controller!: ReadableStreamDefaultController<LlmStreamEvent>;
+  const eventStream = new ReadableStream<LlmStreamEvent>({
+    start(sink) {
+      controller = sink;
+    },
+  });
+  const completion = createDeferred<ToolAgentRoundCompletion<ScriptedState>>();
+  let closed = false;
+  let cancelled = false;
+  function close() {
+    if (!closed) controller.close();
+    closed = true;
+  }
+  return {
+    start: async () => ({
+      eventStream,
+      completion: completion.promise,
+      cancel() {
+        cancelled = true;
+        close();
+      },
+    }),
+    get cancelled() {
+      return cancelled;
+    },
+    async send(...events: LlmStreamEvent[]) {
+      for (const event of events) controller.enqueue(event);
+      // Let the stream consumer enqueue each event before the test polls the runtime.
+      await setImmediate();
+    },
+    async finish(result: ToolAgentRoundCompletion<ScriptedState>) {
+      close();
+      completion.resolve(result);
+      await setImmediate();
+    },
+  };
+}
+
+export function createScriptedHookRunner(overrides: Partial<HookRunner>): HookRunner {
+  const run = async () => emptyHookRunResult();
+  return {
+    runSessionStart: run,
+    runSessionEnd: run,
+    runSubmitPrompt: run,
+    runPreToolUse: run,
+    runPostToolUse: run,
+    runSubagentStart: run,
+    runSubagentEnd: run,
+    ...overrides,
+  };
 }
 
 export function historyAsPlainApiMessages(history: LlmMessage[]): JsonValue[] {
@@ -218,7 +352,7 @@ export class HostExecutor implements ToolExecutor<ScriptedToolRequest> {
     if (request.name === "delete_file") {
       return {
         kind: "need-approval",
-        approval: { kind: "delete_file", path: "old.md" },
+        approval: { kind: "delete_file", path: JSON.parse(request.argumentsJson).path },
       };
     }
 

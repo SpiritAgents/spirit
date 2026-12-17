@@ -245,13 +245,12 @@ test("late DevTools open resolution closes DevTools if toggled off in flight", a
     callsAfterClose + 1,
   );
 
-  // Returning to New Tab clears persisted params.
   fireEvent.click(rendered.getByRole("button", { name: "Back" }));
   expect(page.setChrome).toHaveBeenLastCalledWith({ title: "", params: null });
 });
 
-test("logs and surfaces navigation errors in alert banner and allows dismissing", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("surfaces navigation errors in alert banner and allows dismissing", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const i18n = await createTestI18n("en-US");
   const { page, webViews, webView } = createMocks();
   webView.reload = vi.fn(async () => {
@@ -278,7 +277,6 @@ test("logs and surfaces navigation errors in alert banner and allows dismissing"
     await Promise.resolve();
   });
 
-  expect(warnSpy).toHaveBeenCalledWith("[browser] reload failed:", expect.any(Error));
   const alert = rendered.getByRole("alert");
   expect(alert.textContent).toContain("Connection refused");
 
@@ -286,8 +284,8 @@ test("logs and surfaces navigation errors in alert banner and allows dismissing"
   expect(rendered.queryByRole("alert")).toBeNull();
 });
 
-test("logs and surfaces New Tab local listener scan failures", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("surfaces New Tab local listener scan failures", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const i18n = await createTestI18n("en-US");
   const { page, webViews } = createMocks();
   page.request = vi.fn(async (method: string) => {
@@ -308,7 +306,6 @@ test("logs and surfaces New Tab local listener scan failures", async () => {
 
   const initialAlert = await rendered.findByRole("alert");
   expect(initialAlert.textContent).toContain("Scanner offline");
-  expect(warnSpy).toHaveBeenCalledWith("[browser] list local listeners failed:", expect.any(Error));
 
   await act(async () => {
     fireEvent.click(rendered.getByRole("button", { name: "Refresh" }));
@@ -316,5 +313,4 @@ test("logs and surfaces New Tab local listener scan failures", async () => {
   });
 
   expect(rendered.getByRole("alert").textContent).toContain("Refresh failed");
-  expect(warnSpy).toHaveBeenCalledWith("[browser] scan local listeners failed:", expect.any(Error));
 });

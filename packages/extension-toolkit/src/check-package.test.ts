@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
 
-import { checkExtensionPackage } from "./check-package.js";
-import { localizedTestFields } from "./test-localization.js";
+import { checkDeclaredContributions, checkExtensionPackage } from "./check-package.js";
+import type { MarketplaceInstructionContributionDeclarations } from "./contribution-files.js";
 
 const fixtureDirs: string[] = [];
 
@@ -26,72 +26,52 @@ afterEach(async () => {
 
 const VALID_SKILL = "---\nname: demo\ndescription: Demo skill.\n---\n\nDo the demo thing.\n";
 
-const VALID_DUMP = `${JSON.stringify(
-  {
-    schemaVersion: 1,
-    name: "demo-ext",
-    version: "1.0.0",
-    sourceId: "test",
-    ...localizedTestFields(),
-    manifest: {
-      supportedHosts: ["cli"],
-      requestedCapabilities: ["skills"],
-      contributes: {
-        skills: [
-          {
-            name: "demo",
-            displayName: { message: "skills.demo.displayName" },
-            summary: { message: "skills.demo.summary" },
-          },
-        ],
-      },
-    },
-  },
-  null,
-  2,
-)}\n`;
-
-test("a valid extension package produces no findings", async () => {
+test("bare package checks report invalid skills, MCP config, and active SVG content together", async () => {
   const dir = await fixture({
-    "package.json": `${JSON.stringify({ name: "demo-ext", version: "1.0.0" })}\n`,
-    "skills/demo/SKILL.md": VALID_SKILL,
-    "AGENTS.md": "# Rules\n",
-    "mcp.json": '{"servers": {}}\n',
-  });
-  assert.deepEqual(await checkExtensionPackage(dir), []);
-});
-
-test("a skill whose frontmatter name mismatches its directory is reported", async () => {
-  const dir = await fixture({
-    "package.json": `${JSON.stringify({ name: "demo-ext", version: "1.0.0" })}\n`,
+    "package.json": '{"name":"demo-ext","version":"1.0.0"}',
     "skills/demo/SKILL.md": "---\nname: other\ndescription: Mismatch.\n---\n\nBody.\n",
+    "mcp.json": '{"servers":[]}',
+    "icon.svg": '<svg><SCRIPT type="text/javascript">x</SCRIPT></svg>',
   });
   const findings = await checkExtensionPackage(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, "skills/demo/SKILL.md");
+  assert.deepEqual(findings.map(({ path }) => path).sort(), [
+    "icon.svg",
+    "mcp.json",
+    "skills/demo/SKILL.md",
+  ]);
 });
 
-test("an mcp.json failing the runtime parser is reported", async () => {
+test("declared contributions must match the packaged transports, hook events and skill names", async () => {
   const dir = await fixture({
-    "package.json": `${JSON.stringify({ name: "demo-ext", version: "1.0.0" })}\n`,
-    "mcp.json": '{"servers": []}\n',
-  });
-  const findings = await checkExtensionPackage(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, "mcp.json");
-});
-
-test("dump mode checks declared contributions against the content", async () => {
-  const dir = await fixture({ ".spirit/extension.json": VALID_DUMP });
-  const findings = await checkExtensionPackage(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, "manifest.contributes");
-});
-
-test("dump mode passes when the declared skills ship valid files", async () => {
-  const dir = await fixture({
-    ".spirit/extension.json": VALID_DUMP,
+    "mcp.json": '{"servers":{"demo":{"type":"stdio","command":"node"}}}',
+    "hooks.json": '{"version":1,"hooks":{"sessionStart":[{"command":"start.sh"}]}}',
     "skills/demo/SKILL.md": VALID_SKILL,
   });
-  assert.deepEqual(await checkExtensionPackage(dir), []);
+  const mismatches: MarketplaceInstructionContributionDeclarations[] = [
+    { mcp: [{ name: "demo", transport: "http" }] },
+    { hooks: [{ event: "sessionEnd" }] },
+    { skills: [{ name: "missing" }] },
+  ];
+  for (const declaration of mismatches) {
+    const [finding] = await checkDeclaredContributions(dir, declaration);
+    assert.match(finding?.message ?? "", /presentation declarations must match package contents/);
+  }
+});
+
+test("invalid or missing declared files identify the offending contribution", async () => {
+  const dir = await fixture({
+    "AGENTS.md": "   \n",
+    "mcp.json": "{ not json",
+    "skills/demo/SKILL.md": "---\nname: demo\n---\n",
+  });
+  const declarations: [MarketplaceInstructionContributionDeclarations, RegExp][] = [
+    [{ mcp: [{ name: "demo", transport: "stdio" }] }, /mcp\.json is not valid JSON/],
+    [{ hooks: [{ event: "sessionStart" }] }, /does not exist: hooks\.json/],
+    [{ rules: { displayName: {}, summary: {} } }, /AGENTS\.md must not be empty/],
+    [{ skills: [{ name: "demo" }] }, /no valid skills/],
+  ];
+  for (const [declaration, error] of declarations) {
+    const [finding] = await checkDeclaredContributions(dir, declaration);
+    assert.match(finding?.message ?? "", error);
+  }
 });

@@ -28,7 +28,7 @@ Contribuidores humanos e agentes de codificação que alterem a interface intera
 
 - Preservar a operação por teclado, o foco visível e nomes, papéis e estados significativos. Reutilizar os controles compartilhados e as primitivas de foco móvel existentes quando forem adequados.
 - Manter o movimento do foco separado da ativação, a menos que o padrão de controle estabelecido os vincule explicitamente. Manter também um caminho de teclado para ações que antes eram orientadas pelo ponteiro.
-- Adicionar ou atualizar testes de regressão focados no comportamento alterado. Os exemplos existentes incluem [testes de foco móvel](../apps/web/test/components/roving-focus-group.test.tsx), [testes de listas compostas](../apps/web/test/components/keyboard-lists.test.tsx), [testes de teclado da barra lateral](../apps/web/test/components/session-sidebar-keyboard.test.tsx) e [testes de teclado do workspace](../apps/web/test/components/workspace-keyboard.test.tsx).
+- Adicionar ou atualizar um teste de regressão específico quando os testes existentes não cobrirem um comportamento importante para a acessibilidade. Os exemplos existentes incluem [testes de foco móvel](../apps/web/test/components/roving-focus-group.test.tsx), [testes de listas compostas](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx), [testes de teclado da barra lateral](../apps/web/test/components/thread-sidebar-keyboard.test.tsx) e [testes de teclado do workspace](../apps/web/test/components/window-splitters-accessibility.test.tsx).
 - Executar as verificações relevantes e informar o escopo da verificação. Para mudanças no Workbench, estão disponíveis os seguintes comandos de pacote:
 
 ```bash

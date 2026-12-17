@@ -13,14 +13,6 @@ import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { OPEN_EXTENSION_DETAILS_EVENT } from "@/lib/extension-navigation";
 import type { DesktopExtensionAutomationTrigger } from "@spiritagent/api/types";
 
-class ObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ObserverStub);
-vi.stubGlobal("IntersectionObserver", ObserverStub);
-
 const contribution: DesktopExtensionAutomationTrigger = {
   kind: "extension:personal/demo/activity",
   extensionId: "personal/demo",

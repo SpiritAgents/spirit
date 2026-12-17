@@ -95,19 +95,15 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
       </StrictMode>,
     );
 
-    // Every render — including the very first mount render — must see the recovered pane draft
-    // and never flash an empty draft or main-pane attachments.
     expect(renderObservations.length).toBeGreaterThan(0);
     for (const entry of renderObservations) {
       expect(entry.text).toBe("Persisted pane draft");
       expect(entry.attachmentPaths).toEqual(["/workspace/pane-file.png"]);
     }
 
-    // StrictMode simulated unmount must NOT have wiped or written to localStorage.
     expect(setItemSpy).not.toHaveBeenCalled();
     expect(readComposerDraft(paneKey)?.text).toBe("Persisted pane draft");
 
-    // Unmounting without edits must also perform zero writes.
     unmount();
     expect(setItemSpy).not.toHaveBeenCalled();
     expect(readComposerDraft(paneKey)?.text).toBe("Persisted pane draft");
@@ -136,12 +132,10 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
       latestState!.setComposerText("Unsaved edit before unmount");
     });
 
-    // Debounce has not fired yet.
     expect(setItemSpy).not.toHaveBeenCalled();
 
     unmount();
 
-    // Unmount flushes the pending write exactly once (not twice).
     const draftWrites = setItemSpy.mock.calls.filter(
       ([storageKey]) => storageKey === COMPOSER_DRAFT_STORAGE_KEY,
     );
@@ -189,14 +183,12 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     rerender(<Harness paneSessionId="session-b" />);
 
     expect(latestState!.composerText).toBe("Existing B");
-    // Session B must never render Session A's text on the transition frame.
     const sessionBObservations = observedByPane.filter((o) => o.paneSessionId === "session-b");
     expect(sessionBObservations.length).toBeGreaterThan(0);
     for (const observation of sessionBObservations) {
       expect(observation.text).toBe("Existing B");
     }
 
-    // Pending edit for session-a flushed once; session-b untouched in storage.
     const writesAfterSwitch = setItemSpy.mock.calls.filter(
       ([storageKey]) => storageKey === COMPOSER_DRAFT_STORAGE_KEY,
     );
@@ -204,7 +196,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     expect(readComposerDraft(keyA)?.text).toBe("Updated A");
     expect(readComposerDraft(keyB)?.text).toBe("Existing B");
 
-    // Advancing past debounce and unmounting must not overwrite session-b.
     act(() => {
       vi.advanceTimersByTime(500);
     });
@@ -213,7 +204,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
   });
 
   test("late snapshot arrival does not overwrite user edits made while snapshot was null", () => {
-    // A session-level fallback draft exists for session-late.
     writeComposerDraft("session-late", {
       segments: syncSegmentsFromExternalValue(emptySegments(), "Fallback session draft"),
       localFilePaths: [],
@@ -237,13 +227,11 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     const { rerender } = render(<Harness snapshot={null} />);
     expect(latestState!.composerText).toBe("Fallback session draft");
 
-    // User edits the composer before snapshot arrives.
     act(() => {
       latestState!.setComposerText("User inserted quote");
     });
     expect(latestState!.composerText).toBe("User inserted quote");
 
-    // Snapshot arrives with activeSession.sessionId = "session-late".
     rerender(<Harness snapshot={createSnapshot("session-late")} />);
     expect(latestState!.composerText).toBe("User inserted quote");
   });

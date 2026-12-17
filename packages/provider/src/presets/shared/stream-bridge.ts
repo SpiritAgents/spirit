@@ -34,7 +34,6 @@ import { isJsonObject } from "../../types.js";
 import { classifyPresetError } from "./error-classify.js";
 import { providerMessagesToAiSdkMessages } from "./messages.js";
 
-/** Coerces an arbitrary runtime value into a serializable `JsonValue`. */
 export function toJsonValue(value: unknown): JsonValue {
   if (
     value === null ||
@@ -65,7 +64,6 @@ export function toJsonObject(value: unknown): JsonObject {
   return isJsonObject(converted) ? converted : {};
 }
 
-/** Normalizes an AI SDK finish reason into the neutral `ProviderFinishReason` union. */
 export function normalizeFinishReason(reason: unknown): ProviderFinishReason {
   switch (reason) {
     case "stop":
@@ -602,12 +600,7 @@ function assembleTurnResult(
   };
 }
 
-/**
- * Single unified AI SDK v7 `streamText` -> `ProviderStreamEvent` bridge shared by standard
- * protocol presets and provider extensions. Handles AI SDK v5/v7 `tool-input-start` /
- * `tool-input-delta` streaming previews, reasoning deltas, in-band provider tools, usage events,
- * deduplicated tool calls, producer-scoped state extraction, and classified errors.
- */
+/** Stream provider events while deduplicating tool calls and retaining producer-scoped state. */
 export async function* streamAiSdkTurn(
   options: StreamAiSdkTurnOptions,
 ): AsyncIterable<ProviderStreamEvent> {
@@ -711,7 +704,6 @@ export interface GenerateAiSdkJsonSchemaOptions {
   defaultErrorMessage?: string;
 }
 
-/** Shared JSON-Schema structured generation helper using AI SDK v7 `generateText` + `Output.object`. */
 export async function generateAiSdkJsonSchema(
   options: GenerateAiSdkJsonSchemaOptions,
 ): Promise<ProviderJsonSchemaResult> {
@@ -768,10 +760,7 @@ export interface StreamAiSdkJsonSchemaOptions extends GenerateAiSdkJsonSchemaOpt
   omitMaxOutputTokens?: boolean;
 }
 
-/**
- * Streaming JSON-Schema structured generation helper using AI SDK v7 `streamText` + `Output.object`,
- * for streaming-only endpoints (such as OAuth Responses) that cannot call `generateText`.
- */
+/** Streaming-only endpoints cannot use generateText for structured output. */
 export async function streamAiSdkJsonSchema(
   options: StreamAiSdkJsonSchemaOptions,
 ): Promise<ProviderJsonSchemaResult> {

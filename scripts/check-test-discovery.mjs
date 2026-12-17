@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Test discovery gate:
- * Ensures every git-tracked JS/TS test file (`*.test.*` / `*.spec.*`) is collected by
- * either the root Vitest workspace (`vitest list --filesOnly --no-cache`) or an explicit,
- * documented standalone Node test runner entrypoint.
- *
- * Dependency-free (`node:child_process`, `node:fs`, `node:path`, `node:url` only);
- * wired into `pnpm run test:checks`.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -18,10 +9,7 @@ const defaultRepoRoot = path.resolve(path.dirname(scriptPath), "..");
 
 export const JS_TS_TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
-/**
- * Explicit standalone Node test entrypoints executed outside the Vitest workspace.
- * Each rule corresponds directly to a real runner wired in package scripts or verification tooling.
- */
+// Keep these exceptions in sync with test:checks and product:verify.
 export const STANDALONE_NODE_TEST_RULES = [
   {
     runner: "@spiritagent/site (`pnpm run test:checks` -> `node --test scripts/*.test.ts`)",
@@ -49,7 +37,6 @@ export const STANDALONE_NODE_TEST_RULES = [
     match: (file) =>
       file === "scripts/product/acceptance.test.mjs" ||
       file === "scripts/product/generate-content.test.mjs" ||
-      file === "scripts/product/source-audit.test.mjs" ||
       file === "scripts/product/workbench-boundaries.test.mjs" ||
       file === "scripts/release/macos-keychain-sharing.test.mjs" ||
       file === "scripts/release/product-release.test.mjs",
@@ -64,9 +51,6 @@ export function isJsTsTestFile(filePath) {
   return JS_TS_TEST_FILE_RE.test(filePath);
 }
 
-/**
- * Parse stdout from `vitest list --filesOnly --no-cache` into a Set of repo-relative POSIX paths.
- */
 export function parseVitestListOutput(stdout, repoRoot = defaultRepoRoot) {
   const files = new Set();
   for (const rawLine of stdout.split(/\r?\n/u)) {
@@ -83,9 +67,6 @@ export function parseVitestListOutput(stdout, repoRoot = defaultRepoRoot) {
   return files;
 }
 
-/**
- * Compare git-tracked test files against Vitest-collected files and standalone Node test rules.
- */
 export function checkTestDiscovery({
   trackedFiles,
   vitestFiles,

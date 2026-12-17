@@ -125,8 +125,6 @@ test("readMarketplaceCatalog merges every configured source", async () => {
     assert.equal(user.entry.name, "extension-user");
     assert.equal(user.installed, false);
 
-    // The merged catalog sorts globally by display name, not by source order
-    // (Personal precedes user sources, yet "Alpha User" precedes "Zebra Personal").
     const displayOrder = items.map((item) =>
       localizeExtensionText(item.entry, item.entry.displayName, "en-US"),
     );
@@ -145,7 +143,6 @@ test("readMarketplaceCatalogForSource lists featured entries first", async () =>
   const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-featured-registry-"));
   try {
     const context: MarketplaceHostContext = { spiritDataDir };
-    // Featured wins over display-name order.
     await writeUserRegistryEntries(registryRoot, "registry-user", [
       ["extension-alpha", "Alpha User"],
       ["extension-zebra", "Zebra User", true],
@@ -175,7 +172,6 @@ test("readMarketplaceCatalog skips a source that fails to read", async () => {
     await importPersonalExtension(context, "extension-personal");
     await writeUserRegistry(registryRoot, "registry-gone", "extension-gone");
     await addMarketplaceSource(context, registryRoot);
-    // The source disappears after being added: the merge skips it instead of failing.
     await rm(registryRoot, { recursive: true, force: true });
 
     const { items } = await readMarketplaceCatalog(context);

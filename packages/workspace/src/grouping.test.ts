@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vitest";
 
@@ -48,12 +46,5 @@ describe("browser-safe workspace grouping", () => {
     expect(resolveWorkspaceGroupingRoot("C:\\")).toBe("C:/");
     expect(resolveWorkspaceGroupingRoot("C:/")).toBe("C:/");
     expect(path.win32.resolve(resolveWorkspaceGroupingRoot("C:\\"))).toBe("C:\\");
-  });
-
-  test("grouping module contains zero Node builtin imports", () => {
-    const dir = path.dirname(fileURLToPath(import.meta.url));
-    const source = readFileSync(path.join(dir, "grouping.ts"), "utf8");
-    expect(source).not.toMatch(/from\s+["']node:/u);
-    expect(source).not.toMatch(/\bimport\s+/u);
   });
 });

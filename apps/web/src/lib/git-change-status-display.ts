@@ -1,4 +1,3 @@
-/** Compact SCM status label for porcelain `code` (raw value stays in data). */
 export function formatGitChangeStatusLabel(code: string): string {
   if (code === "??") {
     return "U";

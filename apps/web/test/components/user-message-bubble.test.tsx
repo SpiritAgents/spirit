@@ -6,116 +6,59 @@ import { fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { UserMessageBubble } from "@/components/user-message-bubble";
-import { UiTestProviders } from "./ui-test-providers";
-import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import { UiTestProviders } from "./ui-test-providers";
 
 function renderBubble(
-  message: ConversationMessageSnapshot,
-  overrides: {
-    canStartRewind?: boolean;
-    queued?: boolean;
-    onRewindStart?: () => void;
-  } = {},
+  content: string,
+  localFileAttachments?: ConversationMessageSnapshot["localFileAttachments"],
 ) {
-  return render(
+  const onRewindStart = vi.fn();
+  const view = render(
     <UiTestProviders>
-      <TooltipProvider>
-        <UserMessageBubble
-          message={message}
-          userBubbleClassName="rounded-2xl bg-muted px-3 py-2"
-          canStartRewind={overrides.canStartRewind ?? false}
-          queued={overrides.queued ?? false}
-          onRewindStart={overrides.onRewindStart ?? (() => {})}
-          readLocalImagePreviewDataUrl={async () => null}
-          saveLocalImageAs={async () => false}
-        />
-      </TooltipProvider>
+      <UserMessageBubble
+        message={{ id: 1, role: "user", content, pending: false, localFileAttachments }}
+        userBubbleClassName=""
+        canStartRewind
+        onRewindStart={onRewindStart}
+        readLocalImagePreviewDataUrl={async () => null}
+      />
     </UiTestProviders>,
   );
+  return { ...view, onRewindStart };
 }
 
-test("attachment-only user message renders attachment strip without an Empty message bubble", () => {
-  const message: ConversationMessageSnapshot = {
-    id: 100,
-    role: "user",
-    content: "",
-    pending: false,
-    localFileAttachments: [
-      {
-        path: "/workspace/screenshot.png",
-        name: "screenshot.png",
-        isImage: true,
-      },
-    ],
-  };
+test("a text selection suppresses click-to-rewind on messages with attachments", () => {
+  const { getByRole, getByTitle, getByText, onRewindStart } = renderBubble("Inspect this log", [
+    { path: "/workspace/trace.log", name: "trace.log", isImage: false },
+  ]);
+  const action = getByRole("button", { name: "Edit and Rewind Message" });
+  expect(action.contains(getByTitle("trace.log"))).toBe(false);
+  const text = getByText("Inspect this log");
+  const selection = window.getSelection()!;
+  selection.selectAllChildren(text);
+  fireEvent.click(text);
+  expect(onRewindStart).not.toHaveBeenCalled();
 
-  const { container, getByTitle, queryByText } = renderBubble(message);
-
-  expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
-  expect(queryByText("Empty message")).toBeNull();
-  expect(getByTitle("screenshot.png")).toBeTruthy();
+  selection.removeAllRanges();
+  fireEvent.click(text);
+  expect(onRewindStart).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(action, { key: "Enter" });
+  expect(onRewindStart).toHaveBeenCalledTimes(2);
 });
 
-test("user message with both attachment and text renders attachment strip and text bubble", () => {
-  const message: ConversationMessageSnapshot = {
-    id: 101,
-    role: "user",
-    content: "Please inspect this log",
-    pending: false,
-    localFileAttachments: [
-      {
-        path: "/workspace/trace.log",
-        name: "trace.log",
-        isImage: false,
-      },
-    ],
-  };
+test("attachment-only messages expose a separate rewind action outside the preview", () => {
+  const { getByRole, getByTitle, onRewindStart } = renderBubble("", [
+    { path: "/workspace/screenshot.png", name: "screenshot.png", isImage: true },
+  ]);
 
-  const { container, getByTitle, getByText, queryByText } = renderBubble(message);
-
-  expect(container.querySelector('[data-spirit-surface="message-bubble"]')).not.toBeNull();
-  expect(getByText("Please inspect this log")).toBeTruthy();
-  expect(getByTitle("trace.log")).toBeTruthy();
-  expect(queryByText("Empty message")).toBeNull();
-});
-
-test("attachment-only rewindable user message triggers rewind from the attachment strip", () => {
-  const onRewindStart = vi.fn();
-  const message: ConversationMessageSnapshot = {
-    id: 102,
-    role: "user",
-    content: "",
-    pending: false,
-    canRewind: true,
-    localFileAttachments: [
-      {
-        path: "/workspace/notes.txt",
-        name: "notes.txt",
-        isImage: false,
-      },
-    ],
-  };
-
-  const { container, getByRole } = renderBubble(message, { canStartRewind: true, onRewindStart });
-
-  const rewindTrigger = getByRole("button", { name: "Edit and Rewind Message" });
-  expect(rewindTrigger).toBeTruthy();
-  expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
-
-  fireEvent.click(rewindTrigger);
+  const action = getByRole("button", { name: "Edit and Rewind Message" });
+  expect(action.tagName).toBe("BUTTON");
+  expect(action.contains(getByTitle("screenshot.png"))).toBe(false);
+  fireEvent.click(action);
   expect(onRewindStart).toHaveBeenCalledOnce();
 });
 
-test("truly empty user message with no text and no attachments renders nothing", () => {
-  const message: ConversationMessageSnapshot = {
-    id: 103,
-    role: "user",
-    content: "   ",
-    pending: false,
-  };
-
-  const { container } = renderBubble(message);
-
-  expect(container.firstChild).toBeNull();
+test("a whitespace-only message with no attachments renders nothing", () => {
+  expect(renderBubble("   ").container.firstChild).toBeNull();
 });

@@ -28,7 +28,7 @@ React UI の一部には、ネイティブコントロール、ARIA ロール、
 
 - キーボード操作、可視フォーカス、意味のある名前・ロール・状態を維持すること。適切な場合は既存の共有コントロールとロービングフォーカスプリミティブを再利用すること。
 - 確立されたコントロールパターンが明示的に結び付けている場合を除き、フォーカスの移動とアクティベーションを分けること。従来ポインター中心だった操作にも、キーボードからの移動経路を維持すること。
-- 変更した動作に対する回帰テストを追加または更新すること。既存の例には、[ロービングフォーカステスト](../apps/web/test/components/roving-focus-group.test.tsx)、[複合リストテスト](../apps/web/test/components/keyboard-lists.test.tsx)、[サイドバーのキーボードテスト](../apps/web/test/components/session-sidebar-keyboard.test.tsx)、[ワークスペースのキーボードテスト](../apps/web/test/components/workspace-keyboard.test.tsx)があります。
+- アクセシビリティ上重要な動作が既存のテストでカバーされていない場合は、その動作を検証する回帰テストを追加または更新すること。既存の例には、[ロービングフォーカステスト](../apps/web/test/components/roving-focus-group.test.tsx)、[複合リストテスト](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx)、[サイドバーのキーボードテスト](../apps/web/test/components/thread-sidebar-keyboard.test.tsx)、[ワークスペースのキーボードテスト](../apps/web/test/components/window-splitters-accessibility.test.tsx)があります。
 - 関連するチェックを実行し、検証のカバー範囲を報告すること。Workbench の変更には、次のパッケージコマンドを使用できます。
 
 ```bash

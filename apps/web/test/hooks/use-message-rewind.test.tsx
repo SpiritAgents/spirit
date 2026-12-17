@@ -173,13 +173,11 @@ describe("useMessageRewind Escape dismissal and focus restoration", () => {
     fireEvent.click(container.querySelector('[data-spirit-surface="message-bubble"]')!);
     expect(screen.getByRole("textbox")).toBeTruthy();
 
-    // Nested open popover prevents Escape from closing rewind mode
     act(() => {
       fireEvent.keyDown(window, { key: "Escape" });
     });
     expect(screen.getByRole("textbox")).toBeTruthy();
 
-    // Close the popover, then verify IME composition Escape is still ignored
     fireEvent.click(screen.getByRole("button", { name: "Close Popover" }));
     act(() => {
       fireEvent.keyDown(window, { key: "Escape", isComposing: true });
@@ -187,7 +185,6 @@ describe("useMessageRewind Escape dismissal and focus restoration", () => {
     });
     expect(screen.getByRole("textbox")).toBeTruthy();
 
-    // Plain Escape now dismisses rewind mode and restores focus
     act(() => {
       fireEvent.keyDown(window, { key: "Escape" });
     });

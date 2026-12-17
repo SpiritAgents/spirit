@@ -5,19 +5,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  buildEvalDiffSummary,
-  generateEvalDiff,
-  renderDiffChartSvg,
-  renderDiffMarkdownReport,
-} from "./diff.js";
-import {
-  aggregateSummary,
-  generateEvalReportAndCharts,
-  readEvalResultsJsonl,
-  renderMarkdownReport,
-  renderScoreChartSvg,
-} from "./report.js";
+import { buildEvalDiffSummary, generateEvalDiff } from "./diff.js";
+import { aggregateSummary, generateEvalReportAndCharts, readEvalResultsJsonl } from "./report.js";
 import type { EvalCellArtifact } from "./types.js";
 
 function makeArtifact(overrides: Partial<EvalCellArtifact>): EvalCellArtifact {
@@ -69,7 +58,7 @@ function makeArtifact(overrides: Partial<EvalCellArtifact>): EvalCellArtifact {
 }
 
 describe("report and before/after diff", () => {
-  it("aggregates single-run summary and renders markdown + SVG", () => {
+  it("aggregates scores and pass rates across scenarios", () => {
     const records = [
       makeArtifact({ cellId: "provider/model-a::scenario-1", score: 100, passed: true }),
       makeArtifact({
@@ -85,14 +74,6 @@ describe("report and before/after diff", () => {
     expect(summary.totalRuns).toBe(2);
     expect(summary.overall.avgScore).toBe(85);
     expect(summary.overall.passRate).toBe(50);
-
-    const md = renderMarkdownReport(records, summary);
-    expect(md).toContain("Evaluation Report");
-    expect(md).toContain("c2:70/100");
-
-    const svg = renderScoreChartSvg(summary);
-    expect(svg).toContain("<svg");
-    expect(svg).toContain("Per-Model Mean Score");
   });
 
   it("computes before/after deltas, detects regressions and improvements, and writes diff artifacts", async () => {
@@ -140,14 +121,6 @@ describe("report and before/after diff", () => {
     expect(diff.unchangedCount).toBe(0);
     expect(diff.overall.delta?.avgScoreDelta).toBe(-10);
 
-    const md = renderDiffMarkdownReport(diff);
-    expect(md).toContain("## Regressions");
-    expect(md).toContain("## Improvements");
-    expect(md).toContain("scenario-2");
-
-    const svg = renderDiffChartSvg(diff);
-    expect(svg).toContain("Before vs After");
-
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-eval-diff-test-"));
     try {
       const bDir = path.join(tempRoot, "before");
@@ -175,11 +148,10 @@ describe("report and before/after diff", () => {
         baselineLabel: "main",
         candidateLabel: "feature",
       });
-      expect(existsSync(outputs.reportPath)).toBe(true);
       expect(existsSync(outputs.summaryPath)).toBe(true);
       expect(existsSync(outputs.svgPath)).toBe(true);
       const writtenMd = await readFile(outputs.reportPath, "utf8");
-      expect(writtenMd).toContain("main vs feature");
+      expect(writtenMd).toContain("scenario-2");
 
       const missingDir = path.join(tempRoot, "does-not-exist");
       await expect(
@@ -233,25 +205,15 @@ describe("report and before/after diff", () => {
     expect(diff.overall.candidate?.avgScore).toBe(80);
     expect(diff.overall.delta?.avgScoreDelta).toBe(0);
 
-    // Model A's headline stats only aggregate matched pairs (scenario-1), not unmatched scenario-new.
     expect(diff.byModel["provider/model-a"]?.baseline?.avgScore).toBe(80);
     expect(diff.byModel["provider/model-a"]?.candidate?.avgScore).toBe(80);
     expect(diff.byModel["provider/model-a"]?.delta?.avgScoreDelta).toBe(0);
 
-    // Unmatched model and scenarios stay null rather than 0.
     expect(diff.byModel["provider/model-old"]?.baseline).toBeNull();
     expect(diff.byModel["provider/model-old"]?.candidate).toBeNull();
     expect(diff.byModel["provider/model-old"]?.delta).toBeNull();
     expect(diff.byScenario["scenario-old"]?.delta).toBeNull();
     expect(diff.byScenario["scenario-new"]?.delta).toBeNull();
-
-    const md = renderDiffMarkdownReport(diff);
-    expect(md).toContain("| Model Old | — | — | — |");
-    expect(md).toContain("baseline-only");
-    expect(md).toContain("candidate-only");
-
-    const svg = renderDiffChartSvg(diff);
-    expect(svg).toContain(">N/A<");
   });
 
   it("aligns multi-run diffs by (model, scenario, runIndex) so extra trials do not skew totals or means", () => {
@@ -284,7 +246,6 @@ describe("report and before/after diff", () => {
       candidateDir: "/tmp/after",
     });
 
-    // Only aligned trial #1 is included in deltas; extra trial #2 does not skew score, failures, or cost.
     expect(diff.matchedPairs).toBe(1);
     expect(diff.overall.baseline?.count).toBe(1);
     expect(diff.overall.candidate?.count).toBe(1);
@@ -339,7 +300,6 @@ describe("report and before/after diff", () => {
       candidateDir: "/tmp/after",
     });
 
-    // legacyTrial1 and newerTrial1 collapse into one trial #1 (latest wins -> 100).
     expect(diff.baselineRuns).toBe(2);
     expect(diff.overall.baseline?.avgScore).toBe(100);
     expect(diff.overall.delta?.avgScoreDelta).toBe(0);

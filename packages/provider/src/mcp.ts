@@ -18,13 +18,11 @@ export {
   type ProviderScopeMeta,
 };
 
-/** Standard MCP tool call result returned by provider-scoped web search tools. */
 export interface ProviderWebSearchToolResult {
   content: Array<{ type: "text"; text: string }>;
   structuredContent: Record<string, unknown>;
 }
 
-/** Minimal structural shape of an MCP tool callback context carrying request `_meta`. */
 export interface McpToolCallContextLike {
   mcpReq?: Record<string, unknown>;
 }
@@ -173,11 +171,6 @@ export async function executeProviderWebSearch(
   };
 }
 
-/**
- * Registration bundle passed to `createServer` inside `createProviderWebSearchMcpServer`.
- * Keeps `@spiritagent/provider` strictly zero-runtime-dependency while letting extensions plug in
- * `@modelcontextprotocol/server`'s `McpServer` and `fromJsonSchema` cleanly.
- */
 export interface ProviderWebSearchServerRegistration {
   readonly serverInfo: { readonly name: string; readonly version: string };
   readonly serverOptions: {

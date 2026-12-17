@@ -25,11 +25,6 @@ export type AppearanceContextValue = {
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 
-/**
- * setAppearance lives in its own context: a constant reference, so components subscribing to it do not re-render on appearance value changes.
- * The App top level only needs the setter; the appearance value is subscribed by the small components that actually consume it,
- * avoiding a synchronous full re-render of the whole App tree (including the invisibly mounted app-body during OOBE) on appearance switch.
- */
 const AppearanceSetterContext = createContext<((next: AppearancePreference) => void) | null>(null);
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {

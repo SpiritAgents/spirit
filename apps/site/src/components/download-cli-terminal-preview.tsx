@@ -17,7 +17,6 @@ const CELL_PROBE_TEXT = "─".repeat(CELL_PROBE_LENGTH);
 const DEFAULT_INPUT_INNER_WIDTH = 36;
 const MIN_INPUT_INNER_WIDTH = 12;
 
-/** Rounded composer border without inlaid mode title — matches BorderType::Rounded in apps/cli. */
 function buildCliComposerLines(innerWidth: number): {
   top: string;
   trailingSpaces: string;
@@ -35,10 +34,6 @@ type DownloadCliTerminalPreviewProps = {
   className?: string;
 };
 
-/**
- * Static CLI empty-session preview: centered Spirit Braille glyph + bold product name
- * and muted version above a bottom-pinned rounded composer box and status footer.
- */
 export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPreviewProps) {
   const { messages } = useI18n();
   const dir = Direction.useDirection();

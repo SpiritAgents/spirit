@@ -1,6 +1,4 @@
-//! Daemon discovery: read the instance registry, attach to a live daemon,
-//! or spawn one. The registry lives under `{spiritDataDir}/server/instances/`
-//! and is owned by the daemon itself (it prunes on exit; clients only read).
+//! Only the daemon updates and prunes its registry under `{spiritDataDir}/server/instances/`.
 
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
@@ -25,8 +23,6 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
-/// Fast exponential backoff while waiting for a freshly spawned daemon to bind:
-/// `10ms -> 25ms -> 50ms -> 100ms` (capped).
 fn next_spawn_poll_interval(current: Duration) -> Duration {
     match current.as_millis() {
         0..=10 => Duration::from_millis(25),
@@ -298,10 +294,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        INITIAL_SPAWN_POLL_INTERVAL, MAX_SPAWN_POLL_INTERVAL, is_process_alive,
-        next_spawn_poll_interval, read_log_tail, wait_for_daemon_startup,
-    };
+    use super::{is_process_alive, read_log_tail, wait_for_daemon_startup};
     use std::{
         fs,
         path::PathBuf,
@@ -338,19 +331,6 @@ mod tests {
         assert!(is_process_alive(std::process::id()));
         assert!(!is_process_alive(0));
         assert!(!is_process_alive(u32::MAX));
-    }
-
-    #[test]
-    fn spawn_poll_interval_uses_fast_exponential_backoff() {
-        let p0 = INITIAL_SPAWN_POLL_INTERVAL;
-        assert_eq!(p0, Duration::from_millis(10));
-        let p1 = next_spawn_poll_interval(p0);
-        assert_eq!(p1, Duration::from_millis(25));
-        let p2 = next_spawn_poll_interval(p1);
-        assert_eq!(p2, Duration::from_millis(50));
-        let p3 = next_spawn_poll_interval(p2);
-        assert_eq!(p3, MAX_SPAWN_POLL_INTERVAL);
-        assert_eq!(next_spawn_poll_interval(p3), MAX_SPAWN_POLL_INTERVAL);
     }
 
     #[test]

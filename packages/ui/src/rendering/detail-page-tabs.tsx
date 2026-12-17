@@ -19,7 +19,6 @@ export type DetailPageTabsProps<T extends string> = {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
-  /** Extra classes on the tab list row (e.g. symmetric vertical padding). */
   tabListClassName?: string;
   /** Draw tab divider on workspace tools shell (spans resize column + panel). */
   edgeToPanelDivider?: boolean;

@@ -44,7 +44,6 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
     const fp1 = computeCredentialFingerprint({ apiKey: "secret-1", region: "us" });
     const fp2 = computeCredentialFingerprint({ apiKey: "secret-2", region: "us" });
     assert.notEqual(fp1, fp2);
-    // Order-independent fingerprint
     assert.equal(fp1, computeCredentialFingerprint({ region: "us", apiKey: "secret-1" }));
 
     const written = await archive.write({
@@ -61,16 +60,14 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
     assert.equal(archive.isFresh(written, 1_059_999), true);
     assert.equal(archive.isFresh(written, 1_060_000), false);
 
-    // Reading with matching fingerprint/configHash returns record; mismatches invalidate it
     const match = await archive.read("demo-1", fp1, "cfg-hash-1");
     assert.equal(match?.models.length, 2);
     assert.deepEqual(await archive.read("demo-1", fp1), match);
     assert.equal(await archive.read("demo-1", fp2, "cfg-hash-1"), undefined);
     assert.equal(await archive.read("demo-1", fp1, "cfg-hash-2"), undefined);
 
-    // Archive without configHash is treated as a cache miss when expectedConfigHash is supplied
     await archive.write({
-      instanceId: "demo-legacy",
+      instanceId: "demo-no-config-hash",
       extensionId: "built-in/demo",
       provider: "demo",
       fetchedAtUnixMs: 1_000_000,
@@ -78,9 +75,9 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
       ttlMs: 60_000,
       models: [SAMPLE_CHAT_MODEL],
     });
-    assert.ok(await archive.read("demo-legacy", fp1));
-    assert.equal(await archive.read("demo-legacy", fp1, "cfg-hash-1"), undefined);
-    await archive.delete("demo-legacy");
+    assert.ok(await archive.read("demo-no-config-hash", fp1));
+    assert.equal(await archive.read("demo-no-config-hash", fp1, "cfg-hash-1"), undefined);
+    await archive.delete("demo-no-config-hash");
 
     await archive.delete("demo-1");
     assert.equal(await archive.read("demo-1"), undefined);
@@ -90,7 +87,6 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
 });
 
 test("resolveModelProfile enforces user override -> catalog -> manual base -> describeModel -> unknown", () => {
-  // 1. Catalog hit
   const fromCatalog = resolveModelProfile({
     modelName: "model-alpha",
     catalogProfile: SAMPLE_CHAT_MODEL,
@@ -98,7 +94,6 @@ test("resolveModelProfile enforces user override -> catalog -> manual base -> de
   assert.equal(fromCatalog.profileSource, "catalog");
   assert.equal(fromCatalog.profile?.contextLength, 128_000);
 
-  // 2. User field-level override on top of catalog
   const fromUser = resolveModelProfile({
     modelName: "model-alpha",
     catalogProfile: SAMPLE_CHAT_MODEL,
@@ -108,7 +103,6 @@ test("resolveModelProfile enforces user override -> catalog -> manual base -> de
   assert.equal(fromUser.profile?.contextLength, 128_000);
   assert.equal(fromUser.profile?.outputLimit, 16_384);
 
-  // 3. Hybrid overlap: catalog facts win over manual base, while user override still wins on top
   const hybridCatalogWins = resolveModelProfile({
     modelName: "model-alpha",
     catalogProfile: SAMPLE_CHAT_MODEL,
@@ -117,7 +111,6 @@ test("resolveModelProfile enforces user override -> catalog -> manual base -> de
   assert.equal(hybridCatalogWins.profileSource, "catalog");
   assert.equal(hybridCatalogWins.profile?.contextLength, 128_000);
 
-  // 4. Manual-only merges manualProfile over describeModel
   const fromManualOverDescribed = resolveModelProfile({
     modelName: "manual-m",
     manualProfile: { contextLength: 200_000 },
@@ -127,7 +120,6 @@ test("resolveModelProfile enforces user override -> catalog -> manual base -> de
   assert.equal(fromManualOverDescribed.profile?.capabilities.includes("languageModel"), true);
   assert.equal(fromManualOverDescribed.profile?.contextLength, 200_000);
 
-  // 5. Manual-only with describeModel fallback
   const fromDescribed = resolveModelProfile({
     modelName: "described-m",
     describeModel: (name) =>
@@ -138,7 +130,6 @@ test("resolveModelProfile enforces user override -> catalog -> manual base -> de
   assert.equal(fromDescribed.profileSource, "described");
   assert.equal(fromDescribed.profile?.contextLength, 32_000);
 
-  // 6. Completely unknown => explicit undefined profile
   const unknown = resolveModelProfile({ modelName: "mystery-model" });
   assert.equal(unknown.profile, undefined);
   assert.equal(unknown.profileSource, "unknown");
@@ -196,20 +187,17 @@ test("resolveEffectiveProviderModels merges catalog + manual + preferences witho
     archiveRecord,
   });
 
-  // Preferences for removed-upstream-model MUST NOT resurrect it into effective models
   assert.deepEqual(
     effective.map((m) => m.name),
     ["model-alpha", "model-beta", "custom-only"],
   );
 
-  // Hybrid overlap: catalog facts win while preserving isManual: true and user preference
   const beta = effective.find((m) => m.name === "model-beta")!;
   assert.equal(beta.inCatalog, true);
   assert.equal(beta.isManual, true);
   assert.equal(beta.profile?.contextLength, 64_000);
   assert.equal(beta.preferences?.effort, "high");
 
-  // Manual-only appended after catalog in declaration order
   const customOnly = effective.find((m) => m.name === "custom-only")!;
   assert.equal(customOnly.inCatalog, false);
   assert.equal(customOnly.isManual, true);
@@ -242,7 +230,6 @@ test("resolveEffectiveProviderModels merges catalog + manual + preferences witho
   assert.equal(betaManual.profile?.contextLength, 16_000);
   assert.equal(betaManual.preferences?.effort, "high");
 
-  // describeModel never grants membership on its own
   const nonMember = resolveEffectiveProviderModel(
     {
       entry: {},
@@ -253,7 +240,6 @@ test("resolveEffectiveProviderModels merges catalog + manual + preferences witho
   );
   assert.equal(nonMember, undefined);
 
-  // pickDefaultActiveModelName prefers languageModel over imageGeneration
   assert.equal(
     pickDefaultActiveModelName([
       { name: "model-paint", profile: { ...SAMPLE_IMAGE_GEN_MODEL, source: "catalog" } },

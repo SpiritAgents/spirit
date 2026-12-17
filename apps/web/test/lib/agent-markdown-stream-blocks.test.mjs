@@ -5,7 +5,6 @@ import { parseMarkdownIntoBlocks } from "streamdown";
 
 import { parseStreamBlocksIncrementally } from "../../src/components/agent-markdown-message.tsx";
 
-/** Feed chunks in streaming append order; assert incremental results match a full parse */
 function assertIncrementalMatchesFull(chunks) {
   let cache = null;
   let content = "";

@@ -6,7 +6,6 @@ import {
   splitInfoPayloadAndLineRange,
 } from "./chip-wire-block.js";
 
-/** Wire-format terminal snippet block (shared by attachment + composer segment model). */
 export function terminalSnippetContextText(
   attachment: Pick<
     TerminalSnippetAttachment,

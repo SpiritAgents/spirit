@@ -85,23 +85,19 @@ describe("prevent-document-drop-navigation", () => {
     const fakeWindow = createFakeWindow();
     const dispose = installDocumentDropNavigationGuard(fakeWindow);
 
-    // Unhandled file dragover outside composer is prevented and marked dropEffect=none.
     const unhandledDragOver = createFakeDragEvent({ types: ["Files"], dropEffect: "copy" });
     fakeWindow.dispatch("dragover", unhandledDragOver);
     assert.equal(unhandledDragOver.defaultPrevented, true);
     assert.equal(unhandledDragOver.dataTransfer?.dropEffect, "none");
 
-    // Unhandled file drop outside composer is prevented.
     const unhandledDrop = createFakeDragEvent({ types: ["Files"] });
     fakeWindow.dispatch("drop", unhandledDrop);
     assert.equal(unhandledDrop.defaultPrevented, true);
 
-    // Unhandled URL drop outside editable controls is prevented.
     const unhandledUrlDrop = createFakeDragEvent({ types: ["text/uri-list"] });
     fakeWindow.dispatch("drop", unhandledUrlDrop);
     assert.equal(unhandledUrlDrop.defaultPrevented, true);
 
-    // Already-handled composer dragover preserves its dropEffect.
     const handledComposerDragOver = createFakeDragEvent({
       types: ["Files"],
       defaultPrevented: true,
@@ -110,13 +106,11 @@ describe("prevent-document-drop-navigation", () => {
     fakeWindow.dispatch("dragover", handledComposerDragOver);
     assert.equal(handledComposerDragOver.dataTransfer?.dropEffect, "copy");
 
-    // Plain text dragover is left untouched.
     const textDragOver = createFakeDragEvent({ types: ["text/plain"], dropEffect: "move" });
     fakeWindow.dispatch("dragover", textDragOver);
     assert.equal(textDragOver.defaultPrevented, false);
     assert.equal(textDragOver.dataTransfer?.dropEffect, "move");
 
-    // Dispose unregisters listeners.
     dispose();
     const afterDisposeDrop = createFakeDragEvent({ types: ["Files"] });
     fakeWindow.dispatch("drop", afterDisposeDrop);

@@ -413,7 +413,6 @@ export type WorkspaceSessionGroupShellProps = {
   onOpenChange(open: boolean): void;
   /** Optional RovingFocusItem stop id for the workspace header trigger. */
   tabStopId?: string;
-  /** Optional trailing action button (e.g. new thread in workspace). */
   trailingAction?: ReactNode;
   /** Keep chevron visible in place of folder icon when hovered/pressed/dragging. */
   showHoverChrome?: boolean;

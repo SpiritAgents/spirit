@@ -9,16 +9,6 @@ import { LspTimeoutError } from "./errors.js";
 import { fileUriForResolvedPath } from "./paths.js";
 import { LspProviderSession } from "./provider-session.js";
 
-/**
- * Minimal real JSON-RPC stdio LSP test double run via `process.execPath -e`.
- * Modes:
- * - "record": handles initialize/shutdown, logs notifications as NDJSON to argv[2],
- *   publishes one synthetic diagnostic on didOpen/didChange.
- * - "hang-initialize": never responds to initialize.
- * - "crash-during-initialize": exits immediately with code 2.
- * - "crash-on-request": completes initialize, then exits with code 1 upon receiving
- *   `custom/crash` request (without responding) or `textDocument/didChange` containing "CRASH".
- */
 const MOCK_LSP_SERVER_SCRIPT = `
 const fs = require("node:fs");
 const mode = process.argv[1];
@@ -194,18 +184,14 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
       args: ["-e", MOCK_LSP_SERVER_SCRIPT, "record", logPath],
     }));
 
-    // Open A, B, C via getDiagnosticsForPath (waits for published diagnostics).
     const diagA1 = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagA1[0]?.message, "v1");
     await session.getDiagnosticsForPath(fileB);
     await session.getDiagnosticsForPath(fileC);
 
-    // Calling getDiagnosticsForPath on unchanged A must NOT send a duplicate didChange,
-    // must still return cached diagnostics, and must promote A in LRU order (making B oldest).
     const diagA2 = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagA2[0]?.message, "v1");
 
-    // Also syncFileChange with identical content must not emit didChange.
     await session.syncFileChange({
       kind: "edit_file",
       path: "a.py",
@@ -221,7 +207,7 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
     );
     assert.equal(didChangesBeforeEdit.length, 0);
 
-    // Opening D exceeds maxOpenDocuments (3), evicting B (the LRU document) via didClose.
+    // Accessing A promoted it, so D must evict B.
     await session.getDiagnosticsForPath(fileD);
     events = await waitForEventCount(logPath, (items) =>
       items.some((event) => event.method === "textDocument/didClose"),
@@ -232,7 +218,6 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
       .map((event) => (event.params?.textDocument as { uri?: string } | undefined)?.uri);
     assert.deepEqual(closedUris, [fileUriForResolvedPath(fileB)]);
 
-    // Modifying A sends a single didChange with version 2.
     await writeFile(fileA, "const a = 2;\n");
     const diagAEdited = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagAEdited[0]?.message, "v2");
@@ -324,7 +309,6 @@ test("LspConnection and LspProviderSession reject pending requests and recover c
   );
 
   try {
-    // 1. Direct LspConnection crash: pending request must reject and onExit must fire.
     await rawConnection.start({
       command: process.execPath,
       args: ["-e", MOCK_LSP_SERVER_SCRIPT, "crash-on-request"],
@@ -341,7 +325,6 @@ test("LspConnection and LspProviderSession reject pending requests and recover c
     assert.equal(rawConnection.connection, undefined);
     assert.equal(exitInfo?.code, 1);
 
-    // 2. LspProviderSession crash recovery: after crash, documentStore is cleared and next sync re-opens cleanly.
     await writeFile(fileA, "const a = 1;\n");
     await session.probe(async () => ({
       command: process.execPath,
@@ -351,12 +334,10 @@ test("LspConnection and LspProviderSession reject pending requests and recover c
     const firstDiag = await session.getDiagnosticsForPath(fileA);
     assert.equal(firstDiag[0]?.message, "v1");
 
-    // Trigger crash via didChange containing "CRASH".
     await writeFile(fileA, "const a = 'CRASH';\n");
     const crashDiag = await session.getDiagnosticsForPath(fileA);
     assert.deepEqual(crashDiag, []);
 
-    // Next diagnostics call must cleanly restart the server and send didOpen (version 1 again).
     await writeFile(fileA, "const a = 3;\n");
     const recoveredDiag = await session.getDiagnosticsForPath(fileA);
     assert.equal(recoveredDiag[0]?.message, "v1");
@@ -402,7 +383,6 @@ test("LspProviderSession flushes pending sibling edits and refreshes stale cross
     const diagA1 = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagA1[0]?.message, "v1");
 
-    // Edit sibling file B via debounced syncFileChange without touching file A.
     await writeFile(fileB, "x = 2\n");
     await session.syncFileChange({
       kind: "edit_file",
@@ -412,7 +392,6 @@ test("LspProviderSession flushes pending sibling edits and refreshes stale cross
       after: { exists: true, content: "x = 2\n" },
     });
 
-    // Immediately querying unchanged file A must flush B's pending sync and refresh A's diagnostics.
     const diagA2 = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagA2[0]?.message, "v2");
 

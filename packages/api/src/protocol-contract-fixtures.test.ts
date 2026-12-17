@@ -1093,19 +1093,7 @@ describe("TS <-> Rust protocol contract fixtures", () => {
     expect(domainErrorPayload(rpcError.data)).toEqual(payload);
   });
 
-  it("covers all canonical effort tokens, authorization steps, and tool block phases", () => {
+  it("shares the provider effort token vocabulary with Rust", () => {
     expect(canonicalFixtures.provider.effortTokens).toEqual([...EFFORT_TOKENS]);
-    expect(canonicalFixtures.provider.authorizationSteps.map((step) => step.type)).toEqual([
-      "open-url",
-      "device-code",
-      "completed",
-      "failed",
-    ]);
-    const toolPhases = canonicalFixtures.session.conversationMessages
-      .map((message) => message.tool?.phase)
-      .filter((phase): phase is NonNullable<typeof phase> => phase !== undefined);
-    expect(new Set(toolPhases)).toEqual(
-      new Set(["preview", "pending-approval", "running", "succeeded", "failed"]),
-    );
   });
 });

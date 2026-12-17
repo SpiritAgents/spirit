@@ -233,7 +233,7 @@ interface NativeSubagentLink {
 }
 
 export interface SessionManagerCallbacks {
-  /** Broadcast a runtime event to every connected client. */
+  /** Route runtime events to clients attached to this session. */
   broadcastRuntimeEvent: (
     sessionId: string,
     event: RuntimeEvent<JsonValue>,
@@ -249,13 +249,12 @@ export interface SessionManagerCallbacks {
       archive?: unknown;
     }>,
   ) => void;
-  /** Broadcast before the runtime starts so every client opens the same turn boundary. */
+  /** Send before starting the runtime so attached clients open the same turn boundary. */
   broadcastUserTurnSubmitted?: (
     sessionId: string,
     turn: QueuedUserTurn,
     presentationSequence?: number,
   ) => void;
-  /** Broadcast turn completion (terminal state of a submitUserTurn). */
   broadcastTurnFinished: (
     sessionId: string,
     stopReason: TurnStopReason,
@@ -285,15 +284,12 @@ export interface SessionManagerCallbacks {
       params?: unknown;
     },
   ) => void;
-  /** Tool-written file change (clients keep rewind bookkeeping). */
   broadcastFileChange: (sessionId: string, change: unknown) => void;
-  /** A host client pushed a new desktop timeline snapshot. */
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** LLM session title for the first user turn. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
   /** Broadcast when a non-subagent session changes workspace. */
   broadcastSessionWorkspaceChanged?: (params: SessionWorkspaceChangedParams) => void;
-  /** Broadcast when the authoritative Daemon workspace catalog changes. */
   broadcastWorkspacesChanged?: (workspaces: WorkspaceCatalogEntry[]) => void;
   /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
   extensionRuntime?: DaemonExtensionRuntime;
@@ -412,20 +408,12 @@ async function waitForBoundedToolingCache(
 }
 
 /**
- * Owns live sessions. Each session has its own AgentRuntime and a 25ms pump
- * (the Desktop session-pump model): the pump drives `runtime.poll()` and
- * harvests terminal results, so turns survive transient idle windows inside
- * the turn machine (e.g. the await boundary in approval resolution).
- * Events reach clients in real time via `onEvent` push.
- *
- * Interaction routing: approvals / questions / workspace trust prompts are
- * broadcast to every connected client; the first reply wins. When the last
- * client disconnects, pending interactions are denied/skipped so runtimes
- * never park forever.
+ * Each live session polls through transient idle windows such as pending approval resolution.
+ * Attached clients receive interactive prompts and the first reply wins. When all clients
+ * disconnect, release pending interactions so the runtime can continue.
  */
 export class SessionManager {
   private readonly sessions = new Map<string, ServerSession>();
-  /** sessionId → attached clientIds (refcount). */
   private readonly attachments = new Map<string, Set<string>>();
   private noClientsRemaining = false;
   private readonly unattendedInputs = new Set<string>();
@@ -1701,7 +1689,7 @@ export class SessionManager {
     }
   }
 
-  // ------------------------------------------------------------------ pump
+  // Pump
 
   private serializeSession<T>(
     session: ServerSession,
@@ -1799,7 +1787,7 @@ export class SessionManager {
       });
   }
 
-  // ---------------------------------------------------------------- turns
+  // Turns
 
   async submitUserTurn(
     sessionId: string,
@@ -2005,7 +1993,7 @@ export class SessionManager {
     );
   }
 
-  // ------------------------------------------------------- session config
+  // Session config
 
   async setApprovalLevel(sessionId: string, level: ApprovalLevel): Promise<void> {
     const session = this.requireSession(sessionId);
@@ -2030,7 +2018,7 @@ export class SessionManager {
     if (trimmed) this.callbacks.broadcastTitleUpdated?.(sessionId, trimmed);
   }
 
-  // ---------------------------------------------------- archive / restore
+  // Archive / restore
 
   async replaceFromArchive(
     sessionId: string,
@@ -2205,7 +2193,7 @@ export class SessionManager {
     return session.runtimeResult.exportState();
   }
 
-  // ---------------------------------------------------------- skills / MCP
+  // skills / MCP
 
   activateSkill(sessionId: string, skill: ToolAgentActiveSkill): void {
     const session = this.requireSession(sessionId);
@@ -2366,7 +2354,7 @@ export class SessionManager {
     runtime.setMcpAppModelContext(entry);
   }
 
-  // -------------------------------------------------------- manual tools
+  // Manual tools
 
   async startManualToolCommand(sessionId: string, message: string): Promise<unknown> {
     const session = this.requireSession(sessionId);
@@ -2399,7 +2387,7 @@ export class SessionManager {
     );
   }
 
-  // ------------------------------------------------------------ subagents
+  // Subagents
 
   async subagentSessionArchive(
     sessionId: string,
@@ -2560,7 +2548,7 @@ export class SessionManager {
     }
   }
 
-  // ------------------------------------------------- config / hooks / mode
+  // Config / hooks / mode
 
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
   async replaceConfig(sessionId: string, modelRef?: ModelRef): Promise<void> {
@@ -2657,7 +2645,7 @@ export class SessionManager {
     this.requireSession(sessionId).runtimeResult.setWebToolExposure(exposure);
   }
 
-  // ------------------------------------------------------ interactions
+  // Interactions
 
   async replyPendingApproval(
     sessionId: string,
@@ -2769,10 +2757,8 @@ export class SessionManager {
   }
 
   /**
-   * Evaluates both Workspace Hooks and Workspace MCP trust for `workspaceRoot`, issuing at most
-   * one combined `workspace.trustRequested` prompt to connected clients (routed to the parent
-   * session when called for a subagent), re-verifying file hashes after user reply, and
-   * refreshing workspace MCP configs when trusted.
+   * Ask once about workspace hooks and MCP, then recheck content hashes before granting trust.
+   * Subagent requests go to clients attached to the parent session.
    */
   async ensureSessionWorkspaceTrust(
     sessionId: string,

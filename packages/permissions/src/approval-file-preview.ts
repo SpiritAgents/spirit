@@ -7,15 +7,7 @@ import type {
 
 import { applyDiff } from "@spiritagent/workspace/apply-diff";
 
-/**
- * Builds the previews attached to file approval requests (see `ToolApprovalRequest` in
- * agent-core): `fileDiffPreview` for file-change tools, `fileContentPreview` for
- * out-of-workspace reads. Previews are produced at authorization time so every host (Desktop,
- * CLI, ACP) renders the same content; hosts fall back to the plain text prompt when no preview
- * is attached.
- */
-
-/** Mirrors the desktop diff viewer budget (`FILE_TOOL_DIFF_MAX_BYTES`); over-sized content drops the preview instead of shipping megabytes over the host bridge. */
+/** Match the desktop diff budget to keep unusable previews off the host bridge. */
 export const APPROVAL_FILE_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 export type ApprovalFileDiffPreviewSource =
@@ -59,7 +51,6 @@ async function applyPatchPreview(
       if (operation.diff === undefined || operation.diff.trim().length === 0) {
         return undefined;
       }
-      // Same entry point as execution, so the preview shows exactly what would be written.
       const modified = applyDiff("", operation.diff, "create");
       return capped({ path: operation.path, original: "", modified, operation: "create" });
     }
@@ -111,12 +102,7 @@ export async function buildApprovalFileDiffPreview(
   }
 }
 
-/**
- * Content preview for an out-of-workspace read approval. `canonical` is already the realpath'd
- * absolute target produced by the authorize flow. Returns `undefined` for binaries (a text
- * frame of replacement characters helps no one) and over-sized content; throws on unreadable
- * targets, which the caller treats as "no preview".
- */
+/** Takes a canonical target. Binary and oversized files omit previews. Read errors propagate. */
 export async function buildApprovalFileContentPreview(
   canonical: string,
   operation: "read_file" | "ls",

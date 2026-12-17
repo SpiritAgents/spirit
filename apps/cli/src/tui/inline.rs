@@ -122,9 +122,7 @@ impl Backend for InlineBackend {
 }
 
 pub trait InlineRecreate {
-    /// Only for horizontal shrink: ratatui inline `resize` clears the screen and sets y to 0.
     fn recreate_inline_at_row(&mut self, y: u16, height: u16) -> Result<()>;
-    /// Grow/shrink: swap the Inline height without the full-screen clear used for shrink.
     fn set_inline_height(&mut self, y: u16, old_height: u16, new_height: u16) -> Result<()>;
 }
 
@@ -138,10 +136,9 @@ impl InlineRecreate for Terminal<InlineBackend> {
     }
 }
 
-/// ratatui `resize` on horizontal shrink clears the screen and sets the inline origin to y=0 (#2355).
-/// We cannot push the viewport back with `insert_before` — that inserts blank lines and separates
-/// the fragments from the new frame. Only called when the width shrinks: rebuild at the original y
-/// and clear the wrapped-line fragments.
+/// Ratatui resets the inline origin to y=0 on horizontal shrink (#2355).
+/// Rebuild at the original y because `insert_before` would insert blank lines
+/// between the previous frame's fragments and the new frame.
 fn recreate_inline_terminal_at(
     terminal: &mut Terminal<InlineBackend>,
     at_y: u16,
@@ -167,9 +164,8 @@ fn recreate_inline_terminal_at(
     Ok(())
 }
 
-/// Stabilizes inline viewport height changes: clamps both heights to `1..=rows` and suppresses
-/// transient downward shrinks while a response is actively streaming so ratatui does not
-/// destructively reconstruct the `Terminal` on momentary 1-frame dips.
+/// Ignore transient height decreases while streaming to avoid rebuilding the terminal
+/// for a single frame.
 pub fn next_inline_viewport_height(
     current_height: u16,
     needed_height: u16,
@@ -684,7 +680,6 @@ mod tests {
             }
         }
 
-        // 1. Initial idle commit at width 80 with aux details collapsed
         let app = make_app(&messages, &aux_map, &config, false, &scrollback);
         let (trailing, initial_lines) =
             inline_history_uncommitted_lines(&app, 80, &mut runtime, true);
@@ -698,7 +693,6 @@ mod tests {
         );
         scrollback.mark_committed(2, trailing);
 
-        // 2. Toggle Ctrl+O (expand aux details): must NOT plan a commit or produce uncommitted lines
         let app_expanded = make_app(&messages, &aux_map, &config, true, &scrollback);
         let (trailing_exp, expanded_uncommitted) =
             inline_history_uncommitted_lines(&app_expanded, 80, &mut runtime, true);
@@ -711,7 +705,6 @@ mod tests {
             "Ctrl+O expansion must not re-emit already-committed messages"
         );
 
-        // 3. Shrink terminal width from 80 -> 28: must NOT plan a commit or produce uncommitted lines
         let (trailing_narrow, narrow_uncommitted) =
             inline_history_uncommitted_lines(&app_expanded, 28, &mut runtime, true);
         assert_eq!(
@@ -723,7 +716,6 @@ mod tests {
             "terminal width shrink must not re-emit already-committed messages"
         );
 
-        // 4. Add a new message after resize + Ctrl+O: only the new message (and separator) commits
         let mut extended = messages.clone();
         extended.push(ThreadMessage::new(MessageRole::User, "NEW_MESSAGE_ONLY"));
         let app_extended = make_app(&extended, &aux_map, &config, true, &scrollback);
@@ -855,7 +847,6 @@ mod tests {
         );
         scrollback.mark_committed(total1, trailing1);
 
-        // Narrowing terminal with history_truncated_before > 0 produces zero uncommitted lines
         let app1_narrow = make_truncated_app(10, &window1, &aux_map, &config, &scrollback);
         let (trailing1_n, lines1_n) =
             inline_history_uncommitted_lines(&app1_narrow, 24, &mut runtime, true);
@@ -924,25 +915,17 @@ mod tests {
 
     #[test]
     fn inline_viewport_height_avoids_mid_stream_shrink_churn() {
-        // Growing during streaming is immediate.
         assert_eq!(next_inline_viewport_height(6, 12, 40, true), 12);
-        // Transient dip during streaming holds current height instead of reconstructing Terminal.
         assert_eq!(next_inline_viewport_height(12, 8, 40, true), 12);
-        // Once idle, shrinks smoothly to needed height.
         assert_eq!(next_inline_viewport_height(12, 8, 40, false), 8);
-        // Always clamps to terminal rows.
         assert_eq!(next_inline_viewport_height(50, 60, 40, true), 40);
     }
 
     #[test]
     fn inline_viewport_resize_reconstructs_when_terminal_shrinks_below_old_height() {
-        // Shrinking terminal from 40 -> 20 rows while Viewport::Inline(30) is active must still
-        // reconstruct Terminal with Viewport::Inline(20), even though old_clamped == new_height.
         assert_eq!(inline_viewport_resize_target(30, 20, 20), Some(20));
-        // Unchanged unclamped height is a no-op.
         assert_eq!(inline_viewport_resize_target(20, 20, 20), None);
         assert_eq!(inline_viewport_resize_target(20, 20, 40), None);
-        // Growing or shrinking within terminal rows returns the clamped target.
         assert_eq!(inline_viewport_resize_target(12, 8, 40), Some(8));
         assert_eq!(inline_viewport_resize_target(8, 50, 25), Some(25));
     }

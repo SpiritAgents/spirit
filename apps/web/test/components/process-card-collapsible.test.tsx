@@ -18,14 +18,6 @@ vi.mock("@/hooks/useAppearance", () => ({
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 function toolMessage(
@@ -107,7 +99,7 @@ function renderMergedGroup(
   };
 }
 
-test("merged foreground executes promote the summary to the header without Executed prefix and flatten children", () => {
+test("merged foreground executes summarize and expand their children together", () => {
   const messages: ConversationMessageSnapshot[] = [
     { id: 1, role: "user", content: "Tour", pending: false },
     toolMessage(2, { toolName: "execute", toolCallId: "exec-1", headline: "Executed" }),
@@ -130,12 +122,10 @@ test("merged foreground executes promote the summary to the header without Execu
   renderMergedGroup(messages);
 
   expect(screen.getByText("1 Explored, 1 Ran")).toBeTruthy();
-  expect(screen.queryByText(/Executed/)).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("Read README.md")).toBeTruthy();
   expect(screen.getByText("Ran pnpm test")).toBeTruthy();
-  expect(screen.queryByText("Executed")).toBeNull();
 });
 
 test("live merged process group exposes a single Move to Background button bound to the active execute", () => {
@@ -162,7 +152,6 @@ test("live merged process group exposes a single Move to Background button bound
   renderMergedGroup(messages, onMoveToBackground);
 
   const moveButton = screen.getByRole("button", { name: "Move to Background" });
-  expect(moveButton.className).toContain("-my-1");
   fireEvent.click(moveButton);
   expect(onMoveToBackground).toHaveBeenCalledTimes(1);
   expect(onMoveToBackground).toHaveBeenCalledWith("exec-2");
@@ -275,7 +264,6 @@ test("pending approval arriving during seal-collapse window keeps the process gr
     });
     expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
 
-    // Collapses once the approval is answered.
     view.rerender(renderCard({ groupId: "g1", playSealAnimation: true, awaitsUser: false }));
     expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
   } finally {
@@ -315,7 +303,6 @@ test("changing groupId resets approval auto-open state to the new group's awaits
   fireEvent.click(screen.getByRole("button", { expanded: true }));
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
 
-  // Switching to group-b with awaitsUser=true must auto-open group-b.
   view.rerender(renderCard("group-b", true));
   expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
 });

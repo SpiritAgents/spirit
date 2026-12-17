@@ -61,7 +61,6 @@ export function collectSplitLayoutLeaves(node: SplitLayoutNode): SplitLayoutLeaf
   return [...collectSplitLayoutLeaves(node.first), ...collectSplitLayoutLeaves(node.second)];
 }
 
-/** Leaves whose sessionId duplicates an earlier leaf in the same layout tree. */
 export function findDuplicateSessionIdLeaves(node: SplitLayoutNode): SplitLayoutLeafNode[] {
   const seen = new Set<string>();
   const duplicates: SplitLayoutLeafNode[] = [];
@@ -169,9 +168,7 @@ export type SplitJunctionSpec = {
   id: string;
   xRatio: number;
   yRatio: number;
-  /** Vertical divider lines — updated from pointer X in this container. */
   xSplitIds: readonly string[];
-  /** Horizontal divider lines — updated from pointer Y in this container. */
   ySplitIds: readonly string[];
 };
 
@@ -366,7 +363,6 @@ function replaceLeaf(
   };
 }
 
-/** Split a target pane by wrapping it with a new leaf at the given drop zone (sidebar session drag). */
 export function splitPaneAtZone(
   node: SplitLayoutNode,
   targetPaneId: string,
@@ -414,7 +410,6 @@ function containsPane(node: SplitLayoutNode, paneId: string): boolean {
   return findLeafByPaneId(node, paneId) !== undefined;
 }
 
-/** Swap two panes that share the same immediate split parent (e.g. left/right siblings). */
 export function swapAdjacentPanes(
   node: SplitLayoutNode,
   paneAId: string,

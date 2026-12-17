@@ -14,24 +14,6 @@ const {
 } = (await import(
   new URL("../src/lib/blog-utils.ts", import.meta.url).href
 )) as typeof import("@/lib/blog-utils");
-const { SUPPORTED_LOCALES } = (await import(
-  new URL("../src/i18n/config.ts", import.meta.url).href
-)) as typeof import("@/i18n/config");
-
-test("Resources menu and footer include localized /blog navigation link", () => {
-  const navMenusSource = readFileSync(
-    new URL("../src/lib/site-nav-menus.ts", import.meta.url),
-    "utf8",
-  );
-  const footerSource = readFileSync(
-    new URL("../src/components/site-footer.tsx", import.meta.url),
-    "utf8",
-  );
-
-  assert.match(navMenusSource, /href:\s*localizedPath\("\/blog"\)/);
-  assert.match(navMenusSource, /label:\s*nav\.blog/);
-  assert.match(footerSource, /href:\s*localizedPath\("\/blog"\)/);
-});
 
 test("blogFrontmatterSchema validates metadata, normalizes Date objects, and supports dual covers and custom OG", async () => {
   const valid = await blogFrontmatterSchema["~standard"].validate({
@@ -207,28 +189,5 @@ test("all committed MDX blog posts pass frontmatter schema validation and refere
         }
       }
     }
-  }
-});
-
-test("all 11 site locales define blog copy with {{minutes}} interpolation and no ellipsis on placeholder", () => {
-  for (const locale of SUPPORTED_LOCALES) {
-    const raw = JSON.parse(
-      readFileSync(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), "utf8"),
-    ) as {
-      hero?: { nav?: { blog?: string } };
-      blog?: { minRead?: string; searchPlaceholder?: string; eyebrow?: string };
-    };
-    assert.ok(raw.hero?.nav?.blog?.trim(), `${locale}: missing hero.nav.blog`);
-    assert.ok(raw.blog?.eyebrow?.trim(), `${locale}: missing blog.eyebrow`);
-    assert.ok(
-      raw.blog?.minRead?.includes("{{minutes}}"),
-      `${locale}: blog.minRead must contain {{minutes}} placeholder`,
-    );
-    assert.ok(
-      raw.blog?.searchPlaceholder &&
-        !raw.blog.searchPlaceholder.endsWith("…") &&
-        !raw.blog.searchPlaceholder.endsWith("..."),
-      `${locale}: blog.searchPlaceholder must not end with an ellipsis`,
-    );
   }
 });

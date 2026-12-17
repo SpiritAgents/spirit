@@ -297,9 +297,8 @@ export function mostRecentDueAt(schedule: HostAutomationTimeSchedule, nowMs: num
 }
 
 /**
- * Fires when the last due time is <= now and later than lastFiredMs (including catch-up after sleep or clock jumps).
- * When lastFiredMs is undefined it is treated as never fired and the most recent due time is caught up immediately;
- * callers should pass the creation time as the baseline so a new automation does not catch up historical slots.
+ * An undefined last firing catches up immediately. Pass the creation time for new automations to
+ * skip earlier slots.
  */
 export function shouldFireNow(
   schedule: HostAutomationTimeSchedule,

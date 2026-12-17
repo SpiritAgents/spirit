@@ -168,9 +168,7 @@ function wrapGuestCode(vm: QuickJS, code: string): string {
     return "(async () => { return undefined; })()";
   }
 
-  // Prefer single-expression wrapping when the snippet parses cleanly as an expression
-  // so bare calls like `await tools.read_file({ path: "a.ts" })` or `describe("github")`
-  // return their value automatically without requiring an explicit `return`.
+  // Single expressions return their value implicitly.
   const exprCandidate = `(async () => (${code}\n))`;
   try {
     const compiled = vm.evalCode(
@@ -181,8 +179,7 @@ function wrapGuestCode(vm: QuickJS, code: string): string {
     compiled.dispose();
     return `${exprCandidate}()`;
   } catch {
-    // Multi-statement body with explicit `return` — keep opening brace on line 1 so
-    // stack trace line numbers align with the guest script.
+    // Keep the opening brace on line one so stack traces match guest source lines.
     return `(async () => {${code}\n})()`;
   }
 }
@@ -196,7 +193,6 @@ function serializeGuestValue(
     return { hasValue: false };
   }
 
-  // Use QuickJS JSON.stringify on a pristine helper or dump directly.
   try {
     const dumped = vm.dump(handle);
     if (dumped === undefined) {
@@ -378,12 +374,10 @@ async function runWorker(): Promise<void> {
     hostDescribeFn.dispose();
     hostInvokeFn.dispose();
 
-    // Evaluate prelude.
     const prelude = buildSandboxPreludeScript(buildPreludeToolRegistrations(init.tools));
     const preludeResult = vm.evalCode(prelude, "<prelude>", EvalFlags.STRICT);
     preludeResult.dispose();
 
-    // Listen for host tool results.
     parentPort.on("message", (msg: HostToWorkerMessage) => {
       if (finished || msg.type !== "tool-result") return;
       const deferred = pendingCalls.get(msg.callId);
@@ -421,7 +415,6 @@ async function runWorker(): Promise<void> {
       }
     });
 
-    // Compile and invoke wrapped guest script.
     const wrapped = wrapGuestCode(vm, init.code);
     const promiseHandle = vm.evalCode(wrapped, "<execute>", EvalFlags.STRICT);
     vm.markPromiseHandled(promiseHandle);

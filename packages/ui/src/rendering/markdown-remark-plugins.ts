@@ -11,7 +11,6 @@ export type SpiritRemarkPluginsOptions = {
   singleLineBreaks?: boolean;
 };
 
-/** Streamdown: keep the default remark plugins and optionally append remark-breaks. */
 export function createSpiritRemarkPluginsForStreamdown(
   options: SpiritRemarkPluginsOptions = {},
 ): Pluggable[] {

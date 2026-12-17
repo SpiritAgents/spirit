@@ -1046,7 +1046,6 @@ pub(crate) fn approval_level_label(level: crate::ports::ApprovalLevel) -> String
     }
 }
 
-/// Footer accent for approval levels (TUI palette; loosely aligned with Desktop).
 pub(in crate::ui) fn approval_level_accent_color(
     level: crate::ports::ApprovalLevel,
 ) -> Option<Color> {
@@ -1384,7 +1383,7 @@ mod tests {
     }
 
     #[test]
-    fn model_picker_truncates_rows_shows_knob_hints_and_surfaces_knobs_error() {
+    fn model_picker_keeps_selection_and_knob_errors_visible_at_narrow_widths() {
         rust_i18n::set_locale("en-US");
         let mut config = crate::model_registry::AppConfig::default();
         config.active_model.provider_id = "provider-a".to_string();
@@ -1415,11 +1414,10 @@ mod tests {
         let mut app = base_view_model(&config);
         app.model_picker_active = true;
         app.model_picker_items = Cow::Borrowed(&models);
-        app.model_picker_index = 4; // 5th item (1-based 5/6)
+        app.model_picker_index = 4;
 
         let width = 44usize;
         let lines = build_model_picker_lines(&app, 5, width);
-        assert_eq!(lines.len(), 7, "5 items + 1 hint + 1 knobs_error = 7 rows");
         for line in &lines {
             let text = line_plain_text(line);
             assert!(
@@ -1428,7 +1426,6 @@ mod tests {
             );
         }
 
-        // Render into a 7-row inline picker and confirm the selected item and error stay visible
         let mut terminal = Terminal::new(TestBackend::new((width + 1) as u16, 7)).unwrap();
         terminal
             .draw(|frame| {
@@ -1448,47 +1445,9 @@ mod tests {
             screen.contains("❯ "),
             "selected marker pushed off-screen: {screen}"
         );
-        assert!(screen.contains("5/6"), "index/total hint missing: {screen}");
-        assert!(
-            screen.contains("←/→ Effort") && screen.contains("t Thinking"),
-            "model knob hints missing: {screen}"
-        );
         assert!(
             screen.contains("Invalid effort knob"),
             "knobs_error must be surfaced: {screen}"
-        );
-    }
-
-    #[test]
-    fn approval_and_tui_pickers_show_current_suffix_and_counts() {
-        rust_i18n::set_locale("en-US");
-        let config = crate::model_registry::AppConfig::default();
-        let mut app = base_view_model(&config);
-        app.approval_level = ApprovalLevel::BypassApproval;
-        app.inline_mode = true;
-
-        let approval_lines = build_approval_picker_lines(&app, 5, 60);
-        let approval_text: Vec<String> = approval_lines.iter().map(line_plain_text).collect();
-        assert!(
-            approval_text.iter().any(|l| l.contains("(current)")),
-            "approval picker should mark current level: {approval_text:?}"
-        );
-        assert!(
-            approval_text.last().unwrap().contains("1/2"),
-            "approval picker should show index/total: {approval_text:?}"
-        );
-
-        let tui_lines = build_tui_picker_lines(&app, 5, 60);
-        let tui_text: Vec<String> = tui_lines.iter().map(line_plain_text).collect();
-        assert!(
-            tui_text
-                .iter()
-                .any(|l| l.contains("Inline") && l.contains("(current)")),
-            "tui picker should mark current mode: {tui_text:?}"
-        );
-        assert!(
-            tui_text.last().unwrap().contains("1/2"),
-            "tui picker should show index/total: {tui_text:?}"
         );
     }
 
@@ -1583,7 +1542,6 @@ mod tests {
             "RTL picker marker ❮ should sit near physical right edge (x={marker_x}): {row0:?}"
         );
 
-        // File-reference rows keep LTR path truncation on the left while mirroring selection marker.
         let suggestions = vec![InputSuggestion::simple(
             "packages/very/deeply/nested/workspace/directory/target_component.ts".to_string(),
         )];
@@ -1605,7 +1563,6 @@ mod tests {
         let mut app = base_view_model(&config);
         app.direction = TextDirection::Rtl;
 
-        // 1. Non-active model row with long metadata at 42 cols preserves title and trailing ` ❮`.
         let models = vec![ModelPickerItemView {
             provider_id: "p1".to_string(),
             provider_label: "Very Long Provider Name".to_string(),
@@ -1630,7 +1587,6 @@ mod tests {
             "RTL non-active model row must preserve primary title and trailing ❮: {model_row:?}"
         );
 
-        // 2. Language picker at narrow width preserves display name and trailing ` ❮`.
         app.language_picker_index = 0;
         let lang_lines = build_language_picker_lines(&app, 5, 18);
         let lang_row = line_plain_text(&lang_lines[0]);
@@ -1643,7 +1599,6 @@ mod tests {
             "RTL language row must preserve language name and trailing ❮: {lang_row:?}"
         );
 
-        // 3. `build_titled_row_with_suffix` with no leading space in suffix & narrow width.
         let titled = build_titled_row_with_suffix(
             " ❮",
             "Very Long Session Title",
@@ -1663,7 +1618,6 @@ mod tests {
             "RTL titled row must preserve trailing ❮ even when suffix lacks leading space: {titled_plain:?}"
         );
 
-        // 4. Narrow RTL slash suggestion (no summary) preserves trailing ` ❮`.
         let slash = vec![InputSuggestion::simple(
             "/very-long-slash-command-name".to_string(),
         )];

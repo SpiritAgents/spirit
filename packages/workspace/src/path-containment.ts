@@ -8,25 +8,18 @@ const RULE_FILE_NAME = "AGENTS.md";
 const SKILLS_DIR_NAME = "skills";
 
 export interface PathContainmentOptions {
-  /**
-   * Compare paths case-insensitively. Defaults to `true` on Windows (`win32`)
-   * and `false` on POSIX platforms.
-   */
+  /** Defaults to true on Windows and false on POSIX. */
   caseInsensitive?: boolean;
 }
 
 export interface IsWithinRootOptions extends PathContainmentOptions {
-  /**
-   * Resolve symlinks (including dangling symlinks and existing ancestor
-   * directories) on both `candidate` and `root` before checking containment.
-   * Defaults to `true`.
-   */
+  /** Resolve both paths, including dangling links and existing ancestors. Defaults to true. */
   canonicalize?: boolean;
 }
 
 export interface SpiritManagedUserAreaContext {
   spiritDataDir: string;
-  /** Defaults to `~/.agents`; tests can inject an isolated generic user root. */
+  /** Defaults to ~/.agents. */
   userAgentsDir?: string | undefined;
 }
 
@@ -57,10 +50,7 @@ function createEloopError(target: string): NodeJS.ErrnoException {
   return error;
 }
 
-/**
- * Returns true if a path computed by `path.relative` escapes its base root
- * (starts with `..` segment or is itself an absolute / cross-drive path).
- */
+/** Includes absolute and cross-drive results from path.relative. */
 export function isRelativePathEscape(relative: string): boolean {
   return (
     relative === ".." ||
@@ -91,10 +81,7 @@ export function pathCompareKey(inputPath: string, options: PathContainmentOption
   return caseInsensitive ? normalized.toLowerCase() : normalized;
 }
 
-/**
- * Lexical containment check: returns true if `candidate` equals `prefix` or is
- * a descendant of `prefix` after normalizing via `pathCompareKey`.
- */
+/** Compare normalized paths lexically, including the prefix itself. */
 export function pathHasPrefix(
   candidate: string,
   prefix: string,
@@ -105,12 +92,7 @@ export function pathHasPrefix(
   return candidateKey === prefixKey || candidateKey.startsWith(`${prefixKey}/`);
 }
 
-/**
- * Resolves `target` to its canonical real path, following existing symlinks,
- * dangling symlinks (up to `MAX_SYMLINK_HOPS`), and canonicalizing the nearest
- * existing ancestor directory when `target` does not exist yet.
- * Throws non-`ENOENT` filesystem errors (e.g. `EACCES`, `ELOOP`).
- */
+/** Follow dangling links and existing ancestors. Only missing paths tolerate resolution errors. */
 export function canonicalizePath(target: string, depth = 0): string {
   const resolved = path.resolve(target);
   try {
@@ -119,8 +101,6 @@ export function canonicalizePath(target: string, depth = 0): string {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
       throw error;
     }
-    // Follow dangling symlinks so links pointing to not-yet-created targets still resolve
-    // to their true destination.
     let linkTarget: string | undefined;
     try {
       if (lstatSync(resolved).isSymbolicLink()) {
@@ -146,10 +126,7 @@ export function canonicalizePath(target: string, depth = 0): string {
   }
 }
 
-/**
- * Best-effort canonicalization: returns `canonicalizePath(inputPath)`, falling
- * back to `path.resolve(inputPath)` if the filesystem rejects traversal.
- */
+/** Fall back to lexical resolution if filesystem traversal fails. */
 export function canonicalPathOrResolved(inputPath: string): string {
   const resolved = path.resolve(inputPath);
   try {
@@ -159,11 +136,7 @@ export function canonicalPathOrResolved(inputPath: string): string {
   }
 }
 
-/**
- * Checks whether `candidate` is contained within `root`.
- * By default (`canonicalize: true`), both paths are canonicalized with
- * realpath-aware symlink resolution before comparing with `pathHasPrefix`.
- */
+/** Resolve symlinks by default and deny access if canonicalization fails. */
 export function isWithinRoot(
   candidate: string,
   root: string,
@@ -182,9 +155,7 @@ export function isWithinRoot(
   }
 }
 
-/**
- * Returns the Spirit-managed user area paths (user rules and skills).
- */
+/** User rules and skills managed by Spirit. */
 export function resolveSpiritManagedUserAreaPaths(context: SpiritManagedUserAreaContext): string[] {
   const userAgentsDir = context.userAgentsDir ?? path.join(homedir(), AGENTS_DIR_NAME);
   return [
@@ -195,11 +166,7 @@ export function resolveSpiritManagedUserAreaPaths(context: SpiritManagedUserArea
   ];
 }
 
-/**
- * Returns true if `candidatePath` is inside any Spirit-managed user area
- * (user AGENTS.md or skills under `spiritDataDir` or `userAgentsDir`).
- * Uses realpath-aware root checking so symlinked data directories are handled consistently.
- */
+/** Apply the same symlink policy as isWithinRoot to all managed user areas. */
 export function isInsideSpiritManagedUserArea(
   candidatePath: string,
   context: SpiritManagedUserAreaContext,

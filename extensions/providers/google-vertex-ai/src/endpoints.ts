@@ -1,5 +1,3 @@
-/** Google Vertex AI endpoint derivation (no SDK dependencies). */
-
 import { readNonEmptyString, stripTrailingSlashes } from "@spiritagent/provider/helpers";
 
 export const DEFAULT_VERTEX_LOCATION = "us-central1";
@@ -28,7 +26,6 @@ export function vertexApiBaseFromProjectAndLocation(project: string, location: s
   return `https://${baseHost}/v1/projects/${normalizedProject}/locations/${normalizedLocation}`;
 }
 
-/** Vertex publisher models list URL (`.../publishers/google/models`). */
 export function vertexPublisherModelsListUrl(
   project: string,
   location: string,

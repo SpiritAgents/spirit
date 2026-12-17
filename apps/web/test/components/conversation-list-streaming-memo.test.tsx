@@ -40,14 +40,6 @@ const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 
 beforeEach(() => {
   renderCounts.clear();
   latestPropsByRow.clear();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
     this: HTMLElement,
@@ -62,7 +54,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   if (originalScrollTo) {
     Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScrollTo);
   } else {

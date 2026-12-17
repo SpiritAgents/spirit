@@ -16,11 +16,7 @@ export function normalizeWorkspacePathForMatch(workspaceRoot: string): string {
   return normalized.replace(/\/+$/u, "");
 }
 
-/**
- * Browser-safe workspace grouping resolver.
- * Maps a linked Spirit worktree path (`<repo>.worktrees/<name>`) back to its
- * primary repository root string without relying on Node builtins.
- */
+/** Resolve Spirit worktree paths in browsers without filesystem access. */
 export function resolveWorkspaceGroupingRoot(workspaceRoot: string): string {
   const trimmed = workspaceRoot.trim();
   const asPosix = normalizeWorkspacePathForMatch(trimmed);

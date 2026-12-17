@@ -90,14 +90,6 @@ beforeEach(() => {
     vi.fn(() => 1),
   );
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
     this: HTMLElement,
@@ -120,32 +112,17 @@ afterEach(() => {
   }
 });
 
-test("mounts message rows before the first animation frame when its viewport mounts together", () => {
-  render(<ConversationSurface />);
-
-  expect(screen.getAllByTestId("message").map((row) => row.textContent)).toEqual([
-    "Session question",
-    "Session answer",
-  ]);
-});
-
 test("remounting a conversation surface never waits a frame to populate its virtual rows", () => {
   const { rerender } = render(<div>Extensions</div>);
 
-  for (let round = 0; round < 3; round += 1) {
-    rerender(<ConversationSurface />);
+  for (let round = 0; round < 2; round += 1) {
+    rerender(
+      <StrictMode>
+        <ConversationSurface />
+      </StrictMode>,
+    );
     expect(screen.getAllByTestId("message")).toHaveLength(2);
     rerender(<div>Extensions</div>);
     expect(screen.queryAllByTestId("message")).toHaveLength(0);
   }
-});
-
-test("Strict Mode remounts keep the message rows ready before an animation frame", () => {
-  render(
-    <StrictMode>
-      <ConversationSurface />
-    </StrictMode>,
-  );
-
-  expect(screen.getAllByTestId("message")).toHaveLength(2);
 });

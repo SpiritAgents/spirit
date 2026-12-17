@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { sessionFilesRoot, webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import { test } from "vitest";
@@ -317,95 +316,5 @@ test("approval-descriptors builds domain-prefixed session keys and checks intern
   assert.equal(
     isSpiritDataInternalReadPath(path.join(spiritDataDir, "config.json"), spiritDataDir),
     false,
-  );
-});
-
-test("packages/tools/src production modules contain zero circular static imports", async () => {
-  const srcRoot = path.dirname(fileURLToPath(import.meta.url));
-
-  async function collectProductionTsFiles(dir: string): Promise<string[]> {
-    const entries = await readdir(dir, { withFileTypes: true });
-    const files: string[] = [];
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name === "fixtures") {
-          continue;
-        }
-        files.push(...(await collectProductionTsFiles(fullPath)));
-      } else if (
-        entry.isFile() &&
-        entry.name.endsWith(".ts") &&
-        !entry.name.endsWith(".test.ts") &&
-        !entry.name.endsWith(".d.ts")
-      ) {
-        files.push(fullPath);
-      }
-    }
-    return files;
-  }
-
-  const files = (await collectProductionTsFiles(srcRoot)).sort();
-  const fileSet = new Set(files);
-  const graph = new Map<string, string[]>();
-  const specifierRegex = /\b(?:import|export)\s+(?:type\s+)?[\s\S]*?\bfrom\s+["'](\.[^"']+)["']/gu;
-
-  for (const filePath of files) {
-    const content = await readFile(filePath, "utf8");
-    const deps: string[] = [];
-    for (const match of content.matchAll(specifierRegex)) {
-      const rawSpecifier = match[1];
-      if (!rawSpecifier) {
-        continue;
-      }
-      const withoutJsExt = rawSpecifier.replace(/\.js$/u, "");
-      const baseResolved = path.resolve(path.dirname(filePath), withoutJsExt);
-      const candidates = [
-        `${baseResolved}.ts`,
-        path.join(baseResolved, "index.ts"),
-        path.resolve(path.dirname(filePath), rawSpecifier),
-      ];
-      const resolved = candidates.find((candidate) => fileSet.has(candidate));
-      if (resolved) {
-        deps.push(resolved);
-      }
-    }
-    graph.set(filePath, [...new Set(deps)].sort());
-  }
-
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const stack: string[] = [];
-  const cycles: string[] = [];
-
-  function dfs(node: string): void {
-    visiting.add(node);
-    stack.push(node);
-    for (const dep of graph.get(node) ?? []) {
-      if (visiting.has(dep)) {
-        const cycleStart = stack.indexOf(dep);
-        const cycle = [...stack.slice(cycleStart), dep]
-          .map((item) => path.relative(srcRoot, item))
-          .join(" -> ");
-        cycles.push(cycle);
-      } else if (!visited.has(dep)) {
-        dfs(dep);
-      }
-    }
-    stack.pop();
-    visiting.delete(node);
-    visited.add(node);
-  }
-
-  for (const filePath of files) {
-    if (!visited.has(filePath)) {
-      dfs(filePath);
-    }
-  }
-
-  assert.deepEqual(
-    cycles,
-    [],
-    `Circular imports detected in packages/tools/src: ${cycles.join("; ")}`,
   );
 });

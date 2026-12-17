@@ -96,9 +96,8 @@ pub struct ModelPreferences {
     pub extra: Map<String, Value>,
 }
 
-/// Slim, forward-compatible read-only shell of a provider instance in `config.json`.
-/// All mutations to `providers[]` MUST go through Daemon `provider.*` RPCs — never via
-/// `host.replaceConfig`.
+/// Read-only view of `config.json` provider instances. Route provider changes through
+/// `provider.*` RPCs so `host.replaceConfig` cannot overwrite them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProviderEntry {
     pub id: String,
@@ -178,9 +177,7 @@ pub struct PermissionConfig {
     pub read_file: Option<HashMap<String, PermissionRuleAction>>,
 }
 
-/// CLI-side parsing of the Web Fetch toggle (`agents.webFetch.enabled`).
-///
-/// True (on) when missing; only an explicit `"enabled": false` hides `web_fetch`.
+/// Only an explicit `agents.webFetch.enabled = false` hides `web_fetch`.
 pub fn resolve_cli_web_fetch_enabled(config: &AppConfig) -> bool {
     config
         .agents

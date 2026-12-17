@@ -11,7 +11,6 @@ import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/hos
 export interface CreateAutomationRuntimeInput {
   definition: HostAutomationDefinition;
   config: DesktopConfigFile;
-  /** ID of the run's session. */
   sessionId: string;
   runId: string;
   title: string;
@@ -35,7 +34,6 @@ export function buildEmptyAutomationArchive(
   };
 }
 
-/** An automation run is a daemon session of kind `automation` that names its automation. */
 export function buildAutomationRemoteRuntimeCreateInput(input: CreateAutomationRuntimeInput) {
   return {
     dataDir: spiritDataDir(),

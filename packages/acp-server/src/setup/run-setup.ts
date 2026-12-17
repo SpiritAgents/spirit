@@ -56,10 +56,6 @@ export async function runProviderSetup(
   }
 }
 
-/**
- * Terminal Auth setup entry (`--setup`).
- * Delegates provider setup and credential persistence to Spirit Server Daemon RPCs.
- */
 export async function runSetup(options: RunProviderSetupOptions = {}): Promise<void> {
   const writeLine = options.writeLine ?? ((line: string) => console.error(line));
   writeLine(`${product.name} — provider setup\n`);

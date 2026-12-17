@@ -1,11 +1,4 @@
-/**
- * Skill path constants and pure path utilities (no Node built-in dependencies; safe to import from the Desktop renderer).
- *
- * Format-level helpers (SKILL.md frontmatter parsing, skill-name rules) live
- * in `@spiritagent/extension-toolkit` as the single source of truth for the
- * extension package layout contract; they are re-exported here so existing
- * call sites keep working.
- */
+// Keep this module browser-safe for renderer tool cards.
 
 import {
   isSkillMarkdownPath,

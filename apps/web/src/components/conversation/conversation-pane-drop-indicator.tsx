@@ -12,7 +12,6 @@ import {
 const OVERLAY_MOTION_TRANSITION =
   "left 120ms ease-out, top 120ms ease-out, width 120ms ease-out, height 120ms ease-out, opacity 150ms ease-out";
 
-/** Single viewport-fixed ring that glides between pane drop quadrants (matches browser element picker). */
 export function ConversationPaneDropIndicator() {
   const {
     paneDragActive,

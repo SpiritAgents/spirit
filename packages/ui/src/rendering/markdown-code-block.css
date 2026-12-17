@@ -1,5 +1,3 @@
-/* Streamdown code block: single thin border aligned with the legacy pre */
-
 [data-streamdown="code-block"] {
   direction: ltr;
   position: relative;
@@ -43,7 +41,6 @@
   display: none !important;
 }
 
-/* Remove Streamdown's inner second border, matching the legacy single-layer pre container */
 [data-streamdown="code-block-body"] {
   border: none !important;
   background: transparent !important;

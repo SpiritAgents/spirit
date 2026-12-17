@@ -1,4 +1,3 @@
-// Extension detail page backed by the marketplace catalog entry (registry data + install state).
 import { useEffect, useEffectEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -28,7 +27,6 @@ type MarketplaceDetailViewProps = {
   item: DesktopMarketplaceCatalogEntry;
   providerContributions?: readonly ProviderContributionSummaryDto[];
   onBack: () => void;
-  /** True while this item's install or update is in flight. */
   itemActionBusy?: boolean;
   /** HTTP registries cannot serve local-path artifacts: disable install and explain via tooltip. */
   installUnsupported?: boolean;
@@ -119,7 +117,6 @@ export function MarketplaceDetailView({
             CONVERSATION_MESSAGE_LIST_MAX_W,
           )}
         >
-          {/* Detail top bar: icon and text vertically centered; body compressed to a title row + single-line summary (author merged into the summary prefix) */}
           <div className="flex min-w-0 items-center">
             <div className="flex min-w-0 flex-1 items-center gap-3 pe-3">
               <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/50 bg-muted text-muted-foreground">

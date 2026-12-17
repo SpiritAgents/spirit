@@ -6,24 +6,31 @@ import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagen
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
 
+function allocator() {
+  let nextId = 1;
+  return {
+    allocateMessageId: () => nextId++,
+    reserveMessageId(id: number) {
+      nextId = Math.max(nextId, id + 1);
+    },
+  };
+}
+
 function createTimeline() {
-  let nextMessageId = 1;
-  return new DesktopMessageTimeline({
-    allocateMessageId: () => nextMessageId++,
-  });
+  return new DesktopMessageTimeline(allocator());
 }
 
 function toolBlock(
   toolCallId: string,
   phase: ToolBlockSnapshot["phase"] = "running",
+  toolName = "read_file",
 ): ToolBlockSnapshot {
   return {
     toolCallId,
-    toolName: "read_file",
+    toolName,
     phase,
-    headline: phase === "succeeded" ? "Read file" : "Reading file",
+    headline: toolName,
     detailLines: [],
-    argsExcerpt: "{}",
   };
 }
 
@@ -41,29 +48,6 @@ function visibleRowTokens(messages: ConversationMessageSnapshot[]) {
     rewindableMessageIds: new Set(),
   }).map(rowToken);
 }
-
-test("continuation segments derive rows after previous segment rows", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("inspect this file");
-
-  timeline.beginAssistantSegment("initial");
-  timeline.finalizeThinkingSegment("first reasoning");
-  timeline.upsertToolMessage("call-1", toolBlock("call-1", "succeeded"));
-  timeline.removePendingAssistantText();
-
-  timeline.beginAssistantSegment("continuation");
-  timeline.upsertToolMessage("call-2", toolBlock("call-2"));
-  timeline.finalizeThinkingSegment("second reasoning");
-  timeline.removePendingAssistantText();
-
-  assert.deepEqual(timeline.toMessages().map(rowToken), [
-    "user:inspect this file",
-    "thinking:first reasoning",
-    "tool:call-1:succeeded",
-    "thinking:second reasoning",
-    "tool:call-2:running",
-  ]);
-});
 
 test("late-finalized pre-tool thinking stays above tool preview inserted mid-stream", () => {
   const timeline = createTimeline();
@@ -91,27 +75,11 @@ test("ensureAfterToolsThinkingPlaceholderRow seeds pending row after terminal pr
   timeline.beginUserTurn("search latest release");
   timeline.beginAssistantSegment("initial");
   timeline.finalizeThinkingSegment("Need web search for current release versions.");
-  timeline.upsertToolMessage("web-1", {
-    toolCallId: "web-1",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Web search",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("web-1", toolBlock("web-1", "succeeded", "web_search"));
   timeline.removePendingAssistantText();
   timeline.ensureAfterToolsThinkingPlaceholderRow();
 
   const messages = timeline.toMessages();
-  const pendingAfterTool = messages.find(
-    (message, index) =>
-      index > messages.findIndex((candidate) => candidate.tool?.toolCallId === "web-1") &&
-      message.role === "assistant" &&
-      message.pending &&
-      !message.tool,
-  );
-  assert.ok(pendingAfterTool, "expected after-tools pending row for Thinking placeholder");
-
   assert.deepEqual(
     buildVisibleMessageSnapshots({
       messages,
@@ -134,27 +102,13 @@ test("post-tool thinking aux routes to after-tools row when before-tools body al
   timeline.updatePendingAssistantAux("thinking", "OK, let me try the fixed search.");
   timeline.appendAssistantTextChunk("OK, let me try the fixed search.");
   timeline.finalizeThinkingSegment("OK, let me try the fixed search.", "before-next-tool");
-  timeline.upsertToolMessage("web-1", {
-    toolCallId: "web-1",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Web search",
-    detailLines: ["10 sources"],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("web-1", toolBlock("web-1", "succeeded", "web_search"));
   timeline.updatePendingAssistantAux("thinking", "Search is fixed; summarizing results.");
   timeline.appendAssistantTextChunk("Here is the summary.");
   timeline.finalizeThinkingSegment("Search is fixed; summarizing results.", "after-stream");
   timeline.completeActiveAssistantSegment();
 
   const messages = timeline.toMessages();
-  const preToolBody = messages.find(
-    (message) =>
-      message.content.includes("let me try") && !message.aux?.thinking?.includes("summarizing"),
-  );
-  assert.ok(preToolBody);
-  assert.equal(preToolBody.aux?.thinking?.includes("summarizing"), undefined);
-
   assert.deepEqual(visibleRowTokens(messages), [
     "user:search again",
     "thinking:OK, let me try the fixed search.",
@@ -170,81 +124,18 @@ test("first answer text chunk settles in-flight post-tool thinking without dupli
   timeline.beginUserTurn("search release notes");
   timeline.beginAssistantSegment("initial");
   timeline.finalizeThinkingSegment("Need web search first.");
-  timeline.upsertToolMessage("web-1", {
-    toolCallId: "web-1",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Web search",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
-  timeline.upsertToolMessage("fetch-1", {
-    toolCallId: "fetch-1",
-    toolName: "web_fetch",
-    phase: "succeeded",
-    headline: "Fetch",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("web-1", toolBlock("web-1", "succeeded", "web_search"));
+  timeline.upsertToolMessage("fetch-1", toolBlock("fetch-1", "succeeded", "web_fetch"));
   timeline.updatePendingAssistantAux("thinking", "Fetched page content; can summarize now.");
   timeline.appendAssistantTextChunk("The release is at V4.");
   timeline.finalizeThinkingSegment("Fetched page content; can summarize now.", "after-stream");
   timeline.completeActiveAssistantSegment();
 
   const tokens = visibleRowTokens(timeline.toMessages());
-  const thinkingCount = tokens.filter((token) =>
-    token.startsWith("thinking:Fetched page content"),
-  ).length;
-  assert.equal(thinkingCount, 1);
   assert.deepEqual(tokens, [
     "user:search release notes",
     "thinking:Need web search first.",
     "tool:web-1:succeeded",
-    "tool:fetch-1:succeeded",
-    "thinking:Fetched page content; can summarize now.",
-    "assistant:The release is at V4.",
-  ]);
-});
-
-test("inter-tool thinking stays between provider builtin tool cards", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("search release notes");
-  timeline.beginAssistantSegment("initial");
-  timeline.finalizeThinkingSegment("Need web search first.");
-  timeline.upsertToolMessage("web-1", {
-    toolCallId: "web-1",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Web search",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
-  timeline.updatePendingAssistantAux(
-    "thinking",
-    "Search results mention versions; need a page fetch.",
-  );
-  timeline.finalizeThinkingSegment(
-    "Search results mention versions; need a page fetch.",
-    "before-next-tool",
-  );
-  timeline.upsertToolMessage("fetch-1", {
-    toolCallId: "fetch-1",
-    toolName: "web_fetch",
-    phase: "succeeded",
-    headline: "Fetch",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
-  timeline.updatePendingAssistantAux("thinking", "Fetched page content; can summarize now.");
-  timeline.finalizeThinkingSegment("Fetched page content; can summarize now.", "after-stream");
-  timeline.appendAssistantTextChunk("The release is at V4.");
-  timeline.completeActiveAssistantSegment();
-
-  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
-    "user:search release notes",
-    "thinking:Need web search first.",
-    "tool:web-1:succeeded",
-    "thinking:Search results mention versions; need a page fetch.",
     "tool:fetch-1:succeeded",
     "thinking:Fetched page content; can summarize now.",
     "assistant:The release is at V4.",
@@ -276,23 +167,9 @@ test("built-in tool round-trip keeps interleaved body-tool-body order in one seg
   timeline.beginUserTurn("find in page");
   timeline.beginAssistantSegment("initial");
   timeline.appendAssistantTextChunk("Fine, let us give it a try!");
-  timeline.upsertToolMessage("find-1", {
-    toolCallId: "find-1",
-    toolName: "web_search",
-    phase: "failed",
-    headline: "Find in page spirit.dev failed",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("find-1", toolBlock("find-1", "failed", "web_search"));
   timeline.appendAssistantTextChunk("It failed, trying again:");
-  timeline.upsertToolMessage("find-2", {
-    toolCallId: "find-2",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Find in page https://spirit.dev",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("find-2", toolBlock("find-2", "succeeded", "web_search"));
   timeline.appendAssistantTextChunk("The second call succeeded.");
   timeline.completeActiveAssistantSegment();
 
@@ -311,14 +188,7 @@ test("materializeCompletedAssistantText does not duplicate before-tools preamble
   timeline.beginUserTurn("Did the Acme team also write DemoKit?");
   timeline.beginAssistantSegment("initial");
   timeline.appendAssistantTextChunk("Let me search to confirm who owns these projects.");
-  timeline.upsertToolMessage("search-1", {
-    toolCallId: "search-1",
-    toolName: "web_search",
-    phase: "succeeded",
-    headline: "Searched online",
-    detailLines: [],
-    argsExcerpt: "DemoKit Acme Toolkit",
-  });
+  timeline.upsertToolMessage("search-1", toolBlock("search-1", "succeeded", "web_search"));
   timeline.appendAssistantTextChunk("Right, all three are Acme (the Toolkit team) projects.");
   timeline.completeActiveAssistantSegment();
   timeline.materializeCompletedAssistantText(
@@ -351,8 +221,7 @@ test("finalized thinking does not remain duplicated below tool rows", () => {
   ]);
 });
 
-test("hydrating flat messages preserves a later thinking segment after a tool row", () => {
-  let nextMessageId = 7;
+test("restores thinking around a tool from flat messages with out-of-order IDs", () => {
   const timeline = DesktopMessageTimeline.fromMessages(
     [
       {
@@ -389,14 +258,7 @@ test("hydrating flat messages preserves a later thinking segment after a tool ro
         pending: false,
       },
     ],
-    {
-      allocateMessageId: () => nextMessageId++,
-      reserveMessageId: (messageId) => {
-        if (messageId >= nextMessageId) {
-          nextMessageId = messageId + 1;
-        }
-      },
-    },
+    allocator(),
   );
 
   assert.deepEqual(timeline.toMessages().map(rowToken), [
@@ -408,7 +270,7 @@ test("hydrating flat messages preserves a later thinking segment after a tool ro
   ]);
 });
 
-test("timeline snapshot round-trip preserves segment boundaries across restore", () => {
+test("restores continuation segments from a snapshot", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("read README.md");
   timeline.beginAssistantSegment("initial");
@@ -421,16 +283,8 @@ test("timeline snapshot round-trip preserves segment boundaries across restore",
     "README.md content (lines 1-11): Spirit is an open-source AI Agent.",
   );
 
-  const snapshot = timeline.snapshot();
-  let nextMessageId = 7;
-  const restored = DesktopMessageTimeline.fromSnapshot(snapshot, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
+  const restored = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), allocator());
+  assert.equal(restored.snapshot()[0].segments.length, 2);
 
   assert.deepEqual(restored.toMessages().map(rowToken), [
     "user:read README.md",
@@ -442,7 +296,6 @@ test("timeline snapshot round-trip preserves segment boundaries across restore",
 });
 
 test("hydrated messages can open a continuation segment without reordering restored rows", () => {
-  let nextMessageId = 4;
   const timeline = DesktopMessageTimeline.fromMessages(
     [
       {
@@ -467,14 +320,7 @@ test("hydrated messages can open a continuation segment without reordering resto
         canContinue: true,
       },
     ],
-    {
-      allocateMessageId: () => nextMessageId++,
-      reserveMessageId: (messageId) => {
-        if (messageId >= nextMessageId) {
-          nextMessageId = messageId + 1;
-        }
-      },
-    },
+    allocator(),
   );
 
   assert.equal(timeline.latestContinuableAssistantMessage()?.id, 3);
@@ -503,15 +349,10 @@ test("user local file attachments survive timeline round trip", () => {
   timeline.completeActiveAssistantSegment();
 
   const messages = timeline.toMessages();
-  assert.equal(messages[0].localFileAttachments?.length, 1);
-  assert.equal(messages[0].localFileAttachments?.[0]?.name, "photo.png");
-
-  let nextMessageId = 10;
-  const rebuilt = DesktopMessageTimeline.fromMessages(messages, {
-    allocateMessageId: () => nextMessageId++,
-  });
-  const roundTripped = rebuilt.toMessages();
-  assert.deepEqual(roundTripped[0].localFileAttachments, messages[0].localFileAttachments);
+  const rebuilt = DesktopMessageTimeline.fromMessages(messages, allocator());
+  assert.deepEqual(rebuilt.toMessages()[0].localFileAttachments, [
+    { path: "/tmp/photo.png", name: "photo.png", isImage: true },
+  ]);
 });
 
 test("interrupted deferred thinking finalizes to one row without duplicate pending aux", () => {
@@ -526,7 +367,6 @@ test("interrupted deferred thinking finalizes to one row without duplicate pendi
   timeline.abortActiveAssistantSegment();
 
   const messages = timeline.toMessages();
-  assert.equal(messages.length, 2);
   assert.deepEqual(messages.map(rowToken), ["user:A", `thinking:${thinking}`]);
   assert.equal(messages[1].pending, false);
 });
@@ -536,42 +376,21 @@ test("approval guidance user reply stays after pending tool within the same turn
   timeline.beginUserTurn("run a command");
   timeline.beginAssistantSegment("initial");
   timeline.finalizeThinkingSegment("Need to ask which command.");
-  timeline.upsertToolMessage("ask-1", {
-    toolCallId: "ask-1",
-    toolName: "ask_questions",
-    phase: "succeeded",
-    headline: "Asked 1 question",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("ask-1", toolBlock("ask-1", "succeeded", "ask_questions"));
   timeline.finalizeThinkingSegment("Running echo nb.");
-  timeline.upsertToolMessage("shell-1", {
-    toolCallId: "shell-1",
-    toolName: "shell",
-    phase: "pending-approval",
-    headline: "Execute command",
-    detailLines: ["echo nb"],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("shell-1", toolBlock("shell-1", "pending-approval", "shell"));
 
   timeline.insertApprovalGuidanceUserReply("switch to echo nihao", "shell-1");
-  timeline.upsertToolMessage("shell-1", {
-    toolCallId: "shell-1",
-    toolName: "shell",
-    phase: "failed",
-    headline: "Execute command",
-    detailLines: ["echo nb"],
-    argsExcerpt: "{}",
-  });
+  const restored = DesktopMessageTimeline.fromMessages(timeline.toMessages(), allocator());
+  assert.equal(restored.snapshot().length, 1);
+  assert.deepEqual(
+    visibleRowTokens(restored.toMessages()),
+    visibleRowTokens(timeline.toMessages()),
+  );
+
+  timeline.upsertToolMessage("shell-1", toolBlock("shell-1", "failed", "shell"));
   timeline.finalizeThinkingSegment("Retry with echo nihao.");
-  timeline.upsertToolMessage("shell-2", {
-    toolCallId: "shell-2",
-    toolName: "shell",
-    phase: "succeeded",
-    headline: "Execute command",
-    detailLines: ["echo nihao"],
-    argsExcerpt: "{}",
-  });
+  timeline.upsertToolMessage("shell-2", toolBlock("shell-2", "succeeded", "shell"));
   timeline.appendAssistantTextChunk("done");
   timeline.completeActiveAssistantSegment();
 
@@ -582,38 +401,6 @@ test("approval guidance user reply stays after pending tool within the same turn
   assert.ok(tokens.indexOf("user:switch to echo nihao") > tokens.indexOf("tool:shell-1:failed"));
   assert.ok(tokens.indexOf("tool:shell-2:succeeded") > tokens.indexOf("user:switch to echo nihao"));
   assert.equal(tokens.at(-1), "assistant:done");
-});
-
-test("fromMessages hydrates mid-turn approval guidance without starting a new turn", () => {
-  const source = createTimeline();
-  source.beginUserTurn("run a command");
-  source.beginAssistantSegment("initial");
-  source.finalizeThinkingSegment("Need to ask which command.");
-  source.upsertToolMessage("ask-1", {
-    toolCallId: "ask-1",
-    toolName: "ask_questions",
-    phase: "succeeded",
-    headline: "Asked 1 question",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
-  source.upsertToolMessage("shell-1", {
-    toolCallId: "shell-1",
-    toolName: "shell",
-    phase: "pending-approval",
-    headline: "Execute command",
-    detailLines: ["echo nb"],
-    argsExcerpt: "{}",
-  });
-  source.insertApprovalGuidanceUserReply("switch to echo nihao", "shell-1");
-
-  let restoredCounter = 0;
-  const restored = DesktopMessageTimeline.fromMessages(source.toMessages(), {
-    allocateMessageId: () => 100 + restoredCounter++,
-  });
-
-  assert.equal(restored.snapshot().length, 1);
-  assert.deepEqual(visibleRowTokens(restored.toMessages()), visibleRowTokens(source.toMessages()));
 });
 
 test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and clears on continuation", () => {
@@ -628,10 +415,7 @@ test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and c
   assert.equal(timeline.toMessages()[0].turnCompletedAt, undefined);
   assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
 
-  let nextId = 20;
-  const fromMessages = DesktopMessageTimeline.fromMessages(timeline.toMessages(), {
-    allocateMessageId: () => nextId++,
-  });
+  const fromMessages = DesktopMessageTimeline.fromMessages(timeline.toMessages(), allocator());
   assert.equal(fromMessages.snapshot()[0].completedAt, "2026-06-28T12:00:00.000Z");
   assert.equal(fromMessages.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
 

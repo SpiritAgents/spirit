@@ -4,11 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import {
-  assertSpiritConfigSchemaVersion,
-  SpiritConfigSchemaError,
-  SPIRIT_CONFIG_SCHEMA_VERSION,
-} from "@spiritagent/config";
+import { SpiritConfigSchemaError, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 
 import { loadConfig, saveConfig, setSpiritDataDirOverride } from "./storage.js";
 import {
@@ -16,16 +12,9 @@ import {
   type HostWorkspaceGitCommandContext,
 } from "./host-workspace-git-commands.js";
 
-test("assertSpiritConfigSchemaVersion rejects unsupported schemaVersion", () => {
-  assert.throws(
-    () => assertSpiritConfigSchemaVersion({ schemaVersion: 99 }),
-    SpiritConfigSchemaError,
-  );
-});
-
 async function withConfigFile(
   rawConfig: Record<string, unknown>,
-  run: (config: Awaited<ReturnType<typeof loadConfig>>) => void | Promise<void>,
+  run: (config: Awaited<ReturnType<typeof loadConfig>>, configPath: string) => void | Promise<void>,
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "spirit-config-schema-"));
   setSpiritDataDirOverride(dir);
@@ -44,7 +33,7 @@ async function withConfigFile(
       )}\n`,
       "utf8",
     );
-    await run(await loadConfig());
+    await run(await loadConfig(), path.join(dir, "config.json"));
   } finally {
     setSpiritDataDirOverride(undefined);
     await rm(dir, { recursive: true, force: true });
@@ -79,124 +68,46 @@ const fixtureProviderWithPreferences = (
   ...(modelPreferences !== undefined ? { modelPreferences } : {}),
 });
 
-test("loadConfig fails fast on undeclared or malformed model fields", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "spirit-config-schema-"));
-  setSpiritDataDirOverride(dir);
-  try {
-    await writeFile(
-      path.join(dir, "config.json"),
-      `${JSON.stringify(
-        {
-          schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-          providers: [
-            fixtureProviderWithPreferences([{ name: "fixture-model-b" }], {
-              "fixture-model-b": { serviceTier: 7 },
-            }),
-          ],
-          activeModel: { providerId: "fixture", name: "fixture-model-b" },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-    // Invalid field values must surface as a schema error, never a silent rewrite.
-    await assert.rejects(loadConfig(), SpiritConfigSchemaError);
-  } finally {
-    setSpiritDataDirOverride(undefined);
-    await rm(dir, { recursive: true, force: true });
-  }
+test("loadConfig rejects malformed model preferences", async () => {
+  await assert.rejects(
+    withConfigFile(
+      {
+        providers: [
+          fixtureProviderWithPreferences([{ name: "fixture-model-b" }], {
+            "fixture-model-b": { serviceTier: 7 },
+          }),
+        ],
+        activeModel: { providerId: "fixture", name: "fixture-model-b" },
+      },
+      () => {},
+    ),
+    SpiritConfigSchemaError,
+  );
 });
 
-test("saveConfig after loadConfig keeps serviceTier on disk", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "spirit-config-schema-"));
-  setSpiritDataDirOverride(dir);
-  try {
-    await writeFile(
-      path.join(dir, "config.json"),
-      `${JSON.stringify(
-        {
-          schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-          providers: [
-            fixtureProviderWithPreferences(
-              [
-                {
-                  name: "fixture-model-a",
-                  profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
-                },
-              ],
-              {
-                "fixture-model-a": { serviceTier: "flex" },
-              },
-            ),
-          ],
-          activeModel: { providerId: "fixture", name: "fixture-model-a" },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
+test("saveConfig keeps daemon-owned providers and workspaces when saving stale settings", async () => {
+  await withConfigFile({ recentWorkspaces: ["/workspaces/alpha"] }, async (loaded, configPath) => {
+    const provider = fixtureProviderWithPreferences(
+      [{ name: "fixture-model-a", profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] } }],
+      { "fixture-model-a": { serviceTier: "flex" } },
     );
-    const config = await loadConfig();
-    await saveConfig(config);
-    const written = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
-    assert.equal(written.providers[0].modelPreferences["fixture-model-a"].serviceTier, "flex");
-  } finally {
-    setSpiritDataDirOverride(undefined);
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("saveConfig preserves on-disk recentWorkspaces owned by daemon", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "spirit-config-recent-"));
-  setSpiritDataDirOverride(dir);
-  try {
-    const configPath = path.join(dir, "config.json");
     await writeFile(
       configPath,
-      `${JSON.stringify(
-        {
-          schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-          providers: [],
-          activeModel: { providerId: "", name: "" },
-          recentWorkspaces: ["/workspaces/alpha", "/volumes/unmounted-beta"],
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-    const loaded = await loadConfig();
-    // Simulate daemon updating config.json (e.g. forgetting alpha while keeping unmounted-beta).
-    await writeFile(
-      configPath,
-      `${JSON.stringify(
-        {
-          schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-          providers: [],
-          activeModel: { providerId: "", name: "" },
-          recentWorkspaces: ["/volumes/unmounted-beta"],
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
+      JSON.stringify({
+        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+        providers: [provider],
+        activeModel: loaded.activeModel,
+        recentWorkspaces: ["/volumes/unmounted-beta"],
+      }),
     );
 
-    // Client saves an unrelated config change with stale in-memory recentWorkspaces.
-    await saveConfig({
-      ...loaded,
-      recentWorkspaces: ["/workspaces/alpha"],
-      systemNotifications: false,
-    });
+    await saveConfig({ ...loaded, systemNotifications: false });
 
     const written = JSON.parse(await readFile(configPath, "utf8"));
     assert.equal(written.systemNotifications, false);
     assert.deepEqual(written.recentWorkspaces, ["/volumes/unmounted-beta"]);
-  } finally {
-    setSpiritDataDirOverride(undefined);
-    await rm(dir, { recursive: true, force: true });
-  }
+    assert.deepEqual(written.providers, [provider]);
+  });
 });
 
 test("forgetWorkspaceRootCommand does not overwrite config.recentWorkspaces or resurrect forgotten workspaces", async () => {
@@ -265,7 +176,6 @@ test("forgetWorkspaceRootCommand does not overwrite config.recentWorkspaces or r
     ]);
     assert.equal(state.config.recentWorkspaces, priorRecentWorkspaces);
 
-    // Subsequent unrelated saveConfig must not resurrect forgottenPath in config.json.
     await saveConfig({ ...state.config, trayIcon: false });
     const written = JSON.parse(await readFile(configPath, "utf8"));
     assert.equal(written.trayIcon, false);

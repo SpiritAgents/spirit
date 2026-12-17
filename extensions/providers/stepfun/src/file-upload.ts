@@ -27,10 +27,6 @@ export interface StepFunFileUploadOptions {
   mimeTypeCache?: Map<string, string>;
 }
 
-/**
- * Uploads an attachment via StepFun's `/files` endpoint (`purpose: "storage"` for video, 128 MiB
- * limit), reading bytes strictly through `ctx.assets.read`, and returns its `stepfile://{id}` URI.
- */
 export async function uploadStepFunAsset(
   assetRef: ProviderAssetRef,
   purpose: string,
@@ -95,10 +91,6 @@ export async function uploadStepFunAsset(
   return uri;
 }
 
-/**
- * Rewrites user video attachments backed by host assets into StepFun `stepfile://{id}` references
- * uploaded via `/files` (`purpose: "storage"`).
- */
 export async function rewriteStepFunVideoAssets(
   messages: readonly ProviderMessage[],
   options: StepFunFileUploadOptions,

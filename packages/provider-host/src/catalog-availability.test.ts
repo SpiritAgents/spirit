@@ -17,7 +17,11 @@ import {
 } from "./connect.js";
 import { ProviderModelNotFoundError } from "./errors.js";
 import { ProviderHostRegistry, type ProviderCatalogChangedEvent } from "./registry.js";
-import { createMemoryKeyringStore, writePreparedProviderExtension } from "./test-helpers.js";
+import {
+  createMemoryKeyringStore,
+  deferred,
+  writePreparedProviderExtension,
+} from "./test-helpers.js";
 
 type RegCfg = Parameters<ProviderHostRegistry["refreshCatalog"]>[0];
 type InstallOpts = {
@@ -25,17 +29,11 @@ type InstallOpts = {
   manual?: boolean;
   configFields?: string[];
   catalogTtl?: string;
-  onCatalogChanged?: (ev: ProviderCatalogChangedEvent, reg: ProviderHostRegistry) => void;
+  onCatalogChanged?: (ev: ProviderCatalogChangedEvent) => void;
 };
 
 const lm = (name: string, extra?: Partial<ModelProfile>) =>
   ({ name, capabilities: ["languageModel"], ...extra }) as ModelProfile;
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => (resolve = r));
-  return { promise, resolve };
-}
 
 async function firstChat(
   reg: ProviderHostRegistry,
@@ -86,27 +84,18 @@ async function installCatalogProvider<S>(
   };
   await writePreparedProviderExtension(extDir, {
     name: id,
-    main: "index.mjs",
     messages: { "en-US": { metadata: msg, provider: msg } },
-    manifest: {
-      supportedHosts: ["cli", "desktop"],
-      requestedCapabilities: ["provider"],
-      contributes: { providers: [provider] },
-    },
-    files: {
-      "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-      "index.mjs": `export function activate(){const state=globalThis[${JSON.stringify(key)}];return{providers:{${JSON.stringify(id)}:{${body}}}};}`,
-    },
+    providers: [provider],
+    entry: `export function activate(){const state=globalThis[${JSON.stringify(key)}];return{providers:{${JSON.stringify(id)}:{${body}}}};}`,
   });
   const extensionManager = createHostExtensionManager({ spiritDataDir });
   await extensionManager.installPreparedDirectory({ preparedDirectoryPath: extDir });
   const onChanged = opts.onCatalogChanged;
-  let registry!: ProviderHostRegistry;
-  registry = new ProviderHostRegistry({
+  const registry = new ProviderHostRegistry({
     spiritDataDir,
     extensionManager,
     keyringStore: createMemoryKeyringStore().store,
-    ...(onChanged ? { onCatalogChanged: (ev) => onChanged(ev, registry) } : {}),
+    ...(onChanged ? { onCatalogChanged: onChanged } : {}),
   });
   try {
     await fn({ spiritDataDir, extensionId: `built-in/${id}`, registry });
@@ -159,7 +148,6 @@ test("catalog lifecycle: A,B -> B,C exposes C for direct execution, drops A, pre
       const refresh = () => registry.refreshCatalog(cfg, "cat-life", { force: true });
       const models = async () => (await registry.inspectInstances(cfg))[0]?.models ?? [];
 
-      // Identical refresh does not notify or touch config.json.
       await refresh();
       assert.equal(changed.length, 1);
       assert.equal(await readFile(cfgPath, "utf8"), cfgBefore);
@@ -255,7 +243,6 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       assert.equal(m2?.profile?.contextLength, 32_000);
       assert.equal(m2?.preferences, undefined);
 
-      // Valid empty catalog drops catalog-only while keeping manual models and overlap fallback.
       state.byBucket["one"] = [];
       await registry.refreshCatalog(cfg, id1, { force: true });
       const i1Empty = await inspect(id1);
@@ -267,7 +254,6 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       assert.equal(i1Empty.models[0]?.profile?.contextLength, 16_000);
       assert.equal(i1Empty.models[0]?.preferences?.effort, "high");
 
-      // Restoring catalog and removing manual overlap keeps activeModel; removing manual-only clears it.
       state.byBucket["one"] = [lm("shared-model", { contextLength: 128_000 })];
       await registry.refreshCatalog(cfg, id1, { force: true });
       const rmManual = (modelName: string) =>
@@ -323,7 +309,6 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
       const cfg = conn1.config;
       const chat = (signal?: AbortSignal) => firstChat(registry, cfg, "cold-err", "any", signal);
 
-      // Cold-cache 401 auth error propagates across chat, jsonSchema, image, and video execution.
       const isAuth = (e: unknown) =>
         e instanceof ProviderContractError &&
         e.kind === "auth" &&
@@ -345,7 +330,6 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
         await assert.rejects(run, isAuth);
       }
 
-      // Malformed payload, offline error, and caller abort propagate as ProviderContractError.
       const ac = new AbortController();
       ac.abort(new Error("caller cancelled"));
       const cases: Array<[typeof state.mode, (e: unknown) => boolean, AbortSignal?]> = [
@@ -396,47 +380,39 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
       await disconnectWhileBlocked(conn2, createEntered, createGate);
       state.blockCreate = false;
       assert.equal(state.disposeCalls, disposesBefore + 1);
-      const live = (registry as unknown as { liveInstances: Map<string, unknown> }).liveInstances;
-      assert.equal(live.has(conn2.instance.id), false);
     },
   );
 });
 
 test("refreshCatalog notifies onCatalogChanged when an observed in-flight refresh settles unchanged or fails", async () => {
   const state = { shouldFail: false, gate: Promise.resolve(), onEntered: () => {} };
-  const stillPending: boolean[] = [];
+  const notified: string[] = [];
   const body = `createInstance(){return{catalog:{async list(){state.onEntered();await state.gate;if(state.shouldFail)throw new Error("upstream unavailable");return[{name:"stable-model",capabilities:["languageModel"]}];}},chat:{async *streamTurn(){}}};}`;
-  const onCatalogChanged = (ev: ProviderCatalogChangedEvent, reg: ProviderHostRegistry) => {
-    const pending = (reg as unknown as { pendingCatalogRefreshes: Map<string, unknown> })
-      .pendingCatalogRefreshes;
-    stillPending.push(pending.has(ev.instanceId));
-  };
-
   await installCatalogProvider(
     "settle-cat",
     state,
     body,
-    { catalogTtl: "1h", onCatalogChanged },
+    { catalogTtl: "1h", onCatalogChanged: (event) => notified.push(event.instanceId) },
     async ({ registry, extensionId }) => {
       const cfg: RegCfg = {
         schemaVersion: 1,
         providers: [{ id: "settle-cat", extensionId, provider: "settle-cat", config: {} }],
       };
       await registry.refreshCatalog(cfg, "settle-cat", { force: true, throwOnError: true });
-      assert.deepEqual(stillPending, [false]);
+      assert.deepEqual(notified, ["settle-cat"]);
 
       for (const shouldFail of [false, true]) {
         const [entered, gate] = [deferred(), deferred()];
+        notified.length = 0;
         Object.assign(state, { onEntered: entered.resolve, gate: gate.promise, shouldFail });
         const refresh = registry.refreshCatalog(cfg, "settle-cat", { force: true });
         await entered.promise;
         assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, true);
         gate.resolve();
         await refresh;
-        assert.equal(stillPending.at(-1), false);
+        assert.deepEqual(notified, ["settle-cat"]);
         assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, false);
       }
-      assert.equal(stillPending.length, 3);
     },
   );
 });

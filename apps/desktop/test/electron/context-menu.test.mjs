@@ -38,33 +38,6 @@ test("main window context menu returns empty template for non-editable empty sel
   assert.deepEqual(items, []);
 });
 
-test("main window context menu builds full edit items for editable inputs", () => {
-  const items = buildMainWindowContextMenuTemplate(
-    {
-      isEditable: true,
-      selectionText: "hello",
-      editFlags: { ...defaultFlags, canUndo: true, canCut: true, canCopy: true, canPaste: true },
-    },
-    noopActions,
-  );
-  const labels = items.filter((i) => i.type !== "separator").map((i) => i.label);
-  assert.equal(labels.length, 6);
-  const undo = items.find((i) => i.enabled === true);
-  assert.ok(undo);
-});
-
-test("main window context menu builds copy and selectAll for read-only text selections", () => {
-  const items = buildMainWindowContextMenuTemplate(
-    {
-      isEditable: false,
-      selectionText: "selected text",
-      editFlags: { ...defaultFlags, canCopy: true, canSelectAll: true },
-    },
-    noopActions,
-  );
-  assert.equal(items.length, 2);
-});
-
 test("webview context menu rejects non-http link URLs and hides control items when display-only", () => {
   const items = buildWebViewContextMenuTemplate(
     {

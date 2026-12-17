@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import {
   cloudflareAiGatewayApiBaseFromAccountId,
   isValidCloudflareAccountId,
@@ -18,58 +14,8 @@ import { activate, CLOUDFLARE_AI_GATEWAY_PROVIDER_ID } from "./extension.js";
 
 const VALID_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "cloudflare-ai-gateway",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("cloudflare-ai-gateway provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/ai/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("cloudflare-ai-gateway", "/ai/v1");
 
   it("attaches cf-aig-gateway-id and cf-aig-authorization, forces reasoning_effort=none with tools", async () => {
     const capturedHeaders: Array<Record<string, unknown>> = [];
@@ -77,9 +23,7 @@ describe("cloudflare-ai-gateway provider extension", () => {
 
     const { baseUrl } = await startServer(async (req, res) => {
       capturedHeaders.push(req.headers);
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const raw = Buffer.concat(chunks).toString("utf8");
+      const raw = await readBody(req);
 
       if (req.url === "/ai/v1/models" && req.method === "GET") {
         res.writeHead(404);

@@ -31,7 +31,6 @@ export type ModelPickerLabels = {
   /** Tooltip/hint shown when the referenced model is no longer available. */
   modelUnavailableHint: string;
   capability: (capability: string) => string;
-  /** Catalog detail field labels. */
   detailContext: string;
   detailMaxOutput: string;
   detailBaseModel: string;
@@ -113,7 +112,6 @@ function formatTokenFallback(token: string): string {
     .join(" ");
 }
 
-/** Model picker copy mapped to the desktop i18n keys. */
 export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
   return {
     selectModel: t("app.selectModel"),

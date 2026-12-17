@@ -17,7 +17,7 @@ export type ChipShellProps = {
   "aria-label"?: string;
   navigable?: boolean;
   onNavigate?: (() => void) | undefined;
-  /** Composer-only selection-tint filler; must stay out of message bubbles (its U+3000 text node would leak into selection.toString()). */
+  /** Disable in message bubbles to keep the spacer's U+3000 out of selection.toString(). */
   trailingSpacer?: boolean;
   "data-chip-kind"?: string;
   "data-element-chip"?: string;
@@ -28,12 +28,8 @@ export type ChipShellProps = {
   children: ReactNode;
 };
 
-// The chip subtree must not carry user-select: none — it suppresses native selection painting for
-// the entire subtree (neither text nor icons get a selection tint)
-//
-// A navigable chip is a single clickable unit: the interaction lives on the shell (not the label)
-// so the icon, label, and padding all navigate on click and share one hover cursor; only the label
-// text takes the hover underline (see the [data-chip-navigable] rules in styles.css).
+// Keep the chip inline and selectable so the native selection tint matches adjacent text.
+// The shell handles clicks across the icon, label, and padding.
 export function ChipShell({
   className,
   title,
@@ -132,7 +128,6 @@ export function ChipShell({
   );
 }
 
-/** Label text only: must stay `inline` (never inline-flex / user-select:none) so chip selection tint stays native. */
 export function ChipLabel({
   dir,
   children,
@@ -147,7 +142,7 @@ export function ChipLabel({
   );
 }
 
-/** Dedicated to icon-less chips (e.g. skill): a selection band covering the left margin + left padding. Icon chips are handled by the ChipIcon spacer and must not stack with it (that would push the icon baseline down). */
+// Only iconless chips need this spacer. Stacking it with ChipIcon shifts the icon baseline.
 export function ChipLeadingSpacer() {
   return (
     <span
@@ -165,24 +160,11 @@ export function ChipLeadingSpacer() {
   );
 }
 
-// U+3000 ideographic space: a blank glyph whose advance is always 1em, used as the "invisible
-// text" backing the chip selection tint
+// The spacers use the 1em advance of U+3000 to paint native selection over empty space.
 const CHIP_ICON_SPACER_GLYPH = String.fromCodePoint(0x3000);
 
-/**
- * Trailing invisible text run: the label's selection tint does not extend rightward over the
- * chip's right padding and margin (measured in Chromium: the line band is only painted to the end
- * of the text advance, and neighboring runs do not extend over the margin either; see the gap scan
- * in verify-chip-selection.mjs), so a pill-shaped chip (px-1.5) would expose an unselected gap of
- * padding+margin width on its right end. A transparent U+3000 pushes the selection tint to exactly
- * fill right padding + right margin: advance = --chip-pad + --chip-mx (composed of 1em + negative
- * letter-spacing), and a negative margin-right reclaims its own width, so the chip's total width
- * is unchanged.
- * Note the advance must stop exactly at chipRight + --chip-mx (= the neighboring text's advance
- * start, where both band edges coincide seamlessly); overshooting would overlap the neighboring
- * band's semi-transparency into a darker seam (measured overlap area (149,199,255) vs normal
- * (180,215,254))
- */
+// Chromium leaves padding and margins unhighlighted. Cover exactly that width to avoid
+// a gap or a dark overlap with adjacent text. The negative margin preserves chip width.
 function ChipTrailingSpacer() {
   return (
     <span
@@ -200,33 +182,9 @@ function ChipTrailingSpacer() {
   );
 }
 
-/**
- * Unified wrapper for chip inline icons.
- *
- * Chromium does not paint a selection background for inline SVG (svgwg#894, spec undecided); a
- * transparent <img>'s replaced tint is measured to be a semi-transparent overlay painted on top of
- * the icon (the icon grays out when selected), and its height can only align to its own box rather
- * than the text line band. Hence the "invisible text" approach: a transparent ideographic-space
- * text run is placed before the icon — the selection tint is painted by the browser as a normal
- * text line band, with color/height/vertical position naturally consistent with adjacent plain
- * text (same paint path), while the icon svg is painted above the tint and stays sharp.
- *
- * - spacer width = left margin (--chip-mx) + left padding (--chip-pad) + icon slot (1em) + the 4px
- *   gap between icon and label: U+3000 advance is always 1em, the excess is made up with
- *   letter-spacing; do not widen it with font-size — the selection tint is measured as line band ∪
- *   the text run's own font box, so a larger font-size would push the tint's top edge out of the
- *   line band; line-height: 0 zeroes out the spacer's inline-box height, eliminating that effect
- *   entirely
- * - The left margin/padding of icon-less chips is covered separately by ChipLeadingSpacer (must
- *   not stack with ChipIcon)
- * - The slot folds back over the spacer's icon area with a negative margin; margin-right provides
- *   the 4px gap to the label; a negative verticalAlign moves the element down in Chromium inline
- *   layout (measured: -2.5px makes the icon sag by 1.75css); the calibrated value is -0.75px so the
- *   slot and the label share the same vertical center
- * - The selection tint for the chip's right padding is handled by ChipTrailingSpacer at the end of
- *   ChipShell
- */
-
+// Chromium skips inline SVG when painting selection. Position the icon over a transparent
+// text spacer that spans the leading margin and padding, the 1em icon, and the 4px label gap.
+// Letter spacing widens the highlight without increasing its height or shifting the line.
 export function ChipIcon({
   className,
   children,
@@ -257,6 +215,7 @@ export function ChipIcon({
         style={{
           marginInlineStart: "calc(-1em - 4px)",
           marginInlineEnd: "4px",
+          // A slight downward offset centers the icon against the label in Chromium.
           verticalAlign: "-0.75px",
         }}
       >

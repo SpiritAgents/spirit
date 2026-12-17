@@ -29,6 +29,7 @@ interface FakeRuntimeHarness {
   snapshotCount: () => number;
   abortCount: () => number;
   persistCount: () => number;
+  serializedWork: () => Promise<void>;
   setRuntimeBusy: (busy: boolean) => void;
   setPendingApproval: (pending: boolean) => void;
   setCompletedTurnResult: (result: unknown) => void;
@@ -163,6 +164,7 @@ function createHarness(): FakeRuntimeHarness {
     snapshotCount: () => snapshots,
     abortCount: () => aborts,
     persistCount: () => persists,
+    serializedWork: () => operations,
     setRuntimeBusy: (busy) => {
       runtimeBusy = busy;
     },
@@ -383,15 +385,12 @@ describe("SessionTurnScheduler", () => {
 
     releasePrepare();
     await advancePromise;
-    // Allow scheduled persist + drainQueue from abort to finish.
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await h.serializedWork();
 
-    // Turn B must never have started streaming, and Turn C should now be active.
     assert.deepEqual(h.startedTurns, [
       { text: "Turn A", clientTurnId: "turn-a" },
       { text: "Turn C", clientTurnId: "turn-c" },
     ]);
-    // Turn A completed once, Turn B cancelled once (never duplicated).
     assert.deepEqual(
       h.activeFinished.map((entry) => ({
         clientTurnId: entry.clientTurnId,
@@ -458,7 +457,6 @@ describe("SessionTurnScheduler", () => {
   it("preserves whole-session abort semantics and emits no turnFinished when already idle", async () => {
     const h = createHarness();
 
-    // Whole-session abort on an idle session is a no-op without spurious turnFinished.
     assert.deepEqual(await h.scheduler.abort(), { ok: true, outcome: "no-op" });
     assert.equal(h.activeFinished.length, 0);
 
@@ -470,7 +468,7 @@ describe("SessionTurnScheduler", () => {
       outcome: "aborted-active",
       clientTurnId: "turn-a",
     });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await h.serializedWork();
 
     assert.deepEqual(
       h.activeFinished.map((entry) => ({
@@ -605,7 +603,6 @@ describe("SessionTurnScheduler", () => {
     await submitA;
     assert.deepEqual(await submitC, { queued: true, position: 2 });
 
-    // Turn B must start before Turn C (strict FIFO), and Turn C remains queued behind B.
     assert.equal(h.scheduler.activeClientTurnId(), "turn-b");
     assert.equal(h.scheduler.queuedCount(), 1);
     assert.deepEqual(h.startedTurns, [{ text: "Turn B", clientTurnId: "turn-b" }]);

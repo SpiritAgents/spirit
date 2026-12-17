@@ -38,11 +38,6 @@ function collectTextValues(node: Nodes, parts: string[]): void {
   }
 }
 
-/**
- * Single-line plain-text overview of a Markdown document. AST-based (not regex) so that
- * inputs the parser considers identical — e.g. `## 你好\n你好` vs `## 你好\n\n` — normalize
- * the same way, and formatting markers (`#`, `**`, `` ` ``) never leak into the output.
- */
 export function markdownToPlainText(markdown: string): string {
   if (!markdown.trim()) {
     return "";

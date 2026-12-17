@@ -14,7 +14,6 @@ type LandingFeatureDemoBoxProps = {
   innerClassName?: string;
 };
 
-/** Hero-shaped demo shell without mesh — gray frame, inset padding shrinks the inner window. */
 export function LandingFeatureDemoBox({
   children,
   className,

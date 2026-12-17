@@ -294,7 +294,6 @@ function parseAssetRefs(raw: unknown): ProviderAssetRef[] | undefined {
   return refs.length > 0 ? refs : undefined;
 }
 
-/** Handles all Daemon `provider.*` JSON-RPC methods. */
 export async function handleProviderRpc(
   method: string,
   rawParams: unknown,

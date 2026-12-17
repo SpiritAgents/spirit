@@ -1,9 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 import { scrollMarkdownFragmentIntoView } from "./markdown-fragment-link.js";
 import {
   createMarkdownMessageComponents,
@@ -11,30 +10,17 @@ import {
   type MarkdownLinkComponentProps,
 } from "./markdown-message-components.js";
 
-let container: HTMLDivElement;
-let root: Root;
-
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   document.documentElement.classList.remove("spirit-reduce-motion");
   if (typeof globalThis.CSS === "undefined" || typeof globalThis.CSS.escape !== "function") {
     vi.stubGlobal("CSS", {
       escape: (value: string) => value.replace(/([^\w-])/g, "\\$1"),
     });
   }
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
 afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
   document.documentElement.classList.remove("spirit-reduce-motion");
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe("createMarkdownMessageComponents", () => {
@@ -43,13 +29,11 @@ describe("createMarkdownMessageComponents", () => {
     const defaultComponents = createMarkdownMessageComponents();
     const DefaultAnchor = defaultComponents.a;
 
-    act(() => {
-      root.render(
-        <MarkdownStreamingContext.Provider value={false}>
-          <DefaultAnchor href="https://example.com">Example</DefaultAnchor>
-        </MarkdownStreamingContext.Provider>,
-      );
-    });
+    const container = render(
+      <MarkdownStreamingContext.Provider value={false}>
+        <DefaultAnchor href="https://example.com">Example</DefaultAnchor>
+      </MarkdownStreamingContext.Provider>,
+    );
 
     const anchor = container.querySelector<HTMLAnchorElement>("a")!;
     expect(anchor).toBeTruthy();
@@ -77,13 +61,11 @@ describe("createMarkdownMessageComponents", () => {
     );
     const CustomAnchor = customComponents.a;
 
-    act(() => {
-      root.render(
-        <MarkdownStreamingContext.Provider value={true}>
-          <CustomAnchor href="https://example.com">Custom</CustomAnchor>
-        </MarkdownStreamingContext.Provider>,
-      );
-    });
+    render(
+      <MarkdownStreamingContext.Provider value={true}>
+        <CustomAnchor href="https://example.com">Custom</CustomAnchor>
+      </MarkdownStreamingContext.Provider>,
+    );
 
     expect(receivedProps).toHaveLength(1);
     expect(receivedProps[0]?.streaming).toBe(true);
@@ -95,14 +77,12 @@ describe("createMarkdownMessageComponents", () => {
     const H5 = components.h5;
     const H6 = components.h6;
 
-    act(() => {
-      root.render(
-        <div>
-          <H5>Deep Section</H5>
-          <H6>Fine Detail</H6>
-        </div>,
-      );
-    });
+    const container = render(
+      <div>
+        <H5>Deep Section</H5>
+        <H6>Fine Detail</H6>
+      </div>,
+    );
 
     expect(container.querySelector("h5")?.id).toBe("deep-section");
     expect(container.querySelector("h6")?.id).toBe("fine-detail");
@@ -111,6 +91,7 @@ describe("createMarkdownMessageComponents", () => {
 
 describe("scrollMarkdownFragmentIntoView", () => {
   it("resolves fragment targets inside the current markdown root before the outer scroll viewport", () => {
+    const container = document.createElement("div");
     container.innerHTML = `
       <div data-radix-scroll-area-viewport>
         <div data-spirit-markdown-root id="msg-1">
@@ -148,6 +129,7 @@ describe("scrollMarkdownFragmentIntoView", () => {
   });
 
   it("uses instant scrolling when html.spirit-reduce-motion or prefers-reduced-motion is active", () => {
+    const container = document.createElement("div");
     container.innerHTML = `
       <div data-spirit-markdown-root>
         <a id="toc" href="#details">Details</a>

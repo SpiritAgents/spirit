@@ -139,13 +139,8 @@ export default function App() {
   const { dismissForNewThread: dismissWorkspaceToolsForNewThread } =
     useWorkspaceToolsChromeActions();
 
-  // Hook order is intentional — do not reorder without checking cross-hook deps:
-  // 1. surfaceNav — session surface routing; handleGenerateAutomation reads composerAutomationApiRef
-  // 2. conversation — message list / pending approval state consumed by composer + rewind
-  // 3. workspaceTools — independent of composer; safe after conversation
-  // 4. composer — needs surfaceNav.isEmptySession + conversation pending flags
-  // 5. messageRewind — needs composer.messageRewindComposerEnabled
-  // 6. keyboard shortcuts — reads refs from surfaceNav / conversation / composer
+  // Automation navigation reads the composer's ref lazily because the composer depends
+  // on the navigation and approval state initialized below.
   const surfaceNav = useAppSurfaceNavigation({
     runtime,
     snapshot,
@@ -475,7 +470,6 @@ export default function App() {
                             <div
                               className={cn(
                                 "h-px w-full shrink-0",
-                                // Non-Electron: shell top separator line
                                 useTranslucency
                                   ? "bg-black/5 dark:bg-white/10"
                                   : "bg-border/30 dark:bg-white/12",

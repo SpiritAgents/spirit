@@ -129,7 +129,6 @@ test("WorkspacePrListView ignores stale tab counts when repository switches or m
   expect(pendingCounts).toHaveLength(1);
   expect(pendingCounts[0]?.request).toEqual({ owner: "org-a", repo: "repo-a" });
 
-  // Switch repository before org-a/repo-a tab counts resolve.
   rendered.rerender(
     <I18nextProvider i18n={i18n}>
       <WorkspacePrListView
@@ -147,7 +146,6 @@ test("WorkspacePrListView ignores stale tab counts when repository switches or m
   expect(pendingCounts).toHaveLength(2);
   expect(pendingCounts[1]?.request).toEqual({ owner: "org-b", repo: "repo-b" });
 
-  // Resolve repo-b first, then resolve stale repo-a late.
   await act(async () => {
     pendingCounts[1]?.resolve({ open: 7, closed: 12 });
     await Promise.resolve();
@@ -159,12 +157,10 @@ test("WorkspacePrListView ignores stale tab counts when repository switches or m
     pendingCounts[0]?.resolve({ open: 99, closed: 88 });
     await Promise.resolve();
   });
-  // Stale repo-a response must NOT overwrite repo-b counts.
   expect(rendered.getByRole("tab", { name: /7/ })).toBeTruthy();
   expect(rendered.getByRole("tab", { name: /12/ })).toBeTruthy();
   expect(rendered.queryByRole("tab", { name: /99/ })).toBeNull();
 
-  // Trigger a concurrent background refresh and ensure an older response cannot overwrite a newer one.
   act(() => {
     listRef.current?.refreshInBackground();
     listRef.current?.refreshInBackground();
@@ -211,7 +207,6 @@ test("WorkspacePrListView preserves in-flight background refresh when repository
     </I18nextProvider>,
   );
 
-  // Resolve initial load so the list cache is populated.
   expect(pendingLists).toHaveLength(1);
   await act(async () => {
     pendingLists[0]?.({
@@ -224,7 +219,7 @@ test("WorkspacePrListView preserves in-flight background refresh when repository
   expect(rendered.getByText("Initial PR")).toBeTruthy();
   expect(onInitialLoadSettled).toHaveBeenCalledTimes(1);
 
-  // Simulate 30s polling: refreshInBackground() starts AND parent re-renders with a new repository object for the same owner/repo.
+  // Polling can recreate the repository object without switching repositories.
   act(() => {
     listRef.current?.refreshInBackground();
   });
@@ -242,7 +237,6 @@ test("WorkspacePrListView preserves in-flight background refresh when repository
     </I18nextProvider>,
   );
 
-  // Resolving the background refresh must NOT be dropped as stale by the repository reference change.
   await act(async () => {
     pendingLists[1]?.({
       items: [makePullRequestItem(11, "Refreshed PR")],
@@ -253,7 +247,6 @@ test("WorkspacePrListView preserves in-flight background refresh when repository
   });
   expect(rendered.getByText("Refreshed PR")).toBeTruthy();
 
-  // Verify unmounting while an initial load is in flight does NOT call onInitialLoadSettled.
   rendered.unmount();
 
   const onUnmountedInitialSettled = vi.fn();
@@ -312,7 +305,6 @@ test("WorkspacePrChecksView keeps IntersectionObserver stable across callback ch
   expect(observerCreations).toBe(1);
   expect(observerCallbacks).toHaveLength(1);
 
-  // Replacing onLoadMore must not recreate IntersectionObserver.
   rendered.rerender(
     <I18nextProvider i18n={i18n}>
       <WorkspacePrChecksView checks={checks} hasMore onLoadMore={onLoadMoreB} />
@@ -320,7 +312,6 @@ test("WorkspacePrChecksView keeps IntersectionObserver stable across callback ch
   );
   expect(observerCreations).toBe(1);
 
-  // Intersecting calls the latest callback once while staying intersecting.
   act(() => {
     observerCallbacks[0]?.([{ isIntersecting: true } as IntersectionObserverEntry]);
     observerCallbacks[0]?.([{ isIntersecting: true } as IntersectionObserverEntry]);
@@ -412,7 +403,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
     </I18nextProvider>,
   );
 
-  // Resolve initial page 1 on open tab with hasMore=true.
   expect(pendingRequests).toHaveLength(1);
   await act(async () => {
     pendingRequests[0]?.resolve({
@@ -425,7 +415,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   });
   expect(rendered.getByText("Open PR 1")).toBeTruthy();
 
-  // Start loading page 2 on open tab (now loadingMore=true and loadMoreInFlightRef=true).
   act(() => {
     fireEvent.click(rendered.getByRole("button", { name: /load more/i }));
   });
@@ -433,7 +422,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   expect(pendingRequests[1]?.request).toMatchObject({ state: "open", page: 2 });
   expect(rendered.queryByRole("button", { name: /load more/i })).toBeNull();
 
-  // Switch to closed tab while open page 2 is still in flight.
   act(() => {
     fireEvent.click(rendered.getByRole("tab", { name: /closed/i }));
   });
@@ -451,21 +439,18 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   });
   expect(rendered.getByText("Closed PR 1")).toBeTruthy();
 
-  // Closed tab must be able to load more (loadMoreInFlightRef was reset on tab switch).
   act(() => {
     fireEvent.click(rendered.getByRole("button", { name: /load more/i }));
   });
   expect(pendingRequests).toHaveLength(4);
   expect(pendingRequests[3]?.request).toMatchObject({ state: "closed", page: 2 });
 
-  // Fail closed page 2 so an error appears on closed tab.
   await act(async () => {
     pendingRequests[3]?.reject(new Error("Closed page 2 failed"));
     await Promise.resolve();
   });
   expect(rendered.getByText("Closed page 2 failed")).toBeTruthy();
 
-  // Switch back to cached open tab: must NOT be stuck in loadingMore, and Load More must work.
   act(() => {
     fireEvent.click(rendered.getByRole("tab", { name: /open/i }));
   });
@@ -473,7 +458,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   expect(rendered.queryByText("Closed page 2 failed")).toBeNull();
   const loadMoreOpenButton = rendered.getByRole("button", { name: /load more/i });
 
-  // Resolve the cancelled open page 2 late: must NOT overwrite state.
   await act(async () => {
     pendingRequests[1]?.resolve({
       items: [makePullRequestItem(99, "Stale Open PR 2")],
@@ -484,7 +468,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   });
   expect(rendered.queryByText("Stale Open PR 2")).toBeNull();
 
-  // Start another page 2 append on open tab, then cancel it via refreshInBackground().
   act(() => {
     fireEvent.click(loadMoreOpenButton);
   });
@@ -495,10 +478,8 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
     listRef.current?.refreshInBackground();
   });
   expect(pendingRequests).toHaveLength(6);
-  // loadingMore must clear immediately when refreshInBackground cancels the in-flight append.
   expect(rendered.getByRole("button", { name: /load more/i })).toBeTruthy();
 
-  // Switch back to cached closed tab: previous load-more error must be cleared.
   act(() => {
     fireEvent.click(rendered.getByRole("tab", { name: /closed/i }));
   });
@@ -615,7 +596,6 @@ test("WorkspacePrListView snapshots cached tab counts before invalidateCacheAndR
   expect(rendered.getByRole("tab", { name: /10/ })).toBeTruthy();
   expect(rendered.getByRole("tab", { name: /5/ })).toBeTruthy();
 
-  // Search to populate tabCounts state with search counts (open: 2, closed: 5).
   const searchInput = rendered.getByRole("textbox");
   act(() => {
     fireEvent.change(searchInput, { target: { value: "needle" } });
@@ -626,7 +606,6 @@ test("WorkspacePrListView snapshots cached tab counts before invalidateCacheAndR
   });
   expect(rendered.getByRole("tab", { name: /2/ })).toBeTruthy();
 
-  // Clear search: UI shows cached unfiltered counts (10 / 5).
   act(() => {
     fireEvent.change(searchInput, { target: { value: "" } });
   });
@@ -637,8 +616,7 @@ test("WorkspacePrListView snapshots cached tab counts before invalidateCacheAndR
   expect(rendered.getByRole("tab", { name: /10/ })).toBeTruthy();
   expect(rendered.getByRole("tab", { name: /5/ })).toBeTruthy();
 
-  // Invalidate cache while the background tab-counts refresh is still pending:
-  // counts must stay at 10 / 5 instead of reverting to stale search count 2.
+  // The pending counts request must not restore a stale search total.
   act(() => {
     listRef.current?.invalidateCacheAndRefreshInBackground();
   });

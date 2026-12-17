@@ -12,7 +12,6 @@ export type ConversationSessionFocusComposerBridgeProps = {
   composerAutomationApiRef?: MutableRefObject<FocusedPaneComposerControls | null>;
 };
 
-/** Routes session-focus and automation seeding to the focused pane composer. */
 export function ConversationSessionFocusComposerBridge({
   sessionId,
   surfaceActive,

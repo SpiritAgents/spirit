@@ -2,9 +2,9 @@
 
 import "../components/setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   composerAttachmentViewFromPath,
@@ -13,23 +13,9 @@ import {
 } from "@spiritagent/ui/composer";
 import { useLocalFileAttachmentPreviews } from "@/hooks/useLocalFileAttachmentPreviews";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-afterEach(() => {
-  cleanup();
-});
-
 describe("useLocalFileAttachmentPreviews", () => {
   test("does not storm-refetch when caller passes an inline setAttachments wrapper across re-renders", async () => {
-    const deferred = createDeferred<string | null>();
+    const deferred = Promise.withResolvers<string | null>();
     const reader = vi.fn(() => deferred.promise);
     let latestAttachments: ComposerLocalFileAttachmentView[] = [];
 
@@ -54,7 +40,6 @@ describe("useLocalFileAttachmentPreviews", () => {
     const { rerender } = render(<Harness tick={0} />);
     expect(reader).toHaveBeenCalledTimes(1);
 
-    // Re-render many times while request is in flight.
     for (let tick = 1; tick <= 5; tick += 1) {
       rerender(<Harness tick={tick} />);
     }
@@ -70,8 +55,8 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("handles concurrent multi-image loads without re-fetching still-pending images when the first completes", async () => {
-    const deferredA = createDeferred<string | null>();
-    const deferredB = createDeferred<string | null>();
+    const deferredA = Promise.withResolvers<string | null>();
+    const deferredB = Promise.withResolvers<string | null>();
     const reader = vi.fn((filePath: string) => {
       if (filePath.endsWith("multi-a.png")) {
         return deferredA.promise;
@@ -93,7 +78,6 @@ describe("useLocalFileAttachmentPreviews", () => {
     render(<Harness />);
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // First image finishes while second is still in-flight.
     await act(async () => {
       deferredA.resolve("data:image/png;base64,AAA");
       await deferredA.promise;
@@ -101,10 +85,8 @@ describe("useLocalFileAttachmentPreviews", () => {
 
     expect(latestAttachments[0]?.previewDataUrl).toBe("data:image/png;base64,AAA");
     expect(latestAttachments[1]?.previewDataUrl).toBeNull();
-    // Second image must NOT be re-fetched when state updates for the first image.
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // Second image finishes and still populates its preview cleanly.
     await act(async () => {
       deferredB.resolve("data:image/png;base64,BBB");
       await deferredB.promise;
@@ -116,8 +98,8 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("does not re-fetch paths that resolved to null across sibling updates and re-renders", async () => {
-    const deferredFail = createDeferred<string | null>();
-    const deferredOk = createDeferred<string | null>();
+    const deferredFail = Promise.withResolvers<string | null>();
+    const deferredOk = Promise.withResolvers<string | null>();
     const reader = vi.fn((filePath: string) => {
       if (filePath.endsWith("null-fail.png")) {
         return deferredFail.promise;
@@ -152,12 +134,10 @@ describe("useLocalFileAttachmentPreviews", () => {
     rerender(<Harness tick={1} />);
     rerender(<Harness tick={2} />);
 
-    // null-fail.png must only have been requested once, not retried on sibling update or rerender.
     expect(
       reader.mock.calls.filter(([filePath]) => filePath === "/workspace/null-fail.png"),
     ).toHaveLength(1);
 
-    // Removing and re-attaching the previously failed path allows a fresh retry.
     act(() => {
       setAttachmentsRef((current) =>
         current.filter((item) => item.path !== "/workspace/null-fail.png"),
@@ -176,10 +156,10 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("retries preview load when an attachment is removed during an in-flight null or rejected fetch and then re-attached", async () => {
-    const nullDeferred = createDeferred<string | null>();
-    const rejectDeferred = createDeferred<string | null>();
-    const retryNullDeferred = createDeferred<string | null>();
-    const retryRejectDeferred = createDeferred<string | null>();
+    const nullDeferred = Promise.withResolvers<string | null>();
+    const rejectDeferred = Promise.withResolvers<string | null>();
+    const retryNullDeferred = Promise.withResolvers<string | null>();
+    const retryRejectDeferred = Promise.withResolvers<string | null>();
 
     let nullCalls = 0;
     let rejectCalls = 0;
@@ -209,19 +189,16 @@ describe("useLocalFileAttachmentPreviews", () => {
     render(<Harness />);
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // Remove both attachments while their initial preview reads are still in flight.
     act(() => {
       setAttachmentsRef([]);
     });
 
-    // Both in-flight reads now fail (one resolves null, one rejects).
     await act(async () => {
       nullDeferred.resolve(null);
       rejectDeferred.reject(new Error("Transient read failure"));
       await Promise.allSettled([nullDeferred.promise, rejectDeferred.promise]);
     });
 
-    // Re-attaching both paths must trigger fresh preview reads instead of being stuck in failedPathsRef.
     act(() => {
       setAttachmentsRef([
         composerAttachmentViewFromPath("/workspace/remove-during-null.png"),
@@ -245,7 +222,7 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("does not call setAttachments when an in-flight preview resolves after unmount", async () => {
-    const deferred = createDeferred<string | null>();
+    const deferred = Promise.withResolvers<string | null>();
     const reader = vi.fn(() => deferred.promise);
     const setAttachments = vi.fn();
 

@@ -21,9 +21,7 @@ export type MarketplaceSourceKind = "local" | "git" | "http-index";
 export interface MarketplaceSourceRecord {
   /** base64url of the normalized locator (same style as pkg- directories). */
   id: string;
-  /** Registry `name` from marketplace.json. */
   name: string;
-  /** Registry `displayName` from marketplace.json. */
   displayName: string;
   kind: MarketplaceSourceKind;
   locator: string;

@@ -12,7 +12,6 @@ export type KeyboardEventLike = Pick<
   target: EventTarget | null;
 };
 
-/** Physical Ctrl+C abort shortcut (conversation surface only). */
 export function shouldTriggerConversationAbortShortcut(
   event: KeyboardEventLike,
   context: ConversationAbortShortcutContext,
@@ -52,7 +51,6 @@ export function shouldTriggerConversationAbortShortcut(
   return true;
 }
 
-/** Mod+P opens file picker; Mod+Shift+P opens action picker. */
 export function resolveModPShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey"> & {
     modPressed: boolean;
@@ -104,7 +102,6 @@ export function isNativeMenuShortcutOwnerPlatform(platform: DesktopPlatform | un
   return platform === "darwin";
 }
 
-/** Mod+N opens a new thread when focus is not inside an editable field. */
 export function resolveModNNewSessionShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey" | "altKey" | "target"> & {
     modPressed: boolean;
@@ -122,7 +119,6 @@ export function resolveModNNewSessionShortcutAction(
   return "new-session";
 }
 
-/** Mod+, opens settings when not already on the settings surface. */
 export function resolveModCommaSettingsShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey" | "altKey" | "target"> & {
     modPressed: boolean;
@@ -145,7 +141,6 @@ export function resolveModCommaSettingsShortcutAction(
   return "open-settings";
 }
 
-/** Mod+T opens the workspace new tool tab menu on the conversation surface. */
 export function resolveModTNewToolTabShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey" | "altKey"> & {
     modPressed: boolean;
@@ -164,7 +159,6 @@ export function resolveModTNewToolTabShortcutAction(
   return "open-new-tool-tab";
 }
 
-/** Mod+\\ splits right; Mod+Shift+\\ splits down on the conversation surface. */
 export function resolveModBackslashSplitShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "shiftKey" | "altKey" | "code" | "target"> & {
     modPressed: boolean;
@@ -253,7 +247,6 @@ export function resolveModDigitShortcutAction(
   return "session";
 }
 
-/** Escape can navigate back when no modal is open and focus is not in an editable field. */
 export function shouldTriggerEscapeShortcut(event: KeyboardEventLike): boolean {
   if (event.defaultPrevented) {
     return false;
@@ -274,7 +267,6 @@ export function shouldTriggerEscapeShortcut(event: KeyboardEventLike): boolean {
   return true;
 }
 
-/** Escape returns from settings under the shared back-navigation rules. */
 export function shouldTriggerSettingsEscapeShortcut(
   event: KeyboardEventLike,
   context: SettingsShortcutSurfaceContext,
@@ -284,7 +276,6 @@ export function shouldTriggerSettingsEscapeShortcut(
 
 export type HistoryNavigationShortcutAction = "back" | "forward";
 
-/** Mod+[ navigates back; Mod+] navigates forward (physical BracketLeft/BracketRight without Shift/Alt). */
 export function resolveModBracketHistoryShortcutAction(
   event: Pick<KeyboardEventLike, "defaultPrevented" | "shiftKey" | "altKey" | "code" | "target"> & {
     modPressed: boolean;

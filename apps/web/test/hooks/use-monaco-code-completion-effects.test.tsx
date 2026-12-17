@@ -5,16 +5,6 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type * as Monaco from "monaco-editor/esm/vs/editor/editor.api";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 const { mockApiRef, mockRegisterInlineProvider } = vi.hoisted(() => ({
   mockApiRef: {
     current: {
@@ -67,7 +57,6 @@ type FakeCompletionEditor = {
   contextKey: { value: boolean; set: ReturnType<typeof vi.fn> };
   createContextKey: ReturnType<typeof vi.fn>;
   addAction: ReturnType<typeof vi.fn>;
-  addCommand: ReturnType<typeof vi.fn>;
   getModel: ReturnType<typeof vi.fn>;
   getPosition: ReturnType<typeof vi.fn>;
   getValue: ReturnType<typeof vi.fn>;
@@ -112,7 +101,6 @@ function createFakeEditor(initialText = "const x = 1;"): FakeCompletionEditor {
         }),
       };
     }),
-    addCommand: vi.fn(),
     getModel: vi.fn(() => editor.model),
     getPosition: vi.fn(() => editor.position),
     getValue: vi.fn(() => initialText),
@@ -173,9 +161,9 @@ afterEach(() => {
 
 describe("useMonacoCodeCompletion effect regressions", () => {
   test("isolates fetch queue per effect lifecycle so stale relativePath never drains next lifecycle's pending fetch", async () => {
-    const reqA = createDeferred<{ operations: [] }>();
-    const reqB1 = createDeferred<{ operations: [] }>();
-    const reqB2 = createDeferred<{ operations: [] }>();
+    const reqA = Promise.withResolvers<{ operations: [] }>();
+    const reqB1 = Promise.withResolvers<{ operations: [] }>();
+    const reqB2 = Promise.withResolvers<{ operations: [] }>();
 
     const requestedPaths: string[] = [];
     mockApiRef.current.requestCodeCompletion = vi.fn((req: { relativePath: string }) => {
@@ -196,7 +184,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       />,
     );
 
-    // Trigger debounced completion request in lifecycle 1 ("src/a.ts").
     act(() => {
       editor.emitContentChange();
       vi.advanceTimersByTime(650);
@@ -214,7 +201,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       />,
     );
 
-    // Start first request in lifecycle 2 ("src/b.ts").
     act(() => {
       editor.emitContentChange();
       vi.advanceTimersByTime(650);
@@ -241,7 +227,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
 
     expect(requestedPaths).toEqual(["src/a.ts", "src/b.ts"]);
 
-    // When reqB1 finishes, lifecycle 2 drains its own pending fetch with "src/b.ts".
     await act(async () => {
       reqB1.resolve({ operations: [] });
       await Promise.resolve();
@@ -255,7 +240,7 @@ describe("useMonacoCodeCompletion effect regressions", () => {
     });
   });
 
-  test("registers disposable addAction without duplicating in StrictMode and safely cleans up disposed editors", () => {
+  test("keeps a single editor action under StrictMode and releases it after disposal", () => {
     const editor = createFakeEditor();
     const { unmount } = render(
       <StrictMode>
@@ -266,9 +251,7 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       </StrictMode>,
     );
 
-    // Context key created once per editor instance via WeakMap, and addCommand is no longer used.
     expect(editor.createContextKey).toHaveBeenCalledTimes(1);
-    expect(editor.addCommand).not.toHaveBeenCalled();
     expect(editor.addAction).toHaveBeenCalledTimes(2);
     expect(editor.activeActions.size).toBe(1);
 

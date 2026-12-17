@@ -3,5 +3,5 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./.tsbuildinfo.build"
   },
-  "exclude": ["src/**/*.test.ts", "src/extension-ui-kit"]
+  "exclude": ["src/**/*.test.ts", "src/test-fixtures", "src/extension-ui-kit"]
 }

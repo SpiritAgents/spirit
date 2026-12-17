@@ -7,7 +7,6 @@ import {
   TERMINAL_AUTH_NAME,
 } from "./constants.js";
 
-/** Terminal Auth method advertised during initialize. */
 export function buildTerminalAuthMethod(): schema.AuthMethod {
   return {
     id: TERMINAL_AUTH_METHOD_ID,

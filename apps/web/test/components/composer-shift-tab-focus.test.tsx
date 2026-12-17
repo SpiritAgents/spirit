@@ -162,19 +162,10 @@ beforeEach(() => {
       value: () => ({ length: 0, item: () => null }) as unknown as DOMRectList,
     },
   });
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {

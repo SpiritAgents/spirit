@@ -28,16 +28,6 @@ test("prDiffContextText serializes PR URL, filename, line range, status, and dif
   assert.match(wire, /\n```$/);
 });
 
-test("parsePrDiffWireMeta round-trips tab-separated meta", () => {
-  const parsed = parsePrDiffWireMeta("src/foo.ts\tL12-20\tmerged");
-  assert.deepEqual(parsed, {
-    filename: "src/foo.ts",
-    lineStart: 12,
-    lineEnd: 20,
-    status: "merged",
-  });
-});
-
 test("parsePrDiffWireMeta parses filename containing comma-like segments via tabs", () => {
   const parsed = parsePrDiffWireMeta("weird, L1-2, status:open.txt\tL3-4\topen");
   assert.deepEqual(parsed, {
@@ -62,9 +52,6 @@ test("segmentsToMessageText and parseMessageContentParts round-trip PR diff chip
   const parts = parseMessageContentParts(message);
   assert.equal(parts.length, 1);
   assert.equal(parts[0]?.kind, "prDiff");
-  if (parts[0]?.kind !== "prDiff") {
-    return;
-  }
   assert.equal(parts[0].filename, "apps/desktop/src/App.tsx");
   assert.equal(parts[0].lineStart, 42);
   assert.equal(parts[0].lineEnd, 42);

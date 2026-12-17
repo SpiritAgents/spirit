@@ -50,9 +50,6 @@ export interface WorkbenchControllers {
   readonly remoteControl: RemoteControlController;
 }
 
-/**
- * Instantiates and wires the cohesive domain controllers backing `DesktopHostService`.
- */
 export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchControllers {
   const controllers = {} as {
     bootstrap: BootstrapController;

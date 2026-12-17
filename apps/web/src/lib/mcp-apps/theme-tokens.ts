@@ -14,10 +14,6 @@ function readCssVar(computed: CSSStyleDeclaration | null, name: string, fallback
   return value ? value : fallback;
 }
 
-/**
- * Collect Spirit's active semantic design tokens and map them to the canonical
- * MCP Apps host style variable set (`McpUiStyles`).
- */
 export function collectMcpAppHostStyleVariables(
   resolvedDark: boolean,
   doc: Document | undefined = typeof document !== "undefined" ? document : undefined,

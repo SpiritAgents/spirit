@@ -81,7 +81,6 @@ describe("useTruncatedElement", () => {
     expect(observedTargets).toHaveLength(0);
     expect(container.firstElementChild?.getAttribute("data-truncated")).toBe("false");
 
-    // Conditionally mount the observed element after initial render.
     rerender(<Harness show nodeKey="a" label="long-text" />);
     expect(observedTargets).toHaveLength(1);
     const firstSpan = container.querySelector('[data-testid="label"]') as HTMLSpanElement;
@@ -94,7 +93,6 @@ describe("useTruncatedElement", () => {
     });
     expect(container.firstElementChild?.getAttribute("data-truncated")).toBe("true");
 
-    // Replacing the DOM node disconnects the previous ResizeObserver and observes the new node.
     rerender(<Harness show nodeKey="b" label="long-text" />);
     expect(disconnectedCount).toBe(1);
     expect(observedTargets).toHaveLength(2);
@@ -158,11 +156,9 @@ describe("AppearanceProvider", () => {
       wrapper: ({ children }) => <AppearanceProvider>{children}</AppearanceProvider>,
     });
 
-    // Initial mount syncs "light" once.
     expect(syncWindowFrame).toHaveBeenCalledTimes(1);
     syncWindowFrame.mockClear();
 
-    // Switching to "system" sends exactly one IPC (not two).
     act(() => {
       result.current.setAppearance("system");
     });
@@ -175,7 +171,6 @@ describe("AppearanceProvider", () => {
     });
     expect(syncWindowFrame).toHaveBeenCalledTimes(2);
 
-    // Resolve the stale "system" IPC with dark=true — must not overwrite state after cleanup.
     await act(async () => {
       syncResolvers[1]?.(true);
       await Promise.resolve();
@@ -183,7 +178,6 @@ describe("AppearanceProvider", () => {
     expect(result.current.appearance).toBe("light");
     expect(result.current.resolvedDark).toBe(false);
 
-    // Switch to "system" again, then unmount before IPC resolves.
     act(() => {
       result.current.setAppearance("system");
     });

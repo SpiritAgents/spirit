@@ -1,4 +1,3 @@
-/** Worktree path/branch anchor for subagent tool results (mirrors user_message_at style). */
 const SUBAGENT_WORKTREE_OPEN = "<subagent_worktree_at>";
 const SUBAGENT_WORKTREE_CLOSE = "</subagent_worktree_at>";
 

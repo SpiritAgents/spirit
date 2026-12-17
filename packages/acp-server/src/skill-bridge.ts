@@ -1,12 +1,6 @@
 import type { ToolAgentEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
 import type * as schema from "@agentclientprotocol/sdk";
 
-// --- ACP Available Commands ---
-
-/**
- * Converts enabled skill catalog entries into ACP AvailableCommand entries
- * for the `available_commands_update` notification.
- */
 export function buildAvailableCommands(
   catalog: ToolAgentEnabledSkillCatalogEntry[],
 ): schema.AvailableCommand[] {
@@ -18,8 +12,6 @@ export function buildAvailableCommands(
     },
   }));
 }
-
-// --- Daemon Metadata Projection ---
 
 export interface DaemonCliMetadataSkillResponse {
   skillEntries?: Array<{
@@ -69,27 +61,18 @@ export function extractEnabledSkillCatalog(
   return catalog;
 }
 
-// --- Slash Command Parsing ---
-
 export interface ParsedSlashCommand {
   skillName: string;
   remainingText: string;
 }
 
-/**
- * Extracts a `/skill-name` prefix from prompt text.
- * Returns null if no valid slash command is found.
- *
- * Recognized pattern: `/name` at the start of the text, optionally followed
- * by a space and remaining text. The name must match `[a-z0-9-]+`.
- */
+/** Slash commands start with a lowercase alphanumeric name and may have trailing instructions. */
 export function parseSlashCommand(text: string): ParsedSlashCommand | null {
   const trimmed = text.trimStart();
   if (!trimmed.startsWith("/")) {
     return null;
   }
 
-  // Match: /name [rest...]
   const match = /^\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?:\s+([\s\S]*))?$/u.exec(trimmed);
   if (!match) {
     return null;

@@ -1,13 +1,4 @@
-/**
- * Declaration-vs-content validation: a manifest that declares mcp / hooks /
- * skills / rules contributions must ship the corresponding files in the
- * package. This is the registry-CI home of the check that the host also runs
- * at install time.
- *
- * The MCP / hooks config schemas are owned by the agent runtime; callers
- * inject those parsers so this package stays free of that dependency and the
- * semantics never drift between registry CI and the host.
- */
+// Inject runtime parsers so registry checks and the host enforce the same MCP and hooks schemas.
 
 import {
   SKILL_FILE_NAME,
@@ -18,7 +9,6 @@ import {
 } from "./skill-format.js";
 import { assertExtensionMcpSecretSlotsDeclared } from "./mcp-secrets.js";
 
-/** Extension package layout contract: declared files live at these paths. */
 export const EXTENSION_MCP_CONFIG_FILE_NAME = "mcp.json";
 export const EXTENSION_HOOKS_CONFIG_FILE_NAME = "hooks.json";
 export const EXTENSION_RULE_FILE_NAME = "AGENTS.md";

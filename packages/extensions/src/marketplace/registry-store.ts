@@ -19,7 +19,7 @@ export function marketplaceSourceDirPath(spiritDataDir: string, sourceId: string
   return path.join(marketplacesDirPath(spiritDataDir), sourceId);
 }
 
-/** Source id = base64url of the normalized locator (same style as pkg- directories). */
+/** Derive a stable source ID from the normalized locator. */
 export function marketplaceSourceIdForLocator(locator: string): string {
   return Buffer.from(locator, "utf8").toString("base64url");
 }

@@ -11,7 +11,6 @@ const DEMO_WINDOW_LAYOUT_STORAGE_KEYS = [
   "spirit-desktop-sidebar-no-workspace-section-expanded",
 ] as const;
 
-/** Remove legacy demo window layout keys from localStorage. */
 export function clearDemoWindowLayoutPrefs(): void {
   try {
     if (typeof localStorage === "undefined") {

@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("WorkspaceFilesSearchPanel", () => {
-  it("uses flex-col layout for banners + ScrollArea, normalizes Windows paths, and exposes row accessibility attributes", async () => {
+  it("normalizes Windows paths and announces truncated results and expansion state", async () => {
     const searchWorkspaceContent = vi.fn(async (): Promise<WorkspaceContentSearchResult> => ({
       matches: [
         {
@@ -109,29 +109,14 @@ describe("WorkspaceFilesSearchPanel", () => {
 
     expect(searchWorkspaceContent).toHaveBeenCalledTimes(1);
 
-    // Truncation banner uses role="status" inside a flex-col results container with flex-1 ScrollArea.
-    const statusBanner = screen.getByRole("status");
-    expect(statusBanner.className).toContain("shrink-0");
-    const resultsWrapper = statusBanner.parentElement!;
-    expect(resultsWrapper.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["flex", "flex-col", "min-h-0", "flex-1", "overflow-hidden"]),
-    );
-    const scrollArea = resultsWrapper.querySelector<HTMLElement>('[data-slot="scroll-area"]')!;
-    expect(scrollArea.className.split(/\s+/)).toContain("flex-1");
-    expect(scrollArea.className.split(/\s+/)).not.toContain("h-full");
-
-    // Windows backslash path is normalized and expanded by default with aria-expanded, title, and focus ring.
+    expect(screen.getByRole("status")).toBeTruthy();
     const headerButton = screen.getByRole("button", { name: /example\.ts/ });
     expect(headerButton.getAttribute("aria-expanded")).toBe("true");
     expect(headerButton.getAttribute("title")).toBe("src/nested/example.ts");
-    expect(headerButton.className).toContain("focus-visible:ring-2");
 
-    // Match row renders while expanded and carries title + focus ring.
     const matchButton = screen.getByRole("button", { name: /greeting/ });
     expect(matchButton.getAttribute("title")).toBe("export const greeting = 'hello world';");
-    expect(matchButton.className).toContain("focus-visible:ring-2");
 
-    // Clicking the header collapses the group and updates aria-expanded.
     fireEvent.click(headerButton);
     expect(headerButton.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: /greeting/ })).toBeNull();

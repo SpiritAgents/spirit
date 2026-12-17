@@ -31,7 +31,6 @@ export const PROCESS_TOOL_CATEGORY_ORDER: readonly ProcessToolCategory[] = [
   "other",
 ];
 
-/** Process card summary: read/search/match/list-directory/fetch-page/web-search/dream and TODO-list style exploratory tools are all grouped as "explore". */
 const EXPLORE_TOOLS = new Set([
   "read_file",
   "ls",
@@ -67,7 +66,6 @@ export function isProcessGroupExcludedToolName(toolName: string): boolean {
   return PROCESS_GROUP_EXCLUDED_TOOL_NAMES.has(toolName);
 }
 
-/** True when a tool should contribute to process group category counts and ordering. */
 export function isCountableProcessTool(tool: Pick<ToolBlockSnapshot, "toolName">): boolean {
   return !HIDDEN_TOOL_NAMES.has(tool.toolName) && tool.toolName !== EXECUTE_TOOL_NAME;
 }
@@ -168,7 +166,6 @@ export function aggregateProcessToolCounts(
   }, emptyProcessToolCounts());
 }
 
-/** First occurrence order of each category in the tool sequence. */
 export function collectProcessCategoryOrder(
   tools: ReadonlyArray<Pick<ToolBlockSnapshot, "toolName" | "headline">>,
 ): ProcessToolCategory[] {

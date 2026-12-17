@@ -5,19 +5,15 @@ import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagen
 
 import { DesktopMessageTimeline } from "./message-timeline.js";
 
-function createTimelineAllocator(start = 1) {
-  let nextId = start;
-  const reserved: number[] = [];
+function createTimelineAllocator() {
   return {
-    allocateMessageId: () => nextId++,
-    reserveMessageId: (messageId: number) => {
-      reserved.push(messageId);
-      if (nextId <= messageId) {
-        nextId = messageId + 1;
-      }
+    nextId: 1,
+    allocateMessageId() {
+      return this.nextId++;
     },
-    reserved,
-    peekNextId: () => nextId,
+    reserveMessageId(id: number) {
+      this.nextId = Math.max(this.nextId, id + 1);
+    },
   };
 }
 
@@ -42,7 +38,6 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     const originalAlloc = createTimelineAllocator();
     const original = new DesktopMessageTimeline(originalAlloc);
 
-    // Turn 1: pre-tool thinking, tool call, inline approval guidance, post-tool answer, completion
     original.beginUserTurn("Inspect workspace", {
       localFileAttachments: [
         {
@@ -62,7 +57,6 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     original.completeActiveAssistantSegment();
     original.markActiveTurnCompleted("2026-04-01T10:00:00.000Z");
 
-    // Turn 2: streaming with nested Code Mode child tool and active pending assistant text
     original.beginUserTurn("Run check");
     original.beginAssistantSegment("initial");
     original.upsertToolMessage(
@@ -85,16 +79,13 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     const snapBeforeContinue = original.snapshot();
     const messagesBeforeContinue = original.toMessages();
 
-    // Replay from snapshot into a fresh timeline
     const replayedAlloc = createTimelineAllocator();
     const replayed = DesktopMessageTimeline.fromSnapshot(snapBeforeContinue, replayedAlloc);
 
     assert.deepEqual(replayed.toMessages(), messagesBeforeContinue);
     assert.deepEqual(replayed.snapshot(), snapBeforeContinue);
-    assert.equal(replayedAlloc.peekNextId(), originalAlloc.peekNextId());
-    assert.ok(replayedAlloc.reserved.length >= messagesBeforeContinue.length);
+    assert.equal(replayedAlloc.nextId, originalAlloc.nextId);
 
-    // Apply identical subsequent mutations to both timelines
     for (const timeline of [original, replayed]) {
       timeline.appendAssistantTextChunk("done.");
       timeline.completeActiveAssistantSegment();
@@ -170,111 +161,34 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     const alloc = createTimelineAllocator();
     const hydrated = DesktopMessageTimeline.fromMessages(sourceMessages, alloc);
 
-    assert.equal(alloc.peekNextId(), 18);
+    assert.equal(alloc.nextId, 18);
 
     const reprojected = hydrated.toMessages();
-    assert.deepEqual(
-      reprojected.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        toolId: m.tool?.toolCallId,
-        thinking: m.aux?.thinking,
-        compaction: m.aux?.compaction,
-        canContinue: m.canContinue,
-        turnCompletedAt: m.turnCompletedAt,
-      })),
-      [
-        {
-          id: 10,
-          role: "user",
-          content: "Fix the failing check",
-          toolId: undefined,
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: undefined,
-        },
-        {
-          id: 11,
-          role: "assistant",
-          content: "",
-          toolId: undefined,
-          thinking: "Inspecting logs first.",
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-        {
-          id: 12,
-          role: "assistant",
-          content: "",
-          toolId: "t-1",
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-        {
-          id: 13,
-          role: "assistant",
-          content: "Found the cause.",
-          toolId: undefined,
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-        {
-          id: 14,
-          role: "assistant",
-          content: "",
-          toolId: undefined,
-          thinking: undefined,
-          compaction: "Compacted earlier messages.",
-          canContinue: undefined,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-        {
-          id: 15,
-          role: "assistant",
-          content: "",
-          toolId: "t-2",
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-        {
-          id: 16,
-          role: "user",
-          content: "Keep the change minimal",
-          toolId: undefined,
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: undefined,
-          turnCompletedAt: undefined,
-        },
-        {
-          id: 17,
-          role: "assistant",
-          content: "Applied minimal fix.",
-          toolId: undefined,
-          thinking: undefined,
-          compaction: undefined,
-          canContinue: true,
-          turnCompletedAt: "2026-04-01T12:00:00.000Z",
-        },
-      ],
-    );
+    const contents = (messages: ConversationMessageSnapshot[]) =>
+      messages.map(({ id, role, content, tool, aux, canContinue }) => [
+        id,
+        role,
+        content,
+        tool?.toolCallId,
+        aux?.thinking,
+        aux?.compaction,
+        canContinue,
+      ]);
+    assert.deepEqual(contents(reprojected), contents(sourceMessages));
+    for (const message of reprojected) {
+      assert.equal(
+        message.turnCompletedAt,
+        message.role === "assistant" ? "2026-04-01T12:00:00.000Z" : undefined,
+      );
+    }
 
     const snapshot = hydrated.snapshot();
     assert.equal(snapshot.length, 1);
-    assert.equal(snapshot[0]!.segments.length, 2);
-    assert.equal(snapshot[0]!.segments[0]!.status, "completed");
-    assert.equal(snapshot[0]!.segments[1]!.status, "completed");
+    assert.deepEqual(
+      snapshot[0]!.segments.map((segment) => segment.status),
+      ["completed", "completed"],
+    );
 
-    // Round-tripping the hydrated snapshot yields an identical projection
     const fromHydratedSnap = DesktopMessageTimeline.fromSnapshot(
       snapshot,
       createTimelineAllocator(),
@@ -319,7 +233,6 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     const firstMessages = timeline.toMessages();
     const firstSnapshot = timeline.snapshot();
 
-    // Mutating the caller's returned array must not corrupt cached projection
     firstMessages.pop();
     const secondMessages = timeline.toMessages();
     assert.equal(timeline.revision(), revBefore);
@@ -327,7 +240,6 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     assert.equal(secondMessages[0], firstMessages[0]);
     assert.equal(secondMessages[1], firstMessages[1]);
 
-    // Clearing continuation markers invalidates only Turn 2 (which had canContinue), not Turn 1
     timeline.clearContinuationMarkers();
     assert.equal(timeline.revision(), revBefore + 1);
     const afterClearMessages = timeline.toMessages();
@@ -338,7 +250,6 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     assert.notEqual(afterClearSnapshot[1], firstSnapshot[1]);
     assert.equal(afterClearMessages[3]?.canContinue, undefined);
 
-    // Calling clearContinuationMarkers when no markers exist is a no-op on revision and caches
     const revAfterClear = timeline.revision();
     timeline.clearContinuationMarkers();
     assert.equal(timeline.revision(), revAfterClear);
@@ -367,31 +278,5 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
       createTimelineAllocator(),
     );
     assert.deepEqual(replayed.toMessages(), messages);
-  });
-
-  test("preserves options this-binding when reserveMessageId is invoked during fromSnapshot", () => {
-    const timeline = new DesktopMessageTimeline(createTimelineAllocator());
-    timeline.beginUserTurn("Snapshot options binding");
-    timeline.beginAssistantSegment("initial");
-    timeline.materializeCompletedAssistantText("Done");
-
-    const options = {
-      nextId: 1,
-      reserved: [] as number[],
-      allocateMessageId() {
-        return this.nextId++;
-      },
-      reserveMessageId(messageId: number) {
-        this.reserved.push(messageId);
-        if (this.nextId <= messageId) {
-          this.nextId = messageId + 1;
-        }
-      },
-    };
-
-    const replayed = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), options);
-    assert.deepEqual(options.reserved, [1, 2]);
-    assert.equal(options.nextId, 3);
-    assert.deepEqual(replayed.toMessages(), timeline.toMessages());
   });
 });

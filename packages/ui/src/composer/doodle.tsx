@@ -6,7 +6,6 @@ import * as React from "react";
 import { FONT_WEIGHT_MEDIUM } from "../typography.js";
 import { cn } from "../cn.js";
 
-/** Centered welcome line above the empty-session composer. */
 export function Doodle({ className, children, ...props }: React.ComponentProps<"div">) {
   return (
     <div data-spirit-surface="doodle" className={cn("mb-6", className)} {...props}>

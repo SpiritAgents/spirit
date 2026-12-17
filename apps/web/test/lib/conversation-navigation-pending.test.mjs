@@ -11,9 +11,7 @@ function snapshotOf({ activeSessionId = null, paneSessions } = {}) {
 }
 
 test("resolvePaneContentStatus shows a placeholder while the pane slice is missing", () => {
-  // Split-layout sync in flight: the layout still points at a session the host
-  // has not loaded yet. This must not depend on the pane count — the single-pane
-  // case used to slip through paneMissingSliceDuringNav and flash the hero.
+  // Layout can reference an unloaded session even when it has only one pane.
   const snapshot = snapshotOf({
     activeSessionId: "session-c",
     paneSessions: { "session-a": {} },

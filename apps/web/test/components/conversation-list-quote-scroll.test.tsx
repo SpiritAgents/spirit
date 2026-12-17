@@ -126,14 +126,6 @@ describe("ConversationList quote scroll effect", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
       this: HTMLElement,
@@ -150,7 +142,6 @@ describe("ConversationList quote scroll effect", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
     if (originalScrollTo) {
       Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScrollTo);
     } else {
@@ -218,7 +209,6 @@ describe("ConversationList quote scroll effect", () => {
       </ScrollArea>,
     );
 
-    // Quote scroll must not re-fire on streaming deltas.
     expect(harness.cancelSendTop).toHaveBeenCalledTimes(1);
     expect(harness.releaseTailFollow).toHaveBeenCalledTimes(1);
     expect(scrollToSpy.mock.calls.length).toBe(initialScrollCalls);
@@ -252,7 +242,6 @@ describe("ConversationList quote scroll effect", () => {
       </ScrollArea>,
     );
 
-    // Switch session mid-scroll (before 450ms expires), clearing quoteScrollRequest to null.
     act(() => {
       vi.advanceTimersByTime(100);
     });
@@ -290,7 +279,6 @@ describe("ConversationList quote scroll effect", () => {
     );
 
     expect(harness.pinScrollToTail).toHaveBeenCalled();
-    // Stale timer from session-1 must not fire onQuoteScrollHandled later.
     act(() => {
       vi.advanceTimersByTime(500);
     });

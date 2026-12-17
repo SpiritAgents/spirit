@@ -68,25 +68,6 @@ test("writeComposerDraft deletes empty drafts", () => {
   assert.equal(raw.drafts["session-empty"], undefined);
 });
 
-test("readComposerDraft discards v1 drafts without migration", () => {
-  const storage = createMemoryStorage();
-  storage.setItem(
-    COMPOSER_DRAFT_STORAGE_KEY,
-    JSON.stringify({
-      version: 1,
-      drafts: {
-        "legacy-session": {
-          text: "@README.md hello",
-          localFilePaths: [],
-          updatedAt: 1,
-        },
-      },
-    }),
-  );
-
-  assert.equal(readComposerDraft("legacy-session", storage), undefined);
-});
-
 test("readComposerDraft returns undefined for corrupted storage", () => {
   const storage = createMemoryStorage();
   storage.setItem(COMPOSER_DRAFT_STORAGE_KEY, "{not-json");

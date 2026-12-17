@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { MarketplaceAddSourceDialog } from "@/components/marketplace-add-source-dialog";
 import { MarketplaceView } from "@/components/marketplace-view";
@@ -13,47 +13,6 @@ import type {
 } from "@spiritagent/api/types";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  if (typeof globalThis.IntersectionObserver === "undefined") {
-    globalThis.IntersectionObserver = class IntersectionObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return [];
-      }
-      root = null;
-      rootMargin = "";
-      thresholds = [];
-    } as unknown as typeof IntersectionObserver;
-  }
-});
-
-afterEach(() => {
-  cleanup();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 function makeUncategorizedEntry(
   id: string,
@@ -77,8 +36,8 @@ function makeUncategorizedEntry(
   } as unknown as DesktopMarketplaceCatalogEntry;
 }
 
-describe("MarketplaceView flat list roving focus, tab scroll, and search label", () => {
-  test("wraps uncategorized flat list in RovingFocusGrid, scrolls source tabs, and labels search input", () => {
+describe("MarketplaceView keyboard navigation", () => {
+  test("labels the search field and lets Tab enter an uncategorized list", () => {
     const sourceA: DesktopMarketplaceSource = {
       id: "src-a",
       name: "src-a",
@@ -124,10 +83,6 @@ describe("MarketplaceView flat list roving focus, tab scroll, and search label",
     const searchInput = screen.getByRole("textbox", { name: "Search extensions" });
     expect(searchInput).toBeTruthy();
 
-    const tablist = screen.getByRole("tablist");
-    expect(tablist.classList.contains("overflow-x-auto")).toBe(true);
-
-    // Uncategorized flat list rows participate in RovingFocusGrid (single Tab entry delegating to first row).
     const alphaRow = screen.getByRole("button", { name: /Alpha Tool/i });
     const betaRow = screen.getByRole("button", { name: /Beta Tool/i });
     const grid = alphaRow.closest<HTMLElement>(".grid");
@@ -146,7 +101,7 @@ describe("MarketplaceView flat list roving focus, tab scroll, and search label",
 
 describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
   test("ignores duplicate Enter submits and blocks dismissal while busy, and announces errors with role=alert", async () => {
-    const deferred = createDeferred<void>();
+    const deferred = Promise.withResolvers<void>();
     const onSubmit = vi
       .fn<(request: { locator: string; ref?: string }) => Promise<void>>()
       .mockImplementationOnce(() => deferred.promise);
@@ -163,7 +118,6 @@ describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
       </UiTestProviders>,
     );
 
-    // Empty submit shows role="alert" validation error.
     const sourceInput = screen.getByLabelText(/source/i);
     fireEvent.keyDown(sourceInput, { key: "Enter" });
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -172,14 +126,11 @@ describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
     fireEvent.keyDown(sourceInput, { key: "Enter" });
     fireEvent.keyDown(sourceInput, { key: "Enter" });
 
-    // Second Enter while submitting must not trigger a duplicate submit.
     expect(onSubmit).toHaveBeenCalledTimes(1);
 
-    // Escape / Close button while submitting must not dismiss dialog.
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    // Rejection surfaces role="alert" without closing.
     await act(async () => {
       deferred.reject(new Error("Invalid repository URL"));
       await Promise.resolve();

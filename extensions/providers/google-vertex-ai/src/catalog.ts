@@ -41,7 +41,6 @@ function vertexModelIdFromPublisherName(name: string): string | undefined {
   return readNonEmptyString(trimmed);
 }
 
-/** Parses a Vertex `publisherModels` list response and enriches entries with model knowledge. */
 export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
   const publisherModels = readCatalogArrayField(
     body,

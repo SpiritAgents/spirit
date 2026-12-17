@@ -325,7 +325,6 @@ export function useConversationSendTopScroll({
   }, []);
 
   const lastResetScopeRef = useRef<string | null>(null);
-  // Reset compensation whenever leaving the session, clearing it, or switching scope/remount epoch.
   useLayoutEffect(() => {
     const scope = enabled ? contentKey : "";
     if (lastResetScopeRef.current === scope) {
@@ -336,12 +335,10 @@ export function useConversationSendTopScroll({
     handledTriggerNonceRef.current = 0;
   }, [contentKey, enabled, resetActiveState]);
 
-  // Keep compensation aligned when composer dock height (bedPaddingPx) changes.
   useLayoutEffect(() => {
     syncSendTopLayout(bedPaddingPx);
   }, [bedPaddingPx, syncSendTopLayout]);
 
-  // Trigger compensation + smooth scroll-to-top when a new user message appears in an existing session.
   useLayoutEffect(() => {
     const trigger = tracker.trigger;
     if (!enabled || !trigger || trigger.nonce === handledTriggerNonceRef.current) {
@@ -447,8 +444,6 @@ export function useConversationSendTopScroll({
     }
   }, [enabled, scrollAreaRef, spacerRef, tracker.trigger, writeSpacerHeight]);
 
-  // Listen for user scroll input (to interrupt animation immediately) and upward scrolling
-  // (to irreversibly shrink temporary bottom compensation without jumping viewport content).
   useEffect(() => {
     if (!enabled) {
       return;
@@ -606,7 +601,6 @@ export function useConversationSendTopScroll({
     };
   }, [enabled, interruptAnimation, scrollAreaRef, spacerRef, syncSendTopLayout, writeSpacerHeight]);
 
-  // Clean up any in-flight rAF on unmount.
   useEffect(() => {
     return () => {
       const current = activeRef.current;

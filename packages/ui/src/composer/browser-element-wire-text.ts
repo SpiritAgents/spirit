@@ -27,7 +27,6 @@ export type ParsedBrowserElementWireBlock = {
   outerHtml: string;
 };
 
-/** Scan wire text for browser element blocks. */
 export function scanBrowserElementWireBlocks(content: string): ParsedBrowserElementWireBlock[] {
   return scanChipWireBlocks(content)
     .filter((block) => block.infoLine.startsWith("element:"))

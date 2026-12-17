@@ -42,7 +42,6 @@ export function useWebViewLifecycle({
     onError(operation, error);
   });
 
-  // Create and manage the native WebView whenever leaving the New Tab page.
   useEffect(() => {
     if (!hasPage) {
       return;
@@ -142,7 +141,6 @@ export function useWebViewLifecycle({
     };
   }, [hasPage, instanceId, page, pageRegionRef, webViewRef, webViews]);
 
-  // Navigate existing native WebView when browserUrl or navigationToken updates in place.
   const navigatedRef = useRef<{ url: string | undefined; token: number | undefined }>({
     url: browserUrl,
     token: navigationToken,

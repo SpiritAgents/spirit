@@ -379,7 +379,6 @@ test("empty session first send does not trigger compensation or scroll-to-top", 
     />,
   );
 
-  // First message arrives from empty session -> enabled flips false -> true.
   mock.setBaseListHeight(67);
   rerender(
     <Harness
@@ -468,7 +467,6 @@ test("existing session send smoothly pins user bubble, offsets streaming growth 
   expect(refs.streamTail.followingTail).toBe(true);
   expect(refs.streamTail.showScrollToBottom).toBe(false);
 
-  // Advance smooth animation to completion (~271ms duration for 193px distance).
   act(() => {
     stepRaf(100);
   });
@@ -518,7 +516,6 @@ test("existing session send smoothly pins user bubble, offsets streaming growth 
   expect(mock.viewport.scrollTop).toBe(383);
   expect(refs.streamTail.showScrollToBottom).toBe(false);
 
-  // Finish turn 2 and send consecutive message #3 (turn 3).
   const turn3Messages = [
     ...turn2Messages,
     makeMessage(5, "assistant", "", { aux: { thinking: "T2" } }),
@@ -543,7 +540,6 @@ test("existing session send smoothly pins user bubble, offsets streaming growth 
   // Required compensation: (1200 + 883) - (1260 + 186) = 637px.
   expect(mock.getCompPx()).toBe(637);
 
-  // Complete turn 3 animation and end busy with short reply (+100px -> comp = 537px).
   act(() => {
     stepRaf(500);
     mock.setBaseListHeight(1360);
@@ -575,14 +571,12 @@ test("existing session send smoothly pins user bubble, offsets streaming growth 
   // While compensation is still > 0, no content sits below viewport so button stays hidden.
   expect(refs.streamTail.showScrollToBottom).toBe(false);
 
-  // Trying to scroll DOWN cannot restore disappeared compensation.
   act(() => {
     mock.setScrollTop(1200);
   });
   expect(mock.viewport.scrollTop).toBe(1000);
   expect(mock.getCompPx()).toBe(337);
 
-  // Switching session resets compensation to 0.
   rerender(
     <Harness
       messages={initialMessages}
@@ -671,7 +665,6 @@ test("scrolling up during compensation detaches tail-follow so later streaming o
     triggerResizeObservers();
     stepRaf(200);
   });
-  // Viewport MUST stay at 100 (not yanked to bottom) and show "Scroll to bottom".
   expect(mock.getCompPx()).toBe(0);
   expect(mock.viewport.scrollTop).toBe(100);
   expect(refs.streamTail.showScrollToBottom).toBe(true);
@@ -719,7 +712,6 @@ test("active wheel input interrupts smooth scroll-to-top animation immediately",
     />,
   );
 
-  // Advance partway through the animation.
   act(() => {
     stepRaf(80);
   });
@@ -807,7 +799,6 @@ test("Tab focus scrolling viewport upward during compensation or streaming detac
   expect(mock.getCompPx()).toBe(60);
   expect(refs.streamTail.followingTail).toBe(false);
 
-  // Agent streams new tokens pushing baseListHeight past remaining compensation -> MUST NOT chase back down.
   act(() => {
     mock.setBaseListHeight(1800);
     refs.sendTop.syncSendTopLayout();

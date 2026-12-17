@@ -28,26 +28,7 @@ test("buildWindowsToastXml uses background COM action arguments", () => {
   assert.match(xml, /arguments="type=action&amp;action=1" activationType="background"/);
 });
 
-test("approval toast actions retain their request identity across both activation paths", () => {
-  const requestId = "shown-request";
-  const xml = buildWindowsToastXml({
-    title: "Approval",
-    requestId,
-    actions: [{ type: "button", text: "Allow" }],
-  });
-  assert.match(xml, /action=0&amp;requestId=shown-request/);
-  for (const details of [{}, { type: "action", actionIndex: 0 }]) {
-    assert.deepEqual(
-      parseWindowsToastActivation({
-        ...details,
-        arguments: `type=action&action=0&requestId=${requestId}`,
-      }),
-      { kind: "action", actionIndex: 0, requestId },
-    );
-  }
-});
-
-test("approval toast actions carry the owning session ID", () => {
+test("approval toast actions and clicks preserve request and session identities", () => {
   const sessionId = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
   const xml = buildWindowsToastXml({
     title: "Approval",
@@ -57,22 +38,15 @@ test("approval toast actions carry the owning session ID", () => {
   });
   const argumentsValue = xml.match(/arguments="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
   assert.ok(argumentsValue);
-  assert.deepEqual(parseWindowsToastActivation({ arguments: argumentsValue }), {
-    kind: "action",
-    actionIndex: 0,
-    requestId: "request-1",
-    sessionId,
-  });
-});
+  for (const details of [{}, { type: "action", actionIndex: 0 }]) {
+    assert.deepEqual(parseWindowsToastActivation({ ...details, arguments: argumentsValue }), {
+      kind: "action",
+      actionIndex: 0,
+      requestId: "request-1",
+      sessionId,
+    });
+  }
 
-test("approval toast body clicks carry the owning session ID", () => {
-  const sessionId = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
-  const xml = buildWindowsToastXml({
-    title: "Approval",
-    requestId: "request-1",
-    sessionId,
-    actions: [{ type: "button", text: "Allow" }],
-  });
   const launch = xml.match(/<toast launch="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
   assert.ok(launch);
   assert.deepEqual(parseWindowsToastActivation({ arguments: launch }), {

@@ -11,7 +11,6 @@ export const FILE_DIFF_TOOL_NAMES = new Set([
   "apply_patch",
 ]);
 
-/** Consistent with delete-file-line-delta / readWorkspaceTextFile. */
 const FILE_TOOL_DIFF_MAX_BYTES = 2 * 1024 * 1024;
 
 function fileToolDiffArgumentsJsonForTool(tool: ToolBlockSnapshot): string | undefined {
@@ -98,7 +97,6 @@ function parsePartialRequestRecord(
   return undefined;
 }
 
-/** Resolve the relative or absolute path of create/edit/delete tools from the tool snapshot. */
 export function resolvePathFromFileDiffToolSnapshot(
   tool: ToolBlockSnapshot,
   argumentsJson?: string,

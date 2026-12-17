@@ -92,10 +92,7 @@ export function parseGitLogRecordLine(line: string): GitCommitRecord | undefined
   };
 }
 
-/**
- * walk first-parent spines; after each merge, emit the merged-in
- * branch subgraph (newest-first) before continuing down the mainline.
- */
+/** Visit merged branches before continuing down the first-parent chain. */
 export function orderCommitsForGraph(commits: readonly GitCommitRecord[]): GitCommitRecord[] {
   if (commits.length === 0) {
     return [];
@@ -163,7 +160,7 @@ export function orderCommitsForGraph(commits: readonly GitCommitRecord[]): GitCo
   return ordered;
 }
 
-/** Append a newer `git log` page to an older page without duplicate oids. */
+/** Preserve the head page order and skip overlapping commits on the next page. */
 export function mergeGitLogCommitPages(
   headPage: readonly GitCommitRecord[],
   tailPage: readonly GitCommitRecord[],

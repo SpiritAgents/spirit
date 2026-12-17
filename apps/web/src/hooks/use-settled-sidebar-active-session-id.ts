@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-/** Keep sidebar selection on the prior session until navigation fully settles. */
 export function useSettledSidebarActiveSessionId(
   activeSessionId: string | null,
   navigationPending: boolean,

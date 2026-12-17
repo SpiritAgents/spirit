@@ -2,8 +2,7 @@ import type { TaskPanelKind } from "../public.js";
 
 export type TaskTerminalClaim = { reuse: string } | { create: true };
 
-// The pool only ever tracks IDLE terminals (of exited tasks); a claimed terminal leaves
-// the pool entirely until it is offered again after its task exits.
+// A claimed terminal can reenter the pool only after its task exits.
 export class TaskTerminalPool {
   private readonly idleByKey = new Map<string, string[]>();
   private readonly keyByIdleTerminal = new Map<string, string>();

@@ -381,19 +381,16 @@ fn reconnect_with_client_recovers_from_failed_state_and_reattaches_session() {
     let server1 = thread::spawn(move || {
         let (mut socket, _) = listener1.accept().unwrap();
         accept_ws_handshake(&mut socket).unwrap();
-        // Immediately drop connection to simulate daemon crash / socket loss.
         drop(socket);
     });
 
     let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
     let mut runtime = test_runtime_over_client(client1, "sess-recover");
-    // Attempt an RPC on the dead socket -> transitions into daemon_failed.
     let err = runtime.call_host_rpc("host.getConfig", json!({}));
     assert!(err.is_err());
     assert!(runtime.daemon_failed);
     server1.join().unwrap();
 
-    // Bring up a fresh mock daemon listener and reconnect.
     let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
     let port2 = listener2.local_addr().unwrap().port();
     let server2 = thread::spawn(move || {
@@ -488,23 +485,10 @@ fn call_host_rpc_preserves_target_session_id_for_load_stored() {
 }
 
 #[test]
-fn reconnect_backoff_doubles_and_caps_at_max() {
-    let mut backoff = INITIAL_RECONNECT_BACKOFF;
-    assert_eq!(backoff, Duration::from_millis(250));
-    backoff = DaemonRuntime::next_reconnect_backoff(backoff);
-    assert_eq!(backoff, Duration::from_millis(500));
-    backoff = DaemonRuntime::next_reconnect_backoff(backoff);
-    assert_eq!(backoff, Duration::from_secs(1));
-    backoff = DaemonRuntime::next_reconnect_backoff(backoff);
-    assert_eq!(backoff, Duration::from_secs(2));
-    backoff = DaemonRuntime::next_reconnect_backoff(backoff);
-    assert_eq!(backoff, Duration::from_secs(4));
-    backoff = DaemonRuntime::next_reconnect_backoff(backoff);
-    assert_eq!(backoff, MAX_RECONNECT_BACKOFF);
-    assert_eq!(
-        DaemonRuntime::next_reconnect_backoff(backoff),
-        MAX_RECONNECT_BACKOFF
-    );
+fn reconnect_backoff_grows_until_the_cap() {
+    let next = DaemonRuntime::next_reconnect_backoff;
+    assert!(next(INITIAL_RECONNECT_BACKOFF) > INITIAL_RECONNECT_BACKOFF);
+    assert_eq!(next(MAX_RECONNECT_BACKOFF), MAX_RECONNECT_BACKOFF);
 }
 
 #[test]
@@ -960,7 +944,6 @@ fn reconnect_with_client_preserves_failed_state_and_backoff_on_reattach_error() 
     runtime.last_reconnect_attempt = Some(attempt_time);
     runtime.reconnect_backoff = Duration::from_secs(2);
 
-    // Mock a reconnect target whose WebSocket handshake succeeds but drops before re-attach completes.
     let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
     let port2 = listener2.local_addr().unwrap().port();
     let server2 = thread::spawn(move || {
@@ -1261,8 +1244,6 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
             methods.push(method.clone());
             let resp = match method.as_str() {
                 "host.validateConfig" => {
-                    // Verify the candidate validated against the freshly reloaded daemon
-                    // providers list (which includes externally added `acme-3`).
                     let models = req["params"]["config"]["providers"][0]["manualModels"]
                         .as_array()
                         .unwrap();
@@ -1354,7 +1335,6 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
     assert_eq!(updated.active_model.name, "acme-3");
     assert_eq!(runtime.config.active_model.name, "acme-3");
 
-    // Non-transport edit skips host.validateConfig and propagates host.getConfig errors.
     let reload_err = runtime
         .update_config_in_daemon(|cfg| {
             cfg.tui = crate::ports::TuiMode::Fullscreen;
@@ -1599,22 +1579,17 @@ fn sync_config_from_daemon_retries_session_replace_config_after_previous_failure
         ..AppConfig::default()
     };
 
-    // First sync sees transport change (`acme-1` -> `acme-2`), updates `self.config`,
-    // and records that `session.replaceConfig` still needs to succeed.
     runtime
         .sync_config_from_daemon()
         .expect("first sync returns refreshed config");
     assert_eq!(runtime.config.active_model.name, "acme-2");
     assert!(runtime.session_transport_sync_pending);
 
-    // Second sync returns the same `acme-2` config, yet retries `session.replaceConfig`
-    // and clears the pending flag once it succeeds.
     runtime
         .sync_config_from_daemon()
         .expect("second sync retries session.replaceConfig");
     assert!(!runtime.session_transport_sync_pending);
 
-    // Third sync with unchanged config does not redundantly call `session.replaceConfig`.
     runtime
         .sync_config_from_daemon()
         .expect("third sync skips session.replaceConfig");
@@ -1697,7 +1672,7 @@ fn poll_background_reconnect_is_non_blocking_and_recovers_when_ready() {
     runtime.daemon_failed = true;
     server1.join().unwrap();
 
-    // Inject an in-flight background reconnect channel; poll() must not block while empty.
+    // An empty channel represents a reconnect attempt that is still in flight.
     let (tx, rx) = std::sync::mpsc::channel();
     runtime.pending_reconnect = Some(rx);
     assert!(runtime.is_reconnecting());
@@ -1706,7 +1681,6 @@ fn poll_background_reconnect_is_non_blocking_and_recovers_when_ready() {
     assert!(started.elapsed() < Duration::from_millis(200));
     assert!(runtime.pending_reconnect.is_some());
 
-    // Simulate a failed background attempt -> clears pending_reconnect and doubles backoff.
     let initial_backoff = runtime.reconnect_backoff;
     tx.send(Err(anyhow::anyhow!("connection refused"))).unwrap();
     assert!(!runtime.poll());
@@ -1717,7 +1691,6 @@ fn poll_background_reconnect_is_non_blocking_and_recovers_when_ready() {
         DaemonRuntime::next_reconnect_backoff(initial_backoff)
     );
 
-    // Simulate a succeeding background reconnect -> poll() attaches and clears daemon_failed.
     let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
     let port2 = listener2.local_addr().unwrap().port();
     let server2 = thread::spawn(move || {

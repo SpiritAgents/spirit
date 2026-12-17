@@ -126,7 +126,7 @@ export class DesktopHostService {
     });
   }
 
-  // ---- Lifecycle & dispatch ----
+  // Lifecycle & dispatch
 
   async invoke(command: HostCommandName, payload?: unknown): Promise<unknown> {
     return this.invokeDispatch(command, payload);
@@ -147,7 +147,7 @@ export class DesktopHostService {
     await closeSharedDesktopServerClient();
   }
 
-  // ---- Subscriptions & remote control ----
+  // Subscriptions & remote control
 
   subscribeDreamUpdates(listener: (snapshot: Api.DesktopSnapshot) => void): () => void {
     return this.controllers.runtime.subscribeDreamUpdates(listener);
@@ -178,7 +178,7 @@ export class DesktopHostService {
     return this.controllers.remoteControl.refreshRemoteControlConfig();
   }
 
-  // ---- Providers, config, locale & code completion ----
+  // Providers, config, locale & code completion
 
   syncLocale(request: Api.SyncLocaleRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.providers.syncLocale(request);
@@ -247,7 +247,7 @@ export class DesktopHostService {
     return this.controllers.providers.recordCodeCompletionFileState(request);
   }
 
-  // ---- Conversation, turns, approvals & capability trust ----
+  // Conversation, turns, approvals & capability trust
 
   compactHistory(request?: { sessionId?: string }): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.compactHistory(request);
@@ -311,7 +311,7 @@ export class DesktopHostService {
     return this.controllers.conversation.replyWorkspaceCapabilityTrust(request);
   }
 
-  // ---- Sessions & split/side-chat panes ----
+  // Sessions & split/side-chat panes
 
   resetSession(options?: {
     activate?: boolean;
@@ -385,7 +385,7 @@ export class DesktopHostService {
     return this.controllers.sessions.setSessionPinned(sessionId, pinned);
   }
 
-  // ---- Extensions, MCP, rules, skills, hooks & UI/tabs ----
+  // Extensions, MCP, rules, skills, hooks & UI/tabs
 
   openExternalUrl(request: Api.OpenExternalUrlRequest): Promise<void> {
     return this.controllers.extensionsMcp.openExternalUrl(request);
@@ -595,7 +595,7 @@ export class DesktopHostService {
     this.controllers.extensionUiTabs.publishExtensionWebViewEvent(event);
   }
 
-  // ---- Git & workspace ----
+  // Git & workspace
 
   rememberWorkspaceRoot(request: Api.RememberWorkspaceRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.gitWorkspace.rememberWorkspaceRoot(request);
@@ -698,7 +698,7 @@ export class DesktopHostService {
     return this.controllers.gitWorkspace.classifyLocalFileComposerRoute(absolutePath);
   }
 
-  // ---- Automations, dreams & tasks ----
+  // Automations, dreams & tasks
 
   listDreamsOverview(): Promise<Api.DesktopDreamOverviewItem[]> {
     return this.controllers.automationsTasks.listDreamsOverview();
@@ -761,7 +761,7 @@ export class DesktopHostService {
   }
 }
 
-// ---- Module-level singleton exports ----
+// Module-level singleton exports
 
 let desktopHostService: DesktopHostService | undefined;
 

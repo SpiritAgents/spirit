@@ -24,11 +24,10 @@ test("stepUiLayoutScale traverses discrete stops cleanly in both directions with
     down.push(scale);
   }
   assert.deepEqual(down, [1.2, 1.1, 1, 0.9, 0.8, 0.8]);
-  // Returns to exact 1 when stepping back up from 0.8.
   assert.equal(stepUiLayoutScale(stepUiLayoutScale(0.8, "in"), "in"), 1);
 });
 
-test("stepUiLayoutScale snaps legacy off-grid stored values onto the discrete stop table", () => {
+test("stepUiLayoutScale snaps off-grid stored values onto the discrete stop table", () => {
   assert.equal(stepUiLayoutScale(1.15, "in"), 1.2);
   assert.equal(stepUiLayoutScale(1.15, "out"), 1.1);
   assert.equal(stepUiLayoutScale(1.0499999999999998, "out"), 1);

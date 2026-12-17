@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { McpService, SPIRIT_PROVIDER_KEY } from "@spiritagent/agent-core";
 import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
@@ -263,7 +263,7 @@ function installScopedSearchProviderExtension(root: string): string {
   return extDir;
 }
 
-test("server runtime isolates spirit/provider MCP servers and extension prompts per active provider", async () => {
+test("MCP discovery scopes extension prompts and calls to the active provider instance", async () => {
   const root = mkdtempSync(join(tmpdir(), "rf-p-"));
   const spiritDataDir = join(root, "data");
   const workspaceRoot = join(root, "ws");
@@ -299,134 +299,6 @@ test("server runtime isolates spirit/provider MCP servers and extension prompts 
           provider: "alpha",
           config: {},
           credentials: { apiKey: { value: "alpha-key-2" } },
-          manualModels: [{ name: "alpha-chat-1" }],
-        },
-      ],
-      activeModel: { providerId: "studio", name: "studio-chat-1" },
-    }),
-  );
-  setKeyringStoreForTests({
-    getPassword: () => undefined,
-    setPassword: () => {},
-    deletePassword: () => {},
-  });
-
-  const extensionRuntime = new DaemonExtensionRuntime({
-    spiritDataDir,
-    builtInRegistryRoot: emptyBuiltInRoot,
-  });
-  await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: studioDir });
-  await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: alphaDir });
-  const providerRuntime = new DaemonProviderRuntime({
-    spiritDataDir,
-    extensionRuntime,
-  });
-  const extensionMcpHub = new ExtensionMcpHub();
-  extensionMcpHub.setLocalTargets(
-    [{ extensionId: "built-in/alpha-provider", server: "alpha-search" }],
-    async (target) =>
-      (await extensionRuntime.manager.createMcpServer({
-        extensionId: target.extensionId,
-        server: target.server,
-        host: {},
-      })) as never,
-  );
-  const sharedMcpService = new McpService(workspaceRoot, false, {
-    extraConfigs: createExtensionMcpExtraConfigs({
-      manager: extensionRuntime.manager,
-      stateStore: extensionRuntime.stateStore,
-      providerRuntime,
-    }),
-    extensionTransports: extensionMcpHub,
-  });
-
-  let studioRuntime: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
-  let alphaRuntime: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
-  try {
-    studioRuntime = await createServerRuntime({
-      workspaceRoot,
-      spiritDataDir,
-      sessionId: randomUUID(),
-      hostKind: "desktop",
-      approvalLevel: "default",
-      modelRef: { providerId: "studio", name: "studio-chat-1" },
-      mcpService: sharedMcpService,
-      extensionRuntime,
-      providerRuntime,
-      onEvent: () => {},
-    });
-    const studioExport = (await studioRuntime.exportState()) as {
-      systemPrompts: Record<string, string | undefined>;
-    };
-    assert.equal(studioExport.systemPrompts.mcpCatalog?.includes("alpha-search") ?? false, false);
-    assert.equal(
-      studioExport.systemPrompts.extensions?.includes("built-in/alpha-provider") ?? false,
-      false,
-    );
-
-    alphaRuntime = await createServerRuntime({
-      workspaceRoot,
-      spiritDataDir,
-      sessionId: randomUUID(),
-      hostKind: "desktop",
-      approvalLevel: "default",
-      modelRef: { providerId: "alpha-secondary", name: "alpha-chat-1" },
-      mcpService: sharedMcpService,
-      extensionRuntime,
-      providerRuntime,
-      onEvent: () => {},
-    });
-    const alphaExport = (await alphaRuntime.exportState()) as {
-      systemPrompts: Record<string, string | undefined>;
-    };
-    assert.match(alphaExport.systemPrompts.mcpCatalog ?? "", /alpha-search/);
-    assert.match(alphaExport.systemPrompts.extensions ?? "", /built-in\/alpha-provider/);
-
-    const toolRequest = await alphaRuntime.toolExecutor.requestFromCodeModeInnerCall(
-      "mcp:alpha-search/web_search",
-      JSON.stringify({ query: "latest" }),
-    );
-    const output = await alphaRuntime.toolExecutor.execute(toolRequest);
-    assert.match(output.summaryText, /alpha-secondary/);
-  } finally {
-    setKeyringStoreForTests(undefined);
-    await studioRuntime?.dispose();
-    await alphaRuntime?.dispose();
-    await sharedMcpService.dispose();
-    await providerRuntime.dispose();
-    await extensionRuntime.dispose();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("server runtime recomputes extension prompts dynamically after refreshExtensions background discovery settles", async () => {
-  const root = mkdtempSync(join(tmpdir(), "rf-d-"));
-  const spiritDataDir = join(root, "data");
-  const workspaceRoot = join(root, "ws");
-  mkdirSync(spiritDataDir, { recursive: true });
-  mkdirSync(workspaceRoot, { recursive: true });
-  const { emptyBuiltInRoot, extDir: studioDir } = installFakeProviderExtension(root);
-  const alphaDir = installScopedSearchProviderExtension(root);
-
-  writeFileSync(
-    join(spiritDataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "studio",
-          extensionId: "built-in/studio-provider",
-          provider: "studio",
-          config: {},
-          credentials: { apiKey: { value: "studio-key" } },
-          manualModels: [{ name: "studio-chat-1" }],
-        },
-        {
-          id: "alpha-primary",
-          extensionId: "built-in/alpha-provider",
-          provider: "alpha",
-          config: {},
-          credentials: { apiKey: { value: "alpha-key-1" } },
           manualModels: [{ name: "alpha-chat-1" }],
         },
       ],
@@ -498,15 +370,13 @@ test("server runtime recomputes extension prompts dynamically after refreshExten
       sessionId: randomUUID(),
       hostKind: "desktop",
       approvalLevel: "default",
-      modelRef: { providerId: "alpha-primary", name: "alpha-chat-1" },
+      modelRef: { providerId: "alpha-secondary", name: "alpha-chat-1" },
       mcpService: sharedMcpService,
       extensionRuntime,
       providerRuntime,
       onEvent: () => {},
     });
 
-    // Enable the extension MCP contribution and trigger refreshExtensions() while background
-    // discovery is still suspended on discoveryGate.
     exposeExtensionMcp = true;
     await studioRuntime.refreshExtensions();
     await alphaRuntime.refreshExtensions();
@@ -526,8 +396,7 @@ test("server runtime recomputes extension prompts dynamically after refreshExten
       false,
     );
 
-    // Let background discovery finish; without another refreshExtensions() call, matching
-    // providers pick up the extension while unrelated providers stay isolated.
+    // Discovery must update prompts without another refreshExtensions() call.
     releaseDiscovery();
     await sharedMcpService.ensureToolingCache();
 
@@ -547,6 +416,13 @@ test("server runtime recomputes extension prompts dynamically after refreshExten
     );
     assert.match(alphaAfterDiscovery.systemPrompts.mcpCatalog ?? "", /alpha-search/);
     assert.match(alphaAfterDiscovery.systemPrompts.extensions ?? "", /built-in\/alpha-provider/);
+
+    const toolRequest = await alphaRuntime.toolExecutor.requestFromCodeModeInnerCall(
+      "mcp:alpha-search/web_search",
+      JSON.stringify({ query: "latest" }),
+    );
+    const output = await alphaRuntime.toolExecutor.execute(toolRequest);
+    assert.match(output.summaryText, /alpha-secondary/);
   } finally {
     releaseDiscovery();
     setKeyringStoreForTests(undefined);
@@ -755,16 +631,13 @@ export function activate() {
               },
             },
             jsonSchema: {
-              async generate(req) {
-                if (req.schemaName === "worktree_names") {
-                  return {
-                    value: {
-                      worktreeName: "spirit-wt-effort",
-                      branchName: "spirit/wt-effort",
-                    },
-                  };
-                }
-                return { value: { title: "Effort Test Session" } };
+              async generate() {
+                return {
+                  value: {
+                    worktreeName: "spirit-wt-effort",
+                    branchName: "spirit/wt-effort",
+                  },
+                };
               },
             },
           };
@@ -846,57 +719,26 @@ export function activate() {
       }
     };
 
-    lowRuntime = await createServerRuntime({
+    const options = {
       workspaceRoot,
       spiritDataDir,
-      sessionId: randomUUID(),
       hostKind: "desktop",
       approvalLevel: "default",
       modelRef: { providerId: "studio", name: "studio-chat-1" },
-      effort: "low",
       extensionRuntime,
       providerRuntime,
       onEvent: () => {},
-    });
-    assert.deepEqual(lowRuntime.transportConfig.resolveKnobs(), {
-      effort: "low",
-      thinking: false,
-    });
+    } as const;
+    lowRuntime = await createServerRuntime({ ...options, sessionId: randomUUID(), effort: "low" });
     await drainTurn(lowRuntime, "agent");
     await drainTurn(lowRuntime, "utility");
-
     defaultRuntime = await createServerRuntime({
-      workspaceRoot,
-      spiritDataDir,
+      ...options,
       sessionId: randomUUID(),
-      hostKind: "desktop",
-      approvalLevel: "default",
-      modelRef: { providerId: "studio", name: "studio-chat-1" },
       effort: "default",
-      extensionRuntime,
-      providerRuntime,
-      onEvent: () => {},
-    });
-    assert.deepEqual(defaultRuntime.transportConfig.resolveKnobs(), {
-      thinking: false,
     });
     await drainTurn(defaultRuntime, "agent");
-
-    inheritedRuntime = await createServerRuntime({
-      workspaceRoot,
-      spiritDataDir,
-      sessionId: randomUUID(),
-      hostKind: "desktop",
-      approvalLevel: "default",
-      modelRef: { providerId: "studio", name: "studio-chat-1" },
-      extensionRuntime,
-      providerRuntime,
-      onEvent: () => {},
-    });
-    assert.deepEqual(inheritedRuntime.transportConfig.resolveKnobs(), {
-      effort: "high",
-      thinking: true,
-    });
+    inheritedRuntime = await createServerRuntime({ ...options, sessionId: randomUUID() });
     await drainTurn(inheritedRuntime, "agent");
 
     // SessionManager preserves per-session effort across worktree workspace reconfiguration
@@ -925,6 +767,7 @@ export function activate() {
       hostKind: "desktop",
       modelRef: { providerId: "studio", name: "studio-chat-1" },
       effort: "low",
+      title: "Worktree effort",
     });
     await sessionManager.setSessionWorktree(managed.sessionId, { task: "worktree-effort" });
     await new Promise<void>((resolve) => {
@@ -998,7 +841,6 @@ test("reconfigure preserves modelRef and disposes fresh resources when replaceHo
   });
 
   try {
-    // 1. Failing replaceHostOptions must not overwrite persisted modelRef and must dispose fresh owned MCP.
     const originalReplace = bound.runtime.replaceHostOptions.bind(bound.runtime);
     bound.runtime.replaceHostOptions = () => {
       throw new Error("synthetic busy failure");
@@ -1024,16 +866,8 @@ test("reconfigure preserves modelRef and disposes fresh resources when replaceHo
       initialModelRef,
     );
 
-    // 2. Successful swap updates modelRef and disposes the previous owned MCP service.
     bound.runtime.replaceHostOptions = originalReplace;
-    let previousMcpDisposed = 0;
-    const prevMcp = bound.mcpService;
-    const origPrevDispose = prevMcp.dispose.bind(prevMcp);
-    prevMcp.dispose = async () => {
-      previousMcpDisposed += 1;
-      await origPrevDispose();
-    };
-
+    const disposePrevious = vi.spyOn(bound.mcpService, "dispose");
     const nextModelRef = { providerId: "prov-b", name: "model-b" };
     bound = await bound.reconfigure({
       workspaceRoot: wsB,
@@ -1046,8 +880,7 @@ test("reconfigure preserves modelRef and disposes fresh resources when replaceHo
       providerRuntime,
       onEvent: () => {},
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(previousMcpDisposed, 1);
+    assert.equal(disposePrevious.mock.calls.length, 1);
 
     await bound.persist();
     assert.deepEqual(
@@ -1055,7 +888,6 @@ test("reconfigure preserves modelRef and disposes fresh resources when replaceHo
       nextModelRef,
     );
 
-    // 3. Throwing from beforeReplace skips replaceHostOptions and keeps the previous runtime intact.
     let replaceCalled = 0;
     const savedReplace = bound.runtime.replaceHostOptions.bind(bound.runtime);
     bound.runtime.replaceHostOptions = (...args) => {

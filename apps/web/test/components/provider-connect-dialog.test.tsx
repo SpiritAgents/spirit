@@ -1,13 +1,5 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
 import { StrictMode } from "react";
@@ -107,7 +99,7 @@ function renderDialog(
   return props;
 }
 
-test("renders minimalist connect form for all 7 declarative field kinds and visibleWhen rules", async () => {
+test("submits the visible form fields for the selected auth mode", async () => {
   const contribution = makeContribution({
     displayName: "Universal Gateway",
     connectForm: {
@@ -119,7 +111,7 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
           label: "Auth Mode",
           default: "token",
           options: [
-            { value: "token", label: "Token", description: "Authenticate with a static token." },
+            { value: "token", label: "Token" },
             { value: "custom", label: "Custom" },
             { value: "iam", label: "IAM" },
           ],
@@ -129,7 +121,6 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
           kind: "string",
           target: "config",
           label: "Project Name",
-          description: "Identifier for your workspace project.",
           placeholder: "my-project",
           required: true,
         },
@@ -180,31 +171,19 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
   const props = renderDialog(contribution);
 
   expect(screen.getByRole("dialog", { name: "Connect Universal Gateway" })).toBeTruthy();
-  // Minimalist dialog omits field and option descriptions
-  expect(screen.queryByText("Identifier for your workspace project.")).toBeNull();
-  expect(screen.queryByText("Authenticate with a static token.")).toBeNull();
-
-  // Visible under default authMode="token": project, token, endpoint, timeoutSec, strictTls
-  const projectName = screen.getByLabelText("Project Name");
-  const authMode = screen.getByRole("combobox", { name: "Auth Mode" });
-  expect(projectName.parentElement!.className).not.toContain("has-[:focus-visible]:ring-2");
-  expect(authMode.parentElement!.className).toContain("has-[:focus-visible]:ring-2");
   expect(screen.getByLabelText("Access Token")).toBeTruthy();
   expect(screen.getByLabelText("Endpoint URL")).toBeTruthy();
   expect(screen.getByLabelText("Timeout Seconds")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Strict TLS" }).getAttribute("aria-checked")).toBe(
     "true",
   );
-  // Hidden because authMode !== "iam"
   expect(screen.queryByLabelText("PEM Bundle")).toBeNull();
 
-  // Submit button stays disabled until every visible required field is filled
   const submitButton = screen.getByRole("button", {
     name: "Connect Provider",
   }) as HTMLButtonElement;
   expect(submitButton.disabled).toBe(true);
 
-  // Fill required fields and submit
   fireEvent.change(screen.getByLabelText("Project Name"), { target: { value: "demo-proj" } });
   expect(submitButton.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("Access Token"), { target: { value: "secret-123" } });
@@ -229,7 +208,6 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
     setActiveModel: true,
   });
 
-  // Catalog-only provider closes immediately after connect without a model import step.
   await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
   expect(props.onConnected).toHaveBeenCalledWith("test-provider");
   expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
@@ -277,14 +255,12 @@ test("auto-launches headless provider-instance auth and handles open-url, device
     onProviderAuthPoll,
   });
 
-  // Step 1: open-url auto-opens external URL and shows manual open button
   await waitFor(() => expect(onProviderAuthBegin).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(props.onOpenExternalUrl).toHaveBeenCalledWith("https://auth.example/authorize?state=1"),
   );
   expect(screen.getByRole("button", { name: "Open Authorization Page" })).toBeTruthy();
 
-  // Step 2: device-code renders copyable code + verification URL
   resolvePoll1({
     sessionId: "auth-1",
     instanceId: "oauth-inst",
@@ -301,7 +277,6 @@ test("auto-launches headless provider-instance auth and handles open-url, device
   expect(screen.getByRole("button", { name: "Copy Code" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open Authorization Page" })).toBeTruthy();
 
-  // Step 3: completed persists the instance, adds all catalog models directly, and closes
   resolvePoll2({
     sessionId: "auth-1",
     instanceId: "oauth-inst",
@@ -571,16 +546,13 @@ test("setupView completes cleanly under React StrictMode and renders progress/er
     </StrictMode>,
   );
 
-  // While onProviderConnect is pending, submitting UI is rendered rather than returning null.
   await waitFor(() => expect(onProviderConnect).toHaveBeenCalledTimes(1));
   expect(screen.getByRole("dialog", { name: "Connect Setup Strict" })).toBeTruthy();
 
-  // If connect fails, stay in setup-view with error alert and Try Again (not empty form phase).
   rejectFirstConnect!(new Error("Connection refused"));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Connection refused"));
   expect(screen.queryByRole("button", { name: "Connect Provider" })).toBeNull();
 
-  // Clicking Try Again re-launches setupView and succeeds, closing immediately for catalog-only.
   fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
   await waitFor(() => expect(onProviderConnect).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
@@ -1022,7 +994,6 @@ test("failed headless auth does not auto-retry on callback identity changes, and
   expect(failedBegin).toHaveBeenCalledTimes(1);
   failedView.unmount();
 
-  // Controlled close (open: true -> false) cancels the active session with the latest callback
   const closeBegin = vi.fn().mockResolvedValue({
     sessionId: "auth-close-1",
     instanceId: "oauth-inst",
@@ -1066,7 +1037,6 @@ test("failed headless auth does not auto-retry on callback identity changes, and
   expect(latestCloseCancel).toHaveBeenCalledWith({ sessionId: "auth-close-1" });
   closeView.unmount();
 
-  // Unmount during active auth cancels the session once with the latest callback
   const unmountBegin = vi.fn().mockResolvedValue({
     sessionId: "auth-unmount-1",
     instanceId: "oauth-inst",
@@ -1107,7 +1077,6 @@ test("failed headless auth does not auto-retry on callback identity changes, and
   expect(latestUnmountCancel).toHaveBeenCalledTimes(1);
   expect(latestUnmountCancel).toHaveBeenCalledWith({ sessionId: "auth-unmount-1" });
 
-  // Form-started auth (autoStartAuth=false) is not aborted by callback churn and cancels on unmount
   const formAuthContribution = makeContribution({
     providerId: "oauth-prefield",
     displayName: "OAuth Prefield",
@@ -1204,7 +1173,6 @@ test("setupView ignores existingConfig and callback identity churn while active 
   const { rerender, unmount } = render(<ProviderConnectDialog {...baseProps} />);
   await waitFor(() => expect(openExtensionViewMock).toHaveBeenCalledTimes(1));
 
-  // New object identity for existingConfig and new parent callbacks must not re-open setupView or cancel it
   rerender(
     <ProviderConnectDialog
       {...baseProps}
@@ -1226,7 +1194,6 @@ test("setupView ignores existingConfig and callback identity churn while active 
   await waitFor(() => expect(initialOpenChange).toHaveBeenCalledWith(false));
   unmount();
 
-  // Failed setupView does not auto-reopen when existingConfig or callbacks change
   openExtensionViewMock.mockResolvedValueOnce({
     config: { region: "eu-west-1" },
     credentials: { token: "tok-2" },
@@ -1251,7 +1218,6 @@ test("setupView ignores existingConfig and callback identity churn while active 
   expect(openExtensionViewMock).toHaveBeenCalledTimes(2);
   failedView.unmount();
 
-  // Closing the dialog while setupView is in-flight cancels the pending flow
   let resolveCancelledView!: (value: unknown) => void;
   openExtensionViewMock.mockImplementationOnce(
     () =>

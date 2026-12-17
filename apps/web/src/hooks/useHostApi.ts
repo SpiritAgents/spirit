@@ -104,7 +104,6 @@ function getServerSnapshot(): HostApiState {
   return INITIAL_STATE;
 }
 
-/** Test-only reset for isolating singleton HostApi state between tests. */
 export function resetHostApiStoreForTests(): void {
   storeEpoch += 1;
   currentState = INITIAL_STATE;

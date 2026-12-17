@@ -1,7 +1,3 @@
-// Capability groups for the extension detail page: everything the extension contributes,
-// grouped as MCPs / Rules / Hooks / Skills / Desktop with settings-style section labels.
-// Rows sit on the page background without a card surface, matching Information.
-
 import { useTranslation } from "react-i18next";
 
 import {
@@ -451,9 +447,7 @@ export function MarketplaceContributionGroups({
     <div className="space-y-6">
       {groups.map((group) => (
         <section key={group.key} className="space-y-3">
-          {/* Section labels match the marketplace list's section headers. */}
           <p className="text-base font-medium text-foreground">{group.label}</p>
-          {/* Two-line + icon rows need more air than Information's single-line space-y-2. */}
           <div className="space-y-4">
             {group.items.map((entry) => (
               <div key={entry.key} className="flex items-center gap-3">

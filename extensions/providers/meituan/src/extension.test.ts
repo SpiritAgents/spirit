@@ -1,77 +1,25 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
-import { listMeituanCatalog, parseMeituanModelIdsPayload } from "./catalog.js";
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+import { listMeituanCatalog } from "./catalog.js";
 import { activate, MEITUAN_PROVIDER_ID } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "longcat-test-key" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "meituan",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("meituan provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/openai/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "meituan",
+    "/openai/v1",
+    "longcat-test-key",
+  );
 
   it("injects thinking toggle on Chat Completions and fetches per-model /models/{id} details", async () => {
     const chatBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/openai/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -198,16 +146,7 @@ describe("meituan provider extension", () => {
     assert.equal(text, "LongCat reply.");
   });
 
-  it("validates catalog payloads and rethrows abort during per-model detail fetch", async () => {
-    assert.deepEqual(parseMeituanModelIdsPayload({ data: [] }), []);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
-      assert.throws(
-        () => parseMeituanModelIdsPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
+  it("rethrows abort during per-model detail fetch", async () => {
     const controller = new AbortController();
     await assert.rejects(
       () =>

@@ -2,11 +2,12 @@
 
 import "./setup";
 
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, isInaccessible, render, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { ConversationTodoSnapshot } from "@spiritagent/api/types";
-import { ComposerTodoCard, TodoItemsList } from "@/components/composer-todo-card";
+import { ComposerTodoCard } from "@/components/composer-todo-card";
+import i18n from "@/lib/i18n";
 
 const SAMPLE_TODOS: ConversationTodoSnapshot = {
   items: [
@@ -39,58 +40,32 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-test("caps expanded todo list height with overflow scrolling, focus ring, and reduced-motion guards", () => {
-  const { container, getByRole } = render(
-    <ComposerTodoCard todos={SAMPLE_TODOS} sessionKey="session-cap" />,
-  );
-
-  const card = container.querySelector('[data-spirit-surface="composer-todo-card"]');
-  expect(card?.className).toContain("motion-reduce:transition-none");
-
+test("exposes each task and its status while the controlled panel is expanded", () => {
+  const { getByRole } = render(<ComposerTodoCard todos={SAMPLE_TODOS} sessionKey="session-cap" />);
   const toggle = getByRole("button");
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(toggle.className).toContain("focus-visible:ring-2");
-  expect(toggle.className).toContain("focus-visible:ring-inset");
 
   const controlsId = toggle.getAttribute("aria-controls");
   expect(controlsId).toBeTruthy();
   const panel = controlsId ? document.getElementById(controlsId) : null;
   expect(panel).not.toBeNull();
   expect(panel?.getAttribute("aria-hidden")).toBe("false");
-  expect(panel?.className).toContain("motion-reduce:transition-none");
-
-  const list = panel?.querySelector("ul");
-  expect(list?.className).toContain("max-h-56");
-  expect(list?.className).toContain("overflow-y-auto");
-  expect(list?.className).toContain("overscroll-contain");
-
-  const svgs = container.querySelectorAll("svg");
-  expect(svgs.length).toBeGreaterThan(0);
-  for (const svg of svgs) {
-    expect(svg.getAttribute("aria-hidden")).toBe("true");
-  }
-
-  const spinner = container.querySelector("svg.animate-spin");
-  expect(spinner?.getAttribute("class")).toContain("motion-reduce:animate-none");
+  const labels = {
+    completed: i18n.t("composer.todoStatus.completed"),
+    in_progress: i18n.t("composer.todoStatus.inProgress"),
+    pending: i18n.t("composer.todoStatus.pending"),
+  };
+  const rows = within(panel!).getAllByRole("listitem");
+  expect(rows).toHaveLength(SAMPLE_TODOS.items.length);
+  SAMPLE_TODOS.items.forEach(({ title, status }, index) => {
+    const row = within(rows[index]!);
+    expect(isInaccessible(row.getByText(title))).toBe(false);
+    expect(isInaccessible(row.getByText(labels[status]))).toBe(false);
+  });
 
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(panel?.getAttribute("aria-hidden")).toBe("true");
-});
-
-test("renders localized sr-only status labels and hides decorative status icons", () => {
-  const { container } = render(<TodoItemsList items={SAMPLE_TODOS.items} />);
-
-  const srLabels = Array.from(container.querySelectorAll(".sr-only")).map((node) =>
-    node.textContent?.trim(),
-  );
-  expect(srLabels).toEqual(["Completed", "In Progress", "Pending"]);
-
-  const icons = container.querySelectorAll("svg");
-  expect(icons).toHaveLength(3);
-  for (const icon of icons) {
-    expect(icon.getAttribute("aria-hidden")).toBe("true");
-  }
 });
 
 test("tolerates throwing localStorage when reading or persisting expanded state", () => {

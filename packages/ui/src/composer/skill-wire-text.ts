@@ -20,7 +20,6 @@ export function skillContextText(alias: string): string {
   return formatChipWireBlock(`skill:${normalized}`);
 }
 
-/** Scan wire text for explicit skill chip blocks. */
 export function scanSkillWireBlocks(content: string): ParsedSkillWireBlock[] {
   return scanChipWireBlocks(content)
     .filter((block) => block.infoLine.startsWith("skill:"))

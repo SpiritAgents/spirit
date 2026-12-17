@@ -85,7 +85,6 @@ test("surfaces error and tears down when ptyCreate returns { ok: false }", async
   assert.equal(bridge.subscriber, null);
   assert.equal(resizeObserverDisconnectCount, 1);
 
-  // Subsequent dispose() from React cleanup is idempotent.
   session.dispose();
   assert.equal(bridge.unsubscribed, 1);
   assert.equal(resizeObserverDisconnectCount, 1);

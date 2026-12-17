@@ -89,7 +89,6 @@ export function ShellToolCommandHighlight({ command }: { command: string }) {
   );
 }
 
-/** MCP tool_call approval arguments: same command-card treatment as shell, JSON language, no prompt prefix. */
 export function JsonToolArgumentsHighlight({ argumentsJson }: { argumentsJson: string }) {
   const result = useShikiToolCodeHighlight(argumentsJson, "json");
   return (

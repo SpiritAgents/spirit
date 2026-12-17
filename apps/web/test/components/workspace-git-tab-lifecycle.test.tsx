@@ -1,13 +1,5 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -24,22 +16,6 @@ import type {
 } from "@spiritagent/api/types";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
-
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve(value: T): void;
-  reject(error: unknown): void;
-};
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function makeWorkingTree(paths: string[]): GitWorkingTreeSnapshot {
   return {
@@ -137,8 +113,8 @@ vi.mock("@/components/git-commit-graph", () => ({
 
 describe("WorkspaceGitTab async fetch lifecycle", () => {
   test("ignores stale out-of-order working tree responses when revision advances", async () => {
-    const first = createDeferred<GitWorkingTreeSnapshot>();
-    const second = createDeferred<GitWorkingTreeSnapshot>();
+    const first = Promise.withResolvers<GitWorkingTreeSnapshot>();
+    const second = Promise.withResolvers<GitWorkingTreeSnapshot>();
     const readGitWorkingTree = vi
       .fn<() => Promise<GitWorkingTreeSnapshot>>()
       .mockReturnValueOnce(first.promise)
@@ -181,7 +157,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
 
     expect(readGitWorkingTree).toHaveBeenCalledTimes(2);
 
-    // Resolve the newer revision first, then resolve the stale first request late.
     await act(async () => {
       second.resolve(makeWorkingTree(["src/newest-file.ts"]));
       await second.promise;
@@ -251,10 +226,10 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
   });
 
   test("loads working tree and history cleanly under StrictMode double-mount replay", async () => {
-    const tree1 = createDeferred<GitWorkingTreeSnapshot>();
-    const tree2 = createDeferred<GitWorkingTreeSnapshot>();
-    const history1 = createDeferred<GitHistorySnapshot>();
-    const history2 = createDeferred<GitHistorySnapshot>();
+    const tree1 = Promise.withResolvers<GitWorkingTreeSnapshot>();
+    const tree2 = Promise.withResolvers<GitWorkingTreeSnapshot>();
+    const history1 = Promise.withResolvers<GitHistorySnapshot>();
+    const history2 = Promise.withResolvers<GitHistorySnapshot>();
 
     const readGitWorkingTree = vi
       .fn<() => Promise<GitWorkingTreeSnapshot>>()
@@ -283,7 +258,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
       </StrictMode>,
     );
 
-    // StrictMode mounts, runs cleanup (cancelling first attempt), and replays the effects.
     expect(readGitWorkingTree).toHaveBeenCalledTimes(2);
     expect(readGitHistory).toHaveBeenCalledTimes(2);
 
@@ -296,7 +270,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     expect(screen.getByText("strict-fresh.ts")).toBeTruthy();
     expect(screen.getByText("StrictMode fresh commit")).toBeTruthy();
 
-    // First cancelled StrictMode attempt resolving later must not overwrite the fresh state.
     await act(async () => {
       tree1.resolve(makeWorkingTree(["src/strict-stale.ts"]));
       history1.resolve(makeHistory(["StrictMode stale commit"]));
@@ -310,8 +283,8 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
   });
 
   test("discards stale loadMoreHistory response when branch switches while pagination is in flight", async () => {
-    const loadMoreDeferred = createDeferred<GitHistorySnapshot>();
-    const featureBranchDeferred = createDeferred<GitHistorySnapshot>();
+    const loadMoreDeferred = Promise.withResolvers<GitHistorySnapshot>();
+    const featureBranchDeferred = Promise.withResolvers<GitHistorySnapshot>();
     const readGitWorkingTree = vi.fn(async () => makeWorkingTree([]));
     const readGitHistory = vi
       .fn<(req?: ReadGitHistoryRequest) => Promise<GitHistorySnapshot>>()
@@ -343,7 +316,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     expect(readGitHistory).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("mock-commit-graph").getAttribute("data-loading-more")).toBe("true");
 
-    // Switch branch while loadMoreHistory is still in flight.
     rerender(
       <TooltipProvider>
         <UiTestProviders>
@@ -369,7 +341,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     });
     expect(screen.getByText("Feature head commit")).toBeTruthy();
 
-    // Late-arriving pagination response from main branch must not overwrite feature branch history.
     await act(async () => {
       loadMoreDeferred.resolve(makeHistory(["Main page 1", "Main page 2"], false));
       await loadMoreDeferred.promise;

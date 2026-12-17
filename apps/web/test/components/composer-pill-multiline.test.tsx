@@ -19,7 +19,6 @@ describe("resolveAdaptivePillMultiline", () => {
       }),
     ).toBe(false);
 
-    // Clearing text while multiline immediately collapses back to pill.
     expect(
       resolveAdaptivePillMultiline({
         segments: emptySegments(),

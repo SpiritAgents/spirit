@@ -1,6 +1,5 @@
 import type { ITheme } from "@xterm/xterm";
 
-/** SGR (sequences ending in m): covers 16-color / 256-color / truecolor. */
 const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "g");
 
 /** Strips color-setting SGR while keeping non-m CSI (clear line/cursor etc.), so truecolor cannot bypass ITheme. */
@@ -27,7 +26,6 @@ const ANSI_COLOR_KEYS = [
   "brightWhite",
 ] as const;
 
-/** Builds a monochrome theme from a foreground color (all ANSI slots share the same color). */
 export function buildShellToolMonochromeTheme(
   foreground: string,
   selectionBackground?: string,
@@ -144,7 +142,6 @@ function readShellToolSelectionBackground(): string | undefined {
   return rgbaChannelsToXtermHex(composited[0], composited[1], composited[2]);
 }
 
-/** Monochrome xterm theme aligned with the tool card's `text-muted-foreground`: consumes ANSI without applying colors. */
 export function readShellToolMonochromeTheme(element?: Element | null): ITheme {
   const styles = getComputedStyle(element ?? document.documentElement);
   const foreground =

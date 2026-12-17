@@ -30,7 +30,6 @@ export type RecentFilePoolController = {
   entries: RecentFilePoolEntry[];
   /** Display-form paths (files and directories) for the current workspace, MRU-first. */
   displayPaths: string[];
-  /** Display-form file-only paths for the current workspace, MRU-first. */
   fileDisplayPaths: string[];
   /** Record a Composer @ reference chip (workspace-scoped visibility). */
   recordAtReference(chipPath: string): void;

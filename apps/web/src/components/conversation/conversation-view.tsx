@@ -210,7 +210,6 @@ export type ConversationViewProps = {
   rewindDraft: MessageRewindDraftState | null;
   onRewindDraftClear: () => void;
   conversationScrollBedPaddingPx: number;
-  /** translucency: viewport mask following the dock outline (the top rounded-corner gap is not clipped); ScrollArea stays full height */
   conversationScrollOccludeMaskStyle?: CSSProperties;
   list: ConversationListSectionProps;
   composerDock: ComposerDockSectionProps;
@@ -242,7 +241,6 @@ export type ConversationViewProps = {
   onTogglePinSession?: (sessionId: string, pinned: boolean) => void | Promise<void>;
   paneId?: string;
   onPaneFocus?: () => void;
-  /** Pane-scoped key handling (Enter → Allow for the pane's pending approval). */
   onPaneKeyDown?: (event: ReactKeyboardEvent<HTMLElement>) => void;
   onPaneDragStart?: (paneId: string) => void;
   onPaneDragEnter?: (

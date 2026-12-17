@@ -90,7 +90,6 @@ export function isRtlLocale(locale: string | null | undefined): boolean {
   return RTL_LANGUAGE_SUBTAG_SET.has(primary);
 }
 
-/** Resolves the base UI text direction (`"ltr"` or `"rtl"`) for any locale tag. */
 export function getLocaleDirection(locale: string | null | undefined): TextDirection {
   return isRtlLocale(locale) ? "rtl" : "ltr";
 }

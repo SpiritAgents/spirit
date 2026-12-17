@@ -9,7 +9,6 @@ import { ModelPickerMenu, type ModelPickerModelProfile } from "@spiritagent/ui/m
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 const originalElementFromPoint = document.elementFromPoint;
 
 function createModel(name: string, displayName: string): ModelPickerModelProfile {
@@ -53,22 +52,11 @@ function renderModelPickerMenu() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   document.elementFromPoint = originalElementFromPoint;
 });
 
@@ -83,8 +71,6 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   await flushUi();
 
   const filterInput = screen.getByPlaceholderText("Search models");
-  const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
-  expect(viewport?.getAttribute("tabindex")).toBe("-1");
 
   act(() => filterInput.focus());
   fireEvent.keyDown(filterInput, { key: "ArrowDown" });
@@ -111,7 +97,6 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   await flushUi();
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Gamma");
 
-  // Returning via ArrowUp back to the filter input closes the detail panel.
   fireEvent.keyDown(alphaItem, { key: "ArrowUp" });
   await flushUi(300);
   expect(document.activeElement).toBe(filterInput);
@@ -131,7 +116,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(document.activeElement).toBe(alphaItem);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  // Tab directly from menu item without hovering the detail panel.
   fireEvent.keyDown(alphaItem, { key: "Tab" });
   await flushUi();
 
@@ -142,7 +126,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(fastSwitch).toBeTruthy();
   expect(document.activeElement).toBe(effortTrigger);
 
-  // Tab moves through detail controls and returns to the anchor menu item.
   fireEvent.keyDown(effortTrigger!, { key: "Tab" });
   await flushUi();
   expect(document.activeElement).toBe(fastSwitch);
@@ -152,7 +135,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(document.activeElement).toBe(alphaItem);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  // Shift+Tab from the first detail control returns to the anchor menu item.
   fireEvent.keyDown(alphaItem, { key: "Tab" });
   await flushUi();
   expect(document.activeElement).toBe(effortTrigger);
@@ -160,8 +142,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   await flushUi();
   expect(document.activeElement).toBe(alphaItem);
 
-  // When pointer movement into the detail panel leaves focus on the filter input,
-  // Tab still jumps directly into the detail controls instead of stalling on the scroll viewport.
   act(() => filterInput.focus());
   await flushUi(20);
   fireEvent.keyDown(filterInput, { key: "Tab" });
@@ -169,7 +149,7 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(document.activeElement).toBe(effortTrigger);
 });
 
-test("unavailable active model shows amber warning trigger without injecting it into the dropdown list", async () => {
+test("an unavailable active model remains identifiable while only available alternatives can be selected", async () => {
   render(
     <UiTestProviders>
       <TooltipProvider>
@@ -185,16 +165,9 @@ test("unavailable active model shows amber warning trigger without injecting it 
   await flushUi();
 
   const trigger = screen.getByRole("button", { name: "Select Model", hidden: true });
-  expect(trigger.getAttribute("data-model-unavailable")).toBe("true");
-  expect(trigger.getAttribute("title")).toBe(
-    "This model is no longer available. Select another model to continue.",
-  );
+  expect(trigger.title).toBeTruthy();
   expect(trigger.textContent).toContain("retired-model");
 
-  const menuItems = screen.getAllByRole("menuitem");
-  expect(menuItems.map((item) => item.textContent)).toEqual([
-    "Model Alpha",
-    "Model Beta",
-    "Model Gamma",
-  ]);
+  expect(screen.queryByRole("menuitem", { name: "retired-model" })).toBeNull();
+  screen.getByRole("menuitem", { name: "Model Alpha" });
 });

@@ -51,7 +51,6 @@ function paragraphChildrenToSegments(paragraph: ElementNode): RichSegment[] {
   return mergeAdjacentTextSegments(out);
 }
 
-/** Read RichSegment[] from the current Lexical editor state. */
 export function editorStateToRichSegments(editor: LexicalEditor): RichSegment[] {
   let segments = emptySegments();
 

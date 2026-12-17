@@ -1,4 +1,3 @@
-/* Floating style for single buttons like generate_image; blur must be set on the button itself (ancestor opacity breaks backdrop-filter) */
 .spirit-floating-action-button {
   display: inline-flex;
   align-items: center;

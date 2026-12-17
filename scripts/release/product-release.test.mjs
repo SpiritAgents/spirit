@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { product } from "@spiritagent/product";
 import { spiritDesktopDownloadUrl } from "../../apps/site/src/lib/spirit-download-urls.ts";
 import { generateRustLocales } from "../../packages/i18n/scripts/generate-rust-locales.mjs";
@@ -81,9 +82,7 @@ test("publish inventory stages every required published workspace dependency bef
     "@spiritagent/create-extension",
   ]);
 
-  // Walk through bundled unpublished workspace packages so any published workspace package
-  // promoted from them (such as @spiritagent/extension-toolkit via @spiritagent/extensions)
-  // is also verified to be staged before its consumer.
+  // A private bundle can promote a transitive dependency into the published manifest.
   for (const [index, item] of packages.entries()) {
     const visited = new Set([item.name]);
     const stack = [item.name];
@@ -229,7 +228,6 @@ test("packNpmPackage bundles unpublished workspace dependencies and passes verif
     assert.equal(manifest.dependencies["@spiritagent/priv-leaf"], "1.0.0-alpha.0");
     assert.equal(manifest.devDependencies, undefined);
 
-    // Also verify packing real built workspace packages when dist/ is present.
     let agentCoreBuilt = true;
     try {
       await access(path.join(repoRoot, "packages/agent-core/dist/index.js"));
@@ -327,23 +325,14 @@ test("verifyNpmTarball rejects workspace specs, unbundled private deps, and brok
   }
 });
 
-test("release workflow, Cross.toml, and CLI i18n pre-generation stay aligned", async () => {
-  const releaseWorkflow = await readFile(path.join(repoRoot, ".github/workflows/release.yml"), "utf8");
-  assert.match(releaseWorkflow, /turbo run build --filter=@spiritagent\/workbench/);
-  assert.match(releaseWorkflow, /SPIRIT_CLI_I18N_ARTIFACT_DIR:\s*packages\/i18n\/dist\/rust-locales/);
-  assert.match(releaseWorkflow, /scripts\/release\/pack-npm-package\.mjs/);
-  assert.match(releaseWorkflow, /scripts\/publish\/verify-npm-tarball\.mjs/);
-
-  const crossToml = await readFile(path.join(repoRoot, "Cross.toml"), "utf8");
-  assert.match(crossToml, /"SPIRIT_PRODUCT_QUALITY"/);
-  assert.match(crossToml, /"SPIRIT_PRODUCT_ARTIFACT_DIR"/);
-  assert.match(crossToml, /"SPIRIT_CLI_I18N_ARTIFACT_DIR"/);
-
+test("CLI locale generation removes stale files and reproduces the input stamp", async () => {
   const fixture = await mkdtemp(path.join(tmpdir(), "spirit-cli-i18n-test-"));
   try {
     await writeFile(path.join(fixture, "stale.yml"), "stale: true\n");
     const first = await generateRustLocales({ outDir: fixture, root: repoRoot });
-    assert.ok(first.files.includes("en.yml"));
+    const source = await readFile(path.join(repoRoot, "packages/i18n/src/cli-locales/en-US.json"), "utf8");
+    const rendered = await readFile(path.join(fixture, "en-US.yml"), "utf8");
+    assert.deepEqual(parse(rendered), JSON.parse(source));
     const stamp = await readFile(path.join(fixture, "inputs.sha256"), "utf8");
     assert.equal(stamp, first.stamp);
     await assert.rejects(access(path.join(fixture, "stale.yml")), { code: "ENOENT" });

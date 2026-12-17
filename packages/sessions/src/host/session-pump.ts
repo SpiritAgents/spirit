@@ -7,13 +7,12 @@ export const SESSION_PUMP_INTERVAL_MS = 25;
 /** Throttled push interval for live snapshots (leading+trailing). */
 export const LIVE_SNAPSHOT_EMIT_THROTTLE_MS = 33;
 
-/** Heartbeat push interval while busy with no changes (host-state animations like the spinner / timer depend on pushes to refresh). */
+/** Busy snapshots keep host-driven spinners and timers moving between events. */
 export const LIVE_SNAPSHOT_BUSY_HEARTBEAT_MS = 150;
 
 /** Sidebar listSessions refresh interval while background sessions are busy. */
 export const SESSION_LIST_NOTIFY_INTERVAL_MS = 1_000;
 
-/** Same tick condition as pollCommand: runtime busy, worktree bootstrap pending, or deferred refresh ready to flush. */
 export function sessionBundleNeedsPumpTick(bundle: SessionBundle): boolean {
   return (
     bundle.runtime?.isBusy() === true ||
@@ -22,7 +21,7 @@ export function sessionBundleNeedsPumpTick(bundle: SessionBundle): boolean {
   );
 }
 
-/** Env var `SPIRIT_DESKTOP_PUMP_DEBUG`: when set to 1/true/on, logs pump start/stop, tick rate, and push rate statistics. */
+/** Enable pump activity and rate logging with SPIRIT_DESKTOP_PUMP_DEBUG. */
 export function pumpDebugEnabled(): boolean {
   const raw = process.env.SPIRIT_DESKTOP_PUMP_DEBUG?.trim().toLowerCase() ?? "";
   return raw === "1" || raw === "true" || raw === "on" || raw === "yes";
@@ -39,10 +38,7 @@ export interface SessionPumpOptions {
   onTickError?(error: unknown): void;
 }
 
-/**
- * Self-driven main-process pump: turn advancement for busy sessions no longer depends on the renderer poll loop.
- * Any entry command that makes a session busy calls ensureRunning(), and the pump ticks at a fixed interval until everything is idle.
- */
+/** The host advances busy sessions independently of renderer polling. Call ensureRunning when work begins. */
 export class SessionPump {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;

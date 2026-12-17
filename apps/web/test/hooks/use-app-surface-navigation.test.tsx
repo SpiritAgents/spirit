@@ -125,7 +125,6 @@ describe("useAppSurfaceNavigation history", () => {
 
     openSidebar.mockClear();
 
-    // Go back through every granularity step
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
@@ -164,10 +163,8 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(false);
     expect(result.current.goBack()).toBe(false);
 
-    // History traversal never forces the collapsed sidebar open
     expect(openSidebar).not.toHaveBeenCalled();
 
-    // Step forward twice
     act(() => {
       expect(result.current.goForward()).toBe(true);
       expect(result.current.goForward()).toBe(true);
@@ -175,7 +172,6 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.activeSurface).toBe("automation-detail");
     expect(result.current.selectedAutomationId).toBe("auto-1");
 
-    // Re-render with updated snapshot to ensure stability
     rerender({ snapshot: currentSnapshot, runtime: currentRuntime });
     expect(result.current.activeSurface).toBe("automation-detail");
   });
@@ -214,7 +210,6 @@ describe("useAppSurfaceNavigation history", () => {
       { initialProps: { snap: snapshot } },
     );
 
-    // Navigate to session-b
     act(() => {
       result.current.beginSessionNavigation("session-b");
     });
@@ -227,7 +222,6 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(true);
     expect(result.current.canGoForward).toBe(false);
 
-    // Navigate back to session-a
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
@@ -235,7 +229,6 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(false);
     expect(result.current.canGoForward).toBe(true);
 
-    // Snapshot settles on session-a; forward history to session-b must remain intact
     snapshot = makeSnapshot("session-a");
     await act(async () => {
       resolveOpen?.(true);
@@ -285,7 +278,6 @@ describe("useAppSurfaceNavigation history", () => {
     rerender({ snap: snapshot, rt: runtime });
     expect(result.current.canGoBack).toBe(true);
 
-    // Delete session-a from runtime.sessions
     runtime = makeRuntime({
       openSession,
       sessions: [{ sessionId: "session-b" } as SessionListItem],
@@ -359,7 +351,6 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(true);
     expect(result.current.canGoForward).toBe(false);
 
-    // Going back returns to the empty New Thread entry
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
@@ -401,7 +392,6 @@ describe("useAppSurfaceNavigation history", () => {
       { initialProps: { snap: snapshot, rt: runtime } },
     );
 
-    // Navigate to session-b and settle
     act(() => {
       result.current.beginSessionNavigation("session-b");
     });
@@ -430,7 +420,6 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(true);
     expect(result.current.canGoForward).toBe(false);
 
-    // Stale session-a failure (from superseded navGeneration) must NOT prune session-a from history
     await act(async () => {
       pendingResolvers.shift()?.(false);
       pendingResolvers.shift()?.(true);
@@ -485,7 +474,6 @@ describe("useAppSurfaceNavigation history", () => {
       result.current.handleNewThread();
     });
     expect(resetSession).toHaveBeenCalledTimes(1);
-    // Not recorded until resetSession resolves true
     expect(result.current.canGoBack).toBe(false);
 
     const emptySnap = makeSnapshot("draft-2", { hasMessages: false });
@@ -539,7 +527,6 @@ describe("useAppSurfaceNavigation history", () => {
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
-    // Must invoke openSession("session-a") to supersede in-flight resetSession
     expect(openSession).toHaveBeenLastCalledWith("session-a");
     await act(async () => {
       resetResolvers.shift()?.(false);
@@ -645,7 +632,6 @@ describe("useAppSurfaceNavigation history", () => {
       await Promise.resolve();
     });
 
-    // Must remain on Settings, prune session-b, and stay anchored on Settings so Back reaches session-a
     expect(result.current.activeSurface).toBe("settings");
     expect(result.current.canGoBack).toBe(true);
     expect(result.current.canGoForward).toBe(false);
@@ -774,7 +760,6 @@ describe("useAppSurfaceNavigation history", () => {
     });
     expect(result.current.composerFocusRequestId).toBe(2);
 
-    // Navigate to a stored session, then step Back to New Thread in history.
     act(() => {
       result.current.beginSessionNavigation("session-a");
     });
@@ -864,12 +849,10 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.activeSurface).toBe("automations");
     expect(result.current.canGoForward).toBe(true);
 
-    // Streaming snapshots with identical automation IDs preserve forward history.
     snapshot = makeSnapshot("session-b", { automations: [{ id: "auto-1" }] });
     rerender({ snap: snapshot, rt: runtime });
     expect(result.current.canGoForward).toBe(true);
 
-    // Removing "auto-1" from automationsList prunes forward history immediately.
     recordingAutomationDelete = true;
     snapshot = makeSnapshot("session-b", { automations: [] });
     rerender({ snap: snapshot, rt: runtime });
@@ -922,7 +905,6 @@ describe("useAppSurfaceNavigation history", () => {
     rerender({ snap: makeSnapshot("session-existing", { hasMessages: true }) });
     expect(result.current.canGoBack).toBe(true);
 
-    // Going back once reaches draft-2 (conv(null)) and triggers resetSession.
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });

@@ -1,5 +1,3 @@
-//! OS clipboard text/image helpers and temporary clipboard image retention.
-
 use image::{ImageBuffer, Rgba};
 use std::{
     fs,
@@ -163,7 +161,6 @@ mod tests {
     #[test]
     fn save_clipboard_rgba_image_preserves_rgba_channel_order() {
         let dir = unique_test_dir("rgba");
-        // 2x1 RGBA image: pixel (0,0) is red, pixel (1,0) is blue (matches arboard::ImageData).
         let bytes = [255u8, 0, 0, 255, 0, 0, 255, 255];
         let saved_path =
             save_clipboard_rgba_image(2, 1, &bytes, &dir).expect("clipboard PNG saved");

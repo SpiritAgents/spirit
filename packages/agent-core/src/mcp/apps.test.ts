@@ -50,7 +50,7 @@ describe("MCP Apps protocol, model-context filtering, and proxy enforcement", ()
     }
   });
 
-  it("parses both nested _meta.ui and legacy _meta['ui/resourceUri'] metadata", () => {
+  it("parses both nested _meta.ui and flat _meta['ui/resourceUri'] metadata", () => {
     const nested = parseMcpToolUiMeta({
       _meta: {
         ui: { resourceUri: "ui://demo/view", visibility: ["app"] },
@@ -63,13 +63,13 @@ describe("MCP Apps protocol, model-context filtering, and proxy enforcement", ()
       modelOnly: false,
     });
 
-    const legacy = parseMcpToolUiMeta({
+    const flat = parseMcpToolUiMeta({
       _meta: {
-        "ui/resourceUri": "ui://demo/legacy",
+        "ui/resourceUri": "ui://demo/flat",
       },
     });
-    assert.deepEqual(legacy, {
-      resourceUri: "ui://demo/legacy",
+    assert.deepEqual(flat, {
+      resourceUri: "ui://demo/flat",
       appOnly: false,
       modelOnly: false,
     });
@@ -95,6 +95,10 @@ describe("MCP Apps protocol, model-context filtering, and proxy enforcement", ()
     const catalog = service.catalogSnapshot();
     const toolNames = catalog.servers.flatMap((s) => s.tools.map((t) => t.name));
     const resourceUris = catalog.servers.flatMap((s) => s.resources.map((r) => r.uri));
+    assert.deepEqual(
+      service.toolDefinitionsJson().map((tool) => tool.name),
+      ["fetch_mcp_resource"],
+    );
 
     assert.ok(toolNames.includes("show_dashboard"));
     assert.ok(toolNames.includes("plain_tool"));

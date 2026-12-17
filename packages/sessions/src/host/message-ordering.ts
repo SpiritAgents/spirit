@@ -892,8 +892,7 @@ export function shouldHideEmptyPendingAssistantSnapshot(
   // Keep the pending row visible while runtime reports thinking/compacting so the
   // conversation UI can show the Thinking label before detailText is synced.
   if (isLivePendingReasoningAux(livePendingAux)) {
-    // Hide the blank line only when a later tool exists and the Thinking placeholder UI would be suppressed, avoiding a pb-3 ghost placeholder.
-    // Between tool batches (pending at the end, no tool after it) keep the Thinking loading indicator.
+    // Keep the loading indicator between tool batches, but avoid an empty row before a later tool.
     if (
       messages !== undefined &&
       messageIndex !== undefined &&

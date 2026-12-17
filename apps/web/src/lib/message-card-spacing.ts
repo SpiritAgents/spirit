@@ -65,7 +65,6 @@ export function shouldTightenAfterPreviousRenderItem(
   );
 }
 
-/** Assistant body text right after gray meta (process group, tool row, Thought, notices). */
 export function shouldTightenBodyAfterPreviousMeta(
   previousItem: ConversationRenderItem | undefined,
   current: ConversationMessageSnapshot,
@@ -80,7 +79,6 @@ export function shouldTightenBodyAfterPreviousMeta(
   return isGrayMetaTrailingMessage(resolveMessageForRenderSpacing(previousItem, messages));
 }
 
-/** Gray meta (process group anchor, tool row, Thought, notices) right after assistant body text. */
 export function shouldTightenMetaAfterPreviousBody(
   previousItem: ConversationRenderItem | undefined,
   current: ConversationMessageSnapshot,

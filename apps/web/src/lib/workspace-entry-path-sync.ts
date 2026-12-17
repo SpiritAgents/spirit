@@ -12,7 +12,6 @@ function workspacePathSeparator(workspaceRoot: string): "\\" | "/" {
   return /\\/.test(workspaceRoot) ? "\\" : "/";
 }
 
-/** Joins the workspace root and a relative path into an absolute path (browser-safe, no Node path dependency). */
 export function joinWorkspaceAbsolutePath(workspaceRoot: string, relativePath: string): string {
   const root = workspaceRoot.replace(/[/\\]+$/, "");
   const rel = formatWorkspaceRelativePathForCopy(relativePath);
@@ -23,7 +22,6 @@ export function joinWorkspaceAbsolutePath(workspaceRoot: string, relativePath: s
   return `${root}${sep}${rel.replace(/\//g, sep)}`;
 }
 
-/** Whether the candidate path equals prefix or lies under the prefix directory. */
 export function isUnderWorkspaceEntryPath(prefixRel: string, candidateRel: string): boolean {
   const prefix = normalizeWorkspaceEntryRel(prefixRel);
   const candidate = normalizeWorkspaceEntryRel(candidateRel);
@@ -55,7 +53,6 @@ export function remapWorkspaceEntryPath(
   return `${newP}${suffix}`;
 }
 
-/** Removes the prefix and its sub-path keys from a record keyed by relative directory. */
 export function evictRecordKeysUnderPrefix<T>(
   record: Record<string, T>,
   prefixRel: string,

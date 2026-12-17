@@ -54,12 +54,9 @@ test("background tasks keep distinct IDs, bounded output, and terminal metadata"
   assert.equal(state.outputs.has(task.id), false);
 });
 
-/** Helper: create a fresh mapper state and call mapRuntimeEventToUpdate */
 function map(event: RuntimeEvent<JsonValue>, state = createEventMapperState()) {
   return mapRuntimeEventToUpdate(event, SESSION_ID, state);
 }
-
-// --- streaming-tool-preview ---
 
 test("streaming-tool-preview → tool_call with proper kind and title", () => {
   const event: RuntimeEvent<JsonValue> = {
@@ -79,8 +76,6 @@ test("streaming-tool-preview → tool_call with proper kind and title", () => {
   assert.ok(update.locations);
   assert.equal(update.locations.length, 1);
 });
-
-// --- tool-call-started ---
 
 test("tool-call-started after streaming-tool-preview → tool_call_update in_progress", () => {
   const state = createEventMapperState();
@@ -279,8 +274,6 @@ test("inner provider tool finish applies providerTool label and suppressExpand",
   assert.equal((failed as any).update.status, "failed");
   assert.equal((failed as any).update.content[0].content.text, "search quota exceeded");
 });
-
-// --- thinking delta tracking ---
 
 test("update-pending-assistant-thinking: emits delta, not full text", () => {
   const state = createEventMapperState();

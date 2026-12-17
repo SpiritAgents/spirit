@@ -24,7 +24,6 @@ import {
 import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
-/** Toggles `.spirit-thinking-shimmer-text` with `active` (styles and animation in `styles.css`). */
 export function ReasoningLabelWithShimmer({
   active,
   activeLabel,
@@ -96,7 +95,6 @@ export function AssistantThinkingCollapsible({
   localImageAllowedRootDir,
 }: {
   message: ConversationMessageSnapshot;
-  /** Computed by the parent from messages/listIndex (isAssistantReasoningLive). */
   reasoningLive: boolean;
   collapseDuringToolPreview: boolean;
   readManagedImagePreviewDataUrl: ReadManagedImagePreview;

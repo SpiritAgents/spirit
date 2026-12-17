@@ -1,8 +1,3 @@
-/**
- * Interactive wizard layer (TTY only). Thin: collects whatever the command
- * line left missing and confirms. All validation delegates to the toolkit.
- */
-
 import { checkbox, confirm, input } from "@inquirer/prompts";
 
 import { assertMarketplaceExtensionName } from "../schema.js";
@@ -77,7 +72,6 @@ export async function promptForInitOptions(
   return { name, displayName, description, capabilities };
 }
 
-/** Parse the --capabilities flag value into validated capability ids. */
 export function parseCapabilitiesFlag(raw: string): InitCapabilityId[] {
   const result: InitCapabilityId[] = [];
   for (const item of raw.split(",")) {

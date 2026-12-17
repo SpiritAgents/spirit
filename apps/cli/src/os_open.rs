@@ -1,5 +1,3 @@
-//! Cross-platform OS openers for HTTP(S) URLs and local filesystem paths.
-
 use anyhow::{Context, Result, anyhow};
 use std::{path::Path, process::Command};
 

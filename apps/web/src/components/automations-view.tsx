@@ -121,8 +121,6 @@ export function AutomationsView({
         type="hover"
         scrollHideDelay={450}
       >
-        {/* Shares the conversation message list's max width and gutter: full width up to
-            the cap, then proportional side margins on narrower windows. */}
         <div
           className={cn(
             "mx-auto flex w-full flex-col gap-4 py-8",

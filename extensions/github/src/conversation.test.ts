@@ -24,9 +24,6 @@ test("mapTimelineEventToConversationItem maps committed event from issue timelin
   });
 
   assert.equal(item?.kind, "commit");
-  if (item?.kind !== "commit") {
-    return;
-  }
   assert.equal(item.createdAt, "2026-06-10T03:40:34Z");
   assert.equal(item.subject, "feat(desktop): open menu from slash token at cursor");
   assert.equal(item.sha, "3fc54ae2102e42ec0adc877fac601e6a517b117f");
@@ -49,9 +46,6 @@ test("mapTimelineEventToConversationItem maps review event with submitted_at onl
   });
 
   assert.equal(item?.kind, "review");
-  if (item?.kind !== "review") {
-    return;
-  }
   assert.equal(item.createdAt, "2026-06-10T04:44:53Z");
   assert.equal(item.authorLogin, "github-actions[bot]");
   assert.equal(item.state, "COMMENTED");
@@ -70,9 +64,6 @@ test("mapTimelineEventToConversationItem maps committed event without created_at
   });
 
   assert.equal(item?.kind, "commit");
-  if (item?.kind !== "commit") {
-    return;
-  }
   assert.equal(item.createdAt, "2024-01-02T10:00:00Z");
 });
 

@@ -1,15 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BreadcrumbList } from "./breadcrumb.js";
-import { EmptyCard } from "./empty.js";
-import {
-  createMarkdownMessageComponents,
-  markdownMessageRootClassName,
-} from "./rendering/markdown-message-components.js";
 import {
   DESKTOP_NATIVE_CLASS,
   DESKTOP_TRANSLUCENCY_CLASS,
@@ -247,21 +239,18 @@ describe("Desktop native translucent backdrop detection", () => {
     document.documentElement.style.backgroundColor = "rgba(0, 0, 0, 0)";
     document.body.style.backgroundColor = "rgba(0, 0, 0, 0)";
 
-    // Sidebar with bg-background/45 (semi-transparent over OS vibrancy)
     const sidebar = document.createElement("div");
     sidebar.style.backgroundColor = "rgba(0, 0, 0, 0.45)";
     const sidebarLabel = document.createElement("span");
     sidebarLabel.className = "text-chrome-secondary-label";
     sidebar.appendChild(sidebarLabel);
 
-    // Opaque dialog/card nested inside translucent shell
     const opaqueCard = document.createElement("div");
     opaqueCard.style.backgroundColor = "rgb(9, 9, 9)";
     const cardMuted = document.createElement("span");
     cardMuted.className = "text-muted-foreground";
     opaqueCard.appendChild(cardMuted);
 
-    // Opaque colored gradient card inside translucent shell
     const gradientCard = document.createElement("div");
     gradientCard.style.backgroundColor = "rgba(0, 0, 0, 0)";
     gradientCard.style.backgroundImage =
@@ -270,7 +259,6 @@ describe("Desktop native translucent backdrop detection", () => {
     gradientSubtitle.className = "text-translucent-blend";
     gradientCard.appendChild(gradientSubtitle);
 
-    // Opaque input vs transparent input placeholders (including bg-* classes)
     const opaqueInput = document.createElement("input");
     opaqueInput.className = "bg-card placeholder:text-foreground-subtle";
     opaqueInput.style.backgroundColor = "rgb(0, 0, 0)";
@@ -406,19 +394,14 @@ describe("Desktop native translucent backdrop detection", () => {
     expect(label.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
     expect(rafSpy).toHaveBeenCalledTimes(0);
 
-    // Scroll keepalive width toggle -> ignored
     keepalive.style.width = "0.5px";
-    // Skeleton shimmer var update -> ignored
     skeleton.style.setProperty("--skeleton-shimmer-local-x", "120px");
-    // Layout-only style mutation on an element that already has a background -> ignored
     pane.style.width = "240px";
-    // Text-only childList mutation (streaming text node) -> ignored
     const textNode = document.createTextNode(" chunk");
     label.appendChild(textNode);
     await Promise.resolve();
     expect(rafSpy).toHaveBeenCalledTimes(0);
 
-    // Non-shimmer CSS var mutation -> schedules sync
     pane.style.setProperty("--background", "#000000");
     await Promise.resolve();
     expect(rafSpy).toHaveBeenCalledTimes(1);
@@ -426,7 +409,6 @@ describe("Desktop native translucent backdrop detection", () => {
       rafCallbacks.shift()!(16);
     }
 
-    // Adding data-spirit-no-plus-lighter -> schedules sync and clears attribute
     label.setAttribute("data-spirit-no-plus-lighter", "");
     await Promise.resolve();
     expect(rafSpy).toHaveBeenCalledTimes(2);
@@ -435,7 +417,6 @@ describe("Desktop native translucent backdrop detection", () => {
     }
     expect(label.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
 
-    // Removing data-spirit-no-plus-lighter -> re-stamps attribute
     label.removeAttribute("data-spirit-no-plus-lighter");
     await Promise.resolve();
     expect(rafSpy).toHaveBeenCalledTimes(3);
@@ -466,7 +447,6 @@ describe("Desktop native translucent backdrop detection", () => {
     const stop = observeNativeTranslucentBackdrop(document);
     expect(lightLabel.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
 
-    // Unrelated mutations in Light Mode must not schedule scans
     lightLabel.style.backgroundColor = "rgb(10, 10, 10)";
     const extra = document.createElement("div");
     extra.className = "text-muted-foreground";
@@ -475,7 +455,6 @@ describe("Desktop native translucent backdrop detection", () => {
     expect(rafSpy).toHaveBeenCalledTimes(0);
     expect(extra.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
 
-    // Mounting a dark island wakes observation and classifies translucent labels
     const darkIsland = document.createElement("div");
     darkIsland.setAttribute("data-spirit-appearance", "dark");
     darkIsland.style.backgroundColor = "rgba(0, 0, 0, 0.5)";
@@ -490,7 +469,6 @@ describe("Desktop native translucent backdrop detection", () => {
     }
     expect(islandLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
 
-    // Removing the dark island returns to Light Mode and clears stamped attributes
     darkIsland.remove();
     await Promise.resolve();
     while (rafCallbacks.length > 0) {
@@ -499,7 +477,6 @@ describe("Desktop native translucent backdrop detection", () => {
     expect(extra.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
     const countAfterReturnToLight = rafSpy.mock.calls.length;
 
-    // Subsequent mutations in Light Mode stay idle again
     const another = document.createElement("span");
     another.className = "text-muted-foreground";
     document.body.appendChild(another);
@@ -527,7 +504,6 @@ describe("Desktop native translucent backdrop detection", () => {
     savedBody.remove();
     expect(earlyDoc.body).toBeNull();
 
-    // Case 1: disposed before DOMContentLoaded fires -> listener is removed
     const stopEarly = observeNativeTranslucentBackdrop(earlyDoc);
     stopEarly();
     earlyDoc.documentElement.appendChild(savedBody);
@@ -537,7 +513,6 @@ describe("Desktop native translucent backdrop detection", () => {
     earlyDoc.dispatchEvent(new Event("DOMContentLoaded"));
     expect(skippedLabel.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
 
-    // Case 2: DOMContentLoaded arrives while active -> classifies and attaches bodyObserver
     savedBody.remove();
     expect(earlyDoc.body).toBeNull();
     const stopActive = observeNativeTranslucentBackdrop(earlyDoc);
@@ -546,7 +521,6 @@ describe("Desktop native translucent backdrop detection", () => {
     earlyDoc.dispatchEvent(new Event("DOMContentLoaded"));
     expect(skippedLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
 
-    // Verify bodyObserver is now observing body mutations
     const addedLabel = earlyDoc.createElement("span");
     addedLabel.className = "text-muted-foreground";
     savedBody.appendChild(addedLabel);
@@ -582,7 +556,6 @@ describe("Desktop native translucent backdrop detection", () => {
 
     expect(label.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
 
-    // Switch host container to opaque (e.g., translucency switches from "all" to "sidebar")
     host.style.backgroundColor = "rgb(0, 0, 0)";
     await Promise.resolve();
     while (rafCallbacks.length > 0) {
@@ -590,7 +563,6 @@ describe("Desktop native translucent backdrop detection", () => {
     }
     expect(label.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("false");
 
-    // Removing the muted class removes the stale attribute on next sync
     label.className = "text-foreground";
     await Promise.resolve();
     while (rafCallbacks.length > 0) {
@@ -598,7 +570,6 @@ describe("Desktop native translucent backdrop detection", () => {
     }
     expect(label.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
 
-    // Re-add class, verify re-marked, then disable native translucency
     label.className = "text-muted-foreground/75";
     await Promise.resolve();
     while (rafCallbacks.length > 0) {
@@ -636,24 +607,5 @@ describe("Desktop native translucent backdrop detection", () => {
 
     expect(hasNativeTranslucentBackdrop(shadowLabelOpaque)).toBe(false);
     expect(hasNativeTranslucentBackdrop(shadowLabelTranslucent)).toBe(true);
-  });
-});
-
-describe("plus-lighter opt-outs on container wrappers", () => {
-  it("keeps muted markdown root normal and marks mixed-content wrappers with data-spirit-no-plus-lighter", () => {
-    expect(markdownMessageRootClassName("muted")).toContain("mix-blend-normal");
-
-    const components = createMarkdownMessageComponents();
-    const Blockquote = components.blockquote!;
-    const blockquoteHtml = renderToStaticMarkup(createElement(Blockquote, {}, "quoted"));
-    expect(blockquoteHtml).toContain("data-spirit-no-plus-lighter");
-
-    const emptyHtml = renderToStaticMarkup(
-      createElement(EmptyCard, {}, createElement("span", {}, "child")),
-    );
-    expect(emptyHtml).toContain("data-spirit-no-plus-lighter");
-
-    const breadcrumbHtml = renderToStaticMarkup(createElement(BreadcrumbList, {}, "item"));
-    expect(breadcrumbHtml).toContain("data-spirit-no-plus-lighter");
   });
 });

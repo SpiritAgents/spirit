@@ -4,7 +4,7 @@ import "./setup";
 
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
 import { LaunchSplash } from "@/components/launch-splash";
@@ -19,33 +19,9 @@ import type {
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 function TestWrapper({ children }: { children: ReactNode }) {
@@ -125,7 +101,6 @@ describe("CreateAutomationDialog effect-free form initialization", () => {
       target: { value: "Verify nightly build" },
     });
 
-    // Models arrive after dialog is already open.
     rerender(
       <CreateAutomationDialog
         open
@@ -207,7 +182,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     });
     expect(screen.getByRole("status").textContent).toContain("File not ready");
 
-    // Backoff retry after 2s recovers and clears error.
     await act(async () => {
       vi.advanceTimersByTime(2_000);
       await Promise.resolve();
@@ -215,7 +189,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("output from /tmp/task-a.log")).toBeTruthy();
 
-    // Switching outputPath to a failing path and then back to a new path does not leak errors across paths.
     readHostTextFile.mockRejectedValueOnce(new Error("Missing task-b"));
     const completedToolB = {
       toolName: "execute",
@@ -241,7 +214,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     });
     expect(screen.getByRole("status").textContent).toContain("Missing task-b");
 
-    // Switching to task-c immediately hides task-b's error even before task-c resolves.
     readHostTextFile.mockImplementationOnce(() => new Promise(() => {}));
     const completedToolC = {
       toolName: "execute",

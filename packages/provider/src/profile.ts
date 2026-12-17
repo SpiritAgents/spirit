@@ -1,4 +1,3 @@
-/** Canonical unified effort tokens (merges legacy reasoningEffort and output effort). */
 export const EFFORT_TOKENS = [
   "default",
   "none",
@@ -25,7 +24,6 @@ export function normalizeEffortToken(value: unknown): EffortToken | undefined {
   return EFFORT_TOKEN_SET.has(normalized) ? (normalized as EffortToken) : undefined;
 }
 
-/** Objective model capability tags understood by Spirit hosts. */
 export const MODEL_CAPABILITIES = [
   "languageModel",
   "image",
@@ -43,7 +41,6 @@ export function isModelCapability(value: unknown): value is ModelCapability {
   return typeof value === "string" && MODEL_CAPABILITY_SET.has(value);
 }
 
-/** Thinking control metadata declared in a model profile. */
 export type ModelThinkingProfile =
   | {
       switchable: true;
@@ -65,21 +62,18 @@ export interface ModelServiceTierProfile {
   maxInputTokens?: number;
 }
 
-/** Effort metadata declared in a model profile. */
 export interface ModelEffortProfile {
   values: EffortToken[];
   /** Display hint only; `"default"` or omitted never sends an effort value automatically. */
   default?: EffortToken;
 }
 
-/** Per-resolution video duration pricing entry (display-only). */
 export interface ModelVideoDurationPricing {
   resolution: string;
   audio?: boolean;
   costPerSecondUsd?: string;
 }
 
-/** Example media pricing note (display-only). */
 export interface ModelExamplePricing {
   priceUsd?: string;
   description?: string;
@@ -114,14 +108,12 @@ export interface ModelProfile {
   applyPatch?: boolean;
   dataPolicy?: "standard" | "contributor";
   audioInputSupport?: "partial";
-  /** Display-only pricing metadata; Spirit does not meter or bill. */
   pricing?: ModelPricingProfile;
 }
 
 /** Partial user-declared profile override stored on `manualModels[].profile` or `modelPreferences[name].profile`. */
 export type ModelProfileOverride = Partial<Omit<ModelProfile, "name">>;
 
-/** Source from which a resolved model profile was obtained. */
 export type ModelProfileSource = "user" | "catalog" | "described" | "unknown";
 
 /** Resolved model profile returned by the Provider Registry to runtimes and pickers. */
@@ -181,9 +173,8 @@ export function isServiceTierAvailableForInputTokens(
 }
 
 /**
- * Resolves effective semantic knobs for both UI pickers and turn execution from a single source of
- * truth. When `profile` is undefined (explicit "unknown capabilities" state), no knobs are sent.
- * Out-of-range user selections fail fast with `ModelKnobValidationError` without mutating config.
+ * An unknown profile sends no knobs. Unsupported selections raise ModelKnobValidationError
+ * without changing stored preferences.
  */
 export function resolveEffectiveKnobs(input: {
   profile: ResolvedModelProfile | ModelProfile | undefined;
@@ -198,7 +189,6 @@ export function resolveEffectiveKnobs(input: {
 
   const effective: EffectiveModelKnobs = {};
 
-  // 1. Effort
   if (sel.effort !== undefined && sel.effort !== "default") {
     const allowed = profile.effort?.values ?? [];
     if (allowed.length === 0 || !allowed.includes(sel.effort)) {
@@ -212,7 +202,6 @@ export function resolveEffectiveKnobs(input: {
     effective.effort = sel.effort;
   }
 
-  // 2. Thinking
   if (profile.thinking) {
     if ("switchable" in profile.thinking && profile.thinking.switchable) {
       const blockedByEffort =
@@ -236,7 +225,6 @@ export function resolveEffectiveKnobs(input: {
     );
   }
 
-  // 3. Service Tier (conditional maxInputTokens resolution without mutating stored preference)
   if (sel.serviceTier !== undefined) {
     const tiers = profile.serviceTiers ?? [];
     const matched = tiers.find((entry) => entry.id === sel.serviceTier);
@@ -258,7 +246,6 @@ export function resolveEffectiveKnobs(input: {
     }
   }
 
-  // 4. Mode
   if (sel.mode !== undefined) {
     const modes = profile.modes ?? [];
     if (modes.length === 0 || !modes.includes(sel.mode)) {
@@ -275,7 +262,6 @@ export function resolveEffectiveKnobs(input: {
   return effective;
 }
 
-/** Merges a base model profile with user-declared field-level overrides. */
 export function mergeModelProfileOverride(
   base: ModelProfile | undefined,
   modelName: string,

@@ -18,16 +18,6 @@ import { useAutomationRuntime } from "@/hooks/desktop-runtime/use-automation-run
 import type { HostApi } from "@/host-api";
 import type { DesktopTaskMenuItem } from "@spiritagent/api/types";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe("useAutomationRuntime", () => {
   beforeEach(() => {
     runTaskByKeyMock.mockClear();
@@ -35,7 +25,7 @@ describe("useAutomationRuntime", () => {
 
   it("does not drop one-shot folderOpen task triggers under StrictMode double-mount", async () => {
     let armedKeys = ["workspace:build", "workspace:watch"];
-    const firstConsume = createDeferred<string[]>();
+    const firstConsume = Promise.withResolvers<string[]>();
     const consumeFolderOpenTaskTriggers = vi.fn(() => {
       if (armedKeys.length > 0) {
         const drained = armedKeys;
@@ -87,7 +77,7 @@ describe("useAutomationRuntime", () => {
   });
 
   it("skips running folderOpen triggers if unmounted before the consume request settles", async () => {
-    const consumeDeferred = createDeferred<string[]>();
+    const consumeDeferred = Promise.withResolvers<string[]>();
     const api = {
       listTaskMenuItems: vi.fn(async () => [] as DesktopTaskMenuItem[]),
       consumeFolderOpenTaskTriggers: vi.fn(() => consumeDeferred.promise),
@@ -119,7 +109,7 @@ describe("useAutomationRuntime", () => {
   it("clears stale taskMenuItems when workspaceRoot becomes undefined or changes", async () => {
     const alphaItems = [{ key: "alpha:test", label: "Test Alpha" }] as DesktopTaskMenuItem[];
     const betaItems = [{ key: "beta:lint", label: "Lint Beta" }] as DesktopTaskMenuItem[];
-    const betaDeferred = createDeferred<DesktopTaskMenuItem[]>();
+    const betaDeferred = Promise.withResolvers<DesktopTaskMenuItem[]>();
     let tasksListener: ((items: DesktopTaskMenuItem[]) => void) | undefined;
 
     const listTaskMenuItems = vi
@@ -171,11 +161,9 @@ describe("useAutomationRuntime", () => {
       trigger: "folderOpen",
     });
 
-    // Clearing workspaceRoot immediately clears stale taskMenuItems.
     rerender(<Harness workspaceRoot={undefined} />);
     expect(latestItems).toEqual([]);
 
-    // Switching to another workspace keeps taskMenuItems empty until the new list resolves.
     rerender(<Harness workspaceRoot="/workspace/beta" />);
     expect(latestItems).toEqual([]);
 

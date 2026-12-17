@@ -34,11 +34,7 @@ export type RustMcpHttpTransportWire = {
   timeout_ms?: number;
 };
 
-/**
- * Rust CLI's `McpTransportConfig` (`apps/cli/src/mcp.rs#L57-L78`) only defines `stdio` and
- * `http` variants. In-process `extension` transports are runtime extension contributions rather
- * than user/workspace managed servers and are omitted from Rust CLI serialization.
- */
+/** Only user- and workspace-managed transports belong on the CLI wire. */
 export type RustMcpTransportWire = RustMcpStdioTransportWire | RustMcpHttpTransportWire;
 
 export type RustMcpServerStateWire = "disabled" | "ready";
@@ -84,7 +80,6 @@ export function serializeTransportConfigForRust(
         ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
       };
     case "extension":
-      // Extension-hosted MCP servers are not represented in `apps/cli/src/mcp.rs#L57-L78`.
       return undefined;
   }
 }

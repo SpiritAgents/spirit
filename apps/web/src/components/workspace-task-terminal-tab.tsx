@@ -26,7 +26,6 @@ export type WorkspaceTaskTerminalTabProps = {
   useTranslucency?: boolean;
 };
 
-/** Mounts one task terminal session into the tab and registers it for the task coordinator. */
 export function WorkspaceTaskTerminalTab({
   tabId,
   taskKey,

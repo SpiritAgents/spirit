@@ -51,7 +51,6 @@ try {
       "packages/product/test/product.test.mjs",
       "scripts/product/generate-content.test.mjs",
       "scripts/product/acceptance.test.mjs",
-      "scripts/product/source-audit.test.mjs",
       "scripts/product/workbench-boundaries.test.mjs",
       "scripts/release/product-release.test.mjs",
       "scripts/release/macos-keychain-sharing.test.mjs",

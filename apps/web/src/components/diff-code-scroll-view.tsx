@@ -14,13 +14,6 @@ function scrollAreaViewport(root: ComponentRef<typeof ScrollArea> | null): HTMLE
   return root?.querySelector("[data-radix-scroll-area-viewport]") ?? null;
 }
 
-/**
- * The shared scrollable diff body, used by the approval preview frames, the read/directory
- * previews, and the conversation tool-detail diff. Radix scroll chrome; hugs content with a
- * height cap; transparent rows so the surrounding box owns the fill; native vertical scroll
- * chaining (no wheel capture), with horizontal overscroll contained for continuous x-axis bounce.
- * Box chrome (border/fill) belongs to the caller.
- */
 export type DiffCodeScrollViewProps = {
   lines: DiffDisplayLine[];
   languageId: string;

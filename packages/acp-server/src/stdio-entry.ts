@@ -1,21 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * ACP Server stdio entry point.
- *
- * Launches the Spirit ACP adapter using ndJSON over stdin/stdout and delegates
- * all sessions, provider hosts, tools, and storage to the shared Spirit Server daemon.
- * All logging is redirected to stderr to avoid polluting the ndJSON stream.
- *
- * Usage:
- *   node dist/src/stdio-entry.js              — ACP ndJSON server
- *   node dist/src/stdio-entry.js --setup      — interactive provider setup (Terminal Auth)
- *
- * Environment variables:
- *   SPIRIT_ACP_WORKSPACE — Optional. Workspace root (default: cwd).
- *   SPIRIT_ACP_DATA_DIR  — Optional. Spirit data directory (same as SPIRIT_DATA_DIR).
- */
-
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { createInitialAuthStateAsync } from "./auth/session-auth.js";
@@ -28,7 +12,6 @@ console.log = (...args: unknown[]) => {
   console.error(...args);
 };
 
-// Handle uncaught errors gracefully — write to stderr, never stdout
 process.on("uncaughtException", (err) => {
   console.error("[acp-server] Uncaught exception:", err);
 });

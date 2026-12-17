@@ -5,7 +5,6 @@ export type SaveLocalImageAs = (filePath: string) => Promise<boolean>;
 
 export type WorkspaceExplorerEntryKind = "file" | "dir";
 
-/** Skill list entry subset the composer slash logic reads. */
 export type ComposerSkillListItem = {
   id: string;
   name: string;

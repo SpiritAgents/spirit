@@ -1,5 +1,4 @@
-//! Daemon-backed runtime for the CLI: TUI-facing runtime surface backed by the
-//! shared Spirit Server daemon. Events arrive as WebSocket push notifications.
+//! The CLI receives session updates as WebSocket notifications from Spirit Server.
 
 mod config;
 mod mcp;
@@ -34,7 +33,6 @@ use crate::{
 use super::client::{DaemonClient, RpcFailure, validate_product_build};
 use super::resolve::{ensure_daemon, is_loopback_host};
 
-/// Buffer window for draining daemon notifications without blocking.
 const NOTIFICATION_DRAIN_TIMEOUT: Duration = Duration::from_millis(5);
 const INITIAL_RECONNECT_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(5);
@@ -125,7 +123,6 @@ impl DaemonRuntime {
         }
         let mut client = DaemonClient::connect(&instance.host, instance.port, &token)?;
 
-        // The daemon greets each connection with server.connected.
         let hello = client
             .next_notification(Duration::from_secs(5))?
             .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
@@ -601,7 +598,6 @@ impl DaemonRuntime {
         }
     }
 
-    /// Id of the attached daemon session.
     pub fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
     }
@@ -635,12 +631,10 @@ impl DaemonRuntime {
         })
     }
 
-    /// Workspace the attached session runs in.
     pub fn session_workspace_root(&self) -> &std::path::Path {
         &self.session_workspace_root
     }
 
-    /// Workspace binding (`project` or `none`) of the attached session.
     pub fn session_workspace_binding(&self) -> WorkspaceBinding {
         self.session_workspace_binding
     }

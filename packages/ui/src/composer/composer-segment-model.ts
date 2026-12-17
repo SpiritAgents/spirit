@@ -941,7 +941,6 @@ function pushPlainTextPart(parts: MessageContentPart[], text: string): void {
   }
 }
 
-/** Parse wire-format user message text into text / element / PR diff / workspace file blocks. */
 export function parseMessageContentParts(content: string): MessageContentPart[] {
   if (!content) {
     return [];

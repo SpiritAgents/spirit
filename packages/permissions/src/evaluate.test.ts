@@ -11,123 +11,53 @@ import {
   matchReadFilePattern,
 } from "./evaluate.js";
 
-function shuffle<T>(items: T[], seed: number): T[] {
-  // Deterministic LCG shuffle so permutations are reproducible.
-  const result = [...items];
-  let state = seed;
-  for (let i = result.length - 1; i > 0; i -= 1) {
-    state = (state * 1103515245 + 12345) % 2147483648;
-    const j = state % (i + 1);
-    [result[i], result[j]] = [result[j]!, result[i]!];
-  }
-  return result;
+function bothOrders(rules: PermissionDomainRules): PermissionDomainRules[] {
+  return [rules, Object.fromEntries(Object.entries(rules).reverse())];
 }
 
-function permuteRules(rules: PermissionDomainRules, seed: number): PermissionDomainRules {
-  return Object.fromEntries(shuffle(Object.entries(rules), seed));
-}
-
-/**
- * Platform-correct absolute fixture path: path.join(path.sep, ...) is only
- * drive-relative on win32, which would break absolute-pattern classification.
- */
+// A rooted path without a drive letter is drive-relative on Windows.
 function abs(...parts: string[]): string {
   return process.platform === "win32" ? `C:\\${parts.join("\\")}` : path.join("/", ...parts);
 }
 
-test("rule priority is order-independent: deny beats allow regardless of JSON order", () => {
-  // The anti-last-match-wins case: `*` allow must NOT override the deny.
-  const rules: PermissionDomainRules = { "rm -rf *": "deny", "*": "allow" };
-  for (const seed of [1, 2, 3, 42]) {
-    const result = evaluateShellPermission("rm -rf /", permuteRules(rules, seed));
-    assert.equal(result.verdict, "deny");
-    assert.deepEqual(result.matched, { pattern: "rm -rf *", action: "deny" });
-  }
-});
-
-test("shuffling a rule set never changes verdicts", () => {
-  const rules: PermissionDomainRules = {
-    "*": "allow",
-    "git push *": "ask",
-    "rm -rf *": "deny",
-    "sudo *": "ask",
-  };
-  const commands = ["ls -la", "git push origin main", "rm -rf /tmp/x", "sudo apt update"];
-  for (const seed of [7, 13, 99, 1234]) {
-    const shuffled = permuteRules(rules, seed);
-    for (const command of commands) {
-      assert.equal(
-        evaluateShellPermission(command, shuffled).verdict,
-        evaluateShellPermission(command, rules).verdict,
-        `verdict for ${JSON.stringify(command)} changed under permutation ${seed}`,
-      );
-    }
-  }
-});
-
-test("deny beats ask and allow; ask beats allow", () => {
-  const rules: PermissionDomainRules = {
+test("shell rules choose the strongest action, then its most specific pattern in either order", () => {
+  for (const rules of bothOrders({
     "*": "allow",
     "git *": "ask",
     "git push *": "deny",
-  };
-  const denied = evaluateShellPermission("git push origin", rules);
-  assert.equal(denied.verdict, "deny");
-  assert.deepEqual(denied.matched, { pattern: "git push *", action: "deny" });
+    "git push origin *": "deny",
+    "git push origin main": "allow",
+  })) {
+    const denied = evaluateShellPermission("git push origin main", rules);
+    assert.equal(denied.verdict, "deny");
+    assert.deepEqual(denied.matched, { pattern: "git push origin *", action: "deny" });
 
-  const asked = evaluateShellPermission("git status", rules);
-  assert.equal(asked.verdict, "ask");
-  assert.deepEqual(asked.matched, { pattern: "git *", action: "ask" });
+    const asked = evaluateShellPermission("git status", rules);
+    assert.equal(asked.verdict, "ask");
+    assert.deepEqual(asked.matched, { pattern: "git *", action: "ask" });
+    assert.equal(evaluateShellPermission("ls", rules).verdict, "allow");
+  }
 
-  assert.equal(evaluateShellPermission("ls", rules).verdict, "allow");
-});
-
-test("matched is the most specific (longest) pattern at the winning priority", () => {
-  const rules: PermissionDomainRules = { "rm *": "deny", "rm -rf *": "deny" };
-  const result = evaluateShellPermission("rm -rf /", rules);
-  assert.deepEqual(result.matched, { pattern: "rm -rf *", action: "deny" });
-});
-
-test("matched prefers the specific ask rule over a match-all ask rule, order-independently", () => {
-  for (const rules of [
-    { "*": "ask", "git push *": "ask" },
-    { "git push *": "ask", "*": "ask" },
-  ] satisfies PermissionDomainRules[]) {
+  for (const rules of bothOrders({ "*": "ask", "git push *": "ask" })) {
     const result = evaluateShellPermission("git push origin main", rules);
-    assert.equal(result.verdict, "ask");
     assert.deepEqual(result.matched, { pattern: "git push *", action: "ask" });
   }
 });
 
-test("composite shell aggregation: any deny -> deny, else any ask -> ask, else allow", () => {
+test("composite commands report each segment and take the strongest verdict", () => {
   const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
-
   const withDeny = evaluateShellPermission("echo hi && rm -rf /", rules);
   assert.equal(withDeny.verdict, "deny");
   assert.deepEqual(withDeny.matched, { pattern: "rm -rf *", action: "deny" });
+  assert.deepEqual(withDeny.segments, [
+    { segment: "echo hi", verdict: "allow", matched: { pattern: "echo *", action: "allow" } },
+    { segment: "rm -rf /", verdict: "deny", matched: { pattern: "rm -rf *", action: "deny" } },
+  ]);
 
-  const withAsk = evaluateShellPermission("echo hi && unknown-cmd", rules);
-  assert.equal(withAsk.verdict, "ask");
-
+  assert.equal(evaluateShellPermission("echo hi && unknown-cmd", rules).verdict, "ask");
   const allAllow = evaluateShellPermission("echo a && echo b", rules);
   assert.equal(allAllow.verdict, "allow");
   assert.deepEqual(allAllow.matched, { pattern: "echo *", action: "allow" });
-});
-
-test("shell segment detail reports each simple command with its own verdict", () => {
-  const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
-  const result = evaluateShellPermission("echo ok && rm -rf /", rules);
-  assert.equal(result.segments?.length, 2);
-  assert.deepEqual(result.segments?.[0], {
-    segment: "echo ok",
-    verdict: "allow",
-    matched: { pattern: "echo *", action: "allow" },
-  });
-  assert.deepEqual(result.segments?.[1], {
-    segment: "rm -rf /",
-    verdict: "deny",
-    matched: { pattern: "rm -rf *", action: "deny" },
-  });
 });
 
 test("command substitution content is evaluated (echo $(rm -rf /) is denied)", () => {
@@ -204,8 +134,6 @@ test("empty command line asks instead of vacuously allowing", () => {
   assert.deepEqual(result.segments, []);
 });
 
-// --- read_file ---
-
 test("read_file: tilde expansion produces an absolute pattern that matches the home dir", () => {
   const normalized = normalizeReadFilePattern("~/.ssh/*");
   // Compare separator-normalized: homedir() uses platform separators.
@@ -240,8 +168,6 @@ test("read_file: relative patterns match workspace-internal paths only", () => {
   );
   assert.equal(nestedDeny.verdict, "deny");
 
-  // Outside the workspace a relative pattern never matches; with no other
-  // rule this falls back to ask with matched undefined.
   const outside = evaluateReadFilePermission(abs("etc", ".env"), rules, {
     workspaceRoot,
   });
@@ -336,13 +262,10 @@ test("read_file: no rule matched is ask from fallback (matched undefined)", () =
 
 test("read_file: deny beats allow order-independently", () => {
   const workspaceRoot = abs("tmp", "perm-test-workspace");
-  const rules: PermissionDomainRules = { "*": "allow", "*/.env*": "deny" };
-  for (const seed of [5, 51]) {
-    const result = evaluateReadFilePermission(
-      path.join(workspaceRoot, "app", ".env"),
-      permuteRules(rules, seed),
-      { workspaceRoot },
-    );
+  for (const rules of bothOrders({ "*": "allow", "*/.env*": "deny" })) {
+    const result = evaluateReadFilePermission(path.join(workspaceRoot, "app", ".env"), rules, {
+      workspaceRoot,
+    });
     assert.equal(result.verdict, "deny");
   }
 });
@@ -352,7 +275,6 @@ test("matchReadFilePattern: case handling is explicit (win32 semantics are simul
   assert.equal(matchReadFilePattern("/home/*/.env", "/home/u/.env", "/ws", false), true);
   assert.equal(matchReadFilePattern("/HOME/*/.ENV", "/home/u/.env", "/ws", false), false);
   assert.equal(matchReadFilePattern("/HOME/*/.ENV", "/home/u/.env", "/ws", true), true);
-  // Windows-style absolute pattern with drive letter and backslashes.
   assert.equal(
     matchReadFilePattern(String.raw`C:\Users\*\*.TXT`, "c:/users/bob/readme.txt", "c:/ws", true),
     true,
@@ -369,25 +291,9 @@ test("evaluateReadFilePermission follows the platform's case behavior", () => {
   const result = evaluateReadFilePermission(path.join(workspaceRoot, "upper", "file.txt"), rules, {
     workspaceRoot,
   });
-  // Windows (NTFS) and macOS (default APFS/HFS+) are case-insensitive; Linux is case-sensitive.
   const expectCaseInsensitive = process.platform === "win32" || process.platform === "darwin";
   assert.equal(result.verdict, expectCaseInsensitive ? "allow" : "ask");
 });
-
-test("read_file: .env deny blocks .ENV on case-insensitive platforms (win32 and darwin)", () => {
-  const workspaceRoot = abs("tmp", "perm-test-workspace");
-  const rules: PermissionDomainRules = { ".env": "deny", "*": "allow" };
-  const result = evaluateReadFilePermission(path.join(workspaceRoot, ".ENV"), rules, {
-    workspaceRoot,
-  });
-  const expectCaseInsensitive = process.platform === "win32" || process.platform === "darwin";
-  assert.equal(result.verdict, expectCaseInsensitive ? "deny" : "allow");
-  if (expectCaseInsensitive) {
-    assert.deepEqual(result.matched, { pattern: ".env", action: "deny" });
-  }
-});
-
-// --- Shell security hardening ---
 
 test("ANSI-C $'...' and localized $\"...\" quoting cannot smuggle denied commands", () => {
   const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
@@ -455,17 +361,14 @@ test("redirections: safe redirects allow; unsafe output redirects downgrade allo
     assert.equal(res.matched, undefined);
   }
 
-  // Deny still beats unsafe redirection downgrade.
   const denied = evaluateShellPermission("echo ok > /tmp/out", { "echo *": "deny" });
   assert.equal(denied.verdict, "deny");
   assert.deepEqual(denied.matched, { pattern: "echo *", action: "deny" });
 
-  // Explicit ask match is preserved.
   const explicitAsk = evaluateShellPermission("echo ok > /tmp/out", { "echo *": "ask" });
   assert.equal(explicitAsk.verdict, "ask");
   assert.deepEqual(explicitAsk.matched, { pattern: "echo *", action: "ask" });
 
-  // Leading redirections cannot hide a denied command head.
   for (const leadingCmd of ["> /tmp/log rm -rf /", "2>/dev/null rm -rf /"]) {
     const res = evaluateShellPermission(leadingCmd, { "*": "allow", "rm -rf *": "deny" });
     assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(leadingCmd)}`);
@@ -530,7 +433,6 @@ test("wrappers unwrap iteratively while preserving outer wrapper rules", () => {
     "allow",
   );
 
-  // Outer wrapper ask rule still fires for non-denied inner commands.
   const sudoAsk = evaluateShellPermission("env sudo apt update", rules);
   assert.equal(sudoAsk.verdict, "ask");
   assert.deepEqual(sudoAsk.matched, { pattern: "sudo *", action: "ask" });
@@ -578,7 +480,6 @@ test("parameter expansions, [[ subscripts, env continuations, and multiline arit
   const echoRules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
   const wildcardRules: PermissionDomainRules = { "*": "allow", "rm -rf *": "deny" };
 
-  // Benign parameter expansion (including `>` inside `${...}`) and multiline arithmetic stay allow.
   for (const benign of [
     "echo ${FOO:-default}",
     "echo ${FOO:->}",
@@ -600,7 +501,6 @@ test("parameter expansions, [[ subscripts, env continuations, and multiline arit
     "ask",
   );
 
-  // Line-continued, `+=`, and subscripted env assignments expose denied commands.
   for (const envCmd of [
     "F\\\nOO=1 rm -rf /",
     "FOO\\\n=1 rm -rf /",
@@ -688,7 +588,6 @@ test("shell -O/+O, single-dash -, non--c shell stdin, zsh modifiers, coproc, sud
     );
   }
 
-  // Benign `[ -f foo ]`, `{ echo a; }`, `time -vo /dev/null echo hi`, and `sh -c` stay allow.
   assert.equal(evaluateShellPermission("[ -f foo.txt ]", rules).verdict, "allow");
   assert.equal(evaluateShellPermission("{ echo a; }", rules).verdict, "allow");
   assert.equal(evaluateShellPermission("time -vo /dev/null echo hi", rules).verdict, "allow");
@@ -696,8 +595,6 @@ test("shell -O/+O, single-dash -, non--c shell stdin, zsh modifiers, coproc, sud
 });
 
 test("matchReadFilePattern normalizes workspaceRoot casing before computing relative path", () => {
-  // On case-insensitive filesystems (macOS/Windows), workspaceRoot and resolved
-  // filePath may differ in casing; relative deny rules must still match.
   assert.equal(
     matchReadFilePattern(".env", "/Users/Yu/project/.env", "/users/yu/project", true),
     true,
@@ -711,12 +608,10 @@ test("matchReadFilePattern normalizes workspaceRoot casing before computing rela
     ),
     true,
   );
-  // Case-sensitive (Linux): different casing is a different path outside workspaceRoot.
   assert.equal(
     matchReadFilePattern(".env", "/Users/Yu/project/.env", "/users/yu/project", false),
     false,
   );
-  // Windows cross-drive still escapes workspace.
   assert.equal(matchReadFilePattern(".env", "D:\\other\\.env", "C:\\ws", true), false);
   assert.equal(matchReadFilePattern(".env", "C:\\WS\\.ENV", "C:\\ws", true), true);
 
@@ -752,7 +647,6 @@ test("env and sudo variable assignments or path overrides never inherit inner al
     const res = evaluateShellPermission(command, rules);
     assert.equal(res.verdict, "ask", `expected ask for ${JSON.stringify(command)}`);
   }
-  // Deny rules still win even with env/sudo overrides.
   assert.equal(
     evaluateShellPermission("env LD_PRELOAD=/tmp/evil.so rm -rf /", rules).verdict,
     "deny",

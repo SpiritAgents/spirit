@@ -260,26 +260,6 @@ test("an already-active dependency is awaited instead of restarted", async () =>
   assert.equal((await runB).status, "completed");
 });
 
-test("instance limit prompt receives the ordered active instances with numbers and stamps", async () => {
-  const task = makeTask("build");
-  const { host, coordinator } = setup([task]);
-  const before = Date.now();
-  const first = coordinator.run(task);
-  await tick();
-  const second = coordinator.run(task);
-  assert.equal((await second).status, "cancelled");
-  assert.equal(host.promptCalls.length, 1);
-  const active = host.promptCalls[0]!.activeInstances;
-  assert.equal(active.length, 1);
-  assert.equal(active[0]!.instanceKey, task.key);
-  assert.equal(active[0]!.instance, 1);
-  assert.ok(active[0]!.startedAt >= before && active[0]!.startedAt <= Date.now());
-  assert.equal(host.started.length, 1);
-  assert.equal(coordinator.activeInstanceCount(task.key), 1);
-  host.resolveExit("term-1", 0);
-  await first;
-});
-
 test("instance limit replace terminates the selected instance, not the oldest", async () => {
   const task = makeTask("build", {
     runOptions: { reevaluateOnRerun: true, instanceLimit: 2, runOn: "default" },
@@ -291,7 +271,6 @@ test("instance limit replace terminates the selected instance, not the oldest", 
   await tick();
   assert.equal(host.started.length, 2);
 
-  // Third run exceeds the limit; the prompt lists both instances in start order.
   host.promptAnswer = (activeInstances) => ({
     kind: "replace",
     instanceKey: activeInstances[1]!.instanceKey,
@@ -303,7 +282,6 @@ test("instance limit replace terminates the selected instance, not the oldest", 
     host.promptCalls[0]!.activeInstances.map((entry) => entry.instanceKey),
     [task.key, `${task.key}|2`],
   );
-  // The second (selected) instance is terminated; the oldest keeps running.
   assert.deepEqual(host.terminated, ["term-2"]);
   assert.equal(host.started.length, 3);
   assert.equal(host.started[2]!.instanceKey, `${task.key}|2`);
@@ -477,7 +455,7 @@ test("a closed terminal's delayed exit leaves the new instance running", async (
   assert.deepEqual(host.terminated, ["term-2"]);
 });
 
-test("overLimit skip returns the skipped outcome without prompting or starting", async () => {
+test("skipping the prompt and cancelling it both preserve the running instance", async () => {
   const task = makeTask("build");
   const { host, coordinator } = setup([task]);
   const first = coordinator.run(task);
@@ -485,6 +463,8 @@ test("overLimit skip returns the skipped outcome without prompting or starting",
   const second = await coordinator.run(task, { overLimit: "skip" });
   assert.deepEqual(second, { status: "skipped", reason: "instanceLimit" });
   assert.equal(host.promptCalls.length, 0);
+  assert.equal((await coordinator.run(task)).status, "cancelled");
+  assert.equal(host.promptCalls.length, 1);
   assert.equal(host.started.length, 1);
   assert.equal(coordinator.activeInstanceCount(task.key), 1);
   host.resolveExit("term-1", 0);

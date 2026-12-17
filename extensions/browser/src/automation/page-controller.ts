@@ -149,9 +149,6 @@ export class PageController {
     return this.dialogStore;
   }
 
-  // ---------------------------------------------------------------------------
-  // Events
-
   private handleEvent(method: string, params: Record<string, unknown>): void {
     switch (method) {
       case "Page.frameNavigated": {
@@ -370,9 +367,6 @@ export class PageController {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Navigation
-
   state(): Promise<PageState> {
     return this.host.getState();
   }
@@ -442,9 +436,6 @@ export class PageController {
     visit(frameTree);
     return frames;
   }
-
-  // ---------------------------------------------------------------------------
-  // Reading
 
   private requireFrameId(requested: string | undefined): string {
     const frameId = requested ?? this.mainFrameId;
@@ -761,9 +752,6 @@ export class PageController {
     return { value: response.exceptionDetails ? undefined : response.result.value };
   }
 
-  // ---------------------------------------------------------------------------
-  // Diagnostics
-
   consoleMessages(options: { level?: ConsoleLevel; limit: number }): {
     messages: ConsoleEntry[];
     truncated: boolean;
@@ -864,9 +852,6 @@ export class PageController {
     return dialog;
   }
 
-  // ---------------------------------------------------------------------------
-  // Input
-
   requireRef(ref: string): ElementRefTarget {
     const target = this.refs.resolve(ref);
     if (!target) {
@@ -908,7 +893,6 @@ export class PageController {
     return response.result.value as T;
   }
 
-  /** Runs one in-page input action on an element; see ./page-input.ts. */
   private async input<T = unknown>(
     ref: string,
     action: string,
@@ -1129,7 +1113,6 @@ export class PageController {
     });
   }
 
-  /** Calls a function on an element and returns the element it returns as a remote object. */
   private async callOnObject(
     target: ElementRefTarget,
     functionDeclaration: string,

@@ -14,12 +14,10 @@ const BEDROCK_SIGV4_SERVICE = "bedrock";
 const BEDROCK_TOKEN_EXPIRES_SECONDS = 43_200; // 12h max for Bedrock short-term API keys
 const BEDROCK_TOKEN_REFRESH_MARGIN_MS = 10 * 60 * 1000;
 
-/** Matches Bedrock Mantle OpenAI model IDs (frontier and OSS, e.g. `openai.gpt-5.5`, `openai.gpt-oss-120b`). */
 export function isBedrockMantleOpenAiModel(modelId: string): boolean {
   return /^openai\.gpt-/iu.test(modelId.trim());
 }
 
-/** Derives the default Bedrock Mantle OpenAI-compatible Responses base URL for an AWS region. */
 export function bedrockMantleApiBaseFromRegion(region: string): string {
   const normalized = normalizeAwsRegion(region);
   return `https://bedrock-mantle.${normalized}.api.aws/openai/v1`;

@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Structural no-vendor-runtime check:
- * 1. Dynamically discovers workspace packages from `pnpm-workspace.yaml` (excluding
- *    `extensions/providers/*`, which is the designated home for provider SDKs and vendor logic)
- *    and verifies zero provider SDK dependencies in package manifests (`packages/provider` may
- *    keep optional peer/dev SDK dependencies for opt-in `src/presets/*` only).
- * 2. Scans `src/` and `electron/` across every discovered non-provider workspace package for
- *    forbidden provider SDK imports, `provider-presets` imports, legacy vendor tokens, and
- *    `extensionId` / `providerId` identity branching against built-in provider IDs.
- *
- * Dependency-free (`node:fs`, `node:path`, `node:url` only); wired into `pnpm run test:checks`.
- */
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,22 +16,15 @@ const FORBIDDEN_SDK_PATTERNS = [
   /^google-auth-library$/,
 ];
 
-/**
- * Explicit, documented exclusions from the dynamically discovered workspace package set:
- * - `extensions/providers/*`: intentional home for vendor SDKs and provider-specific runtime code.
- * - `packages/provider` manifest: runtime `dependencies` MUST remain SDK-free, while
- *   `peerDependencies` / `devDependencies` may reference SDKs for opt-in `src/presets/*`.
- * - `packages/provider/src/presets/` and `packages/provider/src/model-knowledge/`:
- *   opt-in reusable protocol presets and read-only model knowledge metadata.
- * - `packages/eval`: evaluation harness synthesizes dry-run configs (`built-in/custom`) and
- *   per-provider benchmark options; still checked for manifest SDK deps, SDK imports, and legacy tokens.
- */
+// Provider extensions own vendor SDKs. The shared contract can only use SDKs
+// as development or peer dependencies for opt-in presets.
 const PROVIDER_EXTENSIONS_PREFIX = "extensions/providers/";
 const MANIFEST_RUNTIME_ONLY_PACKAGES = new Set(["packages/provider"]);
 const SOURCE_EXCLUDED_PATH_PREFIXES = [
   "packages/provider/src/presets/",
   "packages/provider/src/model-knowledge/",
 ];
+// The eval harness builds provider-specific benchmark inputs.
 const PROVIDER_BRANCH_EXCLUDED_PACKAGES = new Set(["packages/eval"]);
 const SOURCE_SUBDIRS = ["src", "electron", "app"];
 const SKIP_SCAN_DIRS = new Set(["node_modules", "dist", "dist-electron", ".next", "target"]);
@@ -74,9 +55,6 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Parse the `packages:` sequence from `pnpm-workspace.yaml` without external YAML dependencies.
- */
 export function parseWorkspacePatterns(yamlText) {
   const patterns = [];
   let inPackages = false;
@@ -107,9 +85,6 @@ export function parseWorkspacePatterns(yamlText) {
   return patterns;
 }
 
-/**
- * Discover all non-provider workspace packages from `pnpm-workspace.yaml`.
- */
 export function discoverWorkspaceHostPackages(repoRoot) {
   const workspacePath = join(repoRoot, "pnpm-workspace.yaml");
   if (!existsSync(workspacePath)) {
@@ -208,7 +183,6 @@ export function runVendorRuntimeCheck(repoRoot = defaultRepoRoot) {
     );
   }
 
-  // 1. Package manifest dependency check across all dynamically discovered non-provider packages.
   for (const pkgRelDir of hostPackages) {
     const pkgPath = join(repoRoot, pkgRelDir, "package.json");
     if (!existsSync(pkgPath)) {
@@ -233,7 +207,6 @@ export function runVendorRuntimeCheck(repoRoot = defaultRepoRoot) {
     }
   }
 
-  // 2 & 3. Source import + provider/extension branching + legacy vendor token checks.
   const providerIds = listBuiltInProviderIds(repoRoot);
   const providerIdAlternation = providerIds.map(escapeRegExp).join("|");
 

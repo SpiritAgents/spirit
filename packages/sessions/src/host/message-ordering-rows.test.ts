@@ -50,90 +50,35 @@ test("stripRedundantThinkingFromMessageAux removes duplicate or leaked reasoning
   );
 });
 
-test("shouldHideEmptyPendingAssistantSnapshot keeps live thinking rows visible", () => {
-  const emptyPending: ConversationMessageSnapshot = {
+test("shows live thinking after completed tools and hides placeholders before later tools", () => {
+  const pending: ConversationMessageSnapshot = {
     id: 1,
     role: "assistant",
     content: "",
     pending: true,
   };
-
-  assert.equal(shouldHideEmptyPendingAssistantSnapshot(emptyPending), true);
-  assert.equal(
-    shouldHideEmptyPendingAssistantSnapshot(emptyPending, {
-      kind: "thinking",
-      statusText: "| Thinking…",
-    }),
-    false,
-  );
-});
-
-test("shouldHideEmptyPendingAssistantSnapshot hides ghost row when tool follows", () => {
-  const messages: ConversationMessageSnapshot[] = [
-    { id: 0, role: "user", content: "hi", pending: false },
-    {
-      id: 1,
-      role: "assistant",
-      content: "",
-      pending: true,
+  const tool: ConversationMessageSnapshot = {
+    id: 2,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: {
+      toolCallId: "t1",
+      toolName: "glob",
+      phase: "succeeded",
+      headline: "Listed",
+      detailLines: [],
     },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      pending: false,
-      tool: {
-        toolCallId: "t1",
-        toolName: "glob",
-        phase: "running",
-        headline: "Listed",
-        detailLines: [],
-      },
-    },
-  ];
-
+  };
+  const thinking = { kind: "thinking", statusText: "| Thinking…" } as const;
+  assert.equal(shouldHideEmptyPendingAssistantSnapshot(pending), true);
+  assert.equal(shouldHideEmptyPendingAssistantSnapshot(pending, thinking), false);
   assert.equal(
-    shouldHideEmptyPendingAssistantSnapshot(
-      messages[1],
-      { kind: "thinking", statusText: "| Thinking…" },
-      messages,
-      1,
-    ),
+    shouldHideEmptyPendingAssistantSnapshot(pending, thinking, [pending, tool], 0),
     true,
   );
-});
-
-test("shouldHideEmptyPendingAssistantSnapshot keeps pending row between tool batches", () => {
-  const messages: ConversationMessageSnapshot[] = [
-    { id: 0, role: "user", content: "hi", pending: false },
-    {
-      id: 1,
-      role: "assistant",
-      content: "",
-      pending: false,
-      tool: {
-        toolCallId: "t1",
-        toolName: "glob",
-        phase: "succeeded",
-        headline: "Listed",
-        detailLines: [],
-      },
-    },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      pending: true,
-    },
-  ];
-
   assert.equal(
-    shouldHideEmptyPendingAssistantSnapshot(
-      messages[2],
-      { kind: "thinking", statusText: "| Thinking…" },
-      messages,
-      2,
-    ),
+    shouldHideEmptyPendingAssistantSnapshot(pending, thinking, [tool, pending], 1),
     false,
   );
 });

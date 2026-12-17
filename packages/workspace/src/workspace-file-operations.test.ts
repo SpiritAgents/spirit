@@ -6,26 +6,10 @@ import { test } from "vitest";
 
 import {
   createWorkspaceEntry,
-  isDescendantOrSelf,
   moveWorkspaceEntry,
   renameWorkspaceEntry,
   trashWorkspaceEntry,
-  validateEntryName,
 } from "./workspace-file-operations.js";
-
-test("validateEntryName rejects empty and path separators", () => {
-  assert.throws(() => validateEntryName(""), /Invalid file name|无效文件名/u);
-  assert.throws(() => validateEntryName("foo/bar"), /Invalid file name|无效文件名/u);
-  assert.throws(() => validateEntryName(".."), /Invalid file name|无效文件名/u);
-  assert.doesNotThrow(() => validateEntryName("App.tsx"));
-});
-
-test("isDescendantOrSelf detects self and nested paths", () => {
-  assert.equal(isDescendantOrSelf("src", "src"), true);
-  assert.equal(isDescendantOrSelf("src", "src/components"), true);
-  assert.equal(isDescendantOrSelf("src/components", "src"), false);
-  assert.equal(isDescendantOrSelf("", "src"), false);
-});
 
 test("createWorkspaceEntry rejects duplicate names and invalid names", async () => {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-ws-create-reject-"));
@@ -36,10 +20,12 @@ test("createWorkspaceEntry rejects duplicate names and invalid names", async () 
       () => createWorkspaceEntry(workspaceRoot, "", "exists.txt", "file"),
       /already exists|已存在同名/u,
     );
-    await assert.rejects(
-      () => createWorkspaceEntry(workspaceRoot, "", "bad/name", "file"),
-      /Invalid file name|无效文件名/u,
-    );
+    for (const invalid of ["", "..", "bad/name"]) {
+      await assert.rejects(
+        () => createWorkspaceEntry(workspaceRoot, "", invalid, "file"),
+        /Invalid file name|无效文件名/u,
+      );
+    }
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -73,7 +59,7 @@ test("renameWorkspaceEntry supports case-only renames", async () => {
   }
 });
 
-test("renameWorkspaceEntry still rejects renaming onto a different existing file", async () => {
+test("renaming a file cannot overwrite a different file", async () => {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-ws-rename-conflict-"));
   await writeFile(path.join(workspaceRoot, "a.txt"), "a", "utf8");
   await writeFile(path.join(workspaceRoot, "b.txt"), "b", "utf8");

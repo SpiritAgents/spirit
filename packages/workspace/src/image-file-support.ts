@@ -42,11 +42,7 @@ const SVG_SNIFF_BYTES = 8192;
 const SVG_TEXT_PATTERN =
   /^\uFEFF?\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:(?:<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(?:\[[\s\S]*?\][^>[]*)?>)\s*)*<svg[\s>]/iu;
 
-/**
- * Image detection for host-side preview surfaces (e.g. Desktop Markdown / file preview), where the
- * bytes stay local as a data URL. Unlike detectSupportedImageFile this also accepts SVG, which must
- * not be sent to model transports but renders fine in an <img> element.
- */
+/** Host previews can render SVG locally. Use detectSupportedImageFile for model transports. */
 export function detectPreviewableImageFile(
   filePath: string,
   bytes: Uint8Array,

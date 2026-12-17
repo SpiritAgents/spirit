@@ -65,27 +65,24 @@ type Lazy = import("./type-query").Foo;
   ]);
 });
 
-test("findIntraPackageCycles catches new relative, re-export, and @/ alias cycles while ignoring type-only edges", () => {
+test("detects relative, re-export, and alias cycles but ignores type-only edges", () => {
   const root = mkdtempSync(join(tmpdir(), "spirit-cycles-"));
   try {
     writeFixture(root, "packages/demo/package.json", JSON.stringify({ name: "@spiritagent/demo" }));
     writeFixture(root, "packages/demo/src/a.ts", `import { b } from "./b.js";\nexport const a = b;\n`);
     writeFixture(root, "packages/demo/src/b.ts", `export { a } from "./a.js";\nexport const b = 1;\n`);
-    // Type-only back-edge must NOT form a cycle.
     writeFixture(root, "packages/demo/src/t1.ts", `import { t2 } from "./t2.js";\nexport const t1 = t2;\n`);
     writeFixture(
       root,
       "packages/demo/src/t2.ts",
       `import { type T1 } from "./t1.js";\nexport const t2 = 1;\nexport type T2 = T1;\n`,
     );
-    // @/ alias cycle inside apps/web.
     writeFixture(root, "apps/web/package.json", JSON.stringify({ name: "@spiritagent/web" }));
     writeFixture(root, "apps/web/src/x.tsx", `import { y } from "@/y";\nexport const x = y;\n`);
     writeFixture(root, "apps/web/src/y.tsx", `import { x } from "@/x";\nexport const y = x;\n`);
 
     const result = findIntraPackageCycles(root, []);
     assert.equal(result.violations.length, 2);
-    // Relative root path must produce identical cycle detection results.
     const relResult = findIntraPackageCycles(relative(process.cwd(), root), []);
     assert.deepEqual(relResult.violations, result.violations);
     assert.ok(
@@ -101,7 +98,7 @@ test("findIntraPackageCycles catches new relative, re-export, and @/ alias cycle
   }
 });
 
-test("findIntraPackageCycles allows baseline allowlist entries and flags expansion of an allowlisted group", () => {
+test("permits existing cycles to shrink but rejects expansion", () => {
   const root = mkdtempSync(join(tmpdir(), "spirit-cycles-allowlist-"));
   try {
     writeFixture(root, "packages/demo/package.json", JSON.stringify({ name: "@spiritagent/demo" }));
@@ -114,14 +111,12 @@ test("findIntraPackageCycles allows baseline allowlist entries and flags expansi
     assert.equal(allowed.detected.length, 1);
     assert.equal(allowed.detected[0].allowlisted, true);
 
-    // Expanding the cycle to include c.ts must fail even though a.ts and b.ts were allowlisted.
     writeFixture(root, "packages/demo/src/b.ts", `import { c } from "./c.js";\nexport const b = c;\n`);
     writeFixture(root, "packages/demo/src/c.ts", `import { a } from "./a.js";\nexport const c = a;\n`);
     const expanded = findIntraPackageCycles(root, baseline);
     assert.equal(expanded.violations.length, 1);
     assert.match(expanded.violations[0], /packages\/demo\/src\/c\.ts/);
 
-    // Removing the cycle completely still passes (no merge-order fragility).
     writeFixture(root, "packages/demo/src/c.ts", `export const c = 1;\n`);
     const cleaned = findIntraPackageCycles(root, baseline);
     assert.deepEqual(cleaned.violations, []);
@@ -198,7 +193,6 @@ test("runDomainBoundaryChecks rejects extension runtime deps on extension-toolki
       "extensions/demo/src/ui/good.tsx",
       `import { deriveOAuthAuthorizationViewModel } from "@spiritagent/oauth/ui";\nexport const good = deriveOAuthAuthorizationViewModel;\n`,
     );
-    // devDependencies alone (for authoring CLI usage) with no src/ import must be allowed.
     writeFixture(
       root,
       "extensions/dev-only/package.json",

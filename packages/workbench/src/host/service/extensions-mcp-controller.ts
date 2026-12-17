@@ -1081,8 +1081,7 @@ export class ExtensionsMcpController {
     this.extensionWarmup.schedule(trigger, {
       collectSystemPrompts: () => this.collectExtensionSystemPrompts(),
       refreshExtensionsListFull: async () => {
-        // Perform disk/network marketplace and extension reads outside `runSerialized` so
-        // background warmup never blocks user-initiated workspace switches or commands.
+        // Keep marketplace I/O outside the queue so workspace switches can proceed.
         const loaded = await this.loadExtensionsListData();
         await this.ctx.runSerialized(
           () => this.applyExtensionsListData(loaded),
@@ -1090,8 +1089,7 @@ export class ExtensionsMcpController {
         );
       },
       dispatchEvent: (event) => this.dispatchExtensionEvent(event),
-      // Daemon sessions resolve extension prompts and MCP directly during session creation,
-      // so background warmup does not need to rebuild the attached remote runtime wrapper.
+      // The daemon resolves extension prompts and MCP when creating the session.
       applyWarmupToRuntime: async () => {},
       emitSnapshotUpdate: () => this.ctx.runtime.emitLiveSnapshotUpdate(),
     });

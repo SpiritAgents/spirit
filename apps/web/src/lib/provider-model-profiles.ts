@@ -199,10 +199,6 @@ function inspectedModelToPickerProfile(
   };
 }
 
-/**
- * Converts inspected provider instances (from `provider.listInstances`) into neutral
- * `ModelPickerModelProfile[]` entries for pickers and settings.
- */
 export function buildNeutralPickerModels(
   instances: readonly ProviderInspectedInstanceDto[] | undefined,
   options?: { includeUnavailable?: boolean },

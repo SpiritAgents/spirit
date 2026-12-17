@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -11,9 +10,9 @@ import {
 } from "@spiritagent/sessions/host/remote-runtime";
 import { setSpiritDataDirOverride } from "@spiritagent/sessions/host/storage";
 
+import { closeSessionStore, createDaemonData } from "../../server/test/daemon-data.js";
+import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
 import { DesktopHostService } from "../src/host/service.js";
-
-let nextToolCallNumber = 0;
 
 export interface ScriptedToolCall {
   id?: string;
@@ -65,75 +64,19 @@ export interface DaemonHostHarness {
   close: () => Promise<void>;
 }
 
-function modelResponse(reply: ScriptedModelReply): Response {
-  const tools = reply.tools ?? [];
-  const delta = tools.length
-    ? {
-        tool_calls: tools.map((tool, index) => ({
-          index,
-          id: tool.id ?? `call-${tool.name}-${(nextToolCallNumber += 1)}`,
-          type: "function",
-          function: { name: tool.name, arguments: JSON.stringify(tool.arguments) },
-        })),
-      }
-    : { content: reply.text ?? "" };
-  const chunk = {
-    id: "fixture-completion",
-    object: "chat.completion.chunk",
-    created: 0,
-    model: "fixture-model",
-    choices: [{ index: 0, delta, finish_reason: tools.length ? "tool_calls" : "stop" }],
-    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-  };
-  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
-/**
- * A Workbench host talking to a real daemon that runs in this process on a temp data dir.
- * The model is scripted: `model(request, index)` returns `{ text }` or `{ tools }`; by default
- * every request is answered with "ok". Nothing here leaves the loopback interface.
- */
 export async function startDaemonHost(
   options: DaemonHostHarnessOptions = {},
 ): Promise<DaemonHostHarness> {
-  // The daemon puts a local IPC socket under the data dir, which bounds the path length.
-  const root = mkdtempSync(path.join(tmpdir(), "dh-"));
-  const dataDir = path.join(root, "d");
-  const workspaceRoot = path.join(root, "w");
-  mkdirSync(dataDir);
-  mkdirSync(workspaceRoot);
-  writeFileSync(
-    path.join(dataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "fixture",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          manualModels: [{ name: "fixture-model" }],
-        },
-      ],
-      activeModel: { providerId: "fixture", name: "fixture-model" },
-    }),
-  );
+  const { root, dataDir, workspaceRoot } = await createDaemonData();
 
   const harness = {
     root,
     dataDir,
     workspaceRoot,
-    /** Every model request, in order. */
     modelRequests: [] as ScriptedModelRequest[],
-    /** URL of every streaming model request, in order. */
     modelRequestUrls: [] as string[],
-    /** Every RPC the Workbench sent to the daemon, in order. */
     rpcCalls: [] as Array<{ method: string; params: any }>,
     model: options.model ?? (() => ({ text: "ok" })),
-    /** Title the model generates for a session; empty keeps the seeded one. */
     title: "",
     daemon: undefined as Awaited<ReturnType<typeof startDaemon>> | undefined,
     service: undefined as unknown as DesktopHostService,
@@ -141,30 +84,24 @@ export async function startDaemonHost(
     snapshot: undefined as unknown as Awaited<ReturnType<DesktopHostService["bootstrap"]>>,
   } as DaemonHostHarness;
 
+  let nextToolCallNumber = 0;
   setSpiritDataDirOverride(dataDir);
   setLlmFetchTransportOverrideForTests(async (url, init) => {
     const request = JSON.parse(String(init?.body)) as ScriptedModelRequest;
     if (request.stream !== true) {
-      // The only non-streaming request is the one that names a session. An empty answer keeps
-      // the title the daemon derived from the first message.
-      return Response.json({
-        id: "fixture-title",
-        object: "chat.completion",
-        created: 0,
-        model: "fixture-model",
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: JSON.stringify({ title: harness.title }) },
-            finish_reason: "stop",
-          },
-        ],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      });
+      // An empty title preserves the seed from the first user message.
+      return jsonSchemaResponse({ title: harness.title });
     }
     harness.modelRequests.push(request);
     harness.modelRequestUrls.push(String(url));
-    return modelResponse(await harness.model(request, harness.modelRequests.length - 1));
+    const { text, tools } = await harness.model(request, harness.modelRequests.length - 1);
+    return response(
+      text ?? "",
+      tools?.map((tool) => ({
+        ...tool,
+        id: tool.id ?? `call-${tool.name}-${(nextToolCallNumber += 1)}`,
+      })),
+    );
   });
 
   async function startDaemonProcess() {
@@ -187,7 +124,7 @@ export async function startDaemonHost(
     harness.client = client;
     const service = new DesktopHostService();
     // Startup side work that is not about sessions; some of it would reach the network.
-    const controllers = (service as any).controllers;
+    const controllers = service["controllers"];
     controllers.extensionsMcp.scheduleExtensionWarmup = () => {};
     controllers.automationsTasks.startDreamCollectorMonitorIfNeeded = () => {};
     controllers.automationsTasks.startAutomationSchedulerMonitorIfNeeded = () => {};
@@ -196,22 +133,26 @@ export async function startDaemonHost(
     return service;
   }
 
-  async function stopService() {
+  async function stopHost() {
     const service = harness.service as DesktopHostService | undefined;
     harness.service = undefined as unknown as DesktopHostService;
-    await service?.shutdown();
-    await closeSharedDesktopServerClient();
+    try {
+      // Resume hooks can still be making RPCs when the timeline has settled.
+      await service?.["controllers"].runtime["sessionStartQueue"].drain();
+      await service?.shutdown();
+    } finally {
+      await closeSharedDesktopServerClient();
+      await harness.daemon?.close();
+      closeSessionStore(dataDir);
+    }
   }
 
-  /** Stops the Workbench and the daemon, then starts both again on the same data dir. */
   harness.restart = async () => {
-    await stopService();
-    await harness.daemon?.close();
+    await stopHost();
     await startDaemonProcess();
     return startService();
   };
 
-  /** RPCs of one method sent since `since` (an index into `rpcCalls`). */
   harness.rpc = (method, since = 0) =>
     harness.rpcCalls.slice(since).filter((entry) => entry.method === method);
 
@@ -267,7 +208,6 @@ export async function startDaemonHost(
     }
   };
 
-  /** Submits a user turn in the active (or the named) session and waits until it settled. */
   harness.turn = async (text, sessionId) => {
     await harness.service.submitUserTurn({
       text,
@@ -278,8 +218,7 @@ export async function startDaemonHost(
 
   harness.close = async () => {
     try {
-      await stopService();
-      await harness.daemon?.close();
+      await stopHost();
     } finally {
       setLlmFetchTransportOverrideForTests(undefined);
       setSpiritDataDirOverride(undefined);

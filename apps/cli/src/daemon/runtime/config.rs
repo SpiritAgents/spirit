@@ -136,8 +136,6 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    // --------------------------------------------------------- metadata
-
     pub fn activate_skill(&mut self, skill: ActiveSkillPayload) -> Result<()> {
         self.call_daemon("session.activateSkill", Some(json!({ "skill": skill })))?;
         Ok(())

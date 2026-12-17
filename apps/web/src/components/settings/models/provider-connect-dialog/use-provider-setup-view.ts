@@ -146,7 +146,6 @@ export function useProviderSetupView({
     void runSetupView(signal);
   });
 
-  // Auto-launch setupView when contribution declares one
   useEffect(() => {
     if (!open || !setupView || initialPhaseProp === "models" || phase !== "setup-view") {
       return;
@@ -158,7 +157,6 @@ export function useProviderSetupView({
     };
   }, [initialPhaseProp, open, phase, setupView]);
 
-  // Cancel any in-flight setupView when dialog closes or unmounts
   useEffect(() => {
     if (!open) {
       return;

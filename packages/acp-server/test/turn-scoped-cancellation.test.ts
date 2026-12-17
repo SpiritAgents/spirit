@@ -13,6 +13,7 @@ import {
 } from "@spiritagent/server";
 import { ServerRpcClient } from "@spiritagent/server/client";
 
+import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
 import { AcpDaemonConnection } from "../src/daemon-client.js";
 import { SessionManager } from "../src/session-manager.js";
 import { createDaemonTestFixture } from "./fixtures/daemon-fixture.js";
@@ -29,20 +30,6 @@ afterEach(async () => {
     closeSocket();
   }
 });
-
-function chatResponse(text: string): Response {
-  return new Response(
-    `data: ${JSON.stringify({
-      id: "turn-cancel-resp",
-      object: "chat.completion.chunk",
-      created: 0,
-      model: "fixture-model",
-      choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
-    })}\n\ndata: [DONE]\n\n`,
-    { headers: { "Content-Type": "text/event-stream" } },
-  );
-}
 
 function extractLastUserPrompt(body: Record<string, unknown>): string {
   const messages = Array.isArray(body["messages"])
@@ -133,16 +120,16 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       if (body["response_format"]) {
-        return chatResponse(JSON.stringify({ title: "Shared Session" }));
+        return jsonSchemaResponse({ title: "Shared Session" });
       }
       const prompt = extractLastUserPrompt(body);
       observedPrompts.push(prompt);
       if (prompt.includes("CLIENT_A_TURN")) {
         releaseTurnAStarted();
         await waitForGate(turnAGate, init?.signal);
-        return chatResponse("Turn A completed.");
+        return response("Turn A completed.");
       }
-      return chatResponse(`Unexpected prompt: ${prompt}`);
+      return response(`Unexpected prompt: ${prompt}`);
     });
 
     // ACP creates and attaches to an idle session.
@@ -245,25 +232,25 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       if (body["response_format"]) {
-        return chatResponse(JSON.stringify({ title: "Transition Session" }));
+        return jsonSchemaResponse({ title: "Transition Session" });
       }
       const prompt = extractLastUserPrompt(body);
       if (prompt.includes("TRANSITION_A")) {
         releaseTurnAStarted();
         await waitForGate(turnAGate, init?.signal);
-        return chatResponse("Done A");
+        return response("Done A");
       }
       if (prompt.includes("TRANSITION_B")) {
         releaseTurnBStarted();
         await waitForGate(turnBGate, init?.signal);
-        return chatResponse("Done B");
+        return response("Done B");
       }
       if (prompt.includes("TRANSITION_C")) {
         releaseTurnCStarted();
         await waitForGate(turnCGate, init?.signal);
-        return chatResponse("Done C");
+        return response("Done C");
       }
-      return chatResponse("Done");
+      return response("Done");
     });
 
     const acpConn = fixture.createConnection("acp-transition");
@@ -358,16 +345,16 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       if (body["response_format"]) {
-        return chatResponse(JSON.stringify({ title: "Reconnect Cancel" }));
+        return jsonSchemaResponse({ title: "Reconnect Cancel" });
       }
       const prompt = extractLastUserPrompt(body);
       observedPrompts.push(prompt);
       if (prompt.includes("RECONNECT_A")) {
         releaseTurnAStarted();
         await waitForGate(turnAGate, init?.signal);
-        return chatResponse("Turn A survived reconnect cancel.");
+        return response("Turn A survived reconnect cancel.");
       }
-      return chatResponse(`Unexpected: ${prompt}`);
+      return response(`Unexpected: ${prompt}`);
     });
 
     const token = (

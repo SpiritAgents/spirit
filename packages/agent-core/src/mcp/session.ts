@@ -1,13 +1,6 @@
 /**
- * `spirit/session`: an MCP extension for forwarding caller session context on `tools/call`
- * and `spirit/access/resolve` requests to authorized in-process extension MCP servers.
- *
- * Security discipline (mirroring `spirit/provider`):
- * - Only emitted for `transport.type === "extension"` servers.
- * - Only emitted when the server has unoverlaid extension ownership (`retainUnoverlaidExtensionOwnership`)
- *   whose owning extension explicitly declared the `"sessions"` capability (`ownership.sessionContext === true`).
- * - Never forwarded to user/workspace `mcp.json` servers, external stdio/HTTP servers, or
- *   extensions that did not declare `"sessions"`.
+ * Caller context is private to in-process extension servers whose owner declared
+ * the sessions capability. User and workspace overrides lose that ownership.
  */
 import type { ExtensionMcpServerOwnership } from "./spirit-ui.js";
 import type { ResolvedMcpServerConfig } from "./types.js";

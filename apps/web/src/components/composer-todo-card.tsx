@@ -24,10 +24,6 @@ type ComposerTodoCardProps = {
   dockedFlush?: boolean;
 };
 
-/**
- * The bare todo rows (status icon + title, completed struck through) shared by the composer card
- * and the todo_write/todo_list tool detail: no header row, no chrome — the caller frames it.
- */
 export function TodoItemsList({
   items,
   className,

@@ -1,5 +1,3 @@
-//! TUI bottom-form helpers.
-
 use std::collections::BTreeMap;
 
 use rust_i18n::t;
@@ -873,8 +871,7 @@ fn selected_hook_scope(form: &BottomFormView) -> Option<&'static str> {
     {
         Some(BottomFormFieldEditorView::Choice { options, selected }) => {
             let option = options.get((*selected).min(options.len().saturating_sub(1)))?;
-            // Options are built from the localized scope labels, so compare against the
-            // current locale's "user" label instead of hardcoding any single language.
+            // Scope choices store translated labels.
             if option.as_str() == t!("form.instruction.field.scope.user").as_ref() {
                 Some("user")
             } else {
@@ -1331,8 +1328,6 @@ fn selected_mcp_scope(form: &BottomFormView) -> Option<McpScope> {
         Some(BottomFormFieldEditorView::Choice { options, selected }) => options
             .get((*selected).min(options.len().saturating_sub(1)))
             .map(|value| {
-                // Options are built from the localized scope labels, so compare against the
-                // current locale's "user" label instead of hardcoding any single language.
                 if value.as_str() == t!("form.instruction.field.scope.user").as_ref() {
                     McpScope::User
                 } else {
@@ -1714,7 +1709,6 @@ mod tests {
     fn move_visual_left_right_uses_active_paragraph_direction_in_multiline_text_field() {
         let mut form = new_hook_add_form(true);
         form.selected_field = HOOK_ADD_FIELD_COMMAND;
-        // Paragraph 0 is English (LTR), paragraph 1 is Arabic (RTL).
         let text = "abc\nمرحبا";
         if let BottomFormFieldEditorView::Text { value, cursor, .. } =
             &mut form.fields[HOOK_ADD_FIELD_COMMAND].editor
@@ -1722,14 +1716,12 @@ mod tests {
             *value = text.to_string();
             *cursor = 5; // inside Arabic paragraph 1 (after 'م')
         }
-        // In RTL paragraph 1, visual left moves logically forward (5 -> 6).
         super::move_visual_left(&mut form, crate::locale::TextDirection::Ltr);
         if let BottomFormFieldEditorView::Text { cursor, .. } =
             &form.fields[HOOK_ADD_FIELD_COMMAND].editor
         {
             assert_eq!(*cursor, 6);
         }
-        // Moving into LTR paragraph 0 (cursor = 2): visual left moves logically backward (2 -> 1).
         if let BottomFormFieldEditorView::Text { cursor, .. } =
             &mut form.fields[HOOK_ADD_FIELD_COMMAND].editor
         {

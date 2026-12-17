@@ -1,7 +1,5 @@
-/** Windows drive letter (`C:\`) or UNC (`\\server\share`). */
 const WINDOWS_ABSOLUTE_PATTERN = /^(?:[A-Za-z]:[\\/]|\\\\)/u;
 
-/** Unix absolute path (`/home/...`). */
 const UNIX_ABSOLUTE_PATTERN = /^\//u;
 
 export function looksLikeAbsolutePath(input: string): boolean {

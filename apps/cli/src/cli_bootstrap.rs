@@ -93,7 +93,6 @@ pub fn resolve_model_ref_selector_from_instances(
                     model_not_found_message_from_instances(trimmed, instances)
                 ));
             }
-            // Ambiguous name or other selector errors.
             Err(selector_failed())
         }
     }

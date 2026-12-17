@@ -301,7 +301,6 @@ export interface ConnectProviderInstanceRequest {
   manualModels?: ProviderManualModelEntry[];
   /** Explicit role ref or `true` to initialize `activeModel` from effective models when unset. */
   setActiveModel?: ModelRef | boolean;
-  /** Skip `testConnection` (defaults to `false`). */
   skipTestConnection?: boolean;
   /**
    * Prime the model profile archive via `refreshCatalog` after connecting.
@@ -317,12 +316,6 @@ export interface ConnectProviderInstanceResult {
   archive?: ProviderModelArchiveRecord;
 }
 
-/**
- * Shared connect orchestrator invoked by both Daemon RPC and ACP `--setup`:
- * validates `connectForm` + `configSchema`, writes credentials under cross-process lock,
- * tests connectivity, optionally primes the model archive, and persists into `config.json`
- * under `withSpiritConfigWriteLock` without disturbing unrelated config sections.
- */
 interface WrittenCredentialSlot {
   readonly slot: string;
   readonly previousValue: string | undefined;
@@ -1370,7 +1363,6 @@ export class ProviderAuthorizationOrchestrator {
       options?.terminalSessionTtlMs ?? DEFAULT_TERMINAL_AUTH_SESSION_TTL_MS;
   }
 
-  /** Starts a headless authorization session and advances to its first step. */
   async begin(
     request: BeginProviderAuthorizationRequest,
   ): Promise<{ sessionId: string; instanceId: string; step: AuthorizationStep | undefined }> {

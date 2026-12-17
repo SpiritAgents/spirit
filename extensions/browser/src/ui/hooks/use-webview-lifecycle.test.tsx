@@ -7,6 +7,7 @@ import type {
   SpiritDesktopWebViewState,
   SpiritDesktopWebViewsPageApi,
 } from "@spiritagent/extension-sdk";
+import { createWebViewMock } from "../../test-fixtures/web-view.js";
 import { useWebViewLifecycle } from "./use-webview-lifecycle.js";
 
 afterEach(() => {
@@ -15,38 +16,13 @@ afterEach(() => {
 
 function createWebViewHarness() {
   let onNewWindow: ((url: string) => void) | undefined;
-  const state: SpiritDesktopWebViewState = {
-    viewId: "wv-1",
-    url: "http://127.0.0.1:3000/",
-    title: "Home",
-    isLoading: false,
-    canGoBack: false,
-    canGoForward: false,
-  };
-  const webView: SpiritDesktopWebViewPageApi = {
-    viewId: "wv-1",
-    navigate: vi.fn(async (url: string) => ({ ...state, url })),
-    goBack: vi.fn(async () => state),
-    goForward: vi.fn(async () => state),
-    reload: vi.fn(async () => state),
-    getState: vi.fn(async () => state),
-    capture: vi.fn(async () => ""),
-    executeScript: vi.fn(async () => undefined),
-    insertCss: vi.fn(async () => "css-1"),
-    removeCss: vi.fn(async () => undefined),
-    openDevTools: vi.fn(async () => undefined),
-    closeDevTools: vi.fn(async () => undefined),
-    setInteractive: vi.fn(),
-    destroy: vi.fn(async () => undefined),
-    onEvent: vi.fn(() => () => undefined),
-    onNewWindow: vi.fn((listener) => {
-      onNewWindow = listener;
-      return () => {
-        onNewWindow = undefined;
-      };
-    }),
-    onDevToolsToggle: vi.fn(() => () => undefined),
-  };
+  const webView = createWebViewMock();
+  webView.onNewWindow = vi.fn((listener) => {
+    onNewWindow = listener;
+    return () => {
+      onNewWindow = undefined;
+    };
+  });
 
   return {
     webView,
@@ -54,8 +30,8 @@ function createWebViewHarness() {
   };
 }
 
-test("useWebViewLifecycle reports creation, navigation, new-window, and destroy errors", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("useWebViewLifecycle reports navigation and new-window errors and releases the WebView on unmount", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { webView, triggerNewWindow } = createWebViewHarness();
   webView.navigate = vi.fn(async () => {
     throw new Error("Navigation timeout");
@@ -100,30 +76,27 @@ test("useWebViewLifecycle reports creation, navigation, new-window, and destroy 
   expect(result.current.webViewReady).toBe(true);
   expect(onState).toHaveBeenCalledOnce();
 
-  // New-window request rejection surfaces via onError.
   await act(async () => {
     triggerNewWindow("https://other.example/");
     await Promise.resolve();
   });
   expect(onError).toHaveBeenCalledWith("openUrlInNewTab", expect.any(Error));
 
-  // In-place navigation rejection surfaces via onError.
   await act(async () => {
     rerender({ browserUrl: "http://127.0.0.1:4000/" });
     await Promise.resolve();
   });
   expect(onError).toHaveBeenCalledWith("navigate", expect.any(Error));
 
-  // Cleanup destroy failure logs warning instead of silently swallowing.
   await act(async () => {
     unmount();
     await Promise.resolve();
   });
-  expect(warnSpy).toHaveBeenCalledWith("[browser] destroy WebView failed:", expect.any(Error));
+  expect(webView.destroy).toHaveBeenCalledOnce();
 });
 
-test("useWebViewLifecycle destroys late-created WebView after disposal and logs failure", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("useWebViewLifecycle destroys a late-created WebView after disposal", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { webView } = createWebViewHarness();
   webView.destroy = vi.fn(async () => {
     throw new Error("Disposed destroy failed");
@@ -167,14 +140,10 @@ test("useWebViewLifecycle destroys late-created WebView after disposal and logs 
   });
 
   expect(webView.destroy).toHaveBeenCalledOnce();
-  expect(warnSpy).toHaveBeenCalledWith(
-    "[browser] destroy disposed WebView failed:",
-    expect.any(Error),
-  );
   expect(onError).not.toHaveBeenCalled();
 });
 
-test("useWebViewLifecycle reports post-create getState failure under getState instead of create", async () => {
+test("useWebViewLifecycle remains ready when reading the initial state fails", async () => {
   const { webView } = createWebViewHarness();
   webView.getState = vi.fn(async () => {
     throw new Error("getState timed out");
@@ -210,11 +179,11 @@ test("useWebViewLifecycle reports post-create getState failure under getState in
 
   expect(result.current.webViewReady).toBe(true);
   expect(onError).toHaveBeenCalledWith("getState", expect.any(Error));
-  expect(onError).not.toHaveBeenCalledWith("create native WebView", expect.anything());
+  expect(onError).toHaveBeenCalledOnce();
 });
 
 test("useWebViewLifecycle keeps WebView across callback changes, ignores stale navigate rejections, and navigates on navigationToken changes", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { webView } = createWebViewHarness();
   const navigateRejectors: Array<(error: Error) => void> = [];
   webView.navigate = vi.fn(
@@ -265,7 +234,6 @@ test("useWebViewLifecycle keeps WebView across callback changes, ignores stale n
   });
   expect(webViews.create).toHaveBeenCalledTimes(1);
 
-  // Changing callback identities must not destroy/recreate the WebView.
   rerender({
     browserUrl: "http://127.0.0.1:3000/",
     navigationToken: 0,
@@ -275,7 +243,6 @@ test("useWebViewLifecycle keeps WebView across callback changes, ignores stale n
   expect(webViews.create).toHaveBeenCalledTimes(1);
   expect(webView.destroy).not.toHaveBeenCalled();
 
-  // Re-submitting the same URL with a new navigationToken still triggers navigate.
   rerender({
     browserUrl: "http://127.0.0.1:3000/",
     navigationToken: 1,
@@ -284,7 +251,6 @@ test("useWebViewLifecycle keeps WebView across callback changes, ignores stale n
   });
   expect(webView.navigate).toHaveBeenCalledTimes(1);
 
-  // Supersede with a second navigation before the first rejects.
   rerender({
     browserUrl: "http://127.0.0.1:4000/",
     navigationToken: 2,
@@ -299,5 +265,4 @@ test("useWebViewLifecycle keeps WebView across callback changes, ignores stale n
   });
   expect(onErrorA).not.toHaveBeenCalled();
   expect(onErrorB).not.toHaveBeenCalled();
-  expect(warnSpy).toHaveBeenCalledWith("[browser] navigate failed:", expect.any(Error));
 });

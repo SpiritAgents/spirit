@@ -5,7 +5,6 @@ export type ComposerBranchCheckoutGateInput = {
   git: DesktopSnapshot["git"] | undefined;
 };
 
-/** Whether sending should open the branch-checkout dialog instead of sending immediately. */
 export function shouldPromptGitBranchCheckoutBeforeSend({
   isEmptySession,
   git,

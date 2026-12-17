@@ -118,7 +118,6 @@ pub struct SubagentSessionArchiveEntry {
     pub llm_history: Vec<ArchivedLlmMessage>,
 }
 
-/// Session approval level controlling tool execution prompts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ApprovalLevel {
@@ -174,7 +173,6 @@ where
         .unwrap_or_default())
 }
 
-/// Interactive TUI layout mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TuiMode {

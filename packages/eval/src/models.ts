@@ -14,10 +14,7 @@ const FALLBACK_COLORS = [
   "#E11D48",
 ];
 
-/**
- * Candidate models, provider IDs, reasoning effort targets, and pricing (USD per token).
- * Baseline Vercel AI Gateway pricing verified on 2026-12-01.
- */
+/** USD per token, based on Vercel AI Gateway prices checked on 2026-12-01. */
 export const EVAL_MODELS: EvalModelSpec[] = [
   {
     id: "anthropic/claude-opus-5.5",
@@ -179,9 +176,6 @@ export function defaultEvalModels(): EvalModelSpec[] {
   return EVAL_MODELS.filter((m) => m.defaultSelected !== false);
 }
 
-/**
- * Look up the default API key env var declared in a built-in provider extension manifest.
- */
 export function resolveProviderApiKeyEnv(repoRoot: string, providerId: string): string | undefined {
   const manifestPath = path.join(
     repoRoot,
@@ -215,15 +209,7 @@ export function resolveProviderApiKeyEnv(repoRoot: string, providerId: string): 
   }
 }
 
-/**
- * Resolve a model selector into an `EvalModelSpec`.
- *
- * Supported forms:
- * - Catalog ID: `anthropic/claude-opus-5.5`
- * - Catalog ID with effort override: `anthropic/claude-opus-5.5@medium`
- * - Ad-hoc provider/model spec: `provider:model-name` or `provider:model-name@effort`
- *   (e.g. `openai:gpt-6.2-astra@low` or `vercel-ai-gateway:anthropic/claude-opus-5.5@medium`)
- */
+/** Resolve a catalog ID or provider:model selector with an optional @effort suffix. */
 export function resolveModelSpec(
   rawSelector: string,
   options?: { repoRoot?: string; effortOverride?: string; colorIndex?: number },

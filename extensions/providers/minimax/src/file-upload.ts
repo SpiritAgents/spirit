@@ -23,11 +23,6 @@ export interface MiniMaxFileUploadOptions {
   cache?: Map<string, string>;
 }
 
-/**
- * Uploads an attachment via MiniMax's per-site `/v1/files/upload` endpoint
- * (`purpose: "video_understanding"`), reading bytes strictly through `ctx.assets.read`, and
- * returns its `mm_file://{id}` URI from `file.file_id`.
- */
 export async function uploadMiniMaxAsset(
   assetRef: ProviderAssetRef,
   purpose: string,
@@ -132,10 +127,6 @@ export async function prepareMiniMaxVideoMessages(
   return { messages: out, videoPlaceholders };
 }
 
-/**
- * Wraps `fetch` to rewrite placeholder text blocks in outgoing Anthropic Messages JSON payloads
- * into MiniMax's raw `{ type: "video", source: { type: "url", url } }` content blocks.
- */
 export function createMiniMaxVideoRewriteFetch(
   baseFetch: typeof globalThis.fetch,
   videoPlaceholders: ReadonlyMap<string, string>,

@@ -1,6 +1,5 @@
 import type { JsonObject, JsonPrimitive, JsonValue } from "./types.js";
 
-/** Capability facets a provider contribution can statically declare in its manifest. */
 export const PROVIDER_MANIFEST_CAPABILITIES = [
   "chat",
   "jsonSchema",
@@ -11,7 +10,6 @@ export const PROVIDER_MANIFEST_CAPABILITIES = [
 
 export type ProviderManifestCapability = (typeof PROVIDER_MANIFEST_CAPABILITIES)[number];
 
-/** Field kinds supported by the cross-client headless connectForm (Desktop / Web / Rust TUI / ACP). */
 export const CONNECT_FORM_FIELD_KINDS = [
   "string",
   "secret",
@@ -44,7 +42,6 @@ export interface ConnectFormVisibleWhen {
   in?: readonly JsonPrimitive[];
 }
 
-/** One field in a provider contribution's declarative `connectForm`. */
 export interface ConnectFormField {
   key: string;
   kind: ConnectFormFieldKind;
@@ -66,7 +63,6 @@ export interface ConnectFormDefinition {
   fields: readonly ConnectFormField[];
 }
 
-/** Credential slot declaration in a provider manifest. */
 export interface ProviderCredentialSlotDeclaration {
   key: string;
   envHint?: string;
@@ -94,7 +90,6 @@ export interface ProviderConfigSchema {
   additionalProperties?: boolean;
 }
 
-/** Headless authorization step yielded by a provider-instance authorization flow. */
 export type AuthorizationStep =
   | {
       type: "open-url";
@@ -134,7 +129,6 @@ export function isEmptyProviderConfigValue(value: unknown): boolean {
   );
 }
 
-/** Validates a single required config field using the canonical emptiness rule. */
 export function validateRequiredProviderConfigField(
   key: string,
   value: unknown,
@@ -194,14 +188,8 @@ export function applyConnectFormDefaults(
 }
 
 /**
- * Resolves the candidate `config` object for a provider connect or reconnect flow:
- * - Keys managed by `connectForm` (`target === "config"`) come strictly from `submittedConfig`,
- *   allowing users to clear optional visible fields and preventing hidden conditional fields
- *   (`visibleWhen` false) from inheriting stale values.
- * - Keys NOT managed by `connectForm` (e.g. schema-allowed advanced fields such as custom headers
- *   or feature toggles) are preserved from `existingConfig` on reconnect unless explicitly
- *   overridden in `submittedConfig`.
- * - New instances (`existingConfig === undefined`) never inherit values from another instance.
+ * Reconnecting replaces all form-managed fields so hidden or cleared values stay cleared.
+ * Preserve unmanaged settings such as custom headers unless explicitly overridden.
  */
 export function resolveConnectProviderConfig(
   connectForm: {
@@ -239,7 +227,6 @@ export function resolveConnectProviderConfig(
   return applyConnectFormDefaults(connectForm, merged);
 }
 
-/** Evaluates a `visibleWhen` condition against the current form values map. */
 export function isConnectFormFieldVisible(
   field: Pick<ConnectFormField, "visibleWhen">,
   values: Readonly<Record<string, unknown>>,

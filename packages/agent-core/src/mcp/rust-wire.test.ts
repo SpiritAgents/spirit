@@ -1,9 +1,7 @@
-import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
 import {
   serializeCapabilityTogglesForRust,
-  serializeManagedServerForRust,
   serializeManagedServersForRust,
   serializeTransportConfigForRust,
 } from "./rust-wire.js";
@@ -41,34 +39,6 @@ describe("rust-wire", () => {
       headers: { Authorization: "Bearer test" },
       timeout_ms: 5_000,
     });
-  });
-
-  it("omits extension transport because apps/cli/src/mcp.rs only supports stdio and http", () => {
-    assert.equal(
-      serializeTransportConfigForRust({
-        type: "extension",
-        extensionId: "built-in/sample",
-        server: "sample",
-        timeoutMs: 10_000,
-      }),
-      undefined,
-    );
-
-    assert.equal(
-      serializeManagedServerForRust(
-        "sample",
-        {
-          transport: {
-            type: "extension",
-            extensionId: "built-in/sample",
-            server: "sample",
-          },
-        },
-        undefined,
-        "user",
-      ),
-      undefined,
-    );
   });
 
   it("defaults capabilities, state, and displayName and filters non-user/workspace scopes", () => {

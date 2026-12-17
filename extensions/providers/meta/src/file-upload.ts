@@ -27,10 +27,6 @@ export interface MetaFileUploadOptions {
   cache?: Map<string, string>;
 }
 
-/**
- * Uploads an attachment via Meta's Responses `/files` endpoint (`purpose: "user_data"`, 1 GiB
- * limit), reading bytes strictly through `ctx.assets.read`, and returns the raw file `{id}`.
- */
 export async function uploadMetaResponsesAsset(
   assetRef: ProviderAssetRef,
   options: MetaFileUploadOptions,

@@ -1,8 +1,3 @@
-/**
- * Public entry: thin alias over @spiritagent/extension-toolkit/scaffold.
- * The CLI entry point is cli.ts (the npm create bin).
- */
-
 export {
   CAPABILITY_DEFINITIONS,
   INIT_CAPABILITY_IDS,

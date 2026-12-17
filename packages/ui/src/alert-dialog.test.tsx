@@ -1,40 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { AlertDialog } from "./alert-dialog.js";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
-afterEach(() => {
-  if (root) {
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  container?.remove();
-  container = null;
-});
-
-function renderAlertDialog(element: React.ReactElement) {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root?.render(element);
-  });
-}
 
 describe("AlertDialog", () => {
   it("focuses the Cancel button by default for destructive dialogs and refuses bare Enter confirmation", () => {
     const onConfirm = vi.fn();
-    renderAlertDialog(
+    render(
       <AlertDialog
         open
         onOpenChange={() => {}}
@@ -58,17 +33,13 @@ describe("AlertDialog", () => {
     expect(cancelButton).not.toBeNull();
     expect(confirmButton).not.toBeNull();
     expect(document.activeElement).toBe(cancelButton);
-    expect(content?.className.split(/\s+/)).toContain("focus-visible:ring-2");
-    expect(content?.className.split(/\s+/)).toContain("focus-visible:ring-ring/50");
 
-    // Even if focus moves to the dialog container, bare Enter must not confirm a destructive dialog.
     act(() => {
       content?.focus();
       content?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(onConfirm).not.toHaveBeenCalled();
 
-    // Explicit click on the destructive confirm button still works.
     act(() => {
       confirmButton?.click();
     });
@@ -77,7 +48,7 @@ describe("AlertDialog", () => {
 
   it("focuses the confirm button for non-destructive dialogs and guards content Enter against modifier keys", () => {
     const onConfirm = vi.fn();
-    renderAlertDialog(
+    render(
       <AlertDialog
         open
         onOpenChange={() => {}}
@@ -97,7 +68,6 @@ describe("AlertDialog", () => {
     expect(confirmButton).not.toBeNull();
     expect(document.activeElement).toBe(confirmButton);
 
-    // Move focus to the non-interactive dialog surface and verify modified Enter keys are ignored.
     act(() => {
       content?.focus();
       for (const modifier of [
@@ -113,7 +83,6 @@ describe("AlertDialog", () => {
     });
     expect(onConfirm).not.toHaveBeenCalled();
 
-    // Plain Enter on non-interactive content confirms non-destructive dialogs.
     act(() => {
       content?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });

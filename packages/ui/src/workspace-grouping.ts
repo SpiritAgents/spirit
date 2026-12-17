@@ -7,7 +7,6 @@ function normalizeWorkspacePathForMatch(workspaceRoot: string): string {
   return trimmed.replace(/\\/g, "/").replace(/\/+$/g, "");
 }
 
-/** Browser-safe workspace grouping resolver shared across renderer surfaces. */
 export function resolveWorkspaceGroupingRoot(workspaceRoot: string): string {
   const trimmed = workspaceRoot.trim();
   const asPosix = normalizeWorkspacePathForMatch(trimmed);

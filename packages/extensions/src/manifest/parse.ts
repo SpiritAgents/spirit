@@ -225,7 +225,6 @@ async function readPackageJsonMain(packageJsonPath: string): Promise<string | un
   return trimmed;
 }
 
-/** Deep-parse the declaration fields of a validated extension dump. */
 async function parseExtensionManifestFields(
   dump: MarketplaceExtensionDump,
   locale: string | undefined,

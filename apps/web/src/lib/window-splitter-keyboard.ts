@@ -10,16 +10,7 @@ export type WindowSplitterKeyOptions = {
   invert?: boolean;
 };
 
-/**
- * Computes the next value for a WAI-ARIA Window Splitter keyboard interaction:
- * - Vertical separator: ArrowLeft / ArrowRight
- * - Horizontal separator: ArrowUp / ArrowDown
- * - Shift modifier: uses largeStep (defaults to 3 * step)
- * - Home / End: jumps to min / max
- * - Enter: resets to defaultValue
- *
- * Returns null when the pressed key is not a splitter resize command.
- */
+/** Returns null for keys outside the WAI-ARIA window splitter controls. */
 export function computeWindowSplitterNextValue(
   key: string,
   shiftKey: boolean,

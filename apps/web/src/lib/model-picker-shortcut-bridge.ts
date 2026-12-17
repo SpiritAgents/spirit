@@ -62,7 +62,6 @@ function pickerContainsActiveElement(picker: RegisteredPicker): boolean {
   return root.contains(active);
 }
 
-/** Resolve which model picker should open for Cmd/Ctrl + /. */
 export function resolveModelPickerToOpen(): ModelPickerRegistration | null {
   const visible = listVisiblePickers();
   if (visible.length === 0) {

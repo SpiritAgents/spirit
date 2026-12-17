@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderAssetRef,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import {
   activate,
   createOpenRouterInstance,
@@ -17,65 +12,8 @@ import {
   parseOpenRouterCatalogPayload,
 } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-or-test" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "openrouter",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("openrouter provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/api/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("openrouter", "/api/v1", "sk-or-test");
 
   it("rewrites Anthropic reasoning payload on chat-completions, polls openrouter-videos, and parses catalog", async () => {
     const chatBodies: Array<Record<string, unknown>> = [];
@@ -84,9 +22,7 @@ describe("openrouter provider extension", () => {
     let serverBaseUrl = "";
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/api/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -186,12 +122,12 @@ describe("openrouter provider extension", () => {
     });
     serverBaseUrl = baseUrl;
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const instance = createOpenRouterInstance(
       createTestContext(
         { protocol: "chat-completions", baseUrl },
         { apiKey: "sk-or-live" },
-        savedAssets,
+        { savedAssets },
       ),
       { videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 } },
     );
@@ -250,9 +186,7 @@ describe("openrouter provider extension", () => {
     const responsesBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/api/v1/messages" && req.method === "POST") {
         messagesBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
@@ -362,7 +296,6 @@ describe("openrouter provider extension", () => {
     assert.equal(messagesBodies[1]?.service_tier, "fast");
     assert.equal(messagesBodies[1]?.speed, undefined);
 
-    // Chat Completions protocol: emits snake_case service_tier and prompt_cache_key.
     const chatInstance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
       createTestContext({ protocol: "chat-completions", baseUrl }),
     );

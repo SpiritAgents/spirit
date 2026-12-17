@@ -2,9 +2,9 @@
 
 import "./setup";
 
-import { cleanup, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { createRef, useLayoutEffect } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { ConversationSessionFocusComposerBridge } from "@/components/conversation/conversation-session-focus-composer-bridge";
 import {
@@ -53,10 +53,6 @@ function FocusedPaneControlsRegistrar({ controls }: { controls: FocusedPaneCompo
   }, [controls, focusedPaneId, registerPaneComposerControls]);
   return null;
 }
-
-afterEach(() => {
-  cleanup();
-});
 
 describe("ConversationSessionFocusComposerBridge", () => {
   test("populates composerAutomationApiRef on mount and clears it to null on unmount", () => {

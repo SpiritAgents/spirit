@@ -311,10 +311,8 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
 }
 
 function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
-  // loadConfig validates the provider section fail-fast before this runs, so entries are
-  // already schema-clean; normalization here only covers desktop-owned fields and ref slots.
-  // Role ModelRefs are preserved whenever their provider instance exists; actual model availability
-  // is resolved dynamically from the provider catalog + manualModels by ProviderHostRegistry.
+  // Preserve role references while their provider exists. The provider host resolves
+  // model availability from the live catalog and manually configured models.
   const providers = Array.isArray(raw.providers) ? raw.providers : [];
 
   const parsedActive = parseModelRef(raw.activeModel);

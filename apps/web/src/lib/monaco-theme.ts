@@ -159,7 +159,6 @@ function buildSpiritLightChromeColors(editorSurface: string): Record<string, str
   };
 }
 
-/** Shiki dark-plus / light-plus syntax colors + Spirit editor chrome (background, selection, etc.). */
 export function registerSpiritShikiPlusMonacoThemes(): void {
   const mica = isNativeTranslucencyActive();
   const darkSurface = mica

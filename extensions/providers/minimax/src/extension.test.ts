@@ -1,79 +1,22 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, MINIMAX_PROVIDER_ID } from "./extension.js";
 import { uploadMiniMaxAsset } from "./file-upload.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "mm-test-key" },
-  assetBytes: Record<string, { bytes: Uint8Array; mimeType: string; filename?: string }> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "minimax",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read(ref) {
-        const found = assetBytes[ref.id];
-        if (!found) {
-          throw new Error(`Missing asset ${ref.id}`);
-        }
-        return found;
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("minimax provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ origin: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { origin: `http://127.0.0.1:${port}` };
-  }
+  const { startServer, createTestContext } = providerFixture("minimax", "", "mm-test-key");
 
   it("uploads video assets to /v1/files/upload -> mm_file://{id} and injects web_search_20250305", async () => {
     let uploadedBody = "";
     const seenRequestBodies: Array<Record<string, unknown>> = [];
 
     const { origin } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+      const body = await readBody(req);
 
       if (req.url === "/v1/files/upload" && req.method === "POST") {
         uploadedBody = body;
@@ -146,10 +89,12 @@ describe("minimax provider extension", () => {
       { site: "intl", baseUrl, webSearchEnabled: true },
       { apiKey: "mm-live-key" },
       {
-        "vid-1": {
-          bytes: new Uint8Array([4, 5, 6]),
-          mimeType: "video/mp4",
-          filename: "sample.mp4",
+        assets: {
+          "vid-1": {
+            bytes: new Uint8Array([4, 5, 6]),
+            mimeType: "video/mp4",
+            filename: "sample.mp4",
+          },
         },
       },
     );
@@ -204,7 +149,6 @@ describe("minimax provider extension", () => {
         ),
     );
 
-    // Verify video asset upload + raw Anthropic video block rewrite + M3 adaptive thinking.
     const videoEvents: ProviderStreamEvent[] = [];
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
@@ -239,7 +183,6 @@ describe("minimax provider extension", () => {
       { type: "video", source: { type: "url", url: "mm_file://987654" } },
     ]);
 
-    // Verify thinking: false sends disabled on MiniMax-M3.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "MiniMax-M3", profile: undefined },

@@ -211,7 +211,6 @@ function curveBetweenCommits(x1: number, y1: number, x2: number, y2: number): st
   return `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2}`;
 }
 
-/** Merge parent on merge lane is usually the row directly below. */
 function mergeParentRowIndex(
   rowIndex: number,
   mergeLane: number,
@@ -292,7 +291,6 @@ const CommitGraphLaneSvg = memo(function CommitGraphLaneSvg({
         }
       }
 
-      // Branch row → rounded curve into the mainline commit node directly below (lane 0).
       const parentOnMainBelow = Boolean(nextRow && nextRow.lane === 0);
       if (
         branchFromParentBelow &&

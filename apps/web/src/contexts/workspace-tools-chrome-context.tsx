@@ -21,7 +21,7 @@ import {
 } from "@/lib/layout-prefs";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 
-/** Matches the ThreadSidebarShell / legacy right-panel open/close animation */
+/** Matches the sidebar width transition. */
 const WORKSPACE_TOOLS_SHELL_WIDTH_TRANSITION = "width 300ms cubic-bezier(0.22, 1, 0.36, 1)";
 const WORKSPACE_TOOLS_SHELL_WIDTH_TRANSITION_MS = 300;
 
@@ -422,7 +422,6 @@ export function useWorkspaceToolsChromeActions(): WorkspaceToolsChromeActions {
   return value;
 }
 
-/** Top-bar button: needs chrome visibility, toggle, and new-thread chrome registration. */
 export function useWorkspaceToolsChrome(): {
   open: boolean;
   fullScreen: boolean;

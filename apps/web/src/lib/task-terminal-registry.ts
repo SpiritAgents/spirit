@@ -14,7 +14,6 @@ const registrations = new Map<string, TaskTerminalRegistration>();
 
 let sessionDisposedHandler: ((tabId: string) => void) | undefined;
 
-/** Registers the task run coordinator's terminal-disposed handler and returns a matching unregister cleanup. */
 export function setTaskTerminalSessionDisposedHandler(
   handler: (tabId: string) => void,
 ): () => void {

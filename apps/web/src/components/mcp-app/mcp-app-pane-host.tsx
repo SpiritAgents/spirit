@@ -99,13 +99,8 @@ export interface McpAppGlobalHostProviderProps {
   children: ReactNode;
 }
 
-/**
- * App-level host owning live MCP App instances, cross-session / cross-surface PiP
- * floating windows, portal containers, and approval/confirmation dialogs.
- * Keeping the registry above conversation views ensures PiP windows persist without
- * reloading when switching sessions, opening new threads, or visiting Settings,
- * Extensions, or Automations.
- */
+// Keep PiP portals above conversation views so switching sessions and surfaces
+// preserves the live iframe and its browsing context.
 export function McpAppGlobalHostProvider({
   activeSessionKey,
   sandboxUrl,
@@ -311,7 +306,6 @@ export function McpAppGlobalHostProvider({
     return workspaceTabBridge.subscribeHostChange(syncPortalMountsNow);
   }, [syncPortalMountsNow, workspaceTabBridge]);
 
-  // Keep open PiP windows clamped inside the viewport whenever the app window resizes.
   useEffect(() => {
     const handleWindowResize = () => {
       const viewport = readCurrentPipViewport();
@@ -368,8 +362,6 @@ export function McpAppGlobalHostProvider({
     prevEntryKeysRef.current = activeKeys;
   }, [entryKeysSignature, tabInstanceKeyFor]);
 
-  // Register fullscreen tab close handlers per workspaceTabBridge lifecycle once entries
-  // commit in fullscreen mode, and unregister them on cleanup.
   useEffect(() => {
     if (!workspaceTabBridge || !fullscreenKeysSignature) {
       return;
@@ -452,7 +444,6 @@ export function McpAppGlobalHostProvider({
 
   const flushDeferredComposerPrefill = useEffectEvent(() => schedulePendingComposerPrefillFlush());
 
-  // Flush deferred composer prefill once the conversation surface becomes visible again.
   useEffect(() => {
     if (!conversationSurfaceVisible) {
       return;

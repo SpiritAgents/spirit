@@ -51,7 +51,6 @@ describe("decideVirtualRowScrollAdjustment", () => {
   });
 
   it("preserves default TanStack Virtual policy when no async resize marker is active or when expired", () => {
-    // Re-measurement during backward scroll without async marker stays false.
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: undefined,
@@ -64,7 +63,6 @@ describe("decideVirtualRowScrollAdjustment", () => {
       }),
     ).toBe(false);
 
-    // Expired async marker falls back to default policy.
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: { compensate: true, expiresAt: 400 },
@@ -77,7 +75,6 @@ describe("decideVirtualRowScrollAdjustment", () => {
       }),
     ).toBe(false);
 
-    // First measurement above scroll offset still compensates.
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: undefined,

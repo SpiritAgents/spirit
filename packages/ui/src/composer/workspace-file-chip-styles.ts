@@ -8,7 +8,6 @@ import {
 } from "./composer-inline-chip-styles.js";
 import type { WorkspaceExplorerEntryKind } from "./types.js";
 
-/** Workspace @ reference chip (file and directory paths) */
 export const WORKSPACE_FILE_CHIP_CLASS = COMPOSER_INLINE_CHIP_CLASS;
 
 export const WORKSPACE_FILE_CHIP_ICON_CLASS = COMPOSER_INLINE_CHIP_ICON_CLASS;

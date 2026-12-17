@@ -49,7 +49,6 @@ interface ExtensionManifestIndexCacheEntry {
 
 const extensionManifestIndexCache = new Map<string, ExtensionManifestIndexCacheEntry>();
 
-/** Clear cached installed-extension listings for a specific extensionsDir (or all dirs when omitted). */
 export function invalidateExtensionManifestCache(extensionsDir?: string): void {
   if (!extensionsDir) {
     extensionManifestIndexCache.clear();
@@ -303,7 +302,6 @@ export async function importExtensionArchive(
   const dumpEntryName = resolveManifestArchivePath(Object.keys(extracted));
   const contentRoot = archiveContentRootForDumpPath(dumpEntryName);
   const dumpRaw = Buffer.from(normalizedExtracted.get(dumpEntryName) ?? []).toString("utf8");
-  // Structural validation; the deep declaration parse runs during install.
   parseExtensionDumpText(dumpRaw);
 
   const tempDirectory = await mkdtemp(path.join(os.tmpdir(), TEMP_DIR_PREFIX));

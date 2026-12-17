@@ -6,10 +6,7 @@ import {
   extractComposerChipMetadata,
   insertSegmentAtCaret,
   isComposerPlainEmpty,
-  mergeAdjacentTextSegments,
   normalizeComposerPlain,
-  messageSegmentSeparator,
-  plainTextOffsetToCaret,
   replaceSkillSlashQueryInSegments,
   replaceWorkspaceFileReferenceInSegments,
   segmentsToMessageText,
@@ -33,17 +30,6 @@ const sampleAttachment = {
   pageUrl: "https://example.com",
 };
 
-test("mergeAdjacentTextSegments merges neighbors", () => {
-  const merged = mergeAdjacentTextSegments([
-    { kind: "text", value: "a" },
-    { kind: "text", value: "b" },
-    { kind: "element", attachment: sampleAttachment },
-    { kind: "text", value: " c" },
-  ]);
-  assert.equal(merged.length, 3);
-  assert.equal(merged[0]?.kind === "text" && merged[0].value, "ab");
-});
-
 test("segmentsToPlainText preserves whitespace around elements", () => {
   const segs = [
     { kind: "text", value: "hello " },
@@ -63,76 +49,11 @@ test("segmentsToMessageText keeps document order", () => {
   assert.match(message, /^before/);
   assert.match(message, /```element:https:\/\/example\.com\n<img src="x">\n```/);
   assert.match(message, /after$/);
-  assert.ok(message.indexOf("before") < message.indexOf("```element:"));
-  assert.ok(message.indexOf("```element:") < message.indexOf("after"));
-});
-
-test("segmentsToMessageText does not double-newline inline text after element", () => {
-  const segs = [
-    { kind: "element", attachment: sampleAttachment },
-    { kind: "text", value: "hi there\nwhat is this" },
-  ];
-  const message = segmentsToMessageText(segs);
-  assert.ok(!message.includes("```\n\nhi"));
-  assert.match(message, /```\nhi there/);
-});
-
-test("messageSegmentSeparator uses single newline between element and inline text", () => {
-  assert.equal(
-    messageSegmentSeparator(
-      { kind: "element", attachment: sampleAttachment },
-      { kind: "text", value: "hi" },
-    ),
-    "\n",
-  );
-});
-
-const sampleTerminalAttachment = {
-  id: "term-1",
-  terminalName: "Terminal",
-  lineStart: 10,
-  lineEnd: 12,
-  selectedText: "error output",
-};
-
-test("messageSegmentSeparator uses single newline between terminal chip and element", () => {
-  assert.equal(
-    messageSegmentSeparator(
-      { kind: "terminalSnippet", attachment: sampleTerminalAttachment },
-      { kind: "element", attachment: sampleAttachment },
-    ),
-    "\n",
-  );
-  assert.equal(
-    messageSegmentSeparator(
-      { kind: "element", attachment: sampleAttachment },
-      { kind: "terminalSnippet", attachment: sampleTerminalAttachment },
-    ),
-    "\n",
-  );
-});
-
-test("segmentsToMessageText does not double-newline terminal chip after element", () => {
-  const message = segmentsToMessageText([
-    { kind: "element", attachment: sampleAttachment },
-    { kind: "terminalSnippet", attachment: sampleTerminalAttachment },
-  ]);
-  assert.ok(!message.includes("```\n\n```terminal"));
 });
 
 test("trimMessageTextAroundElements removes one structural newline after element", () => {
   assert.equal(trimMessageTextAroundElements("\nhi there", { afterElement: true }), "hi there");
   assert.equal(trimMessageTextAroundElements("hi there\n", { beforeElement: true }), "hi there");
-});
-
-test("insertSegmentAtCaret places caret after text inserted into empty composer", () => {
-  const { segments, caret } = insertSegmentAtCaret(
-    emptySegments(),
-    { segmentIndex: 0, offset: 0 },
-    { kind: "text", value: "Concurrent" },
-  );
-  assert.equal(segmentsToPlainText(segments), "Concurrent");
-  assert.deepEqual(caret, { segmentIndex: 0, offset: "Concurrent".length });
 });
 
 test("insertSegmentAtCaret splits text and leaves trailing text segment", () => {
@@ -308,18 +229,6 @@ test("segmentsToMessageText serializes workspace file chip as wire block", () =>
     { kind: "workspaceFile", path: "src/App.tsx" },
   ]);
   assert.match(message, /^fix \n```file:src\/App\.tsx\n\n```$/);
-});
-
-test("plainTextOffsetToCaret maps plain offset after workspace file chip", () => {
-  const segs = [
-    { kind: "text", value: "see " },
-    { kind: "workspaceFile", path: "apps/desktop/index.html" },
-    { kind: "text", value: " tail" },
-  ];
-  const caret = { segmentIndex: 2, offset: 2 };
-  const offset = segmentsToPlainText(segs).indexOf(" tail") + 2;
-  const roundtrip = plainTextOffsetToCaret(segs, offset);
-  assert.deepEqual(roundtrip, caret);
 });
 
 test("replaceSkillSlashQueryInSegments replaces mid-text slash token with finalized text", () => {

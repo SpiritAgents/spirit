@@ -58,7 +58,7 @@ test("customText rides as its own answer, after any selected options", () => {
   ]);
 });
 
-test("unknown option ids pass through verbatim (legacy or truncated snapshots)", () => {
+test("unknown option ids pass through verbatim", () => {
   const groups = resolveAskQuestionsAnswerGroups(
     toolWith({
       status: "answered",
@@ -73,7 +73,6 @@ test("skipped forms list their questions with the no-selection placeholder", () 
     { question: "Ship the approval frame refresh as one release?", answers: [] },
     { question: "Which cards stay in the demo gallery?", answers: [] },
   ]);
-  // No parseable request: nothing to structure, the raw output stays.
   assert.equal(
     resolveAskQuestionsAnswerGroups({ outputExcerpt: JSON.stringify({ status: "skipped" }) }),
     undefined,

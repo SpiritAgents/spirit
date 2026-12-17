@@ -385,8 +385,7 @@ export class GitWorkspaceController {
       if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
         return;
       }
-      // Always bump sidebar session list revision so the moved thread immediately re-groups
-      // and moves to the latest position in the target workspace (or No Workspace section).
+      // Regroup the moved thread in the sidebar immediately.
       this.ctx.runtime.notifySessionListUpdated();
     }, "git.syncSessionWorkspaceFromDaemon");
   }

@@ -23,7 +23,6 @@ import {
 } from "@/lib/font";
 import { cn } from "@spiritagent/ui/cn";
 
-/** Kept consistent with [`SelectTrigger`](./ui/select.tsx) / `DESKTOP_SELECT_TRIGGER` for visual alignment on the settings page. */
 const fontSelectTriggerClassName = DESKTOP_SELECT_TRIGGER;
 
 type BrowserFontData = {

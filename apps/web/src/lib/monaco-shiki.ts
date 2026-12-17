@@ -15,7 +15,6 @@ let monacoShikiReadyPromise: Promise<void> | null = null;
 
 export { isMonacoShikiReady } from "@/lib/monaco-shiki-state";
 
-/** Same as Streamdown: Shiki TextMate engine + dark-plus / light-plus themes. */
 export function ensureMonacoShikiReady(): Promise<void> {
   if (isMonacoShikiReady()) {
     return Promise.resolve();

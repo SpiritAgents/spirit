@@ -1,67 +1,32 @@
-import { test } from "vitest";
 import assert from "node:assert/strict";
+import { afterEach, test, vi } from "vitest";
 
+import { withGitHubRequest } from "./github-fetch.js";
 import { fetchGitHubUserLogin, GitHubOAuthError } from "./oauth.js";
 
-const originalFetch = globalThis.fetch;
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-function mockFetch(
-  handler: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
-): void {
-  globalThis.fetch = handler as typeof fetch;
-}
-
-function restoreFetch(): void {
-  globalThis.fetch = originalFetch;
-}
-
-test("fetchGitHubUserLogin maps GitHub user response", async () => {
-  mockFetch(async (_input, init) => {
-    const headers = new Headers(init?.headers);
-    assert.equal(headers.get("Authorization"), "Bearer gho_test_token");
-    return Response.json({ login: "octocat" });
-  });
-
-  try {
-    const login = await fetchGitHubUserLogin("gho_test_token");
-    assert.equal(login, "octocat");
-  } finally {
-    restoreFetch();
+test("account lookup retries a transient failure with the same bearer credential", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ login: "fixture-account" }));
+  const login = withGitHubRequest({ fetch }, () => fetchGitHubUserLogin("fixture-token"));
+  await vi.runAllTimersAsync();
+  assert.equal(await login, "fixture-account");
+  for (const [, init] of fetch.mock.calls) {
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-token");
   }
 });
 
-test("fetchGitHubUserLogin retries fetch failures until login is returned", async () => {
-  let requestCount = 0;
-  mockFetch(async () => {
-    requestCount += 1;
-    if (requestCount === 1) {
-      throw new TypeError("fetch failed");
-    }
-    return Response.json({ login: "octocat" });
-  });
-
-  try {
-    const login = await fetchGitHubUserLogin("gho_test_token");
-    assert.equal(login, "octocat");
-    assert.equal(requestCount, 2);
-  } finally {
-    restoreFetch();
-  }
-});
-
-test("fetchGitHubUserLogin propagates non-retriable HTTP errors", async () => {
-  mockFetch(async () => Response.json({ message: "Bad credentials" }, { status: 401 }));
-
-  try {
-    await assert.rejects(
-      () => fetchGitHubUserLogin("gho_test_token"),
-      (error: unknown) => {
-        assert.ok(error instanceof GitHubOAuthError);
-        assert.match(error.message, /HTTP 401/iu);
-        return true;
-      },
-    );
-  } finally {
-    restoreFetch();
-  }
+test("account lookup propagates a rejected credential without retrying", async () => {
+  const fetch = vi.fn(async () => Response.json({}, { status: 401 }));
+  await assert.rejects(
+    withGitHubRequest({ fetch }, () => fetchGitHubUserLogin("fixture-token")),
+    (error: unknown) => error instanceof GitHubOAuthError && error.status === 401,
+  );
+  assert.equal(fetch.mock.calls.length, 1);
 });

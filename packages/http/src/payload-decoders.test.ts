@@ -148,41 +148,19 @@ describe("decodeModelRef", () => {
 });
 
 describe("domain payload decoders", () => {
-  it("decodes UpdateConfigRequest and never forwards legacy apiBase, or apiKey", () => {
-    const decoded = decodeUpdateConfigRequest({
-      activeModel: { providerId: "provider-a", name: "model-1" },
-      apiBase: "http://127.0.0.1:8080/v1",
-      apiKey: "sk-legacy-should-be-dropped",
-      translucency: "sidebar",
-      serviceTier: null,
-      webHost: { enabled: true, host: "127.0.0.1", port: 7788 },
-      dreams: { enabled: false, debugMode: true },
-      agents: { lsp: { enabled: true }, webFetch: { enabled: false } },
-    });
-
-    expect(decoded).toEqual({
+  it("validates typed settings and forwards only recognized fields", () => {
+    const settings = {
       activeModel: { providerId: "provider-a", name: "model-1" },
       translucency: "sidebar",
       serviceTier: null,
       webHost: { enabled: true, host: "127.0.0.1", port: 7788 },
       dreams: { enabled: false, debugMode: true },
       agents: { lsp: { enabled: true }, webFetch: { enabled: false } },
-    });
-    expect("apiBase" in decoded).toBe(false);
-    expect("apiKey" in decoded).toBe(false);
+    };
+    expect(decodeUpdateConfigRequest({ ...settings, unknownField: true })).toEqual(settings);
+    const unassigned = { activeModel: { providerId: "", name: "" }, uiLocale: "en-US" };
+    expect(decodeUpdateConfigRequest(unassigned)).toEqual(unassigned);
 
-    // Succeeds without legacy apiBase or apiKey
-    expect(
-      decodeUpdateConfigRequest({
-        activeModel: { providerId: "", name: "" },
-        uiLocale: "en-US",
-      }),
-    ).toEqual({
-      activeModel: { providerId: "", name: "" },
-      uiLocale: "en-US",
-    });
-
-    // Rejects bad fields
     expectBadRequest(() => decodeUpdateConfigRequest({}), /activeModel/);
     expectBadRequest(
       () =>

@@ -221,6 +221,11 @@ test("host.mcp infers workspace scope and prefers a same-named user server", asy
       },
     } as unknown as SessionManager);
 
+    await assert.rejects(
+      service.handle("host.mcp", { workspaceRoot, action: "unknown", params: {} }),
+      /unknown mcp action/u,
+    );
+
     const workspaceToggle = (await service.handle("host.mcp", {
       workspaceRoot,
       action: "setMcpServerEnabled",
@@ -413,7 +418,6 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
         [`${added.id}/extension-alpha`, `${added.id}/extension-beta`],
       );
 
-      // merged catalog with omitted sourceId always returns { items } (no legacy array branch)
       const omittedSourceCatalog = (await service.handle("host.listMarketplaceCatalog", {})) as {
         items: Array<{ id: string; name: string }>;
       };
@@ -463,29 +467,6 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
     } finally {
       await rm(registryDir, { recursive: true, force: true });
     }
-  });
-});
-
-test("host.mcp rejects removed applyWorkspaceMcpTrust action", async () => {
-  await withTempDir(async (dir) => {
-    const workspaceRoot = join(dir, "workspace");
-    await mkdir(workspaceRoot, { recursive: true });
-    const service = new HostService(dir, {
-      mcpRegistry: {
-        forWorkspace: () => ({}),
-        refreshAllConfigs: async () => {},
-      },
-    } as unknown as SessionManager);
-
-    await assert.rejects(
-      () =>
-        service.handle("host.mcp", {
-          workspaceRoot,
-          action: "applyWorkspaceMcpTrust",
-          params: { contentHash: "abc", decision: "deny" },
-        }),
-      /unknown mcp action: applyWorkspaceMcpTrust/u,
-    );
   });
 });
 

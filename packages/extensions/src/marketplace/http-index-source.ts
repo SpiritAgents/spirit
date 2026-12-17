@@ -6,7 +6,6 @@ import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 import { marketplaceSourceDirPath } from "./registry-store.js";
 import type { MarketplaceSourceRecord } from "./types.js";
 
-/** Minimal fetch surface so tests never touch the network. */
 export interface MarketplaceIndexFetchResponse {
   ok: boolean;
   status: number;

@@ -199,7 +199,6 @@ export type KnownDesktopTransportKind =
  */
 export type DesktopTransportKind = KnownDesktopTransportKind | (string & {});
 
-/** Unified model effort token. */
 export type DesktopModelReasoningEffort = EffortToken;
 
 /** Model mode selection (e.g. standard / pro). */
@@ -1195,7 +1194,6 @@ export interface SessionListItem {
   isBusy?: boolean;
   /** Waiting for approval or askQuestions; still counts as busy for host polling. */
   isBlocked?: boolean;
-  /** Currently focused session in the desktop host. */
   isActive?: boolean;
 }
 
@@ -1375,14 +1373,12 @@ export interface DesktopSnapshot {
   remoteControl: DesktopWebHostSnapshot;
   rules: DiscoverySummary;
   skills: DiscoverySummary;
-  /** Existing rules shown on the settings page. */
   rulesList: DesktopRuleListItem[];
   /** Skills available to the settings page and composer slash suggestions. */
   skillsList: DesktopSkillListItem[];
   /** Extension-contributed skills for slash activation; omitted from settings lists. */
   extensionSkills: DesktopExtensionSkillSlashItem[];
   extensionsList: DesktopExtensionListItem[];
-  /** Configured marketplace sources (built-in, personal, user-added). */
   marketplaceSources: DesktopMarketplaceSource[];
   /** Catalog rows keyed by source id. */
   marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]>;
@@ -1457,7 +1453,6 @@ export interface DesktopConversationDelta {
   kind: "conversation-delta";
   /** Session the foreground delta applies to. */
   sessionId: string;
-  /** Foreground conversation delta fields. */
   baseRevision: number;
   revision: number;
   /** All conversation fields except messages/revision, sent wholesale (small). */
@@ -1784,7 +1779,6 @@ export interface ModelProfileSnapshot {
   reasoningMode?: DesktopModelReasoningMode;
   /** Per-model service tier preference; absent means the declared default behavior. */
   serviceTier?: string;
-  /** Declared service tier options. */
   serviceTiers?: ModelServiceTierProfile[] | Record<string, unknown>;
   supportedReasoningEfforts?: DesktopModelReasoningEffort[];
   effortSemantics?: string;
@@ -1931,7 +1925,6 @@ export interface ToolBlockSnapshot {
   headlineDetail?: string;
   /** Host-computed result status/error detail shown alongside headlineDetail on the tool card. */
   resultDetail?: string;
-  /** Visual tone for `resultDetail` (`"default"` or `"failed"`). */
   resultDetailTone?: "default" | "failed";
   /** create_file / edit_file / delete_file: line +/- counts on tool card headline. */
   editLineDelta?: { added: number; removed: number };

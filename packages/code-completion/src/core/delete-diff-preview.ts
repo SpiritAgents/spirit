@@ -10,7 +10,6 @@ export type DeleteDiffPreviewMapContext = {
   cursorColumn: number;
 };
 
-/** Cursor inside operation span (single- or multi-line). */
 export function isCursorInDeleteRange(
   operation: Pick<CodeCompletionOperation, "startLine" | "startColumn" | "endLine" | "endColumn">,
   cursorLine: number,

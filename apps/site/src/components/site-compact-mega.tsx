@@ -38,12 +38,7 @@ export const COMPACT_MEGA_ITEM_CLASS = cn(
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
 );
 
-/**
- * Narrow-viewport mega menu: Explore (Features / Resources) plus optional extra
- * root content (docs tree). Nested panels cross-fade while height interpolates,
- * matching the desktop nav mega. The height box stays mounted at height 0 when
- * closed so the next open can animate from 0 instead of jumping to full height.
- */
+/** Keep the closed menu mounted at zero height so its next opening can animate. */
 export function SiteCompactMega({
   open,
   onClose,

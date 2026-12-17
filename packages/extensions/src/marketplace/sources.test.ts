@@ -4,10 +4,9 @@ import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import type { MarketplaceIndexFetch } from "./http-index-source.js";
-import { readExtensionMessage } from "@spiritagent/extension-toolkit";
 import { readMarketplaceSourceRegistry } from "./registry-store.js";
 import {
   addMarketplaceSource,
@@ -63,6 +62,22 @@ function contextFor(spiritDataDir: string, overrides?: Partial<MarketplaceSource
   return { spiritDataDir, ...overrides };
 }
 
+test("invalid source registry files fail before any source can be used", async () => {
+  const dataDir = await makeTempDir();
+  try {
+    for (const [raw, error] of [
+      ["{ nope", /not valid JSON/],
+      ['{"schemaVersion":2,"sources":[]}', /schemaVersion must be 1/],
+      ['{"schemaVersion":1,"sources":[{"id":"x"}]}', /sources\[0\]\.name/],
+    ] as const) {
+      await writeFile(path.join(dataDir, "marketplaces.json"), raw);
+      await assert.rejects(readMarketplaceSourceRegistry(dataDir), error);
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("local source: add, list, read, remove", async () => {
   const dataDir = await makeTempDir();
   const registryDir = await makeTempDir();
@@ -83,12 +98,6 @@ test("local source: add, list, read, remove", async () => {
     const read = await readMarketplaceSourceIndex(context, record);
     assert.equal(read.index.name, "fixture-registry");
     assert.equal(read.index.extensions[0]?.manifest.contributes?.skills?.[0]?.name, "demo");
-    const entry = read.index.extensions[0];
-    assert.ok(entry);
-    assert.equal(
-      readExtensionMessage(entry, { message: "skills.demo.summary" }, "en-US"),
-      "Demo skill summary.",
-    );
     assert.deepEqual(read.registryRoot, { kind: "path", path: path.resolve(registryDir) });
     assert.equal(read.warning, undefined);
 
@@ -115,9 +124,7 @@ test("add rejects duplicate names and duplicate locators", async () => {
 
     const context = contextFor(dataDir);
     await addMarketplaceSource(context, registryDir);
-    // Same name from a different directory.
     await assert.rejects(addMarketplaceSource(context, aliasDir), /already added/);
-    // Same locator twice.
     await assert.rejects(addMarketplaceSource(context, registryDir), /already added/);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
@@ -149,11 +156,17 @@ test("http-index source: fetch, snapshot write, and offline fallback", async () 
     assert.equal(record.locator, "https://example.com/market/.spirit/marketplace.json");
     assert.equal(record.name, "fixture-registry");
 
-    // Snapshot was written on the successful fetch.
     const snapshotPath = path.join(dataDir, "marketplaces", record.id, "snapshot.json");
     assert.equal(await readFile(snapshotPath, "utf8"), raw);
 
-    // Offline: falls back to the snapshot with a warning.
+    const offlineFetch = vi.fn(fetchImpl);
+    const cached = await readMarketplaceSourceIndex(
+      { ...context, offlineOnly: true, fetchImpl: offlineFetch },
+      record,
+    );
+    assert.equal(cached.index.name, "fixture-registry");
+    assert.equal(offlineFetch.mock.calls.length, 0);
+
     fail = true;
     const read = await readMarketplaceSourceIndex(context, record);
     assert.equal(read.index.name, "fixture-registry");
@@ -175,11 +188,7 @@ async function git(args: string[], cwd: string): Promise<void> {
   );
 }
 
-/**
- * Create an upstream registry git repo. The directory is named `repo.git` so
- * the locator satisfies the deterministic git classification rule (`.git`
- * suffix); git clones fine from a non-bare worktree path.
- */
+// The locator classifies .git paths as Git sources when pathExists returns false.
 async function makeUpstreamRegistry(): Promise<{ root: string; upstream: string }> {
   const root = await makeTempDir();
   const upstream = path.join(root, "repo.git");
@@ -196,7 +205,6 @@ test("git source: clone, refresh advances branch, offline falls back to clone", 
   const { root, upstream } = await makeUpstreamRegistry();
   const hidden = await makeTempDir();
   try {
-    // A local path that exists would classify as local; force git classification.
     const context = contextFor(dataDir, { pathExists: () => false });
     const record = await addMarketplaceSource(context, upstream);
     assert.equal(record.kind, "git");
@@ -205,7 +213,6 @@ test("git source: clone, refresh advances branch, offline falls back to clone", 
     assert.equal(read.index.name, "fixture-registry");
     assert.equal(read.warning, undefined);
 
-    // Advance the upstream default branch.
     const updated = {
       ...FIXTURE_INDEX,
       displayName: "Fixture Registry v2",
@@ -217,7 +224,16 @@ test("git source: clone, refresh advances branch, offline falls back to clone", 
     const refreshed = await readMarketplaceSourceIndex(context, record);
     assert.equal(refreshed.index.displayName, "Fixture Registry v2");
 
-    // Offline: upstream moved away, refresh falls back to the existing clone.
+    const gitRunner = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const cached = await readMarketplaceSourceIndex(
+      { ...context, offlineOnly: true, gitRunner },
+      record,
+    );
+    assert.equal(cached.index.displayName, "Fixture Registry v2");
+    assert.equal(gitRunner.mock.calls.length, 0);
+
     await rename(upstream, path.join(hidden, "repo.git"));
     const offline = await readMarketplaceSourceIndex(context, record);
     assert.equal(offline.index.displayName, "Fixture Registry v2");
@@ -263,69 +279,6 @@ test("git source: unknown ref and first-clone failure are errors", async () => {
       /Failed to clone marketplace repository/,
     );
     assert.deepEqual(await readMarketplaceSourceRegistry(dataDir), []);
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("offlineOnly reads cached git clones and http snapshots without network or git fetch", async () => {
-  const dataDir = await makeTempDir();
-  const { root, upstream } = await makeUpstreamRegistry();
-  try {
-    const gitRecord = await addMarketplaceSource(
-      contextFor(dataDir, { pathExists: () => false }),
-      upstream,
-    );
-    let gitCalls = 0;
-    const offlineGit = await readMarketplaceSourceIndex(
-      {
-        ...contextFor(dataDir),
-        offlineOnly: true,
-        gitRunner: async () => {
-          gitCalls += 1;
-          throw new Error("gitRunner must not be invoked in offlineOnly mode");
-        },
-      },
-      gitRecord,
-    );
-    assert.equal(gitCalls, 0);
-    assert.equal(offlineGit.index.name, "fixture-registry");
-
-    let fetchCalls = 0;
-    const httpRecord = await addMarketplaceSource(
-      contextFor(dataDir, {
-        fetchImpl: async () => {
-          fetchCalls += 1;
-          return {
-            ok: true,
-            status: 200,
-            text: async () =>
-              JSON.stringify({
-                ...FIXTURE_INDEX,
-                name: "http-offline-registry",
-              }),
-            arrayBuffer: async () => new ArrayBuffer(0),
-          };
-        },
-      }),
-      "https://example.invalid/marketplace.json",
-    );
-    assert.equal(fetchCalls, 1);
-
-    const offlineHttp = await readMarketplaceSourceIndex(
-      {
-        ...contextFor(dataDir),
-        offlineOnly: true,
-        fetchImpl: async () => {
-          fetchCalls += 1;
-          throw new Error("fetchImpl must not be invoked in offlineOnly mode");
-        },
-      },
-      httpRecord,
-    );
-    assert.equal(fetchCalls, 1);
-    assert.equal(offlineHttp.index.name, "http-offline-registry");
   } finally {
     await rm(dataDir, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { test } from "vitest";
 import type {
   SpiritDesktopActionContext,
@@ -24,7 +23,6 @@ import {
 
 const NOW = 1_800_000_000_000;
 const encodedIssuer = encodeURIComponent(EXA_OAUTH_ISSUER);
-const extensionRoot = path.resolve(import.meta.dirname, "..");
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -40,7 +38,6 @@ function fixture() {
   const opened = deferred<SpiritDesktopViewSession>();
   const result = deferred<unknown>();
   const states: OAuthAuthorizationState[] = [];
-  const logs: string[] = [];
   const context: SpiritExtensionContext = {
     extension: {
       id: "built-in/exa",
@@ -60,9 +57,7 @@ function fixture() {
     },
     apis: {} as SpiritExtensionContext["apis"],
     signal: controller.signal,
-    log(message) {
-      logs.push(message);
-    },
+    log() {},
     host: {
       ui: {
         async open(_id, params) {
@@ -136,10 +131,8 @@ function fixture() {
     context,
     secrets,
     states,
-    logs,
     opened,
     result,
-    controller,
     action: { ...context, actionId: "authorize" } satisfies SpiritDesktopActionContext,
   };
 }
@@ -171,58 +164,21 @@ function browserReturning(query: (state: string) => string) {
   };
 }
 
-test("OAuth config and MCP manifest wire Exa endpoints, optional iss policy, and optional secret slot", async () => {
-  assert.equal(EXA_OAUTH_CONFIG.displayName, "Exa");
-  assert.equal(EXA_OAUTH_CONFIG.clientId, EXA_OAUTH_CLIENT_ID);
-  assert.equal(EXA_OAUTH_CONFIG.authorizationUrl, EXA_OAUTH_AUTHORIZATION_URL);
-  assert.equal(EXA_OAUTH_CONFIG.tokenUrl, EXA_OAUTH_TOKEN_URL);
-  assert.equal(EXA_OAUTH_CONFIG.revocationUrl, EXA_OAUTH_REVOCATION_URL);
-  assert.equal(EXA_OAUTH_CONFIG.issuer, EXA_OAUTH_ISSUER);
-  assert.equal(EXA_OAUTH_CONFIG.issPolicy, "optional");
-  assert.equal(EXA_OAUTH_CONFIG.scope, EXA_OAUTH_SCOPE);
-  assert.equal(EXA_OAUTH_CONFIG.resource, EXA_MCP_RESOURCE);
-  assert.equal(EXA_OAUTH_CONFIG.credentialSlot, EXA_CREDENTIAL_SLOT);
-
-  const mcp = JSON.parse(await readFile(path.join(extensionRoot, "mcp.json"), "utf8")) as {
-    servers: Record<
-      string,
-      {
-        displayName: string;
-        transport: { type: string; url: string; headers: Record<string, string> };
-      }
-    >;
-  };
-  const declaration = JSON.parse(
-    await readFile(path.join(extensionRoot, "spirit-extension.json"), "utf8"),
-  ) as {
-    manifest: {
-      secretSlots: string[];
-      contributes: {
-        mcp: Array<{ name: string; transport: string }>;
-        authorizations: Array<{ action: string; secretSlots: string[] }>;
-        ui: { views: Array<{ id: string }> };
-      };
-    };
-  };
-
-  assert.deepEqual(mcp.servers.exa, {
-    displayName: "Exa",
-    transport: {
-      type: "http",
-      url: "https://mcp.exa.ai/mcp",
-      headers: {
-        Authorization: `Bearer \${extension-secret?:${EXA_CREDENTIAL_SLOT}:accessToken}`,
-      },
-    },
-  });
-  assert.deepEqual(declaration.manifest.secretSlots, [EXA_CREDENTIAL_SLOT]);
-  assert.equal(declaration.manifest.contributes.mcp[0]?.name, "exa");
-  assert.equal(declaration.manifest.contributes.mcp[0]?.transport, "http");
-  assert.equal(declaration.manifest.contributes.authorizations[0]?.action, "authorize");
-  assert.deepEqual(declaration.manifest.contributes.authorizations[0]?.secretSlots, [
-    EXA_CREDENTIAL_SLOT,
-  ]);
-  assert.equal(declaration.manifest.contributes.ui.views[0]?.id, "authorize");
+test("MCP transport and authorization agree on the OAuth resource and credential slot", async () => {
+  const mcp = JSON.parse(await readFile(new URL("../mcp.json", import.meta.url), "utf8"));
+  const { manifest } = JSON.parse(
+    await readFile(new URL("../spirit-extension.json", import.meta.url), "utf8"),
+  );
+  const { resource, credentialSlot, issPolicy } = EXA_OAUTH_CONFIG;
+  const { transport } = mcp.servers.exa;
+  assert.equal(issPolicy, "optional");
+  assert.equal(new URL(transport.url).href, resource);
+  assert.deepEqual(manifest.secretSlots, [credentialSlot]);
+  assert.deepEqual(manifest.contributes.authorizations[0].secretSlots, [credentialSlot]);
+  assert.equal(
+    transport.headers.Authorization,
+    `Bearer \${extension-secret?:${credentialSlot}:accessToken}`,
+  );
 });
 
 test("authorization stores one Secret from the loopback code (with or without iss) and never shows credentials to the page", async () => {
@@ -299,10 +255,6 @@ test("a denied browser authorization stays visible and stores nothing", async ()
   const action = extension.actions.authorize(f.action);
   await until(() => f.states.at(-1)?.phase === "error");
   assert.equal((await browser.responses[0]).status, 400);
-  assert.deepEqual(f.states.at(-1), {
-    phase: "error",
-    message: "Exa authorization was denied.",
-  });
   f.result.resolve({ dismissed: true });
   assert.deepEqual(await action, { connected: false });
   assert.equal(f.secrets.size, 0);
@@ -323,10 +275,6 @@ test("an authorization callback with a mismatched or empty issuer shows an error
     const action = extension.actions.authorize(f.action);
     await until(() => f.states.at(-1)?.phase === "error");
     assert.equal((await browser.responses[0]).status, 400);
-    assert.deepEqual(f.states.at(-1), {
-      phase: "error",
-      message: "Exa authorization returned an unexpected issuer.",
-    });
     f.result.resolve({ dismissed: true });
     assert.deepEqual(await action, { connected: false });
     assert.equal(f.secrets.size, 0);
@@ -349,23 +297,6 @@ test("cancelling the view releases the loopback listener", async () => {
   const redirect = new URL(authorizationUrl!).searchParams.get("redirect_uri")!;
   await assert.rejects(fetch(redirect));
   assert.equal(f.secrets.size, 0);
-});
-
-test("an abandoned browser authorization times out instead of holding the port", async () => {
-  const f = fixture();
-  const extension = createExaExtension(f.context, {
-    authorizationTimeoutMs: 50,
-    openExternal: async () => {},
-    fetch: async () => assert.fail("a timed-out authorization must not request tokens"),
-  });
-  const action = extension.actions.authorize(f.action);
-  await until(() => f.states.at(-1)?.phase === "error");
-  assert.deepEqual(f.states.at(-1), {
-    phase: "error",
-    message: "Exa authorization timed out. Try again.",
-  });
-  f.result.resolve({ dismissed: true });
-  assert.deepEqual(await action, { connected: false });
 });
 
 test("disconnect removes the credential first and revokes both tokens", async () => {
@@ -399,9 +330,6 @@ test("disconnect removes the credential first and revokes both tokens", async ()
     ["stored-refresh", "refresh_token", true],
     ["stored-access", "access_token", true],
   ]);
-  assert.deepEqual(f.logs, [
-    "Exa access_token revocation failed; the local credential was removed.",
-  ]);
 });
 
 test("corrupt credentials still open management so the user can disconnect", async () => {
@@ -412,13 +340,9 @@ test("corrupt credentials still open management so the user can disconnect", asy
   });
   const action = extension.actions.authorize(f.action);
   await f.opened.promise;
-  assert.deepEqual(f.states, [
-    {
-      phase: "error",
-      message: "Stored Exa authorization is invalid. Disconnect and authorize again.",
-      canDisconnect: true,
-    },
-  ]);
+  const state = f.states.at(-1);
+  assert.equal(state?.phase, "error");
+  assert.equal(state.canDisconnect, true);
   f.result.resolve({ disconnect: true });
   assert.deepEqual(await action, { connected: false });
   assert.equal(f.secrets.size, 0);

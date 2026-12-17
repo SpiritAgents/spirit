@@ -102,17 +102,18 @@ describe("session reference wire blocks", () => {
   });
 
   it("handles missing title/sessionId and ignores non-session or empty-path blocks", () => {
+    const validBlock = sessionReferenceContextText("sessions/s1.json", "", "transcript");
     const text = [
       formatChipWireBlock("file:src/a.ts", "code"),
       formatChipWireBlock("session:\tMissing path", "ignored"),
-      sessionReferenceContextText("sessions/s1.json", "", "transcript"),
+      validBlock,
     ].join("\n");
 
     const blocks = scanSessionReferenceWireBlocks(text);
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toEqual({
       index: text.lastIndexOf("```session:"),
-      length: blocks[0]!.length,
+      length: validBlock.length,
       path: "sessions/s1.json",
       title: "",
       content: "transcript",

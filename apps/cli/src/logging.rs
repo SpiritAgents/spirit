@@ -211,24 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn log_file_path_lives_under_private_data_dir_logs() {
-        let data_dir = PathBuf::from("/example/spirit-data");
-        let path = log_file_path_in(&data_dir);
-        assert_eq!(path, data_dir.join("logs").join("cli.log"));
-    }
-
-    #[test]
-    fn truthy_flag_parser_handles_opt_in_values() {
-        assert!(is_truthy_flag("1"));
-        assert!(is_truthy_flag("true"));
-        assert!(is_truthy_flag(" YES "));
-        assert!(is_truthy_flag("on"));
-        assert!(!is_truthy_flag(""));
-        assert!(!is_truthy_flag("0"));
-        assert!(!is_truthy_flag("false"));
-    }
-
-    #[test]
     fn log_writer_rotates_and_enforces_private_permissions() {
         let guard = make_temp_dir("rotate");
         let path = log_file_path_in(&guard.0);

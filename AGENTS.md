@@ -76,6 +76,13 @@ paste-event pipeline (image attachments, rich segments) runs unchanged.
 - Unless explicitly required by the test target, avoid adding third-party products, services, models, or brand strings in unit tests, snapshots, fixtures, example inputs, etc.; prefer in-project semantics or neutral descriptions.
 - When referencing existing implementations, prefer linking to source paths instead of repeating long explanations here.
 
+### Tests and Comments
+
+- Verify each change. Add or update a test only when it protects meaningful behavior, a non-trivial invariant, or a realistic failure mode that existing tests miss.
+- When removing a feature, limit, field, or implementation detail, delete obsolete tests. Do not replace them with assertions that the old behavior or identifier is absent. Use neutral invalid inputs for generic validation.
+- Avoid testing source text, CSS classes, static copy, trivial wrappers, or implementation details unless they are the contract under test.
+- Explain current constraints, non-obvious behavior, and the reasons behind decisions in comments. Leave change history to Git.
+
 ## UI & Copy
 
 ### Icons

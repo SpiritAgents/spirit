@@ -457,7 +457,7 @@ export function buildBuiltinHostToolDefinitions(
   ];
 }
 
-/** Append the current host-owned language-model catalog to the core-owned subagent contract. */
+/** Expose selectable subagent models as an enum so they are independent of description limits. */
 export function applySubagentLanguageModelSelectors(
   definitions: readonly ToolDefinition[],
   selectors: readonly string[],

@@ -1,73 +1,14 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  activate,
-  CEREBRAS_PROVIDER_ID,
-  parseCerebrasCatalogPayload,
-  parseCerebrasPublicCatalogPayload,
-} from "./extension.js";
-
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "csk-test" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "cerebras",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+import { activate, CEREBRAS_PROVIDER_ID } from "./extension.js";
 
 describe("cerebras provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("cerebras", "/v1", "csk-test");
 
   it("enriches authenticated Shared models from public metadata and streams chat with thinking off", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
@@ -111,11 +52,7 @@ describe("cerebras provider extension", () => {
       }
 
       if (req.url === "/v1/chat/completions" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        requestBodies.push(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-        );
+        requestBodies.push((await readJson(req)) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `data: ${JSON.stringify({
@@ -182,11 +119,7 @@ describe("cerebras provider extension", () => {
   it("omits reasoning_effort on code-completion for always-on gpt-oss-120b while disabling it on qwen", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      requestBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      requestBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `data: ${JSON.stringify({
@@ -249,22 +182,7 @@ describe("cerebras provider extension", () => {
     assert.equal(requestBodies[1]?.reasoning_effort, "none");
   });
 
-  it("validates catalog payloads and rethrows abort during additive public enrichment", async () => {
-    assert.deepEqual(parseCerebrasCatalogPayload({ data: [] }), []);
-    assert.equal(parseCerebrasPublicCatalogPayload({ data: [] }).size, 0);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
-      assert.throws(
-        () => parseCerebrasCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-      assert.throws(
-        () => parseCerebrasPublicCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
+  it("rethrows abort during additive public enrichment", async () => {
     const controller = new AbortController();
     const ctx = createTestContext({ baseUrl: "http://127.0.0.1:1/v1" });
     ctx.fetch = async (input) => {

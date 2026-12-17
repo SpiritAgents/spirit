@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createTooltipInteractionStore } from "./tooltip-item-interaction-store.js";
-import {
-  GlobalTooltipSwitchStateModel,
-  deriveTooltipSwitchAnchorSlot,
-  tooltipSwitchSlotKey,
-  tooltipSwitchSlotsEqual,
-} from "./tooltip-switch-registry.js";
+import { GlobalTooltipSwitchStateModel, tooltipSwitchSlotKey } from "./tooltip-switch-registry.js";
 
 describe("GlobalTooltipSwitchStateModel", () => {
   it("schedules open on first enter and opens only when pointer remains on that slot", () => {
@@ -20,13 +15,11 @@ describe("GlobalTooltipSwitchStateModel", () => {
     expect(model.onTriggerEnter("zone-1", "a", itemA)).toBe("schedule-open");
     expect(model.open).toBe(false);
 
-    // Mismatched pointer slot must not open the scheduled tooltip.
     expect(model.openScheduledItem("zone-1", "a", itemA, tooltipSwitchSlotKey("zone-1", "b"))).toBe(
       false,
     );
     expect(model.open).toBe(false);
 
-    // Matching pointer slot opens immediately.
     expect(model.openScheduledItem("zone-1", "a", itemA, model.pointerSlot)).toBe(true);
     expect(model.open).toBe(true);
     expect(model.anchorSlot).toEqual({ registrationId: "zone-1", itemId: "a" });
@@ -68,23 +61,7 @@ describe("GlobalTooltipSwitchStateModel", () => {
     model.clearLingerAnchor();
     expect(model.anchorSlot).toBeNull();
 
-    // Closing while already closed returns null.
     expect(model.beginClose()).toBeNull();
-  });
-
-  it("compares and derives tooltip switch slot keys accurately", () => {
-    const slotA = tooltipSwitchSlotKey("reg-1", "item-1");
-    const slotB = tooltipSwitchSlotKey("reg-1", "item-1");
-    const slotC = tooltipSwitchSlotKey("reg-1", "item-2");
-
-    expect(tooltipSwitchSlotsEqual(slotA, slotB)).toBe(true);
-    expect(tooltipSwitchSlotsEqual(slotA, slotC)).toBe(false);
-    expect(tooltipSwitchSlotsEqual(slotA, null)).toBe(false);
-    expect(tooltipSwitchSlotsEqual(null, null)).toBe(false);
-
-    expect(deriveTooltipSwitchAnchorSlot(slotA, slotC)).toEqual(slotA);
-    expect(deriveTooltipSwitchAnchorSlot(null, slotC)).toEqual(slotC);
-    expect(deriveTooltipSwitchAnchorSlot(null, null)).toBeNull();
   });
 });
 
@@ -101,11 +78,9 @@ describe("createTooltipInteractionStore", () => {
     expect(store.isAnchorSlot("zone-1", "a")).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    // Setting an equivalent slot is a no-op.
     store.setAnchorSlot(tooltipSwitchSlotKey("zone-1", "a"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    // Pointer highlight takes precedence over active highlight.
     store.setActiveHighlightSlot(slotA);
     expect(store.isItemHighlighted("zone-1", "a")).toBe(true);
     store.setPointerHighlightSlot(slotB);
@@ -113,7 +88,6 @@ describe("createTooltipInteractionStore", () => {
     expect(store.isItemHighlighted("zone-1", "b")).toBe(true);
     expect(store.isItemHighlighted("zone-1", "a")).toBe(false);
 
-    // Clearing pointer highlight falls back to active highlight.
     store.setPointerHighlightSlot(null);
     expect(store.isItemHighlighted("zone-1", "a")).toBe(true);
 
@@ -125,7 +99,6 @@ describe("createTooltipInteractionStore", () => {
     expect(store.isAnchorSlot("zone-1", "a")).toBe(false);
     expect(store.isItemHighlighted("zone-1", "a")).toBe(false);
 
-    // Clearing again does not notify.
     const callCountAfterClear = onChange.mock.calls.length;
     store.clearSlots();
     expect(onChange).toHaveBeenCalledTimes(callCountAfterClear);

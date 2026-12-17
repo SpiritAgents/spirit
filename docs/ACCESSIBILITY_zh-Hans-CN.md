@@ -28,7 +28,7 @@ React UI 的部分组件使用原生控件、ARIA 角色、无障碍名称、`ar
 
 - 保留键盘操作、可见焦点以及有意义的名称、角色和状态。在适用时复用现有共享控件和漫游焦点基础组件。
 - 除非既定控件模式明确要求联动，否则应将焦点移动与激活操作分开。过去偏向指针使用的操作也应保留键盘访问路径。
-- 为行为变更添加或更新针对性的回归测试。现有示例包括[漫游焦点测试](../apps/web/test/components/roving-focus-group.test.tsx)、[复合列表测试](../apps/web/test/components/keyboard-lists.test.tsx)、[侧栏键盘测试](../apps/web/test/components/session-sidebar-keyboard.test.tsx)和[工作区键盘测试](../apps/web/test/components/workspace-keyboard.test.tsx)。
+- 现有测试未覆盖关键无障碍行为时，添加或更新针对性的回归测试。现有示例包括[漫游焦点测试](../apps/web/test/components/roving-focus-group.test.tsx)、[复合列表测试](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx)、[侧栏键盘测试](../apps/web/test/components/thread-sidebar-keyboard.test.tsx)和[工作区键盘测试](../apps/web/test/components/window-splitters-accessibility.test.tsx)。
 - 运行相关检查，并说明验证覆盖范围。Workbench 变更可使用以下包级命令：
 
 ```bash

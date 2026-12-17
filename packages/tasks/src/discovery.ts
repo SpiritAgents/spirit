@@ -55,10 +55,7 @@ export async function loadTaskFiles(input: LoadTaskFilesInput): Promise<LoadedTa
   return files;
 }
 
-// tasks.json content is untrusted data: files that fail to read or parse simply contribute
-// no tasks. Spirit's own files keep strict JSON; real-world .vscode/tasks.json is JSONC, so
-// the vscode-compat source first strips comments and trailing commas. The raw text is kept
-// unstripped so trust hashes cover the exact file bytes, including comments.
+// Strip JSONC syntax only for VS Code files. Trust hashes need the original text.
 async function readTaskFile(
   filePath: string,
   sourceKind: TaskFileSourceKind,

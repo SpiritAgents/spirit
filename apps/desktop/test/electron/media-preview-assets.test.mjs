@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, test } from "vitest";
+import { describe, test } from "vitest";
+import { createTempDir } from "./fixtures/temp-dir.mjs";
 
 import i18nHost from "@spiritagent/i18n/host";
 
@@ -14,24 +15,6 @@ import {
   pruneClipboardPasteDir,
   writeClipboardPastePng,
 } from "../../electron/media-preview-assets.ts";
-
-const tempDirs = [];
-
-async function makeTempDir() {
-  const dir = path.resolve(
-    process.cwd(),
-    `../../tmp/media-preview-assets-test-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-  );
-  await mkdir(dir, { recursive: true });
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(async () => {
-  while (tempDirs.length > 0) {
-    await rm(tempDirs.pop(), { recursive: true, force: true });
-  }
-});
 
 describe("media-preview-assets clipboard-paste and save-image-as", () => {
   test("buildClipboardPasteFileName generates unique UUID-suffixed names even at identical timestamps", () => {
@@ -45,8 +28,7 @@ describe("media-preview-assets clipboard-paste and save-image-as", () => {
   });
 
   test("writeClipboardPastePng writes unique files and pruneClipboardPasteDir enforces age and count retention", async () => {
-    const dataDir = await makeTempDir();
-    // Missing directory returns 0 cleanly.
+    const dataDir = createTempDir();
     assert.equal(await pruneClipboardPasteDir({ dataDir }), 0);
 
     const fileA = await writeClipboardPastePng("paste", Buffer.from("png-a"), dataDir);
@@ -81,7 +63,6 @@ describe("media-preview-assets clipboard-paste and save-image-as", () => {
       maxFiles: 2,
       nowMs,
     });
-    // oldFile (aged) + fileA + fileB (exceeding maxFiles=2) = 3 pruned.
     assert.equal(removed, 3);
 
     const remaining = (await readdir(pasteDir)).sort();
@@ -92,7 +73,7 @@ describe("media-preview-assets clipboard-paste and save-image-as", () => {
   });
 
   test("assertReadableImageFileForSave throws localized missing-file error on ENOENT, ENOTDIR, and directories", async () => {
-    const dir = await makeTempDir();
+    const dir = createTempDir();
     const realFile = path.join(dir, "photo.png");
     await writeFile(realFile, "png-bytes");
 
@@ -103,23 +84,15 @@ describe("media-preview-assets clipboard-paste and save-image-as", () => {
       await i18nHost.changeLanguage("en-US");
       const expectedMissing = i18nHost.t("app.saveImageAsFileMissing");
 
-      // Missing file (ENOENT) throws localized error, not raw ENOENT.
-      await assert.rejects(
-        () => assertReadableImageFileForSave(path.join(dir, "missing.png")),
-        (err) => err instanceof Error && err.message === expectedMissing,
-      );
-
-      // Path under regular file (ENOTDIR) throws localized error.
-      await assert.rejects(
-        () => assertReadableImageFileForSave(path.join(realFile, "child.png")),
-        (err) => err instanceof Error && err.message === expectedMissing,
-      );
-
-      // Directory throws localized error.
-      await assert.rejects(
-        () => assertReadableImageFileForSave(dir),
-        (err) => err instanceof Error && err.message === expectedMissing,
-      );
+      for (const unavailable of [
+        path.join(dir, "missing.png"),
+        path.join(realFile, "child.png"),
+        dir,
+      ]) {
+        await assert.rejects(() => assertReadableImageFileForSave(unavailable), {
+          message: expectedMissing,
+        });
+      }
     } finally {
       await i18nHost.changeLanguage(prevLang);
     }
@@ -128,20 +101,15 @@ describe("media-preview-assets clipboard-paste and save-image-as", () => {
   test("buildSaveImageDialogOptions localizes filter names via i18nHost", async () => {
     const prevLang = i18nHost.language;
     try {
-      await i18nHost.changeLanguage("en-US");
-      const enOptions = buildSaveImageDialogOptions("/tmp/demo.webp", ".webp");
-      assert.equal(enOptions.defaultPath, "demo.webp");
-      assert.deepEqual(enOptions.filters, [
-        { name: "Image", extensions: ["webp"] },
-        { name: "All Files", extensions: ["*"] },
-      ]);
-
-      await i18nHost.changeLanguage("zh-Hans-CN");
-      const zhOptions = buildSaveImageDialogOptions("/tmp/demo.png", ".png");
-      assert.deepEqual(zhOptions.filters, [
-        { name: "图片", extensions: ["png"] },
-        { name: "所有文件", extensions: ["*"] },
-      ]);
+      for (const locale of ["en-US", "zh-Hans-CN"]) {
+        await i18nHost.changeLanguage(locale);
+        const options = buildSaveImageDialogOptions("images/demo.webp", ".webp");
+        assert.equal(options.defaultPath, "demo.webp");
+        assert.deepEqual(options.filters, [
+          { name: i18nHost.t("app.saveImageAsFilterImage"), extensions: ["webp"] },
+          { name: i18nHost.t("app.saveImageAsFilterAllFiles"), extensions: ["*"] },
+        ]);
+      }
     } finally {
       await i18nHost.changeLanguage(prevLang);
     }

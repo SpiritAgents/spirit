@@ -12,7 +12,6 @@ export function workspaceFileContextText(path: string): string {
   return formatChipWireBlock(`file:${normalized}`);
 }
 
-/** Scan wire text for explicit workspace file chip blocks. */
 export function scanWorkspaceFileWireBlocks(content: string): ParsedWorkspaceFileWireBlock[] {
   return scanChipWireBlocks(content)
     .filter((block) => block.infoLine.startsWith("file:") && block.body.length === 0)

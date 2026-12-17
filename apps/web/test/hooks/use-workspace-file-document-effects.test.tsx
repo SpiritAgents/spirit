@@ -20,16 +20,6 @@ import {
 import type { HostApi } from "@/host-api";
 import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeDocHarness() {
   const latest: { current: ReturnType<typeof useWorkspaceFileDocument> | null } = { current: null };
   function Harness(props: UseWorkspaceFileDocumentOptions) {
@@ -79,7 +69,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     });
     expect(latest.current!.draftText).toBe("saved:a.ts");
 
-    // Typing keystrokes updates draftText without flushing yet.
     act(() => {
       latest.current!.setDraftText("edited:a.ts:1");
     });
@@ -88,7 +77,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     });
     expect(recordCodeCompletionFileState).not.toHaveBeenCalled();
 
-    // Switching from a.ts to b.ts flushes a.ts's exact final baseline + draft.
     rerender(
       <Harness
         {...baseProps}
@@ -111,7 +99,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
       latest.current!.setDraftText("edited:b.ts");
     });
 
-    // Deselecting (selectedPath -> "") must flush b.ts.
     rerender(<Harness {...baseProps} selectedEntry={null} selectedPath="" />);
     expect(recordCodeCompletionFileState).toHaveBeenCalledTimes(2);
     expect(recordCodeCompletionFileState).toHaveBeenLastCalledWith({
@@ -120,7 +107,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
       currentText: "edited:b.ts",
     });
 
-    // Re-open c.ts, edit, and unmount: cleanup must flush c.ts.
     rerender(
       <Harness
         {...baseProps}
@@ -195,8 +181,8 @@ describe("useWorkspaceFileDocument effect regressions", () => {
   });
 
   test("background invalidation reload does not overwrite a newly selected file or in-flight user typing", async () => {
-    const reloadAForSwitch = createDeferred<WorkspaceReadTextFileResult>();
-    const reloadAForTyping = createDeferred<WorkspaceReadTextFileResult>();
+    const reloadAForSwitch = Promise.withResolvers<WorkspaceReadTextFileResult>();
+    const reloadAForTyping = Promise.withResolvers<WorkspaceReadTextFileResult>();
 
     let readCall = 0;
     const readWorkspaceTextFile = vi.fn((rel: string): Promise<WorkspaceReadTextFileResult> => {
@@ -266,7 +252,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
       await Promise.resolve();
     });
 
-    // User's unsaved edit must NOT be overwritten.
     expect(latest.current!.draftText).toBe("a-user-typing");
     expect(latest.current!.savedText).toBe("a-v1");
 
@@ -307,7 +292,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     });
     expect(latest.current!.draftText).toBe("b-v1");
 
-    // Late resolution of a.ts's background reload must NOT overwrite b.ts.
     await act(async () => {
       reloadAForSwitch.resolve({ text: "a-stale-v3" });
       await Promise.resolve();
@@ -357,7 +341,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     expect(latest.current!.editorDirty).toBe(true);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
-    // Switching entry resets editorDirty immediately without an effect setState.
     rerender(
       <StrictMode>
         <Harness {...baseProps} selectedEntry={{ kind: "workspace", relativePath: "src/b.ts" }} />
@@ -415,7 +398,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     expect(latest.current!.nav.selectedEntry).toBeNull();
     expect(onFilesViewModeChange).not.toHaveBeenCalled();
 
-    // Initial prop-driven file reveal opens README.md in preview mode.
     rerender(
       <StrictMode>
         <Harness
@@ -436,7 +418,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     expect(onFilesViewModeChange).toHaveBeenCalledTimes(1);
     expect(onFilesViewModeChange).toHaveBeenLastCalledWith("preview");
 
-    // Subsequent prop-driven file reveal targets the SAME README.md in edit mode.
     rerender(
       <StrictMode>
         <Harness
@@ -453,7 +434,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     expect(onFilesViewModeChange).toHaveBeenCalledTimes(2);
     expect(onFilesViewModeChange).toHaveBeenLastCalledWith("edit");
 
-    // Another prop-driven file reveal targets the SAME README.md back in preview mode.
     rerender(
       <StrictMode>
         <Harness

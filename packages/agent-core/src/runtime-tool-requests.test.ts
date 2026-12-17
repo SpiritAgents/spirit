@@ -49,7 +49,7 @@ describe("parseRuntimeOwnedToolRequest", () => {
     });
   });
 
-  test("parses canonical subagent request and rejects dual-shape argumentsJson", () => {
+  test("parses subagent model, session and worktree options", () => {
     const parsed = parseRuntimeOwnedToolRequest({
       name: "subagent",
       prompt: "audit tests",
@@ -66,12 +66,6 @@ describe("parseRuntimeOwnedToolRequest", () => {
         worktree: true,
       },
     });
-
-    const dualShape = parseRuntimeOwnedToolRequest({
-      name: "subagent",
-      argumentsJson: JSON.stringify({ prompt: "legacy shape" }),
-    });
-    assert.equal(dualShape, undefined);
   });
 
   test("ignores unrelated tools", () => {

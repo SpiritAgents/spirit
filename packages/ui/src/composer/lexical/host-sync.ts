@@ -8,7 +8,6 @@ import {
 /** Host-driven syncs must not move focus or scroll any ancestor to reveal the caret. */
 export const COMPOSER_HOST_SYNC_TAGS = [SKIP_SELECTION_FOCUS_TAG, SKIP_SCROLL_INTO_VIEW_TAG];
 
-/** Returns whether `editor`'s root element currently contains DOM focus. */
 export function isComposerEditorFocused(editor: LexicalEditor): boolean {
   const root = editor.getRootElement();
   const active = typeof document !== "undefined" ? document.activeElement : null;

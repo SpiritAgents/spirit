@@ -230,11 +230,9 @@ test("focusing an iframe or webview resolves embedded state and clears pinned ho
     },
   });
 
-  // Pin the composer first.
   editable.focus();
   queryFocusedEditCommandState({ clipboardHasText: true });
 
-  // Focus moves into an extension/MCP iframe.
   iframe.focus();
   assert.equal(
     resolveFocusedEditTarget(document.activeElement, window.getSelection()).kind,
@@ -260,7 +258,6 @@ test("focusing an iframe or webview resolves embedded state and clears pinned ho
   assert.equal(dispatchEditCommand("undo"), false);
   assert.deepEqual(dispatched, []);
 
-  // Re-pin composer, then move focus into a <webview>.
   editable.focus();
   queryFocusedEditCommandState({ clipboardHasText: true });
   webview.focus();

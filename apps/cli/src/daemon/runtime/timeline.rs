@@ -96,8 +96,6 @@ impl DaemonRuntime {
         Ok(Some(snapshots))
     }
 
-    // ------------------------------------------------------ timeline pushes
-
     /// Takes the daemon's projected conversation view as the baseline for
     /// subsequent incremental timeline pushes.
     fn rebase_timeline(
@@ -123,7 +121,6 @@ impl DaemonRuntime {
         self.timeline.mark_due();
     }
 
-    /// The daemon accepted a new turn for the attached session.
     pub(super) fn mark_turn_started(&mut self) {
         self.sync.is_busy_cache = true;
         self.session_has_turn = true;

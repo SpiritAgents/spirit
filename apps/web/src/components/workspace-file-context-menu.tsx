@@ -50,7 +50,6 @@ export type WorkspaceFileContextMenuContentProps = {
   onCloseAutoFocus?: (event: Event) => void;
 };
 
-/** Content of the panel-level single ContextMenu (aligned with the thread-sidebar WorkspaceListNav pattern). */
 export function WorkspaceFileContextMenuContent({
   target,
   targetRef,

@@ -19,7 +19,6 @@ import {
   type MarketplaceSourceRecord,
 } from "./types.js";
 
-/** Host-side context for marketplace reads and installs. */
 export interface MarketplaceHostContext {
   spiritDataDir: string;
   locale?: string | (() => string);
@@ -148,7 +147,6 @@ export async function resolveMarketplaceExtensionEntry(
   return matches[0]!;
 }
 
-/** Resolve and install an extension by name from the configured sources. */
 export async function installMarketplaceExtensionByName(
   context: MarketplaceHostContext,
   name: string,

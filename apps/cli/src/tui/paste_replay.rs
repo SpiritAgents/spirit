@@ -195,10 +195,8 @@ impl PasteReplayTracker {
             return PasteKeyHandling::Passthrough;
         };
 
-        // Ordinary character keys never touch the OS clipboard; record them in a
-        // lightweight burst buffer and only probe the clipboard on Enter after a
-        // rapid multi-character burst or a short/blank first line followed in the
-        // same read batch by the next pasted key.
+        // Defer clipboard reads until Enter and a plausible paste burst. A second key in
+        // the same batch can identify a paste even when the first line is short or empty.
         if unit != '\n' {
             self.record_burst_char(unit, target, now);
             return PasteKeyHandling::Passthrough;

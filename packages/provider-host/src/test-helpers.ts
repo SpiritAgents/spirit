@@ -1,116 +1,103 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { onTestFinished } from "vitest";
 
 import type { KeyringStore } from "@spiritagent/config/credentials";
-import {
-  buildShardedKeyringPrimary,
-  parseShardedKeyringPrimary,
-  shardKeyringAccount,
-  splitKeyringPassword,
-} from "@spiritagent/config/keyring-secret";
+import { createHostExtensionManager } from "@spiritagent/extensions";
 
-export interface PreparedTestExtensionOptions {
-  sourceId?: string;
+import { ProviderHostRegistry, type ProviderHostRegistryOptions } from "./registry.js";
+
+export function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+export async function providerWorkspace() {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-provider-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const spiritDataDir = path.join(root, "data");
+  await mkdir(spiritDataDir);
+  const manager = createHostExtensionManager({ spiritDataDir });
+  function createRegistry(
+    options: Omit<ProviderHostRegistryOptions, "spiritDataDir" | "extensionManager"> = {},
+  ) {
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      ...options,
+    });
+    onTestFinished(() => registry.dispose());
+    return registry;
+  }
+  return { spiritDataDir, srcDir: path.join(root, "src"), manager, createRegistry };
+}
+
+interface PreparedTestExtensionOptions {
   name: string;
-  version?: string;
-  main?: string;
   messages: Record<string, Record<string, unknown>>;
-  manifest: Record<string, unknown>;
+  providers: Record<string, unknown>[];
+  authorizations?: Record<string, unknown>[];
+  entry?: string;
   files?: Record<string, string>;
 }
 
-/** Writes a prepared extension directory installable via `HostExtensionManager.installPreparedDirectory`. */
 export async function writePreparedProviderExtension(
   dir: string,
-  options: PreparedTestExtensionOptions,
+  { name, messages, providers, authorizations, entry, files }: PreparedTestExtensionOptions,
 ): Promise<void> {
   await mkdir(path.join(dir, ".spirit"), { recursive: true });
-  await writeFile(
-    path.join(dir, "package.json"),
-    `${JSON.stringify(
-      {
-        name: options.name,
-        version: options.version ?? "1.0.0",
-        ...(options.main ? { main: options.main } : {}),
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
+  const version = "1.0.0";
+  const main = entry ? "index.mjs" : undefined;
+  await writeFile(path.join(dir, "package.json"), JSON.stringify({ name, version, main }));
   const dump = {
     schemaVersion: 1,
-    sourceId: options.sourceId ?? "built-in",
-    name: options.name,
-    version: options.version ?? "1.0.0",
+    sourceId: "built-in",
+    name,
+    version,
     displayName: { message: "metadata.displayName" },
     description: { message: "metadata.description" },
     keywords: [{ message: "metadata.keyword" }],
     defaultLocale: "en-US",
-    messages: options.messages,
-    manifest: options.manifest,
+    messages,
+    manifest: {
+      supportedHosts: ["cli", "desktop"],
+      requestedCapabilities: ["provider"],
+      contributes: {
+        authorizations,
+        providers: providers.map((provider) => ({
+          displayName: { message: "provider.displayName" },
+          icon: { type: "file", path: "icon.svg" },
+          connectForm: { fields: [] },
+          ...provider,
+        })),
+      },
+    },
   };
-  await writeFile(
-    path.join(dir, ".spirit", "extension.json"),
-    `${JSON.stringify(dump, null, 2)}\n`,
-    "utf8",
-  );
-  for (const [relativePath, content] of Object.entries(options.files ?? {})) {
-    const target = path.join(dir, ...relativePath.split("/"));
+  await writeFile(path.join(dir, ".spirit", "extension.json"), JSON.stringify(dump));
+  if (entry) await writeFile(path.join(dir, "index.mjs"), entry);
+  const assets = files ?? { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' };
+  for (const [relativePath, content] of Object.entries(assets)) {
+    const target = path.join(dir, relativePath);
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, content, "utf8");
+    await writeFile(target, content);
   }
 }
 
-/** In-memory KeyringStore mirroring `keyring-secret.ts` sharding behavior for isolated tests. */
-export function createMemoryKeyringStore(): {
-  store: KeyringStore;
-  raw: Map<string, string>;
-} {
+export function createMemoryKeyringStore() {
   const raw = new Map<string, string>();
   const key = (service: string, account: string) => `${service}\0${account}`;
-
-  const deleteEntry = (service: string, account: string) => {
-    const primary = raw.get(key(service, account));
-    const shardCount = primary ? parseShardedKeyringPrimary(primary) : undefined;
-    if (shardCount !== undefined) {
-      for (let i = 0; i < shardCount; i += 1) {
-        raw.delete(key(service, shardKeyringAccount(account, i)));
-      }
-    }
-    raw.delete(key(service, account));
-  };
-
   const store: KeyringStore = {
     getPassword(service, account) {
-      const primary = raw.get(key(service, account));
-      if (primary === undefined) return undefined;
-      const shardCount = parseShardedKeyringPrimary(primary);
-      if (shardCount === undefined) return primary;
-      let joined = "";
-      for (let i = 0; i < shardCount; i += 1) {
-        const chunk = raw.get(key(service, shardKeyringAccount(account, i)));
-        if (chunk === undefined) return undefined;
-        joined += chunk;
-      }
-      return joined;
+      return raw.get(key(service, account));
     },
     setPassword(service, account, password) {
-      deleteEntry(service, account);
-      const chunks = splitKeyringPassword(password);
-      if (chunks.length === 1) {
-        raw.set(key(service, account), chunks[0]!);
-        return;
-      }
-      for (let i = 0; i < chunks.length; i += 1) {
-        raw.set(key(service, shardKeyringAccount(account, i)), chunks[i]!);
-      }
-      raw.set(key(service, account), buildShardedKeyringPrimary(chunks.length));
+      raw.set(key(service, account), password);
     },
     deletePassword(service, account) {
-      deleteEntry(service, account);
+      raw.delete(key(service, account));
     },
   };
-
   return { store, raw };
 }

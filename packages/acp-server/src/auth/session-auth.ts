@@ -15,12 +15,8 @@ function isCatalogPending(candidate: ProviderListInstancesResponse["instances"][
 }
 
 /**
- * Determines whether Daemon's static `provider.listInstances` response indicates at least one
- * ready, credentialed model (preferring `activeModel` when configured).
- *
- * Catalog-backed instances whose catalog archive is still `"unloaded"` or `"loading"` count as
- * ready when enabled, healthy, and credentialed so `session.create` can hydrate the catalog on
- * demand and validate the active model ref authoritatively.
+ * Pending catalogs can pass preflight with valid credentials. Session creation hydrates the
+ * catalog and validates the active model before use.
  */
 export function isProviderInstancesResponseReady(
   response: ProviderListInstancesResponse | undefined,
@@ -55,9 +51,6 @@ export function isProviderInstancesResponseReady(
   );
 }
 
-/**
- * Checks whether Spirit Server has resolvable provider credentials (zero JS activation).
- */
 export async function hasResolvableCredentialsAsync(
   target: string | ProviderCredentialsProbe,
 ): Promise<boolean> {

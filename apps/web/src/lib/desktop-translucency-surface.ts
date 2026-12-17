@@ -1,8 +1,5 @@
-/** LaunchSplash / OOBE overlay tint when translucency is on (tint only; no CSS backdrop-blur stacked). */
 export const DESKTOP_TRANSLUCENCY_CONTENT_TINT_CLASS = "bg-background/70";
 
-// The composer surface family (backdrop, edge, elevation shadow, reduced-transparency hook)
-// lives in @spiritagent/ui/chrome; re-exported here so desktop consumers keep one import site.
 export {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
@@ -16,13 +13,11 @@ export {
 /** Sidebar: a light tint under translucency so the system material stays legible. */
 export const DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS = "bg-background/45";
 
-/** Windows custom-drawn title bar: leading segment matches the sidebar tint; the trailing (main-area) segment is solid. */
 const DESKTOP_TRANSLUCENCY_TITLE_BAR_TINT_CLASS = DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS;
 
 /** Workspace terminal: keeps higher opacity for ANSI legibility. */
 const DESKTOP_TRANSLUCENCY_TERMINAL_TINT_CLASS = "bg-background/87";
 
-/** File detail preview area (translucency off): light tint to distinguish it from the file tree. */
 const DESKTOP_FILES_DETAIL_PREVIEW_TINT_CLASS = "bg-background/30";
 
 const SOLID_BACKGROUND_CLASS = "bg-background";
@@ -50,7 +45,6 @@ export function desktopTranslucencyTintInnerClass(useTranslucency: boolean): str
   return useTranslucency ? TRANSPARENT_BACKGROUND_CLASS : SOLID_BACKGROUND_CLASS;
 }
 
-/** Workspace integrated terminal container. */
 export function desktopTranslucencyTerminalTintClass(useTranslucency: boolean): string {
   return useTranslucency ? DESKTOP_TRANSLUCENCY_TERMINAL_TINT_CLASS : SOLID_BACKGROUND_CLASS;
 }
@@ -60,7 +54,6 @@ export function desktopTranslucencyFileDetailSurfaceClass(useTranslucency: boole
   return useTranslucency ? TRANSPARENT_BACKGROUND_CLASS : DESKTOP_FILES_DETAIL_PREVIEW_TINT_CLASS;
 }
 
-/** Windows custom-drawn title bar: sidebar-matched tint on the leading segment under translucency, solid sidebar color otherwise. */
 export function desktopTranslucencyTitleBarTintClass(useTranslucency: boolean): string {
   return useTranslucency ? DESKTOP_TRANSLUCENCY_TITLE_BAR_TINT_CLASS : "bg-chrome-background";
 }

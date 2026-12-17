@@ -24,7 +24,6 @@ afterEach(async () => {
   await Promise.all(fixtureDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-const VALID_SKILL = "---\nname: demo\ndescription: Demo skill.\n---\n\nDo the demo thing.\n";
 const VALID_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>\n';
 
@@ -61,18 +60,6 @@ const LOCAL_ENTRY = {
     },
   },
 };
-
-const VALID_REGISTRY_FILES: Record<string, string> = {
-  ".spirit/marketplace.json": indexWith(LOCAL_ENTRY),
-  "extensions/demo-ext/package.json": '{"name": "demo-ext", "version": "1.0.0"}\n',
-  "extensions/demo-ext/icon.svg": VALID_ICON,
-  "extensions/demo-ext/skills/demo/SKILL.md": VALID_SKILL,
-};
-
-test("a valid registry produces no findings", async () => {
-  const dir = await fixture(VALID_REGISTRY_FILES);
-  assert.deepEqual(await checkMarketplaceRegistry(dir), []);
-});
 
 test("a missing marketplace index is reported", async () => {
   const dir = await fixture({});

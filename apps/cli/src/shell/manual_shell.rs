@@ -1,5 +1,3 @@
-//! TUI manual shell mode helpers.
-
 const LOCAL_SHELL_TOOL_CALL_PREFIX: &str = "local-shell-";
 
 pub(crate) fn should_enter_shell_mode(

@@ -125,17 +125,11 @@ test("actions forward composed trigger props and refs", async () => {
   );
   const action = screen.getByRole("button", { name: "Action" });
   expect(actionRef.current).toBe(action);
-  expect(action.getAttribute("data-slot")).toBe("tooltip-trigger");
 
   fireEvent.keyDown(document.body, { key: "Tab" });
   act(() => action.focus());
   expect(onFocus).toHaveBeenCalledOnce();
-  await act(async () => {
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 350);
-    });
-  });
-  expect(screen.getByRole("tooltip").textContent).toBe("Action details");
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Action details");
 });
 
 function mockRect(element: HTMLElement, left: number, top: number, width = 180, height = 40) {

@@ -1,9 +1,7 @@
 import type { EffortToken, ModelCapability, ModelPricingProfile } from "../profile.js";
 
-/** Effort semantics distinguishing output-effort ladders from reasoning-effort ladders. */
 export type ModelKnowledgeEffortSemantics = "output" | "reasoning";
 
-/** Canonical wire thinking mode values used across model-knowledge records. */
 export type ModelKnowledgeThinkingType = "adaptive" | "enabled" | "disabled" | "between_tools";
 
 /** Normalized camelCase thinking configuration (canonical `budgetTokens`, never snake_case). */
@@ -20,12 +18,8 @@ export type ModelKnowledgeThinkingBodyConfig = {
   readonly budget_tokens?: number;
 };
 
-/** One branch (`on` or `off`) of a model's thinking switch declaration. */
 export type ModelKnowledgeThinkingSwitchBranch = {
-  /**
-   * Canonical normalized thinking configuration derived at load time (always camelCase
-   * `budgetTokens`), eliminating runtime casts and snake-to-camel rewrites in presets.
-   */
+  /** The loader normalizes provider wire fields to camelCase here. */
   readonly thinking?: ModelKnowledgeThinkingConfig;
   readonly body?: Readonly<Record<string, unknown>> & {
     readonly thinking?: ModelKnowledgeThinkingBodyConfig;
@@ -40,7 +34,6 @@ export type ModelKnowledgeThinkingSwitchBranch = {
   >;
 };
 
-/** Thinking toggle behavior declared for a model family. */
 export type ModelKnowledgeThinkingSwitch = {
   readonly defaultState?: "on" | "off";
   readonly offBlockedEfforts?: readonly EffortToken[];
@@ -48,7 +41,6 @@ export type ModelKnowledgeThinkingSwitch = {
   readonly off?: "omit" | ModelKnowledgeThinkingSwitchBranch;
 };
 
-/** Supported thinking mode flags declared for a model family. */
 export type ModelKnowledgeThinkingTypes = {
   readonly adaptive?: boolean;
   readonly betweenTools?: boolean;
@@ -56,28 +48,21 @@ export type ModelKnowledgeThinkingTypes = {
   readonly enabled?: boolean;
 };
 
-/** Structured thinking capability flags declared for a model family. */
 export type ModelKnowledgeThinkingCapabilities = {
   readonly supported: boolean;
   readonly types?: ModelKnowledgeThinkingTypes;
 };
 
-/** Detailed service-tier declaration carrying optional wire body patch and input token cap. */
 export type ModelKnowledgeServiceTierEntry = {
   readonly body?: Readonly<Record<string, unknown>>;
   readonly maxInputTokens?: number;
 };
 
-/** Service-tier declaration: either a list of tier IDs or a map keyed by tier ID. */
 export type ModelKnowledgeServiceTiers =
   | readonly string[]
   | Readonly<Record<string, ModelKnowledgeServiceTierEntry>>;
 
-/**
- * Validated, strongly typed model-knowledge declaration payload.
- * Declared as a type alias (not an interface) so it remains structurally assignable to
- * `Readonly<Record<string, unknown>>` for legacy consumers while providing full compile-time safety.
- */
+/** Use a type alias to keep declarations assignable to Readonly<Record<string, unknown>>. */
 export type ModelKnowledgeDeclaration = {
   readonly applyPatch?: boolean;
   readonly capabilities?: readonly ModelCapability[];

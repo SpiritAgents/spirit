@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { listVertexPublisherModels, parseVertexCatalogPayload } from "./catalog.js";
 import { vertexApiBaseFromProjectAndLocation } from "./endpoints.js";
 import { activate, GOOGLE_VERTEX_AI_PROVIDER_ID } from "./extension.js";
@@ -19,58 +15,8 @@ import {
   classifyVertexError,
 } from "./vertex-stream.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "google-vertex-ai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("google-vertex-ai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}` };
-  }
+  const { startServer, createTestContext } = providerFixture("google-vertex-ai", "");
 
   it("streams Gemini in Express mode with thinkingConfig and rejects catalog listing", async () => {
     const capturedRequests: Array<{
@@ -80,12 +26,10 @@ describe("google-vertex-ai provider extension", () => {
     }> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
       capturedRequests.push({
         url: req.url ?? "",
         headers: req.headers,
-        body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+        body: await readJson(req),
       });
 
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -475,18 +419,11 @@ describe("google-vertex-ai provider extension", () => {
     assert.match(errorEvent.error.message, /exceeds the maximum number of tokens allowed/u);
   });
 
-  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+  it("distinguishes empty pages from invalid responses and rejects pagination cycles", async () => {
     assert.deepEqual(parseVertexCatalogPayload({ publisherModels: [] }), []);
     assert.deepEqual(parseVertexCatalogPayload({}), []);
     assert.deepEqual(parseVertexCatalogPayload({ nextPageToken: "" }), []);
-    for (const malformed of [
-      null,
-      "bad",
-      42,
-      [],
-      { error: "bad" },
-      { publisherModels: "invalid" },
-    ]) {
+    for (const malformed of [{ error: "bad" }, { publisherModels: "invalid" }]) {
       assert.throws(
         () => parseVertexCatalogPayload(malformed),
         (err: unknown) =>

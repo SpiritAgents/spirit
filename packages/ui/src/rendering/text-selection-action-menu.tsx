@@ -73,7 +73,6 @@ export type TextSelectionActionMenuSegment = {
   onSelect(): void;
 };
 
-/** Connected segmented button group: one rounded outer shell with separators between segments, shaped like a single Button Group. */
 export function TextSelectionActionMenuSegmentedItems({
   segments,
 }: {

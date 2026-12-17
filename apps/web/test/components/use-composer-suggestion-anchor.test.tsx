@@ -107,7 +107,6 @@ test("re-measures suggestion anchor on composer/ancestor ResizeObserver and mult
     expect(getByTestId("anchor-coords").textContent).toBe("320,400,2,18");
   });
 
-  // Scrolling inside a tall multiline composer updates the caret vertical coordinate.
   currentRect = new DOMRect(320, 356, 2, 18);
   act(() => {
     getByTestId("composer-inner-scroller").dispatchEvent(new Event("scroll"));
@@ -116,7 +115,6 @@ test("re-measures suggestion anchor on composer/ancestor ResizeObserver and mult
     expect(getByTestId("anchor-coords").textContent).toBe("320,356,2,18");
   });
 
-  // Scrolling an ancestor pane container also updates the anchor.
   currentRect = new DOMRect(320, 310, 2, 18);
   act(() => {
     getByTestId("pane-shell").dispatchEvent(new Event("scroll"));
@@ -125,7 +123,6 @@ test("re-measures suggestion anchor on composer/ancestor ResizeObserver and mult
     expect(getByTestId("anchor-coords").textContent).toBe("320,310,2,18");
   });
 
-  // Scrolling an unrelated container (e.g. portaled dropdown or sibling pane) is ignored.
   const callsBeforeUnrelatedScroll = getCaretRect.mock.calls.length;
   currentRect = new DOMRect(999, 999, 2, 18);
   act(() => {
@@ -135,7 +132,6 @@ test("re-measures suggestion anchor on composer/ancestor ResizeObserver and mult
   expect(getCaretRect.mock.calls.length).toBe(callsBeforeUnrelatedScroll);
   expect(getByTestId("anchor-coords").textContent).toBe("320,310,2,18");
 
-  // Closing the suggestion menu disconnects ResizeObserver and returns null.
   rerender(<Harness offset={null} getCaretRect={getCaretRect} />);
   expect(getByTestId("anchor-coords").textContent).toBe("null");
   expect(observer.disconnected).toBe(true);

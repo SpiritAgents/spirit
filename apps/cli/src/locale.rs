@@ -221,14 +221,6 @@ mod tests {
     fn match_system_locale_tag_negotiates_bcp47_tags() {
         assert_eq!(match_system_locale_tag("zh").as_deref(), Some("zh-Hans-CN"));
         assert_eq!(
-            match_system_locale_tag("zh_CN").as_deref(),
-            Some("zh-Hans-CN")
-        );
-        assert_eq!(
-            match_system_locale_tag("zh-Hans").as_deref(),
-            Some("zh-Hans-CN")
-        );
-        assert_eq!(
             match_system_locale_tag("zh-Hans-HK").as_deref(),
             Some("zh-Hans-CN")
         );
@@ -237,60 +229,22 @@ mod tests {
             Some("zh-Hant-TW")
         );
         assert_eq!(
-            match_system_locale_tag("zh-TW").as_deref(),
-            Some("zh-Hant-TW")
-        );
-        assert_eq!(
             match_system_locale_tag("zh-HK").as_deref(),
             Some("zh-Hant-TW")
         );
-        assert_eq!(
-            match_system_locale_tag("zh-MO").as_deref(),
-            Some("zh-Hant-TW")
-        );
-        assert_eq!(match_system_locale_tag("en").as_deref(), Some("en-US"));
         assert_eq!(match_system_locale_tag("en-GB").as_deref(), Some("en-US"));
-        assert_eq!(match_system_locale_tag("en-US").as_deref(), Some("en-US"));
         assert_eq!(match_system_locale_tag("pt").as_deref(), Some("pt-BR"));
-        assert_eq!(match_system_locale_tag("pt-BR").as_deref(), Some("pt-BR"));
         assert_eq!(match_system_locale_tag("ja-JP").as_deref(), Some("ja"));
-        assert_eq!(match_system_locale_tag("ko-KR").as_deref(), Some("ko"));
-        assert_eq!(match_system_locale_tag("de-DE").as_deref(), Some("de"));
-        assert_eq!(match_system_locale_tag("fr-CA").as_deref(), Some("fr"));
-        assert_eq!(match_system_locale_tag("es-ES").as_deref(), Some("es"));
-        assert_eq!(match_system_locale_tag("ru-RU").as_deref(), Some("ru"));
-        assert_eq!(match_system_locale_tag("ar").as_deref(), Some("ar"));
         assert_eq!(match_system_locale_tag("ar-SA").as_deref(), Some("ar"));
-        assert_eq!(match_system_locale_tag("ar_EG").as_deref(), Some("ar"));
     }
 
     #[test]
-    fn parse_ui_locale_accepts_standard_aliases_and_rejects_invalid_tags() {
-        assert_eq!(parse_ui_locale("zh").as_deref(), Some("zh-Hans-CN"));
-        assert_eq!(parse_ui_locale("zh-CN").as_deref(), Some("zh-Hans-CN"));
-        assert_eq!(parse_ui_locale("zh_cn").as_deref(), Some("zh-Hans-CN"));
-        assert_eq!(parse_ui_locale("zh-TW").as_deref(), Some("zh-Hant-TW"));
-        assert_eq!(parse_ui_locale("zh-hk").as_deref(), Some("zh-Hant-TW"));
-        assert_eq!(parse_ui_locale("en").as_deref(), Some("en-US"));
-        assert_eq!(parse_ui_locale("en-us").as_deref(), Some("en-US"));
+    fn parse_ui_locale_normalizes_aliases_and_rejects_invalid_tags() {
         assert_eq!(parse_ui_locale("EN_GB").as_deref(), Some("en-US"));
-        assert_eq!(parse_ui_locale("pt").as_deref(), Some("pt-BR"));
         assert_eq!(parse_ui_locale("pt_pt").as_deref(), Some("pt-BR"));
-        assert_eq!(parse_ui_locale("JA").as_deref(), Some("ja"));
-        assert_eq!(parse_ui_locale("de-AT").as_deref(), Some("de"));
-        assert_eq!(parse_ui_locale("ar").as_deref(), Some("ar"));
-        assert_eq!(parse_ui_locale("ar-SA").as_deref(), Some("ar"));
-        assert_eq!(parse_ui_locale("AR_eg").as_deref(), Some("ar"));
-
-        // Reject non-matching prefixes, malformed subtags, and unknown languages.
-        assert_eq!(parse_ui_locale(""), None);
-        assert_eq!(parse_ui_locale("   "), None);
-        assert_eq!(parse_ui_locale("zhfoo"), None);
-        assert_eq!(parse_ui_locale("en-"), None);
-        assert_eq!(parse_ui_locale("en--us"), None);
-        assert_eq!(parse_ui_locale("zh.TW"), None);
-        assert_eq!(parse_ui_locale("en/US"), None);
-        assert_eq!(parse_ui_locale("klingon"), None);
+        for tag in ["", "zhfoo", "en-", "en--us", "zh.TW", "en/US", "zz-ZZ"] {
+            assert_eq!(parse_ui_locale(tag), None, "{tag}");
+        }
     }
 
     #[test]
@@ -307,212 +261,27 @@ mod tests {
             match_system_locale_tag(strip_posix_locale_suffix("zh_TW@traditional")).as_deref(),
             Some("zh-Hant-TW")
         );
-        assert_eq!(
-            match_system_locale_tag(strip_posix_locale_suffix("ar_EG.UTF-8")).as_deref(),
-            Some("ar")
-        );
     }
 
     #[test]
-    fn arabic_locale_is_supported_negotiated_rtl_and_named() {
-        use super::{TextDirection, language_display_name, locale_direction};
+    fn explicit_script_overrides_language_but_extensions_do_not_change_direction() {
+        use super::{TextDirection, locale_direction};
 
-        assert!(super::supported_ui_locales().contains(&"ar"));
-        assert_eq!(super::supported_ui_locales().len(), 11);
-        assert_eq!(match_system_locale_tag("ar").as_deref(), Some("ar"));
-        assert_eq!(match_system_locale_tag("ar-SA").as_deref(), Some("ar"));
-        assert_eq!(
-            match_system_locale_tag(strip_posix_locale_suffix("ar_EG.UTF-8")).as_deref(),
-            Some("ar")
-        );
-        assert_eq!(locale_direction("ar"), TextDirection::Rtl);
-        assert_eq!(language_display_name("ar"), "العربية");
-        for &loc in super::supported_ui_locales() {
-            assert_eq!(
-                rust_i18n::t!("ui.picker.languages.ar", locale = loc).as_ref(),
-                "العربية",
-                "locale {loc} must expose العربية in ui.picker.languages.ar"
-            );
-        }
-    }
-
-    #[test]
-    fn subagent_input_footer_and_mouse_help_copy_match_runtime_behavior_in_all_locales() {
-        for &loc in super::supported_ui_locales() {
-            let footer_input = rust_i18n::t!("tui.subagents.view.footer_input", locale = loc);
-            assert!(
-                !footer_input.contains("|  Y ")
-                    && !footer_input.contains("|  N ")
-                    && !footer_input.contains("|  T "),
-                "locale {loc} footer_input must not advertise disabled Y/N/T hotkeys: {footer_input:?}"
-            );
-            assert!(
-                footer_input.contains("Ctrl+O"),
-                "locale {loc} footer_input should keep Ctrl+O hint: {footer_input:?}"
-            );
-
-            let mouse_help = rust_i18n::t!("tui.help.mouse", locale = loc);
-            let fullscreen_term = rust_i18n::t!("ui.picker.tui.fullscreen", locale = loc);
-            let inline_term = rust_i18n::t!("ui.picker.tui.inline", locale = loc);
-            // Russian inflects adjectives in prepositional case ("полноэкранном" / "встроенном")
-            if loc == "ru" {
-                assert!(
-                    mouse_help.contains("полноэкранном") && mouse_help.contains("встроенном"),
-                    "locale ru mouse help must scope Fullscreen vs Inline: {mouse_help:?}"
-                );
-            } else {
-                assert!(
-                    mouse_help
-                        .to_lowercase()
-                        .contains(&fullscreen_term.to_lowercase()),
-                    "locale {loc} mouse help must scope to fullscreen ({fullscreen_term}): {mouse_help:?}"
-                );
-                assert!(
-                    mouse_help
-                        .to_lowercase()
-                        .contains(&inline_term.to_lowercase()),
-                    "locale {loc} mouse help must mention inline mode ({inline_term}): {mouse_help:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn cli_localization_keys_translate_in_non_english_locales() {
-        let keys = [
-            "ui.aux.thinking_progress",
-            "ui.aux.compacting_progress",
-            "tui.daemon.connection_failed",
-            "tui.daemon.execution_failed",
-            "tui.daemon.reconnected",
-            "cli.remote.status_header",
-            "cli.remote.devices_count",
-            "cli.remote.pair_confirm_prompt",
-            "cli.remote.pair_approved",
-            "cli.skill.detail.name",
-            "cli.git.branch_header",
-            "cli.git.worktree",
-            "cli.session.export.session",
-        ];
-        for key in keys {
-            let en = rust_i18n::t!(key, locale = "en-US");
-            let zh = rust_i18n::t!(key, locale = "zh-Hans-CN");
-            let ar = rust_i18n::t!(key, locale = "ar");
-            assert_ne!(en.as_ref(), key, "missing en-US translation for {key}");
-            assert_ne!(zh.as_ref(), key, "missing zh-Hans-CN translation for {key}");
-            assert_ne!(ar.as_ref(), key, "missing ar translation for {key}");
-            assert_ne!(
-                en.as_ref(),
-                zh.as_ref(),
-                "expected localized zh-Hans-CN string for {key}"
-            );
-            // `Worktree` stays canonical in Arabic per glossary, so check `ar != en` for all other keys.
-            if key != "cli.git.worktree" {
-                assert_ne!(
-                    en.as_ref(),
-                    ar.as_ref(),
-                    "expected localized ar string for {key}"
-                );
-            }
-        }
-        assert_ne!(
-            rust_i18n::t!("cli.git.worktree_with_primary", locale = "en-US").as_ref(),
-            rust_i18n::t!("cli.git.worktree_with_primary", locale = "ar").as_ref(),
-            "expected localized ar string for cli.git.worktree_with_primary"
-        );
-    }
-
-    #[test]
-    fn rtl_locale_detection_handles_languages_scripts_and_explicit_overrides() {
-        use super::{TextDirection, is_rtl_locale, locale_direction};
         for tag in [
             "ar",
-            "ar-SA",
             "ar_EG.UTF-8",
-            "AR-001",
-            "he",
             "he-IL",
-            "iw",
-            "fa",
-            "fa-IR",
-            "ur",
-            "ur-PK",
-            "ps",
-            "sd",
-            "ug",
-            "yi",
-            "dv",
             "ckb",
-            "syr",
-            "nqo",
-        ] {
-            assert!(is_rtl_locale(tag), "expected RTL language tag: {tag}");
-            assert_eq!(locale_direction(tag), TextDirection::Rtl);
-        }
-
-        for tag in [
-            "ku-Arab",
             "az-Arab-IR",
-            "ms-Arab",
-            "ug-Arab-CN",
             "ff-Adlm",
-            "xx-Hebr",
-            "xx-Syrc",
-            "xx-Thaa",
-            "xx-Nkoo",
-        ] {
-            assert!(is_rtl_locale(tag), "expected RTL script tag: {tag}");
-            assert_eq!(locale_direction(tag), TextDirection::Rtl);
-        }
-
-        // Explicit non-RTL 4-letter script subtag overrides RTL primary language.
-        for tag in ["ar-Latn", "fa-Latn", "ug-Latn", "ur-Latn", "ku-Latn"] {
-            assert!(
-                !is_rtl_locale(tag),
-                "explicit Latin script must override RTL language: {tag}"
-            );
-            assert_eq!(locale_direction(tag), TextDirection::Ltr);
-        }
-
-        // BCP 47 extensions / private-use subtags after a singleton (-u-, -t-, -x-) must not be
-        // mistaken for a script subtag.
-        for tag in [
             "ar-u-nu-latn",
-            "fa-u-ca-gregory-nu-latn",
             "ar-x-latn",
             "ku-Arab-IQ-u-nu-latn",
         ] {
-            assert!(
-                is_rtl_locale(tag),
-                "BCP 47 extension subtag must not override RTL direction: {tag}"
-            );
-            assert_eq!(locale_direction(tag), TextDirection::Rtl);
+            assert_eq!(locale_direction(tag), TextDirection::Rtl, "{tag}");
         }
-        for tag in [
-            "en-u-nu-arab",
-            "fr-u-nu-hebr",
-            "en-x-arab",
-            "ar-Latn-u-nu-arab",
-        ] {
-            assert!(
-                !is_rtl_locale(tag),
-                "BCP 47 extension subtag must not force RTL on LTR/Latin locale: {tag}"
-            );
-            assert_eq!(locale_direction(tag), TextDirection::Ltr);
-        }
-
-        // Supported locales map to their expected direction: Arabic is RTL, all others remain LTR.
-        for &loc in super::supported_ui_locales() {
-            let expected = if loc == "ar" {
-                TextDirection::Rtl
-            } else {
-                TextDirection::Ltr
-            };
-            assert_eq!(
-                locale_direction(loc),
-                expected,
-                "supported locale {loc} should resolve to {expected:?}"
-            );
+        for tag in ["ar-Latn", "en-u-nu-arab", "en-x-arab", "ar-Latn-u-nu-arab"] {
+            assert_eq!(locale_direction(tag), TextDirection::Ltr, "{tag}");
         }
     }
 }

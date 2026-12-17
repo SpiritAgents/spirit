@@ -422,7 +422,7 @@ export async function tickSessionCommand(
   orchestration.runtimeEvents.syncPendingToolStates();
   ctx.syncSubagentToolStreamingOutput(bundle);
   orchestration.runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
-  // Persist on time slices while busy, and right away on turn end (busy→idle) and when entering an approval/question block. A persist sends only what changed since the last one.
+  // Checkpoint immediately when input is required or the turn ends, and periodically during streaming.
   const busyAfterTick = bundle.runtime?.isBusy() === true;
   const blockedAfterTick = isRuntimeBlocked(bundle);
   const forcePersist =
@@ -434,7 +434,6 @@ export async function tickSessionCommand(
     bundle.lastTickPersistAtMs = Date.now();
   }
   await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
-  // The TODO snapshot is refreshed only by the onTodoStoreMutated callback (see the service.ts todoItemsWriter hook); ticks no longer poll it
   await drainQueuedUserTurnIfIdle(ctx, bundle);
 }
 

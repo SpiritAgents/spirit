@@ -68,7 +68,7 @@ function createMockModel(
 }
 
 describe("@spiritagent/provider/presets/stream-bridge", () => {
-  it("exports JSON coercion, finish reason, usage, and tool conversion helpers", () => {
+  it("normalizes JSON payloads, unknown finish reasons, and SDK usage", () => {
     expect(toJsonValue({ a: 1, b: undefined, c: [true, null] })).toEqual({ a: 1, c: [true, null] });
     expect(toJsonObject("not-an-object")).toEqual({});
     expect(normalizeFinishReason("tool-calls")).toBe("tool-calls");
@@ -86,12 +86,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       cacheReadTokens: 3,
       reasoningTokens: 2,
     });
-
-    const tools = buildAiSdkTools(
-      [{ name: "read_item", description: "Read", inputSchema: { type: "object", properties: {} } }],
-      undefined,
-    );
-    expect(tools).toHaveProperty("read_item");
   });
 
   it("supports mapMidConversationSystemMessage and resolveToolCallProviderOptions hooks", async () => {
@@ -201,7 +195,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
     expect(finish?.result.providerState?.data).toEqual({ sig: "sig-123" });
     expect(finish?.result.finishReason).toBe("tool-calls");
 
-    // streamAiSdkJsonSchema omits maxOutputTokens when omitMaxOutputTokens: true
     let capturedJsonCall: Record<string, unknown> | undefined;
     const jsonModel = createMockModel(
       (opts) => {
@@ -286,10 +279,7 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       signal: new AbortController().signal,
     };
 
-    // 1. Model calls an unavailable direct tool (e.g. `grep` in Code Mode):
-    // AI SDK emits an invalid tool-call followed by a non-providerExecuted tool-error.
-    // The bridge must forward the call to `toolCalls` for host schema-error handling
-    // without fabricating a `provider-tool` event or assistant content part.
+    // AI SDK emits a non-provider tool error for an unavailable host tool.
     const unknownToolModel = createMockModel(() => {}, [
       { type: "tool-input-start", id: "call-grep", toolName: "grep" },
       { type: "tool-input-delta", id: "call-grep", delta: '{"pattern":"foo"}' },
@@ -336,9 +326,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       },
     ]);
 
-    // 2. Model emits non-provider-executed calls to an active `extraTools` search tool with
-    // (a) invalid schema arguments and (b) valid schema arguments: neither may fabricate a
-    // `provider-tool` start/error event or be dropped from `assistant.toolCalls`.
     const activeSearchExtraTools = buildAiSdkTools([
       {
         name: "web_search",
@@ -410,9 +397,7 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       },
     ]);
 
-    // 3. Real provider-executed tool whose `tool-input-start` omits `providerExecuted`
-    // (as in some Responses adapters) still transitions cleanly on `tool-call(providerExecuted: true)`
-    // + `tool-result` and clears its transient preview buffer.
+    // Some adapters mark provider execution only on tool-call, after tool-input-start.
     const deferredFlagProviderModel = createMockModel(() => {}, [
       { type: "tool-input-start", id: "call-ws-done", toolName: "web_search" },
       { type: "tool-input-delta", id: "call-ws-done", delta: '{"query":"guide"}' },
@@ -470,7 +455,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
     );
     expect(deferredFlagFinish?.result.assistant.toolCalls).toBeUndefined();
 
-    // 4. Real provider-executed tool error emits `provider-tool` (phase: "error") and preserves input.
     const providerErrorModel = createMockModel(() => {}, [
       {
         type: "tool-input-start",

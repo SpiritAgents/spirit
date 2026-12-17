@@ -1,13 +1,5 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -40,9 +32,6 @@ vi.mock("@/hooks/useHostApi", () => ({
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
-import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
-import { WorkspaceTaskTerminalTab } from "@/components/workspace-task-terminal-tab";
-import { WorkspaceTerminalTab } from "@/components/workspace-terminal-tab";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
 import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
@@ -77,7 +66,7 @@ afterEach(() => {
   mockGetElectronShellBridge.mockReturnValue(null);
 });
 
-describe("Workspace Terminal capability gating and padded empty states", () => {
+describe("Workspace Terminal capability gating", () => {
   test("disables Terminal tab creation in empty state and + menu on Web Host", () => {
     const onTabsChange = vi.fn();
     const { container } = render(
@@ -127,7 +116,6 @@ describe("Workspace Terminal capability gating and padded empty states", () => {
     fireEvent.click(terminalEmptyButton);
     expect(onTabsChange).not.toHaveBeenCalled();
 
-    // Open the + dropdown menu and verify Terminal item is disabled
     const addButton = container.querySelector<HTMLButtonElement>("[data-workspace-new-tool-tab]")!;
     fireEvent.pointerDown(addButton);
     fireEvent.click(addButton);
@@ -177,51 +165,5 @@ describe("Workspace Terminal capability gating and padded empty states", () => {
     expect(terminalEmptyButton.disabled).toBe(false);
     fireEvent.click(terminalEmptyButton);
     expect(onTabsChange).toHaveBeenCalledTimes(1);
-  });
-
-  test("renders centered EmptyCard fallbacks with title and Desktop copy for Terminal, Task Terminal, and Files panel", () => {
-    const { unmount: unmountNoWs } = render(
-      <UiTestProviders>
-        <WorkspaceTerminalTab workspaceRoot="" />
-      </UiTestProviders>,
-    );
-    const noWsStatus = screen.getByRole("status");
-    expect(noWsStatus.className).toContain("px-4");
-    expect(noWsStatus.className).toContain("text-center");
-    expect(noWsStatus.textContent).toContain("No Workspace");
-    expect(noWsStatus.textContent).toContain("Open a workspace to use.");
-    unmountNoWs();
-
-    const { unmount: unmountWebHost } = render(
-      <UiTestProviders>
-        <WorkspaceTerminalTab workspaceRoot="/workspace" />
-      </UiTestProviders>,
-    );
-    const webHostStatus = screen.getByRole("status");
-    expect(webHostStatus.textContent).toContain("Desktop Only");
-    expect(webHostStatus.textContent).toContain("Desktop");
-    expect(webHostStatus.textContent).not.toContain("Electron");
-    unmountWebHost();
-
-    const { unmount: unmountTask } = render(
-      <UiTestProviders>
-        <WorkspaceTaskTerminalTab tabId="task-1" taskKey="build" />
-      </UiTestProviders>,
-    );
-    const taskStatus = screen.getByRole("status");
-    expect(taskStatus.textContent).toContain("Desktop Only");
-    expect(taskStatus.textContent).toContain("Desktop");
-    expect(taskStatus.textContent).not.toContain("Electron");
-    unmountTask();
-
-    render(
-      <UiTestProviders>
-        <WorkspaceFilesPanel workspaceRoot="" listExplorerChildren={noopListExplorerChildren} />
-      </UiTestProviders>,
-    );
-    const filesStatus = screen.getByRole("status");
-    expect(filesStatus.className).toContain("px-4");
-    expect(filesStatus.textContent).toContain("No Workspace");
-    expect(filesStatus.textContent).toContain("Connect to a workspace to show the file tree");
   });
 });

@@ -20,63 +20,6 @@ afterEach(async () => {
   }
 });
 
-test("isProviderInstancesResponseReady requires enabled, ready, and credentialsConfigured", () => {
-  assert.equal(isProviderInstancesResponseReady(undefined), false);
-  assert.equal(isProviderInstancesResponseReady({ instances: [] }), false);
-  assert.equal(
-    isProviderInstancesResponseReady({
-      activeModel: { providerId: "fixture", name: "m1" },
-      instances: [
-        {
-          id: "fixture",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          enabled: true,
-          status: "ready",
-          credentialsConfigured: false,
-          configErrors: [],
-          models: [
-            {
-              name: "m1",
-              inCatalog: false,
-              isManual: true,
-              profile: undefined,
-              profileSource: "unknown",
-            },
-          ],
-        },
-      ],
-    }),
-    false,
-  );
-  assert.equal(
-    isProviderInstancesResponseReady({
-      activeModel: { providerId: "fixture", name: "m1" },
-      instances: [
-        {
-          id: "fixture",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          enabled: true,
-          status: "ready",
-          credentialsConfigured: true,
-          configErrors: [],
-          models: [
-            {
-              name: "m1",
-              inCatalog: false,
-              isManual: true,
-              profile: undefined,
-              profileSource: "unknown",
-            },
-          ],
-        },
-      ],
-    }),
-    true,
-  );
-});
-
 function makeInstance(
   overrides: Partial<ProviderInspectedInstanceDto> = {},
 ): ProviderInspectedInstanceDto {
@@ -94,7 +37,9 @@ function makeInstance(
   };
 }
 
-test("isProviderInstancesResponseReady handles catalog-backed instances and unavailable historical refs", () => {
+test("preflight allows catalog hydration only for ready credentialed instances", () => {
+  assert.equal(isProviderInstancesResponseReady(undefined), false);
+  assert.equal(isProviderInstancesResponseReady({ instances: [] }), false);
   const catalogModel = {
     name: "cat-1",
     inCatalog: true,
@@ -109,15 +54,14 @@ test("isProviderInstancesResponseReady handles catalog-backed instances and unav
     });
 
   assert.equal(check({ models: [catalogModel] }), true);
-  // Unloaded/loading catalog passes preflight so session.create can hydrate on demand.
+  assert.equal(check({ models: [catalogModel], credentialsConfigured: false }), false);
+  assert.equal(check({ catalog: { state: "loading", refreshing: true }, enabled: false }), false);
   assert.equal(check({ catalog: { state: "unloaded", refreshing: false } }), true);
   assert.equal(check({ catalog: { state: "loading", refreshing: true } }), true);
-  // Unloaded catalog still requires credentialsConfigured.
   assert.equal(
     check({ credentialsConfigured: false, catalog: { state: "unloaded", refreshing: false } }),
     false,
   );
-  // Unavailable historical ref on a ready catalog or loaded empty catalog returns false.
   assert.equal(check({ models: [catalogModel] }, "retired-model"), false);
   assert.equal(check({ catalog: { state: "empty", refreshing: false } }), false);
 });
@@ -136,6 +80,8 @@ test("logout allows authenticate to restore session creation via Spirit Server d
   cleanups.push(() => fixture.dispose());
   const daemon = fixture.createConnection("auth-test-1");
 
+  assert.equal(await hasResolvableCredentialsAsync(daemon), true);
+  assert.equal(await canCreateSessionAsync(fixture.config, new AuthState(false), daemon), false);
   const authState = await createInitialAuthStateAsync(fixture.config, daemon);
   assert.equal(authState.isAuthenticated(), true);
   assert.equal(await canCreateSessionAsync(fixture.config, authState, daemon), true);
@@ -145,28 +91,6 @@ test("logout allows authenticate to restore session creation via Spirit Server d
 
   authState.markAuthenticated();
   assert.equal(await canCreateSessionAsync(fixture.config, authState, daemon), true);
-});
-
-test("canCreateSessionAsync requires authenticate when using shared credentials without pre-auth", async () => {
-  const fixture = await createDaemonTestFixture({
-    configJson: v1ConfigFixture({
-      providers: [
-        customFixtureProvider([
-          { name: "fixture-model", profile: { capabilities: ["languageModel"] } },
-        ]),
-      ],
-      activeModel: { providerId: "fixture", name: "fixture-model" },
-    }),
-  });
-  cleanups.push(() => fixture.dispose());
-  const daemon = fixture.createConnection("auth-test-2");
-
-  const unauthenticated = new AuthState(false);
-  assert.equal(await hasResolvableCredentialsAsync(daemon), true);
-  assert.equal(await canCreateSessionAsync(fixture.config, unauthenticated, daemon), false);
-
-  unauthenticated.markAuthenticated();
-  assert.equal(await canCreateSessionAsync(fixture.config, unauthenticated, daemon), true);
 });
 
 test("hasResolvableCredentialsAsync returns false when config.json is absent", async () => {

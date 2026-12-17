@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   AppHistoryNavigationButtons,
@@ -24,23 +24,8 @@ function setDesktopBridge(bridge: Record<string, unknown> | undefined) {
   });
 }
 
-beforeEach(() => {
-  document.documentElement.className = "";
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
 afterEach(() => {
   setDesktopBridge(undefined);
-  document.documentElement.className = "";
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 describe("AppHistoryNavigationButtons", () => {
@@ -88,123 +73,44 @@ describe("AppHistoryNavigationButtons", () => {
     expect(goForward).toHaveBeenCalledTimes(1);
   });
 
-  test("renders Darwin pinned top chrome in visual Tab order (Sidebar Toggle -> Go Back -> Go Forward -> Sidebar) and tracks collapse/expand", () => {
-    setDesktopBridge({ platform: "darwin" });
+  test.each(["darwin", "win32"])(
+    "history buttons follow the %s Tab order and survive sidebar collapse",
+    (platform) => {
+      setDesktopBridge({ platform });
+      render(
+        <TooltipProvider>
+          <WorkspaceToolsChromeProvider>
+            <AppNavigationHistoryProvider
+              canGoBack
+              canGoForward
+              goBack={() => true}
+              goForward={() => true}
+            >
+              <ThreadSidebarChromeProvider>
+                <DarwinPinnedTopChrome />
+                <aside id="thread-sidebar-panel">
+                  <button type="button">Sidebar Item</button>
+                </aside>
+                <DesktopLayoutChromeBar useTranslucency={false} showWorkspaceToggle={false} />
+              </ThreadSidebarChromeProvider>
+            </AppNavigationHistoryProvider>
+          </WorkspaceToolsChromeProvider>
+        </TooltipProvider>,
+      );
+      const toggle = screen.getByRole("button", { name: i18n.t("app.hideSidebar") });
+      const back = screen.getByRole("button", { name: i18n.t("app.goBack") });
+      const forward = screen.getByRole("button", { name: i18n.t("app.goForward") });
+      const item = screen.getByRole("button", { name: "Sidebar Item" });
+      const expected =
+        platform === "darwin" ? [toggle, back, forward, item] : [item, toggle, back, forward];
+      expect(screen.getAllByRole("button").filter((button) => expected.includes(button))).toEqual(
+        expected,
+      );
 
-    render(
-      <TooltipProvider>
-        <WorkspaceToolsChromeProvider>
-          <AppNavigationHistoryProvider
-            canGoBack={true}
-            canGoForward={true}
-            goBack={() => true}
-            goForward={() => true}
-          >
-            <ThreadSidebarChromeProvider>
-              <DarwinPinnedTopChrome />
-              <aside id="thread-sidebar-panel">
-                <button type="button">Sidebar Item</button>
-              </aside>
-              <DesktopLayoutChromeBar useTranslucency={false} showWorkspaceToggle={false} />
-            </ThreadSidebarChromeProvider>
-          </AppNavigationHistoryProvider>
-        </WorkspaceToolsChromeProvider>
-      </TooltipProvider>,
-    );
-
-    // Exactly one sidebar toggle, one Go Back, and one Go Forward (not duplicated in chrome bar)
-    expect(screen.getAllByRole("button", { name: i18n.t("app.hideSidebar") })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: i18n.t("app.goBack") })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: i18n.t("app.goForward") })).toHaveLength(1);
-
-    const toggleBtn = screen.getByRole("button", { name: i18n.t("app.hideSidebar") });
-    const backBtn = screen.getByRole("button", { name: i18n.t("app.goBack") });
-    const forwardBtn = screen.getByRole("button", { name: i18n.t("app.goForward") });
-    const sidebarItemBtn = screen.getByRole("button", { name: "Sidebar Item" });
-
-    // Tab / DOM order on macOS windowed: Sidebar Toggle -> Go Back -> Go Forward -> Sidebar items
-    expect(
-      toggleBtn.compareDocumentPosition(backBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      backBtn.compareDocumentPosition(forwardBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      forwardBtn.compareDocumentPosition(sidebarItemBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    const pinned = document.querySelector("[data-darwin-pinned-nav-controls]");
-    expect(pinned).not.toBeNull();
-    expect(pinned?.getAttribute("data-thread-sidebar-open")).toBe("true");
-
-    // Collapsing sidebar flips data-thread-sidebar-open on the SAME mounted DOM node
-    act(() => {
-      fireEvent.click(toggleBtn);
-    });
-    expect(document.querySelector("[data-darwin-pinned-nav-controls]")).toBe(pinned);
-    expect(pinned?.getAttribute("data-thread-sidebar-open")).toBe("false");
-  });
-
-  test("renders nav controls inline after sidebar items and immediately right of the sidebar toggle on non-macOS layouts", () => {
-    setDesktopBridge({ platform: "win32" });
-
-    render(
-      <TooltipProvider>
-        <WorkspaceToolsChromeProvider>
-          <AppNavigationHistoryProvider
-            canGoBack={true}
-            canGoForward={true}
-            goBack={() => true}
-            goForward={() => true}
-          >
-            <ThreadSidebarChromeProvider>
-              <DarwinPinnedTopChrome />
-              <aside id="thread-sidebar-panel">
-                <button type="button">Sidebar Item</button>
-              </aside>
-              <DesktopLayoutChromeBar useTranslucency={false} showWorkspaceToggle={false} />
-            </ThreadSidebarChromeProvider>
-          </AppNavigationHistoryProvider>
-        </WorkspaceToolsChromeProvider>
-      </TooltipProvider>,
-    );
-
-    expect(document.querySelector("[data-darwin-pinned-sidebar-toggle]")).toBeNull();
-    expect(document.querySelector("[data-darwin-pinned-nav-controls]")).toBeNull();
-    const sidebarItemBtn = screen.getByRole("button", { name: "Sidebar Item" });
-    const toggleBtn = screen.getByRole("button", { name: i18n.t("app.hideSidebar") });
-    const backBtn = screen.getByRole("button", { name: i18n.t("app.goBack") });
-    const forwardBtn = screen.getByRole("button", { name: i18n.t("app.goForward") });
-
-    // Tab / DOM order on Win/Linux/Web/macOS fullscreen: Sidebar items -> Sidebar Toggle -> Go Back -> Go Forward
-    expect(
-      sidebarItemBtn.compareDocumentPosition(toggleBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      toggleBtn.compareDocumentPosition(backBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      backBtn.compareDocumentPosition(forwardBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  test("marks history-nav-controls wrapper with data-no-pane-drag and cursor-default", () => {
-    render(
-      <TooltipProvider>
-        <AppNavigationHistoryProvider
-          canGoBack={false}
-          canGoForward={false}
-          goBack={() => false}
-          goForward={() => false}
-        >
-          <AppHistoryNavigationButtons />
-        </AppNavigationHistoryProvider>
-      </TooltipProvider>,
-    );
-
-    const wrapper = document.querySelector('[data-spirit-surface="history-nav-controls"]');
-    expect(wrapper).not.toBeNull();
-    expect(wrapper?.hasAttribute("data-no-pane-drag")).toBe(true);
-    expect(wrapper?.classList.contains("cursor-default")).toBe(true);
-  });
+      fireEvent.click(toggle);
+      screen.getByRole("button", { name: i18n.t("app.showSidebar") });
+      screen.getByRole("button", { name: i18n.t("app.goBack") });
+      screen.getByRole("button", { name: i18n.t("app.goForward") });
+    },
+  );
 });

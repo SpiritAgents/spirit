@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { mergePreEventHookPermission } from "@spiritagent/agent-core";
 
@@ -16,6 +16,7 @@ test("mergePreEventHookPermission prefers deny over ask and allow", () => {
 
 test("createHookRunner aggregates ask permission across preToolUse hooks", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spirit-hook-service-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const allowScript = join(dir, "allow.sh");
   const askScript = join(dir, "ask.sh");
   await writeFile(
@@ -70,6 +71,7 @@ echo '{"permission":"ask","userMessage":"hook wants confirmation"}'
 
 test("createHookRunner runs extension hooks without workspace trust", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spirit-hook-extension-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const script = join(dir, "extension.sh");
   await writeFile(
     script,

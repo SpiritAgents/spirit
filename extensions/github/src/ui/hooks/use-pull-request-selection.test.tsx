@@ -14,7 +14,7 @@ import type {
 } from "../types.js";
 import { usePullRequestSelection } from "./use-pull-request-selection.js";
 
-function makeDetail(number = 42): GitHubPullRequestDetail {
+function pullRequestSummary(number: number) {
   return {
     number,
     title: `PR #${number}`,
@@ -25,9 +25,15 @@ function makeDetail(number = 42): GitHubPullRequestDetail {
     headSha: "abc123",
     baseRef: "main",
     draft: false,
+    merged: false,
+  } as const;
+}
+
+function makeDetail(number = 42): GitHubPullRequestDetail {
+  return {
+    ...pullRequestSummary(number),
     labels: [],
     mergeable: true,
-    merged: false,
     nodeId: `PR_node_${number}`,
     viewerCanMerge: true,
     mergeableState: "clean",
@@ -36,16 +42,7 @@ function makeDetail(number = 42): GitHubPullRequestDetail {
 
 function makeListItem(number = 42): GitHubPullRequestListItem {
   return {
-    number,
-    title: `PR #${number}`,
-    state: "open",
-    url: `https://example.invalid/example/project/pull/${number}`,
-    authorLogin: "fixture-account",
-    headRef: "feature/selection",
-    headSha: "abc123",
-    baseRef: "main",
-    draft: false,
-    merged: false,
+    ...pullRequestSummary(number),
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     taskListProgress: null,
@@ -299,7 +296,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
     },
   );
 
-  // First poll started immediately; advancing 60s while it is still pending must NOT start an overlapping poll.
   assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
   await act(async () => {
     vi.advanceTimersByTime(60_000);
@@ -307,7 +303,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   });
   assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
 
-  // Deactivate the tab while the first poll is in flight; late resolution must NOT write stale auth status.
   rerender({
     isActive: false,
     gitSnapshot: { isRepository: true, branch: "main" },
@@ -319,7 +314,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   });
   assert.equal(setAuthStatus.mock.calls.length, 0);
 
-  // Select a PR detail and verify polling a new detail object with identical number & status does not re-sync chrome.
   await act(async () => {
     await result.current.handleSelectPullRequest(makeListItem(42));
   });
@@ -343,7 +337,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   assert.equal(onTitleChange.mock.calls.length, titleCallsAfterDetail);
   assert.equal(onPrStatusChange.mock.calls.length, statusCallsAfterDetail);
 
-  // Switch branches while the tab is hidden (isActive: false): viewMode must reset to list and pinned PR must clear.
   rerender({
     isActive: false,
     gitSnapshot: { isRepository: true, branch: "feature/hidden-switch" },
@@ -351,7 +344,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   });
   assert.equal(result.current.viewMode, "list");
   assert.equal(refreshRepositoryInfo.mock.calls.length, 0);
-  // Same-branch snapshot updates must not spuriously trigger refreshRepositoryInfo.
   rerender({
     isActive: true,
     gitSnapshot: { isRepository: true, branch: "feature/hidden-switch" },
@@ -431,11 +423,9 @@ test("usePullRequestSelection resets loadingBranch on polling cleanup when cance
   assert.equal(branchResolvers.length, 1);
   assert.deepEqual(setLoadingBranch.mock.calls, [[true]]);
 
-  // Deactivating the tab mid-flight must immediately clear loadingBranch via effect cleanup.
   rerender({ isActive: false });
   assert.deepEqual(setLoadingBranch.mock.calls, [[true], [false]]);
 
-  // Late resolution of the cancelled request must not write loadingBranch again.
   await act(async () => {
     branchResolvers[0]?.(branchResult);
     await Promise.resolve();
@@ -501,7 +491,6 @@ test("usePullRequestSelection preserves pinned PR when branch change and prRevea
     },
   );
 
-  // Select an initial PR so the previous branch had a pinned request.
   await act(async () => {
     await result.current.handleSelectPullRequest(makeListItem(10));
   });
@@ -511,7 +500,6 @@ test("usePullRequestSelection preserves pinned PR when branch change and prRevea
     number: 10,
   });
 
-  // Commit a branch switch AND a new prReveal in the same render.
   rerender({
     gitSnapshot: { isRepository: true, branch: "feature/reveal-on-switch" },
     prRevealEnabled: true,

@@ -23,10 +23,6 @@ export type ApprovalPreviewDemoEntry = {
   hookMessage?: string;
 };
 
-/**
- * The interactive ask_questions demo: two pages — single-select with three options, then
- * multi-select with three options — mirroring the runtime's AskQuestionsRequest shape.
- */
 export function buildApprovalPreviewDemoQuestions(): PendingQuestionsSnapshot {
   return {
     toolCallId: "demo-ask-questions-form",

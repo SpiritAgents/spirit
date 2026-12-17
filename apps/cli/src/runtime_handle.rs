@@ -36,7 +36,6 @@ pub struct RuntimeExportState {
     pub api_request_trace: Vec<Value>,
 }
 
-/// TUI-facing runtime handle backed by the shared Spirit Server daemon.
 pub struct RuntimeHandle {
     backend: DaemonRuntime,
 }
@@ -593,7 +592,6 @@ impl RuntimeHandle {
         self.backend.session_id()
     }
 
-    /// Leaves the daemon session when the client exits.
     pub fn close_session(&mut self) {
         self.backend.close_session()
     }

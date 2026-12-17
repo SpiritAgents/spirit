@@ -19,8 +19,6 @@ import {
 
 test("getSpiritBridge, getSpiritViewBridge, and getSpiritTabBridge resolve bridges and throw when missing", () => {
   assert.throws(() => getSpiritBridge({}), /window\.spirit.*not available/);
-  assert.throws(() => getSpiritBridge({ spirit: null }), /window\.spirit.*not available/);
-  assert.throws(() => getSpiritBridge(null), /window\.spirit.*not available/);
 
   const page = {} as SpiritDesktopPageApi;
   const view = {} as SpiritDesktopViewPageApi;
@@ -42,15 +40,11 @@ test("getSpiritBridge, getSpiritViewBridge, and getSpiritTabBridge resolve bridg
   assert.deepEqual(getSpiritTabBridge(tabWithWebViewsTarget), { tab, webViews });
 });
 
-test("createPageI18n registers plugins, initializes options, and returns the typed instance", async () => {
+test("createPageI18n initializes plugins with the requested locale and fallback", async () => {
   const usedPlugins: unknown[] = [];
   let initOptions: unknown;
-  interface FakeI18n extends PageI18nInstance {
-    customTag: string;
-  }
-  const instance: FakeI18n = {
+  const instance: PageI18nInstance = {
     language: "en-US",
-    customTag: "demo-i18n",
     use(plugin: unknown) {
       usedPlugins.push(plugin);
       return this;
@@ -79,7 +73,6 @@ test("createPageI18n registers plugins, initializes options, and returns the typ
   });
 
   assert.equal(created, instance);
-  assert.equal(created.customTag, "demo-i18n");
   assert.deepEqual(usedPlugins, [pluginA, pluginB]);
   assert.deepEqual(initOptions, {
     resources,
@@ -109,7 +102,6 @@ test("subscribePageContext skips flush during initial registration and flushes s
   const api = {
     onContextChange(fn: (context: Context) => void) {
       listener = fn;
-      // Simulate synchronous delivery of initial context during registration.
       fn({ locale: "en-US", count: 1 });
       return () => {
         unsubscribed = true;
@@ -154,7 +146,6 @@ test("subscribePageContext skips flush during initial registration and flushes s
   ]);
   assert.deepEqual(changedLanguages, ["ja-JP"]);
 
-  // Same locale does not trigger changeLanguage again.
   listener!({ locale: "ja-JP", count: 3 });
   assert.equal(flushCalls, 2);
   assert.deepEqual(changedLanguages, ["ja-JP"]);

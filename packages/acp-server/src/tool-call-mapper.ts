@@ -1,52 +1,37 @@
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import type { JsonValue } from "@spiritagent/agent-core";
 
-/**
- * Maps agent-core tool names to ACP ToolCall kinds and extracts metadata.
- *
- * ACP standard kinds: read, edit, delete, move, search, execute, think, fetch, other
- */
 export function mapToolNameToKind(toolName: string): ToolKind {
   switch (toolName) {
-    // File reading
     case "read_file":
     case "ls":
       return "read";
 
-    // Search
     case "glob":
     case "grep":
       return "search";
 
-    // File editing
     case "create_file":
     case "edit_file":
     case "apply_patch":
       return "edit";
 
-    // File deletion
     case "delete_file":
       return "delete";
 
-    // Command execution
     case "shell":
     case "execute":
       return "execute";
 
-    // Web
     case "web_fetch":
     case "web_search":
       return "fetch";
 
-    // Everything else (MCP tools, generate_image, generate_video, etc.)
     default:
       return "other";
   }
 }
 
-/**
- * Generates a human-readable title for a tool call.
- */
 export function buildToolCallTitle(toolName: string, argumentsInput: string | JsonValue): string {
   const args = parseArgumentsObject(argumentsInput);
   if (!args) {
@@ -101,9 +86,6 @@ export function buildToolCallTitle(toolName: string, argumentsInput: string | Js
   }
 }
 
-/**
- * Extracts file locations from tool call arguments.
- */
 export function extractToolCallLocations(
   argumentsInput: string | JsonValue,
 ): Array<{ path: string; line?: number }> {
@@ -144,7 +126,6 @@ function extractApplyPatchPath(args: Record<string, unknown>): string | undefine
 
 function formatPath(path: unknown): string {
   if (typeof path !== "string") return "";
-  // Show just the filename for readability
   const parts = path.replace(/\\/g, "/").split("/");
   return parts[parts.length - 1] ?? path;
 }

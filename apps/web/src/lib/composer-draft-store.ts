@@ -1,7 +1,6 @@
 import type { RichSegment } from "@spiritagent/ui/composer";
 import { normalizeComposerPlain, segmentsToPlainText } from "@spiritagent/ui/composer";
 
-// v2: drafts are keyed by session ID.
 export const COMPOSER_DRAFT_STORAGE_KEY = "spirit-desktop-composer-drafts-v2";
 
 const STORE_VERSION = 2;

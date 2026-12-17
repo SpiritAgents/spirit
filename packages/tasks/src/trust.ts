@@ -13,10 +13,7 @@ const WORKSPACE_CONTROLLED_KINDS = new Set<LoadedTaskFile["sourceKind"]>([
   "vscode-compat",
 ]);
 
-// The hash covers the exact file bytes (rawText), so JSONC comments and formatting changes
-// re-prompt even when the parsed task set is unchanged. The source kind stands in for the
-// path so the hash does not depend on how the workspace root was spelled (symlinks,
-// canonicalization); the two workspace-controlled sources always have distinct kinds.
+// Hash raw text so comment edits invalidate trust. Source kinds stay stable across workspace aliases.
 export function computeWorkspaceTasksContentHash(files: LoadedTaskFile[]): string {
   const controlled = files
     .filter((file) => WORKSPACE_CONTROLLED_KINDS.has(file.sourceKind))

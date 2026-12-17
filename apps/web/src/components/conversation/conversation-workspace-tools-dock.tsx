@@ -26,7 +26,6 @@ export type ConversationWorkspaceToolsDockProps = {
   workspaceTools: WorkspaceToolsController;
 };
 
-/** App-level workspace tools panel; spans the full conversation split area (not a single pane). */
 export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspaceToolsDock({
   useTranslucency,
   snapshot,

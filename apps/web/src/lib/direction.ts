@@ -53,7 +53,6 @@ export function isElementRtl(element: Element | null | undefined): boolean {
   return isDocumentRtl(ownerDoc ?? undefined);
 }
 
-/** Reactive boolean for whether the active UI direction is RTL. */
 export function useIsRtl(): boolean {
   return Direction.useDirection() === "rtl";
 }

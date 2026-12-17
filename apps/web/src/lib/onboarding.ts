@@ -1,15 +1,9 @@
 import { isDocumentRtl } from "./direction";
 
-/**
- * First-run onboarding (OOBE) gating: decides whether to show the wizard based only on the host snapshot and persisted flags.
- */
-
 export type OnboardingVisibilityInput = {
   /** Whether the persisted onboardingCompleted flag is known (host snapshot, or a sync on-disk read). */
   snapshotReady: boolean;
-  /** Persisted "first-run onboarding completed" flag (config.json). */
   onboardingCompleted: boolean;
-  /** Done was clicked to close during this session. */
   dismissedThisSession: boolean;
 };
 
@@ -203,7 +197,6 @@ export type OnboardingTrackpadWheelEventLike = Pick<
   timeStamp?: number;
 };
 
-/** Horizontal trackpad travel (px) required within a single gesture to change step. */
 export const ONBOARDING_SWIPE_THRESHOLD_PX = 60;
 const ONBOARDING_SWIPE_AXIS_LOCK_PX = 12;
 const ONBOARDING_SWIPE_HORIZONTAL_DOMINANCE = 1.5;

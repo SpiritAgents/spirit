@@ -30,7 +30,6 @@ export interface ChatCompletionsPresetOptions {
     apiKey: string | undefined;
     fetch: typeof globalThis.fetch;
   }) => LanguageModel | Promise<LanguageModel>;
-  /** Optional extra headers per turn request. */
   buildHeaders?: (
     request: ProviderTurnRequest | ProviderJsonSchemaRequest,
   ) => Record<string, string> | undefined;
@@ -136,7 +135,6 @@ function mergeProviderOptions(
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-/** Creates opt-in Chat Completions `chat` and `jsonSchema` capabilities over the provider contract. */
 export function createChatCompletionsPreset(
   ctx: ProviderInstanceContext,
   options: ChatCompletionsPresetOptions,

@@ -318,12 +318,10 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
     timeout: 5000,
   });
 
-  // Reset baselines after initial bootstrap settles
   const baseSidebar = sidebarRenders;
   const baseDock = dockRenders;
   const settingsRefCountBeforeStream = observedSettingsRefs.size;
 
-  // 1. Simulate 20 30Hz streaming ticks via append-only conversation-delta
   for (let i = 1; i <= 20; i += 1) {
     const delta: DesktopLiveUpdate = {
       kind: "conversation-delta",
@@ -353,13 +351,10 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
   }
 
   expect(getByTestId("tail-content").textContent).toContain("tok_20");
-  // Neither ThreadSidebar nor WorkspaceToolsDock may re-render on streaming deltas!
   expect(sidebarRenders - baseSidebar).toBe(0);
   expect(dockRenders - baseDock).toBe(0);
-  // settings object identity stays stable across all 20 streaming ticks!
   expect(observedSettingsRefs.size).toBe(settingsRefCountBeforeStream);
 
-  // 2. Simulate 20 composer keystrokes
   const preTypeApp = appRenders;
   const preTypeSidebar = sidebarRenders;
   const preTypeDock = dockRenders;
@@ -371,7 +366,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
     });
   }
 
-  // Composer subscriber updated 20 times, while Root App, ThreadSidebar, and WorkspaceToolsDock rendered 0 times!
   expect(composerSubscriberRenders - preTypeComposer).toBe(20);
   expect(appRenders - preTypeApp).toBe(0);
   expect(sidebarRenders - preTypeSidebar).toBe(0);

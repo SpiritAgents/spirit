@@ -28,7 +28,7 @@ Menschen und Coding-Agenten, die interaktive Benutzeroberflächen ändern, sollt
 
 - Tastaturbedienung, sichtbaren Fokus sowie aussagekräftige Namen, Rollen und Zustände bewahren. Vorhandene gemeinsame Steuerelemente und Roving-Focus-Primitive wiederverwenden, wo sie passen.
 - Fokusbewegung und Aktivierung standardmäßig getrennt halten und sie nur nach dem etablierten Steuerelementmuster verknüpfen. Auch für zuvor zeigerorientierte Aktionen einen Tastaturpfad beibehalten.
-- Gezielte Regressionstests für geändertes Verhalten hinzufügen oder aktualisieren. Vorhandene Beispiele sind [Roving-Focus-Tests](../apps/web/test/components/roving-focus-group.test.tsx), [Tests für zusammengesetzte Listen](../apps/web/test/components/keyboard-lists.test.tsx), [Tastaturtests der Seitenleiste](../apps/web/test/components/session-sidebar-keyboard.test.tsx) und [Workspace-Tastaturtests](../apps/web/test/components/workspace-keyboard.test.tsx).
+- Gezielte Regressionstests ergänzen oder aktualisieren, wenn vorhandene Tests einen wichtigen Aspekt der Barrierefreiheit nicht abdecken. Vorhandene Beispiele sind [Roving-Focus-Tests](../apps/web/test/components/roving-focus-group.test.tsx), [Tests für zusammengesetzte Listen](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx), [Tastaturtests der Seitenleiste](../apps/web/test/components/thread-sidebar-keyboard.test.tsx) und [Workspace-Tastaturtests](../apps/web/test/components/window-splitters-accessibility.test.tsx).
 - Relevante Prüfungen ausführen und den Verifizierungsumfang angeben. Für Workbench-Änderungen stehen folgende Paketbefehle zur Verfügung:
 
 ```bash

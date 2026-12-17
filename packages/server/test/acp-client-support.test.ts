@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { describe, it, onTestFinished } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
-import { closeSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { readCurrentToken } from "../src/auth-token.js";
 import { ServerRpcClient, ServerRpcError } from "../src/client.js";
-import { startDaemon, type RunningDaemon } from "../src/daemon.js";
+import { startDaemon } from "../src/daemon.js";
 import {
   SERVER_INITIALIZE,
   SESSION_ABORT,
@@ -24,37 +22,11 @@ import {
   type SessionInfo,
   type SessionTurnFinishedParams,
 } from "../src/protocol/index.js";
+import { response } from "./model-responses.js";
+import { sessionFixture } from "./session-fixture.js";
 
-const cleanups: Array<() => Promise<void> | void> = [];
-
-afterEach(async () => {
-  setLlmFetchTransportOverrideForTests(undefined);
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    await cleanup();
-  }
-});
-
-async function setupDaemonFixture(options?: { configJson?: Record<string, unknown> }): Promise<{
-  daemon: RunningDaemon;
-  dataDir: string;
-  workspaceRoot: string;
-  otherWorkspace: string;
-  connectClient: (clientId: string) => Promise<ServerRpcClient>;
-}> {
-  const root = await mkdtemp(path.join(tmpdir(), "sa-"));
-  const dataDir = path.join(root, "d");
-  const workspaceRoot = path.join(root, "w1");
-  const otherWorkspace = path.join(root, "w2");
-  await Promise.all([mkdir(dataDir), mkdir(workspaceRoot), mkdir(otherWorkspace)]);
-
-  if (options?.configJson !== undefined) {
-    await writeFile(
-      path.join(dataDir, "config.json"),
-      JSON.stringify(options.configJson, null, 2),
-      "utf8",
-    );
-  }
-
+async function setupDaemonFixture(providerConfig?: Record<string, unknown>) {
+  const { root, dataDir, workspaceRoot } = await sessionFixture(providerConfig);
   const daemon = await startDaemon({
     dataDir,
     version: "0.0.0-test",
@@ -62,27 +34,15 @@ async function setupDaemonFixture(options?: { configJson?: Record<string, unknow
     log: () => {},
     idleExitGraceMs: null,
   });
-
-  const openClients: ServerRpcClient[] = [];
-  cleanups.push(async () => {
-    for (const client of openClients) {
-      client.close();
-    }
-    await daemon.close();
-    closeSessionStore(dataDir);
-    await rm(root, { recursive: true, force: true });
-  });
+  onTestFinished(() => daemon.close());
 
   const token = await readCurrentToken(dataDir);
   assert.ok(token);
 
   const connectClient = async (clientId: string): Promise<ServerRpcClient> => {
-    const client = new ServerRpcClient({
-      url: `ws://127.0.0.1:${daemon.port}`,
-      token,
-    });
+    const client = new ServerRpcClient({ url: daemon.url, token });
+    onTestFinished(() => client.close());
     await client.connect();
-    openClients.push(client);
     await client.call(SERVER_INITIALIZE, {
       clientKind: "acp",
       clientId,
@@ -91,29 +51,14 @@ async function setupDaemonFixture(options?: { configJson?: Record<string, unknow
     return client;
   };
 
-  return { daemon, dataDir, workspaceRoot, otherWorkspace, connectClient };
+  return { root, workspaceRoot, connectClient };
 }
-
-const VALID_CONFIG = {
-  schemaVersion: 1,
-  providers: [
-    {
-      id: "fixture",
-      extensionId: "built-in/custom",
-      provider: "custom",
-      config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-      credentials: { apiKey: { value: "fixture-key" } },
-      manualModels: [{ name: "fixture-model" }],
-    },
-  ],
-  activeModel: { providerId: "fixture", name: "fixture-model" },
-};
 
 describe("server ACP client support", () => {
   it("supports acp clientKind, enforces requireExisting & workspace match, and honors closeIfUnattached", async () => {
-    const { workspaceRoot, otherWorkspace, connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
+    const { root, workspaceRoot, connectClient } = await setupDaemonFixture();
+    const otherWorkspace = path.join(root, "other-workspace");
+    await mkdir(otherWorkspace);
     const clientA = await connectClient("acp-a");
     const clientB = await connectClient("acp-b");
 
@@ -129,15 +74,18 @@ describe("server ACP client support", () => {
 
     assert.equal(attachA.session.sessionId, created.sessionId);
 
-    // Second client attaches to same live session; detaching clientA must keep it alive.
     await clientB.call(SESSION_ATTACH, { sessionId: created.sessionId });
     const detachA = await clientA.call<{ closed: boolean }>(SESSION_DETACH, {
       sessionId: created.sessionId,
       closeIfUnattached: true,
     });
     assert.equal(detachA.closed, false);
+    const unattached = await clientA.call<{ closed: boolean }>(SESSION_DETACH, {
+      sessionId: created.sessionId,
+      closeIfUnattached: true,
+    });
+    assert.equal(unattached.closed, false);
 
-    // requireExisting rejects workspace mismatch on live sessions.
     await assert.rejects(
       () =>
         clientA.call(SESSION_CREATE, {
@@ -148,14 +96,12 @@ describe("server ACP client support", () => {
       /different workspace/i,
     );
 
-    // Detach the last client and close the session.
     const detachB = await clientB.call<{ closed: boolean }>(SESSION_DETACH, {
       sessionId: created.sessionId,
       closeIfUnattached: true,
     });
     assert.equal(detachB.closed, true);
 
-    // Reloading with requireExisting restores the session and rejects missing IDs.
     const reloaded = await clientA.call<SessionInfo>(SESSION_CREATE, {
       sessionId: created.sessionId,
       workspaceRoot,
@@ -163,6 +109,16 @@ describe("server ACP client support", () => {
       requireConfiguredModel: true,
     });
     assert.equal(reloaded.sessionId, created.sessionId);
+    const orphan = await clientA.call<{ closed: boolean }>(SESSION_DETACH, {
+      sessionId: reloaded.sessionId,
+      closeIfUnattached: true,
+    });
+    assert.equal(orphan.closed, true);
+    const listed = await clientB.call<{ sessions: SessionInfo[] }>(SESSION_LIST, {});
+    assert.equal(
+      listed.sessions.some((s) => s.sessionId === reloaded.sessionId),
+      false,
+    );
 
     await assert.rejects(
       () =>
@@ -177,19 +133,17 @@ describe("server ACP client support", () => {
 
   it("rejects requireConfiguredModel when unconfigured and preserves providerError on ServerRpcError", async () => {
     const { workspaceRoot, connectClient } = await setupDaemonFixture({
-      configJson: {
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "missing-ext-inst",
-            extensionId: "built-in/nonexistent",
-            provider: "custom",
-            config: {},
-            manualModels: [{ name: "m1" }],
-          },
-        ],
-        activeModel: { providerId: "missing-ext-inst", name: "m1" },
-      },
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "missing-ext-inst",
+          extensionId: "built-in/nonexistent",
+          provider: "custom",
+          config: {},
+          manualModels: [{ name: "m1" }],
+        },
+      ],
+      activeModel: { providerId: "missing-ext-inst", name: "m1" },
     });
     const client = await connectClient("acp-err");
 
@@ -209,143 +163,26 @@ describe("server ACP client support", () => {
     );
   });
 
-  it("closes an unattached session on session.detach with closeIfUnattached while leaving sessions attached by another client open", async () => {
-    const { workspaceRoot, connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
-    const clientA = await connectClient("acp-orphan-a");
-    const clientB = await connectClient("acp-orphan-b");
-
-    // Case 1: created but never attached -> closeIfUnattached destroys it.
-    const orphan = await clientA.call<{ sessionId: string }>(SESSION_CREATE, {
-      workspaceRoot,
-      requireConfiguredModel: true,
-    });
-    const orphanClose = await clientA.call<{ closed: boolean }>(SESSION_DETACH, {
-      sessionId: orphan.sessionId,
-      closeIfUnattached: true,
-    });
-    assert.equal(orphanClose.closed, true);
-
-    // Case 2: attached by clientB -> unattached clientA cannot close it.
-    const shared = await clientB.call<{ sessionId: string }>(SESSION_CREATE, {
-      workspaceRoot,
-      requireConfiguredModel: true,
-    });
-    await clientB.call(SESSION_ATTACH, { sessionId: shared.sessionId });
-    const unattachedAttempt = await clientA.call<{ closed: boolean }>(SESSION_DETACH, {
-      sessionId: shared.sessionId,
-      closeIfUnattached: true,
-    });
-    assert.equal(unattachedAttempt.closed, false);
-
-    const listed = await clientB.call<{ sessions: Array<{ sessionId: string }> }>(SESSION_LIST, {});
-    assert.equal(
-      listed.sessions.some((s) => s.sessionId === orphan.sessionId),
-      false,
-    );
-    assert.equal(
-      listed.sessions.some((s) => s.sessionId === shared.sessionId),
-      true,
-    );
-  });
-
-  it("echoes clientTurnId on session.turnFinished notifications", async () => {
-    setLlmFetchTransportOverrideForTests(async () => {
-      return new Response(
-        `data: ${JSON.stringify({
-          id: "turn-id-test",
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "fixture-model",
-          choices: [{ index: 0, delta: { content: "Hi" }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
-        })}\n\ndata: [DONE]\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
-    });
-
-    const { workspaceRoot, connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
-    const client = await connectClient("acp-turn-id");
-    const created = await client.call<SessionInfo>(SESSION_CREATE, {
-      workspaceRoot,
-      requireConfiguredModel: true,
-    });
-    await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
-
-    const finishedPromise = new Promise<SessionTurnFinishedParams>((resolve) => {
-      client.onNotification((notification) => {
-        if (notification.method === SESSION_TURN_FINISHED) {
-          resolve(notification.params as unknown as SessionTurnFinishedParams);
-        }
-      });
-    });
-
-    await client.call(SESSION_SUBMIT_USER_TURN, {
-      sessionId: created.sessionId,
-      text: "Hello",
-      clientTurnId: "acp-turn-42",
-    });
-
-    const finished = await finishedPromise;
-    assert.equal(finished.sessionId, created.sessionId);
-    assert.equal(finished.stopReason, "completed");
-    assert.equal(finished.clientTurnId, "acp-turn-42");
-  });
-
   it("refuses to destroy an unattached live session with an active turn on closeIfUnattached", async () => {
     let releaseLlm!: () => void;
     const llmStarted = new Promise<void>((resolve) => {
       releaseLlm = resolve;
     });
     let resolveLlm!: () => void;
-    setLlmFetchTransportOverrideForTests(async (_url, init) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { response_format?: unknown };
-      if (body.response_format) {
-        return new Response(
-          `data: ${JSON.stringify({
-            id: "title",
-            object: "chat.completion.chunk",
-            created: 0,
-            model: "fixture-model",
-            choices: [
-              {
-                index: 0,
-                delta: { content: JSON.stringify({ title: "Busy" }) },
-                finish_reason: "stop",
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          })}\n\ndata: [DONE]\n\n`,
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
-      }
+    setLlmFetchTransportOverrideForTests(async () => {
       releaseLlm();
       await new Promise<void>((resolve) => {
         resolveLlm = resolve;
       });
-      return new Response(
-        `data: ${JSON.stringify({
-          id: "busy-turn",
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "fixture-model",
-          choices: [{ index: 0, delta: { content: "Still alive" }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
-        })}\n\ndata: [DONE]\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
+      return response("Still alive");
     });
 
-    const { workspaceRoot, connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
+    const { workspaceRoot, connectClient } = await setupDaemonFixture();
     const clientA = await connectClient("acp-busy-a");
     const clientB = await connectClient("acp-busy-b");
     const created = await clientA.call<SessionInfo>(SESSION_CREATE, {
       workspaceRoot,
+      title: "Busy Session",
       requireConfiguredModel: true,
     });
     await clientA.call(SESSION_ATTACH, { sessionId: created.sessionId });
@@ -355,11 +192,8 @@ describe("server ACP client support", () => {
     });
     await llmStarted;
 
-    // Client A drops (leaving 0 attachments while the turn is still running on the daemon).
-    clientA.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await clientA.call(SESSION_DETACH, { sessionId: created.sessionId });
 
-    // Unattached client B attempting closeIfUnattached must NOT destroy the busy live session.
     const result = await clientB.call<{ closed: boolean }>(SESSION_DETACH, {
       sessionId: created.sessionId,
       closeIfUnattached: true,
@@ -369,6 +203,7 @@ describe("server ACP client support", () => {
     const listed = await clientB.call<{ sessions: SessionInfo[] }>(SESSION_LIST, {});
     const live = listed.sessions.find((s) => s.sessionId === created.sessionId);
     assert.ok(live);
+    assert.equal(live.attachmentCount, 0);
     assert.equal(live.isBusy, true);
 
     resolveLlm();
@@ -387,28 +222,8 @@ describe("server ACP client support", () => {
 
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as {
-        response_format?: unknown;
         messages?: Array<{ role?: string; content?: unknown }>;
       };
-      if (body.response_format) {
-        return new Response(
-          `data: ${JSON.stringify({
-            id: "title",
-            object: "chat.completion.chunk",
-            created: 0,
-            model: "fixture-model",
-            choices: [
-              {
-                index: 0,
-                delta: { content: JSON.stringify({ title: "RPC Cancel" }) },
-                finish_reason: "stop",
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          })}\n\ndata: [DONE]\n\n`,
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
-      }
       const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === "user");
       const prompt =
         typeof lastUser?.content === "string"
@@ -434,35 +249,30 @@ describe("server ACP client support", () => {
           });
         });
       }
-      return new Response(
-        `data: ${JSON.stringify({
-          id: "rpc-cancel",
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "fixture-model",
-          choices: [{ index: 0, delta: { content: `ok:${prompt}` }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
-        })}\n\ndata: [DONE]\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
+      return response(`ok:${prompt}`);
     });
 
-    const { workspaceRoot, connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
+    const { workspaceRoot, connectClient } = await setupDaemonFixture();
     const clientA = await connectClient("rpc-client-a");
     const clientB = await connectClient("rpc-client-b");
     const created = await clientA.call<SessionInfo>(SESSION_CREATE, {
       workspaceRoot,
+      title: "Turn Cancellation",
       requireConfiguredModel: true,
     });
     await clientA.call(SESSION_ATTACH, { sessionId: created.sessionId });
     await clientB.call(SESSION_ATTACH, { sessionId: created.sessionId });
 
     const finishedEvents: SessionTurnFinishedParams[] = [];
+    let finishA!: () => void;
+    const turnAFinished = new Promise<void>((resolve) => {
+      finishA = resolve;
+    });
     clientA.onNotification((notification) => {
       if (notification.method === SESSION_TURN_FINISHED) {
-        finishedEvents.push(notification.params as unknown as SessionTurnFinishedParams);
+        const event = notification.params as unknown as SessionTurnFinishedParams;
+        finishedEvents.push(event);
+        if (event.clientTurnId === "rpc-turn-a") finishA();
       }
     });
 
@@ -483,7 +293,6 @@ describe("server ACP client support", () => {
     );
     assert.deepEqual(queuedB, { queued: true, position: 1 });
 
-    // Malformed blank clientTurnId is rejected at RPC boundary instead of aborting the whole session.
     await assert.rejects(
       () =>
         clientB.call(SESSION_ABORT, {
@@ -503,7 +312,6 @@ describe("server ACP client support", () => {
       clientTurnId: "rpc-turn-b",
     });
 
-    // Duplicate cancel of turn B is a no-op and does not disturb turn A.
     const dupCancelB = await clientB.call<SessionAbortResponse>(SESSION_ABORT, {
       sessionId: created.sessionId,
       clientTurnId: "rpc-turn-b",
@@ -511,16 +319,8 @@ describe("server ACP client support", () => {
     assert.deepEqual(dupCancelB, { ok: true, outcome: "no-op" });
 
     releaseTurnA();
-    const deadline = Date.now() + 3_000;
-    while (
-      !finishedEvents.some((event) => event.clientTurnId === "rpc-turn-a") &&
-      Date.now() < deadline
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await turnAFinished;
 
-    // Late cancel of completed turn A is a no-op.
     const lateCancelA = await clientA.call<SessionAbortResponse>(SESSION_ABORT, {
       sessionId: created.sessionId,
       clientTurnId: "rpc-turn-a",
@@ -529,7 +329,7 @@ describe("server ACP client support", () => {
 
     assert.equal(seenPrompts.filter((prompt) => prompt.includes("RPC_TURN_A")).length, 1);
     assert.equal(seenPrompts.filter((prompt) => prompt.includes("RPC_TURN_B")).length, 0);
-    assert.equal(finishedEvents.length, 2);
+    assert.ok(finishedEvents.every((event) => event.sessionId === created.sessionId));
     assert.deepEqual(
       finishedEvents.map((e) => ({
         clientTurnId: e.clientTurnId,

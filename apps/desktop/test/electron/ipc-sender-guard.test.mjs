@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import { BrowserWindow, ipcMain } from "./fixtures/electron.mjs";
 
-import {
-  createTrustedIpcRegistrar,
-  isTrustedIpcSenderFrame,
-} from "../../electron/ipc-sender-guard.ts";
+vi.mock("electron", () => import("./fixtures/electron.mjs"));
+
+import { isTrustedIpcSenderFrame } from "../../electron/ipc-sender-guard.ts";
+import { registerDesktopIpcHandlers } from "../../electron/register-ipc-handlers.ts";
 
 const DIST_DIR = path.resolve("/tmp/spirit-renderer-dist");
 const PACKAGED_INDEX_URL = pathToFileURL(path.join(DIST_DIR, "index.html")).toString();
@@ -45,7 +45,6 @@ test("accepts main-frame IPC from packaged renderer index.html and rejects untru
     true,
   );
 
-  // Rejects subframes, non-main frames, webview guests, destroyed senders, and other URLs.
   for (const invalid of [
     makeEvent({ url: PACKAGED_INDEX_URL, parent: {} }),
     makeEvent({ url: PACKAGED_INDEX_URL, isMainFrame: false }),
@@ -61,7 +60,6 @@ test("accepts main-frame IPC from packaged renderer index.html and rejects untru
     assert.equal(isTrustedIpcSenderFrame(invalid, options), false);
   }
 
-  // Rejects senders that do not belong to a live BrowserWindow.
   assert.equal(
     isTrustedIpcSenderFrame(makeEvent({ url: PACKAGED_INDEX_URL }), {
       ...options,
@@ -93,77 +91,39 @@ test("validates exact dev server origin when devServerUrl is configured", () => 
   assert.equal(isTrustedIpcSenderFrame(makeEvent({ url: PACKAGED_INDEX_URL }), options), false);
 });
 
-test("createTrustedIpcRegistrar blocks untrusted handle and on calls with safe sync fallback", () => {
-  const handleHandlers = new Map();
-  const onHandlers = new Map();
-  const warnings = [];
-  const fakeIpc = {
-    handle(channel, fn) {
-      handleHandlers.set(channel, fn);
-    },
-    on(channel, fn) {
-      onHandlers.set(channel, fn);
-    },
-  };
+test("registered Desktop IPC channels reject untrusted senders and preserve sync fallbacks", () => {
+  const handles = new Map();
+  const messages = new Map();
+  const win = new BrowserWindow();
+  const sender = win.webContents;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.spyOn(ipcMain, "handle").mockImplementation((name, handler) => handles.set(name, handler));
+    vi.spyOn(ipcMain, "on").mockImplementation((name, handler) => messages.set(name, handler));
+    registerDesktopIpcHandlers({
+      rendererDistDir: () => DIST_DIR,
+      runtimeState: {},
+      configFlags: { readTranslucency: () => "all" },
+    });
+    sender.mainFrame = { url: PACKAGED_INDEX_URL, parent: null };
+    const trusted = { sender, senderFrame: sender.mainFrame };
+    assert.equal(handles.get("desktop:get-window-fullscreen")(trusted), false);
+    messages.get("desktop:read-translucency")(trusted);
+    assert.equal(trusted.returnValue, "all");
 
-  const registrar = createTrustedIpcRegistrar(
-    fakeIpc,
-    {
-      rendererDistDir: DIST_DIR,
-      isMainWindowWebContents: () => true,
-    },
-    { warn: (msg) => warnings.push(msg) },
-  );
-
-  let invoked = 0;
-  registrar.handle("desktop:invoke", () => {
-    invoked += 1;
-    return "ok";
-  });
-  registrar.on(
-    "desktop:read-translucency",
-    (event) => {
-      invoked += 1;
-      event.returnValue = "all";
-    },
-    { returnValue: "off" },
-  );
-
-  // Trusted sender succeeds.
-  assert.equal(handleHandlers.get("desktop:invoke")(makeEvent({ url: PACKAGED_INDEX_URL })), "ok");
-  const trustedSyncEvent = makeEvent({ url: PACKAGED_INDEX_URL });
-  onHandlers.get("desktop:read-translucency")(trustedSyncEvent);
-  assert.equal(trustedSyncEvent.returnValue, "all");
-  assert.equal(invoked, 2);
-
-  // Untrusted iframe sender is blocked on both handle and sync on.
-  assert.throws(
-    () =>
-      handleHandlers.get("desktop:invoke")(makeEvent({ url: "https://evil.example/", parent: {} })),
-    /Untrusted IPC sender/,
-  );
-  const untrustedSyncEvent = makeEvent({ url: "https://evil.example/", parent: {} });
-  onHandlers.get("desktop:read-translucency")(untrustedSyncEvent);
-  assert.equal(untrustedSyncEvent.returnValue, "off");
-  assert.equal(invoked, 2);
-  assert.equal(warnings.length, 2);
-});
-
-test("apps/desktop/electron routes all ipcMain handlers through createTrustedIpcRegistrar", () => {
-  const electronDir = fileURLToPath(new URL("../../electron", import.meta.url));
-  const electronFiles = readdirSync(electronDir).filter(
-    (entry) => entry.endsWith(".ts") && entry !== "ipc-sender-guard.ts",
-  );
-  assert.ok(electronFiles.includes("main.ts"));
-  assert.ok(electronFiles.includes("register-ipc-handlers.ts"));
-  for (const fileName of electronFiles) {
-    const source = readFileSync(path.join(electronDir, fileName), "utf8");
-    assert.equal(
-      /\bipcMain\.(?:handle|on)\s*\(/u.test(source),
-      false,
-      `All ipcMain.handle and ipcMain.on calls in ${fileName} must go through trustedIpc`,
-    );
+    const senderFrame = { url: "https://example.test/", parent: sender.mainFrame };
+    for (const [name, handle] of handles) {
+      assert.throws(() => handle({ sender, senderFrame }), /Untrusted IPC sender/, name);
+    }
+    for (const [name, listener] of messages) {
+      const event = { sender, senderFrame };
+      warn.mockClear();
+      listener(event);
+      assert.equal(warn.mock.calls.length, 1, name);
+      if (name === "desktop:read-translucency") assert.equal(event.returnValue, "off");
+    }
+  } finally {
+    win.destroy();
+    vi.restoreAllMocks();
   }
-  const registerSource = readFileSync(path.join(electronDir, "register-ipc-handlers.ts"), "utf8");
-  assert.match(registerSource, /\bcreateTrustedIpcRegistrar\s*\(/u);
 });

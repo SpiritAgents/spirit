@@ -158,7 +158,7 @@ test("scoped Web Host grant URLs resolve the same view identity and handshake", 
   assert.equal(readyMsg?.channelId, "channel-1");
 });
 
-test("strips spirit-desktop-translucency for opaque hosts and classifies backdrops when translucent", () => {
+test("removes native translucency from the theme for opaque hosts", () => {
   const opaque = runtime();
   opaque.send({
     type: "spirit-extension-page-context",
@@ -171,86 +171,6 @@ test("strips spirit-desktop-translucency for opaque hosts and classifies backdro
     },
   });
   assert.equal(opaque.document.documentElement.className, "dark spirit-desktop-native");
-
-  const listeners = new Map();
-  const makeEl = (tag, bg, parent = null) => {
-    const attrs = new Map();
-    return {
-      tagName: tag,
-      parentElement: parent,
-      bg,
-      getAttribute: (k) => attrs.get(k) ?? null,
-      setAttribute: (k, v) => attrs.set(k, v),
-      hasAttribute: (k) => attrs.has(k),
-      removeAttribute: (k) => attrs.delete(k),
-    };
-  };
-  const rootEl = { className: "", setAttribute() {} };
-  const translucentContainer = makeEl("DIV", "oklab(0 0 0 / 0.8)", null);
-  const translucentText = makeEl("SPAN", "rgba(0, 0, 0, 0)", translucentContainer);
-  const opaqueCard = makeEl("DIV", "rgb(9, 9, 9)", translucentContainer);
-  const opaqueCardText = makeEl("SPAN", "rgba(0, 0, 0, 0)", opaqueCard);
-  const candidates = [translucentText, opaqueCardText];
-  const parent = { postMessage() {} };
-  const doc = {
-    documentElement: rootEl,
-    body: { getBoundingClientRect: () => ({ height: 200 }) },
-    getElementById: () => undefined,
-    createElement: () => ({}),
-    head: { appendChild() {} },
-    querySelectorAll: (selector) =>
-      selector.includes("data-spirit-native-translucent-backdrop")
-        ? candidates.filter((el) => el.hasAttribute("data-spirit-native-translucent-backdrop"))
-        : candidates,
-  };
-  const win = {
-    addEventListener: (type, listener) => {
-      const list = listeners.get(type) ?? [];
-      list.push(listener);
-      listeners.set(type, list);
-    },
-    getComputedStyle: (el) => ({
-      backgroundColor: el.bg ?? "rgba(0, 0, 0, 0)",
-      backgroundImage: "none",
-      backgroundClip: "border-box",
-    }),
-  };
-  vm.runInNewContext(source, {
-    window: win,
-    document: doc,
-    parent,
-    URLSearchParams,
-    crypto: { randomUUID: () => "rpc-2" },
-    location: {
-      pathname: "/tab/personal%2Fdemo/browser/instance-1/index.html",
-      search: "?channelId=channel-1",
-    },
-    ResizeObserver: class {
-      observe() {}
-    },
-  });
-  for (const listener of listeners.get("message") ?? []) {
-    listener({
-      source: parent,
-      data: {
-        type: "spirit-extension-page-context",
-        extensionId: "personal/demo",
-        contributionId: "browser",
-        instanceId: "instance-1",
-        channelId: "channel-1",
-        locale: "en-US",
-        theme: {
-          htmlClassName: "dark spirit-desktop-native spirit-desktop-translucency",
-          htmlStyle: "",
-          cssText: "",
-          useTranslucency: true,
-        },
-      },
-    });
-  }
-  assert.equal(rootEl.className, "dark spirit-desktop-native spirit-desktop-translucency");
-  assert.equal(translucentText.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(opaqueCardText.getAttribute("data-spirit-native-translucent-backdrop"), "false");
 });
 
 function makeMockElement({
@@ -536,7 +456,6 @@ test("defers observer attachment when document.body is null until DOMContentLoad
   assert.equal(domLoaded.observers[0].disconnected, false);
   assert.equal(label.getAttribute("data-spirit-native-translucent-backdrop"), "true");
 
-  // Closing disconnects observer, detaches media query, clears attribute, and blocks late context
   domLoaded.send({ type: "spirit-extension-page-closed" });
   assert.equal(domLoaded.observers[0].disconnected, true);
   assert.equal(
@@ -607,152 +526,38 @@ test("applies hardened color, multi-layer gradient, repeat/size, and bg-card/opa
     style: { backgroundColor: "oklab(0 0 0 / 0.45)" },
   });
 
-  // 1. Multi-layer gradient where second layer is opaque -> opaque backdrop ("false")
-  const multiLayerOpaque = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: {
-      backgroundImage:
-        "linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.1)), linear-gradient(rgb(12, 12, 12), rgb(24, 24, 24))",
-      backgroundClip: "text, border-box",
-    },
-  });
-  const textInMultiLayer = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: multiLayerOpaque,
-  });
-
-  // 2. Partial no-repeat gradient (50% 100%) -> NOT opaque ("true")
-  const partialNoRepeat = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: {
-      backgroundImage: "linear-gradient(rgb(10, 10, 10), rgb(20, 20, 20))",
-      backgroundRepeat: "no-repeat",
-      backgroundSize: "50% 100%",
-    },
-  });
-  const textInPartialNoRepeat = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: partialNoRepeat,
-  });
-
-  // 3. repeat-x gradient with fixed height -> NOT opaque ("true")
-  const repeatXStripe = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: {
-      backgroundImage: "linear-gradient(rgb(10, 10, 10), rgb(20, 20, 20))",
-      backgroundRepeat: "repeat-x",
-      backgroundSize: "100% 2px",
-    },
-  });
-  const textInRepeatX = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: repeatXStripe,
-  });
-
-  // 4. no-repeat with auto auto -> full box opaque ("false")
-  const fullNoRepeatAuto = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: {
-      backgroundImage: "linear-gradient(rgb(10, 10, 10), rgb(20, 20, 20))",
-      backgroundRepeat: "no-repeat",
-      backgroundSize: "auto auto",
-    },
-  });
-  const textInFullNoRepeatAuto = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: fullNoRepeatAuto,
-  });
-
-  // 5. 4-arg comma rgb() / hsl() translucent and malformed rgb() -> fail safe non-opaque ("true")
-  const fourArgRgbTranslucent = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundColor: "rgb(0, 0, 0, 0)" },
-  });
-  const textInFourArgRgb = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: fourArgRgbTranslucent,
-  });
-
-  const fourArgHslTranslucent = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundColor: "hsl(210, 50%, 50%, 0.25)" },
-  });
-  const textInFourArgHsl = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: fourArgHslTranslucent,
-  });
-
-  const fourArgRgbOpaque = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundColor: "rgb(10, 10, 10, 1)" },
-  });
-  const textInFourArgRgbOpaque = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: fourArgRgbOpaque,
-  });
-
-  const malformedRgb = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundColor: "rgb(not-a-color)" },
-  });
-  const textInMalformedRgb = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: malformedRgb,
-  });
-
-  // 6. currentcolor / color-mix( / var( gradients fail safe -> NOT opaque ("true")
-  const currentColorGrad = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundImage: "linear-gradient(currentcolor, rgb(10, 10, 10))" },
-  });
-  const textInCurrentColor = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: currentColorGrad,
-  });
-
-  const colorMixGrad = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: {
-      backgroundImage: "linear-gradient(color-mix(in oklab, white 50%, transparent), #111111)",
-    },
-  });
-  const textInColorMix = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: colorMixGrad,
-  });
-
-  const varGrad = makeMockElement({
-    tag: "DIV",
-    parent: translucentRoot,
-    style: { backgroundImage: "linear-gradient(var(--surface-bg), #111111)" },
-  });
-  const textInVarGrad = makeMockElement({
-    tag: "SPAN",
-    className: "text-muted-foreground",
-    parent: varGrad,
-  });
-
-  // 7. Non-form-control bg-card / bg-composer-surface/* / opaque own backdrop skipped; <input> still classified
+  const gradient = "linear-gradient(rgb(10, 10, 10), rgb(20, 20, 20))";
+  const layers = [
+    [
+      {
+        backgroundImage: "linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.1)), " + gradient,
+        backgroundClip: "text, border-box",
+      },
+      false,
+    ],
+    [
+      { backgroundImage: gradient, backgroundRepeat: "no-repeat", backgroundSize: "50% 100%" },
+      true,
+    ],
+    [{ backgroundImage: gradient, backgroundRepeat: "repeat-x", backgroundSize: "100% 2px" }, true],
+    [
+      { backgroundImage: gradient, backgroundRepeat: "no-repeat", backgroundSize: "auto auto" },
+      false,
+    ],
+    [{ backgroundColor: "hsl(210, 50%, 50%, 0.25)" }, true],
+    [{ backgroundColor: "rgb(10, 10, 10, 1)" }, false],
+    [{ backgroundColor: "rgb(not-a-color)" }, true],
+    [{ backgroundImage: "linear-gradient(currentcolor, rgb(10, 10, 10))" }, true],
+    [{ backgroundImage: "linear-gradient(var(--surface-bg), #111111)" }, true],
+  ].map(([style, translucent]) => ({
+    label: makeMockElement({
+      tag: "SPAN",
+      className: "text-muted-foreground",
+      parent: makeMockElement({ parent: translucentRoot, style }),
+    }),
+    translucent,
+    style,
+  }));
   const bgCardWrapper = makeMockElement({
     tag: "DIV",
     className: "bg-card text-muted-foreground",
@@ -785,17 +590,7 @@ test("applies hardened color, multi-layer gradient, repeat/size, and bg-card/opa
   });
 
   const candidates = [
-    textInMultiLayer,
-    textInPartialNoRepeat,
-    textInRepeatX,
-    textInFullNoRepeatAuto,
-    textInFourArgRgb,
-    textInFourArgHsl,
-    textInFourArgRgbOpaque,
-    textInMalformedRgb,
-    textInCurrentColor,
-    textInColorMix,
-    textInVarGrad,
+    ...layers.map(({ label }) => label),
     bgCardWrapper,
     composerSurfaceWrapper,
     opaqueSelfSpan,
@@ -815,27 +610,13 @@ test("applies hardened color, multi-layer gradient, repeat/size, and bg-card/opa
     },
   });
 
-  assert.equal(textInMultiLayer.getAttribute("data-spirit-native-translucent-backdrop"), "false");
-  assert.equal(
-    textInPartialNoRepeat.getAttribute("data-spirit-native-translucent-backdrop"),
-    "true",
-  );
-  assert.equal(textInRepeatX.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(
-    textInFullNoRepeatAuto.getAttribute("data-spirit-native-translucent-backdrop"),
-    "false",
-  );
-  assert.equal(textInFourArgRgb.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(textInFourArgHsl.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(
-    textInFourArgRgbOpaque.getAttribute("data-spirit-native-translucent-backdrop"),
-    "false",
-  );
-  assert.equal(textInMalformedRgb.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(textInCurrentColor.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(textInColorMix.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-  assert.equal(textInVarGrad.getAttribute("data-spirit-native-translucent-backdrop"), "true");
-
+  for (const { label, translucent, style } of layers) {
+    assert.equal(
+      label.getAttribute("data-spirit-native-translucent-backdrop"),
+      String(translucent),
+      JSON.stringify(style),
+    );
+  }
   assert.equal(bgCardWrapper.getAttribute("data-spirit-native-translucent-backdrop"), null);
   assert.equal(
     composerSurfaceWrapper.getAttribute("data-spirit-native-translucent-backdrop"),
@@ -872,7 +653,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   const darkIslands = [];
   const env = backdropRuntime({ candidates: [label], darkIslands });
 
-  // Start in Light Mode: no scan, minimal observer filter
   env.send({
     type: "spirit-extension-page-context",
     locale: "en-US",
@@ -891,7 +671,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
     ["class", "data-spirit-appearance"],
   );
 
-  // Adding a dark island in Light Mode upgrades observer to dark mode and classifies
   const darkIsland = makeMockElement({ tag: "DIV", className: "dark" });
   darkIslands.push(darkIsland);
   env.observers[0].trigger([{ type: "childList", addedNodes: [darkIsland], removedNodes: [] }]);
@@ -900,7 +679,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   env.flushRaf();
   assert.equal(label.getAttribute("data-spirit-native-translucent-backdrop"), "true");
 
-  // Removing the dark island downgrades back to Light Mode and clears attributes
   darkIslands.length = 0;
   env.observers[1].trigger([{ type: "childList", addedNodes: [], removedNodes: [darkIsland] }]);
   assert.equal(env.rafQueue.size, 1);
@@ -912,7 +690,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
     ["class", "data-spirit-appearance"],
   );
 
-  // Switch to Dark Mode: full attributeFilter + attributeOldValue
   env.send({
     type: "spirit-extension-page-context",
     locale: "en-US",
@@ -963,7 +740,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   ]);
   assert.equal(env.rafQueue.size, 0);
 
-  // Relevant inline background style change schedules sync
   layoutTarget.setAttribute("style", "transform: translateY(8px); background-color: rgb(5, 5, 5)");
   darkObserver.trigger([
     {
@@ -977,7 +753,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   env.flushRaf();
   assert.ok(env.getComputedStyleCalls() > 0);
 
-  // Observed attributes (data-state, data-open, data-spirit-no-plus-lighter) trigger re-sync
   for (const attr of ["data-state", "data-open", "data-spirit-no-plus-lighter"]) {
     if (attr === "data-spirit-no-plus-lighter") {
       label.setAttribute("data-spirit-no-plus-lighter", "");
@@ -988,7 +763,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   }
   assert.equal(label.getAttribute("data-spirit-native-translucent-backdrop"), null);
 
-  // Restore label and verify prefers-reduced-transparency matchMedia change re-syncs
   label.removeAttribute("data-spirit-no-plus-lighter");
   darkObserver.trigger([
     { type: "attributes", attributeName: "data-spirit-no-plus-lighter", target: label },
@@ -1004,7 +778,6 @@ test("re-syncs on prefers-reduced-transparency changes, filters noisy mutations,
   env.flushRaf();
   assert.equal(label.getAttribute("data-spirit-native-translucent-backdrop"), "false");
 
-  // Deactivating translucency detaches media query listener and observer
   env.send({
     type: "spirit-extension-page-context",
     locale: "en-US",

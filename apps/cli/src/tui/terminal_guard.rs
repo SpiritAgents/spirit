@@ -239,12 +239,8 @@ impl SignalExitGuard {
     }
 }
 
-/// RAII guard for interactive TUI terminal state.
-///
-/// Tracks each terminal mode mutation as it succeeds so early `?` returns,
-/// panics (via the installed panic hook), and OS termination signals
-/// (`SIGTERM`, `SIGHUP`, `SIGINT`, or Windows console control events) always
-/// leave the user's terminal clean.
+/// Record successful terminal mode changes so partial initialization, panics and
+/// termination signals can restore exactly the modes that changed.
 pub struct TerminalGuard {
     signal_guard: SignalExitGuard,
 }
@@ -312,7 +308,6 @@ impl TerminalGuard {
             TERMINAL_RESTORE_FLAGS
                 .line_wrap_disabled
                 .store(true, Ordering::SeqCst);
-            // Inline(1) → append_lines(0). No layout height is reserved at load time; the first frame grows to fit the actual content.
             Terminal::with_options(
                 InlineBackend::new(),
                 TerminalOptions {
@@ -415,7 +410,6 @@ mod tests {
         assert_eq!(first_out, expected);
         assert_eq!(DISABLE_CALLS.load(Ordering::SeqCst), 1);
 
-        // Second call must be a complete no-op.
         let mut second_out = Vec::new();
         flags.restore_with(&mut second_out, fake_disable_raw);
         assert!(second_out.is_empty());

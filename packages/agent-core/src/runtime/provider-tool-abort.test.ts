@@ -1,146 +1,74 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-
 import { AgentRuntime } from "../runtime.js";
 import {
-  createToolExecutionTextOutput,
-  type LlmMessage,
-  type LlmStreamEvent,
-  type LlmTransport,
-  type StartedToolAgentRound,
-  type ToolAgentRoundCompletion,
-  type ToolExecutor,
-} from "../ports.js";
+  createScriptedRuntimeOptions,
+  createScriptedStream,
+  finalResponse,
+  streamFromEvents,
+} from "../test-support/scripted-runtime-harness.js";
 
-interface TestState {
-  messages: LlmMessage[];
-  steps: number;
-  lastAssistantText?: string;
-}
-
-function createNoopExecutor(): ToolExecutor<string> {
-  return {
-    toolDefinitionsJson: () => [],
-    requestFromFunctionCall: async (name: string, args: string) => `${name}:${args}`,
-    authorize: async () => ({ kind: "allowed" as const }),
-    execute: async () => createToolExecutionTextOutput("ok"),
-  } as unknown as ToolExecutor<string>;
-}
-
-async function flushMicrotasks(count = 8): Promise<void> {
-  for (let index = 0; index < count; index += 1) {
-    await Promise.resolve();
-  }
-}
-
-test("runtime.abort preserves compacted completed provider-tool parts before partial streamed text", async () => {
-  let cancelCalled = false;
-  let roundCount = 0;
-
-  const transport: LlmTransport<undefined, TestState> = {
-    async startToolAgentRound() {
-      throw new Error("should use streaming");
-    },
-    async startToolAgentRoundStreaming(_config, state): Promise<StartedToolAgentRound<TestState>> {
-      roundCount += 1;
-      const attempt = roundCount;
-
-      if (attempt === 1) {
-        async function* stalledAfterPartialText(): AsyncGenerator<LlmStreamEvent> {
-          yield {
-            kind: "provider-tool",
-            id: "pt-in-flight",
-            name: "web_search",
-            label: "Web Search",
-            phase: "start",
-            input: { query: "never finishes" },
-          };
-          yield {
-            kind: "provider-tool",
-            id: "pt-1",
-            name: "web_search",
-            label: "Web Search",
-            phase: "done",
-            input: { query: "initial query", encrypted_content: "secret-blob" },
-            output: {},
-          };
-          yield {
-            kind: "provider-tool",
-            id: "pt-1",
-            name: "web_search",
-            label: "Web Search",
-            phase: "done",
-            input: { query: "deduped query", signature: "opaque-sig" },
-            output: { action: { type: "search", query: "deduped query" } },
-          };
-          yield {
-            kind: "provider-tool",
-            id: "pt-2",
-            name: "code_execution",
-            label: "",
-            phase: "error",
-            input: {},
-            output: { message: "sandbox timeout" },
-          };
-          yield { kind: "assistant-chunk", text: "Partial answer before stop" };
-          await new Promise(() => {});
-        }
+test("abort preserves finished provider tools before partial text, without leaking them into the next turn", async () => {
+  const stream = createScriptedStream();
+  const runtime = new AgentRuntime(
+    createScriptedRuntimeOptions({
+      async startToolAgentRoundStreaming(_config, state) {
+        if (!stream.cancelled) return stream.start();
         return {
-          eventStream: stalledAfterPartialText(),
-          completion: new Promise<ToolAgentRoundCompletion<TestState>>(() => {}),
-          cancel: () => {
-            cancelCalled = true;
-          },
+          eventStream: streamFromEvents([
+            { kind: "assistant-chunk", text: "Follow-up reply" },
+            { kind: "done" },
+          ]),
+          completion: Promise.resolve(finalResponse(state, "Follow-up reply")),
         };
-      }
-
-      async function* secondTurnStream(): AsyncGenerator<LlmStreamEvent> {
-        yield { kind: "assistant-chunk", text: "Follow-up reply" };
-        yield { kind: "done" };
-      }
-      return {
-        eventStream: secondTurnStream(),
-        completion: Promise.resolve({
-          kind: "success",
-          result: {
-            state: {
-              messages: [...state.messages],
-              steps: state.steps + 1,
-              lastAssistantText: "Follow-up reply",
-            },
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      };
-    },
-    async compactHistoryManual(_config, history) {
-      return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
-    },
-  };
-
-  const runtime = new AgentRuntime<undefined, TestState, string>({
-    config: undefined,
-    llmTransport: transport,
-    toolExecutor: createNoopExecutor(),
-    createToolAgentState: (history, input) => ({
-      messages: [...history, { role: "user", content: [{ type: "text", text: input }] }],
-      steps: 0,
+      },
     }),
-    appendToolResultMessage: (state) => state,
-    extractAssistantText: (state) => state.lastAssistantText,
-  });
-
+  );
   await runtime.startUserTurnStreaming("search and explain");
-  await flushMicrotasks();
+  await stream.send(
+    {
+      kind: "provider-tool",
+      id: "pt-in-flight",
+      name: "web_search",
+      label: "Web Search",
+      phase: "start",
+      input: { query: "never finishes" },
+    },
+    {
+      kind: "provider-tool",
+      id: "pt-1",
+      name: "web_search",
+      label: "Web Search",
+      phase: "done",
+      input: { query: "initial query", encrypted_content: "secret-blob" },
+      output: {},
+    },
+    {
+      kind: "provider-tool",
+      id: "pt-1",
+      name: "web_search",
+      label: "Web Search",
+      phase: "done",
+      input: { query: "deduped query", signature: "opaque-sig" },
+      output: { action: { type: "search", query: "deduped query" } },
+    },
+    {
+      kind: "provider-tool",
+      id: "pt-2",
+      name: "code_execution",
+      label: "",
+      phase: "error",
+      input: {},
+      output: { message: "sandbox timeout" },
+    },
+    { kind: "assistant-chunk", text: "Partial answer before stop" },
+  );
   await runtime.poll();
-
   runtime.abort();
 
-  assert.equal(cancelCalled, true);
+  assert.equal(stream.cancelled, true);
   assert.equal(runtime.isBusy(), false);
-  const events = runtime.drainEvents();
-  assert.ok(events.some((event) => event.kind === "assistant-response-completed"));
+  assert.ok(runtime.drainEvents().some((event) => event.kind === "assistant-response-completed"));
 
   const history = runtime.history();
   assert.equal(history.length, 2);
@@ -167,88 +95,33 @@ test("runtime.abort preserves compacted completed provider-tool parts before par
     { type: "text", text: "Partial answer before stop" },
   ]);
 
-  // Verify buffered provider-tool state was cleared and does not leak into the next turn.
   await runtime.startUserTurnStreaming("continue");
-  for (let index = 0; index < 10 && runtime.isBusy(); index += 1) {
-    await flushMicrotasks();
-    await runtime.poll();
-  }
-  assert.equal(runtime.history().length, 4);
+  assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
   assert.deepEqual(runtime.history()[3]?.content, [{ type: "text", text: "Follow-up reply" }]);
 });
 
-test("runtime.abort without streamed text does not commit an empty assistant turn or leak provider-tool state", async () => {
-  let roundCount = 0;
-
-  const transport: LlmTransport<undefined, TestState> = {
-    async startToolAgentRound() {
-      throw new Error("should use streaming");
-    },
-    async startToolAgentRoundStreaming(): Promise<StartedToolAgentRound<TestState>> {
-      roundCount += 1;
-      const attempt = roundCount;
-      if (attempt === 1) {
-        async function* providerToolOnlyStream(): AsyncGenerator<LlmStreamEvent> {
-          yield {
-            kind: "provider-tool",
-            id: "pt-aborted",
-            name: "web_search",
-            label: "Web Search",
-            phase: "done",
-            input: { query: "aborted before text" },
-          };
-          await new Promise(() => {});
-        }
-        return {
-          eventStream: providerToolOnlyStream(),
-          completion: new Promise<ToolAgentRoundCompletion<TestState>>(() => {}),
-        };
-      }
-
-      async function* cleanTurnStream(): AsyncGenerator<LlmStreamEvent> {
-        yield { kind: "assistant-chunk", text: "Fresh partial text" };
-        await new Promise(() => {});
-      }
-      return {
-        eventStream: cleanTurnStream(),
-        completion: new Promise<ToolAgentRoundCompletion<TestState>>(() => {}),
-      };
-    },
-    async compactHistoryManual(_config, history) {
-      return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
-    },
-  };
-
-  const runtime = new AgentRuntime<undefined, TestState, string>({
-    config: undefined,
-    llmTransport: transport,
-    toolExecutor: createNoopExecutor(),
-    createToolAgentState: (history, input) => ({
-      messages: [...history, { role: "user", content: [{ type: "text", text: input }] }],
-      steps: 0,
+test("aborting before text discards provider tool state and the pending assistant message", async () => {
+  const first = createScriptedStream();
+  const second = createScriptedStream();
+  const runtime = new AgentRuntime(
+    createScriptedRuntimeOptions({
+      startToolAgentRoundStreaming: () => (first.cancelled ? second.start() : first.start()),
     }),
-    appendToolResultMessage: (state) => state,
-    extractAssistantText: (state) => state.lastAssistantText,
-  });
+  );
 
   await runtime.startUserTurnStreaming("first prompt");
-  await flushMicrotasks();
+  await first.send({ kind: "provider-tool", id: "pt-aborted", name: "web_search", phase: "done" });
   await runtime.poll();
-
   runtime.abort();
+  assert.ok(runtime.drainEvents().some((event) => event.kind === "remove-pending-assistant"));
+  assert.deepEqual(
+    runtime.history().map((message) => message.role),
+    ["user"],
+  );
 
-  const firstEvents = runtime.drainEvents();
-  assert.ok(firstEvents.some((event) => event.kind === "remove-pending-assistant"));
-  assert.equal(runtime.history().length, 1);
-  assert.equal(runtime.history()[0]?.role, "user");
-
-  // Second turn aborted after partial text must not inherit pt-aborted.
   await runtime.startUserTurnStreaming("second prompt");
-  await flushMicrotasks();
+  await second.send({ kind: "assistant-chunk", text: "Fresh partial text" });
   await runtime.poll();
   runtime.abort();
-
-  const history = runtime.history();
-  assert.equal(history.length, 3);
-  assert.deepEqual(history[2]?.content, [{ type: "text", text: "Fresh partial text" }]);
+  assert.deepEqual(runtime.history()[2]?.content, [{ type: "text", text: "Fresh partial text" }]);
 });

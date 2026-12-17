@@ -43,12 +43,7 @@ interface WorkerArgs {
   gitDirty?: boolean;
 }
 
-/**
- * Isolated per-cell worker invoked by `@spiritagent/eval` runner.
- * The runner passes a minimal allowlisted environment containing only the selected model's
- * API key env var; the worker reads it once into memory and immediately deletes it from
- * `process.env` so no child process or shell command can ever observe it.
- */
+// Remove the selected API key from the worker environment before any child process starts.
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const resolvedRepoRoot = path.resolve(args.repoRoot);

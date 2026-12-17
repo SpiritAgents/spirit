@@ -5,7 +5,6 @@ import {
 } from "@/lib/conversation-split-layout";
 import { readStorageItem, removeStorageItem, writeStorageItem } from "@/lib/safe-storage";
 
-// v3: bindings are keyed by session ID, and each pane names its session by `sessionId`.
 const SESSION_SPLIT_BINDINGS_STORAGE_KEY = "spirit-desktop-session-split-bindings-v3";
 
 function readBindingMap(): Record<string, SplitLayoutNode> {

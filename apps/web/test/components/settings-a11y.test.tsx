@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { HooksSettingsPanel } from "@/components/settings/panels/hooks-settings-panel";
 import { McpsSettingsPanel } from "@/components/settings/panels/mcps-settings-panel";
@@ -20,10 +20,6 @@ async function flushRovingFocus() {
     });
   });
 }
-
-afterEach(() => {
-  cleanup();
-});
 
 describe("SettingsSidebarNav keyboard roving focus", () => {
   test("exposes a single Tab stop and navigates built-in and extension settings with arrow keys", async () => {

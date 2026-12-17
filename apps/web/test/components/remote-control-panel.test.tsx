@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { RemoteControlPanel } from "@/components/settings/panels/remote-control-panel";
 import type { SettingsFormState } from "@/components/settings/types";
@@ -52,10 +52,6 @@ beforeEach(async () => {
   await i18n.changeLanguage("en-US");
 });
 
-afterEach(() => {
-  cleanup();
-});
-
 test("shows inline validation error on invalid port and empty host blur without saving", () => {
   const onSavePatch = vi.fn().mockResolvedValue(true);
 
@@ -75,7 +71,6 @@ test("shows inline validation error on invalid port and empty host blur without 
   expect(hostInput.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("alert").textContent).toBe("Enter a listen address.");
 
-  // Escape restores saved value and clears error
   fireEvent.keyDown(hostInput, { key: "Escape" });
   expect((hostInput as HTMLInputElement).value).toBe("127.0.0.1");
   expect(hostInput.getAttribute("aria-invalid")).toBeNull();
@@ -133,16 +128,13 @@ test("requires confirmation dialog before revoking a paired device", async () =>
 
   fireEvent.click(screen.getByRole("button", { name: "Revoke Access" }));
 
-  // Must not revoke before user confirms
   expect(onRevoke).not.toHaveBeenCalled();
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   expect(screen.getByText('Revoke access for "Work Tablet"?')).toBeTruthy();
 
-  // Clicking Cancel dismisses without revoking
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onRevoke).not.toHaveBeenCalled();
 
-  // Reopen and confirm
   fireEvent.click(screen.getByRole("button", { name: "Revoke Access" }));
   const confirmButtons = screen.getAllByRole("button", { name: "Revoke Access" });
   fireEvent.click(confirmButtons[confirmButtons.length - 1]);

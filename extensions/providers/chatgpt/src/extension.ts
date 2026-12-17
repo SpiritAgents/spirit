@@ -239,12 +239,7 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
   };
 }
 
-/**
- * Parses the Sign in with ChatGPT `GET /v1/models` catalog payload (`{ models: [...] }`)
- * strictly from upstream dynamic metadata without merging static model knowledge.
- * Filters out non-`"list"` visibility and `supported_in_api: false` entries, sorts by
- * ascending `priority`, and ignores non-canonical effort tokens (such as `"ultra"`).
- */
+/** The dynamic catalog is authoritative for model capabilities and visibility. */
 export function parseChatGptCatalogPayload(payload: unknown): ModelProfile[] {
   return parseChatGptCatalogWithMetadata(payload).profiles;
 }
@@ -277,7 +272,6 @@ function createAuthRetryFetch(
       return response;
     }
 
-    // Drain the rejected response body before retrying once with the rotated Bearer token.
     await response.body?.cancel().catch(() => undefined);
     headers.set("authorization", `Bearer ${refreshedToken}`);
     return baseFetch(input, { ...init, headers });
@@ -353,8 +347,6 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
       const meta = modelRuntimeMeta.get(request.model.name);
       const openai: Record<string, unknown> = {
         systemMessageMode: "developer",
-        // Service tiers are injected directly at the fetch boundary so @ai-sdk/openai neither
-        // rejects dynamic tier IDs nor drops tiers on nano/codex model slugs.
         serviceTier: undefined,
       };
       if (meta?.supportsReasoningSummaries === false) {
@@ -386,8 +378,7 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
           : name,
   });
 
-  // The ChatGPT OAuth Responses endpoint is strictly streaming-only and rejects `max_output_tokens`,
-  // so structured JSON generation runs via the shared streaming JSON-Schema bridge omitting `maxOutputTokens`.
+  // Structured output must stream because this endpoint rejects non-streaming requests.
   const streamingJsonSchema: ProviderJsonSchemaCapability = {
     async generate(request) {
       let apiKey: string;
@@ -419,8 +410,7 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
       const openaiOpts: Record<string, unknown> = {
         store: false,
         systemMessageMode: "developer",
-        // Structured JSON calls never surface reasoning summaries; passing null (not undefined)
-        // prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
+        // An omitted summary would make the SDK request detailed reasoning.
         reasoningSummary: null,
       };
       if (request.purpose === "code-completion") {

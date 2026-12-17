@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import assert from "node:assert/strict";
+import { test, vi } from "vitest";
 
 import { createEmptySessionBundle } from "./session-bundle.js";
 import {
@@ -8,182 +9,170 @@ import {
   type TimelinePushTarget,
 } from "./session-persistence.js";
 
-function createPushTarget(initialSequence = 1): {
-  target: TimelinePushTarget;
-  pushes: Array<Parameters<TimelinePushTarget["pushDesktopTimeline"]>[0]>;
-  failLastPush: () => void;
-  setSequence: (seq: number) => void;
-} {
-  let sequence = initialSequence;
-  const pushes: Array<Parameters<TimelinePushTarget["pushDesktopTimeline"]>[0]> = [];
-  let lastOnFailure: (() => void) | undefined;
-  const target: TimelinePushTarget = {
-    isBusy: () => false,
-    needsProjection: () => false,
-    presentationSequence: () => sequence,
-    pushDesktopTimeline: (update, onFailure) => {
-      pushes.push(update);
-      lastOnFailure = onFailure;
+function createRuntime() {
+  const runtime = {
+    busy: false,
+    projecting: false,
+    sequence: 0,
+    pushes: [] as Array<Parameters<TimelinePushTarget["pushDesktopTimeline"]>[0]>,
+    failLastPush: undefined as (() => void) | undefined,
+    isBusy: () => runtime.busy,
+    needsProjection: () => runtime.projecting,
+    presentationSequence: () => runtime.sequence,
+    pushDesktopTimeline(
+      update: Parameters<TimelinePushTarget["pushDesktopTimeline"]>[0],
+      onFailure?: () => void,
+    ) {
+      runtime.pushes.push(update);
+      runtime.failLastPush = onFailure;
     },
   };
-  return {
-    target,
-    pushes,
-    failLastPush: () => {
-      lastOnFailure?.();
-    },
-    setSequence: (seq) => {
-      sequence = seq;
-    },
-  };
+  return runtime;
 }
 
-describe("session-persistence incremental turn fingerprinting", () => {
-  it("avoids re-stringifying unchanged turns on incremental append", () => {
-    const persisted = createPersistedSessionState();
-    const { target, pushes, setSequence } = createPushTarget(1);
-    const settledTurns = Array.from({ length: 40 }, (_, index) => ({
-      turnId: index + 1,
-      segments: [
-        { rows: [{ kind: "assistant-text", content: `turn-${index}:${"x".repeat(2000)}` }] },
-      ],
-    }));
+const turn = (text: string) => ({ userRow: { content: text }, segments: [] });
 
-    pushChangedTimelines(persisted, target, { timeline: settledTurns });
-    expect(pushes).toHaveLength(1);
-    expect(pushes[0]?.turns).toHaveLength(40);
+test("pushChangedTimelines sends every turn once, then only what changed", () => {
+  const persisted = createPersistedSessionState();
+  persisted.timeline = undefined;
+  const runtime = createRuntime();
+  const timeline = [turn("one"), turn("two")];
 
-    // No-op push when neither turns nor sequence changed.
-    const noOpSpy = vi.spyOn(JSON, "stringify");
-    try {
-      pushChangedTimelines(persisted, target, { timeline: settledTurns });
-      expect(noOpSpy).not.toHaveBeenCalled();
-    } finally {
-      noOpSpy.mockRestore();
-    }
-    expect(pushes).toHaveLength(1);
-
-    // Append 1 new turn: only the new turn should be JSON-stringified.
-    setSequence(2);
-    const appended = {
-      turnId: 41,
-      segments: [{ rows: [{ kind: "assistant-text", content: "new-turn" }] }],
-    };
-    const appendSpy = vi.spyOn(JSON, "stringify");
-    try {
-      pushChangedTimelines(persisted, target, { timeline: [...settledTurns, appended] });
-      expect(appendSpy).toHaveBeenCalledTimes(1);
-      expect(appendSpy).toHaveBeenCalledWith(appended);
-    } finally {
-      appendSpy.mockRestore();
-    }
-    expect(pushes).toHaveLength(2);
-    expect(pushes[1]).toEqual({
-      turnCount: 41,
-      turns: [{ position: 40, turn: appended }],
-    });
-  });
-
-  it("detects in-place mutations on cached turn objects and handles rewind and failure resets", () => {
-    const persisted = createPersistedSessionState();
-    const { target, pushes, failLastPush, setSequence } = createPushTarget(1);
-    const turn0 = {
-      turnId: 1,
-      segments: [{ rows: [{ kind: "assistant-text", content: "initial-0" }] }],
-    };
-    const turn1 = {
-      turnId: 2,
-      segments: [{ rows: [{ kind: "assistant-text", content: "initial-1" }] }],
-    };
-
-    pushChangedTimelines(persisted, target, { timeline: [turn0, turn1] });
-    expect(pushes).toHaveLength(1);
-
-    // In-place mutation of nested string inside turn0 must be detected and pushed.
-    turn0.segments[0]!.rows[0]!.content = "mutated-0";
-    setSequence(2);
-    pushChangedTimelines(persisted, target, { timeline: [turn0, turn1] });
-    expect(pushes).toHaveLength(2);
-    expect(pushes[1]).toEqual({
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.deepEqual(runtime.pushes, [
+    {
       turnCount: 2,
-      turns: [{ position: 0, turn: turn0 }],
-    });
+      turns: [
+        { position: 0, turn: timeline[0] },
+        { position: 1, turn: timeline[1] },
+      ],
+    },
+  ]);
 
-    // Rewind / truncation sends the smaller turnCount with no rewritten turns.
-    setSequence(3);
-    pushChangedTimelines(persisted, target, { timeline: [turn0] });
-    expect(pushes).toHaveLength(3);
-    expect(pushes[2]).toEqual({
-      turnCount: 1,
-      turns: [],
-    });
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.equal(runtime.pushes.length, 1);
 
-    // Failed push resets persisted fingerprints so the next push sends every turn again.
-    failLastPush();
-    pushChangedTimelines(persisted, target, { timeline: [turn0] });
-    expect(pushes).toHaveLength(4);
-    expect(pushes[3]).toEqual({
-      turnCount: 1,
-      turns: [{ position: 0, turn: turn0 }],
-    });
+  timeline[1]!.userRow.content = "two, edited";
+  const next = [...timeline, turn("three")];
+  const serialized = vi.spyOn(JSON, "stringify");
+  try {
+    pushChangedTimelines(persisted, runtime, { timeline: next });
+    assert.ok(!serialized.mock.calls.some(([value]) => value === timeline[0]));
+  } finally {
+    serialized.mockRestore();
+  }
+  assert.deepEqual(runtime.pushes[1], {
+    turnCount: 3,
+    turns: [
+      { position: 1, turn: next[1] },
+      { position: 2, turn: next[2] },
+    ],
   });
 
-  it("handles subagent timeline updates and removals cleanly", () => {
-    const persisted = createPersistedSessionState();
-    const { target, pushes, setSequence } = createPushTarget(1);
-    const mainTurn = { turnId: 1, text: "main" };
-    const subTurnA = { turnId: 1, text: "sub-a" };
-    const subTurnB = { turnId: 1, text: "sub-b" };
+  pushChangedTimelines(persisted, runtime, { timeline: next.slice(0, 1) });
+  assert.deepEqual(runtime.pushes[2], { turnCount: 1, turns: [] });
+});
 
-    pushChangedTimelines(persisted, target, {
-      timeline: [mainTurn],
-      subagentTimelines: { "sub-1": [subTurnA], "sub-2": [subTurnB] },
-    });
-    expect(pushes).toHaveLength(1);
-    expect(Object.keys(pushes[0]?.subagentTimelines ?? {})).toEqual(["sub-1", "sub-2"]);
+test("pushChangedTimelines waits until the session is settled", () => {
+  const persisted = createPersistedSessionState();
+  const runtime = createRuntime();
+  const timeline = [turn("running")];
 
-    // Removing sub-2 emits retainSubagentTimelines without re-sending unchanged turns.
-    setSequence(2);
-    pushChangedTimelines(persisted, target, {
-      timeline: [mainTurn],
-      subagentTimelines: { "sub-1": [subTurnA] },
-    });
-    expect(pushes).toHaveLength(2);
-    expect(pushes[1]).toEqual({
-      turnCount: 1,
-      turns: [],
-      retainSubagentTimelines: ["sub-1"],
-    });
+  runtime.busy = true;
+  pushChangedTimelines(persisted, runtime, { timeline });
+  runtime.busy = false;
+  runtime.projecting = true;
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.deepEqual(runtime.pushes, []);
+
+  runtime.projecting = false;
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.equal(runtime.pushes.length, 1);
+});
+
+test("pushChangedTimelines acknowledges journal entries even when no turn changed", () => {
+  const persisted = createPersistedSessionState();
+  const runtime = createRuntime();
+  const timeline = [turn("one")];
+  pushChangedTimelines(persisted, runtime, { timeline });
+
+  runtime.sequence = 4;
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.deepEqual(runtime.pushes[1], { turnCount: 1, turns: [] });
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.equal(runtime.pushes.length, 2);
+});
+
+test("pushChangedTimelines sends every turn again after a failed push", () => {
+  const persisted = createPersistedSessionState();
+  const runtime = createRuntime();
+  const timeline = [turn("one"), turn("two")];
+  pushChangedTimelines(persisted, runtime, { timeline });
+  runtime.failLastPush?.();
+
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.deepEqual(
+    runtime.pushes[1].turns.map((entry) => entry.position),
+    [0, 1],
+  );
+});
+
+test("pushChangedTimelines sends changed subagent timelines and drops removed ones", () => {
+  const persisted = createPersistedSessionState();
+  const runtime = createRuntime();
+  const timeline = [turn("parent")];
+  const child = [turn("child")];
+  const other = [turn("other")];
+
+  pushChangedTimelines(persisted, runtime, {
+    timeline,
+    subagentTimelines: { child, other },
+  });
+  assert.deepEqual(runtime.pushes[0].subagentTimelines, {
+    child: { turnCount: 1, turns: [{ position: 0, turn: child[0] }] },
+    other: { turnCount: 1, turns: [{ position: 0, turn: other[0] }] },
+  });
+  assert.equal("retainSubagentTimelines" in runtime.pushes[0], false);
+
+  const grown = [...child, turn("child again")];
+  pushChangedTimelines(persisted, runtime, {
+    timeline,
+    subagentTimelines: { child: grown, other },
+  });
+  assert.deepEqual(runtime.pushes[1], {
+    turnCount: 1,
+    turns: [],
+    subagentTimelines: { child: { turnCount: 2, turns: [{ position: 1, turn: grown[1] }] } },
   });
 
-  it("reuses normalized turn snapshots across markTimelinesPersisted calls on unchanged turns", () => {
-    const bundle = createEmptySessionBundle("/workspace");
-    bundle.messageTimeline.beginUserTurn("hello");
-    bundle.messageTimeline.materializeCompletedAssistantText("world");
-
-    markTimelinesPersisted(bundle, 1);
-    expect(bundle.persisted.timeline).toHaveLength(1);
-    expect(bundle.persisted.presentationSequence).toBe(1);
-
-    // Calling markTimelinesPersisted again without mutating the timeline hits the per-turn cache.
-    const noOpSpy = vi.spyOn(JSON, "stringify");
-    try {
-      markTimelinesPersisted(bundle, 1);
-      expect(noOpSpy).not.toHaveBeenCalled();
-    } finally {
-      noOpSpy.mockRestore();
-    }
-
-    // Adding a second turn only stringifies the newly added turn, reusing turn 0's cached snapshot & hash.
-    bundle.messageTimeline.beginUserTurn("second");
-    bundle.messageTimeline.materializeCompletedAssistantText("reply");
-    const appendSpy = vi.spyOn(JSON, "stringify");
-    try {
-      markTimelinesPersisted(bundle, 2);
-      expect(bundle.persisted.timeline).toHaveLength(2);
-      expect(appendSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      appendSpy.mockRestore();
-    }
+  pushChangedTimelines(persisted, runtime, { timeline, subagentTimelines: { child: grown } });
+  assert.deepEqual(runtime.pushes[2], {
+    turnCount: 1,
+    turns: [],
+    retainSubagentTimelines: ["child"],
   });
+  pushChangedTimelines(persisted, runtime, { timeline, subagentTimelines: { child: grown } });
+  assert.equal(runtime.pushes.length, 3);
+});
+
+test("markTimelinesPersisted reuses normalized snapshots for unchanged turns", () => {
+  const bundle = createEmptySessionBundle("/workspace");
+  bundle.messageTimeline.beginUserTurn("hello");
+  bundle.messageTimeline.materializeCompletedAssistantText("world");
+  markTimelinesPersisted(bundle, 1);
+  assert.equal(bundle.persisted.presentationSequence, 1);
+
+  bundle.messageTimeline.beginUserTurn("second");
+  bundle.messageTimeline.materializeCompletedAssistantText("reply");
+  const serialized = vi.spyOn(JSON, "stringify");
+  try {
+    markTimelinesPersisted(bundle, 2);
+    assert.equal(serialized.mock.calls.length, 1);
+    serialized.mockClear();
+    markTimelinesPersisted(bundle, 2);
+    assert.equal(serialized.mock.calls.length, 0);
+  } finally {
+    serialized.mockRestore();
+  }
+  assert.equal(bundle.persisted.timeline?.length, 2);
 });

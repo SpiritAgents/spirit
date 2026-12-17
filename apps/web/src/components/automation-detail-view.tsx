@@ -221,8 +221,6 @@ export function AutomationDetailView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Shares the conversation message list's max width and gutter: full width up to
-          the cap, then proportional side margins on narrower windows. */}
       <div
         className={cn(
           "relative mx-auto flex w-full min-h-0 flex-1 flex-col py-8",

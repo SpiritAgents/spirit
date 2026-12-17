@@ -47,7 +47,7 @@ async function writeDynamicProviderExtension(srcDir: string): Promise<string> {
         "en-US": {
           metadata: {
             displayName: "Dynamic Subagent Provider",
-            description: "Synthetic provider for F08 subagent profile tests.",
+            description: "Synthetic provider for subagent profile tests.",
             keyword: "provider",
           },
           provider: {
@@ -120,7 +120,7 @@ export function activate() {
   return extDir;
 }
 
-describe("F08 subagent model selector resolution parity", () => {
+describe("subagent model selector resolution parity", () => {
   it("matches subagent option listing and delegation acceptance across describeModel, stale archives, manual overrides, non-language models, and disabled/uncredentialed instances", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "f8-"));
     const dataDir = path.join(root, "d");
@@ -195,7 +195,6 @@ describe("F08 subagent model selector resolution parity", () => {
       preparedDirectoryPath: extDir,
     });
 
-    // Write valid fingerprinted archive for live-inst (includes valid-catalog-chat & overridden-to-image).
     await providerRuntime.registry.archive.write({
       instanceId: "live-inst",
       extensionId: "built-in/dynamic-subagent-ext",
@@ -210,7 +209,7 @@ describe("F08 subagent model selector resolution parity", () => {
       ],
     });
 
-    // Write STALE archive for stale-inst using OLD credential fingerprint (must be ignored!).
+    // The saved catalog predates credential rotation.
     await providerRuntime.registry.archive.write({
       instanceId: "stale-inst",
       extensionId: "built-in/dynamic-subagent-ext",
@@ -222,10 +221,8 @@ describe("F08 subagent model selector resolution parity", () => {
       models: [{ name: "stale-archive-chat", capabilities: ["languageModel"] }],
     });
 
-    // Activate live-inst (as happens during main session turns) so describeModel is active.
     await providerRuntime.registry.getInstance(config, "live-inst");
 
-    // 1) Option list via resolveProviderSessionBinding (initial + refreshSubagentSelectors)
     const binding = await resolveProviderSessionBinding({
       sessionId: "parent-binding",
       providerRuntime,
@@ -241,7 +238,6 @@ describe("F08 subagent model selector resolution parity", () => {
     await binding.refreshSubagentSelectors(config);
     assert.deepEqual(binding.getSubagentSelectors(), expectedSelectors);
 
-    // 2) Delegation acceptance via SessionManager.delegateSubagentTurn must match option list exactly
     const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
     const allCandidates = [
       "live-inst::dynamic-chat",
@@ -261,9 +257,9 @@ describe("F08 subagent model selector resolution parity", () => {
         await manager.delegateSubagentTurn(parent.sessionId, {
           prompt: `Test selector ${selector}`,
           model: selector,
-          parentToolCallId: `call-f08-${index}`,
+          parentToolCallId: `call-${index}`,
           context: {
-            taskId: `task-f08-${index}`,
+            taskId: `task-${index}`,
             signal: new AbortController().signal,
             update: async () => {},
             writeOutput: async () => {},

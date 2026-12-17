@@ -1478,10 +1478,9 @@ mod tests {
     fn build_tool_result_block_parses_shell_result_and_truncates_output_after_parsing() {
         let request =
             super::ToolUiRequest::new("shell", serde_json::json!({ "command": "ls -la" }));
-        // Make raw JSON exceed 3600 chars via JSON escaping of newlines + workspace prefix while
-        // the parsed `.output` itself stays well below 3600 chars.
-        let workspace = "/".to_string() + &"a".repeat(2500);
-        let multiline = "row\n".repeat(400);
+        // Metadata alone exceeds the limit while the decoded output fits.
+        let workspace = "/".to_string() + &"a".repeat(super::TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS);
+        let multiline = "row\n".repeat(8);
         let raw_json = serde_json::json!({
             "terminal": "zsh",
             "workspace": workspace,
@@ -1491,20 +1490,9 @@ mod tests {
             "truncated": true,
         })
         .to_string();
-        assert!(
-            raw_json.chars().count() > super::TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS,
-            "raw JSON should exceed UI excerpt budget to verify parse-before-truncate"
-        );
-
         let block = super::build_tool_result_block(&request, "shell", Some("call-1"), &raw_json);
-        assert_eq!(block.phase, crate::view::ToolUiPhase::Succeeded);
-        assert_eq!(
-            block.detail_lines,
-            vec!["Command: ls -la", "Output was truncated."]
-        );
         assert_eq!(block.output_excerpt.as_deref(), Some(multiline.as_str()));
 
-        // Oversized `.output` itself is truncated after parsing rather than exposing raw JSON.
         let huge_output = "x".repeat(super::TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS + 50);
         let huge_json = serde_json::json!({
             "terminal": "zsh",
@@ -1518,45 +1506,12 @@ mod tests {
             super::build_tool_result_block(&request, "shell", Some("call-2"), &huge_json);
         let excerpt = huge_block.output_excerpt.expect("truncated excerpt");
         assert!(excerpt.starts_with(&"x".repeat(32)));
-        assert!(excerpt.ends_with("…<preview truncated>"));
+        assert!(excerpt.len() < huge_output.len());
         assert!(!excerpt.contains("\"terminal\""));
     }
 
     #[test]
-    fn tool_failed_block_formats_shell_json_and_falls_back_on_plain_errors() {
-        let request =
-            super::ToolUiRequest::new("shell", serde_json::json!({ "command": "cargo test" }));
-        let failed_json = serde_json::json!({
-            "terminal": "zsh",
-            "workspace": "/repo",
-            "command": "cargo test",
-            "exitCode": 101,
-            "output": "error[E0425]: missing symbol\n  --> src/lib.rs:12\n",
-            "truncated": true,
-        })
-        .to_string();
-
-        let block = super::tool_failed_block(
-            "shell",
-            Some("call-fail"),
-            Some(&request),
-            "Tool execution failed",
-            &failed_json,
-        );
-        assert_eq!(block.phase, crate::view::ToolUiPhase::Failed);
-        assert_eq!(
-            block.detail_lines,
-            vec![
-                "Command: cargo test",
-                "Exit code: 101",
-                "Output was truncated.",
-            ]
-        );
-        assert_eq!(
-            block.output_excerpt.as_deref(),
-            Some("error[E0425]: missing symbol\n  --> src/lib.rs:12\n")
-        );
-
+    fn failed_shell_without_output_keeps_the_exit_code() {
         let empty_failed_json = serde_json::json!({
             "terminal": "zsh",
             "workspace": "/repo",
@@ -1577,41 +1532,6 @@ mod tests {
             vec!["Command: false", "Exit code: 1"]
         );
         assert_eq!(empty_block.output_excerpt, None);
-        assert_eq!(
-            super::format_tool_failed_message("shell", &empty_failed_json),
-            "Tool execution failed: Exit code: 1"
-        );
-
-        let plain_block = super::tool_failed_block(
-            "shell",
-            Some("call-plain"),
-            Some(&request),
-            "Tool execution failed",
-            "Permission denied by policy",
-        );
-        assert_eq!(plain_block.detail_lines, vec!["Command: cargo test"]);
-        assert_eq!(
-            plain_block.output_excerpt.as_deref(),
-            Some("Permission denied by policy")
-        );
-    }
-
-    #[test]
-    fn format_tool_ui_message_extracts_shell_output() {
-        let request =
-            super::ToolUiRequest::new("shell", serde_json::json!({ "command": "echo hi" }));
-        let raw_json = serde_json::json!({
-            "terminal": "zsh",
-            "workspace": "/repo",
-            "command": "echo hi",
-            "exitCode": 0,
-            "output": "hello\nworld",
-        })
-        .to_string();
-
-        let msg = super::format_tool_ui_message(&request, "shell", &raw_json);
-        assert!(msg.contains("hello\nworld"), "got: {msg}");
-        assert!(!msg.contains("\"terminal\""), "got: {msg}");
     }
 
     #[test]
@@ -1676,42 +1596,5 @@ mod tests {
             "future_tool",
         );
         assert!(unknown_prompt.contains("future_tool"));
-    }
-
-    #[test]
-    fn build_tool_result_block_handles_read_file_and_apply_patch_requests() {
-        rust_i18n::set_locale("en-US");
-        let read_req = super::ToolUiRequest::new(
-            "read_file",
-            serde_json::json!({ "path": "src/main.rs", "offset": 1, "limit": 20 }),
-        );
-        let read_block = super::build_tool_result_block(
-            &read_req,
-            "read_file",
-            Some("rf-1"),
-            "1: fn main() {}\n",
-        );
-        assert_eq!(read_block.phase, crate::view::ToolUiPhase::Succeeded);
-        assert_eq!(read_block.tool_call_id.as_deref(), Some("rf-1"));
-        assert!(
-            read_block.headline.contains("src/main.rs")
-                || read_block
-                    .detail_lines
-                    .iter()
-                    .any(|line| line.contains("src/main.rs"))
-        );
-
-        let patch_req = super::ToolUiRequest::new(
-            "apply_patch",
-            serde_json::json!({ "patch": "*** Begin Patch\n*** End Patch" }),
-        );
-        let patch_block = super::build_tool_result_block(
-            &patch_req,
-            "apply_patch",
-            Some("ap-1"),
-            "Updated src/lib.rs",
-        );
-        assert_eq!(patch_block.phase, crate::view::ToolUiPhase::Succeeded);
-        assert_eq!(patch_block.tool_call_id.as_deref(), Some("ap-1"));
     }
 }

@@ -1,1635 +1,401 @@
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import { test } from "vitest";
 
+import { emptyHookRunResult } from "../hooks/types.js";
+import {
+  createLlmMessageContentFromText,
+  createToolExecutionTextOutput,
+  llmMessageTextContent,
+  type JsonObject,
+  type ToolCallRequest,
+  type ToolExecutor,
+} from "../ports.js";
 import { AgentRuntime } from "../runtime.js";
-import { createLlmMessageContentFromText } from "../ports.js";
-import { assistantToolCallMessageFromState } from "../tool-agent.js";
 import {
-  createTurnContext,
-  hasUnansweredAssistantToolCalls,
-  repairMissingToolResultsInHistory,
-} from "./helpers.js";
-import type { HookRunner } from "../hooks/types.js";
-import type { PendingApprovalState, PendingEarlyToolExecution, RuntimeEvent } from "./types.js";
-import { ApprovalQueueController } from "./state/approval-queue.js";
-import {
-  executeAuthorizedToolCall,
-  processToolCalls,
-  processToolCallsAsync,
-  pumpEarlyApprovalQueue,
-  resolveEarlyToolCallArguments,
-  resumePendingApproval,
-  shouldSkipPersistAssistantToolCalls,
-  startEarlyToolExecution,
-  type TurnMachineRuntime,
-} from "./turn-machine.js";
+  createDeferred,
+  createScriptedHookRunner,
+  createScriptedRuntimeOptions,
+  createScriptedStream,
+  finalResponse,
+  streamFromEvents,
+  toolCalls,
+  type ScriptedState,
+  type ScriptedToolRequest,
+} from "../test-support/scripted-runtime-harness.js";
+import { hasUnansweredAssistantToolCalls } from "./helpers.js";
 
-function currentApproval<State, ToolRequest>(
-  runtime: TurnMachineRuntime<Record<string, never>, State, ToolRequest>,
-): PendingApprovalState<State, ToolRequest> | undefined {
-  return runtime.approvals.pendingApproval;
+const read = { id: "read", name: "read_file", argumentsJson: '{"path":"README.md"}' };
+const remove = { id: "delete", name: "delete_file", argumentsJson: '{"path":"old.md"}' };
+
+function toolTurn(calls: ToolCallRequest[], assistantFields?: JsonObject) {
+  let first = true;
+  return createScriptedRuntimeOptions({
+    async startToolAgentRound(_config, state) {
+      if (!first) return finalResponse(state, "done");
+      first = false;
+      return toolCalls(state, calls, assistantFields);
+    },
+  });
 }
 
-function mockTurnMachineDefaults<State, ToolRequest>(
-  initialPendingApproval?: PendingApprovalState<State, ToolRequest>,
-) {
-  const approvals = new ApprovalQueueController<State, ToolRequest>();
-  approvals.pendingApproval = initialPendingApproval;
-  return {
-    approvals,
-    drainRuntimeDeferredGuidances: () => [],
-    flushPendingHookContexts: () => false,
-    takeCodeModeNestedAgentsNotifications: () => undefined,
-    recordContextMessage: () => {},
-    resolveTurnToolState: (_turn: unknown, fallback: State) => fallback,
-    advanceTurnToolState: () => {},
-  };
-}
-
-test("shouldSkipPersistAssistantToolCalls skips subset re-persist after partial completion", () => {
-  const history = [
-    {
-      role: "assistant" as const,
-      content: [],
-      toolCalls: [
-        { id: "call_00", name: "glob", argumentsJson: "{}" },
-        { id: "call_01", name: "grep", argumentsJson: "{}" },
-      ],
-    },
-  ];
-  const remaining = [{ id: "call_01", name: "grep", argumentsJson: "{}" }];
-
-  assert.equal(shouldSkipPersistAssistantToolCalls(history, remaining), true);
-  assert.equal(
-    shouldSkipPersistAssistantToolCalls(history, [
-      { id: "call_02", name: "read_file", argumentsJson: "{}" },
-    ]),
-    false,
-  );
-});
-
-test("resumePendingApproval deny persists tool result into historyStore", async () => {
-  const state = {
-    messages: [
-      {
-        role: "assistant",
-        content: "run shell",
-        tool_calls: [
-          {
-            id: "call_shell",
-            type: "function",
-            function: { name: "shell", arguments: "{}" },
-          },
-        ],
-      },
-    ],
-    steps: 0,
-  };
-  const request = { name: "shell", argumentsJson: "{}" };
-  const turn = createTurnContext<{ name: string; argumentsJson: string }>();
-  const historyStore = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text: "run shell" }],
-      toolCalls: [
-        {
-          id: "call_shell",
-          name: "shell",
-          argumentsJson: "{}",
-        },
-      ],
-    },
-  ];
-  const runtime = {
-    options: buildAgentRuntimeOptions([{ kind: "final", text: "summary after deny" }]),
-    historyStore,
-    requestTraceStore: [],
-    pendingUserTurnStore: "check types",
-    ...mockTurnMachineDefaults<typeof state, typeof request>({
-      requestId: "req_shell",
-      pendingUserInput: "check types",
-      state,
-      request,
-      prompt: {
-        kind: "tool",
-        request: { kind: "shell", command: "echo hi", terminal: "zsh" },
-      },
-      toolCallId: "call_shell",
-      toolName: "shell",
-      argumentsJson: "{}",
-      remainingCalls: [],
-      turn,
-      resumeAsStreaming: false,
-      streamingEmitBeginResponse: true,
-    }),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("unused");
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, typeof request>;
-
-  const result = await resumePendingApproval(runtime, { kind: "deny" });
-
+test("denying an approval pairs the rejection with the call before continuing", async () => {
+  const runtime = new AgentRuntime(toolTurn([remove]));
+  assert.equal((await runtime.submitUserTurn("remove old file")).kind, "requires-approval");
+  const result = await runtime.resumePendingApproval({ kind: "deny" });
   assert.equal(result.kind, "completed");
-  const toolMessage = runtime.historyStore.find(
-    (message) => message.role === "tool" && message.toolCallId === "call_shell",
-  );
-  assert.ok(toolMessage);
-  assert.equal(
-    toolMessage?.content[0]?.type === "text" ? toolMessage.content[0].text : "",
-    "[denied by user] tool call rejected by user approval policy",
-  );
+  assert.equal(result.assistantText, "done");
+  const rejection = runtime.history().find((message) => message.role === "tool");
+  assert.equal(rejection?.toolCallId, remove.id);
+  assert.match(llmMessageTextContent(rejection.content), /denied by user/);
 });
 
-test("executeAuthorizedToolCall forwards toolArgumentsJson to postToolUse hook", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  let capturedToolInput: unknown;
-  const hookRunner = createStubHookRunner(async () => ({
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: undefined,
-    additionalContexts: [],
-    followupMessage: undefined,
-  }));
-  hookRunner.runPostToolUse = async (input) => {
-    capturedToolInput = input.toolInput;
-    return {
-      records: [],
-      denied: false,
-      permission: undefined,
-      userMessage: undefined,
-      agentMessage: undefined,
-      updatedInput: undefined,
-      additionalContexts: [],
-      followupMessage: undefined,
-    };
+test("resuming a batch preserves the assistant message and reports the effective input to each post hook", async () => {
+  const providerState = {
+    producer: { instanceId: "demo-inst", model: "demo-model" },
+    data: { signature: "signature" },
   };
-
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner,
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string, argumentsJson: string) => ({
-          name,
-          ...(JSON.parse(argumentsJson) as Record<string, unknown>),
-        }),
-        authorize: async () => ({ kind: "allowed" as const }),
-        execute: async () => ({
-          output: { content: [], summaryText: "ok" },
-          failed: false,
-          backgroundExecution: false,
-        }),
-      },
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      createContinuationState: (messages: unknown[]) => ({ messages, steps: 0 }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => ({
-      output: { content: [], summaryText: "ok" },
-      failed: false,
-      backgroundExecution: false,
-    }),
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-    queuePendingToolCallContinuation: () => {},
-    takeCompletedTurnResult: () => undefined,
-    compactHistoryImmediate: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    isBusy: () => false,
-    poll: async () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string; path?: string }>;
-
-  await executeAuthorizedToolCall(runtime, {
-    pendingUserInput: "read file",
-    state,
-    request: { name: "read_file", path: "README.md" },
-    toolCallId: "call_read",
-    toolName: "read_file",
-    remainingCalls: [],
-    turn: createTurnContext(),
-    toolArgumentsJson: '{"path":"README.md"}',
-  });
-
-  assert.deepEqual(capturedToolInput, { path: "README.md" });
-});
-
-test("processToolCalls passes hook updatedInput to postToolUse", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  let capturedToolInput: unknown;
-  const hookRunner = createStubHookRunner(async () => ({
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: { path: "hooked.md" },
-    additionalContexts: [],
-    followupMessage: undefined,
-  }));
-  hookRunner.runPostToolUse = async (input) => {
-    capturedToolInput = input.toolInput;
-    return {
-      records: [],
-      denied: false,
-      permission: undefined,
-      userMessage: undefined,
-      agentMessage: undefined,
-      updatedInput: undefined,
-      additionalContexts: [],
-      followupMessage: undefined,
-    };
+  const calls = [remove, read];
+  const options = toolTurn(calls, { content: "updating files", providerState });
+  const executed: unknown[] = [];
+  const postInputs: JsonObject[] = [];
+  options.toolExecutor.execute = async (request) => {
+    executed.push(JSON.parse(request.argumentsJson));
+    return createToolExecutionTextOutput("ok");
   };
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner,
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string, argumentsJson: string) => ({
-          name,
-          ...(JSON.parse(argumentsJson) as Record<string, unknown>),
-        }),
-        authorize: async () => ({ kind: "allowed" as const }),
-        execute: async () => ({
-          output: { content: [], summaryText: "ok" },
-          failed: false,
-          backgroundExecution: false,
-        }),
-      },
-      appendToolResultMessage: (
-        currentState: typeof state,
-        _toolCallId: string,
-        content: string,
-      ) => ({
-        ...currentState,
-        messages: [...currentState.messages, { role: "tool", content }],
-      }),
-      createContinuationState: (messages: unknown[]) => ({ messages, steps: 0 }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => ({
-      output: { content: [], summaryText: "ok" },
-      failed: false,
-      backgroundExecution: false,
+  options.hookRunner = createScriptedHookRunner({
+    runPreToolUse: async ({ toolName }) => ({
+      ...emptyHookRunResult(),
+      permission: "allow",
+      updatedInput: toolName === "read_file" ? { path: "rewritten.md" } : undefined,
     }),
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-    queuePendingToolCallContinuation: () => {},
-    takeCompletedTurnResult: () => undefined,
-    compactHistoryImmediate: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    isBusy: () => false,
-    poll: async () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string; path?: string }>;
-
-  await processToolCalls(
-    runtime,
-    state,
-    "read",
-    [{ id: "call_read", name: "read_file", argumentsJson: '{"path":"original.md"}' }],
-    createTurnContext(),
-  );
-
-  assert.deepEqual(capturedToolInput, { path: "hooked.md" });
-});
-
-test("hasUnansweredAssistantToolCalls detects parallel tool calls with partial results", () => {
-  const history = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text: "" }],
-      toolCalls: [
-        { id: "call_shell", name: "shell", argumentsJson: "{}" },
-        { id: "call_glob", name: "glob", argumentsJson: "{}" },
-      ],
+    runPostToolUse: async ({ toolInput }) => {
+      postInputs.push(toolInput);
+      return emptyHookRunResult();
     },
-    {
-      role: "tool" as const,
-      toolCallId: "call_glob",
-      content: [{ type: "text" as const, text: "glob ok" }],
-    },
-  ];
-
-  assert.equal(hasUnansweredAssistantToolCalls(history), true);
-
-  history.push({
-    role: "tool" as const,
-    toolCallId: "call_shell",
-    content: [{ type: "text" as const, text: "shell ok" }],
   });
-
-  assert.equal(hasUnansweredAssistantToolCalls(history), false);
-});
-
-test("repairMissingToolResultsInHistory inserts placeholders for orphaned tool calls", () => {
-  const history = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text: "run shell" }],
-      toolCalls: [
-        {
-          id: "call_00_zbxFvpiBoJJIy2ca3n8b4482",
-          name: "shell",
-          argumentsJson: "{}",
-        },
-      ],
-    },
-    {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text: "The tool was rejected but continuing." }],
-    },
-  ];
-
-  const repaired = repairMissingToolResultsInHistory(history);
-  const toolMessage = repaired.find(
-    (message) =>
-      message.role === "tool" && message.toolCallId === "call_00_zbxFvpiBoJJIy2ca3n8b4482",
-  );
-
-  assert.ok(toolMessage);
-  assert.equal(repaired.indexOf(toolMessage!), 1);
-});
-
-test("processToolCalls emits tool-execution-finished when requestFromFunctionCall schema fails", async () => {
-  const events: RuntimeEvent<{ name: string }>[] = [];
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  const turn = createTurnContext<{ name: string }>();
-  const runtime = {
-    options: {
-      config: {},
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async () => {
-          throw new Error("Unknown tool: missing_tool");
-        },
-        authorize: async () => {
-          throw new Error("unused");
-        },
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      extractAssistantText: () => "tool failed",
-    },
-    historyStore: [] as Array<{
-      role: string;
-      toolCallId?: string;
-      content: Array<{ type: string; text: string }>;
-    }>,
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: (event: RuntimeEvent<{ name: string }>) => {
-      events.push(event);
-    },
-    performToolExecution: async () => {
-      throw new Error("unused");
-    },
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  await processToolCalls(
-    runtime,
-    state,
-    "call missing_tool",
-    [{ id: "call_missing", name: "missing_tool", argumentsJson: "{}" }],
-    turn,
-  );
-
-  const finished = events.find((event) => event.kind === "tool-execution-finished");
-  assert.ok(finished);
-  assert.equal(finished.execution.toolName, "missing_tool");
-  assert.equal(finished.execution.failed, true);
-  assert.match(finished.execution.output, /schema error/);
-});
-
-test("processToolCalls does not re-persist assistant tool calls when continuing remaining calls", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  const calls = [
-    { id: "call_00", name: "glob", argumentsJson: "{}" },
-    { id: "call_01", name: "grep", argumentsJson: "{}" },
-  ];
-  let performExecutionCount = 0;
-  const runtime = {
-    options: {
-      config: {},
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string) => ({ name }),
-        authorize: async () => ({ kind: "allowed" }),
-        execute: async (request: { name: string }) => ({
-          content: [],
-          summaryText: `ok:${request.name}`,
-        }),
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (
-        currentState: typeof state,
-        toolCallId: string,
-        content: string,
-      ) => ({
-        messages: [...currentState.messages, { role: "tool", content, toolCallId }],
-        steps: currentState.steps,
-      }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async (_request: { name: string }, toolName: string) => {
-      performExecutionCount += 1;
-      return {
-        output: { content: [], summaryText: `ok:${toolName}` },
-        failed: false,
-        backgroundExecution: false,
-      };
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  const result = await processToolCalls(runtime, state, "run tools", calls, createTurnContext());
-
-  assert.equal(result.kind, "completed");
-  assert.equal(performExecutionCount, 2);
-  assert.equal(
-    runtime.historyStore.filter(
-      (message) => message.role === "assistant" && message.toolCalls?.length,
-    ).length,
-    1,
-  );
+  const runtime = new AgentRuntime(options);
+  const pending = await runtime.submitUserTurn("update files");
+  assert.equal(pending.kind, "requires-approval");
+  assert.equal(pending.approval.toolCallId, remove.id);
+  const events = runtime.drainEvents();
   assert.deepEqual(
-    runtime.historyStore
-      .filter((message) => message.role === "assistant" && message.toolCalls?.length)
-      .flatMap((message) => message.toolCalls?.map((toolCall) => toolCall.id) ?? []),
-    ["call_00", "call_01"],
+    events
+      .filter((event) => event.kind === "tool-call-started" || event.kind === "approval-requested")
+      .map((event) => event.kind),
+    ["tool-call-started", "approval-requested"],
   );
-});
-
-function createStubHookRunner(preToolUse: HookRunner["runPreToolUse"]): HookRunner {
-  const unused = async () => {
-    throw new Error("unused");
-  };
-  const emptyHookResult = async () => ({
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: undefined,
-    additionalContexts: [],
-    followupMessage: undefined,
-  });
-  return {
-    runSessionStart: unused,
-    runSessionEnd: unused,
-    runSubmitPrompt: unused,
-    runPreToolUse: preToolUse,
-    runPostToolUse: emptyHookResult,
-    runSubagentStart: unused,
-    runSubagentEnd: unused,
-  };
-}
-
-test("processToolCalls hook allow does not bypass host need-approval", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  let performExecutionCount = 0;
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner: createStubHookRunner(async () => ({
-        records: [],
-        denied: false,
-        permission: "allow",
-        userMessage: undefined,
-        agentMessage: undefined,
-        updatedInput: undefined,
-        additionalContexts: [],
-        followupMessage: undefined,
-      })),
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string) => ({ name }),
-        authorize: async () => ({
-          kind: "need-approval",
-          approval: { kind: "shell", command: "grep x", terminal: "zsh" },
-        }),
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (
-        currentState: typeof state,
-        toolCallId: string,
-        content: string,
-      ) => ({
-        messages: [...currentState.messages, { role: "tool", content, toolCallId }],
-        steps: currentState.steps,
-      }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      performExecutionCount += 1;
-      return {
-        output: { content: [], summaryText: "ok" },
-        failed: false,
-        backgroundExecution: false,
-      };
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  const result = await processToolCalls(
-    runtime,
-    state,
-    "run shell",
-    [{ id: "call_shell", name: "shell", argumentsJson: '{"command":"echo hi"}' }],
-    createTurnContext(),
-  );
-
-  // Hook "allow" can only tighten or keep the host decision, never skip host approval.
-  assert.equal(result.kind, "requires-approval");
-  assert.equal(performExecutionCount, 0);
-});
-
-test("processToolCalls hook ask triggers approval when host allows", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner: createStubHookRunner(async () => ({
-        records: [],
-        denied: false,
-        permission: "ask",
-        userMessage: "hook confirmation required",
-        agentMessage: undefined,
-        updatedInput: undefined,
-        additionalContexts: [],
-        followupMessage: undefined,
-      })),
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "failure",
-          error: "unused",
-          requestTrace: [],
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string) => ({ name }),
-        authorize: async () => ({ kind: "allowed" }),
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      extractAssistantText: () => undefined,
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("unused");
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  const result = await processToolCalls(
-    runtime,
-    state,
-    "run grep",
-    [{ id: "call_grep", name: "grep", argumentsJson: '{"pattern":"hook"}' }],
-    createTurnContext(),
-  );
-
-  assert.equal(result.kind, "requires-approval");
-  if (result.kind === "requires-approval") {
-    assert.deepEqual(result.approval.prompt, {
-      kind: "hook",
-      message: "hook confirmation required",
-    });
-    assert.equal(result.approval.toolName, "grep");
-  }
-});
-
-test("processToolCalls hook ask on host-allowed call carries the described approval request", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  const described = {
-    kind: "read_path" as const,
-    operation: "read_file" as const,
-    path: "/w/notes.md",
-    fileContentPreview: { path: "/w/notes.md", content: "hi\n" },
-  };
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner: createStubHookRunner(async () => ({
-        records: [],
-        denied: false,
-        permission: "ask",
-        userMessage: "hook confirmation required",
-        agentMessage: undefined,
-        updatedInput: undefined,
-        additionalContexts: [],
-        followupMessage: undefined,
-      })),
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "failure",
-          error: "unused",
-          requestTrace: [],
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string) => ({ name }),
-        authorize: async () => ({ kind: "allowed" }),
-        describeApproval: async () => described,
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      extractAssistantText: () => undefined,
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("unused");
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  const result = await processToolCalls(
-    runtime,
-    state,
-    "run read_file",
-    [{ id: "call_read", name: "read_file", argumentsJson: '{"path":"notes.md"}' }],
-    createTurnContext(),
-  );
-
-  assert.equal(result.kind, "requires-approval");
-  if (result.kind === "requires-approval") {
-    // The hook keeps its message; the described structured request rides along.
-    assert.deepEqual(result.approval.prompt, {
-      kind: "hook",
-      message: "hook confirmation required",
-      request: described,
-    });
-  }
-});
-
-test("processToolCalls persists the full assistant tool-call message from state", async () => {
-  const state = {
-    messages: [
-      {
-        role: "assistant",
-        content: "calling weather",
-        providerState: {
-          producer: { instanceId: "demo-inst", model: "demo-model" },
-          data: { signature: "sig_turn_machine" },
-        },
-        tool_calls: [
-          {
-            id: "call_weather",
-            type: "function",
-            function: {
-              name: "get_weather",
-              arguments: '{"city":"Paris"}',
-            },
-          },
-        ],
-      },
-    ],
-    steps: 1,
-  };
-  const calls = [
-    {
-      id: "call_weather",
-      name: "get_weather",
-      argumentsJson: '{"city":"Paris"}',
-    },
-  ];
-
-  const runtime = {
-    options: {
-      config: {},
-      llmTransport: {
-        startToolAgentRound: async () => ({ kind: "failure", error: "unused", requestTrace: [] }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) => ({
-          argumentsJson,
-        }),
-        authorize: async () => ({
-          kind: "need-approval",
-          approval: { kind: "shell", command: "ls", terminal: "zsh" },
-        }),
-        execute: async () => ({ content: [], summaryText: "" }),
-      },
-      createToolAgentState: () => state,
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      assistantToolCallMessageFromState,
-      extractAssistantText: () => undefined,
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    ...mockTurnMachineDefaults(),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("unused");
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { argumentsJson: string }>;
-
-  const result = await processToolCalls(runtime, state, "weather?", calls, createTurnContext());
-
-  assert.equal(result.kind, "requires-approval");
-  assert.equal(runtime.historyStore.length, 1);
-  assert.deepEqual(runtime.historyStore[0], {
+  assert.deepEqual(executed, []);
+  assert.deepEqual(runtime.history().at(-1), {
     role: "assistant",
-    content: [
-      {
-        type: "text",
-        text: "calling weather",
-      },
+    content: createLlmMessageContentFromText("updating files"),
+    toolCalls: calls,
+    providerState,
+  });
+
+  const result = await runtime.resumePendingApproval({ kind: "allow" });
+  assert.equal(result.kind, "completed");
+  assert.deepEqual(executed, [{ path: "old.md" }, { path: "rewritten.md" }]);
+  assert.deepEqual(postInputs, executed);
+  assert.deepEqual(
+    runtime.history().map((message) => message.toolCallId ?? message.role),
+    ["user", "assistant", remove.id, read.id, "assistant"],
+  );
+});
+
+test.each([false, true])(
+  "a hook can require approval for an allowed read (preview available: %s)",
+  async (withPreview) => {
+    const options = toolTurn([read]);
+    const preview = {
+      kind: "read_path" as const,
+      operation: "read_file" as const,
+      path: "/w/README.md",
+      fileContentPreview: { path: "/w/README.md", content: "hi\n" },
+    };
+    options.hookRunner = createScriptedHookRunner({
+      runPreToolUse: async () => ({
+        ...emptyHookRunResult(),
+        permission: "ask",
+        userMessage: "confirm",
+      }),
+    });
+    if (withPreview) options.toolExecutor.describeApproval = async () => preview;
+
+    const runtime = new AgentRuntime(options);
+    const result = await runtime.submitUserTurn("read");
+    assert.equal(result.kind, "requires-approval");
+    assert.equal(result.approval.toolCallId, read.id);
+    assert.deepEqual(result.approval.prompt, {
+      kind: "hook",
+      message: "confirm",
+      ...(withPreview ? { request: preview } : {}),
+    });
+    runtime.abort();
+  },
+);
+
+test("schema errors and permission denials finish their calls without execution", async () => {
+  const invalid = { id: "invalid", name: "invalid_tool", argumentsJson: "{}" };
+  const options = toolTurn([invalid, read]);
+  options.toolExecutor.requestFromFunctionCall = async (name, argumentsJson) => {
+    if (name === invalid.name) throw new Error("unknown tool");
+    return { name, argumentsJson };
+  };
+  options.toolExecutor.authorize = async () => ({ kind: "denied", reason: "blocked by rule" });
+  let executed = false;
+  options.toolExecutor.execute = async () => {
+    executed = true;
+    return createToolExecutionTextOutput("unexpected");
+  };
+  const runtime = new AgentRuntime(options);
+  const result = await runtime.submitUserTurn("read");
+  assert.equal(result.kind, "completed");
+  assert.equal(executed, false);
+  const finished = runtime
+    .drainEvents()
+    .filter((event) => event.kind === "tool-execution-finished");
+  assert.deepEqual(
+    finished.map((event) => event.execution),
+    result.toolExecutions,
+  );
+  assert.deepEqual(
+    result.toolExecutions.map(({ toolCallId, failed }) => [toolCallId, failed]),
+    [
+      [invalid.id, true],
+      [read.id, true],
     ],
-    toolCalls: [
-      {
-        id: "call_weather",
-        name: "get_weather",
-        argumentsJson: '{"city":"Paris"}',
-      },
-    ],
-    providerState: {
-      producer: { instanceId: "demo-inst", model: "demo-model" },
-      data: { signature: "sig_turn_machine" },
+  );
+  assert.match(result.toolExecutions[0]!.output, /schema error.*unknown tool/);
+  assert.match(result.toolExecutions[1]!.output, /denied by permission rule.*blocked by rule/);
+});
+
+test.each(["session", "config"] as const)(
+  "approval remembers the exact target for %s",
+  async (scope) => {
+    const options = toolTurn([read]);
+    const target = { kind: "read_file" as const, path: "/w/README.md" };
+    options.toolExecutor.authorize = async () => ({
+      kind: "need-approval",
+      approval: { kind: "read_path", operation: "read_file", path: target.path },
+      rememberTarget: target,
+    });
+    const remembered: unknown[] = [];
+    options.toolExecutor.rememberApproval = async (value, duration) => {
+      remembered.push({ target: value, scope: duration });
+    };
+    const runtime = new AgentRuntime(options);
+    assert.equal((await runtime.submitUserTurn("read")).kind, "requires-approval");
+    await runtime.continuePendingApproval({ kind: "allow", remember: scope });
+    assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
+    assert.deepEqual(remembered, [{ target, scope }]);
+  },
+);
+
+test("continuation repairs only missing results before sending a partial batch to the model", async () => {
+  let sent: ScriptedState | undefined;
+  const options = createScriptedRuntimeOptions({
+    async startToolAgentRound(_config, state) {
+      sent = state;
+      return finalResponse(state, "continued");
     },
   });
-});
+  const runtime = new AgentRuntime(options, [
+    { role: "user", content: createLlmMessageContentFromText("inspect files") },
+    { role: "assistant", content: [], toolCalls: [remove, read] },
+    { role: "tool", toolCallId: read.id, content: createLlmMessageContentFromText("contents") },
+    { role: "assistant", content: createLlmMessageContentFromText("partial reply") },
+  ]);
 
-test("AgentRuntime completes on the first final response without injecting another user message", async () => {
-  const runtime = new AgentRuntime(buildAgentRuntimeOptions([{ kind: "final", text: "done" }]));
-  const result = await runtime.submitUserTurn("work");
-
-  assert.equal(result.kind, "completed");
-  assert.equal(result.kind === "completed" ? result.assistantText : "", "done");
-  assert.deepEqual(
-    runtime.history().map((message) => message.role),
-    ["user", "assistant"],
-  );
-});
-
-test("continueAssistantCompletionStreaming repairs unanswered tool calls left by an abort", async () => {
-  const runtime = new AgentRuntime(
-    buildAgentRuntimeOptions([{ kind: "final", text: "continued" }]),
-    [
-      { role: "user", content: createLlmMessageContentFromText("run something") },
-      {
-        role: "assistant",
-        content: createLlmMessageContentFromText("running a tool"),
-        toolCalls: [{ id: "call_shell", name: "shell", argumentsJson: "{}" }],
-      },
-    ],
-  );
-
+  assert.equal(hasUnansweredAssistantToolCalls(runtime.history()), true);
   await runtime.continueAssistantCompletionStreaming();
-  for (let index = 0; index < 24 && runtime.isBusy(); index += 1) {
-    await runtime.poll();
-  }
-
-  // The dangling tool call must have a (placeholder) result before the continue request is built.
-  const toolResultIds = runtime
-    .history()
-    .filter((message) => message.role === "tool")
-    .map((message) => message.toolCallId);
-  assert.ok(toolResultIds.includes("call_shell"));
+  assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
   assert.equal(hasUnansweredAssistantToolCalls(runtime.history()), false);
+  assert.ok(sent);
+  const repaired = sent.messages[2];
+  assert.ok(repaired && typeof repaired === "object" && !Array.isArray(repaired));
+  assert.equal(repaired.role, "tool");
+  assert.equal(repaired.tool_call_id, remove.id);
+  assert.ok(repaired.content);
+  assert.deepEqual(sent.messages.slice(3), [
+    { role: "tool", tool_call_id: read.id, content: "contents" },
+    { role: "assistant", content: "partial reply" },
+  ]);
 });
 
-type TestRound =
-  | { kind: "final"; text: string }
-  | { kind: "tool"; id: string; name: string; argumentsJson: string };
-function buildAgentRuntimeOptions(
-  rounds: TestRound[],
-  toolExecutorOverrides: Record<string, unknown> = {},
-): any {
-  let index = 0;
-  const baseToolExecutor = {
-    toolDefinitionsJson: () => [],
-    parseCommand: async () => ({ name: "shell" }),
-    requestFromFunctionCall: async (name: string, argumentsJson: string) => ({
-      name,
-      ...JSON.parse(argumentsJson || "{}"),
-    }),
-    authorize: async () => ({ kind: "allowed" as const }),
-    rememberApproval: async () => {},
-    execute: async () => ({ content: [], summaryText: "" }),
-    startMcpBackgroundRefresh: () => {},
-    mcpStatusSnapshot: () => ({
-      revision: 0,
-      state: "idle" as const,
-      configuredServers: 0,
-      loadedServers: 0,
-      cachedTools: 0,
-    }),
-    addMcpServer: async () => "",
-    listMcpServers: async () => [],
-    inspectMcpServer: async () => ({}),
-    listMcpTools: async () => [],
-    listMcpResources: async () => [],
-    readMcpResource: async () => ({}),
-    listCachedMcpPrompts: async () => [],
-    listMcpPrompts: async () => [],
-    getMcpPrompt: async () => ({}),
+async function startPreviewTurn(overrides: Partial<ToolExecutor<ScriptedToolRequest>> = {}) {
+  const stream = createScriptedStream();
+  let initialState!: ScriptedState;
+  const options = createScriptedRuntimeOptions({
+    async startToolAgentRoundStreaming(_config, state) {
+      if (!initialState) {
+        initialState = state;
+        return stream.start();
+      }
+      return {
+        eventStream: streamFromEvents([
+          { kind: "assistant-chunk", text: "done" },
+          { kind: "done" },
+        ]),
+        completion: Promise.resolve(finalResponse(state, "done")),
+      };
+    },
+  });
+  const executed: string[] = [];
+  options.toolExecutor.execute = async (request) => {
+    executed.push(request.argumentsJson);
+    return createToolExecutionTextOutput("ok");
   };
+  Object.assign(options.toolExecutor, overrides);
+  const runtime = new AgentRuntime(options);
+  await runtime.startUserTurnStreaming("run tools");
   return {
-    config: {},
-    llmTransport: {
-      startToolAgentRound: async () => {
-        const round = rounds[index++];
-        if (!round) {
-          return {
-            kind: "failure" as const,
-            error: "missing round",
-            requestTrace: [],
-          };
-        }
-        if (round.kind === "tool") {
-          return {
-            kind: "success" as const,
-            result: {
-              state: {
-                messages: [
-                  {
-                    role: "assistant",
-                    content: "",
-                    tool_calls: [
-                      {
-                        id: round.id,
-                        type: "function",
-                        function: {
-                          name: round.name,
-                          arguments: round.argumentsJson,
-                        },
-                      },
-                    ],
-                  },
-                ],
-                steps: 0,
-              },
-              step: {
-                kind: "tool-calls" as const,
-                calls: [{ id: round.id, name: round.name, argumentsJson: round.argumentsJson }],
-              },
-              requestTrace: [],
-            },
-          };
+    runtime,
+    executed,
+    async preview(...calls: ToolCallRequest[]) {
+      await stream.send(
+        ...calls.map(({ id, name, argumentsJson }) => ({
+          kind: "streaming-tool-preview" as const,
+          toolCallId: id,
+          toolName: name,
+          argumentsJson,
+        })),
+      );
+      await runtime.poll();
+      await setImmediate();
+    },
+    finish: (...calls: ToolCallRequest[]) => stream.finish(toolCalls(initialState, calls)),
+  };
+}
+
+test("streamed tool calls execute once after complete JSON even when repeated at completion", async () => {
+  const { runtime, executed, preview, finish } = await startPreviewTurn();
+  await preview({ ...read, argumentsJson: '{"path":"README.md"' });
+  assert.deepEqual(executed, []);
+  await preview(read);
+  assert.deepEqual(executed, [read.argumentsJson]);
+  await finish({ ...read, argumentsJson: '{ "path": "README.md" }' });
+  assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
+  assert.deepEqual(executed, [read.argumentsJson]);
+  const events = runtime.drainEvents();
+  assert.equal(events.filter((event) => event.kind === "tool-call-started").length, 1);
+  assert.equal(events.filter((event) => event.kind === "tool-execution-finished").length, 1);
+});
+
+test("preview approvals follow call order even when authorization finishes out of order", async () => {
+  const slow = createDeferred<void>();
+  const second = { ...remove, id: "second", argumentsJson: '{"path":"second.md"}' };
+  const { runtime, executed, preview, finish } = await startPreviewTurn({
+    async authorize(request) {
+      if (request.argumentsJson === remove.argumentsJson) await slow.promise;
+      return {
+        kind: "need-approval",
+        approval: { kind: "delete_file", path: JSON.parse(request.argumentsJson).path },
+      };
+    },
+    shouldExecuteInBackground: () => true,
+  });
+  await preview(remove, second);
+  assert.equal(runtime.hasPendingApproval(), false);
+  slow.resolve();
+  await setImmediate();
+  assert.equal(runtime.currentPendingApproval()?.toolCallId, remove.id);
+  assert.deepEqual(executed, []);
+  await runtime.continuePendingApproval({ kind: "allow" });
+  await setImmediate();
+  assert.equal(runtime.currentPendingApproval()?.toolCallId, second.id);
+  assert.deepEqual(executed, [remove.argumentsJson]);
+  await runtime.continuePendingApproval({ kind: "allow" });
+  await finish(remove, second);
+  const result = await runtime.waitForCompletedTurnResult();
+  assert.equal(result.kind, "completed");
+  assert.deepEqual(executed, [remove.argumentsJson, second.argumentsJson]);
+  assert.deepEqual(
+    result.toolExecutions.map((entry) => entry.toolCallId),
+    [remove.id, second.id],
+  );
+});
+
+test("a changed preview requires a fresh decision and rejects a stale approval", async () => {
+  const { runtime, executed, preview, finish } = await startPreviewTurn();
+  await preview(remove);
+  const first = runtime.currentPendingApproval();
+  assert.ok(first?.requestId);
+  const changed = { ...remove, argumentsJson: '{"path":"changed.md"}' };
+  await preview(changed);
+  const second = runtime.currentPendingApproval();
+  assert.ok(second?.requestId);
+  assert.notEqual(first.requestId, second.requestId);
+  assert.deepEqual(second.prompt, {
+    kind: "tool",
+    request: { kind: "delete_file", path: "changed.md" },
+  });
+  await assert.rejects(
+    runtime.continuePendingApproval({ kind: "allow" }, first.requestId),
+    /no longer pending/,
+  );
+  assert.equal(runtime.currentPendingApproval()?.requestId, second.requestId);
+  await runtime.continuePendingApproval({ kind: "deny" }, second.requestId);
+  await finish(changed);
+  const result = await runtime.waitForCompletedTurnResult();
+  assert.equal(result.toolExecutions[0]?.failed, true);
+  assert.deepEqual(executed, []);
+});
+
+test.each(["preview", "formal"])(
+  "formal and preview approvals share one slot when %s arrives first",
+  async (first) => {
+    const releasePreview = createDeferred<void>();
+    const { runtime, executed, preview, finish } = await startPreviewTurn({
+      async authorize(request) {
+        if (request.name === remove.name) {
+          if (first === "formal") await releasePreview.promise;
+          return { kind: "need-approval", approval: { kind: "delete_file", path: "old.md" } };
         }
         return {
-          kind: "success" as const,
-          result: {
-            state: { messages: [{ role: "assistant", content: round.text }], steps: 0 },
-            step: { kind: "final-response-ready" as const },
-            requestTrace: [],
-          },
+          kind: "need-approval",
+          approval: { kind: "read_path", operation: "read_file", path: "README.md" },
         };
       },
-      compactHistoryManual: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    },
-    toolExecutor: {
-      ...baseToolExecutor,
-      ...toolExecutorOverrides,
-    },
-    createToolAgentState: (_history: unknown[], userInput: string) => ({
-      messages: [{ role: "user", content: userInput }],
-      steps: 0,
-    }),
-    appendUserMessage: (state: { messages: unknown[]; steps: number }, content: string) => ({
-      messages: [...state.messages, { role: "user", content }],
-      steps: state.steps,
-    }),
-    createContinuationState: () => ({ messages: [], steps: 0 }),
-    appendToolResultMessage: (
-      state: { messages: unknown[]; steps: number },
-      toolCallId: string,
-      content: string,
-    ) => ({
-      messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-      steps: state.steps,
-    }),
-    assistantToolCallMessageFromState: (
-      state: unknown,
-      calls: Parameters<typeof assistantToolCallMessageFromState>[1],
-    ) =>
-      assistantToolCallMessageFromState(
-        state as Parameters<typeof assistantToolCallMessageFromState>[0],
-        calls,
-      ),
-    extractAssistantText: (state: { messages: Array<{ role: string; content?: string }> }) =>
-      latestAssistantContent(state.messages),
-  };
-}
-
-function latestAssistantContent(
-  messages: Array<{ role: string; content?: string }>,
-): string | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === "assistant") {
-      return message.content;
-    }
-  }
-  return undefined;
-}
-
-test("resolveEarlyToolCallArguments waits for complete read_file JSON", () => {
-  assert.equal(resolveEarlyToolCallArguments("read_file", '{"path":"Cargo.toml"'), undefined);
-  const resolved = resolveEarlyToolCallArguments("read_file", '{"path":"Cargo.toml"}');
-  assert.deepEqual(resolved, {
-    argumentsJson: '{"path":"Cargo.toml"}',
-    canonicalArgumentsJson: '{"path":"Cargo.toml"}',
-  });
-});
-
-test("startEarlyToolExecution executes read_file once arguments JSON is complete", async () => {
-  const executed: string[] = [];
-  const events: RuntimeEvent<{ name: string; path: string }>[] = [];
-  const runtime = {
-    options: {
-      toolExecutor: {
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as { name: string; path: string },
-        authorize: async () => ({ kind: "allowed" as const }),
-        execute: async (request: { path: string }) => {
-          executed.push(request.path);
-          return { content: [], summaryText: `read ${request.path}` };
-        },
-      },
-    },
-    ...mockTurnMachineDefaults<{}, { name: string; path: string }>(),
-    emitEvent: (event: RuntimeEvent<{ name: string; path: string }>) => {
-      events.push(event);
-    },
-  } as unknown as TurnMachineRuntime<{}, {}, { name: string; path: string }>;
-
-  const early = new Map();
-  const record = startEarlyToolExecution(
-    runtime,
-    { id: "call-preview-read", name: "read_file", argumentsJson: '{"path":"preview.txt"}' },
-    early,
-  );
-  assert.ok(record);
-  const outcome = await record?.outcome;
-  assert.equal(outcome?.kind, "completed");
-  assert.deepEqual(executed, ["preview.txt"]);
-  assert.ok(events.some((event) => event.kind === "tool-call-started"));
-  assert.ok(events.some((event) => event.kind === "tool-execution-finished"));
-});
-
-test("startEarlyToolExecution requests approval when preview args are stable", async () => {
-  type ShellRequest = { name: string; command: string };
-  const events: RuntimeEvent<ShellRequest>[] = [];
-  const turn = createTurnContext<ShellRequest>();
-  const runtime = {
-    options: {
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as ShellRequest,
-        authorize: async () => ({
-          kind: "need-approval" as const,
-          approval: { kind: "shell", command: "echo hi", terminal: "zsh" },
-        }),
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-    },
-    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
-    emitEvent: (event: RuntimeEvent<ShellRequest>) => {
-      events.push(event);
-    },
-    scheduleBackgroundToolExecutionAsync: () => {
-      throw new Error("should not schedule before allow");
-    },
-  } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
-
-  const early = new Map<string, PendingEarlyToolExecution<ShellRequest>>();
-  const record = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    {
-      id: "call-shell-1",
-      name: "shell",
-      argumentsJson: '{"name":"shell","command":"echo 1"}',
-    },
-    early,
-    {
-      pendingUserInput: "run",
-      state: { n: 1 },
-      turn,
-      resumeAsStreaming: true,
-      streamingEmitBeginResponse: true,
-    },
-  );
-  assert.ok(record);
-
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval?.source, "early-stream");
-  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-shell-1");
-  assert.ok(events.some((event) => event.kind === "approval-requested"));
-
-  const pending = runtime.approvals.pendingApproval;
-  if (pending?.source === "early-stream") {
-    pending.resolveEarlyDecision?.({ kind: "allow" });
-  }
-  runtime.approvals.pendingApproval = undefined;
-  const outcome = await record!.outcome;
-  assert.equal(outcome?.kind, "completed");
-});
-
-test("startEarlyToolExecution queues second approval while first is pending", async () => {
-  type ShellRequest = { name: string; command: string };
-  const turn = createTurnContext<ShellRequest>();
-  const scheduled: string[] = [];
-  const runtime = {
-    options: {
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as ShellRequest,
-        authorize: async () => ({
-          kind: "need-approval" as const,
-          approval: { kind: "shell", command: "echo hi", terminal: "zsh" },
-        }),
-        shouldExecuteInBackground: () => true,
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-    },
-    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
-    emitEvent: () => {},
-    scheduleBackgroundToolExecutionAsync: (input: { toolCallId: string }) => {
-      scheduled.push(input.toolCallId);
-    },
-  } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
-
-  const early = new Map<string, PendingEarlyToolExecution<ShellRequest>>();
-  const first = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    {
-      id: "call-1",
-      name: "shell",
-      argumentsJson: '{"name":"shell","command":"echo 1"}',
-    },
-    early,
-    { pendingUserInput: "run", state: { n: 1 }, turn },
-  );
-  const second = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    {
-      id: "call-2",
-      name: "shell",
-      argumentsJson: '{"name":"shell","command":"echo 2"}',
-    },
-    early,
-    { pendingUserInput: "run", state: { n: 1 }, turn },
-  );
-  assert.ok(first);
-  assert.ok(second);
-
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-1");
-  assert.equal(runtime.approvals.earlyApprovalQueue.length, 1);
-  assert.equal(runtime.approvals.earlyApprovalQueue[0]?.toolCallId, "call-2");
-
-  if (runtime.approvals.pendingApproval?.source === "early-stream") {
-    runtime.approvals.pendingApproval.resolveEarlyDecision?.({ kind: "allow" });
-  }
-  runtime.approvals.pendingApproval = undefined;
-  pumpEarlyApprovalQueue(runtime);
-
-  await new Promise((resolve) => setImmediate(resolve));
-  const secondPending = currentApproval(runtime);
-  assert.equal(secondPending?.toolCallId, "call-2");
-  assert.equal(runtime.approvals.earlyApprovalQueue.length, 0);
-
-  const firstOutcome = await first!.outcome;
-  assert.equal(firstOutcome?.kind, "background-scheduled");
-  assert.deepEqual(scheduled, ["call-1"]);
-
-  if (secondPending?.source === "early-stream") {
-    secondPending.resolveEarlyDecision?.({ kind: "allow" });
-  }
-  runtime.approvals.pendingApproval = undefined;
-  const secondOutcome = await second!.outcome;
-  assert.equal(secondOutcome?.kind, "background-scheduled");
-  assert.deepEqual(scheduled, ["call-1", "call-2"]);
-});
-
-test("startEarlyToolExecution invalidates queued approval when arguments change", async () => {
-  type ShellRequest = { name: string; command: string };
-  const turn = createTurnContext<ShellRequest>();
-  const runtime = {
-    options: {
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as ShellRequest,
-        authorize: async () => ({
-          kind: "need-approval" as const,
-          approval: { kind: "shell", command: "echo hi", terminal: "zsh" },
-        }),
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-    },
-    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
-    emitEvent: () => {},
-  } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
-
-  const early = new Map<string, PendingEarlyToolExecution<ShellRequest>>();
-  startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    {
-      id: "call-rewrite",
-      name: "shell",
-      argumentsJson: '{"name":"shell","command":"echo old"}',
-    },
-    early,
-    { pendingUserInput: "run", state: { n: 1 }, turn },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-rewrite");
-
-  const rewritten = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    {
-      id: "call-rewrite",
-      name: "shell",
-      argumentsJson: '{"name":"shell","command":"echo new"}',
-    },
-    early,
-    { pendingUserInput: "run", state: { n: 1 }, turn },
-  );
-  assert.ok(rewritten);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-rewrite");
-  assert.equal(
-    runtime.approvals.pendingApproval?.argumentsJson,
-    '{"name":"shell","command":"echo new"}',
-  );
-
-  if (runtime.approvals.pendingApproval?.source === "early-stream") {
-    runtime.approvals.pendingApproval.resolveEarlyDecision?.({ kind: "deny" });
-  }
-  const outcome = await rewritten!.outcome;
-  assert.equal(outcome?.kind, "rejected");
-});
-
-// Regression: P0-5 parallel approval deadlock. In parallel tool calls, a call whose arguments
-// complete later (typically shell) may occupy the approval slot first via the early-stream path;
-// the formal gate must never overwrite it — the overwritten approval's resolveEarlyDecision would
-// never be called, its execution promise would never settle, and later continuations would await
-// forever (the whole Agent deadlocks).
-test("processToolCallsAsync parks the formal approval gate behind a pending early-stream approval", async () => {
-  type ShellRequest = { name: string; command?: string; path?: string };
-  const events: RuntimeEvent<ShellRequest>[] = [];
-  const turn = createTurnContext<ShellRequest>();
-  const runtime = {
-    options: {
-      config: {},
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as ShellRequest,
-        authorize: async () => ({
-          kind: "need-approval" as const,
-          approval: { kind: "read_path", operation: "ls", path: "/tmp" },
-        }),
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-      appendToolResultMessage: (state: { n: number }) => state,
-      createContinuationState: () => ({ n: 0 }),
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: "run",
-    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>({
-      requestId: "req-early-shell",
-      source: "early-stream",
-      pendingUserInput: "run",
-      state: { n: 1 },
-      request: { name: "shell", command: "git stash list" },
-      prompt: {
-        kind: "tool",
-        request: { kind: "shell", command: "git stash list", terminal: "zsh" },
-      },
-      toolCallId: "call-shell",
-      toolName: "shell",
-      argumentsJson: '{"name":"shell","command":"git stash list"}',
-      remainingCalls: [],
-      turn,
-      resumeAsStreaming: true,
-      streamingEmitBeginResponse: true,
-      resolveEarlyDecision: () => {},
-    }),
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: (event: RuntimeEvent<ShellRequest>) => {
-      events.push(event);
-    },
-    performToolExecution: async () => {
-      throw new Error("should not execute before approval");
-    },
-    startBackgroundToolExecutionAsync: () => {
-      throw new Error("unused");
-    },
-    startHistoryCompactionAsync: () => {},
-  } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
-
-  const gate = processToolCallsAsync(runtime, {
-    state: { n: 1 },
-    pendingUserInput: "run",
-    calls: [{ id: "call-ls", name: "ls", argumentsJson: '{"name":"ls","path":"/tmp"}' }],
-    turn,
-    resumeAsStreaming: true,
-    streamingEmitBeginResponse: true,
-    earlyToolExecutions: new Map(),
-  });
-
-  // While the slot is occupied by the early-stream approval: the formal gate stays suspended and must not overwrite it or pop a second dialog
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-shell");
-  assert.equal(
-    events.some(
-      (event) => event.kind === "approval-requested" && event.approval.toolCallId === "call-ls",
-    ),
-    false,
-  );
-
-  // The user approved the early-stream approval: the slot is released and pump wakes the formal gate
-  runtime.approvals.pendingApproval = undefined;
-  pumpEarlyApprovalQueue(runtime);
-  await gate;
-
-  const pendingAfter = currentApproval(runtime);
-  assert.equal(pendingAfter?.toolCallId, "call-ls");
-  assert.equal(pendingAfter?.source, undefined);
-  assert.ok(
-    events.some(
-      (event) => event.kind === "approval-requested" && event.approval.toolCallId === "call-ls",
-    ),
-  );
-});
-
-// Regression: the mirror timing of P0-5 — while a formal approval is active, the second call's
-// early approval can only queue; once the formal decision releases the slot, the queued waiter
-// must be pumped out, otherwise its promise is never settled.
-test("continuePendingApproval pumps the queued early approval after resolving a formal approval", async () => {
-  const runtime = new AgentRuntime(
-    buildAgentRuntimeOptions(
-      [
-        { kind: "tool", id: "call_ls", name: "ls", argumentsJson: '{"path":"/tmp"}' },
-        { kind: "final", text: "done" },
-      ],
-      {
-        authorize: async () => ({
-          kind: "need-approval" as const,
-          approval: { kind: "read_path", operation: "ls", path: "/tmp" },
-        }),
-      },
-    ),
-  );
-
-  const result = await runtime.submitUserTurn("work");
-  assert.equal(result.kind, "requires-approval");
-  assert.equal(runtime.currentPendingApproval()?.toolCallId, "call_ls");
-
-  let queuedDecision: { kind: string } | undefined;
-  (
-    runtime as unknown as { approvals: { earlyApprovalQueue: Array<Record<string, unknown>> } }
-  ).approvals.earlyApprovalQueue.push({
-    pendingUserInput: "work",
-    state: { messages: [], steps: 0 },
-    request: { name: "shell", command: "echo hi" },
-    prompt: {
-      kind: "tool",
-      request: { kind: "shell", command: "echo hi", terminal: "zsh" },
-    },
-    toolCallId: "call_shell",
-    toolName: "shell",
-    argumentsJson: '{"command":"echo hi"}',
-    canonicalArgumentsJson: '{"command":"echo hi"}',
-    turn: createTurnContext(),
-    earlyToolExecutions: new Map(),
-    resumeAsStreaming: true,
-    streamingEmitBeginResponse: true,
-    resolveDecision: (decision: { kind: string }) => {
-      queuedDecision = decision;
-    },
-  });
-
-  await runtime.continuePendingApproval({ kind: "allow" });
-
-  assert.equal(runtime.currentPendingApproval()?.toolCallId, "call_shell");
-  // Promotion is not a decision: it still waits for the user's next approval
-  assert.equal(queuedDecision, undefined);
-});
-
-// Regression: approval cards must be shown in argument-completion (early-start) order, not
-// authorization-race order. When the earlier call's authorize is slower (e.g. ls doing realpath
-// on an external path), a later call must not preempt the approval slot.
-test("startEarlyToolExecution shows approvals in start order even when a later authorize resolves first", async () => {
-  type ShellRequest = { name: string; command: string };
-  const turn = createTurnContext<ShellRequest>();
-  const events: RuntimeEvent<ShellRequest>[] = [];
-  let resolveSlowAuthorize: (() => void) | undefined;
-  const runtime = {
-    options: {
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (_name: string, argumentsJson: string) =>
-          JSON.parse(argumentsJson) as ShellRequest,
-        authorize: async (request: ShellRequest) => {
-          if (request.command === "echo slow") {
-            await new Promise<void>((resolve) => {
-              resolveSlowAuthorize = resolve;
-            });
-          }
-          return {
-            kind: "need-approval" as const,
-            approval: { kind: "shell", command: request.command, terminal: "zsh" },
-          };
-        },
-        execute: async () => ({ content: [], summaryText: "ok" }),
-      },
-    },
-    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
-    emitEvent: (event: RuntimeEvent<ShellRequest>) => {
-      events.push(event);
-    },
-  } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
-
-  const early = new Map<string, PendingEarlyToolExecution<ShellRequest>>();
-  const context = { pendingUserInput: "run", state: { n: 1 }, turn };
-  const first = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    { id: "call-1", name: "shell", argumentsJson: '{"name":"shell","command":"echo slow"}' },
-    early,
-    context,
-  );
-  const second = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
-    runtime,
-    { id: "call-2", name: "shell", argumentsJson: '{"name":"shell","command":"echo fast"}' },
-    early,
-    context,
-  );
-  assert.ok(first);
-  assert.ok(second);
-
-  // The later call finishing authorization first must not get a card: the order chain requires waiting for the earlier call's approval decision
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.approvals.pendingApproval, undefined);
-  assert.equal(runtime.approvals.earlyApprovalQueue.length, 0);
-
-  resolveSlowAuthorize?.();
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-  const firstPending = currentApproval(runtime);
-  assert.equal(firstPending?.toolCallId, "call-1");
-  assert.equal(runtime.approvals.earlyApprovalQueue[0]?.toolCallId, "call-2");
-
-  // The second card only pops after the first is decided
-  if (firstPending?.source === "early-stream") {
-    firstPending.resolveEarlyDecision?.({ kind: "allow" });
-  }
-  runtime.approvals.pendingApproval = undefined;
-  pumpEarlyApprovalQueue(runtime);
-  await new Promise((resolve) => setImmediate(resolve));
-  const secondPending = currentApproval(runtime);
-  assert.equal(secondPending?.toolCallId, "call-2");
-
-  if (secondPending?.source === "early-stream") {
-    secondPending.resolveEarlyDecision?.({ kind: "allow" });
-  }
-  runtime.approvals.pendingApproval = undefined;
-  assert.equal((await first!.outcome)?.kind, "completed");
-  assert.equal((await second!.outcome)?.kind, "completed");
-});
-
-test("processToolCalls commits a synthetic failure when the permission rule denies the call", async () => {
-  const runtime = new AgentRuntime(
-    buildAgentRuntimeOptions(
-      [
-        { kind: "tool", id: "call_shell", name: "shell", argumentsJson: '{"command":"rm -rf /"}' },
-        { kind: "final", text: "done" },
-      ],
-      {
-        authorize: async () => ({
-          kind: "denied" as const,
-          reason: "shell is disabled by rule",
-        }),
-      },
-    ),
-  );
-
-  const result = await runtime.submitUserTurn("cleanup");
-  assert.equal(result.kind, "completed");
-  if (result.kind !== "completed") {
-    return;
-  }
-  const denial = result.toolExecutions.find((execution) => execution.toolCallId === "call_shell");
-  assert.ok(denial);
-  assert.equal(denial.failed, true);
-  assert.equal(denial.output, "[denied by permission rule] shell is disabled by rule");
-});
-
-test("continuePendingApproval routes remember session/config into rememberApproval", async () => {
-  for (const scope of ["session", "config"] as const) {
-    const remembered: Array<{ target: unknown; scope: string }> = [];
-    const runtime = new AgentRuntime(
-      buildAgentRuntimeOptions(
-        [
-          { kind: "tool", id: "call_ls", name: "ls", argumentsJson: '{"path":"/tmp"}' },
-          { kind: "final", text: "done" },
-        ],
-        {
-          authorize: async () => ({
-            kind: "need-approval" as const,
-            approval: { kind: "read_path", operation: "ls", path: "/tmp" },
-            rememberTarget: { kind: "read_file", path: "/tmp" },
-          }),
-          rememberApproval: async (target: unknown, rememberScope: string) => {
-            remembered.push({ target, scope: rememberScope });
-          },
-        },
-      ),
+    });
+    await preview(remove);
+    await finish(read, remove);
+    const polling = runtime.poll();
+    await setImmediate();
+    releasePreview.resolve();
+    await setImmediate();
+    const [current, queued] = first === "formal" ? [read, remove] : [remove, read];
+    assert.equal(runtime.currentPendingApproval()?.toolCallId, current.id);
+    assert.deepEqual(executed, []);
+    await runtime.continuePendingApproval({ kind: "allow" });
+    await polling;
+    assert.equal(runtime.currentPendingApproval()?.toolCallId, queued.id);
+    assert.deepEqual(executed, [current.argumentsJson]);
+    await runtime.continuePendingApproval({ kind: "deny" });
+    assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
+    assert.deepEqual(executed, [current.argumentsJson]);
+    assert.deepEqual(
+      runtime
+        .drainEvents()
+        .filter((event) => event.kind === "approval-requested")
+        .map((event) => event.approval.toolCallId),
+      [current.id, queued.id],
     );
+  },
+);
 
-    const result = await runtime.submitUserTurn("list tmp");
-    assert.equal(result.kind, "requires-approval");
-
-    await runtime.continuePendingApproval({ kind: "allow", remember: scope });
-
-    assert.deepEqual(remembered, [{ target: { kind: "read_file", path: "/tmp" }, scope }]);
-  }
+test("aborting pending and queued previews releases a formal call waiting for approval", async () => {
+  const { runtime, executed, preview, finish } = await startPreviewTurn();
+  const queued = { ...remove, id: "queued" };
+  const formal = { ...remove, id: "formal" };
+  await preview(remove, queued);
+  await finish(formal, remove, queued);
+  const polling = runtime.poll();
+  await setImmediate();
+  assert.equal(runtime.currentPendingApproval()?.toolCallId, remove.id);
+  runtime.abort();
+  await polling;
+  assert.equal(runtime.isBusy(), false);
+  assert.equal(runtime.hasPendingApproval(), false);
+  assert.deepEqual(executed, []);
 });

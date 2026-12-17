@@ -602,7 +602,6 @@ html[dir="rtl"]
   background: var(--background);
 }
 
-/* Docs section cards keep pure black in dark mode (site-wide dark --card is #090909; Docs has historically been one step darker) */
 .dark [data-docs-layout] {
   --card: #000000;
 }

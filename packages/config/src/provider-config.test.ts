@@ -114,111 +114,34 @@ test("validateExtensionProviderConfigShell omits empty manualModels, empty model
   assert.equal("modelPreferences" in entry, false);
 });
 
-test("validateExtensionProviderConfigShell explicitly rejects legacy models field, unknown fields, duplicate IDs, and dangling instance refs", () => {
-  // Legacy `models` field is explicitly rejected (no backward compatibility)
+test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs, and dangling instance refs", () => {
+  const provider = { id: "demo", extensionId: "built-in/demo", provider: "demo", config: {} };
+  for (const invalid of [
+    { unknownField: "x" },
+    { manualModels: [{ name: "m1" }, { name: "m1" }] },
+    { manualModels: [{ name: "m1", effort: "high" }] },
+    { modelPreferences: { m1: { name: "m1", effort: "high" } } },
+  ]) {
+    assert.throws(
+      () =>
+        validateExtensionProviderConfigShell({
+          schemaVersion: 1,
+          providers: [{ ...provider, ...invalid }],
+        }),
+      SpiritConfigSchemaError,
+      JSON.stringify(invalid),
+    );
+  }
+
   assert.throws(
     () =>
       validateExtensionProviderConfigShell({
         schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            models: [{ name: "legacy-model" }],
-          },
-        ],
+        providers: [provider, { ...provider, extensionId: "built-in/other" }],
       }),
     SpiritConfigSchemaError,
   );
 
-  // Undeclared fields rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            unknownField: "x",
-            config: {},
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Duplicate instance IDs rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          { id: "dup", extensionId: "built-in/a", provider: "a", config: {} },
-          { id: "dup", extensionId: "built-in/b", provider: "b", config: {} },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Duplicate manualModels names rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            manualModels: [{ name: "m1" }, { name: "m1" }],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Knob fields on manualModels rejected (must live in modelPreferences)
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            manualModels: [{ name: "m1", effort: "high" }],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // `name` field inside modelPreferences entry rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            modelPreferences: { m1: { name: "m1", effort: "high" } },
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Dangling secondaryLanguageModel pointing to missing instance rejected
   assert.throws(
     () =>
       validateExtensionProviderConfigShell({
@@ -229,7 +152,6 @@ test("validateExtensionProviderConfigShell explicitly rejects legacy models fiel
     SpiritConfigSchemaError,
   );
 
-  // Wrong schemaVersion rejected
   assert.throws(
     () =>
       validateExtensionProviderConfigShell({
@@ -326,66 +248,30 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
     "0.000001",
   );
 
-  // Non-object pricing rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            manualModels: [{ name: "m1", profile: { pricing: "invalid" } }],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
+  for (const pricing of [
+    "invalid",
+    { unknownField: "1" },
+    { videoDurationPricing: [{ resolution: "" }] },
+  ]) {
+    assert.throws(
+      () =>
+        validateExtensionProviderConfigShell({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "demo",
+              extensionId: "built-in/demo",
+              provider: "demo",
+              config: {},
+              manualModels: [{ name: "m1", profile: { pricing } }],
+            },
+          ],
+        }),
+      SpiritConfigSchemaError,
+      JSON.stringify(pricing),
+    );
+  }
 
-  // Unknown pricing key rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            manualModels: [{ name: "m1", profile: { pricing: { unknownField: "1" } } }],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Invalid videoDurationPricing entry rejected
-  assert.throws(
-    () =>
-      validateExtensionProviderConfigShell({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "demo",
-            extensionId: "built-in/demo",
-            provider: "demo",
-            config: {},
-            manualModels: [
-              {
-                name: "m1",
-                profile: { pricing: { videoDurationPricing: [{ resolution: "" }] } },
-              },
-            ],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-
-  // Non-string serviceTier displayName / description rejected
   for (const invalidTier of [
     { id: "priority", displayName: 123 },
     { id: "priority", description: true },
@@ -457,7 +343,6 @@ test("applyProviderModelPreferencesPatch supports first-time writes, field-level
   const clearedAll = applyProviderModelPreferencesPatch(clearedProfile, { effort: null });
   assert.equal(clearedAll, undefined);
 
-  // Rejects unknown keys, name overrides, non-object patches, and invalid field values
   assert.throws(() => applyProviderModelPreferencesPatch(initial, null), SpiritConfigSchemaError);
   assert.throws(
     () => applyProviderModelPreferencesPatch(initial, { name: "other" }),

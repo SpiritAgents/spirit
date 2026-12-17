@@ -268,7 +268,6 @@ describe("@spiritagent/provider/presets/moonshot-files", () => {
     expect(uploaded).toEqual({ uri: "ms://file_doc", mimeType: "application/octet-stream" });
     expect(uploadedBodies[0]).toContain("Content-Type: application/octet-stream");
 
-    // Cached read preserves the same purpose-based fallback when mimeTypeCache is absent.
     const cached = await uploadMoonshotAssetWithMeta({ id: "doc-1" }, "file-extract", options);
     expect(cached).toEqual({ uri: "ms://file_doc", mimeType: "application/octet-stream" });
   });
@@ -305,7 +304,6 @@ describe("@spiritagent/provider/presets/moonshot-files", () => {
     const first = await uploadMoonshotAssetWithMeta({ id: "vid-1" }, "video", options);
     expect(first).toEqual({ uri: "ms://file_99", mimeType: "video/webm" });
 
-    // Second upload hits cache without another HTTP POST
     const secondUri = await uploadMoonshotAsset({ id: "vid-1" }, "video", options);
     expect(secondUri).toBe("ms://file_99");
     expect(uploads).toBe(1);
@@ -332,7 +330,6 @@ describe("@spiritagent/provider/presets/moonshot-files", () => {
       },
     ]);
 
-    // Missing file id fails with ProviderContractError
     await expect(
       uploadMoonshotAsset({ id: "vid-1" }, "video", {
         ...options,

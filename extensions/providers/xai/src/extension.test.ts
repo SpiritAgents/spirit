@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { parseXaiCatalogModelEntry } from "./catalog.js";
 import {
   activate,
@@ -13,66 +13,14 @@ import {
   xaiResponsesRejectsLocalFunctionTools,
 } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "xai-test" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "xai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("xai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("xai", "/v1", "xai-test");
 
   it("streams xAI Responses with web_search enabled and lists enriched models", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -229,9 +177,7 @@ describe("xai provider extension", () => {
   it("sets store: false and forwards serviceTier on both chat.streamTurn and jsonSchema.generate", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/responses" && req.method === "POST") {
         const parsed = JSON.parse(rawBody) as Record<string, unknown>;
@@ -316,9 +262,7 @@ describe("xai provider extension", () => {
   it("lists dynamic SpaceXSI metadata over loopback, forwards xhigh, and guards code-completion effort", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -420,7 +364,6 @@ describe("xai provider extension", () => {
       "0.06",
     );
 
-    // 1. Agent turn with effort: "xhigh"
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: grok46.name, profile: { ...grok46, source: "catalog" } },
@@ -434,7 +377,6 @@ describe("xai provider extension", () => {
     }
     assert.deepEqual(responseBodies[0]?.reasoning, { effort: "xhigh" });
 
-    // 2. code-completion on grok-4.3 (supports "none") -> sends effort: "none"
     for await (const event of instance.chat!.streamTurn({
       purpose: "code-completion",
       model: { name: grok43.name, profile: { ...grok43, source: "catalog" } },
@@ -448,7 +390,6 @@ describe("xai provider extension", () => {
     }
     assert.deepEqual(responseBodies[1]?.reasoning, { effort: "none" });
 
-    // 3. code-completion on grok-4.6 (does not support "none") -> omits reasoning effort
     for await (const event of instance.chat!.streamTurn({
       purpose: "code-completion",
       model: { name: grok46.name, profile: { ...grok46, source: "catalog" } },

@@ -1,84 +1,21 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson, text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
-} from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { activate, OPENAI_PROVIDER_ID, parseOpenAiCatalogPayload } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-openai-test" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "openai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("openai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("openai", "/v1", "sk-openai-test");
 
   it("streams Responses with web_search enabled, generates images, and lists enriched models", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -155,9 +92,13 @@ describe("openai provider extension", () => {
       res.end();
     });
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const instance = await activate().providers[OPENAI_PROVIDER_ID].createInstance(
-      createTestContext({ baseUrl, webSearchEnabled: true }, { apiKey: "sk-live" }, savedAssets),
+      createTestContext(
+        { baseUrl, webSearchEnabled: true },
+        { apiKey: "sk-live" },
+        { savedAssets },
+      ),
     );
 
     const models = await instance.catalog!.list(new AbortController().signal);
@@ -209,11 +150,7 @@ describe("openai provider extension", () => {
   it("omits web_search tool when webSearchEnabled is false", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      requestBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      requestBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `event: response.completed\ndata: ${JSON.stringify({
@@ -251,11 +188,7 @@ describe("openai provider extension", () => {
   it("forwards knobs.mode (standard/pro) to Responses reasoning.mode on GPT-6 models", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      requestBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      requestBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `event: response.completed\ndata: ${JSON.stringify({

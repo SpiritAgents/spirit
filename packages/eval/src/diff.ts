@@ -363,7 +363,6 @@ export function renderDiffChartSvg(summary: EvalDiffSummary): string {
   const baselineColor = "#94A3B8";
   const candidateColor = "#2563EB";
 
-  // Panel 1: Per-Model grouped bars
   const p1 = { x: 90, y: 115, w: 680, h: 270 };
   const y1 = (score: number) => p1.y + p1.h - (Math.max(0, Math.min(100, score)) / 100) * p1.h;
 
@@ -408,7 +407,6 @@ export function renderDiffChartSvg(summary: EvalDiffSummary): string {
     })
     .join("\n");
 
-  // KPI cards (Top Right)
   const kpiRows = [
     {
       label: "Mean Score",
@@ -465,7 +463,6 @@ export function renderDiffChartSvg(summary: EvalDiffSummary): string {
     })
     .join("\n");
 
-  // Panel 2: Per-Scenario grouped bars
   const p2 = { x: 90, y: 495, w: 1140, h: 245 };
   const y2 = (score: number) => p2.y + p2.h - (Math.max(0, Math.min(100, score)) / 100) * p2.h;
   const grid2 = [0, 25, 50, 75, 100]

@@ -677,7 +677,6 @@ mod tests {
             single_select_question("q2", "Second"),
         ]);
 
-        // Move down to the custom input row (after 2 options)
         select_next_row(&mut form);
         select_next_row(&mut form);
         assert!(is_custom_input_row(&form));
@@ -686,7 +685,6 @@ mod tests {
         assert_eq!(current_question(&form).unwrap().custom_input.cursor, 3);
         assert_eq!(form.selected_field, 0);
 
-        // Left moves cursor inside custom input instead of switching tabs
         move_left(&mut form);
         assert_eq!(form.selected_field, 0);
         assert_eq!(current_question(&form).unwrap().custom_input.cursor, 2);
@@ -695,19 +693,16 @@ mod tests {
         move_left(&mut form);
         assert_eq!(current_question(&form).unwrap().custom_input.cursor, 0);
 
-        // Additional Left at cursor 0 with non-empty custom text keeps focus on current question
         move_left(&mut form);
         assert_eq!(form.selected_field, 0);
         assert_eq!(current_question(&form).unwrap().custom_input.cursor, 0);
 
-        // Right moves cursor forward and inserts in the middle
         move_right(&mut form);
         insert_char(&mut form, 'X');
         assert_eq!(current_question(&form).unwrap().custom_input.value, "aXbc");
         assert_eq!(current_question(&form).unwrap().custom_input.cursor, 2);
         assert!(!submit_selected(&form));
 
-        // Moving back up to an option row restores tab switching with Right/Left
         select_prev_row(&mut form);
         assert!(!is_custom_input_row(&form));
         move_right(&mut form);
@@ -720,14 +715,11 @@ mod tests {
     fn rtl_submit_focus_and_open_ended_ltr_input_respect_physical_arrow_keys() {
         use crate::locale::TextDirection;
 
-        // 1. RTL UI (`[Submit] [2:Q2] [1:Q1]`): focusing `[Submit]` while Q2's underlying
-        // `selected_row` is custom input with LTR text must still let Right Arrow leave `[Submit]`
-        // back to Q2 and prevent typing into Q2 while `[Submit]` is focused.
+        // Physical tab order is [Submit] [Q2] [Q1]. Submit takes focus from the LTR editor.
         let mut form = build_form(vec![
             single_select_question("q1", "First"),
             single_select_question("q2", "Second"),
         ]);
-        // Navigate physically left from Q1 -> Q2 -> focus custom input -> type LTR "yes" -> Enter to [Submit]
         move_visual_left(&mut form, TextDirection::Rtl);
         assert_eq!(form.selected_field, 1);
         select_next_row(&mut form);
@@ -738,21 +730,17 @@ mod tests {
         assert!(submit_selected(&form));
         assert!(!is_custom_input_row(&form));
 
-        // Typing/backspace while on [Submit] must not mutate Q2's custom input.
         insert_char(&mut form, '!');
         backspace(&mut form);
         assert_eq!(current_question(&form).unwrap().custom_input.value, "yes");
 
-        // Visual Left on [Submit] (far left in RTL) stays on [Submit]; Visual Right leaves [Submit] -> Q2.
         move_visual_left(&mut form, TextDirection::Rtl);
         assert!(submit_selected(&form));
         move_visual_right(&mut form, TextDirection::Rtl);
         assert!(!submit_selected(&form));
         assert_eq!(form.selected_field, 1);
 
-        // 2. Open-ended questions (`options.is_empty()`) with LTR text in RTL UI:
-        // intra-input arrows follow LTR text direction, while input-edge cross-tab navigation
-        // follows RTL physical tab order (`[Submit] [2:Q2] [1:Q1]`).
+        // At an LTR input boundary the arrow keys resume physical RTL tab navigation.
         let open_q = |id: &str, title: &str| AskQuestionsQuestionSpec {
             id: id.to_string(),
             title: title.to_string(),
@@ -763,7 +751,6 @@ mod tests {
         insert_text(&mut open_form, "ab");
         assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 2);
 
-        // Visual Left inside LTR "ab" steps cursor leftward (2 -> 1 -> 0).
         move_visual_left(&mut open_form, TextDirection::Rtl);
         assert_eq!(open_form.selected_field, 0);
         assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 1);
@@ -771,12 +758,10 @@ mod tests {
         assert_eq!(open_form.selected_field, 0);
         assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 0);
 
-        // Visual Left at left edge (cursor 0) switches physically left to Q2 (index 1 in RTL).
         move_visual_left(&mut open_form, TextDirection::Rtl);
         assert_eq!(open_form.selected_field, 1);
         assert!(!submit_selected(&open_form));
 
-        // On Q2 with LTR "ok" at right edge (cursor 2), Visual Right switches physically right back to Q1.
         insert_text(&mut open_form, "ok");
         assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 2);
         move_visual_right(&mut open_form, TextDirection::Rtl);

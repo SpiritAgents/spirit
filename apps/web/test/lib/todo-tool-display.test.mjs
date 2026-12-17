@@ -5,6 +5,7 @@ import {
   computeTodoWriteDelta,
   parseTodoItemsFromPayload,
   resolveTodoToolSnapshotTodos,
+  resolveTodoWriteBeforeSnapshot,
 } from "../../src/lib/todo-tool-display.ts";
 
 test("parseTodoItemsFromPayload returns undefined for incomplete streaming json", () => {
@@ -44,7 +45,6 @@ test("resolveTodoToolSnapshotTodos reads the call's own after-state payload", ()
       { title: "Audit surfaces", status: "in_progress" },
     ],
   };
-  // Completed card: the execution output wins.
   assert.deepEqual(
     resolveTodoToolSnapshotTodos({
       outputExcerpt: JSON.stringify(after),
@@ -52,15 +52,20 @@ test("resolveTodoToolSnapshotTodos reads the call's own after-state payload", ()
     }),
     after.todos,
   );
-  // Running card: argsExcerpt carries the request state.
   assert.deepEqual(resolveTodoToolSnapshotTodos({ argsExcerpt: JSON.stringify(after) }), [
     { title: "Wire frames", status: "completed" },
     { title: "Audit surfaces", status: "in_progress" },
   ]);
-  // Unparseable argsExcerpt does not parse: no list, the raw detail view stays.
   assert.equal(
     resolveTodoToolSnapshotTodos({ argsExcerpt: '{"todos":[{"title":"Wire' }),
     undefined,
   );
   assert.equal(resolveTodoToolSnapshotTodos({}), undefined);
+});
+
+test("rewound calls use the frozen todo list when available", () => {
+  const frozen = [{ title: "Frozen", status: "pending" }];
+  const live = [{ title: "Live", status: "completed" }];
+  assert.deepEqual(resolveTodoWriteBeforeSnapshot(frozen, live), frozen);
+  assert.deepEqual(resolveTodoWriteBeforeSnapshot([], live), live);
 });

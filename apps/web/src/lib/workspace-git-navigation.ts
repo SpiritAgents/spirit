@@ -12,7 +12,6 @@ export type ResolveWorkspaceGitTabResult = {
   gitTabId: string;
 };
 
-/** Pick active Git tab, else first Git tab, else create one. */
 export function resolveWorkspaceGitTab(
   tabs: readonly WorkspaceToolTab[],
   activeTabId: string,

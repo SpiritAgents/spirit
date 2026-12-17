@@ -31,11 +31,8 @@ export type WorkspaceFilesPanelProps = {
   expandDirectoryPath?: string;
   expandDirectoryNonce?: number;
   onOpenFile?: (relativePath: string) => void;
-  /** Notifies the parent to update the editor path after a workspace entry is renamed. */
   onWorkspaceEntryRenamed?: (oldRelativePath: string, newRelativePath: string) => void;
-  /** Notifies the parent to update the editor path after a workspace entry is moved. */
   onWorkspaceEntryMoved?: (oldRelativePath: string, newRelativePath: string) => void;
-  /** Notifies the parent to close the editor after a workspace entry is deleted. */
   onWorkspaceEntryDeleted?: (relativePath: string) => void;
   onWorkspaceFileAddToThread?: (relativePath: string) => void;
   /** Git status revision; refreshes the file tree's ignore-tinting cache when it changes. */

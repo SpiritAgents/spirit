@@ -16,10 +16,6 @@ export type ActiveUserMessageMatch = {
   renderIndex: number;
 };
 
-/**
- * Returns the latest non-queued user message in the conversation together with its render index,
- * or null when no active user message exists.
- */
 export function findLastActiveUserMessage(
   messages: readonly ConversationMessageSnapshot[],
   renderItems: readonly ConversationRenderItem[],
@@ -64,9 +60,6 @@ export function resolveSendTopAnchorInsetPx(input: {
   return Math.max(0, scrollMarginPx);
 }
 
-/**
- * Computes the target scrollTop so the user bubble rests at the top safe inset of the viewport.
- */
 export function computeSendTopTargetScrollTop(input: {
   bubbleTopPx: number;
   scrollMarginPx: number;

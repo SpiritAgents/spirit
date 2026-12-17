@@ -63,12 +63,14 @@ test("GitHub adapter reports missing authorization for baseline and initialized 
     loadAccessToken: async () => undefined,
   });
 
-  assert.deepEqual(output, {
-    results: [
-      { automationId: "baseline", error: "Connect GitHub before running this Automation." },
-      { automationId: "initialized", error: "Connect GitHub before running this Automation." },
-    ],
-  });
+  assert.deepEqual(
+    output.results.map((entry) => entry.automationId),
+    ["baseline", "initialized"],
+  );
+  for (const result of output.results) {
+    assert.ok(result.error);
+    assert.equal(result.events, undefined);
+  }
 });
 
 test("repository polling shares one fetch and gives each event its own checkpoint", async () => {

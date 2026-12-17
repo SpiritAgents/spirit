@@ -139,18 +139,13 @@ async function readDropFiles(paths: string[]) {
 interface ToolSpec {
   description: string;
   input: JsonSchema;
-  /** Tab tools carry spirit/access so each tab is approved once per session. */
   tab: boolean;
   readOnly?: boolean;
   meta?: Record<string, unknown>;
   run(args: Args): Promise<ToolResult>;
 }
 
-/**
- * The Browser Use MCP server. Every tool that names a tab declares `spirit/access`, so Spirit asks
- * the localized "Allow {product} to use {origin}?" prompt the first time a session touches that
- * tab and never again for it; tabs.open asks per call for the address it opens.
- */
+/** Existing tabs need approval once per session. Each tabs.open call requests its own approval. */
 export function createBrowserMcpServer(
   context: Pick<SpiritExtensionMcpServerContext, "host" | "product">,
 ): McpServer {

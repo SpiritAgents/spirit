@@ -15,7 +15,6 @@ type EmptyCardProps = Omit<ComponentProps<"div">, "title"> & {
   action?: EmptyCardAction;
 };
 
-/** Transparent empty state with optional icon, title, description, supplemental content, and action button. */
 export function EmptyCard({
   icon,
   title,

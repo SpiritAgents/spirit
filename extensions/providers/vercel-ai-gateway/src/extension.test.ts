@@ -1,75 +1,18 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
-} from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { activate, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "vck_test" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "vercel-ai-gateway",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("vercel-ai-gateway provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "vercel-ai-gateway",
+    "/v1",
+    "vck_test",
+  );
 
   it("streams v3 chat with Perplexity Search, generates image & video, and lists models", async () => {
     const chatBodies: Array<Record<string, unknown>> = [];
@@ -77,9 +20,7 @@ describe("vercel-ai-gateway provider extension", () => {
     const mp4Base64 = Buffer.from([0x00, 0x00, 0x00, 0x18]).toString("base64");
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -170,12 +111,12 @@ describe("vercel-ai-gateway provider extension", () => {
       res.end();
     });
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const instance = await activate().providers[VERCEL_AI_GATEWAY_PROVIDER_ID].createInstance(
       createTestContext(
         { baseUrl, perplexitySearchEnabled: true },
         { apiKey: "vck_live" },
-        savedAssets,
+        { savedAssets },
       ),
     );
 
@@ -242,9 +183,7 @@ describe("vercel-ai-gateway provider extension", () => {
     const gatewayBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v3/ai/language-model" && req.method === "POST") {
         const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
@@ -285,7 +224,6 @@ describe("vercel-ai-gateway provider extension", () => {
       createTestContext({ baseUrl, perplexitySearchEnabled: false }),
     );
 
-    // 1. Adaptive Claude route: no openai leak, adaptive thinking, gateway.serviceTier only.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "anthropic/claude-opus-4.7", profile: undefined },
@@ -307,7 +245,6 @@ describe("vercel-ai-gateway provider extension", () => {
     );
     assert.deepEqual(claudeOpts?.gateway, { serviceTier: "priority" });
 
-    // 2. jsonSchema.generate on Anthropic route: no openai leak.
     await instance.jsonSchema!.generate({
       purpose: "utility",
       model: { name: "anthropic/claude-sonnet-4.5", profile: undefined },
@@ -319,7 +256,6 @@ describe("vercel-ai-gateway provider extension", () => {
     const schemaOpts = gatewayBodies[1]?.providerOptions as Record<string, Record<string, unknown>>;
     assert.equal(schemaOpts?.openai, undefined);
 
-    // 3. OpenAI route with serviceTier="default" must not leak openai.serviceTier.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "openai/gpt-5.4", profile: undefined },
@@ -338,7 +274,6 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(openaiDefaultOpts?.openai?.serviceTier, undefined);
     assert.equal(openaiDefaultOpts?.gateway, undefined);
 
-    // 4. OpenAI route with serviceTier="flex" sends gateway.serviceTier without duplicating openai.serviceTier.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "openai/gpt-5.4", profile: undefined },
@@ -480,7 +415,6 @@ describe("vercel-ai-gateway provider extension", () => {
       signal: new AbortController().signal,
     };
 
-    // Turn 1: unavailable `grep` tool call must not fabricate a Perplexity Search provider-tool event.
     const turn1Events: ProviderStreamEvent[] = [];
     for await (const ev of instance.chat!.streamTurn(request)) {
       turn1Events.push(ev);
@@ -505,7 +439,6 @@ describe("vercel-ai-gateway provider extension", () => {
       },
     ]);
 
-    // Turn 2: real provider-executed tools get "Perplexity Search" only for Perplexity Search names.
     const turn2Events: ProviderStreamEvent[] = [];
     for await (const ev of instance.chat!.streamTurn(request)) {
       turn2Events.push(ev);

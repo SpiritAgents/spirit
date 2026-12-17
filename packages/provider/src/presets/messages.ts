@@ -294,7 +294,6 @@ export function resolveMessagesThinkingOption(
   return undefined;
 }
 
-/** Creates opt-in Messages `chat` and `jsonSchema` capabilities over the provider contract. */
 export function createMessagesPreset(
   ctx: ProviderInstanceContext,
   options: MessagesPresetOptions = {},

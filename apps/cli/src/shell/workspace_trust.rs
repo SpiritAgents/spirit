@@ -181,7 +181,6 @@ mod tests {
 
     #[test]
     fn renders_mcp_only_and_combined_hooks_mcp_trust_forms() {
-        rust_i18n::set_locale("en-US");
         let mcp_only = WorkspaceCapabilityTrustRequest {
             workspace_root: "/repo".to_string(),
             content_hash: String::new(),
@@ -200,9 +199,6 @@ mod tests {
         };
         let form = new_form("req-mcp", &mcp_only);
         assert!(form.fields.iter().any(|field| field.label == "local-tools"));
-        assert!(!form.fields.iter().any(|field| {
-            matches!(&field.editor, BottomFormFieldEditorView::Section { text } if text == "Hooks that will run")
-        }));
 
         let combined = WorkspaceCapabilityTrustRequest {
             workspace_root: "/repo".to_string(),

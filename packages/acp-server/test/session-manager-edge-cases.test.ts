@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { afterEach, describe, it } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
@@ -19,6 +20,7 @@ import {
 } from "@spiritagent/server";
 import { ServerRpcClient } from "@spiritagent/server/client";
 
+import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
 import { AcpDaemonConnection } from "../src/daemon-client.js";
 import { SessionManager } from "../src/session-manager.js";
 import { createDaemonTestFixture } from "./fixtures/daemon-fixture.js";
@@ -31,29 +33,96 @@ afterEach(async () => {
   }
 });
 
-function chatResponse(text = "Done."): Response {
-  return new Response(
-    `data: ${JSON.stringify({
-      id: "edge",
-      object: "chat.completion.chunk",
-      created: 0,
-      model: "fixture-model",
-      choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
-    })}\n\ndata: [DONE]\n\n`,
-    { headers: { "Content-Type": "text/event-stream" } },
-  );
+function sessionInfo(sessionId: string, overrides: Partial<SessionInfo> = {}): SessionInfo {
+  return {
+    sessionId,
+    workspaceRoot: "/tmp/ws",
+    hostKind: "acp",
+    createdAt: new Date().toISOString(),
+    isBusy: false,
+    approvalLevel: "default",
+    model: "fixture-model",
+    sessionKind: "default",
+    attachmentCount: 0,
+    ...overrides,
+  };
+}
+
+function workspaceSkillMetadata(params?: Record<string, unknown>) {
+  const root = String(params?.["workspaceRoot"] ?? "");
+  const name = `skill-${path.basename(root)}`;
+  return {
+    skillEntries: [
+      {
+        enabled: true,
+        source: {
+          id: name,
+          scope: "workspace",
+          name,
+          description: `Skill for ${root}`,
+          path: path.join(root, ".agents", "skills", name, "SKILL.md"),
+        },
+      },
+    ],
+    extensionSkillEntries: [],
+  };
+}
+
+function createSessionHarness(
+  rpcCall: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  options: { workspaceRoot?: string; ensure?: () => void } = {},
+) {
+  const notifications = new Set<(notification: JsonRpcNotification) => void>();
+  const disconnectListeners = new Set<(error: Error) => void>();
+  const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
+  let connected = true;
+  const client = { isConnected: () => connected, call: rpcCall } as unknown as ServerRpcClient;
+  const ensureConnected = async () => {
+    options.ensure?.();
+    if (!connected) {
+      connected = true;
+      for (const listener of connectedListeners) await listener(client);
+    }
+    return client;
+  };
+  const daemon = {
+    onNotification(listener: (n: JsonRpcNotification) => void) {
+      notifications.add(listener);
+      return () => notifications.delete(listener);
+    },
+    onDisconnect(listener: (error: Error) => void) {
+      disconnectListeners.add(listener);
+      return () => disconnectListeners.delete(listener);
+    },
+    onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
+      connectedListeners.add(listener);
+      return () => connectedListeners.delete(listener);
+    },
+    close() {},
+    ensureConnected,
+    async call(method: string, params?: Record<string, unknown>) {
+      if (!connected) await ensureConnected();
+      return rpcCall(method, params);
+    },
+  } as unknown as AcpDaemonConnection;
+  return {
+    manager: new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: options.workspaceRoot ?? "/tmp/ws" },
+      daemon,
+    ),
+    emit(method: string, params: Record<string, unknown>) {
+      for (const listener of notifications) listener({ jsonrpc: "2.0", method, params });
+    },
+    disconnect(error: Error) {
+      connected = false;
+      for (const listener of disconnectListeners) listener(error);
+    },
+    reconnect: ensureConnected,
+  };
 }
 
 describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   it("waits for an in-flight cancel abort before submitting a new prompt so stale cancelled notifications cannot settle it", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     let releaseAbort!: () => void;
     const abortStarted = new Promise<void>((resolve) => {
       releaseAbort = resolve;
@@ -62,112 +131,66 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const submittedTurns: string[] = [];
     let activeClientTurnId: string | undefined;
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect() {
-        return () => {};
-      },
-      onConnected() {
-        return () => {};
-      },
-      close() {},
-      async ensureConnected() {
-        return {
-          isConnected: () => true,
-          call: (method: string, params?: Record<string, unknown>) =>
-            fakeDaemon.call(method, params),
-        };
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        switch (method) {
-          case "session.create":
-            return {
-              sessionId: "sess-1",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case "session.attach":
-            return {
-              session: {
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case "session.create":
+          return sessionInfo("sess-1");
+        case "session.attach":
+          return {
+            session: sessionInfo("sess-1", { attachmentCount: 1 }),
+            snapshot: {},
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case "session.runSessionStart":
+          return { ok: true };
+        case SESSION_ABORT:
+          releaseAbort();
+          await new Promise<void>((resolve) => {
+            resolveAbortRpc = resolve;
+          });
+          // Daemon broadcasts cancelled before replying to session.abort
+          emit(SESSION_TURN_FINISHED, {
+            sessionId: "sess-1",
+            stopReason: "cancelled",
+            ...(activeClientTurnId ? { clientTurnId: activeClientTurnId } : {}),
+          });
+          activeClientTurnId = undefined;
+          return { ok: true };
+        case SESSION_SUBMIT_USER_TURN: {
+          submittedTurns.push(String(params?.["text"] ?? ""));
+          const turnId =
+            typeof params?.["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+          activeClientTurnId = turnId;
+          if (submittedTurns.length === 2) {
+            queueMicrotask(() => {
+              emit(SESSION_TURN_FINISHED, {
                 sessionId: "sess-1",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case "host.loadCliMetadata":
-            return { skillEntries: [], extensionSkillEntries: [] };
-          case "session.runSessionStart":
-            return { ok: true };
-          case SESSION_ABORT:
-            releaseAbort();
-            await new Promise<void>((resolve) => {
-              resolveAbortRpc = resolve;
-            });
-            // Daemon broadcasts cancelled before replying to session.abort
-            emit(SESSION_TURN_FINISHED, {
-              sessionId: "sess-1",
-              stopReason: "cancelled",
-              ...(activeClientTurnId ? { clientTurnId: activeClientTurnId } : {}),
-            });
-            activeClientTurnId = undefined;
-            return { ok: true };
-          case SESSION_SUBMIT_USER_TURN: {
-            submittedTurns.push(String(params?.["text"] ?? ""));
-            const turnId =
-              typeof params?.["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
-            activeClientTurnId = turnId;
-            if (submittedTurns.length === 2) {
-              queueMicrotask(() => {
-                emit(SESSION_TURN_FINISHED, {
-                  sessionId: "sess-1",
-                  stopReason: "completed",
-                  ...(turnId ? { clientTurnId: turnId } : {}),
-                });
+                stopReason: "completed",
+                ...(turnId ? { clientTurnId: turnId } : {}),
               });
-            }
-            return { accepted: true };
+            });
           }
-          case SESSION_DETACH:
-            return { closed: true };
-          default:
-            return {};
+          return { accepted: true };
         }
-      },
-    } as unknown as AcpDaemonConnection;
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
 
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit } = createSessionHarness(rpcCall);
     const created = await manager.createSession("/tmp/ws", () => {});
 
-    // Start Prompt 1, then cancel it while session.abort is still in flight.
     const prompt1 = manager.runPrompt(created.sessionId, "First", [], []);
     await Promise.resolve();
     const cancelPromise = manager.cancel(created.sessionId);
     await abortStarted;
 
-    // Immediately submit Prompt 2 BEFORE session.abort has returned.
     const prompt2 = manager.runPrompt(created.sessionId, "Second", [], []);
     assert.deepEqual(submittedTurns, ["First"]);
 
-    // Now finish the earlier abort (which emits the stale `cancelled` notification).
     resolveAbortRpc();
     await cancelPromise;
 
@@ -184,9 +207,9 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as { response_format?: unknown };
       if (body.response_format) {
-        return chatResponse(JSON.stringify({ title: "Reconnect Test" }));
+        return jsonSchemaResponse({ title: "Reconnect Test" });
       }
-      return chatResponse("Reconnected reply.");
+      return response("Reconnected reply.");
     });
 
     const token = (
@@ -215,16 +238,16 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const { sessionId } = await manager.createSession(f.config.workspaceRoot, () => {});
     assert.equal(openedClients.length, 1);
 
-    // Drop the underlying WebSocket abruptly.
+    const dropped = new Promise<Error>((resolve) => {
+      daemonConn.onDisconnect(resolve);
+    });
     openedClients[0]!.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await dropped;
 
-    // Next prompt automatically reconnects and reattaches the tracked session.
     const stopReason = await manager.runPrompt(sessionId, "After drop", [], []);
     assert.equal(stopReason, "end_turn");
     assert.equal(openedClients.length, 2);
 
-    // Closing now succeeds with closeIfUnattached=true and actually removes the live session on the daemon.
     await manager.closeSession(sessionId);
     const probe = f.createConnection("probe");
     const listed = await probe.call<{ sessions: SessionInfo[] }>(SESSION_LIST, {});
@@ -236,70 +259,34 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
   it("keeps the session tracked when session.detach fails so a subsequent close or shutdown retries", async () => {
     let detachAttempts = 0;
-    const fakeDaemon = {
-      onNotification() {
-        return () => {};
-      },
-      onDisconnect() {
-        return () => {};
-      },
-      onConnected() {
-        return () => {};
-      },
-      close() {},
-      async call(method: string) {
-        switch (method) {
-          case "session.create":
-            return {
-              sessionId: "sess-retry",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case "session.attach":
-            return {
-              session: {
-                sessionId: "sess-retry",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case "host.loadCliMetadata":
-            return { skillEntries: [], extensionSkillEntries: [] };
-          case "session.runSessionStart":
-            return { ok: true };
-          case SESSION_DETACH:
-            detachAttempts += 1;
-            if (detachAttempts === 1) {
-              throw new Error("transient detach error");
-            }
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
+    const rpcCall = async (method: string) => {
+      switch (method) {
+        case "session.create":
+          return sessionInfo("sess-retry");
+        case "session.attach":
+          return {
+            session: sessionInfo("sess-retry", { attachmentCount: 1 }),
+            snapshot: {},
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case "session.runSessionStart":
+          return { ok: true };
+        case SESSION_DETACH:
+          detachAttempts += 1;
+          if (detachAttempts === 1) {
+            throw new Error("transient detach error");
+          }
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
 
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     await assert.rejects(() => manager.closeSession(sessionId), /transient detach error/);
-    // Session must still be tracked after a failed detach so retry/shutdown cleans it up.
     assert.ok(manager.getSession(sessionId));
 
     await manager.shutdown();
@@ -351,8 +338,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const first = conn.call("first.rpc");
     await initStarted;
 
-    // A second concurrent call arrives while SERVER_INITIALIZE is still in flight;
-    // it must wait for initialize + onConnected rather than firing early.
+    // Calls must wait for both server.initialize and onConnected.
     const second = conn.call("second.rpc");
     await Promise.resolve();
     assert.deepEqual(callOrder, [SERVER_INITIALIZE]);
@@ -365,16 +351,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("aborts a still-busy daemon turn after reconnect or failed cancel instead of letting the previous turn settle the new prompt", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
-    let connected = true;
     let remoteBusy = false;
     let failNextAbort = false;
     let abortCalls = 0;
@@ -384,30 +360,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-busy",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: remoteBusy,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-busy", { isBusy: remoteBusy });
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-busy",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: remoteBusy,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-busy", { isBusy: remoteBusy, attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -439,66 +395,20 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const makeClient = () =>
-      ({
-        isConnected: () => connected,
-        call: rpcCall,
-      }) as unknown as ServerRpcClient;
-
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        if (!connected) {
-          connected = true;
-          const client = makeClient();
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-          return client;
-        }
-        return makeClient();
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit, disconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
-    // 1) Start Turn 1, then drop the socket while the daemon turn is STILL running (remoteBusy = true).
     const prompt1 = manager.runPrompt(sessionId, "Turn 1", [], []);
     await Promise.resolve();
     assert.equal(remoteBusy, true);
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
     await assert.rejects(() => prompt1, /socket dropped/);
 
-    // 2) Reconnect via Turn 2: reattach sees isBusy=true, so runPrompt MUST abort Turn 1 first.
     const prompt2 = manager.runPrompt(sessionId, "Turn 2", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
     assert.equal(abortCalls, 1);
     assert.deepEqual(submittedTurns, ["Turn 1", "Turn 2"]);
 
-    // 3) Cancel Turn 2 with a failing abort: turnActive must remain true so Turn 3 aborts before submitting.
     failNextAbort = true;
     await manager.cancel(sessionId);
     assert.equal(await prompt2, "cancelled");
@@ -506,7 +416,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(remoteBusy, true);
 
     const prompt3 = manager.runPrompt(sessionId, "Turn 3", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
     assert.equal(abortCalls, 3);
     emit(SESSION_TURN_FINISHED, {
       sessionId,
@@ -519,7 +429,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("does not leak an unhandled rejection when the daemon disconnects mid-submitUserTurn", async () => {
-    const disconnectListeners = new Set<(error: Error) => void>();
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => {
       unhandled.push(reason);
@@ -529,34 +438,13 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       process.off("unhandledRejection", onUnhandled);
     });
 
-    let connected = true;
     const rpcCall = async (method: string) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-drop",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-drop");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-drop",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-drop", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -564,11 +452,8 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
         case "session.runSessionStart":
           return { ok: true };
         case SESSION_SUBMIT_USER_TURN: {
-          connected = false;
           const dropError = new Error("connection lost during submit");
-          for (const listener of disconnectListeners) {
-            listener(dropError);
-          }
+          disconnect(dropError);
           throw dropError;
         }
         case SESSION_DETACH:
@@ -578,39 +463,19 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        return { isConnected: () => connected, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, disconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     await assert.rejects(
       () => manager.runPrompt(sessionId, "Hello", [], []),
       /connection lost during submit/,
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setImmediate();
     assert.deepEqual(unhandled, []);
     await manager.shutdown();
   });
 
   it("rejects runPrompt immediately when reattach fails after disconnect instead of hanging", async () => {
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-    let connected = true;
     let failReattach = false;
     let submitCalls = 0;
 
@@ -620,33 +485,13 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
           if (failReattach) {
             throw new Error("stored session missing");
           }
-          return {
-            sessionId: "sess-gone",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-gone");
         case SESSION_ATTACH:
           if (failReattach) {
             throw new Error("session not found: sess-gone");
           }
           return {
-            session: {
-              sessionId: "sess-gone",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-gone", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -661,45 +506,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, disconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
-    // Drop the socket and make reattach fail.
-    connected = false;
     failReattach = true;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
 
     await assert.rejects(
       () => manager.runPrompt(sessionId, "Should fail", [], []),
@@ -717,65 +528,35 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     let resolveCreate!: () => void;
     const detached: Array<{ sessionId: string; closeIfUnattached: boolean }> = [];
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async call(method: string, params?: Record<string, unknown>) {
-        switch (method) {
-          case SESSION_CREATE:
-            releaseCreate();
-            await new Promise<void>((resolve) => {
-              resolveCreate = resolve;
-            });
-            return {
-              sessionId: "sess-inflight-create",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case SESSION_ATTACH:
-            return {
-              session: {
-                sessionId: "sess-inflight-create",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case SESSION_DETACH:
-            detached.push({
-              sessionId: String(params?.["sessionId"] ?? ""),
-              closeIfUnattached: Boolean(params?.["closeIfUnattached"]),
-            });
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          releaseCreate();
+          await new Promise<void>((resolve) => {
+            resolveCreate = resolve;
+          });
+          return sessionInfo("sess-inflight-create");
+        case SESSION_ATTACH:
+          return {
+            session: sessionInfo("sess-inflight-create", { attachmentCount: 1 }),
+            snapshot: {},
+          };
+        case SESSION_DETACH:
+          detached.push({
+            sessionId: String(params?.["sessionId"] ?? ""),
+            closeIfUnattached: Boolean(params?.["closeIfUnattached"]),
+          });
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
 
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager } = createSessionHarness(rpcCall);
 
     const createPromise = manager.createSession("/tmp/ws", () => {});
     await createStarted;
 
-    // Trigger shutdown while SESSION_CREATE is still pending.
     const shutdownPromise = manager.shutdown();
     await Promise.resolve();
     assert.deepEqual(detached, []);
@@ -788,43 +569,16 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("preserves turnActive when closeSession fails so a subsequent prompt still aborts the live daemon turn", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     let abortCalls = 0;
     let detachCalls = 0;
     let lastClientTurnId: string | undefined;
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-close-fail",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-close-fail");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-close-fail",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-close-fail", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -850,24 +604,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        return { isConnected: () => true, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const prompt1 = manager.runPrompt(sessionId, "First", [], []);
@@ -875,9 +612,8 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await assert.rejects(() => manager.closeSession(sessionId), /detach rejected/);
     assert.equal(await prompt1, "cancelled");
 
-    // Next prompt MUST still abort the daemon turn that remained active after failed detach.
     const prompt2 = manager.runPrompt(sessionId, "Second", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
     assert.equal(abortCalls, 1);
     emit(SESSION_TURN_FINISHED, {
       sessionId,
@@ -890,42 +626,15 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("does not cancel an in-flight prompt waiter when a superseding runPrompt fails ensureConnected", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     let failEnsureConnected = false;
     let lastClientTurnId: string | undefined;
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-no-premature-cancel",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-no-premature-cancel");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-no-premature-cancel",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-no-premature-cancel", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -943,27 +652,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
+    const { manager, emit } = createSessionHarness(rpcCall, {
+      ensure: () => {
+        if (failEnsureConnected) throw new Error("daemon temporarily unreachable");
       },
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        if (failEnsureConnected) {
-          throw new Error("daemon temporarily unreachable");
-        }
-        return { isConnected: () => true, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    });
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const prompt1 = manager.runPrompt(sessionId, "First", [], []);
@@ -975,7 +668,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       /daemon temporarily unreachable/,
     );
 
-    // Prompt 1 was never aborted on the daemon, so its waiter must still settle with its real result.
     emit(SESSION_TURN_FINISHED, {
       sessionId,
       stopReason: "completed",
@@ -987,43 +679,24 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
   it("cleans up the created daemon session via closeIfUnattached when session.attach fails", async () => {
     const detached: Array<{ sessionId: string; closeIfUnattached: boolean }> = [];
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async call(method: string, params?: Record<string, unknown>) {
-        switch (method) {
-          case SESSION_CREATE:
-            return {
-              sessionId: "sess-attach-fail",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case SESSION_ATTACH:
-            throw new Error("attach failed");
-          case SESSION_DETACH:
-            detached.push({
-              sessionId: String(params?.["sessionId"] ?? ""),
-              closeIfUnattached: Boolean(params?.["closeIfUnattached"]),
-            });
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return sessionInfo("sess-attach-fail");
+        case SESSION_ATTACH:
+          throw new Error("attach failed");
+        case SESSION_DETACH:
+          detached.push({
+            sessionId: String(params?.["sessionId"] ?? ""),
+            closeIfUnattached: Boolean(params?.["closeIfUnattached"]),
+          });
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
 
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager } = createSessionHarness(rpcCall);
 
     await assert.rejects(() => manager.createSession("/tmp/ws", () => {}), /attach failed/);
     assert.deepEqual(detached, [{ sessionId: "sess-attach-fail", closeIfUnattached: true }]);
@@ -1031,41 +704,14 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("correlates queued turns by clientTurnId so post-abort queued prompts settle without hanging", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     let lastClientTurnId: string | undefined;
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-queued",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-queued");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-queued",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-queued", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -1084,28 +730,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        return { isConnected: () => true, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const prompt = manager.runPrompt(sessionId, "Queued after abort", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
 
     // A stale notification for an unrelated turn id must be ignored.
     emit(SESSION_TURN_FINISHED, {
@@ -1114,7 +743,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       clientTurnId: "some-older-turn",
     });
 
-    // The matching turn's completion settles the queued prompt immediately.
     emit(SESSION_TURN_FINISHED, {
       sessionId,
       stopReason: "completed",
@@ -1135,30 +763,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const rpcCall = async (method: string) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-cancel-mid-submit",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-cancel-mid-submit");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-cancel-mid-submit",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-cancel-mid-submit", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -1183,27 +791,12 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        return { isConnected: () => true, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const prompt = manager.runPrompt(sessionId, "Slow submit", [], []);
     await submitStarted;
 
-    // Cancel arrives while submitUserTurn is still in flight; abort must wait for submit to land first.
     const cancelPromise = manager.cancel(sessionId);
     await Promise.resolve();
     assert.deepEqual(order, ["submit:start"]);
@@ -1216,26 +809,13 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("cleans up the daemon session with closeIfUnattached when reattach fails on session.attach after restoring from disk", async () => {
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-    let connected = true;
     let attachAttemptAfterDrop = 0;
     const detached: Array<{ sessionId: string; closeIfUnattached: boolean }> = [];
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-reattach-attach-fail",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-reattach-attach-fail");
         case SESSION_ATTACH:
           if (attachAttemptAfterDrop > 0) {
             const attempt = attachAttemptAfterDrop++;
@@ -1245,17 +825,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             throw new Error("attach failed during reattach");
           }
           return {
-            session: {
-              sessionId: "sess-reattach-attach-fail",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-reattach-attach-fail", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -1273,44 +843,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, disconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
-    connected = false;
     attachAttemptAfterDrop = 1;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
 
     await assert.rejects(
       () => manager.runPrompt(sessionId, "After drop", [], []),
@@ -1331,75 +868,45 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     let resolveDetach!: () => void;
     let createCount = 0;
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async call(method: string) {
-        switch (method) {
-          case SESSION_CREATE:
-            createCount += 1;
-            order.push(`create:${createCount}`);
-            return {
-              sessionId: "sess-reopen",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case SESSION_ATTACH:
-            order.push(`attach:${createCount}`);
-            return {
-              session: {
-                sessionId: "sess-reopen",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case "host.loadCliMetadata":
-            return { skillEntries: [], extensionSkillEntries: [] };
-          case "session.runSessionStart":
-            return { ok: true };
-          case "session.exportArchive":
-            return { llmHistory: [] };
-          case SESSION_DETACH:
-            if (createCount === 1) {
-              order.push("detach:start");
-              releaseDetachStarted();
-              await new Promise<void>((resolve) => {
-                resolveDetach = resolve;
-              });
-              order.push("detach:done");
-            }
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
+    const rpcCall = async (method: string) => {
+      switch (method) {
+        case SESSION_CREATE:
+          createCount += 1;
+          order.push(`create:${createCount}`);
+          return sessionInfo("sess-reopen");
+        case SESSION_ATTACH:
+          order.push(`attach:${createCount}`);
+          return {
+            session: sessionInfo("sess-reopen", { attachmentCount: 1 }),
+            snapshot: {},
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case "session.runSessionStart":
+          return { ok: true };
+        case "session.exportArchive":
+          return { llmHistory: [] };
+        case SESSION_DETACH:
+          if (createCount === 1) {
+            order.push("detach:start");
+            releaseDetachStarted();
+            await new Promise<void>((resolve) => {
+              resolveDetach = resolve;
+            });
+            order.push("detach:done");
+          }
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
 
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const closePromise = manager.closeSession(sessionId);
     await detachStarted;
 
-    // Concurrent loadSession arrives while closeSession's detach is still pending.
     const loadPromise = manager.loadSession(sessionId, "/tmp/ws", () => {});
     await Promise.resolve();
     assert.deepEqual(order, ["create:1", "attach:1", "detach:start"]);
@@ -1421,48 +928,18 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("preserves ownedTurnId across reconnect when snapshot.isBusy is true even if SessionInfo.isBusy is false", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
-    let connected = true;
-    let reattached = false;
+    let attaches = 0;
     const abortPayloads: Array<Record<string, unknown>> = [];
     let lastClientTurnId: string | undefined;
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-snapshot-busy",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-snapshot-busy");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-snapshot-busy",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
-            snapshot: reattached ? { isBusy: true } : { isBusy: false },
+            session: sessionInfo("sess-snapshot-busy", { attachmentCount: 1 }),
+            snapshot: { isBusy: ++attaches > 1 },
           };
         case "host.loadCliMetadata":
           return { skillEntries: [], extensionSkillEntries: [] };
@@ -1482,57 +959,19 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          reattached = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit, disconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
-    // Start an ACP-owned turn before dropping the socket so reconnect sees snapshot.isBusy = true.
     const prompt1 = manager.runPrompt(sessionId, "Before disconnect", [], []);
     await Promise.resolve();
     const firstTurnId = lastClientTurnId;
     assert.ok(firstTurnId);
 
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
     await assert.rejects(() => prompt1, /socket dropped/);
 
     const prompt2 = manager.runPrompt(sessionId, "After busy snapshot", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
     assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: firstTurnId }]);
     emit(SESSION_TURN_FINISHED, {
       sessionId,
@@ -1544,67 +983,28 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("allows retried delivery of an interaction request after releaseInteractionRequest", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
+    const deliveredApprovals: string[] = [];
+    const rpcCall = async (method: string) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return sessionInfo("sess-retry-approval");
+        case SESSION_ATTACH:
+          return {
+            session: sessionInfo("sess-retry-approval", { attachmentCount: 1 }),
+            snapshot: {},
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case "session.runSessionStart":
+          return { ok: true };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
       }
     };
 
-    const deliveredApprovals: string[] = [];
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async call(method: string) {
-        switch (method) {
-          case SESSION_CREATE:
-            return {
-              sessionId: "sess-retry-approval",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case SESSION_ATTACH:
-            return {
-              session: {
-                sessionId: "sess-retry-approval",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case "host.loadCliMetadata":
-            return { skillEntries: [], extensionSkillEntries: [] };
-          case "session.runSessionStart":
-            return { ok: true };
-          case SESSION_DETACH:
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", (_sid, event) => {
       if (event.kind === "approval-requested" && event.approval.requestId) {
         deliveredApprovals.push(event.approval.requestId);
@@ -1618,12 +1018,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       arguments: { command: "echo hi" },
     };
 
-    // First delivery is recorded and deduplicated while in flight.
     emit("runtime.event", { sessionId, event: { kind: "approval-requested", approval } });
     emit("session.snapshot", { sessionId, snapshot: { currentPendingApproval: approval } });
     assert.deepEqual(deliveredApprovals, ["req-1"]);
 
-    // After a prompt failure releases the request id, a subsequent snapshot re-delivers it.
     manager.releaseInteractionRequest(sessionId, "approval", "req-1");
     emit("session.snapshot", { sessionId, snapshot: { currentPendingApproval: approval } });
     assert.deepEqual(deliveredApprovals, ["req-1", "req-1"]);
@@ -1632,12 +1030,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("refreshes skill catalog on reconnect without deadlocking AcpDaemonConnection when the workspace changes", async () => {
-    let connectCount = 0;
+    let workspaceRoot = "/tmp/ws";
     const disconnectHandlers = new Set<(error: Error) => void>();
 
     const makeMockClient = () => {
-      connectCount += 1;
-      const attempt = connectCount;
       let isOpen = true;
       return {
         isConnected: () => isOpen,
@@ -1649,7 +1045,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
         close() {
           isOpen = false;
         },
-        async call(method: string) {
+        async call(method: string, params?: Record<string, unknown>) {
           switch (method) {
             case SERVER_INITIALIZE:
               return {
@@ -1660,50 +1056,17 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 dataDir: "",
               };
             case SESSION_CREATE:
-              return {
-                sessionId: "sess-reattach-workspace",
-                workspaceRoot: attempt === 1 ? "/tmp/ws" : "/tmp/new-ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 0,
-              };
+              return sessionInfo("sess-reattach-workspace", { workspaceRoot });
             case SESSION_ATTACH:
               return {
-                session: {
-                  sessionId: "sess-reattach-workspace",
-                  workspaceRoot: attempt === 1 ? "/tmp/ws" : "/tmp/new-ws",
-                  hostKind: "acp",
-                  createdAt: new Date().toISOString(),
-                  isBusy: false,
-                  approvalLevel: "default",
-                  model: "fixture-model",
-                  sessionKind: "default",
+                session: sessionInfo("sess-reattach-workspace", {
+                  workspaceRoot,
                   attachmentCount: 1,
-                },
+                }),
                 snapshot: {},
               };
-            case "host.loadCliMetadata": {
-              const version = attempt;
-              return {
-                skillEntries: [
-                  {
-                    enabled: true,
-                    source: {
-                      id: `skill-${version}`,
-                      scope: "workspace",
-                      name: `skill-${version}`,
-                      description: `Skill for ${version}`,
-                      path: `/tmp/ws/.agents/skills/skill-${version}/SKILL.md`,
-                    },
-                  },
-                ],
-                extensionSkillEntries: [],
-              };
-            }
+            case "host.loadCliMetadata":
+              return workspaceSkillMetadata(params);
             case SESSION_DETACH:
               return { closed: true };
             default:
@@ -1716,34 +1079,31 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     let currentClient: ServerRpcClient | undefined;
     const daemonConn = new AcpDaemonConnection({
       dataDir: "/tmp/data",
-      workspaceRoot: "/tmp/ws",
+      workspaceRoot,
       connect: async () => {
         currentClient = makeMockClient();
         return currentClient;
       },
     });
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      daemonConn,
-    );
+    const manager = new SessionManager({ spiritDataDir: "/tmp/data", workspaceRoot }, daemonConn);
 
-    const created = await manager.createSession("/tmp/ws", () => {});
+    const created = await manager.createSession(workspaceRoot, () => {});
     assert.deepEqual(
       created.enabledSkillCatalog.map((s) => s.name),
-      ["skill-1"],
+      ["skill-ws"],
     );
 
-    // Simulate a socket drop so the next call reconnects via AcpDaemonConnection.openConnection().
     currentClient?.close();
     for (const listener of disconnectHandlers) {
       listener(new Error("socket dropped"));
     }
 
-    // Must complete without deadlocking on daemon.call -> ensureConnected().
+    // Reattachment runs inside onConnected. Calling ensureConnected again would deadlock.
+    workspaceRoot = "/tmp/new-ws";
     await daemonConn.ensureConnected();
     assert.deepEqual(
       manager.getSession(created.sessionId)?.enabledSkillCatalog.map((s) => s.name),
-      ["skill-2"],
+      ["skill-new-ws"],
     );
 
     await manager.shutdown();
@@ -1751,13 +1111,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("sends clientTurnId on cancel, skips duplicate/late unscoped aborts, and ignores other clients' turnFinished", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     const abortPayloads: Array<Record<string, unknown>> = [];
     let failNextAbort = false;
     let lastClientTurnId: string | undefined;
@@ -1765,30 +1118,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-scoped-cancel",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-scoped-cancel");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-scoped-cancel",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 1,
-            },
+            session: sessionInfo("sess-scoped-cancel", { attachmentCount: 1 }),
             snapshot: {},
           };
         case "host.loadCliMetadata":
@@ -1813,31 +1146,12 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async ensureConnected() {
-        return { isConnected: () => true, call: rpcCall };
-      },
-      call: rpcCall,
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
-    // Cancel on an idle session with no owned turn must not send an unscoped session.abort.
     await manager.cancel(sessionId);
     assert.deepEqual(abortPayloads, []);
 
-    // Submit a queued turn; first cancel fails transiently so ownedTurnId must remain tracked.
     const prompt = manager.runPrompt(sessionId, "Queued ACP turn", [], []);
     await Promise.resolve();
     const submittedId = lastClientTurnId;
@@ -1848,21 +1162,18 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(await prompt, "cancelled");
     assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: submittedId }]);
 
-    // Another client's turnFinished must NOT clear ACP's unconfirmed ownedTurnId.
     emit(SESSION_TURN_FINISHED, {
       sessionId,
       stopReason: "completed",
       clientTurnId: "other-client-turn",
     });
 
-    // Retry cancel still targets submittedId (never an unscoped abort).
     await manager.cancel(sessionId);
     assert.deepEqual(abortPayloads, [
       { sessionId, clientTurnId: submittedId },
       { sessionId, clientTurnId: submittedId },
     ]);
 
-    // Subsequent duplicate cancel after successful abort is a local no-op (no unscoped abort).
     await manager.cancel(sessionId);
     assert.equal(abortPayloads.length, 2);
 
@@ -1870,46 +1181,24 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("never sends an unscoped abort after loadSession or reconnect on another client's busy session", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
-    let connected = true;
     const abortPayloads: Array<Record<string, unknown>> = [];
     let lastClientTurnId: string | undefined;
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-other-client-busy",
-            workspaceRoot: "/tmp/ws",
+          return sessionInfo("sess-other-client-busy", {
             hostKind: "cli",
-            createdAt: new Date().toISOString(),
             isBusy: true,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
             attachmentCount: 1,
-          };
+          });
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-other-client-busy",
-              workspaceRoot: "/tmp/ws",
+            session: sessionInfo("sess-other-client-busy", {
               hostKind: "cli",
-              createdAt: new Date().toISOString(),
               isBusy: true,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
               attachmentCount: 2,
-            },
+            }),
             snapshot: { isBusy: true },
           };
         case "session.exportArchive":
@@ -1930,58 +1219,20 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, emit, disconnect, reconnect } = createSessionHarness(rpcCall);
     const loaded = await manager.loadSession("sess-other-client-busy", "/tmp/ws", () => {});
 
-    // Neither cancel nor reconnect while another client is busy may emit an unscoped abort.
     await manager.cancel(loaded.sessionId);
     assert.deepEqual(abortPayloads, []);
 
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("transient drop"));
-    }
-    await fakeDaemon.ensureConnected();
+    disconnect(new Error("transient drop"));
+    await reconnect();
 
     await manager.cancel(loaded.sessionId);
     assert.deepEqual(abortPayloads, []);
 
-    // Submitting an ACP prompt queues behind Client A without aborting Client A.
     const prompt = manager.runPrompt(loaded.sessionId, "Queued ACP prompt", [], []);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await setImmediate();
     assert.deepEqual(abortPayloads, []);
     emit(SESSION_TURN_FINISHED, {
       sessionId: loaded.sessionId,
@@ -1994,43 +1245,20 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("preserves ownedTurnId across reconnect when session.attach reports queuedTurns > 0 during persist gap", async () => {
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
-
-    let connected = true;
-    let reattached = false;
+    let attaches = 0;
     const abortPayloads: Array<Record<string, unknown>> = [];
     let lastClientTurnId: string | undefined;
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-queued-reattach",
-            workspaceRoot: "/tmp/ws",
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-queued-reattach");
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-queued-reattach",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              // Simulate the daemon's persist() -> drainQueue() gap: isBusy is false while queuedTurns is 1.
-              isBusy: false,
-              queuedTurns: reattached ? 1 : 0,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
+            session: sessionInfo("sess-queued-reattach", {
+              queuedTurns: ++attaches > 1 ? 1 : 0,
               attachmentCount: 1,
-            },
+            }),
             snapshot: { isBusy: false },
           };
         case "host.loadCliMetadata":
@@ -2049,38 +1277,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          reattached = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
+    const { manager, disconnect, reconnect } = createSessionHarness(rpcCall);
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
     const prompt = manager.runPrompt(sessionId, "Queued before gap", [], []);
@@ -2088,14 +1285,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const turnId = lastClientTurnId;
     assert.ok(turnId);
 
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
     await assert.rejects(() => prompt, /socket dropped/);
 
     // Reconnect lands in the persist() -> drainQueue() gap (isBusy: false, queuedTurns: 1).
-    await fakeDaemon.ensureConnected();
+    await reconnect();
     await manager.cancel(sessionId);
     assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: turnId }]);
 
@@ -2103,67 +1297,25 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   });
 
   it("updates workspaceRoot and refreshes enabledSkillCatalog on session.workspaceChanged and reattachSessions drift", async () => {
-    const notifications = new Set<(notification: JsonRpcNotification) => void>();
-    const disconnectListeners = new Set<(error: Error) => void>();
-    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void>>();
-    const emit = (method: string, params: Record<string, unknown>) => {
-      for (const listener of notifications) {
-        listener({ jsonrpc: "2.0", method, params });
-      }
-    };
-
     const resolveSkillCalls: Array<Record<string, unknown>> = [];
     const metadataCalls: Array<Record<string, unknown>> = [];
     let currentDaemonWorkspace = "/tmp/ws-initial";
-    let connected = true;
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
       switch (method) {
         case SESSION_CREATE:
-          return {
-            sessionId: "sess-ws",
-            workspaceRoot: currentDaemonWorkspace,
-            hostKind: "acp",
-            createdAt: new Date().toISOString(),
-            isBusy: false,
-            approvalLevel: "default",
-            model: "fixture-model",
-            sessionKind: "default",
-            attachmentCount: 0,
-          };
+          return sessionInfo("sess-ws", { workspaceRoot: currentDaemonWorkspace });
         case SESSION_ATTACH:
           return {
-            session: {
-              sessionId: "sess-ws",
+            session: sessionInfo("sess-ws", {
               workspaceRoot: currentDaemonWorkspace,
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              model: "fixture-model",
-              sessionKind: "default",
               attachmentCount: 1,
-            },
+            }),
             snapshot: {},
           };
-        case "host.loadCliMetadata": {
+        case "host.loadCliMetadata":
           metadataCalls.push({ ...params });
-          const ws = String(params?.["workspaceRoot"] ?? "");
-          return {
-            skillEntries: [
-              {
-                enabled: true,
-                source: {
-                  id: `skill:${path.basename(ws)}`,
-                  name: `skill-${path.basename(ws)}`,
-                  description: `Skill for ${ws}`,
-                  path: path.join(ws, "SKILL.md"),
-                },
-              },
-            ],
-            extensionSkillEntries: [],
-          };
-        }
+          return workspaceSkillMetadata(params);
         case "host.resolveActiveSkill": {
           resolveSkillCalls.push({ ...params });
           return {
@@ -2182,40 +1334,9 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       }
     };
 
-    const fakeDaemon = {
-      onNotification(listener: (n: JsonRpcNotification) => void) {
-        notifications.add(listener);
-        return () => notifications.delete(listener);
-      },
-      onDisconnect(listener: (error: Error) => void) {
-        disconnectListeners.add(listener);
-        return () => disconnectListeners.delete(listener);
-      },
-      onConnected(listener: (client: ServerRpcClient) => Promise<void>) {
-        connectedListeners.add(listener);
-        return () => connectedListeners.delete(listener);
-      },
-      close() {},
-      async ensureConnected() {
-        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
-        if (!connected) {
-          connected = true;
-          for (const listener of connectedListeners) {
-            await listener(client);
-          }
-        }
-        return client;
-      },
-      async call(method: string, params?: Record<string, unknown>) {
-        const client = await fakeDaemon.ensureConnected();
-        return client.call(method, params);
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws-initial" },
-      fakeDaemon,
-    );
+    const { manager, emit, disconnect, reconnect } = createSessionHarness(rpcCall, {
+      workspaceRoot: "/tmp/ws-initial",
+    });
     const created = await manager.createSession("/tmp/ws-initial", () => {});
     assert.equal(created.workspaceRoot, "/tmp/ws-initial");
     assert.deepEqual(
@@ -2223,7 +1344,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       ["skill-ws-initial"],
     );
 
-    // 1. Live session.workspaceChanged updates workspaceRoot and refreshes enabledSkillCatalog.
     currentDaemonWorkspace = "/tmp/ws-live-move";
     emit(SESSION_WORKSPACE_CHANGED, {
       sessionId: created.sessionId,
@@ -2234,7 +1354,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       workLocation: "local",
       updatedAtUnixMs: Date.now(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setImmediate();
 
     assert.equal(manager.getSession(created.sessionId)?.workspaceRoot, "/tmp/ws-live-move");
     assert.deepEqual(
@@ -2242,13 +1362,9 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       ["skill-ws-live-move"],
     );
 
-    // 2. Disconnect, daemon moves session offline, reconnect reattaches and syncs workspaceRoot + skills.
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped"));
-    }
+    disconnect(new Error("socket dropped"));
     currentDaemonWorkspace = "/tmp/ws-offline-drift";
-    await fakeDaemon.ensureConnected();
+    await reconnect();
 
     assert.equal(manager.getSession(created.sessionId)?.workspaceRoot, "/tmp/ws-offline-drift");
     assert.deepEqual(
@@ -2259,7 +1375,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], "/tmp/ws-offline-drift");
     assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "project");
 
-    // 3. Moving to workspaceBinding "none" retains the binding across resolveActiveSkill and reconnect.
     const { homedir } = await import("node:os");
     const homeRoot = path.resolve(homedir());
     currentDaemonWorkspace = homeRoot;
@@ -2272,10 +1387,9 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       workLocation: "local",
       updatedAtUnixMs: Date.now(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setImmediate();
     assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
     assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
-
     assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], homeRoot);
 
     await manager.resolveActiveSkill(created.sessionId, {
@@ -2288,12 +1402,8 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(resolveSkillCalls.at(-1)?.["workspaceRoot"], homeRoot);
     assert.equal(resolveSkillCalls.at(-1)?.["workspaceBinding"], "none");
 
-    // Disconnect and reconnect while daemon remains at homeRoot (no-workspace) -> keeps "none" binding.
-    connected = false;
-    for (const listener of disconnectListeners) {
-      listener(new Error("socket dropped again"));
-    }
-    await fakeDaemon.ensureConnected();
+    disconnect(new Error("socket dropped again"));
+    await reconnect();
     assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
 
     await manager.shutdown();

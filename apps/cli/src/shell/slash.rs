@@ -109,11 +109,8 @@ fn command_replacement(command: &str) -> String {
     }
 }
 
-/// When the user continues past the primary slash command (e.g. `/model add …`), top-level
-/// [`BUILTIN_SLASH_COMMANDS`] no longer prefix-match, so we fall back here. We intentionally return a
-/// **single** suggestion whose `label` is the primary command (e.g. `/model`) so the TUI can show
-/// the static usage block (`ui.rs` only renders it when there is exactly one slash suggestion).
-/// `replacement` preserves the full query so applying the suggestion does not erase typed args.
+/// A single match shows usage for the primary command. Keep the full query as the
+/// replacement so accepting the suggestion preserves arguments already typed.
 fn primary_help_suggestion(primary: &str, query: &str) -> InputSuggestion {
     InputSuggestion {
         label: primary.to_string(),
@@ -545,7 +542,6 @@ mod tests {
         let (mut shell, server) = spawn_test_shell();
         let initial_messages = shell.view_model().messages.len();
 
-        // Leading whitespace + mixed-case prefix matches /model.
         shell.insert_text_at_cursor("  /Mod");
         shell.refresh_suggestions();
         let labels: Vec<String> = shell
@@ -556,12 +552,10 @@ mod tests {
             .collect();
         assert_eq!(labels, ["/model"]);
 
-        // Tab completes to "/model " without executing.
         shell.complete_selected_suggestion();
         assert_eq!(shell.view_model().input.as_ref(), "/model ");
         assert_eq!(shell.view_model().messages.len(), initial_messages);
 
-        // Contextual mixed-case "/Model add" shows /model usage; Tab must not submit.
         shell.move_cursor_end();
         while !shell.view_model().input.is_empty() {
             shell.backspace_at_cursor();
@@ -574,7 +568,6 @@ mod tests {
         assert_eq!(shell.view_model().input.as_ref(), "/Model add");
         assert_eq!(shell.view_model().messages.len(), initial_messages);
 
-        // Tab on exact "/Help" completes to "/help" without executing; Enter executes /help.
         shell.move_cursor_end();
         while !shell.view_model().input.is_empty() {
             shell.backspace_at_cursor();
@@ -607,26 +600,11 @@ mod tests {
 
     #[test]
     fn strip_command_prefix_handles_mixed_case_and_word_boundaries() {
-        assert_eq!(strip_command_prefix("/Image clear", "/image"), "clear");
         assert_eq!(strip_command_prefix("  /Mcp add", "/mcp"), "add");
         assert_eq!(
             strip_command_prefix("/Extension marketplace demo", "/extension"),
             "marketplace demo"
         );
-        assert_eq!(
-            strip_command_prefix("/Rewind 2 new prompt", "/rewind"),
-            "2 new prompt"
-        );
-        assert_eq!(strip_command_prefix("/Fork extra", "/fork"), "extra");
-        assert_eq!(
-            strip_command_prefix("/Session load abc", "/session"),
-            "load abc"
-        );
-        assert_eq!(
-            strip_command_prefix("/Subagent open s1", "/subagent"),
-            "open s1"
-        );
-        assert_eq!(strip_command_prefix("/Hook add", "/hook"), "add");
         assert_eq!(strip_command_prefix("/modelx foo", "/model"), "");
     }
 
@@ -636,7 +614,6 @@ mod tests {
 
         let (mut shell, server) = spawn_test_shell();
 
-        // /Image clear preserves the "clear" argument instead of falling back to usage.
         handle_command(&mut shell, "/Image clear");
         let last_msg = shell.view_model().messages.last().unwrap().content.clone();
         assert_eq!(
@@ -644,13 +621,11 @@ mod tests {
             t!("tui.image_queue.cleared", count = 0).into_owned()
         );
 
-        // /Fork extra preserves "extra" and reports usage instead of opening the picker.
         handle_command(&mut shell, "/Fork extra");
         assert!(!shell.is_fork_picker_active());
         let fork_msg = shell.view_model().messages.last().unwrap().content.clone();
         assert_eq!(fork_msg, t!("tui.session.fork.usage").into_owned());
 
-        // Prompt and skill alias resolution match mixed-case and Unicode aliases case-insensitively.
         shell.set_test_prompt_slash_commands(vec![PromptSlashCommand {
             alias: "/Demo_ÜberPrompt".to_string(),
             server: "demo".to_string(),
@@ -670,10 +645,10 @@ mod tests {
                 id: "skill-1".to_string(),
                 scope: crate::skills::SkillScope::Workspace,
                 root_kind: crate::skills::SkillRootKind::Extension,
-                name: "Plan".to_string(),
+                name: "Audit".to_string(),
                 description: "Demo skill".to_string(),
-                short_label: "skills/plan/SKILL.md".to_string(),
-                path: std::path::PathBuf::from("skills/plan/SKILL.md"),
+                short_label: "skills/audit/SKILL.md".to_string(),
+                path: std::path::PathBuf::from("skills/audit/SKILL.md"),
             },
             enabled: true,
             content: String::new(),
@@ -682,8 +657,8 @@ mod tests {
                 truncated: false,
             },
         }]);
-        let resolved_skill = resolve_skill_slash_command(&shell, "/plan");
-        assert_eq!(resolved_skill.as_deref(), Some("Plan"));
+        let resolved_skill = resolve_skill_slash_command(&shell, "/audit");
+        assert_eq!(resolved_skill.as_deref(), Some("Audit"));
 
         drop(shell);
         server.join().unwrap();

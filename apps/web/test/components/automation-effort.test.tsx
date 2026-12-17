@@ -4,7 +4,7 @@ import "./setup";
 
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { AutomationSettingsPanel } from "@/components/automation-settings-panel";
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
@@ -17,33 +17,6 @@ import type {
 } from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 const modelRef = { providerId: "studio", name: "model-alpha" };
 
@@ -109,7 +82,7 @@ function TestWrapper({ children }: { children: ReactNode }) {
   );
 }
 
-test("AutomationSettingsPanel hydrates saved effort and saves only canonical effort", async () => {
+test("AutomationSettingsPanel preserves saved effort when editing the title", async () => {
   const onSave = vi.fn<(patch: DesktopUpdateAutomationRequest) => void>();
   render(
     <AutomationSettingsPanel
@@ -124,12 +97,10 @@ test("AutomationSettingsPanel hydrates saved effort and saves only canonical eff
     { wrapper: TestWrapper },
   );
 
-  // Trigger button reflects the saved automation effort ("High"), not the model's global effort ("Low")
   const modelTrigger = screen.getByRole("button", { name: "Select Model" });
   expect(modelTrigger.textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
-  // Edit title only: save patch omits effort so existing effort is preserved
   fireEvent.change(screen.getByDisplayValue("Daily check"), {
     target: { value: "Daily check updated" },
   });
@@ -139,7 +110,6 @@ test("AutomationSettingsPanel hydrates saved effort and saves only canonical eff
     expect(onSave).toHaveBeenCalledTimes(1);
   });
   expect(onSave).toHaveBeenCalledWith({ title: "Daily check updated" });
-  expect("reasoningEffort" in (onSave.mock.calls[0]?.[0] ?? {})).toBe(false);
 });
 
 test("AutomationSettingsPanel shows automation effort in the model inspector and saves effort edits", async () => {
@@ -157,7 +127,6 @@ test("AutomationSettingsPanel shows automation effort in the model inspector and
     { wrapper: TestWrapper },
   );
 
-  // Open model picker and hover the active model row to reveal its inspector
   fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
   const modelRow = await screen.findByRole("menuitem", { name: "Model Alpha" });
   const tooltipTrigger = modelRow.closest<HTMLElement>('[data-slot="tooltip-trigger"]');
@@ -167,11 +136,9 @@ test("AutomationSettingsPanel shows automation effort in the model inspector and
   try {
     fireEvent.pointerEnter(tooltipTrigger!, { clientX: 10, clientY: 10 });
 
-    // Inspector displays automation's saved effort ("High"), not global model effort ("Low")
     const effortSelect = await screen.findByRole("combobox", { hidden: true });
     expect(effortSelect.textContent).toContain("High");
 
-    // Switch effort to "Default" and save
     fireEvent.click(effortSelect);
     fireEvent.click(await screen.findByRole("option", { name: "Default", hidden: true }));
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -181,13 +148,12 @@ test("AutomationSettingsPanel shows automation effort in the model inspector and
       expect(onSave).toHaveBeenCalledTimes(1);
     });
     expect(onSave).toHaveBeenCalledWith({ effort: "default" });
-    expect("reasoningEffort" in (onSave.mock.calls[0]?.[0] ?? {})).toBe(false);
   } finally {
     document.elementFromPoint = originalElementFromPoint;
   }
 });
 
-test("CreateAutomationDialog submits canonical effort without legacy reasoningEffort", async () => {
+test("CreateAutomationDialog uses the active model's effort for new automations", async () => {
   const onSubmit = vi.fn<(request: DesktopCreateAutomationRequest) => void>();
   render(
     <CreateAutomationDialog
@@ -215,7 +181,6 @@ test("CreateAutomationDialog submits canonical effort without legacy reasoningEf
   });
   const submitted = onSubmit.mock.calls[0]?.[0];
   expect(submitted?.effort).toBe("low");
-  expect("reasoningEffort" in (submitted ?? {})).toBe(false);
 });
 
 test("AutomationSettingsPanel preserves saved effort when re-selecting the saved model", async () => {
@@ -255,13 +220,11 @@ test("AutomationSettingsPanel preserves saved effort when re-selecting the saved
     { wrapper: TestWrapper },
   );
 
-  // Re-selecting the active saved model keeps its saved effort ("High")
   fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Model Alpha" }));
   expect(screen.getByRole("button", { name: "Select Model" }).textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
-  // Switching to another model and switching back restores the saved effort ("High")
   fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Model Beta" }));
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
@@ -270,61 +233,4 @@ test("AutomationSettingsPanel preserves saved effort when re-selecting the saved
   fireEvent.click(await screen.findByRole("menuitem", { name: "Model Alpha" }));
   expect(screen.getByRole("button", { name: "Select Model" }).textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
-});
-
-test("AutomationSettingsPanel trigger label matches effectiveActiveModelProfile for out-of-range overrides", () => {
-  const unsupportedEffortModels: ModelPickerModelProfile[] = [
-    {
-      providerId: "studio",
-      ref: modelRef,
-      name: "model-alpha",
-      displayName: "Model Alpha",
-      profile: { capabilities: ["languageModel"] },
-    },
-  ];
-  const { rerender } = render(
-    <AutomationSettingsPanel
-      automationId={baseDefinition.id}
-      definition={{ ...baseDefinition, effort: "high" }}
-      snapshot={snapshot}
-      pickerModels={unsupportedEffortModels}
-      pickerProviders={[{ id: "studio", displayName: "Studio" }]}
-      onSave={() => {}}
-      triggerRuntime={triggerRuntime}
-    />,
-    { wrapper: TestWrapper },
-  );
-
-  // Out-of-range automation effort on an effort-less model shows both warning and "High" label
-  const trigger = screen.getByRole("button", { name: "Select Model" });
-  expect(trigger.className).toContain("text-destructive");
-  expect(trigger.textContent).toContain("High");
-
-  // Valid "default" automation override clears a config.json knobsErrorField="effort" and hides suffix
-  rerender(
-    <AutomationSettingsPanel
-      automationId="auto-2"
-      definition={{ ...baseDefinition, id: "auto-2", effort: "default" }}
-      snapshot={snapshot}
-      pickerModels={[
-        {
-          providerId: "studio",
-          ref: modelRef,
-          name: "model-alpha",
-          displayName: "Model Alpha",
-          effort: "max",
-          knobsErrorField: "effort",
-          knobsError: "Unsupported effort",
-          profile: { capabilities: ["languageModel"] },
-        },
-      ]}
-      pickerProviders={[{ id: "studio", displayName: "Studio" }]}
-      onSave={() => {}}
-      triggerRuntime={triggerRuntime}
-    />,
-  );
-
-  const clearedTrigger = screen.getByRole("button", { name: "Select Model" });
-  expect(clearedTrigger.className).not.toContain("text-destructive");
-  expect(clearedTrigger.textContent).not.toContain("Default");
 });

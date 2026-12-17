@@ -81,24 +81,33 @@ function makeChecks(
   };
 }
 
+function renderDetailLoader(overrides: Partial<Parameters<typeof usePrDetailLoader>[0]>) {
+  const options: Parameters<typeof usePrDetailLoader>[0] = {
+    getGitHubPullRequestDetail: async (request) => makeDetail({ number: request.number }),
+    getGitHubPullRequestConversation: async () => makeConversation(),
+    getGitHubPullRequestFiles: async () => makeFiles(),
+    getGitHubPullRequestCommits: async () => makeCommits(),
+    getGitHubPullRequestChecks: async () => makeChecks(),
+    onBranchResultChange: vi.fn(),
+    onError: vi.fn(),
+    refreshAuthStatus: async () => {},
+    ...overrides,
+  };
+  return renderHook(() => usePrDetailLoader(options));
+}
+
 test("usePrDetailLoader loads full bundle and updates branch summary", async () => {
   const detail = makeDetail();
   const onBranchResultChange = vi.fn();
   const onError = vi.fn();
   const refreshAuthStatus = vi.fn(async () => {});
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: vi.fn(async () => detail),
-      getGitHubPullRequestConversation: vi.fn(async () => makeConversation()),
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: vi.fn(async () => makeChecks()),
-      onBranchResultChange,
-      onError,
-      refreshAuthStatus,
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestDetail: vi.fn(async () => detail),
+    onBranchResultChange,
+    onError,
+    refreshAuthStatus,
+  });
 
   await act(async () => {
     await result.current.loadPullRequestBundle({ owner: "example", repo: "project", number: 42 });
@@ -137,18 +146,11 @@ test("usePrDetailLoader preserves bundle on background error and clears on foreg
   const onError = vi.fn();
   const refreshAuthStatus = vi.fn(async () => {});
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: getDetail,
-      getGitHubPullRequestConversation: vi.fn(async () => makeConversation()),
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: vi.fn(async () => makeChecks()),
-      onBranchResultChange: vi.fn(),
-      onError,
-      refreshAuthStatus,
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestDetail: getDetail,
+    onError,
+    refreshAuthStatus,
+  });
 
   const request = { owner: "example", repo: "project", number: 42 };
   await act(async () => {
@@ -208,18 +210,10 @@ test("usePrDetailLoader appends paginated checks and conversation pages", async 
       }),
     );
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: vi.fn(async () => makeDetail()),
-      getGitHubPullRequestConversation: getConversation,
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: getChecks,
-      onBranchResultChange: vi.fn(),
-      onError: vi.fn(),
-      refreshAuthStatus: vi.fn(async () => {}),
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestConversation: getConversation,
+    getGitHubPullRequestChecks: getChecks,
+  });
 
   const request = { owner: "example", repo: "project", number: 42 };
   await act(async () => {
@@ -257,18 +251,9 @@ test("usePrDetailLoader clears loading flags when clearBundle cancels an in-flig
   const firstDetail = createDeferred<GitHubPullRequestDetail>();
   const getDetail = vi.fn().mockReturnValueOnce(firstDetail.promise);
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: getDetail,
-      getGitHubPullRequestConversation: vi.fn(async () => makeConversation()),
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: vi.fn(async () => makeChecks()),
-      onBranchResultChange: vi.fn(),
-      onError: vi.fn(),
-      refreshAuthStatus: vi.fn(async () => {}),
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestDetail: getDetail,
+  });
 
   const req = { owner: "example", repo: "project", number: 42 };
   let firstPromise!: Promise<void>;
@@ -303,18 +288,9 @@ test("usePrDetailLoader clears loading flags when a background refresh supersede
     .mockReturnValueOnce(foregroundDetail.promise)
     .mockReturnValueOnce(backgroundDetail.promise);
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: getDetail,
-      getGitHubPullRequestConversation: vi.fn(async () => makeConversation()),
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: vi.fn(async () => makeChecks()),
-      onBranchResultChange: vi.fn(),
-      onError: vi.fn(),
-      refreshAuthStatus: vi.fn(async () => {}),
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestDetail: getDetail,
+  });
 
   const req = { owner: "example", repo: "project", number: 42 };
   let foregroundPromise!: Promise<void>;
@@ -367,18 +343,10 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
     .mockResolvedValueOnce(makeConversation({ hasMore: true, nextTimelinePage: 3 }))
     .mockReturnValueOnce(freshConversationPage.promise);
 
-  const { result } = renderHook(() =>
-    usePrDetailLoader({
-      getGitHubPullRequestDetail: vi.fn(async (req) => makeDetail({ number: req.number })),
-      getGitHubPullRequestConversation: getConversation,
-      getGitHubPullRequestFiles: vi.fn(async () => makeFiles()),
-      getGitHubPullRequestCommits: vi.fn(async () => makeCommits()),
-      getGitHubPullRequestChecks: getChecks,
-      onBranchResultChange: vi.fn(),
-      onError: vi.fn(),
-      refreshAuthStatus: vi.fn(async () => {}),
-    }),
-  );
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestConversation: getConversation,
+    getGitHubPullRequestChecks: getChecks,
+  });
 
   const req1 = { owner: "example", repo: "project", number: 1 };
   const req2 = { owner: "example", repo: "project", number: 2 };
@@ -387,7 +355,6 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
     await result.current.loadPullRequestBundle(req1);
   });
 
-  // Start pagination on PR #1 and leave both requests pending.
   let staleChecksPromise!: Promise<void>;
   let staleConversationPromise!: Promise<void>;
   act(() => {
@@ -397,14 +364,12 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // A background refresh bumps generation and must immediately clear pagination guards/spinners.
   await act(async () => {
     await result.current.loadPullRequestBundle(req2, { background: true });
   });
   assert.equal(result.current.loadingMoreChecks, false);
   assert.equal(result.current.loadingMoreConversation, false);
 
-  // Start pagination on the new generation while PR #1's pagination promises are still pending.
   let freshChecksPromise!: Promise<void>;
   let freshConversationPromise!: Promise<void>;
   act(() => {
@@ -414,7 +379,7 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // Settling the stale PR #1 pagination must NOT clear the active PR #2 pagination guards/spinners.
+  // Settling the stale PR #1 pagination must not clear the active PR #2 pagination guards/spinners.
   await act(async () => {
     staleChecksPage.resolve(makeChecks({ hasMore: false, checks: [] }));
     staleConversationPage.resolve(makeConversation({ hasMore: false, items: [] }));
@@ -424,7 +389,6 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // Settling the active PR #2 pagination appends cleanly and clears the spinners.
   await act(async () => {
     freshChecksPage.resolve(
       makeChecks({

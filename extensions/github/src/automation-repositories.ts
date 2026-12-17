@@ -43,7 +43,6 @@ function mapRepositoryItem(
   };
 }
 
-/** owner/repo (e.g. microsoft/vscode) uses a repo: qualifier; otherwise a global search. An empty string falls back to the current user's repositories. */
 export function buildAutomationRepositorySearchQuery(query: string, login: string): string {
   const trimmed = query.trim();
   if (!trimmed) {

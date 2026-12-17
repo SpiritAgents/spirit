@@ -23,28 +23,15 @@ function createTestHarness(
   } = {},
 ) {
   let nextId = 1;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextId++,
-    reserveMessageId: (id) => {
-      if (id >= nextId) nextId = id + 1;
-    },
-  });
-
-  const runtimeState = {
-    history: initial.history ?? [],
-    pendingAssistantText: initial.pendingAssistantText ?? "",
-    pendingApproval: initial.pendingApproval,
-    isBusy: initial.isBusy ?? false,
-  };
+  const timeline = new DesktopMessageTimeline({ allocateMessageId: () => nextId++ });
+  const history = initial.history ?? [];
 
   const fakeRuntime = {
-    history: () => runtimeState.history,
-    pendingAssistantText: () => runtimeState.pendingAssistantText,
-    currentPendingApproval: () => runtimeState.pendingApproval,
+    history: () => history,
+    pendingAssistantText: () => initial.pendingAssistantText ?? "",
+    currentPendingApproval: () => initial.pendingApproval,
     currentPendingQuestions: () => undefined,
-    takeCompletedTurnResult: () => undefined,
-    isBusy: () => runtimeState.isBusy,
-    consumeDeferredContextUsage: () => undefined,
+    isBusy: () => initial.isBusy ?? false,
   } as unknown as RemoteDesktopRuntime;
 
   const orchestrator = new DesktopRuntimeEventOrchestrator({
@@ -56,7 +43,7 @@ function createTestHarness(
     dispatchExtensionEvent: () => {},
   });
 
-  return { timeline, runtimeState, orchestrator };
+  return { timeline, history, orchestrator };
 }
 
 describe("DesktopRuntimeEventOrchestrator", () => {
@@ -88,68 +75,47 @@ describe("DesktopRuntimeEventOrchestrator", () => {
       ["assistant", "", "call-1"],
     ]);
 
-    // Calling again is idempotent and does not duplicate the prefix.
     orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
     expect(timeline.toMessages()).toHaveLength(3);
   });
 
-  it("does not pull a stale assistant reply from a previous turn when awaiting approval", () => {
-    const pendingApproval: RuntimePendingApproval<DesktopToolRequest> = {
-      toolCallId: "call-2",
-      toolName: "shell",
-      request: { name: "shell", command: "ls", reason: "List files" },
-      prompt: {
-        kind: "tool",
-        request: { kind: "shell", command: "ls", reason: "List files", terminal: "zsh" },
-      },
-    };
-    const { timeline, orchestrator } = createTestHarness({
-      history: [
-        textMsg("user", "Turn 1"),
-        textMsg("assistant", "Previous turn answer"),
-        textMsg("user", "Turn 2"),
-      ],
-      pendingApproval,
-    });
-
-    timeline.beginUserTurn("Turn 2");
-    orchestrator.syncPendingToolStates();
-    orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
-
-    const messages = timeline.toMessages();
-    expect(messages.map((m) => [m.role, m.content, m.tool?.toolCallId])).toEqual([
-      ["user", "Turn 2", undefined],
-      ["assistant", "", "call-2"],
-    ]);
-  });
-
-  it("uses live pendingAssistantText when awaiting interactive approval", () => {
-    const pendingApproval: RuntimePendingApproval<DesktopToolRequest> = {
-      toolCallId: "call-3",
-      toolName: "shell",
-      request: { name: "shell", command: "pnpm test", reason: "Run tests" },
-      prompt: {
-        kind: "tool",
-        request: { kind: "shell", command: "pnpm test", reason: "Run tests", terminal: "zsh" },
-      },
-    };
-    const { timeline, orchestrator } = createTestHarness({
-      history: [textMsg("user", "Run tests")],
-      pendingAssistantText: "Running the test suite now.",
-      pendingApproval,
-    });
-
-    timeline.beginUserTurn("Run tests");
-    orchestrator.syncPendingToolStates();
-    orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
-
-    const messages = timeline.toMessages();
-    expect(messages.map((m) => [m.role, m.content, m.tool?.toolCallId])).toEqual([
-      ["user", "Run tests", undefined],
-      ["assistant", "Running the test suite now.", undefined],
-      ["assistant", "", "call-3"],
-    ]);
-  });
+  it.each(["", "Running the test suite now."])(
+    "uses only the current turn's live preamble while waiting for approval (%s)",
+    (pendingAssistantText) => {
+      const approval: RuntimePendingApproval<DesktopToolRequest> = {
+        toolCallId: "call-2",
+        toolName: "shell",
+        request: { name: "shell", command: "pnpm test", reason: "Run tests" },
+        prompt: {
+          kind: "tool",
+          request: { kind: "shell", command: "pnpm test", reason: "Run tests", terminal: "zsh" },
+        },
+      };
+      const { timeline, orchestrator } = createTestHarness({
+        history: [
+          textMsg("user", "Turn 1"),
+          textMsg("assistant", "Previous turn answer"),
+          textMsg("user", "Run tests"),
+        ],
+        pendingAssistantText,
+        pendingApproval: approval,
+      });
+      timeline.beginUserTurn("Run tests");
+      orchestrator.applyCompletedTurnResult({
+        kind: "requires-approval",
+        approval,
+        requestTrace: [],
+        toolExecutions: [],
+        compactions: [],
+      });
+      expect(timeline.snapshot()[0].completedAt).toBeUndefined();
+      expect(timeline.toMessages().map((m) => m.tool?.toolCallId ?? m.content)).toEqual([
+        "Run tests",
+        ...(pendingAssistantText ? [pendingAssistantText] : []),
+        "call-2",
+      ]);
+    },
+  );
 
   it("preserves resultDetail and resultDetailTone on background-task-notification events", () => {
     const { timeline, orchestrator } = createTestHarness();
@@ -190,105 +156,44 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     expect(tool?.resultDetailTone).toBe("failed");
   });
 
-  it("syncs a round-2+ unsynced preamble when the tail row is an empty after-tools thinking placeholder", () => {
-    const { timeline, runtimeState, orchestrator } = createTestHarness({
-      history: [textMsg("user", "Run check"), textMsg("assistant", "First preamble.")],
-      isBusy: true,
-    });
-
-    timeline.beginUserTurn("Run check");
-    orchestrator.applyRuntimeHostEvents([
-      { kind: "assistant-chunk", text: "First preamble." },
-      {
-        kind: "tool-call-started",
+  it.each([undefined, "Comparing results…"])(
+    "inserts the next preamble after a tool with an empty or finalized thinking row (%s)",
+    (thinking) => {
+      const { timeline, history, orchestrator } = createTestHarness({
+        history: [textMsg("user", "Run check"), textMsg("assistant", "First preamble.")],
+        isBusy: true,
+      });
+      const call = {
         toolCallId: "call-1",
         toolName: "read_file",
         request: { name: "read_file", path: "a.ts" },
-      },
-      {
-        kind: "tool-execution-finished",
-        execution: {
-          toolCallId: "call-1",
-          toolName: "read_file",
-          request: { name: "read_file", path: "a.ts" },
-          output: "ok",
-          failed: false,
-        },
-      },
-    ]);
-
-    // After tool-execution-finished, the tail is an empty after-tools thinking placeholder.
-    const beforeSync = timeline.toMessages();
-    const tail = beforeSync[beforeSync.length - 1];
-    expect(tail?.role).toBe("assistant");
-    expect(tail?.content).toBe("");
-    expect(tail?.tool).toBeUndefined();
-
-    runtimeState.history = [
-      textMsg("user", "Run check"),
-      textMsg("assistant", "First preamble."),
-      textMsg("assistant", "Second round preamble."),
-    ];
-
-    orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
-
-    const texts = timeline
-      .toMessages()
-      .filter((m) => m.role === "assistant" && !m.tool && m.content.trim().length > 0)
-      .map((m) => m.content);
-    expect(texts).toEqual(["First preamble.", "Second round preamble."]);
-  });
-
-  it("syncs a round-2+ unsynced preamble when the tail row is a finalized thinking-only row", () => {
-    const { timeline, runtimeState, orchestrator } = createTestHarness({
-      history: [textMsg("user", "Inspect"), textMsg("assistant", "Step 1.")],
-      isBusy: true,
-    });
-
-    timeline.beginUserTurn("Inspect");
-    orchestrator.applyRuntimeHostEvents([
-      { kind: "assistant-chunk", text: "Step 1." },
-      {
-        kind: "tool-call-started",
-        toolCallId: "call-1",
-        toolName: "read_file",
-        request: { name: "read_file", path: "a.ts" },
-      },
-      {
-        kind: "tool-execution-finished",
-        execution: {
-          toolCallId: "call-1",
-          toolName: "read_file",
-          request: { name: "read_file", path: "a.ts" },
-          output: "ok",
-          failed: false,
-        },
-      },
-      {
-        kind: "assistant-thinking-segment-finalized",
-        text: "Comparing results...",
-        placement: "after-stream",
-      },
-    ]);
-
-    const beforeSync = timeline.toMessages();
-    const tail = beforeSync[beforeSync.length - 1];
-    expect(tail?.role).toBe("assistant");
-    expect(tail?.content).toBe("");
-    expect(tail?.aux?.thinking).toBe("Comparing results...");
-
-    runtimeState.history = [
-      textMsg("user", "Inspect"),
-      textMsg("assistant", "Step 1."),
-      textMsg("assistant", "Step 2 preamble."),
-    ];
-
-    orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
-
-    const texts = timeline
-      .toMessages()
-      .filter((m) => m.role === "assistant" && !m.tool && m.content.trim().length > 0)
-      .map((m) => m.content);
-    expect(texts).toEqual(["Step 1.", "Step 2 preamble."]);
-  });
+      } as const;
+      timeline.beginUserTurn("Run check");
+      orchestrator.applyRuntimeHostEvents([
+        { kind: "assistant-chunk", text: "First preamble." },
+        { kind: "tool-call-started", ...call },
+        { kind: "tool-execution-finished", execution: { ...call, output: "ok", failed: false } },
+      ]);
+      if (thinking) {
+        orchestrator.applyRuntimeHostEvents([
+          {
+            kind: "assistant-thinking-segment-finalized",
+            text: thinking,
+            placement: "after-stream",
+          },
+        ]);
+      }
+      const tail = timeline.toMessages().at(-1);
+      expect(tail).toMatchObject({ role: "assistant", content: "" });
+      expect(tail?.tool).toBeUndefined();
+      expect(tail?.aux?.thinking).toBe(thinking);
+      history.push(textMsg("assistant", "Second round preamble."));
+      orchestrator.syncAssistantPrefixFromHistoryBeforeToolRow();
+      const texts = timeline
+        .toMessages()
+        .filter((message) => message.role === "assistant" && !message.tool && message.content)
+        .map((message) => message.content);
+      expect(texts).toEqual(["First preamble.", "Second round preamble."]);
+    },
+  );
 });

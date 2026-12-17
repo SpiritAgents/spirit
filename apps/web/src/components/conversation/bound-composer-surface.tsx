@@ -65,11 +65,6 @@ export type BoundComposerSurfaceProps = BoundComposerSurfaceLayoutProps & {
   richInputRef: RefObject<ComposerRichInputHandle | null>;
 };
 
-/**
- * Wires shared DesktopRuntime, DesktopSnapshot, and pane composer callbacks into
- * `<ComposerSurface>` so docked and fullscreen floating composers keep identical behavior
- * while retaining separate layout/morph shells.
- */
 export function buildBoundComposerSurfaceProps({
   runtime,
   snapshot,

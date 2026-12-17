@@ -27,8 +27,6 @@ export function buildMarketplaceEntryFromDump(
     name: dump.name,
     version: dump.version,
     source: options.source,
-    // The dump icon is install-dir-relative; the entry re-points it at the
-    // content directory inside the registry root.
     ...(dump.icon ? { icon: `extensions/${dump.name}/${dump.icon}` } : {}),
     displayName: dump.displayName,
     description: dump.description,

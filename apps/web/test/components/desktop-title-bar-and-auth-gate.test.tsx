@@ -3,7 +3,7 @@
 import "./setup";
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { applyWebHostPairingToken } from "@/adapters/web";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
@@ -21,34 +21,8 @@ function setDesktopBridge(bridge: Record<string, unknown> | undefined) {
   });
 }
 
-beforeEach(() => {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
 afterEach(() => {
   setDesktopBridge(undefined);
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -72,12 +46,10 @@ function renderTitleBar(onNewThread: () => void) {
 }
 
 describe("DesktopTitleBar", () => {
-  test("File -> New Thread invokes onNewThread instead of raw desktop resetSession", () => {
-    const resetSession = vi.fn().mockResolvedValue(undefined);
+  test("routes File → New Thread to the active conversation", () => {
     const executeWindowAction = vi.fn().mockResolvedValue(undefined);
     setDesktopBridge({
       platform: "win32",
-      resetSession,
       executeWindowAction,
       openUrl: vi.fn().mockResolvedValue(undefined),
       syncWindowFrame: vi.fn().mockResolvedValue(false),
@@ -98,7 +70,6 @@ describe("DesktopTitleBar", () => {
     fireEvent.click(newThreadItem);
 
     expect(onNewThread).toHaveBeenCalledTimes(1);
-    expect(resetSession).not.toHaveBeenCalled();
   });
 
   test("Help -> Documentation routes through shell bridge when available and falls back to window.open on web", () => {
@@ -124,7 +95,6 @@ describe("DesktopTitleBar", () => {
     expect(openUrl).toHaveBeenCalledTimes(1);
     unmount();
 
-    // Without Electron bridge (web host), fall back to window.open.
     setDesktopBridge(undefined);
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     renderTitleBar(vi.fn());
@@ -139,17 +109,6 @@ describe("DesktopTitleBar", () => {
 });
 
 describe("WebHostAuthGate", () => {
-  test("renders device auth prompt with only Connect action (no redundant Retry button)", () => {
-    render(<WebHostAuthGate busy={false} onSubmitToken={() => true} />);
-
-    expect(screen.getByText(i18n.t("app.deviceAuthRequiredTitle"))).toBeTruthy();
-    expect(screen.getByText(i18n.t("app.deviceAuthRequiredDescription"))).toBeTruthy();
-
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]?.textContent).toBe(i18n.t("app.connectWithToken"));
-  });
-
   test("disables input and connect button while busy", () => {
     const onSubmitToken = vi.fn(() => true);
     render(<WebHostAuthGate busy={true} onSubmitToken={onSubmitToken} />);

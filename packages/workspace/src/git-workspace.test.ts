@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import {
   checkoutWorkspaceGitBranch,
+  commitWorkspaceChanges,
   mergeWorktreeBranchToMain,
   pushWorkspaceGitBranch,
 } from "./git.js";
@@ -33,65 +34,26 @@ async function runGit(cwd: string, args: string[]): Promise<void> {
   await execFileAsync("git", args, { cwd, windowsHide: true });
 }
 
-test("readGitWorkspaceSnapshot and checkoutWorkspaceGitBranch work in a temp repository", async () => {
-  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-"));
-
-  try {
-    await runGit(repoRoot, ["init"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
-    await writeFile(join(repoRoot, "README.md"), "# hello\n");
-    await runGit(repoRoot, ["add", "README.md"]);
-    await runGit(repoRoot, ["commit", "-m", "init"]);
-    const { stdout: defaultBranchOutput } = await execFileAsync(
-      "git",
-      ["branch", "--show-current"],
-      {
-        cwd: repoRoot,
-        windowsHide: true,
-      },
-    );
-    const defaultBranch = defaultBranchOutput.trim();
-    await runGit(repoRoot, ["branch", "feature-a"]);
-    await runGit(repoRoot, ["checkout", "-b", "feature-b"]);
-
-    const snapshotBefore = await readGitWorkspaceSnapshot(repoRoot);
-    assert.equal(snapshotBefore.isRepository, true);
-    assert.equal(snapshotBefore.branch, "feature-b");
-    assert.deepEqual(snapshotBefore.branches, ["feature-b", "feature-a", defaultBranch]);
-
-    const snapshotAfter = await checkoutWorkspaceGitBranch(repoRoot, "feature-a");
-    assert.equal(snapshotAfter.branch, "feature-a");
-    assert.equal(snapshotAfter.branches[0], "feature-a");
-  } finally {
-    await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  }
-});
+async function initRepo(repoRoot: string, cwd = repoRoot): Promise<void> {
+  await runGit(cwd, ["init", "-b", "main", repoRoot]);
+  await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
+  await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+}
 
 test("checkoutWorkspaceGitBranch throws GitCheckoutBlockedError when local changes block checkout", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-blocked-"));
 
   try {
-    await runGit(repoRoot, ["init"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await initRepo(repoRoot);
     await writeFile(join(repoRoot, "README.md"), "v1\n");
     await runGit(repoRoot, ["add", "README.md"]);
     await runGit(repoRoot, ["commit", "-m", "init"]);
-    const { stdout: defaultBranchOutput } = await execFileAsync(
-      "git",
-      ["branch", "--show-current"],
-      {
-        cwd: repoRoot,
-        windowsHide: true,
-      },
-    );
-    const defaultBranch = defaultBranchOutput.trim();
     await runGit(repoRoot, ["checkout", "-b", "other"]);
     await writeFile(join(repoRoot, "README.md"), "v2\n");
     await runGit(repoRoot, ["add", "README.md"]);
     await runGit(repoRoot, ["commit", "-m", "other"]);
-    await runGit(repoRoot, ["checkout", defaultBranch]);
+    const restored = await checkoutWorkspaceGitBranch(repoRoot, "main");
+    assert.deepEqual(restored.branches, ["main", "other"]);
     await writeFile(join(repoRoot, "README.md"), "v1-local\n");
 
     await assert.rejects(
@@ -139,16 +101,16 @@ test("runGit throws structured GitCommandError on command failure", async () => 
   }
 });
 
-test("pushWorkspaceGitBranch runs git push -u after local commit without upstream", async () => {
+test("committing preserves the message and the first push establishes an upstream", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-push-"));
 
   try {
-    await runGit(repoRoot, ["init"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await initRepo(repoRoot);
     await writeFile(join(repoRoot, "README.md"), "# hello\n");
-    await runGit(repoRoot, ["add", "README.md"]);
-    await runGit(repoRoot, ["commit", "-m", "init"]);
+    const message = "feat(scope): summary\n\n- first body item\n- second body item";
+    await commitWorkspaceChanges(repoRoot, message);
+    const { stdout } = await execFileAsync("git", ["log", "-1", "--format=%B"], { cwd: repoRoot });
+    assert.equal(stdout.trimEnd(), message);
 
     const snapshot = await readGitWorkspaceSnapshot(repoRoot);
     assert.equal(snapshot.needsPush, false);
@@ -199,22 +161,11 @@ test("addGitWorktree, readWorktreeContext, and mergeWorktreeBranchToMain work in
   const branchName = "spirit/test-feature";
 
   try {
-    await runGit(repoRoot, ["init"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await initRepo(repoRoot);
     await writeFile(join(repoRoot, "README.md"), "# hello\n");
     await runGit(repoRoot, ["add", "README.md"]);
     await runGit(repoRoot, ["commit", "-m", "init"]);
 
-    const { stdout: defaultBranchOutput } = await execFileAsync(
-      "git",
-      ["branch", "--show-current"],
-      {
-        cwd: repoRoot,
-        windowsHide: true,
-      },
-    );
-    const defaultBranch = defaultBranchOutput.trim();
     // git rev-parse resolves symlinks (macOS /var -> /private/var), so compare real paths.
     const realRepoRoot = await realpath(repoRoot);
     const primaryRepoRoot = await resolvePrimaryRepoRoot(repoRoot);
@@ -224,7 +175,7 @@ test("addGitWorktree, readWorktreeContext, and mergeWorktreeBranchToMain work in
     await addGitWorktree(repoRoot, {
       worktreePath,
       branchName,
-      baseBranch: defaultBranch,
+      baseBranch: "main",
     });
 
     const worktrees = await listGitWorktrees(repoRoot);
@@ -245,12 +196,12 @@ test("addGitWorktree, readWorktreeContext, and mergeWorktreeBranchToMain work in
     await runGit(worktreePath, ["commit", "-m", "feature"]);
 
     const resolvedDefaultBranch = await resolveDefaultBranch(repoRoot);
-    assert.equal(resolvedDefaultBranch, defaultBranch);
+    assert.equal(resolvedDefaultBranch, "main");
 
     await mergeWorktreeBranchToMain(repoRoot, branchName);
     const mergedReadme = await readFile(join(repoRoot, "feature.txt"), "utf8");
     assert.equal(mergedReadme.replace(/\r\n/g, "\n"), "feature\n");
-    assert.equal((await readGitWorkspaceSnapshot(repoRoot)).branch, defaultBranch);
+    assert.equal((await readGitWorkspaceSnapshot(repoRoot)).branch, "main");
   } finally {
     await rm(`${repoRoot}.worktrees`, {
       recursive: true,
@@ -262,74 +213,27 @@ test("addGitWorktree, readWorktreeContext, and mergeWorktreeBranchToMain work in
   }
 });
 
-test("readGitWorkingTreeLineDelta counts tracked edits and untracked files", async () => {
-  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-line-delta-"));
-
-  try {
-    await runGit(repoRoot, ["init"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
-    await writeFile(join(repoRoot, "README.md"), "one\n");
-    await runGit(repoRoot, ["add", "README.md"]);
-    await runGit(repoRoot, ["commit", "-m", "init"]);
-
-    const cleanSnapshot = await readGitWorkspaceSnapshot(repoRoot);
-    assert.equal(cleanSnapshot.hasChanges, false);
-    assert.equal(cleanSnapshot.workingTreeLineDelta, undefined);
-
-    await writeFile(join(repoRoot, "README.md"), "one\ntwo\n");
-    const trackedSnapshot = await readGitWorkspaceSnapshot(repoRoot);
-    assert.equal(trackedSnapshot.hasChanges, true);
-    assert.ok((trackedSnapshot.workingTreeLineDelta?.added ?? 0) > 0);
-    assert.equal(trackedSnapshot.workingTreeLineDelta?.removed ?? -1, 0);
-
-    await runGit(repoRoot, ["checkout", "--", "README.md"]);
-    await writeFile(join(repoRoot, "new.txt"), "alpha\nbeta\n");
-    const untrackedSnapshot = await readGitWorkspaceSnapshot(repoRoot);
-    assert.equal(untrackedSnapshot.hasChanges, true);
-    assert.deepEqual(untrackedSnapshot.workingTreeLineDelta, { added: 2, removed: 0 });
-  } finally {
-    await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  }
-});
-
-test("Git change paths and line counts preserve filenames from porcelain output", async () => {
+test("Git paths preserve Unicode and spaces while line counts exclude staged and untracked binaries", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-change-paths-"));
   try {
-    await runGit(repoRoot, ["init"]);
+    await initRepo(repoRoot);
     await runGit(repoRoot, ["config", "core.quotePath", "true"]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
     await writeFile(join(repoRoot, "old name.txt"), "before\n");
     await runGit(repoRoot, ["add", "old name.txt"]);
     await runGit(repoRoot, ["commit", "-m", "init"]);
     await runGit(repoRoot, ["mv", "old name.txt", "renamed file.txt"]);
     await writeFile(join(repoRoot, "新文件.txt"), "one\ntwo\n");
+    await writeFile(join(repoRoot, "binary.dat"), Buffer.from([0, 10, 255, 10]));
 
     const { changes } = await readGitWorkingTreeChanges(repoRoot);
-    assert.equal(changes.find((change) => change.code === "??")?.path, "新文件.txt");
+    assert.ok(changes.some((change) => change.code === "??" && change.path === "新文件.txt"));
     const rename = changes.find((change) => change.code === "R");
     assert.equal(rename?.path, "renamed file.txt");
     assert.equal(rename?.previousPath, "old name.txt");
-    assert.deepEqual((await readGitWorkspaceSnapshot(repoRoot)).workingTreeLineDelta, {
-      added: 2,
-      removed: 0,
-    });
-  } finally {
-    await rm(repoRoot, { recursive: true, force: true });
-  }
-});
-
-test("Git line totals exclude binary files before they are staged", async () => {
-  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-binary-lines-"));
-  try {
-    await runGit(repoRoot, ["init"]);
-    await writeFile(join(repoRoot, "binary.dat"), Buffer.from([0, 10, 255, 10]));
-    await writeFile(join(repoRoot, "text.txt"), "one\n");
     const untracked = await readGitWorkspaceSnapshot(repoRoot);
     await runGit(repoRoot, ["add", "binary.dat"]);
     const staged = await readGitWorkspaceSnapshot(repoRoot);
-    assert.deepEqual(staged.workingTreeLineDelta, { added: 1, removed: 0 });
+    assert.deepEqual(staged.workingTreeLineDelta, { added: 2, removed: 0 });
     assert.deepEqual(untracked.workingTreeLineDelta, staged.workingTreeLineDelta);
   } finally {
     await rm(repoRoot, { recursive: true, force: true });
@@ -341,9 +245,7 @@ test.skipIf(process.platform === "win32")("Git worktree paths retain trailing sp
   try {
     const repoRoot = join(root, "repo");
     const worktreePath = join(root, "linked ");
-    await runGit(root, ["init", repoRoot]);
-    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
-    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await initRepo(repoRoot, root);
     await runGit(repoRoot, ["commit", "--allow-empty", "-m", "init"]);
     await runGit(repoRoot, ["worktree", "add", "-b", "linked", worktreePath]);
     const worktree = (await listGitWorktrees(repoRoot)).find((entry) => entry.branch === "linked");

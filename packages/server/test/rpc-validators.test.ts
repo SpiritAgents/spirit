@@ -167,18 +167,16 @@ describe("daemon RPC boundary validators", () => {
     );
   });
 
-  it("validates chat archives (including legacy omitted optional fields) and desktop snapshots", () => {
-    // Legacy archive omitting messages and assistantAux defaults them to []
-    const legacy = parseChatArchive({
+  it("normalizes optional archive fields and rejects malformed archives and snapshots", () => {
+    const minimal = parseChatArchive({
       llmHistory: [{ role: "user", content: "hello" }],
     });
-    expect(legacy.messages).toEqual([]);
-    expect(legacy.assistantAux).toEqual([]);
-    expect(legacy.llmHistory).toEqual([
+    expect(minimal.messages).toEqual([]);
+    expect(minimal.assistantAux).toEqual([]);
+    expect(minimal.llmHistory).toEqual([
       { role: "user", content: [{ type: "text", text: "hello" }] },
     ]);
 
-    // Corrupt archives are rejected cleanly
     expectInvalidParams(() => parseChatArchive(null), /missing archive/);
     expectInvalidParams(() => parseChatArchive({}), /missing archive/);
     expectInvalidParams(

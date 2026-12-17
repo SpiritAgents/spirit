@@ -10,14 +10,6 @@ import { ComposerSuggestionDropdown } from "@/components/composer-suggestion-dro
 import { ComposerSuggestionMenuItem } from "@/components/composer-suggestion-menu-item";
 import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 
-class ObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ObserverStub);
-vi.stubGlobal("IntersectionObserver", ObserverStub);
-
 const TEST_ANCHOR = new DOMRect(120, 400, 12, 20);
 
 function DropdownHarness({

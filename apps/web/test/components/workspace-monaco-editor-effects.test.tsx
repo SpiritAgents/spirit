@@ -3,16 +3,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 type FakeEditor = {
   value: string;
   disposed: boolean;
@@ -44,7 +34,7 @@ type FakeEditor = {
 const { createdEditors, shikiDeferredRef, mockCreateEditor, mockEnsureMonacoShikiReady } =
   vi.hoisted(() => {
     const createdEditors: FakeEditor[] = [];
-    const shikiDeferredRef: { current: ReturnType<typeof createDeferred<void>> | null } = {
+    const shikiDeferredRef: { current: PromiseWithResolvers<void> | null } = {
       current: null,
     };
     const mockCreateEditor = vi.fn((container: HTMLElement, options: { value?: string }) => {
@@ -170,7 +160,7 @@ afterEach(() => {
 
 describe("WorkspaceMonacoEditor effect regressions", () => {
   test("reads latest initialText and baselineText after async ensureMonacoShikiReady resolves", async () => {
-    shikiDeferredRef.current = createDeferred<void>();
+    shikiDeferredRef.current = Promise.withResolvers<void>();
     const onDirtyChange = vi.fn();
 
     const { rerender } = render(
@@ -201,7 +191,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     expect(createdEditors).toHaveLength(1);
     const editor = createdEditors[0]!;
-    // Must create Monaco with latest initialText directly (not stale "" followed by setValue).
     expect(mockCreateEditor).toHaveBeenCalledWith(
       expect.any(HTMLElement),
       expect.objectContaining({ value: "draft-edit" }),
@@ -209,8 +198,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(editor.setValue).not.toHaveBeenCalled();
     expect(editor.value).toBe("draft-edit");
 
-    // Reverting editor text back to baselineText ("saved-original") must report dirty=false,
-    // proving baselineRef was initialized from baselineText rather than overwritten by initialText.
     act(() => {
       editor.simulateUserEdit("saved-original");
     });
@@ -239,7 +226,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     });
     expect(editor.setValue).not.toHaveBeenCalled();
 
-    // Updating baselineText alone must NEVER reset editor.setValue(initialText).
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/app.ts"
@@ -252,7 +238,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(editor.setValue).not.toHaveBeenCalled();
     expect(editor.value).toBe("original + unsaved edit");
 
-    // Genuine external initialText change DOES apply setValue.
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/app.ts"
@@ -291,7 +276,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     });
     expect(emitted).toEqual(["a", "ab"]);
 
-    // Parent commits lagging echo "a" while editor already holds "ab": must NOT roll back!
     md.rerender(
       <WorkspaceMonacoEditor
         relativePath="README.md"
@@ -377,7 +361,7 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     // Defer creation of the replacement editor so we can inspect the exact commit
     // where relativePath changes alongside revealLocation, searchMatchRanges, and initialText.
-    shikiDeferredRef.current = createDeferred<void>();
+    shikiDeferredRef.current = Promise.withResolvers<void>();
 
     rerender(
       <WorkspaceMonacoEditor

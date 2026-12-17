@@ -19,45 +19,6 @@ async function withTempWorkspace(run: (root: string) => Promise<void>): Promise<
   }
 }
 
-async function initGitRepo(root: string): Promise<void> {
-  await execFileAsync("git", ["init"], { cwd: root, windowsHide: true });
-}
-
-test("resolveWorkspaceExplorerIgnoreFlags uses git check-ignore in repositories", async () => {
-  await withTempWorkspace(async (root) => {
-    await initGitRepo(root);
-    await writeFile(join(root, ".gitignore"), "node_modules/\n.env\n", "utf8");
-    await mkdir(join(root, "node_modules"), { recursive: true });
-    await writeFile(join(root, ".env"), "SECRET=1\n", "utf8");
-    await writeFile(join(root, "src.ts"), "export {}\n", "utf8");
-
-    const flags = await resolveWorkspaceExplorerIgnoreFlags(root, "", [
-      { name: "node_modules", kind: "dir" },
-      { name: ".env", kind: "file" },
-      { name: "src.ts", kind: "file" },
-    ]);
-
-    assert.deepEqual(flags, [true, true, false]);
-  });
-});
-
-test("resolveWorkspaceExplorerIgnoreFlags honors .git/info/exclude via git", async () => {
-  await withTempWorkspace(async (root) => {
-    await initGitRepo(root);
-    await mkdir(join(root, ".git", "info"), { recursive: true });
-    await writeFile(join(root, ".git", "info", "exclude"), "local-only/\n", "utf8");
-    await mkdir(join(root, "local-only"), { recursive: true });
-    await writeFile(join(root, "tracked.ts"), "export {}\n", "utf8");
-
-    const flags = await resolveWorkspaceExplorerIgnoreFlags(root, "", [
-      { name: "local-only", kind: "dir" },
-      { name: "tracked.ts", kind: "file" },
-    ]);
-
-    assert.deepEqual(flags, [true, false]);
-  });
-});
-
 test("resolveWorkspaceExplorerIgnoreFlags falls back to ignore library without git", async () => {
   await withTempWorkspace(async (root) => {
     await writeFile(join(root, ".gitignore"), "dist/\n", "utf8");
@@ -82,29 +43,6 @@ test("resolveWorkspaceExplorerIgnoreFlags returns all false when git is broken a
     ]);
 
     assert.deepEqual(flags, [false]);
-  });
-});
-
-test("resolveWorkspaceExplorerIgnoreFlags preferInProcess matches gitignore rules in repositories", async () => {
-  await withTempWorkspace(async (root) => {
-    await initGitRepo(root);
-    await writeFile(join(root, ".gitignore"), "node_modules/\n.env\n", "utf8");
-    await mkdir(join(root, "node_modules"), { recursive: true });
-    await writeFile(join(root, ".env"), "SECRET=1\n", "utf8");
-    await writeFile(join(root, "src.ts"), "export {}\n", "utf8");
-
-    const flags = await resolveWorkspaceExplorerIgnoreFlags(
-      root,
-      "",
-      [
-        { name: "node_modules", kind: "dir" },
-        { name: ".env", kind: "file" },
-        { name: "src.ts", kind: "file" },
-      ],
-      { preferInProcess: true },
-    );
-
-    assert.deepEqual(flags, [true, true, false]);
   });
 });
 
@@ -141,19 +79,22 @@ test("in-process Explorer ignore flags reflect rules added, edited, and deleted 
   });
 });
 
-test("in-process Explorer gives .gitignore precedence over .git/info/exclude", async () => {
+test("Git and in-process Explorer agree on directory rules and local exclude precedence", async () => {
   await withTempWorkspace(async (root) => {
-    await initGitRepo(root);
+    await execFileAsync("git", ["init"], { cwd: root, windowsHide: true });
+    await mkdir(join(root, ".git", "info"), { recursive: true });
+    await mkdir(join(root, "dist"));
     await writeFile(join(root, ".git", "info", "exclude"), "*.log\n");
-    await writeFile(join(root, ".gitignore"), "!keep.log\n");
+    await writeFile(join(root, ".gitignore"), "dist/\n!keep.log\n");
     await writeFile(join(root, "keep.log"), "");
     await writeFile(join(root, "other.log"), "");
     const entries = [
+      { name: "dist", kind: "dir" },
       { name: "keep.log", kind: "file" },
       { name: "other.log", kind: "file" },
     ] as const;
     const gitFlags = await resolveWorkspaceExplorerIgnoreFlags(root, "", entries);
-    assert.deepEqual(gitFlags, [false, true]);
+    assert.deepEqual(gitFlags, [true, false, true]);
     assert.deepEqual(
       await resolveWorkspaceExplorerIgnoreFlags(root, "", entries, { preferInProcess: true }),
       gitFlags,

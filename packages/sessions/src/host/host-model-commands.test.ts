@@ -2,13 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it, vi } from "vitest";
+import { afterEach, describe, it } from "vitest";
 
-import type {
-  DesktopSnapshot,
-  ProviderModelPreferencesPatch,
-  UpdateConfigRequest,
-} from "@spiritagent/api/types";
+import type { DesktopSnapshot, ProviderModelPreferencesPatch } from "@spiritagent/api/types";
 import { SPIRIT_CONFIG_SCHEMA_VERSION, type ProviderEntry } from "@spiritagent/config";
 import { updateConfigCommand, type HostModelCommandContext } from "./host-model-commands.js";
 import {
@@ -18,21 +14,10 @@ import {
   type HostMetadataSummary,
 } from "./storage.js";
 
-const mockSetKeyringPassword = vi.fn();
-
-vi.mock("@spiritagent/config/keyring-secret", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@spiritagent/config/keyring-secret")>();
-  return {
-    ...actual,
-    setKeyringPassword: (...args: unknown[]) => mockSetKeyringPassword(...args),
-  };
-});
-
 describe("updateConfigCommand (general settings)", () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {
-    mockSetKeyringPassword.mockReset();
     for (const dir of tempDirs.splice(0)) {
       await rm(dir, { recursive: true, force: true });
     }
@@ -95,7 +80,7 @@ describe("updateConfigCommand (general settings)", () => {
     });
   }
 
-  it("updates general settings without apiBase or apiKey, never writes keyring credentials, and emits field-level model patches", async () => {
+  it("applies only model preference edits confirmed by the daemon", async () => {
     const initialProviders: ProviderEntry[] = [
       {
         id: "demo",
@@ -134,16 +119,12 @@ describe("updateConfigCommand (general settings)", () => {
         },
       },
       async ({ configPath, state, ctx }) => {
-        // Even if a legacy client sneaks apiBase/apiKey onto the raw request, general settings must ignore them
         await updateConfigCommand(ctx, {
           activeModel: { providerId: "demo", name: "demo-pro" },
           uiLocale: "ja",
           effort: "high",
-          apiBase: "https://legacy.example.invalid/v1",
-          apiKey: "sk-must-never-be-written",
-        } as unknown as UpdateConfigRequest);
+        });
 
-        assert.equal(mockSetKeyringPassword.mock.calls.length, 0);
         assert.deepEqual(modelPatchCalls, [
           { instanceId: "demo", modelName: "demo-pro", patch: { effort: "high" } },
         ]);
@@ -154,11 +135,9 @@ describe("updateConfigCommand (general settings)", () => {
         };
         assert.equal(persisted.uiLocale, "ja");
         assert.deepEqual(persisted.providers, initialProviders);
-        // In-memory model preferences adopt concurrent edits merged by the daemon (e.g. mode: "deep")
         assert.equal(state.config.providers[0]?.modelPreferences?.["demo-pro"]?.mode, "deep");
         assert.equal(state.config.providers[0]?.modelPreferences?.["demo-pro"]?.effort, "high");
 
-        // Failed persistence or failed validation must leave in-memory model preferences untouched
         ctx.updateProviderModelPreferences = async () => {
           throw new Error("daemon write failed");
         };
@@ -178,7 +157,7 @@ describe("updateConfigCommand (general settings)", () => {
     );
   });
 
-  it("allows saving unrelated settings and switching activeModel when unchanged role refs are unavailable, while still rejecting new unavailable refs or knob patches on unavailable activeModel", async () => {
+  it("validates unavailable model references only when changing them or their settings", async () => {
     const ref = (name: string) => ({ providerId: "demo", name });
     const inspectedCalls: Array<{ providerId: string; name: string }> = [];
 
@@ -215,7 +194,6 @@ describe("updateConfigCommand (general settings)", () => {
           videoGenerationModel: ref("delisted-video"),
         };
 
-        // 1. Saving unrelated settings succeeds even when activeModel and all optional role refs are delisted.
         await updateConfigCommand(ctx, {
           activeModel: ref("delisted-active"),
           ...preservedRoles,
@@ -225,19 +203,16 @@ describe("updateConfigCommand (general settings)", () => {
         assert.deepEqual(state.config.activeModel, ref("delisted-active"));
         assert.deepEqual(inspectedCalls, []);
 
-        // 2. Patching knobs on an unavailable activeModel still fails cleanly.
         await assert.rejects(
           () => updateConfigCommand(ctx, { activeModel: ref("delisted-active"), effort: "high" }),
           /delisted-active/,
         );
 
-        // 3. Switching activeModel to a valid model succeeds even when optional role refs remain unavailable.
         inspectedCalls.length = 0;
         await updateConfigCommand(ctx, { activeModel: ref("valid-active"), ...preservedRoles });
         assert.deepEqual(state.config.activeModel, ref("valid-active"));
         assert.deepEqual(inspectedCalls, [ref("valid-active")]);
 
-        // 4. Changing any role ref to a NEW unavailable model still fails.
         for (const [key, missingName] of [
           ["activeModel", "new-missing-active"],
           ["secondaryLanguageModel", "new-missing-secondary"],

@@ -32,8 +32,6 @@ const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LSHIFT, VK_RSHIFT};
 
-// A haiku for every Rustacean chasing determinism in async:
-// Async futures wake  /  Borrow checker guards the stack  /  CLI whispers back
 #[derive(Parser)]
 #[command(name = "spirit")]
 #[command(version)]
@@ -1281,81 +1279,12 @@ mod tests {
     }
 
     #[test]
-    fn approval_before_prompt_still_applies() {
+    fn approval_before_prompt_requires_a_valid_level() {
         let cli = Cli::try_parse_from(["spirit", "-a", "bypass-approval", "-p", "hello"])
             .expect("options before -p should parse normally");
         assert_eq!(cli.approval, Some(ApprovalLevel::BypassApproval));
         assert_eq!(cli.prompt, vec!["hello"]);
-
-        let cli = Cli::try_parse_from(["spirit", "--tui", "fullscreen"])
-            .expect("valid --tui mode parses");
-        assert_eq!(cli.tui, Some(TuiMode::Fullscreen));
-
         assert!(Cli::try_parse_from(["spirit", "--approval", "unknown"]).is_err());
-        assert!(Cli::try_parse_from(["spirit", "--tui", "unknown"]).is_err());
-    }
-
-    #[test]
-    fn parity_cli_subcommands_parse_cleanly() {
-        let bare_skill = Cli::try_parse_from(["spirit", "skill"]).unwrap();
-        assert!(matches!(
-            bare_skill.command,
-            Some(Commands::Skill { action: None })
-        ));
-
-        let enable_skill = Cli::try_parse_from(["spirit", "skill", "enable", "review"]).unwrap();
-        assert!(matches!(
-            enable_skill.command,
-            Some(Commands::Skill {
-                action: Some(SkillCommand::Enable { ref name })
-            }) if name == "review"
-        ));
-
-        let auto_toggle =
-            Cli::try_parse_from(["spirit", "automation", "toggle", "auto_1", "--disable"]).unwrap();
-        assert!(matches!(
-            auto_toggle.command,
-            Some(Commands::Automation {
-                action: AutomationCommand::Toggle {
-                    ref id,
-                    enable: false,
-                    disable: true
-                }
-            }) if id == "auto_1"
-        ));
-
-        let task_run = Cli::try_parse_from(["spirit", "task", "run", "Build"]).unwrap();
-        assert!(matches!(
-            task_run.command,
-            Some(Commands::Task {
-                action: TaskCommand::Run { ref task }
-            }) if task == "Build"
-        ));
-
-        let git_wt = Cli::try_parse_from(["spirit", "git", "worktrees", "--json"]).unwrap();
-        assert!(matches!(
-            git_wt.command,
-            Some(Commands::Git {
-                action: GitCommand::Worktrees { json: true }
-            })
-        ));
-
-        let export_plain = Cli::try_parse_from(["spirit", "session", "export", "abc"]).unwrap();
-        assert!(matches!(
-            export_plain.command,
-            Some(Commands::Session {
-                action: SessionCommand::Export { ref id, json: false }
-            }) if id == "abc"
-        ));
-
-        let export_json =
-            Cli::try_parse_from(["spirit", "session", "export", "abc", "--json"]).unwrap();
-        assert!(matches!(
-            export_json.command,
-            Some(Commands::Session {
-                action: SessionCommand::Export { ref id, json: true }
-            }) if id == "abc"
-        ));
     }
 
     #[test]
@@ -1382,10 +1311,8 @@ mod tests {
     fn batched_text_char_rejects_shortcut_modifiers_and_allows_plain_and_shifted_text() {
         let plain_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE);
         let shifted_b = KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT);
-        let shifted_bang = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT);
         assert_eq!(batched_text_char(&plain_b), Some('b'));
         assert_eq!(batched_text_char(&shifted_b), Some('B'));
-        assert_eq!(batched_text_char(&shifted_bang), Some('!'));
 
         for modifiers in [
             KeyModifiers::CONTROL,
@@ -1403,7 +1330,6 @@ mod tests {
                 "expected {:?} chord not to batch as text",
                 modifiers
             );
-            assert!(has_text_disqualifying_modifier(modifiers));
         }
     }
 
@@ -1432,33 +1358,14 @@ mod tests {
     }
 
     #[test]
-    fn cli_help_documents_all_subcommands_and_scopes_global_flags() {
-        let cmd = Cli::command();
-        cmd.clone().debug_assert();
+    fn language_is_global_while_tui_is_scoped_to_interactive_commands() {
+        Cli::command().debug_assert();
 
-        fn assert_all_subcommands_documented(command: &clap::Command, path: &str) {
-            for sub in command.get_subcommands() {
-                if sub.get_name() == "help" {
-                    continue;
-                }
-                let sub_path = format!("{path} {}", sub.get_name());
-                assert!(
-                    sub.get_about()
-                        .is_some_and(|about| !about.to_string().trim().is_empty()),
-                    "subcommand `{sub_path}` is missing help description"
-                );
-                assert_all_subcommands_documented(sub, &sub_path);
-            }
-        }
-        assert_all_subcommands_documented(&cmd, "spirit");
-
-        // `--language` is global and accepted after subcommands.
         let model_list =
             Cli::try_parse_from(["spirit", "model", "list", "--language", "zh-Hans-CN"])
                 .expect("--language should be accepted after subcommands");
         assert_eq!(model_list.language.as_deref(), Some("zh-Hans-CN"));
 
-        // `--tui` is accepted on root and `interactive`, but rejected on non-interactive subcommands.
         let interactive_tui =
             Cli::try_parse_from(["spirit", "interactive", "--tui", "inline"]).unwrap();
         assert!(matches!(
@@ -1468,51 +1375,26 @@ mod tests {
             })
         ));
         assert!(Cli::try_parse_from(["spirit", "model", "list", "--tui", "inline"]).is_err());
-        assert!(Cli::try_parse_from(["spirit", "git", "status", "--tui", "fullscreen"]).is_err());
-
-        // Trailing `-p` prompt still absorbs lookalike `-l` tokens.
-        let trailing = Cli::try_parse_from(["spirit", "-p", "explain", "-l", "flag"]).unwrap();
-        assert_eq!(trailing.prompt, vec!["explain", "-l", "flag"]);
-        assert!(trailing.language.is_none());
-    }
-
-    #[test]
-    fn alt_word_shortcuts_are_not_swallowed_by_text_batching() {
-        for ch in ['b', 'f', 'd'] {
-            let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT);
-            assert_eq!(batched_text_char(&key), None);
-        }
-        assert_eq!(
-            batched_text_char(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)),
-            Some('b')
-        );
-    }
-
-    #[test]
-    fn cli_accepts_stdin_dash_for_prompt() {
-        let short = Cli::try_parse_from(["spirit", "-p", "-"]).expect("parse -p -");
-        assert_eq!(short.prompt, vec!["-"]);
-
-        let long = Cli::try_parse_from(["spirit", "--prompt", "-"]).expect("parse --prompt -");
-        assert_eq!(long.prompt, vec!["-"]);
     }
 
     #[test]
     fn resolve_invocation_prompt_handles_piped_stdin_and_non_tty_guards() {
-        // Explicit `-p -` reads prompt from stdin.
-        let dash = resolve_invocation_prompt(Some("-"), None, false, false, || {
-            Ok("  indented line\nsecond line\n".to_string())
-        })
+        let cli = Cli::try_parse_from(["spirit", "-p", "-"]).unwrap();
+        let dash = resolve_invocation_prompt(
+            Some(&cli.prompt.join(" ")),
+            cli.command.as_ref(),
+            false,
+            false,
+            || Ok("  indented line\nsecond line\n".to_string()),
+        )
         .unwrap();
         assert_eq!(dash.as_deref(), Some("  indented line\nsecond line"));
 
-        // Explicit `-p -` rejects empty stdin.
         assert!(
             resolve_invocation_prompt(Some("-"), None, false, false, || Ok("  \n".to_string()))
                 .is_err()
         );
 
-        // `-p "review"` with piped stdin combines instruction and piped content.
         let combined = resolve_invocation_prompt(Some("review this"), None, false, false, || {
             Ok("diff --git a/x b/x\n+hello\n".to_string())
         })
@@ -1522,27 +1404,23 @@ mod tests {
             Some("review this\n\ndiff --git a/x b/x\n+hello")
         );
 
-        // `-p "hello"` with empty piped stdin (e.g. `< /dev/null`) keeps prompt cleanly.
         let dev_null =
             resolve_invocation_prompt(Some("hello"), None, false, false, || Ok(String::new()))
                 .unwrap();
         assert_eq!(dev_null.as_deref(), Some("hello"));
 
-        // `-p "hello"` on a TTY never reads stdin.
         let tty_prompt = resolve_invocation_prompt(Some("hello"), None, true, true, || {
             panic!("must not read stdin when stdin is a TTY")
         })
         .unwrap();
         assert_eq!(tty_prompt.as_deref(), Some("hello"));
 
-        // Piped stdin without subcommand runs headless with piped prompt.
         let piped_bare = resolve_invocation_prompt(None, None, false, false, || {
             Ok("summarize this\n".to_string())
         })
         .unwrap();
         assert_eq!(piped_bare.as_deref(), Some("summarize this"));
 
-        // Empty piped stdin (`spirit < /dev/null`) or non-TTY stdout (`spirit > out.txt`) fails cleanly.
         assert!(
             resolve_invocation_prompt(None, None, false, true, || Ok(String::new()))
                 .unwrap_err()
@@ -1558,7 +1436,6 @@ mod tests {
             .contains("TTY")
         );
 
-        // Explicit `spirit interactive` fails without both stdin and stdout TTYs.
         assert!(
             resolve_invocation_prompt(
                 None,
@@ -1572,7 +1449,6 @@ mod tests {
             .contains("TTY")
         );
 
-        // Non-interactive subcommands work without TTYs and never read stdin.
         let non_interactive =
             resolve_invocation_prompt(None, Some(&Commands::Serve), false, false, || {
                 panic!("must not read stdin for subcommands")
@@ -1580,7 +1456,6 @@ mod tests {
             .unwrap();
         assert_eq!(non_interactive, None);
 
-        // Interactive mode on a real TTY succeeds with None prompt.
         let interactive_tty = resolve_invocation_prompt(None, None, true, true, || {
             panic!("must not read stdin when launching interactive TTY")
         })

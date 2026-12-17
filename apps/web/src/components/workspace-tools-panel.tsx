@@ -235,7 +235,6 @@ export type WorkspaceToolsDockProps = {
   onGitCommitAddToThread?: (
     attachment: import("@spiritagent/ui/composer").GitCommitAttachment,
   ) => void;
-  /** True on the Electron desktop host where Desktop extensions can contribute tabs. */
   browserTabEnabled?: boolean;
 
   /** Right panel width as a proportion of the viewport. */
@@ -253,9 +252,7 @@ export type WorkspaceToolsDockProps = {
   ) => Promise<import("@spiritagent/api/types").GitCommitMessageSnapshot>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
   className?: string;
-  /** Windows Mica / macOS Vibrancy: forwarded to nested surfaces; the panel shell uses the solid main-area background. */
   useTranslucency?: boolean;
-  /** AI completion in the workspace Monaco editor; defaults to true. */
   codeCompletionEnabled?: boolean;
 };
 
@@ -400,8 +397,7 @@ function WorkspaceToolsDockShell({
 
   const onResizePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      // No docked-width dragging while full screen or mid-flight; the full-screen width is never
-      // written back to the docked ratio.
+      // Keep transient full-screen widths out of the persisted docked ratio.
       if (fillMode || !asideRef.current) {
         return;
       }
@@ -856,8 +852,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       return;
     }
     const closeId = pendingTaskClose.tabId;
-    // Keep pendingTaskClose latched: the closing dialog still renders its label
-    // while the exit animation plays (same pattern as the sidebar delete dialog).
+    // The dialog still needs the task label during its exit animation.
     setTaskCloseDialogOpen(false);
     void terminateTaskTerminalInstance(closeId);
     performCloseTab(closeId);
@@ -914,14 +909,8 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     [onTabsChange],
   );
 
-  // While full screen, the pinned conversation chrome (new thread, and on Win/Linux the sidebar
-  // toggle) floats over the tab row's left edge; grow the margin to clear it. Margin (not
-  // padding) so the tab bar's border box and -webkit-app-region: drag do not cover the pins. Keyed
-  // on fullScreen (not chromePinned) so the inset retracts during the exit flight — the strict
-  // reverse — while the pins themselves hold until the flight settles. The margin-left
-  // transition lives in styles.css. Sidebar open on macOS windowed: the pinned cluster floats
-  // over the sidebar, not the panel, so no extra inset. Empty session omits the new-thread
-  // button, so the plus slot is not reserved.
+  // A margin keeps the draggable tab bar clear of the pinned window controls.
+  // Retract it as soon as full-screen exit starts, while the controls remain pinned.
   const isRtl = useIsRtl();
   const plusSlot = !threadSidebarOpen && hasNewThreadChrome;
   const toolTabsMarginInlineStart = !workspaceToolsFullScreen

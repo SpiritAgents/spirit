@@ -64,7 +64,6 @@ function deepEqualPlain(a: unknown, b: unknown): boolean {
   return true;
 }
 
-/** Checks whether two objects are equal ignoring one specific key. */
 function deepEqualExceptKey(a: object, b: object, skipKey: string): boolean {
   const bMap = new Map<string, unknown>(Object.entries(b));
   for (const [key, av] of Object.entries(a)) {
@@ -152,7 +151,6 @@ function tryBuildTailAppend(
     return undefined;
   }
 
-  // Verify no other message fields diverged (ignoring appendable/patchable keys).
   const handledKeys = new Set([
     "id",
     "role",
@@ -201,7 +199,6 @@ function tryBuildTailAppend(
   };
 }
 
-/** Tail-replacement or tail-append diff between two conversation snapshots (always delta-able). */
 function diffConversationMessages(
   prev: ConversationSnapshot,
   next: ConversationSnapshot,

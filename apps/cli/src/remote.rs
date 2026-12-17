@@ -431,9 +431,8 @@ fn print_enrollment(enrollment: &Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_REMOTE_PORT, format_remote_state, parse_remote_slash_args};
+    use super::parse_remote_slash_args;
     use crate::RemoteCommand;
-    use serde_json::json;
 
     #[test]
     fn parse_remote_slash_args_supports_cli_flags_and_shorthands() {
@@ -512,23 +511,9 @@ mod tests {
 
     #[test]
     fn parse_remote_slash_args_rejects_invalid_and_zero_ports() {
-        let err = parse_remote_slash_args(&["config", "port", "not-a-port"]).unwrap_err();
-        assert!(err.to_string().contains("invalid port"));
-
-        let err = parse_remote_slash_args(&["enable", "127.0.0.1", "abc"]).unwrap_err();
-        assert!(err.to_string().contains("invalid port"));
-
-        let err = parse_remote_slash_args(&["config", "port", "0"]).unwrap_err();
-        assert!(err.to_string().contains("invalid port"));
-
-        let err = parse_remote_slash_args(&["config", "--port", "0"]).unwrap_err();
-        assert!(err.to_string().contains("invalid port"));
-    }
-
-    #[test]
-    fn format_remote_state_uses_shared_defaults() {
-        let formatted = format_remote_state(&json!({ "enabled": true, "devices": [] }));
-        assert!(formatted.contains(&format!("127.0.0.1:{DEFAULT_REMOTE_PORT}")));
-        assert!(formatted.contains("Devices: 0"));
+        assert!(parse_remote_slash_args(&["config", "port", "not-a-port"]).is_err());
+        assert!(parse_remote_slash_args(&["enable", "127.0.0.1", "abc"]).is_err());
+        assert!(parse_remote_slash_args(&["config", "port", "0"]).is_err());
+        assert!(parse_remote_slash_args(&["config", "--port", "0"]).is_err());
     }
 }

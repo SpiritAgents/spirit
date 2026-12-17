@@ -1,31 +1,9 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-if (typeof globalThis.IntersectionObserver === "undefined") {
-  globalThis.IntersectionObserver = class {
-    readonly root = null;
-    readonly rootMargin = "";
-    readonly scrollMargin = "";
-    readonly thresholds = [];
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-    takeRecords() {
-      return [];
-    }
-  };
-}
-
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { MarketplaceView } from "@/components/marketplace-view";
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
@@ -34,10 +12,6 @@ import i18n from "@/lib/i18n";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-});
-
-afterEach(() => {
-  cleanup();
 });
 
 test("MarketplaceView opens Add Marketplace URL dialog directly when native directory picker is unavailable", async () => {

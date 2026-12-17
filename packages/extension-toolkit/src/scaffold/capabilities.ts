@@ -1,10 +1,3 @@
-/**
- * The init capability catalog: each capability maps to the files it scaffolds
- * and the manifest fragments it contributes. The layouts mirror the host's
- * install-time validation and runtime loading contracts (host services
- * extensions.ts); do not invent new layouts here.
- */
-
 export const INIT_CAPABILITY_IDS = [
   "skills",
   "rules",
@@ -28,9 +21,7 @@ export function isInitCapabilityId(value: string): value is InitCapabilityId {
 
 export interface CapabilityDefinition {
   id: InitCapabilityId;
-  /** Checkbox label. */
   label: string;
-  /** requestedCapabilities entries added by this capability. */
   requestedCapabilities: string[];
   /** manifest.contributes fragments (deep-merged by the caller). */
   contributes(input: { name: string; title: string }): Record<string, unknown>;
@@ -40,7 +31,6 @@ export interface CapabilityDefinition {
   files(input: { name: string; title: string; description: string }): Record<string, string>;
 }
 
-/** Title-case a kebab-case extension name for display ("hello-world" → "Hello World"). */
 export function titleFromName(name: string): string {
   return name
     .split("-")
@@ -68,7 +58,6 @@ const MAIN_MODULE_HEADER = (title: string): string =>
  */
 `;
 
-/** Minimal MCP stdio server scaffolded for the mcp capability: newline-delimited JSON-RPC 2.0 with one demo tool. */
 const MCP_SERVER_EXAMPLE = `#!/usr/bin/env node
 /**
  * Minimal MCP stdio server: newline-delimited JSON-RPC 2.0 over stdio.
@@ -191,7 +180,6 @@ export const CAPABILITY_DEFINITIONS: readonly CapabilityDefinition[] = [
         null,
         2,
       )}\n`,
-      // The referenced server entry must exist: a minimal stdio server.
       "server.mjs": MCP_SERVER_EXAMPLE,
     }),
   },
@@ -418,7 +406,6 @@ export function capabilityDefinition(id: InitCapabilityId): CapabilityDefinition
   return definition;
 }
 
-/** Whether the capability set needs a main module (package.json main + index.mjs). */
 export function needsMainModule(capabilities: readonly InitCapabilityId[]): boolean {
   return (
     capabilities.includes("system-prompt") ||
@@ -537,7 +524,6 @@ export function mergeContributes(
   return merged;
 }
 
-/** Ordered, de-duplicated requestedCapabilities for the selected capabilities. */
 export function mergeRequestedCapabilities(capabilities: readonly InitCapabilityId[]): string[] {
   const seen = new Set<string>();
   for (const id of capabilities) {

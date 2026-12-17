@@ -26,8 +26,6 @@ export function useSplitPaneRegistries({
   focusedPaneIdRef,
   snapshot,
 }: UseSplitPaneRegistriesOptions) {
-  // Each pane unconditionally registers its own composer capability; readers pick by focusedPaneId.
-  // No shared single slot, so sibling panes' effect execution order cannot overwrite each other.
   const paneComposerInsertRegistryRef = useRef(
     new Map<string, FocusedPaneComposerInsertHandlers>(),
   );

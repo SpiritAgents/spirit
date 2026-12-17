@@ -6,6 +6,7 @@ import path from "node:path";
 import { zipSync } from "fflate";
 import { test } from "vitest";
 
+import { listMarketplaceCatalog } from "../built-in/extensions.js";
 import { createHostExtensionManager, listInstalledExtensions } from "../extensions.js";
 import { readPersonalMarketplaceIndex, removePersonalRegistryEntry } from "./personal.js";
 import { checkExtensionUpdate, type MarketplaceHostContext } from "./resolve.js";
@@ -50,7 +51,6 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
     assert.equal(installed.installSource, "archive");
     assert.equal(installed.archiveFileName, "zipped.zip");
 
-    // Personal registry was created with the entry appended.
     const index = await readPersonalMarketplaceIndex(spiritDataDir);
     const entry = index.extensions.find((candidate) => candidate.name === "extension-zipped");
     assert.ok(entry);
@@ -58,7 +58,6 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
     assert.equal(entry.source, "extensions/extension-zipped");
     assert.equal(entry.icon, "extensions/extension-zipped/icon.svg");
 
-    // Content landed in the Personal registry root and the install dir.
     const registryContent = await readFile(
       path.join(
         spiritDataDir,
@@ -73,7 +72,6 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
     assert.equal(registryContent, "hello");
     const installedNote = await readFile(path.join(installed.directoryPath, "note.txt"), "utf8");
     assert.equal(installedNote, "hello");
-    // The dump icon was re-pointed at the install-dir copy.
     assert.equal(installed.manifest.icon, ".spirit/icon.svg");
     const iconRaw = await readFile(
       path.join(installed.directoryPath, ".spirit", "icon.svg"),
@@ -81,10 +79,8 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
     );
     assert.equal(iconRaw, ICON_SVG);
 
-    // Personal entries have no update semantics.
     assert.equal(await checkExtensionUpdate(context, installed.id), undefined);
 
-    // Re-importing the same name overwrites and refreshes the index entry.
     const reimported = await importExtensionArchive(context, {
       archiveBase64: makeZip(zipDump("1.0.1"), { "icon.svg": ICON_SVG }),
     });
@@ -117,9 +113,14 @@ test("uninstalling a ZIP-imported extension removes its Personal registry record
     });
     assert.equal(installed.id, "personal/extension-zipped");
 
+    const inCatalog = async () =>
+      (await listMarketplaceCatalog({ spiritDataDir })).some(
+        (entry) => entry.id === installed.id && entry.installed,
+      );
+    assert.equal(await inCatalog(), true);
     await manager.remove(installed.id);
+    assert.equal(await inCatalog(), false);
 
-    // The index entry and the registry content copy are gone with the install.
     const index = await readPersonalMarketplaceIndex(spiritDataDir);
     assert.equal(
       index.extensions.some((candidate) => candidate.name === "extension-zipped"),
@@ -133,7 +134,6 @@ test("uninstalling a ZIP-imported extension removes its Personal registry record
     );
     assert.equal((await listInstalledExtensions(context)).length, 0);
 
-    // Registry removal is idempotent (e.g. a direct install that never wrote an entry).
     await removePersonalRegistryEntry(spiritDataDir, "extension-zipped");
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });

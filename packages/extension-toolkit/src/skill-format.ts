@@ -1,10 +1,4 @@
-/**
- * Skill markdown format helpers (SKILL.md frontmatter parsing and skill-name
- * rules). Single source of truth for the extension package layout contract;
- * instructions re-exports these for its discovery code paths.
- *
- * Pure string utilities: no Node built-ins, safe for any consumer.
- */
+// Keep skill parsing free of Node built-ins so browser consumers can use it.
 
 export const SKILLS_DIR_NAME = "skills";
 export const SKILL_FILE_NAME = "SKILL.md";

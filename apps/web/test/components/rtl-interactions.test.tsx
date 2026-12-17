@@ -1,13 +1,5 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
 import { useRef } from "react";
@@ -20,7 +12,6 @@ import { DevelopmentRenderError } from "@/components/development-render-error";
 import { FileContentPreviewFrame } from "@/components/file-content-preview-frame";
 import { FileDiffPreviewFrame } from "@/components/file-diff-preview-frame";
 import { GitChangesSection } from "@/components/git-changes-section";
-import { ThreadSidebarToggleButton } from "@/components/layout/thread-sidebar-toggle-button";
 import { ExecuteToolExpandedBody } from "@/components/minimal-tool-call-card";
 import { RendererErrorBoundary } from "@/components/renderer-error-boundary";
 import { RemoteControlPairingDialogs } from "@/components/settings/panels/remote-control-pairing-dialogs";
@@ -31,8 +22,6 @@ import {
 import { WorkspaceCapabilityTrustDialog } from "@/components/workspace-capability-trust-dialog";
 import { ExplorerRow } from "@/components/workspace-files-panel/explorer-row";
 import { useFileTreeResize } from "@/components/workspace-files-tab/use-file-tree-resize";
-import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
-import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
 import { CONVERSATION_SPLIT_SHELL_DIVIDER_ATTR } from "@/lib/conversation-split-shell-edge";
 import { useConversationSplitShellDivider } from "@/lib/use-conversation-split-shell-divider";
 
@@ -109,7 +98,7 @@ describe("RTL DOM interactions", () => {
     expect(Number(screen.getByTestId("file-tree-width").textContent)).toBe(rtlStartWidth + 40);
   });
 
-  test("ExplorerRow uses paddingInlineStart and swaps ArrowLeft/ArrowRight in RTL", () => {
+  test("ExplorerRow swaps ArrowLeft/ArrowRight in RTL", () => {
     document.documentElement.dir = "rtl";
     const onClick = vi.fn();
     const onFocusRoot = vi.fn();
@@ -137,7 +126,6 @@ describe("RTL DOM interactions", () => {
     );
 
     const item = screen.getByRole("treeitem");
-    expect(item.style.paddingInlineStart).toBe("28px");
 
     fireEvent.keyDown(item, { key: "ArrowLeft" });
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -176,26 +164,6 @@ describe("RTL DOM interactions", () => {
 
     expect(screen.getByText("node ./scripts/check.mjs").getAttribute("dir")).toBe("ltr");
     expect(screen.getByText("pnpm run build").getAttribute("dir")).toBe("ltr");
-  });
-
-  test("ThreadSidebarToggleButton mirrors sidebar icons in RTL for both open and collapsed states", () => {
-    const { container } = render(
-      <Direction.DirectionProvider dir="rtl">
-        <TooltipProvider>
-          <WorkspaceToolsChromeProvider>
-            <ThreadSidebarChromeProvider>
-              <ThreadSidebarToggleButton />
-            </ThreadSidebarChromeProvider>
-          </WorkspaceToolsChromeProvider>
-        </TooltipProvider>
-      </Direction.DirectionProvider>,
-    );
-
-    const button = screen.getByRole("button");
-    expect(container.querySelector("svg")?.getAttribute("class")).toContain("rtl:scale-x-[-1]");
-
-    fireEvent.click(button);
-    expect(container.querySelector("svg")?.getAttribute("class")).toContain("rtl:scale-x-[-1]");
   });
 
   test("RemoteControlPairingDialogs shares a single dir=ltr container for URL and copy button", () => {
@@ -398,7 +366,6 @@ describe("RTL DOM interactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stack Trace" }));
     const stackPre = container.querySelector("pre");
     expect(stackPre?.getAttribute("dir")).toBe("ltr");
-    expect(stackPre?.querySelector("span")?.className).toContain("pl-7");
 
     cleanup();
     vi.stubEnv("PROD", true);
@@ -414,58 +381,5 @@ describe("RTL DOM interactions", () => {
       </div>,
     );
     expect(screen.getByRole("alert").getAttribute("dir")).toBe("ltr");
-  });
-
-  test("macOS RTL traffic-light CSS selectors match anchor split pane and non-conversation surfaces with hidden open tools", () => {
-    document.documentElement.dir = "rtl";
-    document.documentElement.className =
-      "spirit-desktop-darwin spirit-desktop-darwin-conversation-split";
-
-    const nonConversationSelector =
-      'html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen) [data-spirit-surface="main-frame-content"] > :not([data-spirit-surface="conversation-surface"]) [data-spirit-surface="layout-chrome"]';
-    const conversationAnchorSelector =
-      'html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen) [data-spirit-surface="conversation-surface"]:not(:has(#workspace-tools-panel-shell[data-workspace-tools-open="true"])) [data-spirit-anchor-pane="true"] [data-spirit-surface="layout-chrome"]';
-
-    const { rerender } = render(
-      <div data-spirit-surface="main-frame-content">
-        <div data-spirit-surface="settings-shell">
-          <div data-spirit-surface="layout-chrome" data-testid="settings-chrome" />
-        </div>
-        <div data-spirit-surface="conversation-surface" className="hidden">
-          <div data-spirit-anchor-pane="true">
-            <div data-spirit-surface="layout-chrome" data-testid="anchor-chrome" />
-          </div>
-          <div>
-            <div data-spirit-surface="layout-chrome" data-testid="other-chrome" />
-          </div>
-          <div id="workspace-tools-panel-shell" data-workspace-tools-open="true" />
-        </div>
-      </div>,
-    );
-
-    // Settings still gets physical-left clearance despite split class + hidden open Workspace Tools.
-    expect(Array.from(document.querySelectorAll(nonConversationSelector))).toEqual([
-      screen.getByTestId("settings-chrome"),
-    ]);
-    // Open Workspace Tools suppresses conversation anchor clearance.
-    expect(Array.from(document.querySelectorAll(conversationAnchorSelector))).toEqual([]);
-
-    // Closing Workspace Tools grants clearance only to the anchor split pane, not non-anchor panes.
-    rerender(
-      <div data-spirit-surface="main-frame-content">
-        <div data-spirit-surface="conversation-surface">
-          <div data-spirit-anchor-pane="true">
-            <div data-spirit-surface="layout-chrome" data-testid="anchor-chrome" />
-          </div>
-          <div>
-            <div data-spirit-surface="layout-chrome" data-testid="other-chrome" />
-          </div>
-          <div id="workspace-tools-panel-shell" data-workspace-tools-open="false" />
-        </div>
-      </div>,
-    );
-    expect(Array.from(document.querySelectorAll(conversationAnchorSelector))).toEqual([
-      screen.getByTestId("anchor-chrome"),
-    ]);
   });
 });

@@ -47,27 +47,6 @@ const runtime = {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
 });
 
 afterEach(() => {
@@ -119,8 +98,6 @@ test("entering PiP after resizing the window in inline mode computes edge cursor
     window.dispatchEvent(new Event("resize"));
   });
 
-  // Switch into PiP: east handle must immediately recognize the blocked max width cursor (`w-resize`),
-  // rather than using the stale 1400px viewport (`col-resize`).
   rerender(renderTree("pip"));
   const eastHandle = container.querySelector<HTMLDivElement>(
     '[data-spirit-mcp-app-resize-handle="e"]',
@@ -200,7 +177,6 @@ test("registerTabCloseHandler returns an unregister cleanup that only removes th
   const firstHandler = vi.fn();
   const secondHandler = vi.fn();
 
-  // Registering and then unregistering removes the handler so user close is a no-op.
   const unregisterFirst = bridge!.registerTabCloseHandler("sess-1::app-1", firstHandler);
   unregisterFirst();
   bridge!.notifyTabClosedByUser("sess-1::app-1");
@@ -214,6 +190,5 @@ test("registerTabCloseHandler returns an unregister cleanup that only removes th
   expect(firstHandler).not.toHaveBeenCalled();
   expect(secondHandler).toHaveBeenCalledTimes(1);
 
-  // Calling unregisterCurrent afterwards is a safe no-op.
   unregisterCurrent();
 });

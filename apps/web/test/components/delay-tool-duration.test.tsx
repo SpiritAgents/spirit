@@ -20,14 +20,6 @@ function makeDelayTool(overrides: Partial<ToolBlockSnapshot> = {}): ToolBlockSna
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
       matches: true,
@@ -143,7 +135,6 @@ describe("DelayToolDuration reactivity", () => {
       vi.advanceTimersByTime(600);
     });
 
-    // Parent rerenders with a new tool object reference but identical delay timing.
     rerender(
       <UiTestProviders>
         <DelayToolDuration
@@ -156,7 +147,6 @@ describe("DelayToolDuration reactivity", () => {
       </UiTestProviders>,
     );
 
-    // Remaining 400ms completes the original 1s interval tick -> updates to 9s.
     act(() => {
       vi.advanceTimersByTime(400);
     });

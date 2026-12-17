@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign as signBytes, type KeyObject } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson, text as readBody } from "node:stream/consumers";
+import { afterEach, describe, it, onTestFinished } from "vitest";
 
 import {
   ProviderContractError,
   type AuthorizationStep,
   type ProviderAuthorizationContext,
-  type ProviderInstanceContext,
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, CHATGPT_PROVIDER_ID, parseChatGptCatalogPayload } from "./extension.js";
 import {
   CHATGPT_PLAN_USAGE_SCOPE,
@@ -40,60 +40,48 @@ function signRs256Jwt(
 }
 
 describe("chatgpt provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-  const tempDirs: string[] = [];
+  const { startServer, createTestContext } = providerFixture("chatgpt", "/v1");
 
-  afterEach(async () => {
-    setChatGptOAuthEndpointsForTests(undefined);
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-    for (const dir of tempDirs.splice(0)) {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+  afterEach(() => setChatGptOAuthEndpointsForTests(undefined));
 
-  function createCredStore(initial: Record<string, string> = {}) {
-    const store = { ...initial };
-    return {
-      store,
-      accessor: {
-        async get(slot: string) {
-          return store[slot];
-        },
-        async update(
-          slot: string,
-          updater: (
-            current: string | undefined,
-          ) => string | undefined | Promise<string | undefined>,
-        ) {
-          const next = await updater(store[slot]);
-          if (next === undefined) {
-            delete store[slot];
-          } else {
-            store[slot] = next;
-          }
-          return next;
-        },
-      },
-    };
+  async function startApi(handler: RequestListener) {
+    const { origin, baseUrl } = await startServer(handler);
+    setChatGptOAuthEndpointsForTests({
+      issuer: origin,
+      authorizationUrl: `${origin}/authorize`,
+      tokenUrl: `${origin}/oauth/token`,
+      jwksUrl: `${origin}/.well-known/jwks.json`,
+      resource: baseUrl,
+    });
+    return origin;
+  }
+
+  async function authDataDir() {
+    const dir = await mkdtemp(join(tmpdir(), "spirit-chatgpt-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    return dir;
+  }
+
+  function createFreshInstance(webSearchEnabled: boolean) {
+    const oauth = JSON.stringify({
+      clientId: "issued-client-1",
+      extAgentHostId: "host-1",
+      subject: "user-sub-1",
+      accessToken: "at-valid",
+      refreshToken: "rt-valid",
+      accessTokenExpiresAt: Date.now() + 3600_000,
+      refreshTokenExpiresAt: Date.now() + 86_400_000,
+    });
+    return activate().providers[CHATGPT_PROVIDER_ID].createInstance(
+      createTestContext({ webSearchEnabled }, { oauth }),
+    );
   }
 
   it("rejects headless authorization cleanly when loopback is unavailable", async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), "spirit-chatgpt-nolb-"));
-    tempDirs.push(dataDir);
-    const { accessor } = createCredStore();
-
     const ctx: ProviderAuthorizationContext = {
-      instanceId: "chatgpt",
-      config: {},
-      credentials: accessor,
-      fetch: globalThis.fetch,
-      log: { debug() {}, info() {}, warn() {}, error() {} },
+      ...createTestContext({}),
       loopbackAvailable: false,
-      dataDir,
-      signal: new AbortController().signal,
+      dataDir: await authDataDir(),
     };
 
     const steps: AuthorizationStep[] = [];
@@ -118,12 +106,9 @@ describe("chatgpt provider extension", () => {
     let lastNonce = "";
     let issuedTokenCount = 0;
     let failRefreshWithReused = false;
-    let authOrigin = "";
 
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+    const authOrigin = await startApi(async (req, res) => {
+      const body = await readBody(req);
 
       if (req.url === "/.well-known/jwks.json") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -249,32 +234,13 @@ describe("chatgpt provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    authOrigin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: authOrigin,
-      authorizationUrl: `${authOrigin}/authorize`,
-      tokenUrl: `${authOrigin}/oauth/token`,
-      jwksUrl: `${authOrigin}/.well-known/jwks.json`,
-      resource: `${authOrigin}/v1`,
-    });
 
-    const dataDir = await mkdtemp(join(tmpdir(), "spirit-chatgpt-oauth-"));
-    tempDirs.push(dataDir);
-    const credStore = createCredStore();
+    const secrets: Record<string, string> = {};
     const impl = activate().providers[CHATGPT_PROVIDER_ID];
-
     const authCtx: ProviderAuthorizationContext = {
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: true },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      log: { debug() {}, info() {}, warn() {}, error() {} },
+      ...createTestContext({ webSearchEnabled: true }, secrets),
       loopbackAvailable: true,
-      dataDir,
-      signal: new AbortController().signal,
+      dataDir: await authDataDir(),
     };
 
     const steps: AuthorizationStep[] = [];
@@ -287,7 +253,6 @@ describe("chatgpt provider extension", () => {
         lastNonce = parsed.searchParams.get("nonce") ?? "";
         const redirectUri = parsed.searchParams.get("redirect_uri")!;
         const state = parsed.searchParams.get("state")!;
-        // Simulate browser callback hitting loopback server.
         const cbRes = await fetch(
           `${redirectUri}?code=auth-code-99&state=${encodeURIComponent(state)}&client_id=issued-client-1`,
         );
@@ -298,27 +263,12 @@ describe("chatgpt provider extension", () => {
     const completed = steps.find((s) => s.type === "completed");
     assert.ok(completed && completed.type === "completed");
     assert.equal(completed.accountLabel, "dev@example.com");
-    credStore.store.oauth = completed.credentials.oauth!;
+    secrets.oauth = completed.credentials.oauth!;
 
-    const instanceCtx: ProviderInstanceContext = {
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: true },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    };
-    const instance = await impl.createInstance(instanceCtx);
+    const instance = await impl.createInstance(
+      createTestContext({ webSearchEnabled: true }, secrets),
+    );
 
-    // First /models request gets 401 on at-initial-1, refreshes via credentials.update, and succeeds!
     assert.equal(instance.describeModel, undefined);
     const models = await instance.catalog!.list(new AbortController().signal);
     assert.equal(issuedTokenCount, 2);
@@ -331,9 +281,8 @@ describe("chatgpt provider extension", () => {
     ]);
     assert.equal(models[0]?.modes, undefined);
     assert.ok(models[0]?.capabilities.includes("image"));
-    assert.equal(JSON.parse(credStore.store.oauth!).accessToken, "at-refreshed-2");
+    assert.equal(JSON.parse(secrets.oauth!).accessToken, "at-refreshed-2");
 
-    // Stream a Responses turn with refreshed token.
     const streamEvents: ProviderStreamEvent[] = [];
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
@@ -354,17 +303,16 @@ describe("chatgpt provider extension", () => {
       .join("");
     assert.equal(text, "ChatGPT OAuth ok!");
 
-    // Expire token and trigger terminal refresh_token_reused -> wipes stored oauth slot!
-    const storedObj = JSON.parse(credStore.store.oauth!) as Record<string, unknown>;
+    const storedObj = JSON.parse(secrets.oauth!) as Record<string, unknown>;
     storedObj.accessTokenExpiresAt = Date.now() - 1000;
-    credStore.store.oauth = JSON.stringify(storedObj);
+    secrets.oauth = JSON.stringify(storedObj);
     failRefreshWithReused = true;
 
     await assert.rejects(
       () => instance.catalog!.list(new AbortController().signal),
       /already used/i,
     );
-    assert.equal(credStore.store.oauth, undefined);
+    assert.equal(secrets.oauth, undefined);
   });
 
   it("emits neutral failure codes for timeout, cancellation, access denial, and missing plan scope", async () => {
@@ -376,12 +324,8 @@ describe("chatgpt provider extension", () => {
     };
 
     let lastNonce = "";
-    let authOrigin = "";
 
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-
+    const authOrigin = await startApi(async (req, res) => {
       if (req.url === "/.well-known/jwks.json") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ keys: [jwk] }));
@@ -417,32 +361,15 @@ describe("chatgpt provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    authOrigin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: authOrigin,
-      authorizationUrl: `${authOrigin}/authorize`,
-      tokenUrl: `${authOrigin}/oauth/token`,
-      jwksUrl: `${authOrigin}/.well-known/jwks.json`,
-      resource: `${authOrigin}/v1`,
-    });
 
-    const dataDir = await mkdtemp(join(tmpdir(), "spirit-chatgpt-errcodes-"));
-    tempDirs.push(dataDir);
+    const dataDir = await authDataDir();
     const makeCtx = (signal: AbortSignal): ProviderAuthorizationContext => ({
-      instanceId: "chatgpt",
-      config: {},
-      credentials: createCredStore().accessor,
-      fetch: globalThis.fetch,
-      log: { debug() {}, info() {}, warn() {}, error() {} },
+      ...createTestContext({}),
       loopbackAvailable: true,
       dataDir,
       signal,
     });
 
-    // 1. Missing plan usage scope normalizes chatpass_v2_scope_not_authorized -> scope_not_authorized.
     const scopeSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
       scopeSteps.push(step);
@@ -464,7 +391,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(scopeFailed.code, "scope_not_authorized");
     }
 
-    // 2. Callback access_denied yields code: "access_denied".
     const deniedSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
       deniedSteps.push(step);
@@ -484,7 +410,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(deniedFailed.code, "access_denied");
     }
 
-    // 3. Timeout yields code: "timeout".
     const timeoutSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal), {
       timeoutMs: 25,
@@ -497,7 +422,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(timeoutFailed.code, "timeout");
     }
 
-    // 4. Caller abort yields code: "cancelled".
     const abortController = new AbortController();
     const cancelSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(abortController.signal))) {
@@ -575,15 +499,13 @@ describe("chatgpt provider extension", () => {
     assert.equal("service_tier" in omittedTier, false);
 
     const capturedBodies: Array<Record<string, unknown>> = [];
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    await startApi(async (req, res) => {
       if (req.url !== "/v1/responses" || req.method !== "POST") {
         res.writeHead(404);
         res.end();
         return;
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      const body = (await readJson(req)) as Record<string, unknown>;
       capturedBodies.push(body);
 
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -626,45 +548,8 @@ describe("chatgpt provider extension", () => {
       );
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
-    const credStore = createCredStore({
-      oauth: JSON.stringify({
-        clientId: "issued-client-1",
-        extAgentHostId: "host-1",
-        subject: "user-sub-1",
-        accessToken: "at-valid",
-        refreshToken: "rt-valid",
-        accessTokenExpiresAt: Date.now() + 3600_000,
-        refreshTokenExpiresAt: Date.now() + 86_400_000,
-      }),
-    });
-    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: false },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    });
+    const instance = await createFreshInstance(false);
 
     for await (const _ of instance.chat!.streamTurn({
       purpose: "agent",
@@ -698,7 +583,6 @@ describe("chatgpt provider extension", () => {
 
     assert.deepEqual(schemaResult.value, { title: "Fixed" });
 
-    // Both chat and jsonSchema must stream, set store=false, omit max_output_tokens, and use developer role
     for (const body of capturedBodies) {
       assert.equal(body.stream, true);
       assert.equal(body.store, false);
@@ -829,9 +713,7 @@ describe("chatgpt provider extension", () => {
 
   it("respects catalog runtime flags for web_search, reasoning summaries, and code-completion effort", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    await startApi(async (req, res) => {
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -850,9 +732,7 @@ describe("chatgpt provider extension", () => {
         return;
       }
       if (req.url === "/v1/responses" && req.method === "POST") {
-        capturedBodies.push(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-        );
+        capturedBodies.push((await readJson(req)) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `event: response.created\ndata: ${JSON.stringify({
@@ -892,45 +772,8 @@ describe("chatgpt provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
-    const credStore = createCredStore({
-      oauth: JSON.stringify({
-        clientId: "issued-client-1",
-        extAgentHostId: "host-1",
-        subject: "user-sub-1",
-        accessToken: "at-valid",
-        refreshToken: "rt-valid",
-        accessTokenExpiresAt: Date.now() + 3600_000,
-        refreshTokenExpiresAt: Date.now() + 86_400_000,
-      }),
-    });
-    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: true },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    });
+    const instance = await createFreshInstance(true);
 
     await instance.catalog!.list(new AbortController().signal);
 
@@ -970,15 +813,13 @@ describe("chatgpt provider extension", () => {
 
   it("injects dynamic and nano service tiers at the fetch boundary and omits reasoning.summary on non-code-completion jsonSchema", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    await startApi(async (req, res) => {
       if (req.url !== "/v1/responses" || req.method !== "POST") {
         res.writeHead(404);
         res.end();
         return;
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      const body = (await readJson(req)) as Record<string, unknown>;
       capturedBodies.push(body);
 
       const isJsonSchemaCall = body.text !== undefined;
@@ -1021,47 +862,10 @@ describe("chatgpt provider extension", () => {
       );
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
-    const credStore = createCredStore({
-      oauth: JSON.stringify({
-        clientId: "issued-client-1",
-        extAgentHostId: "host-1",
-        subject: "user-sub-1",
-        accessToken: "at-valid",
-        refreshToken: "rt-valid",
-        accessTokenExpiresAt: Date.now() + 3600_000,
-        refreshTokenExpiresAt: Date.now() + 86_400_000,
-      }),
-    });
-    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: false },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    });
+    const instance = await createFreshInstance(false);
 
-    // 1. Dynamic non-enum serviceTier must not throw InvalidArgumentError in @ai-sdk/openai.
+    // Dynamic non-enum serviceTier must not throw InvalidArgumentError in @ai-sdk/openai.
     for await (const _ of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "gpt-5.4", profile: undefined },
@@ -1074,7 +878,7 @@ describe("chatgpt provider extension", () => {
       // drain
     }
 
-    // 2. gpt-5.4-nano + priority must not have service_tier stripped by @ai-sdk/openai.
+    // gpt-5.4-nano + priority must not have service_tier stripped by @ai-sdk/openai.
     for await (const _ of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "gpt-5.4-nano", profile: undefined },
@@ -1087,7 +891,6 @@ describe("chatgpt provider extension", () => {
       // drain
     }
 
-    // 3. Non-code-completion jsonSchema with effort + custom serviceTier omits reasoning.summary.
     const schemaResult = await instance.jsonSchema!.generate({
       purpose: "agent",
       model: { name: "gpt-5.4", profile: undefined },
@@ -1122,9 +925,7 @@ describe("chatgpt provider extension", () => {
   it("lazily primes runtime metadata on a fresh instance including hidden API-supported models", async () => {
     let modelsRequestCount = 0;
     const capturedBodies: Array<Record<string, unknown>> = [];
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    await startApi(async (req, res) => {
       if (req.url === "/v1/models" && req.method === "GET") {
         modelsRequestCount += 1;
         res.writeHead(200, { "content-type": "application/json" });
@@ -1151,10 +952,7 @@ describe("chatgpt provider extension", () => {
         return;
       }
       if (req.url === "/v1/responses" && req.method === "POST") {
-        const parsedBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
-          string,
-          unknown
-        >;
+        const parsedBody = (await readJson(req)) as Record<string, unknown>;
         capturedBodies.push(parsedBody);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
@@ -1199,51 +997,10 @@ describe("chatgpt provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
-
-    const createFreshInstance = () => {
-      const credStore = createCredStore({
-        oauth: JSON.stringify({
-          clientId: "issued-client-1",
-          extAgentHostId: "host-1",
-          subject: "user-sub-1",
-          accessToken: "at-valid",
-          refreshToken: "rt-valid",
-          accessTokenExpiresAt: Date.now() + 3600_000,
-          refreshTokenExpiresAt: Date.now() + 86_400_000,
-        }),
-      });
-      return activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-        instanceId: "chatgpt",
-        config: { webSearchEnabled: true },
-        credentials: credStore.accessor,
-        fetch: globalThis.fetch,
-        assets: {
-          async read() {
-            throw new Error("Unexpected read");
-          },
-          async save() {
-            throw new Error("Unexpected save");
-          },
-        },
-        log: { debug() {}, info() {}, warn() {}, error() {} },
-        signal: new AbortController().signal,
-      });
-    };
 
     // Fresh instance without prior catalog.list(): concurrent turns share one /models prime and
     // honor flags for both hidden (visibility: "hide", supported_in_api: true) and listed models.
-    const instance = await createFreshInstance();
+    const instance = await createFreshInstance(true);
     const drainTurn = async (modelName: string) => {
       for await (const _ of instance.chat!.streamTurn({
         purpose: "agent",
@@ -1269,7 +1026,7 @@ describe("chatgpt provider extension", () => {
     }
 
     // testConnection() also populates runtime metadata so a subsequent turn does not re-fetch /models.
-    const secondInstance = await createFreshInstance();
+    const secondInstance = await createFreshInstance(true);
     await secondInstance.testConnection!(new AbortController().signal);
     assert.equal(modelsRequestCount, 2);
 
@@ -1296,9 +1053,7 @@ describe("chatgpt provider extension", () => {
     let failModels = true;
     const capturedBodies: Array<Record<string, unknown>> = [];
 
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    await startApi(async (req, res) => {
       if (req.url === "/v1/models" && req.method === "GET") {
         modelsRequestCount += 1;
         if (failModels) {
@@ -1323,9 +1078,7 @@ describe("chatgpt provider extension", () => {
         return;
       }
       if (req.url === "/v1/responses" && req.method === "POST") {
-        capturedBodies.push(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-        );
+        capturedBodies.push((await readJson(req)) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `event: response.created\ndata: ${JSON.stringify({
@@ -1369,49 +1122,12 @@ describe("chatgpt provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
     let nowMs = Date.now();
     const originalNow = Date.now;
     Date.now = () => nowMs;
     try {
-      const credStore = createCredStore({
-        oauth: JSON.stringify({
-          clientId: "issued-client-1",
-          extAgentHostId: "host-1",
-          subject: "user-sub-1",
-          accessToken: "at-valid",
-          refreshToken: "rt-valid",
-          accessTokenExpiresAt: nowMs + 3600_000,
-          refreshTokenExpiresAt: nowMs + 86_400_000,
-        }),
-      });
-      const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-        instanceId: "chatgpt",
-        config: { webSearchEnabled: true },
-        credentials: credStore.accessor,
-        fetch: globalThis.fetch,
-        assets: {
-          async read() {
-            throw new Error("Unexpected read");
-          },
-          async save() {
-            throw new Error("Unexpected save");
-          },
-        },
-        log: { debug() {}, info() {}, warn() {}, error() {} },
-        signal: new AbortController().signal,
-      });
+      const instance = await createFreshInstance(true);
 
       const runTurn = async () => {
         for await (const _ of instance.chat!.streamTurn({
@@ -1447,7 +1163,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(recoveredBody.tools, undefined);
       assert.equal(recoveredBody.reasoning?.summary, undefined);
 
-      // Subsequent turns stay primed and do not re-fetch /v1/models.
       nowMs += 120_000;
       await runTurn();
       assert.equal(modelsRequestCount, 2);
@@ -1458,7 +1173,7 @@ describe("chatgpt provider extension", () => {
 
   it("normalizes streaming jsonSchema usage details and enforces non-retryable ChatGPT error codes", async () => {
     let requestCount = 0;
-    const server = createServer(async (req, res) => {
+    await startApi(async (req, res) => {
       for await (const chunk of req) {
         void chunk;
       }
@@ -1530,45 +1245,8 @@ describe("chatgpt provider extension", () => {
       );
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
-    const credStore = createCredStore({
-      oauth: JSON.stringify({
-        clientId: "issued-client-1",
-        extAgentHostId: "host-1",
-        subject: "user-sub-1",
-        accessToken: "at-valid",
-        refreshToken: "rt-valid",
-        accessTokenExpiresAt: Date.now() + 3600_000,
-        refreshTokenExpiresAt: Date.now() + 86_400_000,
-      }),
-    });
-    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: false },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    });
+    const instance = await createFreshInstance(false);
 
     const schemaRequest = {
       purpose: "agent" as const,
@@ -1614,10 +1292,8 @@ describe("chatgpt provider extension", () => {
 
   it("strips tool turns and non-text assistant parts during structured JSON generation", async () => {
     let capturedBody: Record<string, unknown> | undefined;
-    const server = createServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      capturedBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+    await startApi(async (req, res) => {
+      capturedBody = (await readJson(req)) as Record<string, unknown>;
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `event: response.created\ndata: ${JSON.stringify({
@@ -1653,45 +1329,8 @@ describe("chatgpt provider extension", () => {
       );
       res.end();
     });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    const origin = `http://127.0.0.1:${port}`;
-    setChatGptOAuthEndpointsForTests({
-      issuer: origin,
-      authorizationUrl: `${origin}/authorize`,
-      tokenUrl: `${origin}/oauth/token`,
-      jwksUrl: `${origin}/.well-known/jwks.json`,
-      resource: `${origin}/v1`,
-    });
 
-    const credStore = createCredStore({
-      oauth: JSON.stringify({
-        clientId: "issued-client-1",
-        extAgentHostId: "host-1",
-        subject: "user-sub-1",
-        accessToken: "at-valid",
-        refreshToken: "rt-valid",
-        accessTokenExpiresAt: Date.now() + 3600_000,
-        refreshTokenExpiresAt: Date.now() + 86_400_000,
-      }),
-    });
-    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
-      instanceId: "chatgpt",
-      config: { webSearchEnabled: false },
-      credentials: credStore.accessor,
-      fetch: globalThis.fetch,
-      assets: {
-        async read() {
-          throw new Error("Unexpected read");
-        },
-        async save() {
-          throw new Error("Unexpected save");
-        },
-      },
-      log: { debug() {}, info() {}, warn() {}, error() {} },
-      signal: new AbortController().signal,
-    });
+    const instance = await createFreshInstance(false);
 
     const result = await instance.jsonSchema!.generate({
       purpose: "utility",

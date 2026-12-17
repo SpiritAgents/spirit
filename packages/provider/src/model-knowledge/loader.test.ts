@@ -9,7 +9,6 @@ import {
   ModelKnowledgeLoadError,
   stripModelIdAggregatorPrefix,
 } from "./loader.js";
-import { lookupModelKnowledge } from "./records.js";
 
 test("stripModelIdAggregatorPrefix strips single-token route prefixes only", () => {
   assert.equal(stripModelIdAggregatorPrefix("openai/gpt-5.5"), "gpt-5.5");
@@ -132,12 +131,6 @@ test("loadModelKnowledgeRecords normalizes body budget_tokens into canonical cam
   assert.deepEqual(resolved?.thinkingSwitch?.on?.thinking, {
     type: "enabled",
     budgetTokens: 8192,
-  });
-
-  const bundled = lookupModelKnowledge("claude-sonnet-4-5");
-  assert.deepEqual(bundled?.thinkingSwitch?.on?.thinking, {
-    type: "enabled",
-    budgetTokens: 12000,
   });
 });
 

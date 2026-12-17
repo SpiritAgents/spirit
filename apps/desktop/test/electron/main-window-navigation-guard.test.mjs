@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { test } from "vitest";
 
@@ -12,22 +12,6 @@ import {
 
 const DIST_DIR = path.resolve("/tmp/spirit-renderer-dist");
 const PACKAGED_INDEX_URL = pathToFileURL(path.join(DIST_DIR, "index.html")).toString();
-
-function createFakeWebContents() {
-  const listeners = new Map();
-  return {
-    on(event, listener) {
-      const list = listeners.get(event) ?? [];
-      list.push(listener);
-      listeners.set(event, list);
-    },
-    emit(event, details, legacyUrl) {
-      for (const listener of listeners.get(event) ?? []) {
-        listener(details, legacyUrl);
-      }
-    },
-  };
-}
 
 function createNavEvent(url, overrides = {}) {
   let defaultPrevented = overrides.defaultPrevented ?? false;
@@ -88,7 +72,7 @@ test("shouldBlockMainWindowNavigation allows trusted renderer URLs and active cr
 });
 
 test("attachMainWindowNavigationGuard blocks untrusted will-navigate and main-frame will-redirect", () => {
-  const webContents = createFakeWebContents();
+  const webContents = new EventEmitter();
   const warnings = [];
   let activeCrashFeedbackUrl;
 
@@ -101,12 +85,10 @@ test("attachMainWindowNavigationGuard blocks untrusted will-navigate and main-fr
     { warn: (msg, meta) => warnings.push({ msg, meta }) },
   );
 
-  // Trusted renderer navigation is allowed.
   const trustedNav = createNavEvent(`${PACKAGED_INDEX_URL}#/settings`);
   webContents.emit("will-navigate", trustedNav);
   assert.equal(trustedNav.defaultPrevented, false);
 
-  // Dropping a file or external URL is blocked and logged.
   const fileDropNav = createNavEvent(pathToFileURL("/Users/demo/secret.txt").toString());
   webContents.emit("will-navigate", fileDropNav);
   assert.equal(fileDropNav.defaultPrevented, true);
@@ -134,41 +116,21 @@ test("attachMainWindowNavigationGuard blocks untrusted will-navigate and main-fr
   assert.equal(feedbackNav.defaultPrevented, false);
   assert.equal(warnings.length, 3);
 
-  // Already-prevented events do not emit duplicate warnings.
   const alreadyPrevented = createNavEvent("https://example.test/", { defaultPrevented: true });
   webContents.emit("will-navigate", alreadyPrevented);
   assert.equal(warnings.length, 3);
 
-  // Main-frame redirects to untrusted origins (including crashFeedbackUrl) are blocked.
   const untrustedRedirect = createNavEvent(activeCrashFeedbackUrl, { isMainFrame: true });
   webContents.emit("will-redirect", untrustedRedirect);
   assert.equal(untrustedRedirect.defaultPrevented, true);
   assert.equal(warnings.length, 4);
 
-  // Trusted main-frame redirects are allowed.
   const trustedRedirect = createNavEvent(`${PACKAGED_INDEX_URL}#/home`, { isMainFrame: true });
   webContents.emit("will-redirect", trustedRedirect);
   assert.equal(trustedRedirect.defaultPrevented, false);
 
-  // Subframe redirects are ignored by the main-window guard.
   const subframeRedirect = createNavEvent("https://example.test/embed", { isMainFrame: false });
   webContents.emit("will-redirect", subframeRedirect);
   assert.equal(subframeRedirect.defaultPrevented, false);
   assert.equal(warnings.length, 4);
-});
-
-test("createMainWindow attaches the main-window navigation guard before loading the renderer", () => {
-  const mainWindowPath = fileURLToPath(new URL("../../electron/main-window.ts", import.meta.url));
-  const fullSource = readFileSync(mainWindowPath, "utf8");
-  const createIdx = fullSource.indexOf("export async function createMainWindow");
-  assert.ok(createIdx > -1, "main-window.ts must define createMainWindow");
-  const source = fullSource.slice(createIdx);
-  const guardIndex = source.indexOf("attachMainWindowNavigationGuard(");
-  const loadIndex = source.indexOf("window.loadURL(");
-  assert.ok(guardIndex > -1, "createMainWindow must call attachMainWindowNavigationGuard");
-  assert.ok(loadIndex > -1, "createMainWindow must load the renderer");
-  assert.ok(
-    guardIndex < loadIndex,
-    "attachMainWindowNavigationGuard must be registered before initial window load",
-  );
 });

@@ -7,7 +7,6 @@ export function joinExplorerRel(parent: string, name: string): string {
 export type WorkspaceExplorerDirCollapseResult = {
   /** Deepest directory rel in the collapsed chain (used for expand/load/dnd). */
   leafRel: string;
-  /** Slash-joined label shown in the tree row. */
   displayName: string;
   /** Directory rels from the first segment through leaf, inclusive. */
   chainRels: string[];

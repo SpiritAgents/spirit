@@ -51,8 +51,9 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       text: "step 2",
     });
 
-    // Legacy untagged providerState is never returned
-    expect(filterProviderStateForInstance({ responseId: "legacy_123" }, "inst-a")).toBeUndefined();
+    expect(
+      filterProviderStateForInstance({ responseId: "unscoped_123" }, "inst-a"),
+    ).toBeUndefined();
   });
 
   it("streams typed provider-tool, usage, reasoning, text, and producer providerState", async () => {
@@ -265,7 +266,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       ),
     ).toBe(true);
 
-    // Throws on empty summary instead of returning droppedMessages: 0
     const emptyChat: ProviderChatCapability = {
       async *streamTurn() {
         yield { type: "text-delta", delta: "   \n  " };
