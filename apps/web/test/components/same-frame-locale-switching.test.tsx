@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as localeResources from "@spiritagent/i18n/resources";
 
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import { ExtensionViewHost } from "@/components/extension-view-host";
@@ -15,6 +16,7 @@ import { EXTENSION_PAGE_CONTEXT } from "@/lib/extension-page-frame";
 import { SPIRIT_EXTENSION_TAB_CONTEXT } from "@/lib/extension-tab-frame";
 import i18n, {
   changeLanguage,
+  getStoredLanguagePreference,
   registerLocaleSwitchParticipant,
   setStoredLanguage,
 } from "@/lib/i18n";
@@ -149,6 +151,25 @@ test("changeLanguage waits for host preparation and commits app + extension stat
     const appIsEn = pair.appTitle === "Extensions";
     const extIsEn = pair.extName === "Locale Sync Demo";
     expect(appIsEn).toBe(extIsEn);
+  }
+});
+
+test("a failed locale load leaves the host, renderer, and saved preference unchanged", async () => {
+  const prepare = vi.fn(async () => {});
+  const unregister = registerLocaleSwitchParticipant({ prepare });
+  const error = new Error("Locale unavailable");
+  const load = vi.spyOn(localeResources, "loadLocaleResource").mockRejectedValueOnce(error);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await changeLanguage("de")).toBe(false);
+    expect(load).toHaveBeenCalledWith("de");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(i18n.language).toBe("zh-Hans-CN");
+    expect(getStoredLanguagePreference()).toBe("zh-Hans-CN");
+  } finally {
+    unregister();
+    load.mockRestore();
+    log.mockRestore();
   }
 });
 

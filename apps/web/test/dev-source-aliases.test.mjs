@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "vitest";
+import { createServer } from "vite";
+import { test, vi } from "vitest";
+import { VALID_LANGUAGES } from "@spiritagent/i18n/ui-locale";
 
 import { i18nHotReload, localeFromSourceFile, workspaceSourceAliases } from "../vite.config.ts";
 
@@ -76,6 +78,34 @@ test("renderer workspace imports stay on source HMR or explicit static packages"
     const resolved = resolveSource(importee);
     assert.ok(resolved, `${importee} must have a development source alias`);
     assert.ok(sourceExists(resolved), `${importee} must resolve to an existing source file`);
+  }
+});
+
+test("lazy locales accept the JavaScript modules served by Vite for JSON imports", async () => {
+  const server = await createServer({
+    root: webRoot,
+    configFile: false,
+    server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const source = resolveSource("@spiritagent/i18n/resources");
+    const { code } = await server.transformRequest(`/@fs/${source}.ts`);
+    // Native ESM enforces the MIME type of data URLs just as Chromium does for HTTP.
+    const script = code.replaceAll(
+      /"[^"]*\/locales\/([^"]+)\.json\?import"/gu,
+      (_, locale) => `"data:text/javascript,export default {locale:'${locale}'}"`,
+    );
+    vi.stubGlobal("document", {});
+    const { loadLocaleResource } = await import(
+      `data:text/javascript;base64,${Buffer.from(script).toString("base64")}`
+    );
+    for (const locale of VALID_LANGUAGES) {
+      assert.equal((await loadLocaleResource(locale)).locale, locale);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    await server.close();
   }
 });
 

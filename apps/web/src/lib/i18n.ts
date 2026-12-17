@@ -181,36 +181,35 @@ async function coordinateLanguageSwitch(
   const currentResolved = i18n.resolvedLanguage ?? i18n.language;
   const localeChanging = currentResolved !== resolved;
 
+  // Host preparation changes native menus immediately. Only start it once the
+  // renderer has a usable bundle and this request is still current.
+  if (localeChanging && !i18n.hasResourceBundle(resolved, "translation")) {
+    try {
+      await ensureLocaleLoaded(resolved);
+    } catch (error) {
+      console.error(`[i18n] Failed to load locale "${resolved}":`, error);
+      return false;
+    }
+    if (generation !== switchGeneration) {
+      return false;
+    }
+  }
+
   const prepared: LocaleSwitchPrepareResult[] = [];
-  if (localeChanging) {
-    let localeLoadError: unknown = null;
-    const [, settled] = await Promise.all([
-      ensureLocaleLoaded(resolved).catch((error: unknown) => {
-        localeLoadError = error;
+  if (localeChanging && switchParticipants.size > 0) {
+    const settled = await Promise.all(
+      [...switchParticipants].map(async (participant) => {
+        try {
+          return await participant.prepare(resolved, preference);
+        } catch {
+          return undefined;
+        }
       }),
-      switchParticipants.size > 0
-        ? Promise.all(
-            [...switchParticipants].map(async (participant) => {
-              try {
-                return await participant.prepare(resolved, preference);
-              } catch {
-                return undefined;
-              }
-            }),
-          )
-        : Promise.resolve([]),
-    ]);
+    );
     for (const item of settled) {
       if (item) {
         prepared.push(item);
       }
-    }
-    if (localeLoadError !== null) {
-      console.error(`[i18n] Failed to load locale "${resolved}":`, localeLoadError);
-      for (const item of prepared) {
-        item.cancel?.();
-      }
-      return false;
     }
   }
 

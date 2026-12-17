@@ -9,17 +9,22 @@ export const defaultResources = {
 
 type LocaleLoader = () => Promise<{ default: TranslationResource }>;
 
+// Node loads native JSON. Vite serves each locale as a JavaScript module, which
+// Chromium rejects if the dynamic import still requests a JSON MIME type.
+const localeImportOptions =
+  typeof document === "undefined" ? { with: { type: "json" } } : undefined;
+
 const LOCALE_LOADERS: Readonly<Record<Exclude<ValidLanguage, "en-US">, LocaleLoader>> = {
-  "zh-Hans-CN": () => import("./locales/zh-Hans-CN.json", { with: { type: "json" } }),
-  "zh-Hant-TW": () => import("./locales/zh-Hant-TW.json", { with: { type: "json" } }),
-  ja: () => import("./locales/ja.json", { with: { type: "json" } }),
-  ko: () => import("./locales/ko.json", { with: { type: "json" } }),
-  de: () => import("./locales/de.json", { with: { type: "json" } }),
-  fr: () => import("./locales/fr.json", { with: { type: "json" } }),
-  es: () => import("./locales/es.json", { with: { type: "json" } }),
-  "pt-BR": () => import("./locales/pt-BR.json", { with: { type: "json" } }),
-  ru: () => import("./locales/ru.json", { with: { type: "json" } }),
-  ar: () => import("./locales/ar.json", { with: { type: "json" } }),
+  "zh-Hans-CN": () => import("./locales/zh-Hans-CN.json", localeImportOptions),
+  "zh-Hant-TW": () => import("./locales/zh-Hant-TW.json", localeImportOptions),
+  ja: () => import("./locales/ja.json", localeImportOptions),
+  ko: () => import("./locales/ko.json", localeImportOptions),
+  de: () => import("./locales/de.json", localeImportOptions),
+  fr: () => import("./locales/fr.json", localeImportOptions),
+  es: () => import("./locales/es.json", localeImportOptions),
+  "pt-BR": () => import("./locales/pt-BR.json", localeImportOptions),
+  ru: () => import("./locales/ru.json", localeImportOptions),
+  ar: () => import("./locales/ar.json", localeImportOptions),
 };
 
 const loadedLocaleCache = new Map<ValidLanguage, Promise<TranslationResource>>([
