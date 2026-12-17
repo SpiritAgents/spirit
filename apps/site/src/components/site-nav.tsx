@@ -52,13 +52,6 @@ function CompactMenuIcon({ open }: { open: boolean }) {
   );
 }
 
-/**
- * The bar itself extends downward into one continuous background-colored surface; only its
- * height animates.
- * Content cross-fades while height interpolates between menu panels, and on close it is
- * clipped by the shrinking surface — the collapse duration doubles as the hide delay.
- */
-
 function GitHubMark(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
@@ -77,14 +70,9 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
   const [openMenu, setOpenMenu] = useState<SiteNavMenuKey | null>(null);
   const [compactOpen, setCompactOpen] = useState(false);
   const [docsMegaOpen, setDocsMegaOpen] = useState(false);
-  // The panel whose content is rendered at full opacity. Follows openMenu instantly
-  // when opening/switching, but trails it on close so the collapsing bar clips the
-  // text instead of the text fading out before the collapse finishes.
+  // Retain the closing panel until the bar has finished clipping its contents.
   const [visibleMenu, setVisibleMenu] = useState<SiteNavMenuKey | null>(null);
   const [hoveredMenu, setHoveredMenu] = useState<SiteNavMenuKey | null>(null);
-  // One trigger reads as current: the hovered one, falling back to the open one.
-  // Every other trigger dims. Hovering the gap between triggers matches nothing,
-  // so a closed bar stays all-foreground and an open bar keeps its trigger foreground.
   const currentMenu = hoveredMenu ?? openMenu;
   const [panelHeights, setPanelHeights] = useState<Record<SiteNavMenuKey, number>>({
     features: 0,
@@ -134,8 +122,6 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
     setOpenMenu(next);
   };
 
-  // Keep the last-open panel fully visible for the duration of the collapse, then
-  // hide it. Reopening mid-collapse cancels the pending hide, so nothing flickers.
   useEffect(() => {
     if (openMenu !== null || visibleMenu === null) {
       return;

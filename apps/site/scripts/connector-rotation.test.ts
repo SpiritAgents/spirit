@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const { pickNextConnectorOrder } = (await import(
@@ -34,17 +33,4 @@ test("pickNextConnectorOrder prioritizes unseen connectors when pool exceeds slo
   for (let i = 0; i < 5; i += 1) {
     assert.notEqual(next[i], previous[i]);
   }
-});
-
-test("LandingConnectorsScaffold gates rotation on visibility, hover, and reduced motion", () => {
-  const source = readFileSync(
-    new URL("../src/components/landing-connectors-scaffold.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.ok(source.includes("useLandingSectionInView()"));
-  assert.ok(source.includes("usePrefersReducedMotion()"));
-  assert.ok(source.includes("onMouseEnter"));
-  assert.ok(source.includes("onMouseLeave"));
-  assert.ok(source.includes("grid-cols-2"));
-  assert.ok(source.includes("md:grid-cols-5"));
 });

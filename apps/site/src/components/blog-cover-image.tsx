@@ -15,10 +15,6 @@ function isSvgAsset(src: string): boolean {
   return src.toLowerCase().endsWith(".svg");
 }
 
-/**
- * Renders a blog post cover image with optional light/dark dual-asset switching.
- * Falls back cleanly to the muted surface token when no cover path is set.
- */
 export function BlogCoverImage({
   cover,
   coverDark,
