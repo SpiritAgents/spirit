@@ -167,6 +167,8 @@ export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
   "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
+export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "p-1";
+
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
 
 export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {
