@@ -70,6 +70,7 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   tool_call: "tool.lazyCall",
   fetch_mcp_resource: "tool.fetchMcpResource",
   create_automation: "tool.create",
+  set_thread_title: "tool.renameThread",
   [EXECUTE_TOOL_NAME]: "tool.execute",
 };
 

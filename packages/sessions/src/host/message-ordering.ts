@@ -239,6 +239,13 @@ export function toolCallSummaryCopyForRequest(
         headlineDetail: truncateSummaryDetail(basename),
       };
     }
+    case "set_thread_title": {
+      const title = typeof record.title === "string" ? record.title.trim() : "";
+      return {
+        headline: i18n.t("tool.renameThread", tOpts),
+        ...(title ? { headlineDetail: truncateSummaryDetail(title) } : {}),
+      };
+    }
     case "create_automation": {
       const title = createAutomationTitleFromLazyArguments(record) ?? "";
       return {

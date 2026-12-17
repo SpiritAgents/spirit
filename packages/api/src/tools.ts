@@ -230,6 +230,7 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
   | { name: "dream_delete"; id: string; reason: string }
   | { name: "todo_list"; include_completed: boolean }
   | { name: "todo_write"; todos: HostTodoItem[] }
+  | { name: "set_thread_title"; title: string }
   | {
       name: typeof CREATE_AUTOMATION_TOOL_NAME;
       title: string;

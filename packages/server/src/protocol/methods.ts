@@ -209,7 +209,7 @@ export const WORKSPACE_TRUST_REQUESTED = "workspace.trustRequested";
 export const SESSION_EXTENSION_UI_REQUESTED = "session.extensionUiRequested";
 /** Notification: a tool wrote/changed a file (rewind bookkeeping). */
 export const SESSION_FILE_CHANGED = "session.fileChanged";
-/** Notification: LLM-generated display title for the first user turn. */
+/** Notification: the session's display title changed. */
 export const SESSION_TITLE_UPDATED = "session.titleUpdated";
 /** Notification: a non-subagent session moved to another workspace (or no-workspace). */
 export const SESSION_WORKSPACE_CHANGED = "session.workspaceChanged";

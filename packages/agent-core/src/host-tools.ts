@@ -8,8 +8,24 @@ import {
   type JsonObject,
 } from "./ports.js";
 import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
+import {
+  LAZY_BUILT_IN_SERVER_DESKTOP,
+  type BuiltInLazyToolIndexEntry,
+} from "./tool-gateway/types.js";
 
 export { toolNamesFromDefinitions } from "./unknown-tool-error.js";
+
+export const SET_THREAD_TITLE_TOOL: BuiltInLazyToolIndexEntry = {
+  server: LAZY_BUILT_IN_SERVER_DESKTOP,
+  toolName: "set_thread_title",
+  description: "Rename the current thread when the user asks.",
+  inputSchema: {
+    type: "object",
+    properties: { title: { type: "string", minLength: 1 } },
+    required: ["title"],
+    additionalProperties: false,
+  },
+};
 
 export interface BuiltinHostToolDefinitionEnvironment {
   shellDisplayName: string;

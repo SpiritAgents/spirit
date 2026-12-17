@@ -199,6 +199,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       case "dream_delete":
       case "todo_list":
       case "todo_write":
+      case "set_thread_title":
         return { kind: "allowed" };
     }
   }

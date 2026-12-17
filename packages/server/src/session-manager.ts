@@ -286,7 +286,7 @@ export interface SessionManagerCallbacks {
   ) => void;
   broadcastFileChange: (sessionId: string, change: unknown) => void;
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
-  /** LLM session title for the first user turn. */
+  /** Session title changes, including automatic and explicit renames. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
   /** Broadcast when a non-subagent session changes workspace. */
   broadcastSessionWorkspaceChanged?: (params: SessionWorkspaceChangedParams) => void;
@@ -649,6 +649,7 @@ export class SessionManager {
       spiritDataDir: this.spiritDataDir,
       sessionId,
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
+      setThreadTitle: (title) => this.rename(sessionId, title),
       subagentSessionDelegate: {
         execute: (request: SubagentSessionExecutionRequest) =>
           this.delegateSubagentTurn(sessionId, request),

@@ -15,6 +15,25 @@ import { loadPermissionConfig } from "@spiritagent/permissions";
 const ONE_PIXEL_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zp1cAAAAASUVORK5CYII=";
 
+test("set_thread_title accepts only a nonempty title and requires no approval", async () => {
+  const service = new NodeHostToolService({
+    workspaceRoot: process.cwd(),
+    spiritDataDir: tmpdir(),
+  });
+  const parse = (args: unknown) =>
+    service.requestFromFunctionCall("set_thread_title", JSON.stringify(args));
+  for (const args of [
+    {},
+    { title: "   " },
+    { title: 42 },
+    { title: "Release", threadId: "other" },
+  ]) {
+    await assert.rejects(parse(args));
+  }
+  const request = await parse({ title: "Release" });
+  assert.deepEqual(await service.authorize(request), { kind: "allowed" });
+});
+
 test("generate_image request parsing retains provider-neutral generation and edit options", async () => {
   const service = new NodeHostToolService({ workspaceRoot: "/tmp", spiritDataDir: "/tmp" });
   assert.deepEqual(

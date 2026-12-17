@@ -218,6 +218,41 @@ test("the daemon names a session, and a name the user chose is kept", async () =
   assert.equal((await host.service.poll()).activeSession?.displayName, "Chosen name");
 });
 
+test("set_thread_title renames only the calling pane and survives a restart", async () => {
+  host = await startDaemonHost({
+    model: (request) => {
+      if (answeredTool(request) || !lastUserText(request).includes("Rename this thread")) {
+        return { text: "ok" };
+      }
+      return {
+        tools: [
+          {
+            name: "execute",
+            arguments: {
+              code: 'return await tools.desktop.set_thread_title({ title: "  Release checklist  " });',
+            },
+          },
+        ],
+      };
+    },
+  });
+  const foreground = activeId(host.snapshot);
+  await host.turn("Other work");
+  const caller = "1d2461ea-bcf0-40c5-90b8-bb844cbb6dc1";
+  await host.service.syncSplitPaneSessions({
+    sessionIds: [foreground, caller],
+    focusSessionId: foreground,
+  });
+  host.title = "Generated title";
+  await host.turn("Rename this thread to Release checklist", caller);
+  const snapshot = await host.service.poll();
+  assert.equal(snapshot.activeSession?.displayName, "Other work");
+  assert.equal(snapshot.paneSessions?.[caller]?.activeSession?.displayName, "Release checklist");
+  await host.restart();
+  const reopened = await host.service.openSession(caller);
+  assert.equal(reopened.activeSession?.displayName, "Release checklist");
+});
+
 test("a fork and a side chat are stored sessions that open by ID", async () => {
   host = await startDaemonHost();
   const sourceId = activeId(host.snapshot);
