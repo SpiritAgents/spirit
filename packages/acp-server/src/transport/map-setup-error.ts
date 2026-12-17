@@ -2,7 +2,6 @@ import { RequestError } from "@agentclientprotocol/sdk";
 import { isProviderContractError } from "@spiritagent/provider";
 import { ServerRpcError } from "@spiritagent/server/client";
 
-/** Maps transport/session setup failures to ACP JSON-RPC errors. */
 export function mapSessionSetupError(err: unknown): RequestError {
   const message = err instanceof Error ? err.message : String(err);
 

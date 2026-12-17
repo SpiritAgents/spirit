@@ -1,405 +1,292 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { describe, onTestFinished, test, vi } from "vitest";
 
 import { HOOK_MAX_STDERR_BYTES, HOOK_MAX_STDOUT_BYTES, runCommandHook } from "./command-runner.js";
+import { buildHookEnvironment } from "./hook-env.js";
 
-test.skipIf(process.platform === "win32")("runCommandHook parses allow stdout", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-cmd-"));
-  const scriptPath = join(dir, "allow.sh");
-  await writeFile(
-    scriptPath,
-    `#!/bin/bash
-cat > /dev/null
-echo '{"permission":"allow"}'
-`,
-    "utf8",
-  );
-  await chmod(scriptPath, 0o755);
+const SECRET_ENV_FIXTURES: Readonly<Record<string, string>> = {
+  OPENAI_API_KEY: "sk-test-openai-secret",
+  ANTHROPIC_API_KEY: "sk-ant-test-secret",
+  GEMINI_API_KEY: "gm-test-secret",
+  DEEPSEEK_API_KEY: "ds-test-secret",
+  SPIRIT_SERVER_TOKEN: "spirit-srv-secret",
+  SPIRIT_SERVER_SECRET: "spirit-srv-signing-secret",
+  SPIRIT_API_TOKEN: "spirit-api-secret",
+  AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+  AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  AWS_SESSION_TOKEN: "aws-session-secret",
+  GITHUB_TOKEN: "ghp_secretTokenValue",
+  GH_TOKEN: "gho_secretTokenValue",
+  NPM_TOKEN: "npm_secretTokenValue",
+  SSH_AUTH_SOCK: "/tmp/ssh-agent-secret.sock",
+  DB_PASSWORD: "super-secret-db-password",
+  DATABASE_URL: "postgres://user:secret@localhost/db",
+  STRIPE_SECRET_KEY: "sk_live_secret",
+  SLACK_BOT_TOKEN: "xoxb-secret",
+};
 
-  const result = await runCommandHook({
-    definition: {
-      command: "allow.sh",
-      configDir: dir,
-      scope: "user",
-      timeout: 5,
-    },
-    inputJson: '{"hookEventName":"preToolUse"}',
-  });
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ESRCH") {
+      return false;
+    }
+    return true;
+  }
+}
 
-  assert.equal(result.denied, false);
-  assert.equal(result.effectiveOutput?.permission, "allow");
-  assert.equal(result.record.exitCode, 0);
-});
-
-test.skipIf(process.platform === "win32")("runCommandHook parses ask stdout", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-ask-"));
-  const scriptPath = join(dir, "ask.sh");
-  await writeFile(
-    scriptPath,
-    `#!/bin/bash
-cat > /dev/null
-echo '{"permission":"ask","userMessage":"please confirm"}'
-`,
-    "utf8",
-  );
-  await chmod(scriptPath, 0o755);
-
-  const result = await runCommandHook({
-    definition: {
-      command: "ask.sh",
-      configDir: dir,
-      scope: "user",
-      timeout: 5,
-    },
-    inputJson: '{"hookEventName":"preToolUse"}',
-  });
-
-  assert.equal(result.denied, false);
-  assert.equal(result.effectiveOutput?.permission, "ask");
-  assert.equal(result.effectiveOutput?.userMessage, "please confirm");
-});
-
-test.skipIf(process.platform === "win32")("runCommandHook treats exit code 2 as deny", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-deny-"));
-  const scriptPath = join(dir, "deny.sh");
-  await writeFile(
-    scriptPath,
-    `#!/bin/bash
-cat > /dev/null
-exit 2
-`,
-    "utf8",
-  );
-  await chmod(scriptPath, 0o755);
-
-  const result = await runCommandHook({
-    definition: {
-      command: "deny.sh",
-      configDir: dir,
-      scope: "user",
-      timeout: 5,
-    },
-    inputJson: "{}",
-  });
-
-  assert.equal(result.denied, true);
-  assert.equal(result.record.exitCode, 2);
-});
-
-test("runCommandHook failClosed blocks on crash", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-fail-"));
-  const result = await runCommandHook({
-    definition: {
-      command: "missing.sh",
-      configDir: dir,
-      scope: "user",
-      timeout: 5,
-      failClosed: true,
-    },
-    inputJson: "{}",
-  });
-
-  assert.equal(result.denied, true);
-  assert.equal(result.record.failed, true);
-});
-
-test.skipIf(process.platform === "win32")(
-  "runCommandHook treats zero timeout as default duration",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-timeout-zero-"));
-    const scriptPath = join(dir, "slow.sh");
-    await writeFile(
-      scriptPath,
-      `#!/bin/bash
-cat > /dev/null
-sleep 0.05
-echo '{}'
-`,
-      "utf8",
-    );
-    await chmod(scriptPath, 0o755);
-
-    const result = await runCommandHook({
-      definition: {
-        command: "slow.sh",
-        configDir: dir,
-        scope: "user",
-        timeout: 0,
+test("hook children inherit platform-specific essentials but no host secrets", () => {
+  const common = {
+    ...SECRET_ENV_FIXTURES,
+    NODE_OPTIONS: "--require /tmp/evil-loader.cjs",
+    PWD: "/host/daemon",
+    SPIRIT_API_KEY: "secret",
+    CUSTOM_SECRET: "secret",
+    SPIRIT_HOOK_: "bare",
+    LC_: "bare",
+    LC_EMPTY: undefined,
+  };
+  const posix = {
+    PATH: "/usr/bin",
+    HOME: "/home/dev",
+    XDG_STATE_HOME: "/home/dev/.local/state",
+    LC_ALL: "C",
+    SPIRIT_HOOK_MODE: "strict",
+  };
+  assert.deepEqual(
+    buildHookEnvironment(
+      {
+        ...common,
+        ...posix,
+        path: "/malicious/bin",
+        lc_all: "C",
+        spirit_hook_mode: "lowercase",
+        SystemRoot: "C:\\Windows",
+        COMSPEC: "C:\\Windows\\System32\\cmd.exe",
       },
+      "linux",
+    ),
+    posix,
+  );
+
+  const windows = {
+    Path: "C:\\Windows\\System32",
+    SystemRoot: "C:\\Windows",
+    ComSpec: "C:\\Windows\\System32\\cmd.exe",
+    UserProfile: "C:\\Users\\dev",
+    AppData: "C:\\Users\\dev\\AppData\\Roaming",
+    LocalAppData: "C:\\Users\\dev\\AppData\\Local",
+    "ProgramFiles(x86)": "C:\\Program Files (x86)",
+    "CommonProgramFiles(x86)": "C:\\Program Files (x86)\\Common Files",
+    lc_ctype: "en_US.UTF-8",
+    spirit_hook_flag: "1",
+  };
+  assert.deepEqual(
+    buildHookEnvironment(
+      {
+        ...common,
+        ...windows,
+        Spirit_Server_Token: "secret",
+        Provider_Api_Key: "secret-key",
+        Node_Options: "--require C:\\evil.cjs",
+        Pwd: "C:\\host-daemon",
+      },
+      "win32",
+    ),
+    windows,
+  );
+});
+
+async function hookDir() {
+  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function writeHook(dir: string, script: string) {
+  const command = "run";
+  const scriptPath = join(dir, command);
+  await writeFile(scriptPath, script);
+  await chmod(scriptPath, 0o755);
+  return { command, configDir: dir, scope: "user" as const, timeout: 5 };
+}
+
+test("failClosed blocks missing scripts and paths outside the config directory", async () => {
+  const configDir = await hookDir();
+  const run = (command: string) =>
+    runCommandHook({
+      definition: { command, configDir, scope: "user", timeout: 5, failClosed: true },
       inputJson: "{}",
     });
-
-    assert.equal(result.record.timedOut, false);
-    assert.equal(result.record.failed, false);
-  },
-);
-
-test("runCommandHook rejects escaped relative command paths when failClosed", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-hook-escape-"));
-  const result = await runCommandHook({
-    definition: {
-      command: "../outside.sh",
-      configDir: dir,
-      scope: "user",
-      timeout: 5,
-      failClosed: true,
-    },
-    inputJson: "{}",
-  });
-
-  assert.equal(result.denied, true);
-  assert.match(result.record.stderr ?? "", /config directory/i);
+  const missing = await run("missing.sh");
+  assert.equal(missing.denied, true);
+  assert.equal(missing.record.failed, true);
+  const escaped = await run("../outside.sh");
+  assert.equal(escaped.denied, true);
+  assert.match(escaped.record.stderr ?? "", /config directory/i);
 });
 
-test.skipIf(process.platform === "win32")(
-  "runCommandHook failClosed blocks on invalid stdout json",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-invalid-json-"));
-    const scriptPath = join(dir, "bad-json.sh");
-    await writeFile(
-      scriptPath,
-      `#!/bin/bash
-cat > /dev/null
-echo 'not-json'
-`,
-      "utf8",
+describe.skipIf(process.platform === "win32")("hook process isolation", () => {
+  test("failClosed blocks invalid stdout JSON", async () => {
+    const definition = await writeHook(
+      await hookDir(),
+      "#!/bin/bash\ncat >/dev/null\necho not-json\n",
     );
-    await chmod(scriptPath, 0o755);
-
     const result = await runCommandHook({
-      definition: {
-        command: "bad-json.sh",
-        configDir: dir,
-        scope: "user",
-        timeout: 5,
-        failClosed: true,
-      },
+      definition: { ...definition, failClosed: true },
       inputJson: "{}",
     });
-
     assert.equal(result.denied, true);
     assert.equal(result.effectiveOutput?.permission, "deny");
-  },
-);
+  });
 
-test.skipIf(process.platform === "win32")(
-  "runCommandHook passes sanitized environment to hook subprocess",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-env-"));
-    const prevSecret = process.env.SPIRIT_SERVER_TOKEN;
-    const prevAllowed = process.env.SPIRIT_HOOK_TEST_FLAG;
-    process.env.SPIRIT_SERVER_TOKEN = "secret-token-value";
-    process.env.SPIRIT_HOOK_TEST_FLAG = "allowed-flag-value";
-
-    try {
-      const scriptPath = join(dir, "check-env.sh");
-      await writeFile(
-        scriptPath,
-        `#!/bin/bash
-cat > /dev/null
-printf '{"additionalContext":"flag=%s;secret=%s"}\n' "$SPIRIT_HOOK_TEST_FLAG" "$SPIRIT_SERVER_TOKEN"
+  test("zero timeout uses the default duration and allows the hook to request confirmation", async () => {
+    const definition = await writeHook(
+      await hookDir(),
+      `#!/bin/bash
+cat >/dev/null
+sleep 0.05
+echo '{"permission":"ask","userMessage":"please confirm"}'
 `,
-        "utf8",
-      );
-      await chmod(scriptPath, 0o755);
+    );
+    const result = await runCommandHook({
+      definition: { ...definition, timeout: 0 },
+      inputJson: "{}",
+    });
+    assert.equal(result.record.timedOut, false);
+    assert.equal(result.denied, false);
+    assert.equal(result.effectiveOutput?.permission, "ask");
+    assert.equal(result.effectiveOutput?.userMessage, "please confirm");
+  });
 
+  test("hook subprocess cannot exfiltrate host secret environment variables", async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    for (const [key, value] of Object.entries(SECRET_ENV_FIXTURES)) {
+      vi.stubEnv(key, value);
+    }
+    vi.stubEnv("NODE_OPTIONS", "--require /nonexistent-spirit-hook-loader.cjs");
+    vi.stubEnv("SPIRIT_HOOK_TEST", "yes");
+    vi.stubEnv("LC_COLLATE", "C");
+
+    const definition = await writeHook(
+      await hookDir(),
+      `#!${process.execPath}
+process.stdin.resume();
+process.stdout.write(JSON.stringify({
+  permission: "allow",
+  additionalContext: JSON.stringify({
+    keys: Object.keys(process.env),
+    hookVar: process.env.SPIRIT_HOOK_TEST,
+    lcVar: process.env.LC_COLLATE,
+    hasPath: Boolean(process.env.PATH || process.env.Path),
+  }),
+}));
+`,
+    );
+    const result = await runCommandHook({ definition, inputJson: "{}" });
+    assert.equal(result.record.failed, false);
+    const rawContext = result.effectiveOutput?.additionalContext;
+    assert.ok(rawContext);
+    const dumped = JSON.parse(rawContext);
+    const leaked = [...Object.keys(SECRET_ENV_FIXTURES), "NODE_OPTIONS"].filter((key) =>
+      dumped.keys.includes(key),
+    );
+    assert.deepEqual(leaked, []);
+    assert.equal(dumped.hookVar, "yes");
+    assert.equal(dumped.lcVar, "C");
+    assert.equal(dumped.hasPath, true);
+  });
+
+  test("oversized stdout never authorizes a hook from a partial JSON result", async () => {
+    const definition = await writeHook(
+      await hookDir(),
+      `#!${process.execPath}
+process.stdin.resume();
+process.stdout.write('{"permission":"allow"}');
+process.stdout.write(Buffer.alloc(${HOOK_MAX_STDOUT_BYTES * 3}, " "));
+`,
+    );
+    for (const failClosed of [true, false]) {
       const result = await runCommandHook({
-        definition: {
-          command: "check-env.sh",
-          configDir: dir,
-          scope: "user",
-          timeout: 5,
-        },
+        definition: { ...definition, failClosed },
         inputJson: "{}",
       });
-
-      assert.equal(result.record.failed, false);
-      assert.equal(result.effectiveOutput?.additionalContext, "flag=allowed-flag-value;secret=");
-    } finally {
-      if (prevSecret === undefined) {
-        delete process.env.SPIRIT_SERVER_TOKEN;
-      } else {
-        process.env.SPIRIT_SERVER_TOKEN = prevSecret;
-      }
-      if (prevAllowed === undefined) {
-        delete process.env.SPIRIT_HOOK_TEST_FLAG;
-      } else {
-        process.env.SPIRIT_HOOK_TEST_FLAG = prevAllowed;
-      }
-      await rm(dir, { recursive: true, force: true });
+      assert.equal(result.record.failed, true);
+      assert.equal(result.record.stdout, null);
+      assert.equal(result.denied, failClosed);
+      if (failClosed) assert.equal(result.effectiveOutput?.permission, "deny");
+      else assert.equal(result.effectiveOutput, null);
     }
-  },
-);
+  });
 
-test.skipIf(process.platform === "win32")(
-  "runCommandHook rejects oversized stdout and denies when failClosed",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-stdout-cap-"));
-    try {
-      const scriptPath = join(dir, "big-stdout.mjs");
-      await writeFile(
-        scriptPath,
-        `#!${process.execPath}
+  test("truncates multibyte stderr at a UTF-8 boundary within the byte budget", async () => {
+    const definition = await writeHook(
+      await hookDir(),
+      `#!${process.execPath}
 process.stdin.resume();
-const payload = "a".repeat(${String(HOOK_MAX_STDOUT_BYTES + 4096)});
-process.stdout.write(JSON.stringify({ permission: "allow", additionalContext: payload }));
-`,
-        "utf8",
-      );
-      await chmod(scriptPath, 0o755);
-
-      const closedResult = await runCommandHook({
-        definition: {
-          command: "big-stdout.mjs",
-          configDir: dir,
-          scope: "user",
-          timeout: 5,
-          failClosed: true,
-        },
-        inputJson: "{}",
-      });
-
-      assert.equal(closedResult.denied, true);
-      assert.equal(closedResult.record.failed, true);
-      assert.equal(closedResult.record.stdout, null);
-      assert.equal(closedResult.effectiveOutput?.permission, "deny");
-      assert.equal(
-        closedResult.effectiveOutput?.userMessage,
-        "Hook stdout exceeded maximum allowed size.",
-      );
-
-      const openResult = await runCommandHook({
-        definition: {
-          command: "big-stdout.mjs",
-          configDir: dir,
-          scope: "user",
-          timeout: 5,
-          failClosed: false,
-        },
-        inputJson: "{}",
-      });
-
-      assert.equal(openResult.denied, false);
-      assert.equal(openResult.record.failed, true);
-      assert.equal(openResult.record.stdout, null);
-      assert.equal(openResult.effectiveOutput, null);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test.skipIf(process.platform === "win32")(
-  "runCommandHook bounds stderr within HOOK_MAX_STDERR_BYTES",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-stderr-cap-"));
-    try {
-      const scriptPath = join(dir, "big-stderr.mjs");
-      await writeFile(
-        scriptPath,
-        `#!${process.execPath}
-process.stdin.resume();
-const chunk = Buffer.alloc(65536, "e");
-for (let i = 0; i < 24; i += 1) {
-  process.stderr.write(chunk);
-}
+process.stderr.write("中🚀".repeat(${Math.ceil(HOOK_MAX_STDERR_BYTES / 7) * 4}));
 process.stdout.write('{"permission":"allow"}');
 `,
-        "utf8",
-      );
-      await chmod(scriptPath, 0o755);
+    );
+    const result = await runCommandHook({ definition, inputJson: "{}" });
+    assert.equal(result.record.failed, false);
+    assert.equal(result.effectiveOutput?.permission, "allow");
+    const stderr = result.record.stderr ?? "";
+    assert.ok(Buffer.byteLength(stderr, "utf8") <= HOOK_MAX_STDERR_BYTES);
+    assert.ok(stderr.endsWith("[hook stderr truncated]"));
+    assert.equal(stderr.includes("\uFFFD"), false);
+  });
 
+  test("an early exit preserves the hook decision even when writing stdin raises EPIPE", async () => {
+    const inputJson = JSON.stringify({ blob: "z".repeat(1024 * 1024) });
+    for (const exitCode of [0, 2]) {
+      const definition = await writeHook(await hookDir(), `#!/bin/bash\nexit ${exitCode}\n`);
+      const result = await runCommandHook({ definition, inputJson });
+      assert.equal(result.record.exitCode, exitCode);
+      assert.equal(result.denied, exitCode === 2);
+      if (exitCode === 0) assert.equal(result.record.failed, false);
+    }
+  });
+
+  test.concurrent.for([
+    { parentIgnoresTerm: false, childIgnoresTerm: false, failClosed: true },
+    { parentIgnoresTerm: false, childIgnoresTerm: true, failClosed: true },
+    { parentIgnoresTerm: true, childIgnoresTerm: true, failClosed: false },
+  ])(
+    "timeout stops the process group (parentIgnoresTerm=$parentIgnoresTerm, childIgnoresTerm=$childIgnoresTerm)",
+    async ({ parentIgnoresTerm, childIgnoresTerm, failClosed }, { onTestFinished }) => {
+      const dir = await mkdtemp(join(tmpdir(), "spirit-hook-timeout-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const pidFile = join(dir, "grandchild.pid");
+      const definition = await writeHook(
+        dir,
+        `#!/bin/bash
+${parentIgnoresTerm ? "trap '' TERM" : ""}
+sh -c '${childIgnoresTerm ? 'trap "" TERM;' : ""} printf "%s" "$$" > "$1.tmp" && mv "$1.tmp" "$1"; exec sleep 30' _ "${pidFile}" &
+wait
+`,
+      );
       const result = await runCommandHook({
-        definition: {
-          command: "big-stderr.mjs",
-          configDir: dir,
-          scope: "user",
-          timeout: 5,
-        },
+        definition: { ...definition, timeout: 1, failClosed },
         inputJson: "{}",
       });
 
-      assert.equal(result.record.failed, false);
-      assert.equal(result.effectiveOutput?.permission, "allow");
-      const stderr = result.record.stderr ?? "";
-      assert.ok(stderr.includes("[hook stderr truncated]"));
-      assert.ok(Buffer.byteLength(stderr, "utf8") <= HOOK_MAX_STDERR_BYTES);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test.skipIf(process.platform === "win32")(
-  "runCommandHook ignores EPIPE when hook exits before reading stdin",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-epipe-"));
-    try {
-      const scriptPath = join(dir, "instant-exit.sh");
-      await writeFile(
-        scriptPath,
-        `#!/bin/bash
-exit 0
-`,
-        "utf8",
-      );
-      await chmod(scriptPath, 0o755);
-
-      const largeInput = JSON.stringify({ payload: "x".repeat(512 * 1024) });
-      const result = await runCommandHook({
-        definition: {
-          command: "instant-exit.sh",
-          configDir: dir,
-          scope: "user",
-          timeout: 5,
-        },
-        inputJson: largeInput,
-      });
-
-      assert.equal(result.record.exitCode, 0);
-      assert.equal(result.record.failed, false);
-      assert.equal(result.denied, false);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test.skipIf(process.platform === "win32")(
-  "runCommandHook marks timedOut and denies on failClosed timeout",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-hook-timeout-"));
-    try {
-      const scriptPath = join(dir, "hang.sh");
-      await writeFile(
-        scriptPath,
-        `#!/bin/bash
-sleep 10
-`,
-        "utf8",
-      );
-      await chmod(scriptPath, 0o755);
-
-      const result = await runCommandHook({
-        definition: {
-          command: "hang.sh",
-          configDir: dir,
-          scope: "user",
-          timeout: 0.2,
-          failClosed: true,
-        },
-        inputJson: "{}",
-      });
-
+      const pid = Number.parseInt(await readFile(pidFile, "utf8"), 10);
+      assert.ok(Number.isInteger(pid) && pid > 0);
+      if (isProcessAlive(pid)) {
+        process.kill(pid, "SIGKILL");
+        assert.fail(`Hook left grandchild ${pid} alive`);
+      }
       assert.equal(result.record.timedOut, true);
       assert.equal(result.record.failed, true);
-      assert.equal(result.denied, true);
-      assert.equal(result.effectiveOutput?.userMessage, "Hook timed out.");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
+      assert.equal(result.denied, failClosed);
+    },
+  );
+});

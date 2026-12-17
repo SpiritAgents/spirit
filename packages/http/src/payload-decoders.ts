@@ -1375,11 +1375,7 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
   };
 }
 
-/**
- * Decodes `POST /api/config` into `UpdateConfigRequest`.
- * Note: legacy `apiBase`, and `apiKey` are intentionally neither decoded nor forwarded;
- * provider endpoints and credentials are mutated exclusively through Provider Host RPCs.
- */
+/** Only Provider Host RPCs can change provider endpoints and credentials. */
 export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const obj = requireObject(body);
   const activeModel = decodeModelRef(obj.activeModel, "activeModel", { allowEmpty: true });

@@ -136,13 +136,8 @@ interface RemoteDebuggerEntry {
 }
 
 /**
- * Capability-routed reverse Host RPC bridge for Daemon-hosted extensions.
- *
- * UI clients attach with the capabilities they implement (e.g. Desktop declares all 6;
- * a browser/Web client can omit `webViews`; headless CLI attaches none). Extension host
- * proxies route every call strictly by declared capability (preferring the initiating
- * client when it supports the capability) and throw `HostCapabilityUnavailableError`
- * when no attached client provides the requested capability.
+ * Route extension calls to clients advertising the requested capability, preferring the initiating
+ * client. Calls fail with HostCapabilityUnavailableError if no attached client can serve them.
  */
 export class ExtensionHostBridge {
   private readonly clients = new Map<string, AttachedClient>();

@@ -26,11 +26,6 @@ import { SessionManager } from "./session-manager.js";
 import { mapSessionSetupError } from "./transport/map-setup-error.js";
 import type { AcpServerConfig } from "./types.js";
 
-/**
- * Spirit implementation of the ACP Agent interface.
- *
- * Translates ACP stdio/ndJSON messages to Spirit Server Daemon RPC calls.
- */
 export class SpiritAcpAgent implements acp.Agent {
   private readonly connection: acp.AgentSideConnection;
   private readonly config: AcpServerConfig;
@@ -38,7 +33,6 @@ export class SpiritAcpAgent implements acp.Agent {
   private readonly ownsDaemon: boolean;
   private readonly sessionManager: SessionManager;
   private readonly authState: AuthState;
-  /** Per-session event mapper state for tracking streaming deltas */
   private readonly mapperStates = new Map<string, EventMapperState>();
   /** Per-session prompt generation counter to prevent stale turn results */
   private readonly promptGenerations = new Map<string, number>();
@@ -114,12 +108,9 @@ export class SpiritAcpAgent implements acp.Agent {
       throw mapSessionSetupError(err);
     }
 
-    // Create fresh mapper state for this session
     this.mapperStates.set(result.sessionId, createEventMapperState());
 
-    // Advertise available slash commands and run sessionStart hooks after the session/new
-    // response is sent so the editor already knows the sessionId before any notifications
-    // or workspace.trustRequested permission prompts arrive.
+    // Wait for session/new to return its ID before sending notifications or trust prompts.
     this.advertiseCommandsDeferred(result.sessionId, result.enabledSkillCatalog);
     this.runSessionStartHookDeferred(result.sessionId, "startup");
 
@@ -240,14 +231,11 @@ export class SpiritAcpAgent implements acp.Agent {
   async prompt(params: schema.PromptRequest): Promise<schema.PromptResponse> {
     const session = this.sessionManager.requireSession(params.sessionId);
 
-    // Increment generation so stale prompt completions are discarded
     const generation = (this.promptGenerations.get(params.sessionId) ?? 0) + 1;
     this.promptGenerations.set(params.sessionId, generation);
 
-    // Extract text from prompt content blocks
     let userInput = extractPromptText(params.prompt);
 
-    // Detect slash command and activate skill via Daemon if matched
     const parsed = parseSlashCommand(userInput);
     let activeSkillsForTurn: ToolAgentActiveSkill[] = [];
     if (parsed) {
@@ -265,13 +253,11 @@ export class SpiritAcpAgent implements acp.Agent {
       }
     }
 
-    // Reset thinking delta tracker for the new prompt turn
     const mapper = this.mapperStates.get(params.sessionId) ?? createEventMapperState();
     mapper.sentThinkingLength = 0;
     this.mapperStates.set(params.sessionId, mapper);
 
     try {
-      // Extract images from content blocks
       const { paths: explicitImages, cleanup: cleanupImages } = await extractPromptImages(
         params.prompt,
       );
@@ -287,19 +273,16 @@ export class SpiritAcpAgent implements acp.Agent {
           activeSkillsForTurn,
         );
 
-        // Check if a newer prompt has superseded this one
         if (this.promptGenerations.get(params.sessionId) !== generation) {
           return { stopReason: "cancelled" };
         }
 
         return { stopReason };
       } finally {
-        // Clean up temp files after the entire turn completes (LLM may still
-        // read image files during processing between start and completion)
+        // Image files may be read at any point during the turn.
         await cleanupImages();
       }
     } catch (err) {
-      // Stale generation — a newer prompt took over, treat as cancelled
       if (this.promptGenerations.get(params.sessionId) !== generation) {
         return { stopReason: "cancelled" };
       }
@@ -387,11 +370,6 @@ export class SpiritAcpAgent implements acp.Agent {
       });
   }
 
-  /**
-   * Handles runtime events forwarded from Spirit Server Daemon.
-   * For approval-requested and questions-requested events, triggers the permission bridge
-   * and sends the answer back via Daemon RPC.
-   */
   private handleRuntimeEvent(sessionId: string, event: RuntimeEvent<JsonValue>): void {
     if (event.kind === "background-task-notification" && this.loadingSessions.has(sessionId)) {
       return;
@@ -451,9 +429,6 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 }
 
-/**
- * Extracts text content from ACP prompt content blocks.
- */
 function extractPromptText(prompt: schema.ContentBlock[]): string {
   const parts: string[] = [];
 

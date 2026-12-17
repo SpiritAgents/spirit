@@ -56,49 +56,22 @@ test("mapSessionSetupError maps ServerRpcError ProviderModelNotFoundError to aut
   });
 });
 
-test("mapSessionSetupError maps ServerRpcError ProviderContractError auth errors to authRequired and non-auth to internalError", () => {
-  const authErr = mapSessionSetupError(
-    new ServerRpcError("Token expired or invalid.", undefined, {
+test("direct and remote auth errors require login, while server failures stay internal", () => {
+  for (const kind of ["auth", "server"] as const) {
+    const retryable = kind === "server";
+    const expected = kind === "auth" ? -32000 : -32603;
+    const message = "Provider rejected request";
+    const direct = new ProviderContractError({ kind, retryable, message });
+    const remote = new ServerRpcError(message, undefined, {
       name: "ProviderContractError",
-      kind: "auth",
-      retryable: false,
-    }),
-  );
-  assert.equal(authErr.code, -32000);
-  assert.match(authErr.message, /Token expired or invalid/);
-
-  const serverErr = mapSessionSetupError(
-    new ServerRpcError("Upstream 503.", undefined, {
-      name: "ProviderContractError",
-      kind: "server",
-      retryable: true,
-    }),
-  );
-  assert.equal(serverErr.code, -32603);
-});
-
-test("mapSessionSetupError maps direct ProviderContractError auth errors to authRequired and non-auth to internalError", () => {
-  const authErr = mapSessionSetupError(
-    new ProviderContractError({
-      kind: "auth",
-      retryable: false,
-      message: "Token expired or invalid.",
-    }),
-  );
-  assert.equal(authErr.code, -32000);
-  assert.match(authErr.message, /Token expired or invalid/);
-
-  const serverErr = mapSessionSetupError(
-    new ProviderContractError({
-      kind: "server",
-      retryable: true,
-      message: "Upstream 503.",
-    }),
-  );
-  assert.equal(serverErr.code, -32603);
-});
-
-test("mapSessionSetupError maps unexpected failures to internalError", () => {
-  const err = mapSessionSetupError(new Error("Unexpected runtime failure"));
-  assert.equal(err.code, -32603);
+      kind,
+      retryable,
+    });
+    for (const error of [direct, remote]) {
+      const mapped = mapSessionSetupError(error);
+      assert.equal(mapped.code, expected);
+      if (kind === "auth") assert.deepEqual(mapped.data, { reason: "provider-auth-error" });
+    }
+  }
+  assert.equal(mapSessionSetupError(new Error("Unexpected failure")).code, -32603);
 });

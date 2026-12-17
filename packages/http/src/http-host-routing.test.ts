@@ -125,7 +125,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
   it("returns 400 on malformed JSON, wrong types, missing required fields, and malformed modelRef", async () => {
     const { baseUrl, authHeaders, dispatched } = await startTestHost();
 
-    // Malformed JSON syntax
     const badJson = await fetch(`${baseUrl}/api/sessions/delete`, {
       method: "POST",
       headers: authHeaders,
@@ -133,7 +132,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(badJson.status).toBe(400);
 
-    // Non-object JSON body
     const arrayBody = await fetch(`${baseUrl}/api/bootstrap`, {
       method: "POST",
       headers: authHeaders,
@@ -141,7 +139,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(arrayBody.status).toBe(400);
 
-    // Missing required string field (must NOT coerce to "")
     const missingSessionId = await fetch(`${baseUrl}/api/sessions/delete`, {
       method: "POST",
       headers: authHeaders,
@@ -149,7 +146,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(missingSessionId.status).toBe(400);
 
-    // Wrong type for required finite number (must NOT coerce to NaN)
     const badMessageId = await fetch(`${baseUrl}/api/continue`, {
       method: "POST",
       headers: authHeaders,
@@ -157,9 +153,7 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(badMessageId.status).toBe(400);
 
-    // Wrong type for boolean
 
-    // Malformed modelRef on /api/sessions/split/model
     for (const badPayload of [
       { sessionId: "sess-1" },
       { sessionId: "sess-1", modelRef: null },
@@ -175,14 +169,12 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
       expect(res.status).toBe(400);
     }
 
-    // Invalid automation ID percent encoding
     const badAutoId = await fetch(`${baseUrl}/api/automations/%E0%A4%A`, {
       method: "GET",
       headers: authHeaders,
     });
     expect(badAutoId.status).toBe(400);
 
-    // Invalid approval level / decision
     const badApproval = await fetch(`${baseUrl}/api/approval`, {
       method: "POST",
       headers: authHeaders,
@@ -197,31 +189,25 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(badDecision.status).toBe(400);
 
-    // Nothing invalid should have reached invokeHostCommand
     expect(dispatched).toEqual([]);
   });
 
   it("dispatches valid requests across domain route modules with exact typed payloads", async () => {
     const { baseUrl, authHeaders, dispatched } = await startTestHost();
 
-    // GET /api/health
     const healthRes = await fetch(`${baseUrl}/api/health`, { headers: authHeaders });
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ ok: true });
 
-    // POST /api/config strips legacy apiBase, and apiKey
     const configRes = await fetch(`${baseUrl}/api/config`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
         activeModel: { providerId: "provider-a", name: "model-1" },
-        apiBase: "http://127.0.0.1:9999/v1",
-        apiKey: "sk-legacy-should-be-dropped",
       }),
     });
     expect(configRes.status).toBe(200);
 
-    // POST /api/providers/models/preferences forwards field-level patch with set and null clear
     const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/preferences`, {
       method: "POST",
       headers: authHeaders,
@@ -233,7 +219,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(modelUpdateRes.status).toBe(200);
 
-    // POST /api/sessions/split/model with valid modelRef
     const splitModelRes = await fetch(`${baseUrl}/api/sessions/split/model`, {
       method: "POST",
       headers: authHeaders,
@@ -244,7 +229,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(splitModelRes.status).toBe(200);
 
-    // POST /api/submit with chipNavigateMeta
     const submitRes = await fetch(`${baseUrl}/api/submit`, {
       method: "POST",
       headers: authHeaders,
@@ -256,7 +240,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(submitRes.status).toBe(200);
 
-    // POST /api/git/checkout
     const checkoutRes = await fetch(`${baseUrl}/api/git/checkout`, {
       method: "POST",
       headers: authHeaders,
@@ -264,7 +247,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(checkoutRes.status).toBe(200);
 
-    // Dynamic automation routes (GET missing -> null, POST enabled)
     const missingAutoRes = await fetch(`${baseUrl}/api/automations/missing`, {
       method: "GET",
       headers: authHeaders,
@@ -279,7 +261,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(enableAutoRes.status).toBe(200);
 
-    // Workspace root explorer with empty relativePath ("")
     const explorerRes = await fetch(`${baseUrl}/api/workspace/explorer`, {
       method: "POST",
       headers: authHeaders,

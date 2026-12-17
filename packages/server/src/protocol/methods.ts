@@ -1,9 +1,4 @@
-/**
- * Spirit Server protocol surface (Phase 1: server lifecycle).
- *
- * Method names are camelCase JSON-RPC methods. Server→client streaming
- * arrives as notifications, never as RPC responses.
- */
+/** The server streams events to clients as JSON-RPC notifications. */
 
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 import type {
@@ -25,13 +20,13 @@ export const SERVER_CONNECTED = "server.connected";
 
 /** RPC: open a session: returns the live one, restores a stored one, or creates it. */
 export const SESSION_CREATE = "session.create";
-/** RPC: join a live session by ID (refcount + snapshot). */
+/** Attach to a live session and receive its current snapshot. */
 export const SESSION_ATTACH = "session.attach";
-/** RPC: release a session attachment; destroys when refcount hits zero. */
+/** Release this attachment. With closeIfUnattached the last client can also close the session. */
 export const SESSION_DETACH = "session.detach";
 /** RPC: list live sessions. */
 export const SESSION_LIST = "session.list";
-/** RPC: release this client's attachment (alias of detach); destroys at refcount zero. */
+/** Close the live session for every attached client. */
 export const SESSION_CLOSE = "session.close";
 /** RPC: submit a user turn; streaming arrives via `runtime.event`. */
 export const SESSION_SUBMIT_USER_TURN = "session.submitUserTurn";
@@ -208,7 +203,7 @@ export const SESSION_SUBAGENT_EVENTS = "session.subagentEvents";
 export const SESSION_SNAPSHOT = "session.snapshot";
 /** Notification: a client pushed a new desktop timeline snapshot for the session. */
 export const SESSION_DESKTOP_TIMELINE_UPDATED = "session.desktopTimelineUpdated";
-/** Notification: hooks ask for workspace capability trust. */
+/** Notify attached clients of a workspace capability trust request. */
 export const WORKSPACE_TRUST_REQUESTED = "workspace.trustRequested";
 /** Notification: extension MCP asked to open an owned Desktop view. Not a RuntimeEvent. */
 export const SESSION_EXTENSION_UI_REQUESTED = "session.extensionUiRequested";

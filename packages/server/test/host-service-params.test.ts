@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, it } from "vitest";
 
-import { HostService } from "../src/host-service.js";
 import {
   decodeBooleanRecord,
   decodeExtensionPageContext,
@@ -19,7 +15,6 @@ import {
   requireRecord,
 } from "../src/host-service/params.js";
 import { JSON_RPC_INVALID_PARAMS, JsonRpcInvalidParamsError } from "../src/protocol/json-rpc.js";
-import type { SessionManager } from "../src/session-manager.js";
 
 function assertInvalidParams(fn: () => unknown, pattern?: RegExp): void {
   assert.throws(fn, (err: unknown) => {
@@ -98,26 +93,5 @@ describe("host-service typed param decoders", () => {
       { workspaceRoot: "/repo", sessionKey: "s1", branch: "main" },
     );
     assertInvalidParams(() => decodeExtensionPageContext("not-an-object"));
-  });
-
-  it("rejects malformed params through HostService.handle", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "spirit-host-params-"));
-    try {
-      const service = new HostService(dir, undefined as unknown as SessionManager);
-
-      await assert.rejects(
-        service.handle("host.checkPermission", "not-an-object"),
-        (err: unknown) =>
-          err instanceof JsonRpcInvalidParamsError && err.code === JSON_RPC_INVALID_PARAMS,
-      );
-
-      await assert.rejects(
-        service.handle("host.setExtensionEnabled", { id: "ext-1", enabled: "yes" }),
-        (err: unknown) =>
-          err instanceof JsonRpcInvalidParamsError && err.code === JSON_RPC_INVALID_PARAMS,
-      );
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   });
 });

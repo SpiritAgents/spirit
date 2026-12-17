@@ -450,7 +450,6 @@ describe("ExtensionHostBridge capability routing", () => {
     const bridge = new ExtensionHostBridge();
     const proxy = bridge.createHostProxy("personal/demo");
 
-    // 1. Headless mode: every capability fails with HostCapabilityUnavailableError.
     await expect(proxy.openExternal("https://example.test")).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof HostCapabilityUnavailableError &&
@@ -465,7 +464,6 @@ describe("ExtensionHostBridge capability routing", () => {
     await expect(proxy.webViews.list()).rejects.toBeInstanceOf(HostCapabilityUnavailableError);
     expect(() => proxy.webViews.onChange(() => {})).toThrow(HostCapabilityUnavailableError);
 
-    // 2. Wire a 5-capability client (no webViews) through ExtensionHostBridgeClient.
     const webRecorder = createFakeHostAdapter(false);
     const webCapabilities: ExtensionHostCapability[] = [
       "ui",
@@ -527,7 +525,6 @@ describe("ExtensionHostBridge capability routing", () => {
       { contributionId: "trig-1", patch: { name: "Updated" } },
     ]);
 
-    // webViews must still throw HostCapabilityUnavailableError on the 5-cap client.
     await expect(proxy.webViews.list()).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof HostCapabilityUnavailableError &&
@@ -539,7 +536,6 @@ describe("ExtensionHostBridge capability routing", () => {
     );
     expect(() => proxy.webViews.onChange(() => {})).toThrow(HostCapabilityUnavailableError);
 
-    // 3. Attach a 6-capability client (Desktop): webViews now succeeds; preferred client routing works.
     const desktopRecorder = createFakeHostAdapter(true, null);
     const desktopListeners = new Set<(n: { method: string; params?: unknown }) => void>();
     const desktopBridgeClient = new ExtensionHostBridgeClient({
@@ -577,7 +573,6 @@ describe("ExtensionHostBridge capability routing", () => {
       close() {},
     });
 
-    // Preferring web-client still routes `openExternal` to web-client and falls back to desktop-client for `webViews`.
     const webPreferredProxy = bridge.createHostProxy("personal/demo", "web-client");
     await webPreferredProxy.openExternal("https://preferred.test");
     expect(webRecorder.openedUrls).toContain("personal/demo:https://preferred.test");
@@ -587,7 +582,6 @@ describe("ExtensionHostBridge capability routing", () => {
     expect(views).toHaveLength(1);
     expect(views[0]?.viewId).toBe("wv-1");
 
-    // Verify full webViews API including onChange, debugger send/onEvent/downloads/onDetach/detach, and view update/close.
     const desktopProxy = bridge.createHostProxy("personal/demo", "desktop-client");
     const manualView = await desktopProxy.ui.open("dialog", { step: "start" });
     manualView.update({ step: "loading" });
@@ -829,10 +823,8 @@ export function activate(ctx) {
       await clientB.call("server.initialize", { clientKind: "desktop", clientId: "client-b" });
 
       try {
-        // Ensure hosted MCP targets are refreshed.
         await clientA.call("host.refreshExtensions", {});
 
-        // Per-client localization without hostKind branching.
         const enList = (await clientA.call("host.listExtensions", { locale: "en-US" })) as Array<{
           id: string;
           displayName: string;
@@ -850,7 +842,6 @@ export function activate(ctx) {
           "测试扩展 probe",
         );
 
-        // Resolve UI assets from Daemon's unified extension tree.
         const viewAsset = (await clientA.call("host.resolveExtensionUiAsset", {
           kind: "view",
           extensionId: "personal/probe",
@@ -872,7 +863,6 @@ export function activate(ctx) {
         })) as { filePath: string; extensionRoot: string } | null;
         expect(iconAsset?.filePath.endsWith(path.join("icons", "tab.svg"))).toBe(true);
 
-        // Headless action calling ui.open fails cleanly with HOST_CAPABILITY_UNAVAILABLE.
         await expect(
           clientA.call("host.invokeExtensionAction", {
             extensionId: "personal/probe",
@@ -884,7 +874,6 @@ export function activate(ctx) {
             err.domainError?.code === "HOST_CAPABILITY_UNAVAILABLE",
         );
 
-        // Attach clientA with 5 capabilities (no webViews): ping-ui succeeds, probe-webviews fails with HOST_CAPABILITY_UNAVAILABLE.
         const recorderA = createFakeHostAdapter(false, { via: "client-a" });
         const bridgeClientA = new ExtensionHostBridgeClient({
           clientId: "client-a",
@@ -910,7 +899,6 @@ export function activate(ctx) {
             err.domainError?.code === "HOST_CAPABILITY_UNAVAILABLE",
         );
 
-        // Extension-hosted MCP server runs directly in Daemon and fails cleanly with HOST_CAPABILITY_UNAVAILABLE when no webViews client is attached.
         const headlessMcpResult = (await clientA.call("host.mcp", {
           workspaceRoot,
           action: "callMcpTool",
@@ -918,7 +906,6 @@ export function activate(ctx) {
         })) as { content?: Array<{ text?: string }>; isError?: boolean };
         expect(JSON.stringify(headlessMcpResult)).toContain("HOST_CAPABILITY_UNAVAILABLE");
 
-        // Attach clientB with all 6 capabilities (including webViews): both action and MCP tool succeed via reverse RPC!
         const recorderB = createFakeHostAdapter(true, { via: "client-b" });
         const bridgeClientB = new ExtensionHostBridgeClient({
           clientId: "client-b",
@@ -940,7 +927,6 @@ export function activate(ctx) {
         })) as unknown;
         expect(JSON.stringify(mcpResult)).toContain("wv-1");
 
-        // Tab request, View request, Settings update, OpenLink, WebView event all run on the SAME single activated extension instance!
         const tabReply = await clientB.call("host.invokeExtensionTabRequest", {
           extensionId: "personal/probe",
           contributionId: "main",
@@ -996,7 +982,6 @@ export function activate(ctx) {
           },
         });
 
-        // Verify the extension was activated ONLY ONCE across all RPC + MCP calls!
         const eventsBeforeShutdown = (await readFile(markerFile, "utf8")).trim().split("\n");
         expect(
           eventsBeforeShutdown.filter((line) => line === "activate:personal/probe"),
@@ -1011,13 +996,11 @@ export function activate(ctx) {
         await daemon.close();
       }
 
-      // Daemon shutdown cleanly called manager.deactivateAll() -> dispose() ran!
       const eventsAfterShutdown = (await readFile(markerFile, "utf8")).trim().split("\n");
       expect(eventsAfterShutdown.filter((line) => line === "dispose:personal/probe")).toHaveLength(
         1,
       );
 
-      // Restart daemon and verify host.deleteExtension deactivates and deletes keyring secrets.
       const extensionRuntime2 = new DaemonExtensionRuntime({
         spiritDataDir: dataDir,
         stateStore: store,
@@ -1060,7 +1043,7 @@ export function activate(ctx) {
     }
   });
 
-  it("guards detachClient by channel identity, preserves same-channel reattach, registers debugger in onReply, and enforces non-interactive timeouts (#10.6)", async () => {
+  it("guards detachClient by channel identity, preserves same-channel reattach, registers debugger in onReply, and enforces non-interactive timeouts", async () => {
     const bridge = new ExtensionHostBridge(() => {}, { callTimeoutMs: 40 });
     const sentA: Array<{ method: string; params: unknown }> = [];
     const sentB: Array<{ method: string; params: unknown }> = [];
@@ -1077,14 +1060,13 @@ export function activate(ctx) {
       },
     };
 
-    // 1. Reconnect race: channelB attaches with the same clientId before channelA closes
+    // A reconnect can claim the same client ID before the stale channel closes.
     bridge.attachClient(channelA, ["openExternal", "webViews", "showMessageBox"]);
     bridge.attachClient(channelB, ["openExternal", "webViews", "showMessageBox"]);
-    // Closing channelA must NOT detach channelB
     bridge.detachClient("desktop-1", channelA);
     assert.equal(bridge.hasCapability("openExternal", "desktop-1"), true);
 
-    // 2. attachDebugger registers synchronously in onReply so immediate detach is not lost
+    // A debugger detach can arrive before the caller resumes from awaiting attach.
     const proxy = bridge.createHostProxy("personal/test", "desktop-1");
     const attachPromise = proxy.webViews.attachDebugger("view-1");
     const attachCall = sentB.find(
@@ -1097,7 +1079,6 @@ export function activate(ctx) {
       ok: true,
       result: { debuggerId: "dbg-early", downloads: [] },
     });
-    // Emit immediate detach synchronously right after handleReply before awaiting attachPromise
     bridge.handleClientEvent("desktop-1", {
       kind: "webViews.debugger.detach",
       debuggerId: "dbg-early",
@@ -1106,7 +1087,7 @@ export function activate(ctx) {
     const dbg = await attachPromise;
     await assert.rejects(() => dbg.send("Runtime.evaluate"), /detached/);
 
-    // 3. Same-channel re-attach preserves live subscriptions/sessions
+    // A same-channel reconnect keeps live subscriptions.
     const changes: DesktopExtensionWebViewChange[] = [];
     const unsub = proxy.webViews.onChange((change) => changes.push(change));
     const subCall = sentB.find(
@@ -1144,12 +1125,11 @@ export function activate(ctx) {
     assert.equal(changes.length, 1);
     unsub();
 
-    // 4. Non-interactive call (openExternal) times out while interactive showMessageBox stays open until disconnect
+    // Only non-interactive calls have a deadline.
     await assert.rejects(() => proxy.openExternal("https://example.test/"), /timed out/);
 
     const msgBoxPromise = proxy.showMessageBox({ title: "Confirm", message: "Confirm?" });
     await new Promise((resolve) => setTimeout(resolve, 70));
-    // Still pending (did not time out), now detaching channelB rejects it with HostCapabilityUnavailableError
     bridge.detachClient("desktop-1", channelB);
     await assert.rejects(() => msgBoxPromise, HostCapabilityUnavailableError);
   });
@@ -1160,11 +1140,9 @@ export function activate(ctx) {
     assert.ok(proxy.workspaces);
     assert.ok(proxy.sessions);
 
-    // Before domainHost is registered, calls reject with HOST_CAPABILITY_UNAVAILABLE.
     await assert.rejects(() => proxy.workspaces!.list(), /workspaces/);
     await assert.rejects(() => proxy.sessions!.get("s1"), /sessions/);
 
-    // Register Daemon domain host — works with zero UI clients attached.
     let listener: ((entries: Array<{ path: string; label: string }>) => void) | undefined;
     bridge.setDomainHost({
       workspaces: {

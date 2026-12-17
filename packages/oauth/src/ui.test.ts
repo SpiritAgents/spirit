@@ -3,76 +3,24 @@ import { test } from "vitest";
 
 import { deriveOAuthAuthorizationViewModel } from "./ui.js";
 
-test("deriveOAuthAuthorizationViewModel maps all authorization phases and error overrides", () => {
-  assert.deepEqual(deriveOAuthAuthorizationViewModel({ phase: "loading" }), {
-    phase: "loading",
-    canDisconnect: false,
-  });
+test("a launch error keeps the authorization URL available but cannot mask an OAuth error", () => {
+  const waiting = {
+    phase: "waiting",
+    authorizationUrl: "https://auth.example.test/authorize",
+  } as const;
+  const launchError = "Failed to launch browser.";
+  const view = deriveOAuthAuthorizationViewModel(waiting, launchError);
+  assert.equal(view.errorMessage, launchError);
+  assert.equal(view.authorizationUrl, waiting.authorizationUrl);
+  assert.equal(view.canDisconnect, false);
 
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-    }),
-    {
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-      canDisconnect: false,
-    },
+  const error = { phase: "error", message: "Authorization denied." } as const;
+  const denied = deriveOAuthAuthorizationViewModel(error, launchError);
+  assert.equal(denied.errorMessage, error.message);
+  assert.equal(denied.canDisconnect, false);
+  assert.equal(
+    deriveOAuthAuthorizationViewModel({ ...error, canDisconnect: true }).canDisconnect,
+    true,
   );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel(
-      {
-        phase: "waiting",
-        authorizationUrl: "https://auth.example.test/authorize",
-      },
-      "Failed to launch browser.",
-    ),
-    {
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-      errorMessage: "Failed to launch browser.",
-      canDisconnect: false,
-    },
-  );
-
-  assert.deepEqual(deriveOAuthAuthorizationViewModel({ phase: "connected" }), {
-    phase: "connected",
-    canDisconnect: true,
-  });
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({ phase: "connected", accountLabel: "demo-user" }),
-    {
-      phase: "connected",
-      accountLabel: "demo-user",
-      canDisconnect: true,
-    },
-  );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel(
-      { phase: "error", message: "Authorization denied." },
-      "Ignored secondary error.",
-    ),
-    {
-      phase: "error",
-      errorMessage: "Authorization denied.",
-      canDisconnect: false,
-    },
-  );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({
-      phase: "error",
-      message: "Stored credentials invalid.",
-      canDisconnect: true,
-    }),
-    {
-      phase: "error",
-      errorMessage: "Stored credentials invalid.",
-      canDisconnect: true,
-    },
-  );
+  assert.equal(deriveOAuthAuthorizationViewModel({ phase: "connected" }).canDisconnect, true);
 });

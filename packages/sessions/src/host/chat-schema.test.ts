@@ -124,7 +124,7 @@ test("validateTimelineSnapshot accepts an empty baseline but rejects malformed s
   );
 });
 
-test("validateTimelineSnapshot rejects empty assistant-text and legacy content on tool rows", () => {
+test("validateTimelineSnapshot rejects empty assistant-text and unexpected content on tool rows", () => {
   const valid = normalizeTimelineSnapshotForPersistence(
     sampleTurn([thinkingRow("reasoning"), toolRow("call-1"), textRow("answer")]) as any,
   );

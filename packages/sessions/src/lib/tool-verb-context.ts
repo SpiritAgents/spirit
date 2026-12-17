@@ -1,14 +1,6 @@
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
-/**
- * Map tool phase to i18next context suffix for verb tense.
- * - preview / running / pending-approval → 'running' (progressive)
- * - succeeded → 'succeeded' (past tense / completion)
- * - failed / unknown → undefined (fallback to base key)
- *
- * Locales define context-suffixed keys (e.g. tool.edit_running) where needed;
- * missing keys fall back to the base verb via i18next.
- */
+/** Locales can supply tense-specific keys such as tool.edit_running. i18next falls back to the base verb. */
 export function phaseToVerbContext(phase: ToolBlockSnapshot["phase"]): string | undefined {
   switch (phase) {
     case "preview":

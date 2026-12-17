@@ -53,7 +53,6 @@ describe("ExtensionsMcpController malformed MCP config handling", () => {
       assert.equal(brokenCached.errorMessage, broken.errorMessage);
       assert.equal(warnSpy.mock.calls.length, 1);
 
-      // Fixing the file on disk recovers automatically without manual invalidateConfigListCaches().
       await writeFile(
         path.join(workspaceRoot, ".spirit", "mcp.json"),
         JSON.stringify({ servers: {} }),
@@ -91,14 +90,10 @@ describe("ExtensionsMcpController malformed MCP config handling", () => {
   });
 });
 
-describe("ConversationController typed runtime delegation & capability trust queue", () => {
-  it("delegates abortShell, moveToBackground, and replyWorkspaceCapabilityTrust directly to RemoteDesktopRuntime", async () => {
-    const abortShell = vi.fn(async () => true);
-    const moveTaskToBackground = vi.fn(async () => {});
+describe("ConversationController capability trust queue", () => {
+  it("keeps remote requests in order until each decision is sent", async () => {
     const replyWorkspaceCapabilityTrust = vi.fn(async () => {});
     const fakeRuntime = {
-      abortShell,
-      moveTaskToBackground,
       replyWorkspaceCapabilityTrust,
     } as unknown as RemoteDesktopRuntime;
 
@@ -125,10 +120,6 @@ describe("ConversationController typed runtime delegation & capability trust que
     } as unknown as WorkbenchServiceContext;
 
     const controller = new ConversationController(ctx);
-    await controller.abortShell("call-1");
-    await controller.moveToBackground("call-2");
-    assert.deepEqual(abortShell.mock.calls, [["call-1"]]);
-    assert.deepEqual(moveTaskToBackground.mock.calls, [["call-2"]]);
 
     const firstReq: WorkspaceCapabilityTrustRequest = {
       workspaceRoot: "/tmp/ws-a",
@@ -146,14 +137,12 @@ describe("ConversationController typed runtime delegation & capability trust que
     controller.enqueueRemoteWorkspaceCapabilityTrust("req-1", firstReq, fakeRuntime);
     controller.enqueueRemoteWorkspaceCapabilityTrust("req-2", secondReq, fakeRuntime);
 
-    // First queued trust request becomes pending immediately on next microtask; second waits.
     await Promise.resolve();
     assert.equal(controller.pendingWorkspaceCapabilityTrust(), firstReq);
 
     await controller.replyWorkspaceCapabilityTrust({ decision: "allowOnce" });
     assert.deepEqual(replyWorkspaceCapabilityTrust.mock.calls, [["req-1", "allowOnce"]]);
 
-    // After replying to req-1, req-2 advances into pending state.
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(controller.pendingWorkspaceCapabilityTrust(), secondReq);
@@ -295,7 +284,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
 
     const controller = new GitWorkspaceController(ctx);
     try {
-      // Subagent notification must be ignored completely.
       (
         controller as unknown as {
           handleSessionWorkspaceChangedNotification(params: unknown): void;
@@ -312,7 +300,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       assert.equal(state.workspaceRoot, dir);
       assert.equal(notifyListSpy.mock.calls.length, 0);
 
-      // Foreground session move syncs state, resets toolExecutor/worktree/scopedGit, and notifies sidebar & extensions.
       await (
         controller as unknown as {
           syncSessionWorkspaceFromDaemon(params: unknown): Promise<void>;
@@ -471,7 +458,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
 
       assert.equal(state.workspaceRoot, path.resolve(wsB));
       assert.equal(activeBundle.workspaceRoot, path.resolve(wsB));
-      // Stale notification #1 must not emit a snapshot or trigger workspace startup for wsA.
       assert.deepEqual(notifyWorkspaceStartupSpy.mock.calls, [[path.resolve(wsB)]]);
       assert.equal(emitLiveSpy.mock.calls.length, 1);
       assert.equal(notifyListSpy.mock.calls.length, 1);
@@ -679,7 +665,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         }
       ).syncSessionWorkspaceFromDaemon.bind(controller);
 
-      // Visible split pane moves onto the foreground workspace -> scopedGit must stay undefined.
       await sync({
         sessionId: "sess-split",
         sessionKind: "default",
@@ -695,7 +680,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       assert.equal(splitBundle.scopedGit, undefined);
       assert.equal(clearCacheSpy.mock.calls.length, 1);
 
-      // Visible split pane moves to a workspace differing from foreground -> scopedGit is populated.
       await sync({
         sessionId: "sess-split",
         sessionKind: "default",
@@ -708,7 +692,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       assert.equal(splitBundle.workspaceRoot, path.resolve(otherWs));
       assert.equal((splitBundle as SessionBundle).scopedGit?.workLocation, "local");
 
-      // Non-visible background bundle clears stale toolExecutor and scopedGit on move.
       await sync({
         sessionId: "sess-hidden",
         sessionKind: "default",

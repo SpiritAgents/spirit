@@ -61,10 +61,6 @@ const config = {
       extensionId: "built-in/custom",
       provider: "custom",
       config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-      models: [
-        { name: imageRef.name, profile: { capabilities: ["imageGeneration"] } },
-        { name: videoRef.name, profile: { capabilities: ["videoGeneration"] } },
-      ],
     },
   ],
   activeModel: imageRef,
@@ -72,10 +68,20 @@ const config = {
   videoGenerationModel: videoRef,
 } as any;
 
-test("shouldUseComposerDirectMediaTurn routes image/video models and rejects attachments", () => {
+test("direct media accepts assigned models and resolves unassigned ones through the catalog", () => {
   assert.equal(shouldUseComposerDirectMediaTurn(config, imageRef, 0), "generate_image");
   assert.equal(shouldUseComposerDirectMediaTurn(config, videoRef, 0), "generate_video");
   assert.equal(shouldUseComposerDirectMediaTurn(config, imageRef, 1), null);
+
+  const unassigned = { providerId: fixtureProviderId, name: "catalog-image" };
+  assert.equal(shouldUseComposerDirectMediaTurn(config, unassigned, 0), null);
+  assert.equal(
+    shouldUseComposerDirectMediaTurn(config, unassigned, 0, {
+      resolveModelCapabilities: (ref) =>
+        ref.name === unassigned.name ? ["imageGeneration"] : undefined,
+    }),
+    "generate_image",
+  );
 });
 
 function createDirectMediaHarness(harnessConfig = config) {

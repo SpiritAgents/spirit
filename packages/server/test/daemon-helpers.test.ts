@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { ProviderContractError } from "@spiritagent/provider";
 import {
@@ -120,37 +120,42 @@ describe("daemon extracted helpers", () => {
     assert.equal(serializeProviderHostError(new Error("plain error")), undefined);
   });
 
-  it("IdleExitController schedules, cancels, and respects closed/active state", async () => {
-    let triggered = 0;
-    let active = false;
-    const controller = new IdleExitController({
-      graceMs: 15,
-      hasActiveConnections: () => active,
-      onTrigger: () => {
-        triggered += 1;
-      },
-      log: () => {},
-    });
+  it("IdleExitController schedules, cancels, and respects closed/active state", () => {
+    vi.useFakeTimers();
+    try {
+      let triggered = 0;
+      let active = false;
+      const controller = new IdleExitController({
+        graceMs: 15,
+        hasActiveConnections: () => active,
+        onTrigger: () => {
+          triggered += 1;
+        },
+        log: () => {},
+      });
 
-    controller.schedule();
-    controller.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(triggered, 0);
+      controller.schedule();
+      controller.cancel();
+      vi.advanceTimersByTime(30);
+      assert.equal(triggered, 0);
 
-    active = true;
-    controller.schedule();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(triggered, 0);
+      active = true;
+      controller.schedule();
+      vi.advanceTimersByTime(30);
+      assert.equal(triggered, 0);
 
-    active = false;
-    controller.schedule();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(triggered, 1);
+      active = false;
+      controller.schedule();
+      vi.advanceTimersByTime(30);
+      assert.equal(triggered, 1);
 
-    controller.markClosed();
-    controller.schedule();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.equal(triggered, 1);
+      controller.markClosed();
+      controller.schedule();
+      vi.advanceTimersByTime(30);
+      assert.equal(triggered, 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("DaemonConnectionRegistry tracks attachments and routes session broadcasts", () => {
@@ -204,23 +209,16 @@ describe("daemon extracted helpers", () => {
         extensionHostBridge: new ExtensionHostBridge(),
       });
 
-      await handleFrame(
-        fake.conn,
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 7,
-          method: "host.loadCliMetadata",
-          params: { workspaceRoot: 42 },
-        }),
-      );
-
-      assert.equal(fake.sent.length, 1);
-      const response = JSON.parse(fake.sent[0]!) as {
-        id: number;
-        error?: { code: number; message: string };
-      };
-      assert.equal(response.id, 7);
-      assert.equal(response.error?.code, JSON_RPC_INVALID_PARAMS);
+      for (const [method, params] of [
+        ["host.loadCliMetadata", { workspaceRoot: 42 }],
+        ["host.checkPermission", "not-an-object"],
+        ["host.setExtensionEnabled", { id: "ext-1", enabled: "yes" }],
+      ] as const) {
+        await handleFrame(fake.conn, JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }));
+        const response = JSON.parse(fake.sent.shift()!);
+        assert.equal(response.id, 7);
+        assert.equal(response.error?.code, JSON_RPC_INVALID_PARAMS, method);
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -1,220 +1,78 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { deleteHookEntry, listHookListItems, saveHookEntry } from "./config-crud.js";
 import { loadHooksConfigFileAt } from "./loader.js";
 
-test("listHookListItems returns user and workspace entries", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-user-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-ws-"));
-  const userConfigPath = join(spiritDataDir, "hooks.json");
-  const workspaceConfigPath = join(workspaceRoot, ".spirit", "hooks.json");
-
-  await writeFile(
-    userConfigPath,
-    JSON.stringify({
-      version: 1,
-      hooks: {
-        preToolUse: [{ command: "hooks/user.sh" }],
-      },
-    }),
-    "utf8",
-  );
-  await mkdir(join(workspaceRoot, ".spirit"), { recursive: true });
-  await writeFile(
-    workspaceConfigPath,
-    JSON.stringify({
-      version: 1,
-      hooks: {
-        postToolUse: [{ command: "hooks/workspace.sh", timeout: 10 }],
-      },
-    }),
-    "utf8",
-  );
-
-  const items = listHookListItems({
+async function fixture() {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-"));
+  onTestFinished(() => rm(spiritDataDir, { recursive: true, force: true }));
+  return {
     spiritDataDir,
-    workspaceRoot,
-    workspaceBinding: "project",
-  });
+    workspaceRoot: join(spiritDataDir, "workspace"),
+    workspaceBinding: "none" as const,
+  };
+}
 
-  assert.equal(items.length, 2);
+test("deleting a hook reindexes only its own scope and preserves the next entry", async () => {
+  const ctx = { ...(await fixture()), workspaceBinding: "project" as const };
+  const hook = { scope: "user", event: "preToolUse" } as const;
+  const options = { command: "hooks/b.sh", timeout: 15, matcher: "grep", failClosed: true };
+  await saveHookEntry(ctx, { ...hook, command: "hooks/a.sh" });
+  await saveHookEntry(ctx, { ...hook, ...options });
+  await saveHookEntry(ctx, { ...hook, scope: "workspace", command: "hooks/workspace.sh" });
+  await deleteHookEntry(ctx, { ...hook, index: 0 });
+
+  const config = loadHooksConfigFileAt(join(ctx.spiritDataDir, "hooks.json"));
+  assert.deepEqual(config.hooks.preToolUse, [options]);
   assert.deepEqual(
-    items.map((item) => [item.scope, item.event, item.command]),
+    listHookListItems(ctx).map((item) => [item.scope, item.index, item.command]),
     [
-      ["user", "preToolUse", "hooks/user.sh"],
-      ["workspace", "postToolUse", "hooks/workspace.sh"],
+      ["user", 0, "hooks/b.sh"],
+      ["workspace", 0, "hooks/workspace.sh"],
     ],
   );
 });
 
-test("saveHookEntry appends to hooks.json", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-save-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-save-ws-"));
-
-  await saveHookEntry(
-    {
-      spiritDataDir,
-      workspaceRoot,
-      workspaceBinding: "none",
-    },
-    {
-      scope: "user",
-      event: "submitPrompt",
-      command: "hooks/new.sh",
-      timeout: 15,
-      matcher: "grep",
-      failClosed: true,
-    },
-  );
-
-  const config = loadHooksConfigFileAt(join(spiritDataDir, "hooks.json"));
-  assert.equal(config.hooks.submitPrompt?.length, 1);
-  assert.deepEqual(config.hooks.submitPrompt?.[0], {
-    command: "hooks/new.sh",
-    timeout: 15,
-    matcher: "grep",
-    failClosed: true,
-  });
-});
-
 test("concurrent saveHookEntry calls in one process do not lose updates", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-concurrent-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-concurrent-ws-"));
+  const ctx = await fixture();
   const commands = Array.from({ length: 8 }, (_, index) => `hooks/${index}.sh`);
-
   await Promise.all(
     commands.map((command) =>
-      saveHookEntry(
-        { spiritDataDir, workspaceRoot, workspaceBinding: "none" },
-        { scope: "user", event: "submitPrompt", command },
-      ),
+      saveHookEntry(ctx, { scope: "user", event: "submitPrompt", command }),
     ),
   );
-
-  const config = loadHooksConfigFileAt(join(spiritDataDir, "hooks.json"));
+  const config = loadHooksConfigFileAt(join(ctx.spiritDataDir, "hooks.json"));
   assert.deepEqual(config.hooks.submitPrompt?.map((entry) => entry.command).sort(), commands);
 });
 
-test("saveHookEntry rejects workspace scope without binding", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-reject-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-reject-ws-"));
-
+test("rejects unbound workspace writes and unknown events", async () => {
+  const ctx = await fixture();
   await assert.rejects(
-    () =>
-      saveHookEntry(
-        {
-          spiritDataDir,
-          workspaceRoot,
-          workspaceBinding: "none",
-        },
-        {
-          scope: "workspace",
-          event: "preToolUse",
-          command: "hooks/ws.sh",
-        },
-      ),
+    saveHookEntry(ctx, { scope: "workspace", event: "preToolUse", command: "hooks/ws.sh" }),
     /bound workspace/i,
   );
-});
-
-test("saveHookEntry rejects unknown hook event", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-event-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-event-ws-"));
-
   await assert.rejects(
-    () =>
-      saveHookEntry(
-        {
-          spiritDataDir,
-          workspaceRoot,
-          workspaceBinding: "none",
-        },
-        {
-          scope: "user",
-          event: "unknownEvent" as "preToolUse",
-          command: "hooks/a.sh",
-        },
-      ),
+    saveHookEntry(ctx, {
+      scope: "user",
+      event: "unknownEvent" as "preToolUse",
+      command: "hooks/a.sh",
+    }),
     /Unknown hook event/i,
   );
 });
 
-test("deleteHookEntry removes hook entry", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-delete-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-delete-ws-"));
-
-  await saveHookEntry(
-    {
-      spiritDataDir,
-      workspaceRoot,
-      workspaceBinding: "none",
-    },
-    {
-      scope: "user",
-      event: "sessionStart",
-      command: "hooks/a.sh",
-    },
-  );
-  await saveHookEntry(
-    {
-      spiritDataDir,
-      workspaceRoot,
-      workspaceBinding: "none",
-    },
-    {
-      scope: "user",
-      event: "sessionStart",
-      command: "hooks/b.sh",
-    },
-  );
-
-  await deleteHookEntry(
-    {
-      spiritDataDir,
-      workspaceRoot,
-      workspaceBinding: "none",
-    },
-    {
-      scope: "user",
-      event: "sessionStart",
-      index: 0,
-    },
-  );
-
-  const items = listHookListItems({
-    spiritDataDir,
-    workspaceRoot,
-    workspaceBinding: "none",
-  });
-  assert.equal(items.length, 1);
-  assert.equal(items[0]?.command, "hooks/b.sh");
-  assert.equal(items[0]?.index, 0);
-});
-
-test("saveHookEntry refuses to overwrite corrupt hooks.json", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-corrupt-save-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-corrupt-save-ws-"));
-  const userConfigPath = join(spiritDataDir, "hooks.json");
-  await writeFile(userConfigPath, "{broken", "utf8");
-
+test("a corrupt file reads as empty but cannot be overwritten", async () => {
+  const ctx = await fixture();
+  const path = join(ctx.spiritDataDir, "hooks.json");
+  await writeFile(path, "{broken");
+  assert.deepEqual(loadHooksConfigFileAt(path).hooks, {});
   await assert.rejects(
-    () =>
-      saveHookEntry(
-        {
-          spiritDataDir,
-          workspaceRoot,
-          workspaceBinding: "none",
-        },
-        {
-          scope: "user",
-          event: "preToolUse",
-          command: "hooks/new.sh",
-        },
-      ),
+    saveHookEntry(ctx, { scope: "user", event: "preToolUse", command: "hooks/new.sh" }),
     /Cannot modify hooks config/,
   );
+  assert.equal(await readFile(path, "utf8"), "{broken");
 });

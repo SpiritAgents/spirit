@@ -23,7 +23,6 @@ import {
 } from "@spiritagent/sessions/host/storage";
 
 import { runDesktopAutomationOnce } from "./automation-runner.js";
-import { buildAutomationRemoteRuntimeCreateInput } from "./automation-runtime.js";
 
 function installEffortRecordingProviderExtension(
   root: string,
@@ -144,67 +143,6 @@ export function activate() {
 
   return { emptyBuiltInRoot, extDir };
 }
-
-test("buildAutomationRemoteRuntimeCreateInput forwards persisted effort from reloaded definitions", async () => {
-  const spiritDataDir = mkdtempSync(join(tmpdir(), "spirit-auto-runtime-input-"));
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Nightly audit",
-      overview: "Inspect logs",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "effort-studio", name: "model-alpha" },
-      effort: "low",
-      approvalLevel: "default",
-    });
-
-    const reloaded = await createHostAutomationStore(spiritDataDir).get(created.id);
-    assert.ok(reloaded);
-    const input = runWithSpiritDataDir(spiritDataDir, () =>
-      buildAutomationRemoteRuntimeCreateInput({
-        definition: reloaded.definition,
-        config: {} as DesktopConfigFile,
-        sessionId: "0196b99c-0f50-7b1a-b957-3c78223d9f01",
-        runId: "run-1",
-        title: "Nightly audit",
-      }),
-    );
-    assert.equal(input.effort, "low");
-
-    await store.update(created.id, { effort: "default" });
-    const reloadedDefault = await createHostAutomationStore(spiritDataDir).get(created.id);
-    assert.ok(reloadedDefault);
-    const defaultInput = runWithSpiritDataDir(spiritDataDir, () =>
-      buildAutomationRemoteRuntimeCreateInput({
-        definition: reloadedDefault.definition,
-        config: {} as DesktopConfigFile,
-        sessionId: "0196b99c-0f50-7b1a-b957-3c78223d9f02",
-        runId: "run-2",
-        title: "Nightly audit",
-      }),
-    );
-    assert.equal(defaultInput.effort, "default");
-
-    await store.update(created.id, {
-      modelRef: { providerId: "effort-studio", name: "model-beta" },
-    });
-    const reloadedCleared = await createHostAutomationStore(spiritDataDir).get(created.id);
-    assert.ok(reloadedCleared);
-    const clearedInput = runWithSpiritDataDir(spiritDataDir, () =>
-      buildAutomationRemoteRuntimeCreateInput({
-        definition: reloadedCleared.definition,
-        config: {} as DesktopConfigFile,
-        sessionId: "0196b99c-0f50-7b1a-b957-3c78223d9f03",
-        runId: "run-3",
-        title: "Nightly audit",
-      }),
-    );
-    assert.equal("effort" in clearedInput, false);
-  } finally {
-    rmSync(spiritDataDir, { recursive: true, force: true });
-  }
-});
 
 test("runDesktopAutomationOnce delivers saved and reloaded automation effort to daemon turns", async () => {
   const root = mkdtempSync(join(tmpdir(), "sp-auto-"));

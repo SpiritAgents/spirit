@@ -6,6 +6,7 @@ import {
   setDesktopWebHostRuntimeStatus,
 } from "@spiritagent/sessions/host/web-host-state";
 
+import { sameWebHostSnapshot } from "./snapshot-slices.js";
 import { buildDesktopSnapshot, type BuildDesktopSnapshotInput } from "./snapshot.js";
 
 function createSnapshotInput(): BuildDesktopSnapshotInput {
@@ -41,6 +42,7 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
         },
       ],
       activeModel: { providerId: "prov-1", name: "m-1" },
+      systemNotifications: true,
       recentWorkspaces: ["/tmp/ws"],
       workspaceBinding: "workspace",
       dreams: { enabled: false, debugMode: false },
@@ -199,21 +201,63 @@ describe("buildDesktopSnapshot structural sharing and active pane deduplication"
     }
   });
 
-  test("preserves snapshotEpoch and snapshotRevision when provided", () => {
+  test("in-place edits and provider revisions refresh cached slices without changing old snapshots", () => {
     const input = createSnapshotInput();
-    const first = buildDesktopSnapshot({
-      ...input,
-      snapshotEpoch: "epoch-a",
-      snapshotRevision: 1,
-    });
-    const second = buildDesktopSnapshot({
-      ...input,
-      snapshotEpoch: "epoch-a",
-      snapshotRevision: 2,
-    });
-    assert.equal(first.snapshotEpoch, "epoch-a");
-    assert.equal(first.snapshotRevision, 1);
-    assert.equal(second.snapshotEpoch, "epoch-a");
-    assert.equal(second.snapshotRevision, 2);
+    const previous = buildDesktopSnapshot(input);
+    input.config.systemNotifications = false;
+    input.git.branch = "feature";
+    const changed = buildDesktopSnapshot(input);
+    assert.equal(changed.config.systemNotifications, false);
+    assert.equal(previous.config.systemNotifications, true);
+    assert.equal(changed.git.branch, "feature");
+    assert.equal(previous.git.branch, "main");
+    const next = buildDesktopSnapshot({ ...input, providerRevision: 1 });
+    assert.notEqual(next.config, changed.config);
+    assert.equal(next.config.providerRevision, 1);
+    assert.equal(buildDesktopSnapshot({ ...input, providerRevision: 1 }).config, next.config);
+  });
+
+  test("remote control updates include pending pairing and individual device changes", () => {
+    const base = {
+      ...buildDesktopSnapshot(createSnapshotInput()).remoteControl,
+      pendingPairing: {
+        id: "pair-1",
+        origin: "http://127.0.0.1:7788",
+        ownerClientId: "desktop-1",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+      devices: [
+        {
+          id: "dev-1",
+          name: "Workstation",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          status: "online" as const,
+        },
+      ],
+    };
+    assert.ok(
+      sameWebHostSnapshot(base, {
+        ...base,
+        pendingPairing: { ...base.pendingPairing },
+        devices: base.devices.map((device) => ({ ...device })),
+      }),
+    );
+    assert.equal(
+      sameWebHostSnapshot(base, { ...base, config: { ...base.config, port: 4000 } }),
+      false,
+    );
+    assert.equal(sameWebHostSnapshot(base, { ...base, pendingPairing: undefined }), false);
+    assert.equal(
+      sameWebHostSnapshot(base, {
+        ...base,
+        pendingPairing: { ...base.pendingPairing, id: "pair-2" },
+      }),
+      false,
+    );
+    assert.equal(sameWebHostSnapshot(base, { ...base, devices: [] }), false);
+    assert.equal(
+      sameWebHostSnapshot(base, { ...base, devices: [{ ...base.devices[0]!, status: "offline" }] }),
+      false,
+    );
   });
 });

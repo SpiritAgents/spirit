@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
+import { normalizeRemoteControlConfig } from "./config.js";
 import { RemoteControlManager } from "./manager.js";
 
 async function fixture() {
@@ -26,6 +27,8 @@ test("requires approval before a pending token becomes an active device", async 
       origin: "http://127.0.0.1:7788",
       output: "svg",
     });
+    assert.equal(enrollment.url, `http://127.0.0.1:7788/?token=${enrollment.token}`);
+    assert.ok(enrollment.qrCodeSvg?.includes("<svg"));
     const pending = await manager.requestAccess(enrollment.token, {
       userAgent: "Example Browser",
       ip: "127.0.0.1",
@@ -62,6 +65,7 @@ test("rejection rotates enrollment and startup removes stale pending state", asy
       origin: "http://127.0.0.1:7788",
       output: "terminal",
     });
+    assert.ok(first.qrCodeTerminal);
     await manager.requestAccess(first.token, {});
     const replacement = await manager.rejectPairing(first.pairingId, "cli-owner", "terminal");
     assert.ok(first.token !== replacement.token);
@@ -73,6 +77,17 @@ test("rejection rotates enrollment and startup removes stale pending state", asy
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+test("incomplete device and pairing records cannot grant access", () => {
+  const config = normalizeRemoteControlConfig({
+    enabled: true,
+    hasCompletedPairing: true,
+    devices: [{ id: "invalid" }],
+    pendingPairing: { tokenHash: "invalid" },
+  });
+  assert.deepEqual(config.devices, []);
+  assert.equal(config.pendingPairing, undefined);
 });
 
 test("enable persists desired state before a Workbench Host attaches", async () => {

@@ -566,7 +566,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       : !isNoWorkspaceRoot;
   const allowWorkspaceHooks = includeWorkspaceScope === false ? false : options.allowWorkspaceHooks;
 
-  // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
   const mcpService = isDreamCollector
     ? createHostMcpService(workspaceRoot, spiritDataDir, includeWorkspaceScope)
@@ -631,7 +630,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       transportConfig.webFetchEnabled = options.webFetchEnabled;
     }
 
-    // 2. Local tool service, LSP bindings, approval level, and tool definitions.
     const extensionManager = isDreamCollector ? undefined : extensionRuntime.manager;
     const extensionStateStore = isDreamCollector ? undefined : extensionRuntime.stateStore;
 
@@ -654,7 +652,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
 
-    // 3 & 4. Rules, skills, extension prompts, and basic info in parallel.
     const [instructions, basicInfo] = await Promise.all([
       createRuntimeInstructionState({
         workspaceRoot,
@@ -699,7 +696,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       providerRuntime,
     });
 
-    // 5. Prompt context & runtime state factories.
     const hostUiPromptSection = normalizeHostUiPromptSection(options.hostUiPromptSection);
     const activeSkills: ToolAgentActiveSkill[] = [];
     let attribution = resolveRuntimeAttribution(extConfig, { isDreamCollector, hostKind });

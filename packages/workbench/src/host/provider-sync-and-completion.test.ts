@@ -64,8 +64,8 @@ function createProviderTestContext(input: {
   return { ctx, state, activeBundle };
 }
 
-describe("DesktopHostService provider sync, profile cache, timeouts, and completion (#10.1, #10.5, #10.6, #10.7)", () => {
-  it("reloads state.config, refreshes runtime, and emits snapshot after mutating provider.* RPCs (#10.1)", async () => {
+describe("DesktopHostService provider sync, profile cache, timeouts, and completion", () => {
+  it("reloads state.config, refreshes runtime, and emits snapshot after mutating provider.* RPCs", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-sync-"));
     tempDirs.push(dir);
     setSpiritDataDirOverride(dir);
@@ -136,7 +136,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     }
   });
 
-  it("caches profiles from providerModelsList instead of forced refresh and looks up by activeModel.providerId (#10.5)", async () => {
+  it("caches profiles from providerModelsList instead of forced refresh and looks up by activeModel.providerId", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-context-cache-"));
     tempDirs.push(dir);
     setSpiritDataDirOverride(dir);
@@ -201,7 +201,6 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
         activeModel: { providerId: "provider-b", name: "shared-model" },
       });
 
-      // Must call non-forced provider.models.list ONCE for provider-b (never provider.models.refresh!)
       assert.equal(rpcCalls.length, 1);
       assert.equal(rpcCalls[0]?.method, "provider.models.list");
       assert.deepEqual(rpcCalls[0]?.params, { instanceId: "provider-b" });
@@ -211,7 +210,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     }
   });
 
-  it("forwards recent edits from journal and aborts in-flight code completion via RPC (#10.7)", async () => {
+  it("forwards recent edits from journal and aborts in-flight code completion via RPC", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-completion-"));
     tempDirs.push(dir);
     setSpiritDataDirOverride(dir);
@@ -340,7 +339,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     }
   });
 
-  it("enforces timeout on non-interactive enqueueExtensionHostRequest (#10.6)", async () => {
+  it("enforces timeout on non-interactive enqueueExtensionHostRequest", async () => {
     const ctx = {
       runtime: {
         emitLiveSnapshotUpdate: () => {},

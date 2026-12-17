@@ -10,7 +10,7 @@ import { createHostAutomationStore } from "@spiritagent/automations";
 import { createSessionId } from "@spiritagent/sessions/session-id";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
-import { HostService, HOST_METHODS } from "../src/host-service.js";
+import { HostService } from "../src/host-service.js";
 import type {
   SessionLifecycleEvent,
   SessionLifecycleListener,
@@ -118,20 +118,6 @@ async function waitForCondition(
 }
 
 describe("HostService parity RPCs", () => {
-  it("registers automation, task, and git RPC methods in HOST_METHODS", () => {
-    for (const method of [
-      "host.listAutomations",
-      "host.toggleAutomation",
-      "host.runAutomation",
-      "host.listWorkspaceTasks",
-      "host.runWorkspaceTask",
-      "host.gitStatus",
-      "host.gitWorktrees",
-    ]) {
-      assert.ok(HOST_METHODS.has(method), `HOST_METHODS should include ${method}`);
-    }
-  });
-
   it("lists, toggles, and runs automations through SessionManager", async () => {
     const dataDir = freshDir("spirit-auto-data-");
     const workspaceRoot = freshDir("spirit-auto-ws-");

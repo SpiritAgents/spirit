@@ -460,10 +460,7 @@ const dedupedPaneSessionsCache = new WeakMap<
   Map<string, Record<string, PaneSessionSlice> | undefined>
 >();
 
-/**
- * Removes the foreground active session from `paneSessions` when present so the active
- * conversation transcript is never duplicated twice in snapshots or live deltas.
- */
+/** The top-level conversation already carries the active transcript. */
 export function dedupeActivePaneSessions(
   paneSessions: Record<string, PaneSessionSlice> | undefined,
   activeSessionId: string | undefined,

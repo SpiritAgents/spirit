@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -29,7 +29,7 @@ function extensionTab(
   } satisfies DesktopWorkspaceExtensionToolTab;
 }
 
-test("store starts empty, restores built-in tabs, drops legacy browser tabs, and strips runtime-only state", async () => {
+test("restores built-in tabs and recovers selection when migrating a browser tab", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
@@ -61,32 +61,22 @@ test("store starts empty, restores built-in tabs, drops legacy browser tabs, and
       filesWorkspacePath: "README.md",
     });
 
-    // Legacy persisted built-in browser tabs are dropped cleanly on load.
-    const { writeFile } = await import("node:fs/promises");
     await writeFile(
       filePath,
       JSON.stringify({
         schemaVersion: 1,
         windows: {
           main: {
-            tabs: [
-              { id: "files-1", kind: "built-in", builtInKind: "files" },
-              {
-                id: "browser-1",
-                kind: "built-in",
-                builtInKind: "browser",
-                browserUrl: "https://example.com",
-              },
-            ],
-            activeTabId: "browser-1",
+            tabs: [files, { id: "browser", kind: "built-in", builtInKind: "browser" }],
+            activeTabId: "browser",
           },
         },
       }),
       "utf8",
     );
-    const migrated = await new WorkspaceToolTabsStore(filePath).getSnapshot("main");
-    assert.deepEqual(migrated.tabs, [{ id: "files-1", kind: "built-in", builtInKind: "files" }]);
-    assert.equal(migrated.activeTabId, "files-1");
+    const recovered = await new WorkspaceToolTabsStore(filePath).getSnapshot("main");
+    assert.deepEqual(recovered.tabs, snapshot.tabs);
+    assert.equal(recovered.activeTabId, files.id);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

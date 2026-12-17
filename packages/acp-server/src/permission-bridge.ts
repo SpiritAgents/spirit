@@ -22,12 +22,6 @@ export interface WorkspaceTrustRequestPayload {
 
 export type WorkspaceTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
 
-/**
- * Handles a runtime approval request by asking the ACP client for permission.
- *
- * Converts agent-core's RuntimePendingApproval into an ACP requestPermission call,
- * then maps the client's response back to a RuntimeApprovalDecision.
- */
 export async function handleApprovalRequest(
   connection: AgentSideConnection,
   sessionId: string,
@@ -40,7 +34,6 @@ export async function handleApprovalRequest(
       : callId;
     const kind = mapToolNameToKind(approval.toolName);
 
-    // Build the descriptive text from the structured approval prompt
     const { title, body } = buildApprovalPromptText(approval.prompt, approval.toolName);
 
     const response = await connection.requestPermission({
@@ -66,17 +59,11 @@ export async function handleApprovalRequest(
     return mapPermissionResponse(response);
   } catch (error) {
     console.error("[acp-server] Permission request failed:", error);
-    // If permission request fails (e.g. connection closed), deny the operation
     return { kind: "deny", resultText: "Permission request failed." };
   }
 }
 
-/**
- * Handles a questions-requested event by degrading to a simple allow/deny prompt.
- *
- * The full questions UI is not supported; the questions are presented as text
- * with an allow/deny prompt.
- */
+/** ACP offers binary approval, so a questionnaire becomes a continue or cancel prompt. */
 export async function handleQuestionsRequest(
   connection: AgentSideConnection,
   sessionId: string,
@@ -111,10 +98,6 @@ export async function handleQuestionsRequest(
   }
 }
 
-/**
- * Bridges a Daemon `workspace.trustRequested` prompt (workspace hooks trust) to ACP
- * `requestPermission` so hooks execute safely with explicit user consent.
- */
 export async function handleWorkspaceTrustRequest(
   connection: AgentSideConnection,
   sessionId: string,
@@ -195,9 +178,6 @@ export async function handleWorkspaceTrustRequest(
   }
 }
 
-/**
- * Builds permission options based on whether the tool has a remember target.
- */
 function buildPermissionOptions(
   approval: RuntimePendingApproval<JsonValue>,
 ): schema.PermissionOption[] {
@@ -209,7 +189,6 @@ function buildPermissionOptions(
     },
   ];
 
-  // If there's a remember target, offer "always allow"
   if (approval.rememberTarget !== undefined) {
     options.push({
       optionId: "allow-always",
@@ -227,9 +206,6 @@ function buildPermissionOptions(
   return options;
 }
 
-/**
- * Maps an ACP permission response to a RuntimeApprovalDecision.
- */
 function mapPermissionResponse(
   response: schema.RequestPermissionResponse,
 ): RuntimeApprovalDecision {
@@ -243,9 +219,7 @@ function mapPermissionResponse(
     case "allow":
       return { kind: "allow" };
     case "allow-always":
-      // Session-scoped on purpose: ACP has no third allow-kind option, so
-      // the persistent "Always Allow" choice is intentionally not exposed
-      // over ACP; allow-always only remembers for this session.
+      // ACP offers one remembered approval option. Limit its effect to this session.
       return { kind: "allow", remember: "session" };
     case "reject":
       return { kind: "deny", resultText: "User rejected this operation." };

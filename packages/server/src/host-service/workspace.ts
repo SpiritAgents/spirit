@@ -64,7 +64,6 @@ function normalizeReadFileCheckPath(value: string, workspaceRoot: string | undef
 }
 
 export const workspaceHandlers: HostRpcHandlerMap = {
-  // --------------------------------------------------- workspace catalog
   [WORKSPACES_LIST]: async (_params, ctx) => ({
     workspaces: await ctx.sessions.workspaceCatalog.list(),
   }),
@@ -77,7 +76,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     workspaces: await ctx.sessions.workspaceCatalog.forget(requireWorkspaceRoot(params)),
   }),
 
-  // ------------------------------------------------ workspace file references
   "host.listWorkspaceFileReferenceSuggestions": async (params) => {
     const workspaceRoot = requireWorkspaceRoot(params);
     const input = optionalString(params, "input") ?? "";
@@ -92,7 +90,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     return null;
   },
 
-  // ------------------------------------------------------------- hooks
   "host.validateHooks": (params, ctx) =>
     validateHooksConfig({
       workspaceRoot: requireWorkspaceRoot(params),
@@ -122,7 +119,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     return { ok: true };
   },
 
-  // --------------------------------------------------------- permissions
   "host.checkPermission": (params, ctx) => {
     const domain = requireEnum(
       params,
@@ -150,7 +146,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     return result;
   },
 
-  // -------------------------------------------------------------- todos
   "host.listSessionTodos": async (params, ctx) => {
     const store = createSessionTodoStore({
       spiritDataDir: ctx.spiritDataDir,
@@ -168,7 +163,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     return { todos: await store.replaceAll(records) };
   },
 
-  // ------------------------------------------------------- Workspace Tasks
   "host.listWorkspaceTasks": (params, ctx) =>
     listWorkspaceTasksSnapshot({
       workspaceRoot: requireWorkspaceRoot(params),
@@ -189,7 +183,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     });
   },
 
-  // ------------------------------------------------------- Git & Worktrees
   "host.gitStatus": async (params) => {
     const workspaceRoot = requireWorkspaceRoot(params);
     const snapshot = await readGitWorkspaceSnapshot(workspaceRoot);

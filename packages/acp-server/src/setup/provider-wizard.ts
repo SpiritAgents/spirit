@@ -169,7 +169,6 @@ export function validateConnectFormField(
     return validateFieldAgainstConfigSchema(field, resolved.value, configSchema);
   }
 
-  // `string` and `secret`
   if (!trimmed) {
     return field.required ? `${label} is required.` : undefined;
   }
@@ -211,7 +210,6 @@ export function resolveFieldEnvHint(
   return fromSlot || undefined;
 }
 
-/** Formats the interactive prompt message for one `connectForm` field. */
 export function formatFieldPromptMessage(
   field: Pick<ConnectFormField, "kind" | "label" | "placeholder" | "required">,
 ): string {

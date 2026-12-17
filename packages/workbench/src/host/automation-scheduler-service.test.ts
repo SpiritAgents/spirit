@@ -45,10 +45,8 @@ test("failDanglingAutomationRuns marks crash-leftover running runs as failed", a
     assert.equal(recovered?.status, "failed");
     assert.equal(recovered?.error, "interrupted");
     assert.ok(recovered?.completedAtUnixMs);
-    // The blocked run is unaffected.
     assert.equal(loaded?.runs.find((run) => run.id === "run-blocked")?.status, "blocked");
 
-    // No-op when there is no leftover running run.
     assert.deepEqual(await failDanglingAutomationRuns(store, "interrupted"), []);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });

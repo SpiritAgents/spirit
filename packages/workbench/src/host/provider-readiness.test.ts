@@ -59,21 +59,21 @@ describe("Workbench provider readiness parity (send gate & background preflight)
     expectedErrorMatch?: RegExp;
   }> = [
     {
-      name: "missing required credentials (ready instance, credentialsConfigured: false)",
+      name: "missing credentials",
       instance: makeInstance({ credentialsConfigured: false }),
       modelRef: { providerId: "studio", name: "studio-pro" },
       expectedReady: false,
       expectedErrorMatch: /missing credentials/,
     },
     {
-      name: "all-optional credentials (credentialsConfigured: true)",
-      instance: makeInstance({ credentialsConfigured: true }),
+      name: "configured credentials",
+      instance: makeInstance(),
       modelRef: { providerId: "studio", name: "studio-pro" },
       expectedReady: true,
     },
     {
       name: "missing model on ready credentialed instance",
-      instance: makeInstance({ credentialsConfigured: true }),
+      instance: makeInstance(),
       modelRef: { providerId: "studio", name: "nonexistent-model" },
       expectedReady: false,
       expectedErrorMatch: /missing model/,
@@ -90,23 +90,10 @@ describe("Workbench provider readiness parity (send gate & background preflight)
       expectedReady: false,
       expectedErrorMatch: /missing credentials \(Disabled by user\)/,
     },
-    {
-      name: "valid auth",
-      instance: makeInstance({ enabled: true, status: "ready", credentialsConfigured: true }),
-      modelRef: { providerId: "studio", name: "studio-pro" },
-      expectedReady: true,
-    },
-    {
-      name: "invalidated credentials",
-      instance: makeInstance({ enabled: true, status: "ready", credentialsConfigured: false }),
-      modelRef: { providerId: "studio", name: "studio-pro" },
-      expectedReady: false,
-      expectedErrorMatch: /missing credentials/,
-    },
   ];
 
   for (const testCase of cases) {
-    it(`enforces identical readiness for: ${testCase.name}`, async () => {
+    it(`agrees on ${testCase.name}`, async () => {
       const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-readiness-"));
       tempDirs.push(dir);
       setSpiritDataDirOverride(dir);
@@ -133,31 +120,21 @@ describe("Workbench provider readiness parity (send gate & background preflight)
         instances: testCase.instance ? [testCase.instance] : [],
       };
 
-      // 1) Background preflight (Automation & Dream)
-      if (testCase.expectedReady) {
-        await assertBackgroundModelReady({
+      const preflight = () =>
+        assertBackgroundModelReady({
           config,
           modelRef: testCase.modelRef,
           missingModelMessage: "missing model",
           missingCredentialMessage: "missing credentials",
           listInstances: async () => listResponse,
         });
+      if (testCase.expectedReady) {
+        await preflight();
       } else {
         assert.ok(testCase.expectedErrorMatch);
-        await assert.rejects(
-          () =>
-            assertBackgroundModelReady({
-              config,
-              modelRef: testCase.modelRef,
-              missingModelMessage: "missing model",
-              missingCredentialMessage: "missing credentials",
-              listInstances: async () => listResponse,
-            }),
-          testCase.expectedErrorMatch,
-        );
+        await assert.rejects(preflight, testCase.expectedErrorMatch);
       }
 
-      // 2) Send gate via RuntimeController.fetchActiveApiKeyReadiness
       const runtimeCtx = {
         providers: {
           providerListInstances: async () => listResponse,
@@ -169,7 +146,6 @@ describe("Workbench provider readiness parity (send gate & background preflight)
       ).fetchActiveApiKeyReadiness(testCase.modelRef);
       assert.equal(sendGateReadyFromRuntime, testCase.expectedReady);
 
-      // 3) Send gate via ProvidersConfigController busy-turn sync path
       let sendGateReadyFromBusySync: boolean | undefined;
       const activeBundle = {
         id: "b1",

@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { hooksUserConfigPath } from "@spiritagent/config/data-paths";
 
-import {
-  loadHooksConfigFileAt,
-  loadHooksConfigFileForMutation,
-  validateHooksConfig,
-} from "./loader.js";
+import { validateHooksConfig } from "./loader.js";
 
 test("validateHooksConfig reports missing script paths", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-validate-"));
+  onTestFinished(() => rm(spiritDataDir, { recursive: true, force: true }));
   const userConfigPath = hooksUserConfigPath(spiritDataDir);
   const hooksDir = join(spiritDataDir, "hooks");
   await mkdir(hooksDir, { recursive: true });
@@ -55,7 +52,8 @@ echo '{}'
 
 test("validateHooksConfig uses per-scope hook indexes", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-validate-index-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-validate-index-ws-"));
+  const workspaceRoot = join(spiritDataDir, "workspace");
+  onTestFinished(() => rm(spiritDataDir, { recursive: true, force: true }));
   const userConfigPath = hooksUserConfigPath(spiritDataDir);
   const workspaceConfigPath = join(workspaceRoot, ".spirit", "hooks.json");
   await mkdir(join(workspaceRoot, ".spirit"), { recursive: true });
@@ -86,13 +84,4 @@ test("validateHooksConfig uses per-scope hook indexes", async () => {
 
   assert.equal(userEntry?.index, 0);
   assert.equal(workspaceEntry?.index, 0);
-});
-
-test("loadHooksConfigFileForMutation throws on corrupt hooks.json", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-mutation-corrupt-"));
-  const userConfigPath = hooksUserConfigPath(spiritDataDir);
-  await writeFile(userConfigPath, "{not-json", "utf8");
-
-  assert.throws(() => loadHooksConfigFileForMutation(userConfigPath), /Cannot modify hooks config/);
-  assert.deepEqual(loadHooksConfigFileAt(userConfigPath).hooks, {});
 });

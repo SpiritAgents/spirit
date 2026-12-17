@@ -126,9 +126,8 @@ export class DesktopRuntimeEventOrchestrator {
   private activeGenerateImageTools = new Map<string, ToolBlockSnapshot>();
   private activeGenerateVideoTools = new Map<string, ToolBlockSnapshot>();
   /**
-   * In a tool-less turn, defer splitting the after-stream thinking into its own row: keep it on the
-   * current assistant row's aux until body text arrives and collapses within the same AnimatedCollapse
-   * instance; split it into a standalone thinking row when this segment completes.
+   * Keep thinking on a tool-free assistant row until body text collapses the same AnimatedCollapse
+   * instance. Split out the thinking row only after the segment ends.
    */
   private deferredAfterStreamThinking: string | undefined;
 
@@ -431,7 +430,6 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "assistant-response-completed") {
         this.finalizeResponsesBuiltInToolPreviews(timeline.toMessages());
-        // The collapse animation has already finished on the same instance; now split the thinking into its own row (consistent with the persisted structure).
         this.flushDeferredAfterStreamThinking();
         timeline.completeActiveAssistantSegment();
         continue;
@@ -461,9 +459,6 @@ export class DesktopRuntimeEventOrchestrator {
             if (timeline.hasFinalizedAuxInActiveSegment("thinking", event.text)) {
               continue;
             }
-            // Tool-less: do not split the row yet. Keep the thinking on the current assistant row's aux;
-            // when body text arrives it transitions from expanded to collapsed within the same
-            // AnimatedCollapse instance; split the row when this segment completes.
             timeline.updatePendingAssistantAux("thinking", event.text);
             this.deferredAfterStreamThinking = event.text;
           } else {
@@ -848,10 +843,7 @@ export class DesktopRuntimeEventOrchestrator {
                         }
                       : this.toolSummaryOptions(),
                 );
-      // The executed request is the authoritative full-fidelity record: refresh it on completion
-      // (the preview/approval-phase excerpt may be a different shape or stale). Provider tool
-      // cards show the call arguments JSON as the Input (MCP-style); responses built-in tools
-      // keep their curated provider-UI excerpt (e.g. the search query).
+      // Execution provides the complete request. Streaming previews and approval excerpts may differ.
       const providerToolInputJson =
         providerToolLabel !== undefined
           ? providerToolInputJsonFromRequest(execution.request)
@@ -869,9 +861,7 @@ export class DesktopRuntimeEventOrchestrator {
             headline: executionSummary.headline,
             detailLines: [],
             argsExcerpt,
-            // The snapshot is copied into every live delta and every persisted timeline, so it
-            // carries a bounded excerpt. Output above the model context budget, which is smaller
-            // than this bound, is archived in full by the runtime's tool output archive.
+            // Every live delta and saved timeline includes this excerpt. The runtime archives large outputs separately.
             outputExcerpt: boundToolOutputExcerpt(execution.output),
             ...((execution.hostUi?.delay ?? existingSnapshot?.delay)
               ? { delay: execution.hostUi?.delay ?? existingSnapshot?.delay }

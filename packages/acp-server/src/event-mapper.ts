@@ -11,15 +11,7 @@ import {
   extractToolCallLocations,
 } from "./tool-call-mapper.js";
 
-/**
- * Per-session state for tracking streaming deltas.
- *
- * The `update-pending-assistant-thinking` event carries the full accumulated
- * thinking text (not a delta). We must compute the delta ourselves to avoid
- * the ACP client concatenating full-text chunks into garbled output.
- */
 export interface EventMapperState {
-  /** Length of thinking text already sent to the client */
   sentThinkingLength: number;
   /** Tool call IDs already announced to the client with a `tool_call` notification */
   announcedToolCalls: Set<string>;
@@ -29,9 +21,6 @@ export interface EventMapperState {
   outputs: Map<string, string>;
 }
 
-/**
- * Creates a fresh per-session mapper state.
- */
 export function createEventMapperState(): EventMapperState {
   return {
     sentThinkingLength: 0,
@@ -84,8 +73,7 @@ export function mapRuntimeEventToUpdate(
       } as schema.SessionNotification;
 
     case "update-pending-assistant-thinking": {
-      // event.text is the full accumulated thinking text, not a delta.
-      // Extract only the new portion since last emission.
+      // The runtime sends cumulative thinking text. ACP appends each chunk.
       const fullText = event.text;
       const delta = fullText.slice(state.sentThinkingLength);
       state.sentThinkingLength = fullText.length;
@@ -103,8 +91,6 @@ export function mapRuntimeEventToUpdate(
     }
 
     case "assistant-thinking-segment-finalized":
-      // A thinking segment ended — reset the sent length tracker
-      // so the next thinking segment starts fresh.
       state.sentThinkingLength = 0;
       return undefined;
 
@@ -182,14 +168,11 @@ export function mapRuntimeEventToUpdate(
     }
 
     case "context-usage-updated":
-      // LlmTokenUsage doesn't include context window size.
-      // Skip the update rather than sending misleading size == used.
+      // Without a context window size the client cannot compute utilization.
       return undefined;
 
     case "replace-pending-assistant":
-      // This event replaces the entire pending assistant text.
-      // ACP's agent_message_chunk is append-only, so we cannot faithfully
-      // represent a full-text replacement. Skip to avoid duplicate content.
+      // ACP appends message chunks. Sending a replacement would duplicate text.
       return undefined;
 
     case "tool-execution-output-chunk":
@@ -225,10 +208,9 @@ export function mapRuntimeEventToUpdate(
       };
 
     case "background-tool-status":
-      // Call-ID-bearing start/finish events already cover this legacy status channel.
+      // Start and finish events already report this status with the tool call ID.
       return undefined;
 
-    // Events handled elsewhere or ignored
     case "approval-requested":
     case "questions-requested":
     case "begin-assistant-response":
@@ -301,9 +283,6 @@ function taskUpdate(
   };
 }
 
-/**
- * Formats tool execution output into ACP ToolCallContent array.
- */
 function formatToolExecutionOutput(
   output: string | import("@spiritagent/agent-core").ToolExecutionOutput,
 ): schema.ToolCallContent[] | undefined {
@@ -312,7 +291,6 @@ function formatToolExecutionOutput(
     return [{ type: "content", content: { type: "text", text: truncateOutput(output) } }];
   }
 
-  // ToolExecutionOutput with content parts
   if (typeof output === "object" && output !== null && "content" in output) {
     const execOutput = output as { content?: Array<{ type: string; text?: string }> };
     if (!execOutput.content || execOutput.content.length === 0) return undefined;
@@ -328,9 +306,6 @@ function formatToolExecutionOutput(
   return undefined;
 }
 
-/**
- * Truncates long tool output to prevent excessive ACP messages.
- */
 function truncateOutput(text: string, maxLen = 4000): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n… [truncated ${text.length - maxLen} chars]`;

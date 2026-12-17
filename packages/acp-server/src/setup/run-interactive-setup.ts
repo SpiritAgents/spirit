@@ -151,10 +151,6 @@ export function createInquirerPromptAdapter(): SetupPromptAdapter {
   };
 }
 
-/**
- * Best-effort cross-platform OS browser launch for `open-url` authorization steps.
- * Non-fatal on headless hosts; always prints the URL separately in the terminal.
- */
 export function openExternalUrlInBrowser(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -404,7 +400,6 @@ async function promptSingleConnectFormField(params: {
     return;
   }
 
-  // `string`, `url`, `number`
   const defaultValue = field.default !== undefined ? String(field.default) : undefined;
   const rawInput = await prompts.input({
     message: formatFieldPromptMessage(field),
@@ -440,10 +435,6 @@ export interface RunTerminalAuthorizationOptions {
   signal?: AbortSignal;
 }
 
-/**
- * Runs a headless `scope: "provider-instance"` authorization flow in the terminal via Daemon RPC
- * with `loopbackAvailable: true`.
- */
 export async function runTerminalAuthorizationFlow(
   options: RunTerminalAuthorizationOptions,
 ): Promise<TerminalAuthorizationResult> {
@@ -660,10 +651,6 @@ export interface InteractiveProviderSetupResult {
   models?: ProviderInspectedModelDto[];
 }
 
-/**
- * Generic `connectForm` + headless authorization + model selection terminal wizard powered
- * entirely by Spirit Server Daemon's `provider.*` RPCs with zero vendor branches.
- */
 export async function runInteractiveProviderSetup(
   options: RunInteractiveProviderSetupOptions,
 ): Promise<InteractiveProviderSetupResult> {

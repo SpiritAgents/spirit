@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { DesktopToolExecutor } from "./tool-executor.js";
+import { GET_DIAGNOSTICS_TOOL_NAME } from "@spiritagent/agent-core";
+import { DesktopToolExecutor, isLspDiagnosticsRequest } from "./tool-executor.js";
 
-test("DesktopToolExecutor includes built-in create_automation in catalog without MCP servers", () => {
+test("exposes create_automation in the built-in catalog without MCP servers", () => {
   const toolExecutor = new DesktopToolExecutor(process.cwd(), {
     hostContributedToolsEnabled: true,
     getAutomationCreateDefaults: () => ({
@@ -15,4 +16,10 @@ test("DesktopToolExecutor includes built-in create_automation in catalog without
   const catalog = toolExecutor.mcpToolCatalogSnapshot();
   assert.equal(catalog.builtInToolCount, 1);
   assert.equal(catalog.builtInServers?.[0]?.tools[0]?.name, "create_automation");
+});
+
+test("diagnostics requires at least one nonblank path", () => {
+  const name = GET_DIAGNOSTICS_TOOL_NAME;
+  assert.ok(isLspDiagnosticsRequest({ name, paths: ["", "src/index.ts"] }));
+  assert.equal(isLspDiagnosticsRequest({ name, paths: ["   ", ""] }), false);
 });

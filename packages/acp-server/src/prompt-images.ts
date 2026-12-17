@@ -5,21 +5,11 @@ import { fileURLToPath } from "node:url";
 import type * as schema from "@agentclientprotocol/sdk";
 
 export interface ExtractedImages {
-  /** File paths for explicitImages */
   paths: string[];
-  /** Cleanup function to delete temp files (no-op if no temp files were created) */
   cleanup: () => Promise<void>;
 }
 
-/**
- * Extracts image content blocks from an ACP prompt and resolves them to file paths.
- *
- * ACP ImageContent can carry images in two ways:
- * - `uri`: a file:// or http(s):// URI — file URIs are passed directly
- * - `data`: base64-encoded image bytes — written to a temp file, path returned
- *
- * Returns an array of local file paths suitable for `explicitImages`.
- */
+/** Only local file URIs are accepted. Inline base64 data without a URI needs a temporary file. */
 export async function extractPromptImages(prompt: schema.ContentBlock[]): Promise<ExtractedImages> {
   const paths: string[] = [];
   let tempDir: string | undefined;
@@ -31,26 +21,20 @@ export async function extractPromptImages(prompt: schema.ContentBlock[]): Promis
 
     const image = block as schema.ImageContent;
 
-    // Prefer URI if it's a local file path
     if (image.uri) {
       const uri = image.uri;
       if (uri.startsWith("file://")) {
         try {
-          // Use fileURLToPath for cross-platform path conversion
-          // (handles Windows /C:/... → C:\... etc.)
           const filePath = fileURLToPath(uri);
           paths.push(filePath);
           continue;
         } catch {
-          // Fall through to data handling
+          // Skip malformed file URIs.
         }
       }
-      // Non-file URIs (http, https) are not supported as explicitImages
-      // The agent can fetch them via web_fetch if needed
       continue;
     }
 
-    // Base64 data — write to temp file
     if (image.data) {
       if (!tempDir) {
         tempDir = await mkdtemp(path.join(tmpdir(), "acp-images-"));

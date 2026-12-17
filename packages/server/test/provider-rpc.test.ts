@@ -597,7 +597,6 @@ describe("daemon provider.* RPC suite", () => {
     await client.connect();
     cleanups.push(() => client.close());
 
-    // 1. listCatalog + listInstances must perform ZERO extension JS activation.
     const catalog = await client.call<{
       items: Array<{ extensionId: string; providerId: string; defaultDisplayName: string }>;
     }>(PROVIDER_LIST_CATALOG, { locale: "en-US" });
@@ -617,7 +616,6 @@ describe("daemon provider.* RPC suite", () => {
       "listCatalog and listInstances must not activate extension JS",
     );
 
-    // 2. Before connecting, requiresProviderInstance MCP server is gated OFF.
     await assert.rejects(
       () =>
         client.call("host.mcp", {
@@ -628,7 +626,6 @@ describe("daemon provider.* RPC suite", () => {
       /studio-search|not configured|unknown/i,
     );
 
-    // 3. provider.auth.begin rejects loopback-only OAuth when loopbackAvailable is false.
     await assert.rejects(
       () =>
         client.call(PROVIDER_AUTH_BEGIN, {
@@ -640,7 +637,6 @@ describe("daemon provider.* RPC suite", () => {
       /Loopback OAuth authorization is unavailable/,
     );
 
-    // 4. provider.auth.begin + poll (device-code -> completed) saves secret without leaking plaintext.
     const authBegin = await client.call<{
       sessionId: string;
       instanceId: string;
@@ -670,10 +666,9 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.deepEqual(authPoll.configPatch, { endpoint: "https://studio.invalid/v2" });
 
-    // Cancel the uncommitted auth session so its reserved "studio" ID is released for step 6.
+    // Release the reserved ID before connecting with it.
     await client.call(PROVIDER_AUTH_CANCEL, { sessionId: authBegin.sessionId });
 
-    // 4b. provider.auth.begin forwards trimmed neutral code on failed steps and omits blank codes.
     const failedAuth = await client.call<{
       status: string;
       step?: { type: string; code?: string; message?: string };
@@ -706,7 +701,6 @@ describe("daemon provider.* RPC suite", () => {
     });
     assert.equal("code" in (failedBlankCodeAuth.step ?? {}), false);
 
-    // 5. Concurrent provider.auth.begin reserves distinct IDs; provider.auth.cancel aborts and releases them.
     const [hangBeginA, hangBeginB] = await Promise.all([
       client.call<{ sessionId: string; instanceId: string }>(PROVIDER_AUTH_BEGIN, {
         extensionId: "built-in/studio-provider",
@@ -740,7 +734,6 @@ describe("daemon provider.* RPC suite", () => {
       /Unknown provider authorization session/,
     );
 
-    // 6. provider.connect persists instance + tests connection + primes catalog + brings requiresProviderInstance MCP online!
     const connected = await client.call<{
       instance: { id: string; extensionId: string; provider: string };
       activeModel?: { providerId: string; name: string };
@@ -773,7 +766,6 @@ describe("daemon provider.* RPC suite", () => {
     assert.ok(mcpAccessor, "MCP server must receive scoped providerInstances accessor");
     assert.equal(await mcpAccessor.getCredential("studio", "apiKey"), "test-studio-token");
 
-    // 7. provider.models.refresh populates model archive WITHOUT mutating config.json!
     const configPath = path.join(dataDir, "config.json");
     const configBeforeRefresh = await readFile(configPath, "utf8");
     const refreshed = await client.call<{
@@ -813,7 +805,6 @@ describe("daemon provider.* RPC suite", () => {
       "catalog",
     );
 
-    // 8. provider.manualModels.add / provider.models.updatePreferences / provider.manualModels.remove
     const added = await client.call<{ added: string[] }>(PROVIDER_MANUAL_MODELS_ADD, {
       instanceId: "studio",
       models: [{ name: "studio-mini" }],
@@ -846,7 +837,6 @@ describe("daemon provider.* RPC suite", () => {
       /provided by the provider catalog and cannot be removed/,
     );
 
-    // 9. host.replaceConfig must NEVER overwrite providers[]!
     const configBeforeReplace = JSON.parse(await readFile(configPath, "utf8")) as {
       providers: unknown[];
     };
@@ -869,7 +859,6 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.equal(configAfterReplace.uiLocale, "en-US");
 
-    // 10. provider.media.generateImage persists under <dataDir>/generated-images/ and rejects arbitrary paths
     const imageRes = await client.call<{
       images: Array<{ asset: { id: string; mimeType?: string }; revisedPrompt?: string }>;
     }>(PROVIDER_MEDIA_GENERATE_IMAGE, {
@@ -898,7 +887,6 @@ describe("daemon provider.* RPC suite", () => {
       /outside allowed host asset directories/,
     );
 
-    // 11. provider.codeCompletion.request & provider.worktree.generateNames
     const completionRes = await client.call<{ operations: Array<{ kind: string; text?: string }> }>(
       PROVIDER_CODE_COMPLETION_REQUEST,
       {
@@ -926,7 +914,6 @@ describe("daemon provider.* RPC suite", () => {
       branchName: "spirit/add-widget",
     });
 
-    // 12. Live session turn via ProviderContractLlmTransport + neutral exportState
     let resolveTitleGenerated!: (title: string) => void;
     const titleGenerated = new Promise<string>((resolve) => {
       resolveTitleGenerated = resolve;
@@ -981,7 +968,6 @@ describe("daemon provider.* RPC suite", () => {
       true,
     );
 
-    // 13. Saved attribution settings reach a new Desktop session and its subsequent turns.
     await client.call(SERVER_INITIALIZE, { clientKind: "desktop" });
     const saveAttribution = (commit: boolean, pr: boolean) =>
       client.call("host.updateConfig", {
@@ -1027,7 +1013,6 @@ describe("daemon provider.* RPC suite", () => {
     await saveAttribution(false, false);
     assert.deepEqual(await checkAttribution(), { commit: false, pr: false });
 
-    // 14. Disabling the provider extension surfaces named ProviderInstanceUnavailableError (NOT "No active model configured").
     await client.call("host.setExtensionEnabled", {
       id: "built-in/studio-provider",
       enabled: false,
@@ -1046,7 +1031,6 @@ describe("daemon provider.* RPC suite", () => {
       /Provider instance "studio" is unavailable \(extension-disabled\)/,
     );
 
-    // 15. Re-enable extension, then disconnect provider and verify requiresProviderInstance MCP goes offline!
     await client.call("host.setExtensionEnabled", {
       id: "built-in/studio-provider",
       enabled: true,
@@ -1063,7 +1047,7 @@ describe("daemon provider.* RPC suite", () => {
     );
   });
 
-  it("confines host provider assets.read to managed roots and per-request handles (#10.2, #10.3)", async () => {
+  it("confines host provider assets.read to managed roots and per-request handles", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-test-"));
     const outsideDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-outside-"));
     cleanups.push(async () => {
@@ -1077,7 +1061,6 @@ describe("daemon provider.* RPC suite", () => {
     const savedVideo = await assets.save(new Uint8Array([4, 5, 6]), "video/mp4", "clip.mp4");
     assert.ok(savedVideo.id.startsWith(path.join(dataDir, "generated-videos")));
 
-    // Managed refs and saved managed paths read cleanly
     const readImg = await assets.read(savedImage);
     assert.deepEqual([...readImg.bytes], [1, 2, 3]);
     const readViaManagedRef = await assets.read({
@@ -1085,7 +1068,6 @@ describe("daemon provider.* RPC suite", () => {
     });
     assert.deepEqual([...readViaManagedRef.bytes], [4, 5, 6]);
 
-    // Arbitrary absolute paths, parent traversal, and symlink escapes are rejected
     const secretFile = path.join(outsideDir, "secret.txt");
     await writeFile(secretFile, "top-secret", "utf8");
     await assert.rejects(() => assets.read({ id: secretFile }), /outside allowed host asset/);
@@ -1099,7 +1081,6 @@ describe("daemon provider.* RPC suite", () => {
     await symlink(secretFile, escapeLink);
     await assert.rejects(() => assets.read({ id: escapeLink }), /escapes allowed host asset/);
 
-    // Explicit per-request opaque handle works until released, and cannot be forged via RPC
     const handle = assets.allowRequestAsset({ filePath: secretFile, mimeType: "text/plain" });
     await assert.rejects(
       () => assets.validateRpcAssetRef(handle.id),
@@ -1111,7 +1092,7 @@ describe("daemon provider.* RPC suite", () => {
     await assert.rejects(() => assets.read({ id: handle.id }), /invalid or expired/);
   });
 
-  it("notifies onProvidersChanged on model mutations and handles emptyModelRef + completion abort (#10.7, #10.9)", async () => {
+  it("notifies onProvidersChanged on model mutations and handles emptyModelRef + completion abort", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-unit-"));
     const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-ws-"));
     cleanups.push(async () => {
@@ -1153,7 +1134,6 @@ describe("daemon provider.* RPC suite", () => {
       },
     };
 
-    // #10.9: setActiveModel: true must treat emptyModelRef as unset and call onProvidersChanged
     await handleProviderRpc(
       PROVIDER_MANUAL_MODELS_ADD,
       {
@@ -1190,7 +1170,6 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.equal(changedCount, 3);
 
-    // #10.7: provider.codeCompletion.abort aborts an in-flight generateJsonSchema signal
     await handleProviderRpc(
       PROVIDER_MANUAL_MODELS_ADD,
       {
@@ -1286,7 +1265,6 @@ describe("daemon provider.* RPC suite", () => {
     assert.equal(connected.instance.id, "catalog-only");
     assert.deepEqual(connected.activeModel, { providerId: "catalog-only", name: "cat-alpha" });
 
-    // Catalog-only provider rejects both manualModels.add and manualModels.remove
     await assert.rejects(
       () =>
         client.call(PROVIDER_MANUAL_MODELS_ADD, {
@@ -1304,7 +1282,6 @@ describe("daemon provider.* RPC suite", () => {
       /provided by the provider catalog and cannot be removed/,
     );
 
-    // Mutate upstream catalog: remove cat-beta and add cat-gamma
     const configPath = path.join(dataDir, "config.json");
     const configBeforeRefresh = await readFile(configPath, "utf8");
     providerChangedEvents.length = 0;
@@ -1343,10 +1320,8 @@ describe("daemon provider.* RPC suite", () => {
       "catalog refresh with added/removed models must never mutate config.json",
     );
 
-    // Wait briefly for the broadcast notification to flush over WS
-    for (let i = 0; i < 40 && !providerChangedEvents.some((e) => e.reason === "catalog"); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    // A response on this socket follows all previously queued notifications.
+    await client.call("server.health");
     assert.equal(
       providerChangedEvents.some(
         (event) => event.reason === "catalog" && event.instanceId === "catalog-only",
@@ -1355,16 +1330,14 @@ describe("daemon provider.* RPC suite", () => {
       "catalog refresh that adds/removes models must broadcast provider.changed (reason: catalog)",
     );
 
-    // Identical subsequent refresh does NOT emit a redundant catalog provider.changed event
     providerChangedEvents.length = 0;
     await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "catalog-only" });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await client.call("server.health");
     assert.equal(
       providerChangedEvents.some((event) => event.reason === "catalog"),
       false,
     );
 
-    // First-time preference write on newly discovered catalog model cat-gamma
     const firstPref = await client.call<{
       instance: Record<string, unknown>;
       modelName: string;
@@ -1392,7 +1365,6 @@ describe("daemon provider.* RPC suite", () => {
     assert.equal(gammaEntry.isManual, false);
     assert.deepEqual(gammaEntry.preferences, { effort: "high" });
 
-    // Clearing the last preference removes empty modelPreferences from config.json
     const clearedPref = await client.call<{
       instance: Record<string, unknown>;
       modelName: string;
@@ -1424,7 +1396,6 @@ describe("daemon provider.* RPC suite", () => {
     });
     await client.call(SERVER_INITIALIZE, { clientKind: "cli", clientVersion: "0.0.0-test" });
 
-    // Connect with only "other-model", then point activeModel to historical "returning-model".
     await client.call(PROVIDER_CONNECT, {
       extensionId: "built-in/rebind-provider",
       providerId: "rebind",
@@ -1433,7 +1404,6 @@ describe("daemon provider.* RPC suite", () => {
       setActiveModel: { providerId: "rebind", name: "returning-model" },
     });
 
-    // Open session while "returning-model" is absent -> runtime records unconfiguredError.
     const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
       workspaceRoot,
       approvalLevel: "default",
@@ -1448,7 +1418,6 @@ describe("daemon provider.* RPC suite", () => {
       /returning-model/,
     );
 
-    // Now re-list "returning-model" in the catalog and wait for PROVIDER_CHANGED broadcast.
     setCatalog([
       { name: "other-model", capabilities: ["languageModel"] },
       { name: "returning-model", capabilities: ["languageModel"] },
@@ -1469,7 +1438,6 @@ describe("daemon provider.* RPC suite", () => {
     await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "rebind", force: true });
     await catalogBroadcast;
 
-    // The existing session must now have rebound automatically and complete a turn cleanly!
     const turnFinished = new Promise<{ kind: string; assistantText: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("timed out waiting for turn finish")), 5_000);
       const off = client.onNotification((note) => {

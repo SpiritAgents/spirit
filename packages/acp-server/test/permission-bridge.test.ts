@@ -7,8 +7,6 @@ import type { JsonValue, RuntimePendingApproval } from "@spiritagent/agent-core"
 
 import { handleApprovalRequest, handleWorkspaceTrustRequest } from "../src/permission-bridge.js";
 
-// --- handleApprovalRequest ---
-
 function stubConnection(
   response: schema.RequestPermissionResponse,
   captured?: { request?: schema.RequestPermissionRequest },
@@ -36,15 +34,6 @@ function shellApproval(
     ...(rememberTarget !== undefined ? { rememberTarget } : {}),
   };
 }
-
-test("handleApprovalRequest: allow maps to a plain allow decision", async () => {
-  const decision = await handleApprovalRequest(
-    stubConnection({ outcome: { outcome: "selected", optionId: "allow" } }),
-    "sess_1",
-    shellApproval({ kind: "shell", command: "npm test" }),
-  );
-  assert.deepEqual(decision, { kind: "allow" });
-});
 
 test("handleApprovalRequest: allow-always remembers for the session only", async () => {
   const decision = await handleApprovalRequest(
@@ -74,11 +63,12 @@ test("handleApprovalRequest: reject and cancelled map to deny", async () => {
 
 test("handleApprovalRequest: allow-always option requires a remember target", async () => {
   const withTarget: { request?: schema.RequestPermissionRequest } = {};
-  await handleApprovalRequest(
+  const decision = await handleApprovalRequest(
     stubConnection({ outcome: { outcome: "selected", optionId: "allow" } }, withTarget),
     "sess_1",
     shellApproval({ kind: "shell", command: "npm test" }),
   );
+  assert.deepEqual(decision, { kind: "allow" });
   assert.deepEqual(
     withTarget.request?.options.map((option) => option.optionId),
     ["allow", "allow-always", "reject"],
