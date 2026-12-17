@@ -7,7 +7,6 @@ export type ConversationTypingFocusRedirectBridgeProps = {
   enabled: boolean;
 };
 
-/** Redirects plain typing to the focused pane composer when focus sits outside any editable. */
 export function ConversationTypingFocusRedirectBridge({
   enabled,
 }: ConversationTypingFocusRedirectBridgeProps) {

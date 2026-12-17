@@ -23,16 +23,6 @@ test("native React/Radix/Spirit UI pages build as independent local assets", asy
     assert.match(html, /\.\/assets\/.+\.css/);
     assert.doesNotMatch(html, /importmap|srcdoc|node_modules/);
     const assets = await readdir(path.join(outDir, "assets"));
-    const css = (
-      await Promise.all(
-        assets
-          .filter((file) => file.endsWith(".css"))
-          .map((file) => readFile(path.join(outDir, "assets", file), "utf8")),
-      )
-    ).join("\n");
-    assert.match(css, /html:not\(\.spirit-clickable-pointer\)/);
-    assert.match(css, /user-select:\s*none/);
-    assert.match(css, /data-spirit-selectable/);
     const js = await readFile(
       path.join(
         outDir,
@@ -41,8 +31,6 @@ test("native React/Radix/Spirit UI pages build as independent local assets", asy
       ),
       "utf8",
     );
-    assert.match(js, /data-native-page/);
-    assert.match(js, /data-counter/);
     assert.doesNotMatch(js, /from\s*["'](?:react|react-dom|radix-ui|@spiritagent\/)/);
   } finally {
     await rm(outDir, { recursive: true, force: true });

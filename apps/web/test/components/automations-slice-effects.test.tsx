@@ -125,7 +125,6 @@ describe("CreateAutomationDialog effect-free form initialization", () => {
       target: { value: "Verify nightly build" },
     });
 
-    // Models arrive after dialog is already open.
     rerender(
       <CreateAutomationDialog
         open
@@ -207,7 +206,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     });
     expect(screen.getByRole("status").textContent).toContain("File not ready");
 
-    // Backoff retry after 2s recovers and clears error.
     await act(async () => {
       vi.advanceTimersByTime(2_000);
       await Promise.resolve();
@@ -215,7 +213,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("output from /tmp/task-a.log")).toBeTruthy();
 
-    // Switching outputPath to a failing path and then back to a new path does not leak errors across paths.
     readHostTextFile.mockRejectedValueOnce(new Error("Missing task-b"));
     const completedToolB = {
       toolName: "execute",
@@ -241,7 +238,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     });
     expect(screen.getByRole("status").textContent).toContain("Missing task-b");
 
-    // Switching to task-c immediately hides task-b's error even before task-c resolves.
     readHostTextFile.mockImplementationOnce(() => new Promise(() => {}));
     const completedToolC = {
       toolName: "execute",

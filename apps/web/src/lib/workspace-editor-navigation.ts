@@ -34,7 +34,6 @@ export type ResolveWorkspaceFilesTabResult = {
   filesTabId: string;
 };
 
-/** Pick active files tab, else first files tab, else create one. */
 export function resolveWorkspaceFilesTab(
   tabs: readonly WorkspaceToolTab[],
   activeTabId: string,
@@ -77,7 +76,6 @@ export function buildOpenEditorFileNavigation(
   };
 }
 
-/** Creates and focuses a new files tab; used when opening another file from the file tree while the current tab has unsaved files. */
 export function buildOpenEditorFileInNewTabNavigation(
   input: OpenEditorFileNavigationInput,
 ): OpenEditorFileNavigationResult {
@@ -90,7 +88,6 @@ export function buildOpenEditorFileInNewTabNavigation(
   };
 }
 
-/** Finds the id of the files tab that already has the given workspace file path open. */
 export function findFilesTabWithWorkspacePath(
   tabs: readonly WorkspaceToolTab[],
   relativePath: string,

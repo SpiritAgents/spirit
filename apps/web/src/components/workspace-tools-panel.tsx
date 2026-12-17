@@ -235,7 +235,6 @@ export type WorkspaceToolsDockProps = {
   onGitCommitAddToThread?: (
     attachment: import("@spiritagent/ui/composer").GitCommitAttachment,
   ) => void;
-  /** True on the Electron desktop host where Desktop extensions can contribute tabs. */
   browserTabEnabled?: boolean;
 
   /** Right panel width as a proportion of the viewport. */
@@ -253,9 +252,7 @@ export type WorkspaceToolsDockProps = {
   ) => Promise<import("@spiritagent/api/types").GitCommitMessageSnapshot>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
   className?: string;
-  /** Windows Mica / macOS Vibrancy: forwarded to nested surfaces; the panel shell uses the solid main-area background. */
   useTranslucency?: boolean;
-  /** AI completion in the workspace Monaco editor; defaults to true. */
   codeCompletionEnabled?: boolean;
 };
 

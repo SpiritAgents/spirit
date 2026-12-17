@@ -20,7 +20,6 @@ import {
   sidebarNavButtonVariant,
 } from "@spiritagent/ui/chrome/sidebar-styles";
 
-/** Platform shortcut hints, computed at module load (the platform does not change at runtime). */
 const newThreadShortcutLabel = shortcutLabel("N");
 const settingsShortcutLabelText = settingsShortcutLabel();
 

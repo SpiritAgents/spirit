@@ -2,10 +2,10 @@
 
 import "./setup";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import * as localeResources from "@spiritagent/i18n/resources";
 
 import { ExtensionTabHost } from "@/components/extension-tab-host";
@@ -86,10 +86,6 @@ beforeEach(async () => {
   await i18n.changeLanguage("zh-Hans-CN");
 });
 
-afterEach(() => {
-  cleanup();
-});
-
 test("changeLanguage waits for host preparation and commits app + extension state in a single React render", async () => {
   const gate = deferred<void>();
   const renderedPairs: Array<{ appTitle: string; extName: string }> = [];
@@ -146,7 +142,6 @@ test("changeLanguage waits for host preparation and commits app + extension stat
   expect(screen.getByTestId("ext-name").textContent).toBe("Locale Sync Demo");
   expect(document.documentElement.lang).toBe("en-US");
 
-  // Every render must be strictly synchronized: zero intermediate torn renders.
   for (const pair of renderedPairs) {
     const appIsEn = pair.appTitle === "Extensions";
     const extIsEn = pair.extName === "Locale Sync Demo";
@@ -267,7 +262,6 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
     </I18nextProvider>,
   );
 
-  // Fill fields to verify user-typed drafts survive a live locale switch without remounting.
   fireEvent.change(screen.getByPlaceholderText("sk-demo-中文占位符"), {
     target: { value: "secret-token" },
   });
@@ -285,13 +279,11 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
     expect(committed).toBe(true);
   });
 
-  // Title, field labels, placeholders, and buttons all flipped to English together.
   expect(screen.getByRole("heading", { name: "Connect Demo Schema Provider" })).toBeTruthy();
   expect(screen.getByText("Demo API Key")).toBeTruthy();
   expect(screen.getByText("Endpoint URL")).toBeTruthy();
   expect(screen.getByPlaceholderText("sk-demo-english")).toBeTruthy();
   expect(screen.getByPlaceholderText("https://example.test")).toBeTruthy();
-  // User-typed draft values are preserved without remounting the dialog.
   expect((screen.getByPlaceholderText("sk-demo-english") as HTMLInputElement).value).toBe(
     "secret-token",
   );
@@ -299,7 +291,6 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
     "keep-me-across-switch",
   );
 
-  // Zero torn renders between app copy and schema-driven contribution labels.
   for (const snapshot of renders) {
     expect(snapshot.appConnectText === "Connect Provider").toBe(
       snapshot.fieldLabel === "Demo API Key",

@@ -24,11 +24,7 @@ export interface ResolvedTurnErrorPresentation {
 
 export type TurnErrorTranslate = (key: string) => string;
 
-/**
- * Maps ChatGPT SIWC structured error metadata to localized 10-locale copy and optional
- * right-side Secondary action buttons (`Manage Usage` / `Upgrade Plan`). Unrecognized errors
- * keep their original upstream copy intact.
- */
+// Preserve the original upstream copy for unrecognized errors.
 export function resolveLocalizedTurnError(
   content: string,
   detail: TurnErrorDetailSnapshot | undefined,

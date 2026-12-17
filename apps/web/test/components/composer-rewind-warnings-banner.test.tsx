@@ -35,7 +35,6 @@ test("renders all rewind warnings with status role, full path+message tooltips, 
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("status")).toBeNull();
 
-  // Reappears when a new warning batch arrives.
   rerender(
     <ComposerRewindWarningsBanner
       warnings={[{ path: "src/d.ts", action: "edit_file", message: "Conflict restoring file" }]}

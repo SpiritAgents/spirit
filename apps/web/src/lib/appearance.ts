@@ -114,7 +114,6 @@ export type ApplyAppearanceToDocumentOptions = {
   onSystemDarkResolved?: (dark: boolean) => void;
 };
 
-/** Toggles the `dark` class on `document.documentElement`, matching the `.dark` variant of shadcn / tw-animate. */
 export function applyAppearanceToDocument(
   pref: AppearancePreference,
   options?: ApplyAppearanceToDocumentOptions,
@@ -139,7 +138,8 @@ export function applyAppearanceToDocument(
   });
 }
 
-/** Aligned with Tauri `sync_tauri_frame_styling`: within the same IPC, set `nativeTheme.themeSource` first and then refresh the background, avoiding mismatch with the system appearance. */
+// Set nativeTheme.themeSource and refresh the background in one IPC to avoid
+// briefly painting with the wrong system appearance.
 export function syncDesktopWindowFrame(
   dark: boolean,
   nativeTheme: "system" | "light" | "dark",

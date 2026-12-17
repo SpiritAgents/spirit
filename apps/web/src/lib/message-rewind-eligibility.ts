@@ -5,7 +5,6 @@ export type MessageRewindStartInput = {
   message: ConversationMessageSnapshot;
 };
 
-/** Whether the user can enter rewind-edit mode for a message. */
 export function canStartMessageRewind({
   messageRewindComposerEnabled,
   message,

@@ -154,7 +154,6 @@ describe("useConversationSessionFocusComposer", () => {
       </StrictMode>,
     );
 
-    // Flush only microtasks while the composer is still unmounted.
     await act(async () => {
       await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
     });

@@ -1,5 +1,3 @@
-/** Safe `localStorage` accessors that tolerate unavailable storage (SSR, tests, privacy mode). */
-
 export function readStorageItem(key: string): string | null {
   if (typeof localStorage === "undefined") {
     return null;

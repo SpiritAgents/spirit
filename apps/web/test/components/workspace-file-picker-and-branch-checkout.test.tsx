@@ -48,7 +48,6 @@ describe("WorkspaceFilePickerDialog indexing state in No-Workspace vs Project mo
     expect(screen.queryByText(/Indexing/i)).toBeNull();
     expect(screen.getByText("No matching files")).toBeTruthy();
 
-    // Typing a nonexistent absolute path in No-Workspace mode reports path-not-found instead of Indexing…
     const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "/does/not/exist.txt" } });
     await waitFor(() => {

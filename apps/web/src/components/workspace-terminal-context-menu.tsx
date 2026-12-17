@@ -12,7 +12,6 @@ import {
 import { copyTerminalSelection, pasteTerminalClipboard } from "@/lib/workspace-xterm";
 import type { Terminal } from "@xterm/xterm";
 
-/** Right-click menu shared by the workspace terminals (interactive shell and task runs). */
 export function WorkspaceTerminalContextMenu({
   terminal,
   children,

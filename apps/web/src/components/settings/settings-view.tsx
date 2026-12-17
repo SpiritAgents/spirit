@@ -102,8 +102,6 @@ export function SettingsView({
         scrollHideDelay={450}
       >
         <div className="flex min-h-full flex-col justify-center">
-          {/* Shares the conversation message list's max width and gutter: full width up to
-              the cap, then proportional side margins on narrower windows. */}
           <div
             className={cn(
               "mx-auto w-full py-8",

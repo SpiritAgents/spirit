@@ -65,7 +65,6 @@ function twoPaneAdjacencyOrientation(
 
 const ADJACENCY_TOLERANCE_PX = 4;
 
-/** True when two pane hosts share a screen edge (siblings in the layout chrome). */
 export function arePaneHostsAdjacent(sourceRect: DOMRect, targetRect: DOMRect): boolean {
   const overlapX =
     Math.min(sourceRect.right, targetRect.right) - Math.max(sourceRect.left, targetRect.left);
@@ -501,7 +500,6 @@ function paneDropZoneRectLtr(
   }
 }
 
-/** Indicator geometry: swap always highlights the full target pane. */
 export function paneDropIndicatorRect(
   hostRect: DOMRect,
   zone: PaneDropZone,

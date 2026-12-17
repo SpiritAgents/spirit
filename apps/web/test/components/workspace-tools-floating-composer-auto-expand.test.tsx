@@ -231,7 +231,6 @@ describe("WorkspaceToolsFloatingComposer auto-expand regression", () => {
     ) as HTMLElement;
     expect(floatingHost.getAttribute("data-morph-phase")).toBe("expanded");
 
-    // Collapse by clicking outside and let morph settle to collapsed.
     fireEvent.pointerDown(getByTestId("outside-click-target"));
     act(() => {
       vi.advanceTimersByTime(400);
@@ -254,7 +253,6 @@ describe("WorkspaceToolsFloatingComposer auto-expand regression", () => {
       </StrictMode>,
     );
 
-    // Must already be expanding (not stuck collapsed due to a cancelled setTimeout(0)).
     expect(["expanding", "expanded"]).toContain(floatingHost.getAttribute("data-morph-phase"));
   });
 
@@ -269,14 +267,12 @@ describe("WorkspaceToolsFloatingComposer auto-expand regression", () => {
       '[data-spirit-surface="workspace-tools-floating-composer"]',
     ) as HTMLElement;
 
-    // Collapse composer.
     fireEvent.pointerDown(getByTestId("outside-click-target"));
     act(() => {
       vi.advanceTimersByTime(400);
     });
     expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
 
-    // New questions prompt arrives -> expands immediately without waiting on macrotask timers.
     const q1 = makeQuestions("questions-1");
     rerender(
       <StrictMode>
@@ -304,7 +300,6 @@ describe("WorkspaceToolsFloatingComposer auto-expand regression", () => {
     );
     expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
 
-    // A brand-new questions-2 arrives -> auto-expands again.
     rerender(
       <StrictMode>
         <FloatingComposerHarness pendingQuestions={makeQuestions("questions-2")} />

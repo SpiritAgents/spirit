@@ -10,8 +10,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { ExtensionConfigurationPanel } from "@/components/settings/panels/extension-configuration-panel";
 import i18n from "@/lib/i18n";
@@ -57,10 +57,6 @@ function makeExtensionItem(
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-});
-
-afterEach(() => {
-  cleanup();
 });
 
 test("rejects non-finite number input with inline alert and clears error on edit", async () => {
@@ -120,7 +116,6 @@ test("clears draft after save resolves so updated settingsValues are reflected",
     });
   });
 
-  // Simulate host normalizing/updating settingsValues after save completes
   rerender(
     <ExtensionConfigurationPanel
       item={makeExtensionItem({
@@ -182,15 +177,12 @@ test("supports Enter to save, Escape to revert, and ignores IME composing keys",
   const endpointInput = screen.getByLabelText("Endpoint") as HTMLInputElement;
   fireEvent.change(endpointInput, { target: { value: "http://127.0.0.1:9000" } });
 
-  // IME composing Enter should not submit
   fireEvent.keyDown(endpointInput, { key: "Enter", isComposing: true });
   expect(onUpdateExtensionSettings).not.toHaveBeenCalled();
 
-  // Escape reverts draft to persisted value
   fireEvent.keyDown(endpointInput, { key: "Escape" });
   expect(endpointInput.value).toBe("http://127.0.0.1:4000");
 
-  // Enter submits dirty value
   fireEvent.change(endpointInput, { target: { value: "http://127.0.0.1:8080" } });
   fireEvent.keyDown(endpointInput, { key: "Enter" });
 

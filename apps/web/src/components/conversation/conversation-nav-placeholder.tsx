@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 
 import { Spinner } from "@spiritagent/ui/spinner";
 
-/** Transitional placeholder shown while the target session's data is still loading. */
 export function ConversationNavPlaceholder() {
   const { t } = useTranslation();
 

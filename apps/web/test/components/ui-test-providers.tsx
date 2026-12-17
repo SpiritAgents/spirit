@@ -10,7 +10,6 @@ import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
 import i18n from "@/lib/i18n";
 import { desktopComposerLabels, desktopModelPickerLabels } from "@/lib/ui-labels";
 
-/** Wraps components under test with the ui package's label/runtime providers. */
 export function UiTestProviders({ children }: { children: ReactNode }) {
   return (
     <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>

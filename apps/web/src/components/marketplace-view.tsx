@@ -92,7 +92,6 @@ type MarketplaceViewProps = {
     marketplaceWarnings?: string[];
     extensionsLoading?: boolean;
   } | null;
-  /** Provider contributions from Daemon `provider.listCatalog`, used for provider contribution groups and hiding provider-instance auth actions. */
   providerCatalog?: readonly ProviderContributionSummaryDto[];
   extensionsBusy: boolean;
   onImportExtension: (request: ImportExtensionRequest) => Promise<void>;
@@ -108,10 +107,8 @@ type MarketplaceViewProps = {
   onSetExtensionEnabled: (request: SetExtensionEnabledRequest) => Promise<void>;
   onInvokeExtensionAction?: (request: InvokeExtensionActionRequest) => Promise<unknown>;
   supportsExtensionActions?: boolean;
-  /** "Generate Extension": returns to the conversation surface and inserts a create-extension chip. */
   onGenerateExtensionNavigate?: () => void;
   extensionsInstalling?: boolean;
-  /** Windows Mica / macOS Vibrancy: forwarded to the detail view's top bar. */
   useTranslucency?: boolean;
 };
 
@@ -145,7 +142,6 @@ export function MarketplaceView({
   );
   const [uninstallDialogOpen, setUninstallDialogOpen] = useState(false);
   const uninstallDialogOpenRef = useRef(false);
-  /** null = list; non-null = that extension's detail page once a catalog lists it */
   const [uncontrolledDetailExtensionId, setUncontrolledDetailExtensionId] = useState<string | null>(
     null,
   );
@@ -238,10 +234,8 @@ export function MarketplaceView({
   // A reveal can name an extension no catalog lists (or lists yet); the list stays up until
   // it appears.
   const detailOpen = detailItem !== undefined;
-  // Pin detection via sentinel + IntersectionObserver (same pattern as the PR changes view).
-  // The pinned state still commits after the compositor has presented the crossing scroll
-  // position, so nothing that must be right on that frame may depend on it: the list under
-  // the docked search bar is occluded by the pin-state-free dock clip in the markup below.
+  // IntersectionObserver can fire one frame after the search bar docks.
+  // Keep the list clipped independently of the pinned state.
   const headerPinned = useStickyHeaderPinned(stickySentinelRef, getListScrollViewport, !detailOpen);
 
   // Root band clip for the docked steady state. The dock clip lives inside the scroller and
@@ -316,23 +310,15 @@ export function MarketplaceView({
   const listEmpty = filteredExtensions.length === 0;
 
   const isFiltering = searchText.trim().length > 0;
-  // Featured rows lift out of the flat list into their own section; both
-  // arrays stay display-name ordered because the host-sorted catalog is only
-  // ever filtered here, never re-sorted.
   const featuredExtensions = filteredExtensions.filter((item) => item.featured);
   const restExtensions = filteredExtensions.filter((item) => !item.featured);
   const showFeaturedSection = !isFiltering && featuredExtensions.length > 0;
-  // Category sections group the remaining rows; an "Other" section trails
-  // them and exists only to follow real category sections — with no
-  // categorized rows at all, the rest stays a flat list.
   const categorySections = groupMarketplaceEntriesByCategory(
     restExtensions,
     (category) => t(`marketplace.categories.${category}`),
     i18n.language,
   );
   const showCategorySections = !isFiltering && categorySections.length > 0;
-  // The first section header gets the section-rhythm gap below the tab bar; a
-  // flat list keeps the tab row's tighter pb-3-only gap.
   const hasSections = showFeaturedSection || showCategorySections;
 
   const openDetail = (extensionId: string) => {
@@ -517,23 +503,10 @@ export function MarketplaceView({
     [providerContributionsByExtensionId],
   );
 
-  // One row renderer for every list context: featured-section rows and
-  // flat-list rows are identical, only their grouping differs.
   const renderExtensionRow = (item: DesktopMarketplaceCatalogEntry) => (
     <div
       key={item.id}
       className={cn(
-        // Ghost row: no card surface (border/background); hover only lays the
-        // sidebar-style semi-transparent canvas wash (instant, no color fade).
-        // Rows bleed 8px past the container's outer edge(s) into the page
-        // padding, so the wash keeps a cushion around the content while the
-        // content itself aligns with the container edges: leading icons flush
-        // with the tab bar / section headers / search box on the left,
-        // trailing action buttons flush with the header's Add button on the
-        // right. In the two-column layout each row is its cell width plus one
-        // outer bleed (sm), and sm:even moves the right column's bleed to the
-        // right side — column widths stay equal and the inter-column gap
-        // survives between washes.
         "flex -ms-2 w-[calc(100%+1rem)] items-center rounded-lg hover:bg-canvas-hover has-[[data-marketplace-row-primary]:focus-visible]:ring-2 has-[[data-marketplace-row-primary]:focus-visible]:ring-inset has-[[data-marketplace-row-primary]:focus-visible]:ring-ring/50 sm:w-[calc(100%+0.5rem)] sm:even:ms-0",
         item.installed && !item.enabled && "opacity-55",
       )}
@@ -543,9 +516,6 @@ export function MarketplaceView({
           type="button"
           data-marketplace-row-primary=""
           onClick={() => openDetail(item.id)}
-          // pl-2 is the wash's left cushion: on bleeding rows the icon lands
-          // exactly on the container edge; on right-column rows it insets the
-          // icon within the cell instead.
           className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-2 pe-3 text-start outline-none"
         >
           <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/50 bg-muted text-muted-foreground">
@@ -655,8 +625,6 @@ export function MarketplaceView({
             scrollHideDelay={450}
             style={listScrollRootStyle}
           >
-            {/* Shares the conversation message list's max width and gutter; the docking search header below uses the same to stay aligned.
-                overflow-y-clip keeps the shifted dock clip box from extending the scroll range. */}
             <div
               className={cn(
                 "mx-auto w-full overflow-y-clip pb-8",
@@ -664,9 +632,6 @@ export function MarketplaceView({
                 CONVERSATION_MESSAGE_LIST_MAX_W,
               )}
             >
-              {/* The top gap and title scroll away; the sticky anchor placeholder below
-                  reserves the search bar's flow space and drives the overlay header's
-                  compositor position via CSS Anchor Positioning. */}
               <div className="h-8" aria-hidden />
               <div className="space-y-1 pb-4">
                 <h1 className={cn("flex items-center gap-2", DESKTOP_PAGE_TITLE_CLASS)}>
@@ -681,8 +646,6 @@ export function MarketplaceView({
                 </h1>
                 <p className="text-sm text-muted-foreground">{t("marketplace.subtitle")}</p>
               </div>
-              {/* Pin sentinel: when it scrolls above the viewport top, the search bar is
-                  docked (see useStickyHeaderPinned). */}
               <div
                 ref={stickySentinelRef}
                 className="pointer-events-none h-px w-full -mb-px"
@@ -696,17 +659,11 @@ export function MarketplaceView({
                 )}
                 style={{ minHeight: headerHeight ?? undefined }}
               />
-              {/* Everything that scrolls beneath the docked search bar. The dock clip pins its
-                  top edge under the header band on the compositor, in the same frame as the
-                  scroll (see `@spiritagent/ui/rendering/dock-clip.css`). */}
               <div
                 className="spirit-dock-clip"
                 style={{ "--spirit-dock-clip-inset": `${headerHeight ?? 0}px` } as CSSProperties}
               >
                 <div>
-                  {/* Marketplace domain tabs: below the search box, scroll away with the title.
-                      Keep the existing max-width track, but let focus rings paint beyond it
-                      instead of clipping their leading edge. The row hides when empty. */}
                   {showAll ? (
                     <RovingFocusGroup
                       asChild
@@ -719,8 +676,6 @@ export function MarketplaceView({
                         role="tablist"
                         aria-label={t("marketplace.tabsLabel")}
                       >
-                        {/* The All tab is pinned first and is the page default; it is a
-                          pseudo source, so it carries no per-source context menu. */}
                         <RovingFocusItem
                           asChild
                           tabStopId="all"
@@ -752,8 +707,6 @@ export function MarketplaceView({
                   ) : null}
 
                   {listEmpty ? null : isFiltering ? (
-                    // Search flattens to a single list: no sections, and zero
-                    // results still surface as the noMatches state below.
                     <RovingFocusGrid asChild>
                       <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
                         {filteredExtensions.map(renderExtensionRow)}
@@ -761,15 +714,8 @@ export function MarketplaceView({
                     </RovingFocusGrid>
                   ) : (
                     <>
-                      {hasSections ? (
-                        // The tab row's pb-3 plus this h-3 lands the first section
-                        // header one section-rhythm gap (24px) below the tab bar,
-                        // matching the breathing room between sections.
-                        <div className="h-3" aria-hidden />
-                      ) : null}
+                      {hasSections ? <div className="h-3" aria-hidden /> : null}
                       {showFeaturedSection ? (
-                        // mb-6 steps above the page's mb-4 flow-gap rhythm: sections
-                        // read as separate blocks with breathing room between them.
                         <MarketplaceCatalogSection
                           ariaLabel={t("marketplace.featured")}
                           title={t("marketplace.featured")}

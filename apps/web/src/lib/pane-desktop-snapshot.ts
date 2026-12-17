@@ -11,7 +11,6 @@ export function lookupPaneSessionSlice(
   return snapshot?.paneSessions?.[sessionId];
 }
 
-/** What the host reports about a session shown in the foreground or in a split pane. */
 export function findShownSession(
   snapshot: DesktopSnapshot | null | undefined,
   sessionId: string,

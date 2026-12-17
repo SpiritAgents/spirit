@@ -10,8 +10,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { HooksSettingsPanel } from "@/components/settings/panels/hooks-settings-panel";
 import i18n from "@/lib/i18n";
@@ -26,10 +26,6 @@ function makeSnapshot(): DesktopSnapshot {
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-});
-
-afterEach(() => {
-  cleanup();
 });
 
 test("marks timeout invalid with role=alert and clears stale createError when dialog closes and reopens", () => {
@@ -58,7 +54,6 @@ test("marks timeout invalid with role=alert and clears stale createError when di
   expect(timeoutInput.getAttribute("aria-describedby")).toBe("hook-create-error");
   expect(onSaveHookEntry).not.toHaveBeenCalled();
 
-  // Close and reopen the dialog; stale validation error must be cleared.
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
 

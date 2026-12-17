@@ -156,7 +156,6 @@ export function workspaceToolTabLabel(
   return `${base} ${index + 1}`;
 }
 
-/** Chip display name: prefers the OSC terminal title, otherwise the i18n default Terminal (numbered when multiple tabs). */
 export function workspaceTerminalChipDisplayName(
   tab: WorkspaceToolTab,
   tabs: readonly WorkspaceToolTab[],

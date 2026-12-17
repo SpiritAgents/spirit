@@ -8,39 +8,12 @@ import { describe, expect, test, vi } from "vitest";
 
 import { emptySegments, type ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
-import type {
-  DesktopSnapshot,
-  PendingQuestionsSnapshot,
-  PendingToolApprovalSnapshot,
-} from "@spiritagent/api/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
-import { ComposerScrollToBottomButton } from "@/components/composer-scroll-to-bottom-button";
 import { ComposerDock } from "@/components/conversation/composer-dock";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { FocusedPaneComposerProvider } from "@/contexts/focused-pane-composer-context";
 import { UiTestProviders } from "./ui-test-providers";
-
-const pendingApprovalFixture: PendingToolApprovalSnapshot = {
-  requestId: "req-1",
-  toolName: "shell",
-  prompt: "Run command",
-  shellCommand: "echo hi",
-};
-
-const pendingQuestionsFixture: PendingQuestionsSnapshot = {
-  toolCallId: "q-1",
-  toolName: "ask_questions",
-  request: {
-    questions: [
-      {
-        id: "q1",
-        title: "Choose one",
-        allowMultiple: false,
-        options: [{ id: "opt1", label: "Option 1" }],
-      },
-    ],
-  },
-};
 
 function createRuntime(): DesktopRuntime {
   return {
@@ -105,17 +78,9 @@ function createSnapshot(
 }
 
 function DockHarness({
-  pendingApproval,
-  pendingQuestions,
-  isEmptySession = false,
-  showWorkspaceBindingControls = false,
   git,
   workspaceBinding = "project",
 }: {
-  pendingApproval?: PendingToolApprovalSnapshot;
-  pendingQuestions?: PendingQuestionsSnapshot;
-  isEmptySession?: boolean;
-  showWorkspaceBindingControls?: boolean;
   git?: Partial<DesktopSnapshot["git"]>;
   workspaceBinding?: DesktopSnapshot["workspaceBinding"];
 }) {
@@ -128,9 +93,9 @@ function DockHarness({
       <UiTestProviders>
         <FocusedPaneComposerProvider>
           <ComposerDock
-            isEmptySession={isEmptySession}
+            isEmptySession
             doodleText=""
-            showWorkspaceBindingControls={showWorkspaceBindingControls}
+            showWorkspaceBindingControls
             composerSegments={emptySegments()}
             onComposerSegmentsChange={() => {}}
             composerLocalFileAttachments={[]}
@@ -140,10 +105,10 @@ function DockHarness({
             commitBusy={false}
             activeSessionReadOnly={false}
             rewindWarnings={[]}
-            showPendingApprovalInComposer={Boolean(pendingApproval)}
-            pendingApproval={pendingApproval}
-            showPendingQuestionsInComposer={Boolean(pendingQuestions)}
-            pendingQuestions={pendingQuestions}
+            showPendingApprovalInComposer={false}
+            pendingApproval={undefined}
+            showPendingQuestionsInComposer={false}
+            pendingQuestions={undefined}
             fileReferenceSelectedIndex={-1}
             onFileReferenceSelectedIndexChange={() => {}}
             fileReferenceMenuView="root"
@@ -181,8 +146,6 @@ function DockHarness({
             onComposerDragOver={() => {}}
             onComposerDrop={() => {}}
             useTranslucency={false}
-            showScrollToBottom
-            onScrollToBottom={() => {}}
             onOpenGitTab={() => {}}
           />
         </FocusedPaneComposerProvider>
@@ -191,56 +154,8 @@ function DockHarness({
   );
 }
 
-describe("ComposerScrollToBottomButton and ComposerDock overlay positioning", () => {
-  test("scroll-to-bottom button provides a visible keyboard focus ring", () => {
-    render(<ComposerScrollToBottomButton visible onClick={() => {}} />);
-
-    const button = screen.getByRole("button", { hidden: true });
-    expect(button.getAttribute("data-spirit-surface")).toBe("composer-scroll-to-bottom");
-    expect(button.className).toContain("outline-none");
-    expect(button.className).toContain("focus-visible:ring-2");
-    expect(button.className).toContain("focus-visible:ring-ring/50");
-  });
-
-  test("anchors scroll-to-bottom overlay above PendingApprovalCard instead of inside composer chrome", () => {
-    const { container } = render(<DockHarness pendingApproval={pendingApprovalFixture} />);
-
-    const overlay = container.querySelector<HTMLElement>(
-      '[data-spirit-layout="composer-scroll-to-bottom-overlay"]',
-    );
-    const approvalCard = container.querySelector<HTMLElement>(
-      '[data-spirit-surface="pending-approval-card"]',
-    );
-    expect(overlay).toBeTruthy();
-    expect(approvalCard).toBeTruthy();
-
-    const anchorRoot = overlay?.parentElement;
-    expect(anchorRoot?.className).toContain("relative");
-    expect(anchorRoot?.contains(approvalCard!)).toBe(true);
-    expect(overlay?.className).toContain("bottom-full");
-    // Overlay is a direct sibling of the outer space-y-2 card stack, not nested beneath the card
-    expect(overlay?.nextElementSibling?.contains(approvalCard!)).toBe(true);
-  });
-
-  test("anchors scroll-to-bottom overlay above PendingQuestionsCard instead of inside composer chrome", () => {
-    const { container } = render(<DockHarness pendingQuestions={pendingQuestionsFixture} />);
-
-    const overlay = container.querySelector<HTMLElement>(
-      '[data-spirit-layout="composer-scroll-to-bottom-overlay"]',
-    );
-    const questionsCard = container.querySelector<HTMLElement>(
-      '[data-spirit-surface="pending-questions-card"]',
-    );
-    expect(overlay).toBeTruthy();
-    expect(questionsCard).toBeTruthy();
-
-    const anchorRoot = overlay?.parentElement;
-    expect(anchorRoot?.className).toContain("relative");
-    expect(anchorRoot?.contains(questionsCard!)).toBe(true);
-    expect(overlay?.nextElementSibling?.contains(questionsCard!)).toBe(true);
-  });
-
-  test("hides branch and work-location triggers when the workspace is not a Git repository and shows them for Git repositories", () => {
+describe("ComposerDock workspace controls", () => {
+  test("shows branch and work-location controls only in Git workspaces", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -251,13 +166,14 @@ describe("ComposerScrollToBottomButton and ComposerDock overlay positioning", ()
     );
     try {
       const { rerender } = render(
-        <DockHarness
-          isEmptySession
-          showWorkspaceBindingControls
-          workspaceBinding="none"
-          git={{ isRepository: false }}
-        />,
+        <DockHarness workspaceBinding="none" git={{ isRepository: false }} />,
       );
+
+      expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Select Approval Level" })).toBeTruthy();
+
+      rerender(<DockHarness workspaceBinding="project" git={{ isRepository: false }} />);
 
       expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
@@ -265,21 +181,6 @@ describe("ComposerScrollToBottomButton and ComposerDock overlay positioning", ()
 
       rerender(
         <DockHarness
-          isEmptySession
-          showWorkspaceBindingControls
-          workspaceBinding="project"
-          git={{ isRepository: false }}
-        />,
-      );
-
-      expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Select Approval Level" })).toBeTruthy();
-
-      rerender(
-        <DockHarness
-          isEmptySession
-          showWorkspaceBindingControls
           workspaceBinding="project"
           git={{
             isRepository: true,

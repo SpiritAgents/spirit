@@ -88,11 +88,9 @@ test("attaches ResizeObserver when ExtensionTabHost mounts its iframe asynchrono
       />,
     );
 
-    // Before grant resolves, no iframe is mounted and nothing is observed.
     expect(rendered.container.querySelector("iframe")).toBeNull();
     expect(observedTargets).toHaveLength(0);
 
-    // Resolve the UI grant so the iframe mounts asynchronously.
     await act(async () => {
       resolveGrant({
         url: "/api/extension-ui/s/token-1/index.html",
@@ -139,7 +137,6 @@ test("attaches ResizeObserver when ExtensionTabHost mounts its iframe asynchrono
     expect(webview.style.width).toBe("400px");
     expect(webview.style.height).toBe("300px");
 
-    // Simulate container resize via ResizeObserver -> webview layout must update.
     frameWidth = 520;
     frameHeight = 410;
     act(() => {

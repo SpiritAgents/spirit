@@ -218,7 +218,6 @@ test("DreamSettingsPanel derives loading=true immediately on initial render and 
     />,
   );
 
-  // Immediately on key change, loading is true (never { loading: false, itemsCount: 0 })
   const statesAfterSwitch = dreamCardRenderStates.slice(countBeforeSwitch);
   expect(statesAfterSwitch.length).toBeGreaterThan(0);
   expect(statesAfterSwitch[0]).toEqual({ loading: true, itemsCount: 0 });

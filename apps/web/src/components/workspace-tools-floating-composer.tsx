@@ -36,7 +36,6 @@ import {
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { cn } from "@spiritagent/ui/cn";
 
-/** Collapsed Liquid Glass indicator bar visual dimensions (centered pill at bottom of fullscreen panel). */
 const COLLAPSED_INDICATOR_WIDTH_PX = 76;
 const COLLAPSED_INDICATOR_HEIGHT_PX = 10;
 
@@ -116,13 +115,6 @@ export type WorkspaceToolsFloatingComposerProps = {
   bindingOverride?: FocusedPaneComposerBinding | null;
 };
 
-/**
- * Floating bottom Composer for the fullscreen workspace tools panel.
- * Bound to the currently focused conversation pane's live controller so drafts, attachments,
- * model settings, busy/abort state, TODOs, Changes, approvals/questions, and target thread
- * stay a single source of truth. Morphs smoothly into a compact Liquid Glass indicator bar
- * when focus leaves the Composer region, and reverses cleanly on activation.
- */
 export function WorkspaceToolsFloatingComposer({
   visible,
   useTranslucency,
@@ -307,7 +299,6 @@ export function WorkspaceToolsFloatingComposer({
     }
   }
 
-  // Keep imperative glass-shell dimensions and morph refs synchronized with visibility and phase.
   useLayoutEffect(() => {
     if (!effectiveVisible) {
       clearMorphTimer();
@@ -350,7 +341,6 @@ export function WorkspaceToolsFloatingComposer({
       return;
     }
 
-    // morphPhase === "expanding"
     const rootEl = composerRootRef.current;
     const targetWidth =
       (rootEl && rootEl.clientWidth > 0 ? rootEl.clientWidth : null) ??
@@ -365,7 +355,6 @@ export function WorkspaceToolsFloatingComposer({
     surfaceEl.style.height = `${measuredContentHeight}px`;
   }, [clearMorphTimer, effectiveVisible, morphExpandedWidthPx, morphPhase]);
 
-  // Auto-expand when a brand-new approval request or ask-questions prompt arrives while collapsed.
   const incomingApprovalId = binding?.composerDock.pendingApproval?.requestId ?? null;
   const incomingQuestionsId = binding?.composerDock.pendingQuestions?.toolCallId ?? null;
   const lastSeenApprovalIdRef = useRef<string | null>(incomingApprovalId);
@@ -390,7 +379,6 @@ export function WorkspaceToolsFloatingComposer({
   const slashQuery = binding?.composerDock.slashQuery;
   const composerCursorCodeUnits = binding?.composerDock.composerCursorCodeUnits ?? 0;
 
-  // Collapse when clicking outside the floating Composer and outside any of its Portal overlays.
   useEffect(() => {
     if (!effectiveVisible) {
       return;
@@ -410,8 +398,6 @@ export function WorkspaceToolsFloatingComposer({
     };
   }, [collapseComposer, effectiveVisible]);
 
-  // Handle focus leaving the floating Composer via keyboard Tab (while ignoring Portal overlays
-  // and OS-level window blur where !document.hasFocus()).
   const handleFloatingFocusOut = useCallback(
     (event: ReactFocusEvent<HTMLDivElement>) => {
       if (!effectiveVisible) {

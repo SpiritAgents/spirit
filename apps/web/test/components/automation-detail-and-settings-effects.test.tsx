@@ -168,7 +168,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
 
     expect(getAutomation).toHaveBeenCalledWith("auto-1");
 
-    // Switch to auto-2 before auto-1 resolves.
     rerender(
       <AutomationDetailView
         automationId="auto-2"
@@ -185,7 +184,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
 
     expect(getAutomation).toHaveBeenCalledWith("auto-2");
 
-    // Resolve auto-2 first.
     await act(async () => {
       secondDeferred.resolve({
         definition: makeDefinition({ id: "auto-2", title: "Loaded Second" }),
@@ -196,7 +194,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
 
     expect(screen.getByText("Loaded Second")).toBeTruthy();
 
-    // Stale auto-1 response resolves later: must NOT overwrite auto-2.
     await act(async () => {
       firstDeferred.resolve({
         definition: makeDefinition({ id: "auto-1", title: "Loaded First" }),
@@ -262,7 +259,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
 
     expect(getAutomation).toHaveBeenCalledTimes(1);
 
-    // Updating auto-1's own version metadata triggers a refresh.
     rerender(
       <AutomationDetailView
         automationId="auto-1"
@@ -359,7 +355,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
       />,
     );
 
-    // Once auto-1's silent refresh resolves, loading state must settle to false.
     await act(async () => {
       returnDeferred.resolve({
         definition: makeDefinition({ id: "auto-1", title: "Loaded First Refreshed" }),
@@ -371,7 +366,6 @@ describe("AutomationDetailView async race and snapshot scoping", () => {
     expect(container.querySelector(".opacity-70")).toBeNull();
     expect(screen.getByText("Loaded First Refreshed")).toBeTruthy();
 
-    // Late auto-2 resolution must remain ignored and keep loading settled.
     await act(async () => {
       secondDeferred.resolve({
         definition: makeDefinition({ id: "auto-2", title: "Loaded Second" }),
@@ -426,7 +420,6 @@ describe("AutomationSettingsPanel stale definition isolation", () => {
       expect(getAutomation).toHaveBeenCalledWith("auto-1");
     });
 
-    // Switch to auto-2 while its detail fetch is still pending, then open Settings immediately.
     rerender(
       <AutomationDetailView
         automationId="auto-2"
@@ -443,11 +436,9 @@ describe("AutomationSettingsPanel stale definition isolation", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
 
-    // Must show loading instead of auto-1's stale title.
     expect(screen.queryByDisplayValue("Alpha Title")).toBeNull();
     expect(screen.getByText("Loading")).toBeTruthy();
 
-    // Once auto-2 resolves, Settings form must hydrate with auto-2's data.
     await act(async () => {
       secondDeferred.resolve({
         definition: makeDefinition({

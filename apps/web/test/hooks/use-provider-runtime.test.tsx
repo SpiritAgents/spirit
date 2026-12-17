@@ -96,7 +96,6 @@ describe("useProviderRuntime field-level model knob patches", () => {
     let tierPromise!: Promise<boolean>;
     let effortPromise!: Promise<boolean>;
     act(() => {
-      // Trigger two edits back-to-back before the first resolves
       tierPromise = result.current.setModelServiceTier(modelRef, "priority");
       effortPromise = result.current.setModelEffort(modelRef, "high");
     });
@@ -121,7 +120,6 @@ describe("useProviderRuntime field-level model knob patches", () => {
       expect(await effortPromise).toBe(true);
     });
 
-    // Clearing knobs sends explicit null for only the targeted field
     sentRequests.length = 0;
     resolvers.length = 0;
 
@@ -212,7 +210,6 @@ describe("useProviderRuntime field-level model knob patches", () => {
     const latestSnap = { ...createSnapshot(), uiLocale: "latest" } as unknown as DesktopSnapshot;
 
     await act(async () => {
-      // Newer poll resolves first, older poll resolves second
       pollResolvers[1]?.(latestSnap);
       await secondEdit;
       pollResolvers[0]?.(staleSnap);

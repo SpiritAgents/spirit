@@ -60,11 +60,6 @@ const demoReadLocalImagePreviewDataUrl = async (filePath: string): Promise<strin
 const demoUnavailableMediaPreview = async (): Promise<string | null> => null;
 const demoSaveLocalImageAs = async (): Promise<boolean> => false;
 
-/**
- * Stacks the demo tool snapshots through the real conversation dispatch (ToolCallCollapsible),
- * collapsed by default; expanding a card renders the same detail body as the conversation area.
- * Media reads are local stubs: the demo never touches the network or the filesystem.
- */
 export function ToolCardPreviewDemoGallery({ tools }: { tools: readonly ToolBlockSnapshot[] }) {
   return (
     <div

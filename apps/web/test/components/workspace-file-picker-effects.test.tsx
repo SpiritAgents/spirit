@@ -64,10 +64,8 @@ describe("WorkspaceFilePickerDialog effect lifecycle regressions", () => {
     fireEvent.change(input, { target: { value: "/notes/report.txt" } });
     expect(statHostTextFile).toHaveBeenCalledTimes(1);
 
-    // Clear the input while the first stat is still in flight.
     fireEvent.change(input, { target: { value: "" } });
 
-    // Resolve the stale first stat as non-existent after the input was already cleared.
     await act(async () => {
       firstStat.resolve({ exists: false, isFile: false });
       await Promise.resolve();
@@ -78,7 +76,6 @@ describe("WorkspaceFilePickerDialog effect lifecycle regressions", () => {
     expect(statHostTextFile).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("No file exists at that path")).toBeNull();
 
-    // Resolving the fresh stat updates the UI cleanly.
     await act(async () => {
       secondStat.resolve({ exists: true, isFile: true });
       await Promise.resolve();
@@ -108,7 +105,6 @@ describe("WorkspaceFilePickerDialog effect lifecycle regressions", () => {
       </UiTestProviders>,
     );
 
-    // Closed initial mount must not schedule a close-reset timer.
     expect(setTimeoutSpy).not.toHaveBeenCalled();
     setTimeoutSpy.mockRestore();
 
@@ -132,7 +128,6 @@ describe("WorkspaceFilePickerDialog effect lifecycle regressions", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "/tmp/example.txt" } });
     expect(statHostTextFile).toHaveBeenCalledTimes(1);
 
-    // Close dialog while stat is pending, then resolve the old stat.
     rerender(
       <UiTestProviders>
         <WorkspaceFilePickerDialog
@@ -155,7 +150,6 @@ describe("WorkspaceFilePickerDialog effect lifecycle regressions", () => {
       await Promise.resolve();
     });
 
-    // Reopening starts with fresh empty query state.
     rerender(
       <UiTestProviders>
         <WorkspaceFilePickerDialog

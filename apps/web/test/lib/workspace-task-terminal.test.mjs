@@ -305,7 +305,6 @@ test("kill terminates the pty but keeps the xterm and settles start via the exit
   assert.equal(await exitPromise, 143);
   assert.equal(session.isRunning(), false);
 
-  // The xterm is reusable after a kill.
   const second = session.start(INVOCATION, { cwd: "/tmp" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(bridge.created.length, 2);
@@ -371,7 +370,6 @@ test("replays output and exit emitted before ptyCreate resolves without hanging"
     cwd: "/tmp",
     echoLine: "$ echo fast",
   });
-  // Unrelated PTY output from another terminal must not leak into this session.
   bridge.emitData("pty-other", "unrelated-output");
   bridge.emitExit("pty-other", 99);
   // Fast task emits output and exits before the invoke response arrives.
@@ -391,7 +389,6 @@ test("replays output and exit emitted before ptyCreate resolves without hanging"
   );
   assert.ok(echoIndex >= 0 && outputIndex > echoIndex && exitIndex > outputIndex);
 
-  // Subsequent runs remain usable after a fast exit.
   const nextRun = session.start(INVOCATION, { cwd: "/tmp" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   bridge.emitExit("pty-1", 0);

@@ -9,10 +9,6 @@ type OnboardingAttributionControlsProps = {
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
 };
 
-/**
- * OOBE Attribution step content: Commit / PR attribution toggle.
- * On by default; shares the same save pipeline as the settings page, without a card wrapper.
- */
 export function OnboardingAttributionControls({
   settings,
   onSavePatch,

@@ -2,9 +2,9 @@
 
 import "./setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useMessageQuoteActions } from "@/components/message-quote-actions-context";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
@@ -233,10 +233,6 @@ beforeEach(() => {
   capturedMcpPaneCallbacks.length = 0;
 });
 
-afterEach(() => {
-  cleanup();
-});
-
 describe("ConversationView state and render stability", () => {
   test("cancels pending drop-overlay microtask when drop overlay deactivates before microtask runs", () => {
     const propsOn = buildProps({ paneDropOverlayActive: true });
@@ -260,7 +256,6 @@ describe("ConversationView state and render stability", () => {
 
       expect(queuedCallbacks.length).toBeGreaterThan(0);
 
-      // Deactivate before the deferred microtask executes.
       rerender(
         <TooltipProvider>
           <UiTestProviders>
@@ -276,7 +271,6 @@ describe("ConversationView state and render stability", () => {
         }
       });
 
-      // Because cleanup marked the microtask cancelled, resolveVisibleDropZones must not query the source host.
       expect(querySelectorSpy).not.toHaveBeenCalledWith('[data-pane-drop-host="pane-2"]');
       expect(container.querySelector("[data-pane-drop-zone]")).toBeNull();
     } finally {
@@ -306,7 +300,6 @@ describe("ConversationView state and render stability", () => {
       </TooltipProvider>,
     );
 
-    // Rerender with a fresh composerDock object wrapper (simulating streaming tokens).
     rerender(
       <TooltipProvider>
         <UiTestProviders>

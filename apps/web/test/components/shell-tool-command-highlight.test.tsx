@@ -47,10 +47,8 @@ test("ShellToolCommandHighlight ignores stale out-of-order async Shiki callbacks
 
   const { container, rerender } = render(<ShellToolCommandHighlight command="git status" />);
 
-  // Rapidly update to a new command before the first async highlight resolves.
   rerender(<ShellToolCommandHighlight command="git diff --stat" />);
 
-  // Second command resolves first.
   act(() => {
     callbacks.get("git diff --stat")?.(makeHighlightedTokens("git diff --stat", "#005cc5"));
   });
@@ -59,7 +57,6 @@ test("ShellToolCommandHighlight ignores stale out-of-order async Shiki callbacks
   expect(styledSpan()?.textContent).toBe("git diff --stat");
   expect(styledSpan()?.style.getPropertyValue("--sdm-c")).toBe("#005cc5");
 
-  // Stale callback for the first command resolves later: must NOT clobber B back to plain text.
   act(() => {
     callbacks.get("git status")?.(makeHighlightedTokens("git status", "#d73a49"));
   });
@@ -103,7 +100,6 @@ test("JsonToolArgumentsHighlight cancels queued sync microtasks on rapid updates
   expect(styledSpan?.textContent).toBe('{"step":2}');
   expect(styledSpan?.style.getPropertyValue("--sdm-c")).toBe("#22863a");
 
-  // Unmount and ensure late callbacks do not throw or warn.
   unmount();
   act(() => {
     for (const run of pendingCallbacks) {

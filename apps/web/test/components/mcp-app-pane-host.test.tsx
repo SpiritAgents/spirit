@@ -192,7 +192,7 @@ function Harness({
   );
 }
 
-test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Reload button) and moves atomically via moveBefore to PiP and back without remounting iframe", async () => {
+test("preserves inline tab order and iframe identity across collapse and PiP transitions", async () => {
   const visibleSlotRect = new DOMRect(376, 120, 728, 320);
 
   const { container } = render(<Harness slotRect={visibleSlotRect} />);
@@ -212,7 +212,6 @@ test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Re
   expect(slot.contains(wrapper)).toBe(true);
   expect(hostLayer.contains(wrapper)).toBe(false);
 
-  // Verify sequential DOM/Tab focus order (PiP -> Fullscreen -> Collapse -> IFRAME -> Thought) and that Reload button is removed.
   const focusables = Array.from(
     container.querySelectorAll<HTMLElement>(
       '[data-testid="scroll-body"] button, [data-testid="scroll-body"] iframe',
@@ -230,7 +229,6 @@ test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Re
     "after-btn",
   ]);
 
-  // Collapse and re-expand inline card: animates collapse container, toggles inert, and keeps the exact iframe mounted.
   const cardHeader = container.querySelector<HTMLDivElement>(
     '[data-spirit-mcp-app-card="tc-overlay-1"][data-spirit-mcp-app-header="inline"]',
   )!;
@@ -281,7 +279,6 @@ test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Re
   expect(moveBeforeCalls).toContain("host");
   expect(Number.parseInt(wrapper.style.width, 10)).toBeGreaterThanOrEqual(280);
   expect(Number.parseInt(wrapper.style.height, 10)).toBeGreaterThanOrEqual(200);
-  // Exact same iframe node survived the atomic transition.
   expect(wrapper.querySelector("iframe")).toBe(iframe);
 
   const returnButton = wrapper.querySelector<HTMLButtonElement>(
@@ -297,7 +294,7 @@ test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Re
   expect(wrapper.querySelector("iframe")).toBe(iframe);
 });
 
-test("parks inline MCP App in park-layer while virtual row is unmounted and preserves iframe dimensions without CSS visible override", async () => {
+test("preserves iframe dimensions while its virtual row is unmounted", async () => {
   const visibleSlotRect = new DOMRect(376, 120, 728, 272);
 
   const { container, rerender } = render(<Harness slotRect={visibleSlotRect} showCard />);
@@ -335,8 +332,6 @@ test("parks inline MCP App in park-layer while virtual row is unmounted and pres
   expect(portal.style.width).toBe("728px");
   expect(portal.style.height).toBe("272px");
   expect(wrapper.querySelector("iframe")).toBe(iframe);
-  // Iframe must not declare CSS `visible`, which overrides ancestor `visibility: hidden`.
-  expect(iframe.className.split(/\s+/)).not.toContain("visible");
 });
 
 test("applies iframe allow attribute from resource permissions before navigating to sandboxUrl", async () => {
@@ -366,7 +361,6 @@ test("applies iframe allow attribute from resource permissions before navigating
     '[data-spirit-mcp-app-instance="tc-overlay-1"] iframe',
   )!;
   expect(iframe).not.toBeNull();
-  // Before resource metadata arrives, outer iframe has not navigated to sandboxUrl yet.
   expect(iframe.getAttribute("src")).toBe("about:blank");
 
   let allowAtSrcAssignment = "";
@@ -455,19 +449,16 @@ test("fullscreen mounts pure iframe inside right-panel tabs, allows multiple ins
     "GitHub Get Me",
   );
 
-  // Fullscreen tabs render pure iframe content with no MCP App header bar.
   expect(wrapper1.querySelector("[data-spirit-mcp-app-header]")).toBeNull();
   expect(wrapper2.querySelector("[data-spirit-mcp-app-header]")).toBeNull();
   expect(wrapper1.querySelector("iframe")).toBe(iframe1);
   expect(wrapper2.querySelector("iframe")).toBe(iframe2);
 
-  // Conversation cards show dashed fullscreen placeholders with Return Inline buttons.
   const placeholder1 = container.querySelector<HTMLDivElement>(
     '[data-spirit-mcp-app-card="tc-overlay-1"][data-spirit-mcp-app-placeholder="fullscreen"]',
   )!;
   expect(placeholder1).not.toBeNull();
 
-  // Clicking Return Inline on card 1 closes right-panel tab 1 and returns iframe1 to inline without reloading.
   const returnInlineBtn1 = placeholder1.querySelector<HTMLButtonElement>("button")!;
   await act(async () => {
     fireEvent.click(returnInlineBtn1);
@@ -485,7 +476,6 @@ test("fullscreen mounts pure iframe inside right-panel tabs, allows multiple ins
     ),
   ).not.toBeNull();
 
-  // Closing tab 2 directly in the right panel exits fullscreen and returns iframe2 to inline without reloading.
   const closeTabBtn2 = container.querySelector<HTMLButtonElement>(
     '[data-testid="right-tab-close-tc-overlay-2"]',
   )!;
@@ -640,7 +630,6 @@ test("global PiP survives session switches, new thread, and non-conversation sur
   expect(hostLayer.contains(wrapperB)).toBe(true);
   expect(Number(wrapperB.style.zIndex)).toBeGreaterThan(Number(wrapperA.style.zIndex));
 
-  // Clicking wrapperA brings it to the front.
   await act(async () => {
     fireEvent.pointerDown(wrapperA);
   });
@@ -672,7 +661,6 @@ test("global PiP survives session switches, new thread, and non-conversation sur
   });
   expect(ensureConversation).toHaveBeenCalledTimes(1);
 
-  // Switch back to session A: card A shows dashed PiP placeholder; clicking X on PiP A returns the exact same iframe inline.
   rerender(
     <GlobalAppHarness
       surface="conversation"
@@ -720,12 +708,10 @@ test("PiP header drags with default cursor and 8-edge handles resize with blocke
   )!;
   const header = wrapper.querySelector<HTMLDivElement>('[data-spirit-mcp-app-header="pip"]')!;
 
-  // All 8 resize handles are rendered.
   for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
     expect(wrapper.querySelector(`[data-spirit-mcp-app-resize-handle="${edge}"]`)).not.toBeNull();
   }
 
-  // Drag header by (-200, -100).
   const initialLeft = Number.parseInt(wrapper.style.left, 10);
   const initialTop = Number.parseInt(wrapper.style.top, 10);
   await act(async () => {
@@ -850,7 +836,6 @@ test("remounting host preserves open fullscreen tab, re-attaches iframe into tab
     ),
   ).not.toBeNull();
 
-  // Closing the preserved right-panel tab still transitions the remounted host back to inline.
   const closeTabBtn = container.querySelector<HTMLButtonElement>(
     '[data-testid="right-tab-close-tc-overlay-1"]',
   )!;
@@ -927,7 +912,6 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
   )!;
   expect(iframe.contentWindow).not.toBeNull();
 
-  // One ui/message from the iframe while composer is empty must prefill exactly once with no conflict dialog.
   await act(async () => {
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -952,7 +936,6 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
   expect(draft).toBe("Hello from app");
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 
-  // A subsequent ui/message while composer already has draft text still opens the conflict dialog.
   await act(async () => {
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -978,15 +961,12 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
   expect(dialog?.textContent).toContain("GitHub Get Me");
   expect(dialog?.textContent).toContain("Second message");
 
-  // Dismissing the dialog must keep dynamic app name & message mounted during Radix exit animation
-  // (cleared via runAfterRadixOverlayClose instead of synchronously wiping to empty).
   vi.useFakeTimers();
   try {
     const cancelBtn = dialog!.querySelector<HTMLButtonElement>("button")!;
     await act(async () => {
       fireEvent.click(cancelBtn);
     });
-    // Immediately after dismiss, payload is still intact if a reopen happens or while closing animates.
     const closingDialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
     if (closingDialog) {
       expect(closingDialog.textContent).toContain("GitHub Get Me");

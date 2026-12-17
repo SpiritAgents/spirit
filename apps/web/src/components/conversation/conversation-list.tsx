@@ -566,7 +566,6 @@ export function ConversationList({
     [setActiveModel, setModelMode],
   );
 
-  // Compute queued prefix counts once, avoiding O(index) slice/filter per row in renderRow
   const queuedBeforeCounts = useMemo(() => {
     const counts = Array.from<number>({ length: messages.length });
     let queued = 0;

@@ -5,7 +5,6 @@ import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 const FILE_DIFF_OPEN_TOOL_NAMES = new Set(["create_file", "edit_file"]);
 
-/** Resolve the editor open target from a create_file / edit_file tool snapshot. */
 export function resolveFileDiffToolEditorTarget(
   tool: Pick<ToolBlockSnapshot, "toolName" | "argsExcerpt" | "phase" | "fileToolDiffArgumentsJson">,
   workspaceRoot: string,

@@ -32,7 +32,6 @@ export type CreateWorkspaceTaskTerminalOptions = {
   container: HTMLElement;
   bridge: WorkspaceTerminalPtyBridge;
   onTitleChange?: (title: string | undefined) => void;
-  /** Localized exit line written into the buffer when a process exits (same key as the interactive terminal). */
   exitedMessage: (exitCode: number) => string;
   /** Pauses fit during continuous layout changes such as sidebar dragging. */
   isResizeSuspended?: () => boolean;

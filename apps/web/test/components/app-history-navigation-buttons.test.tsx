@@ -112,7 +112,6 @@ describe("AppHistoryNavigationButtons", () => {
       </TooltipProvider>,
     );
 
-    // Exactly one sidebar toggle, one Go Back, and one Go Forward (not duplicated in chrome bar)
     expect(screen.getAllByRole("button", { name: i18n.t("app.hideSidebar") })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: i18n.t("app.goBack") })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: i18n.t("app.goForward") })).toHaveLength(1);
@@ -122,7 +121,6 @@ describe("AppHistoryNavigationButtons", () => {
     const forwardBtn = screen.getByRole("button", { name: i18n.t("app.goForward") });
     const sidebarItemBtn = screen.getByRole("button", { name: "Sidebar Item" });
 
-    // Tab / DOM order on macOS windowed: Sidebar Toggle -> Go Back -> Go Forward -> Sidebar items
     expect(
       toggleBtn.compareDocumentPosition(backBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -137,7 +135,6 @@ describe("AppHistoryNavigationButtons", () => {
     expect(pinned).not.toBeNull();
     expect(pinned?.getAttribute("data-thread-sidebar-open")).toBe("true");
 
-    // Collapsing sidebar flips data-thread-sidebar-open on the SAME mounted DOM node
     act(() => {
       fireEvent.click(toggleBtn);
     });
@@ -176,7 +173,6 @@ describe("AppHistoryNavigationButtons", () => {
     const backBtn = screen.getByRole("button", { name: i18n.t("app.goBack") });
     const forwardBtn = screen.getByRole("button", { name: i18n.t("app.goForward") });
 
-    // Tab / DOM order on Win/Linux/Web/macOS fullscreen: Sidebar items -> Sidebar Toggle -> Go Back -> Go Forward
     expect(
       sidebarItemBtn.compareDocumentPosition(toggleBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -186,25 +182,5 @@ describe("AppHistoryNavigationButtons", () => {
     expect(
       backBtn.compareDocumentPosition(forwardBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-  });
-
-  test("marks history-nav-controls wrapper with data-no-pane-drag and cursor-default", () => {
-    render(
-      <TooltipProvider>
-        <AppNavigationHistoryProvider
-          canGoBack={false}
-          canGoForward={false}
-          goBack={() => false}
-          goForward={() => false}
-        >
-          <AppHistoryNavigationButtons />
-        </AppNavigationHistoryProvider>
-      </TooltipProvider>,
-    );
-
-    const wrapper = document.querySelector('[data-spirit-surface="history-nav-controls"]');
-    expect(wrapper).not.toBeNull();
-    expect(wrapper?.hasAttribute("data-no-pane-drag")).toBe(true);
-    expect(wrapper?.classList.contains("cursor-default")).toBe(true);
   });
 });

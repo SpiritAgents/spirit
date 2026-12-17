@@ -181,7 +181,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
 
     expect(readGitWorkingTree).toHaveBeenCalledTimes(2);
 
-    // Resolve the newer revision first, then resolve the stale first request late.
     await act(async () => {
       second.resolve(makeWorkingTree(["src/newest-file.ts"]));
       await second.promise;
@@ -283,7 +282,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
       </StrictMode>,
     );
 
-    // StrictMode mounts, runs cleanup (cancelling first attempt), and replays the effects.
     expect(readGitWorkingTree).toHaveBeenCalledTimes(2);
     expect(readGitHistory).toHaveBeenCalledTimes(2);
 
@@ -296,7 +294,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     expect(screen.getByText("strict-fresh.ts")).toBeTruthy();
     expect(screen.getByText("StrictMode fresh commit")).toBeTruthy();
 
-    // First cancelled StrictMode attempt resolving later must not overwrite the fresh state.
     await act(async () => {
       tree1.resolve(makeWorkingTree(["src/strict-stale.ts"]));
       history1.resolve(makeHistory(["StrictMode stale commit"]));
@@ -343,7 +340,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     expect(readGitHistory).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("mock-commit-graph").getAttribute("data-loading-more")).toBe("true");
 
-    // Switch branch while loadMoreHistory is still in flight.
     rerender(
       <TooltipProvider>
         <UiTestProviders>
@@ -369,7 +365,6 @@ describe("WorkspaceGitTab async fetch lifecycle", () => {
     });
     expect(screen.getByText("Feature head commit")).toBeTruthy();
 
-    // Late-arriving pagination response from main branch must not overwrite feature branch history.
     await act(async () => {
       loadMoreDeferred.resolve(makeHistory(["Main page 1", "Main page 2"], false));
       await loadMoreDeferred.promise;

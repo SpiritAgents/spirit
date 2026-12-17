@@ -47,18 +47,14 @@ const ONBOARDING_LOGO_WIDTH_PX = 72;
 
 /** Matches the duration of `spirit-oobe-step-exit-*` in styles.css */
 const STEP_EXIT_MS = 200;
-/** Duration of the full-layer fade-out after clicking Done */
 const WIZARD_EXIT_MS = 360;
-/** How long after entering the welcome step the product name fades in (counted from entering Step 1, independent of the snapshot) */
 const WELCOME_TITLE_DELAY_MS = 500;
-/** How long after entering the welcome step Continue fades in (counted from entering Step 1, independent of the snapshot) */
 const WELCOME_CONTINUE_DELAY_MS = 1000;
 /** Matches the single-sweep duration of `.spirit-launch-shimmer-sweep` in styles.css */
 const LAUNCH_SHIMMER_CYCLE_MS = 2900;
 /** Ends the shimmer before the CSS iteration jumps back to 125%, avoiding the visual of "a new round just starting then being cut off" */
 const SHIMMER_FINISH_BEFORE_ITERATION_MS = 120;
 
-/** Reads the remaining time until the current shimmer sweep round ends (Web Animations API, slightly ahead of the iteration boundary). */
 function readShimmerRemainingMs(el: HTMLElement): number {
   const anim = typeof el.getAnimations === "function" ? el.getAnimations()[0] : undefined;
   if (anim != null && anim.currentTime != null) {
@@ -88,11 +84,9 @@ type LeavingStepState = {
 type OnboardingWizardProps = {
   /** When true the wizard is shown; when it becomes false, it plays the fade-out and then unmounts. */
   active: boolean;
-  /** translucency (Win Mica / macOS Vibrancy): consistent with launch-splash; when enabled, uses the fullscreen overlay tint. */
   useTranslucency?: boolean;
   settings: SettingsFormState;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
-  /** Provider catalog contributions from Daemon `provider.listCatalog`. */
   providerCatalog: readonly ProviderContributionSummaryDto[];
   modelsBusy: boolean;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
@@ -107,7 +101,6 @@ type OnboardingWizardProps = {
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
-  /** Clicking Done: the host persists onboardingCompleted and closes the wizard. */
   onDone: () => Promise<boolean | void> | void;
   /** Phase changes during the mount lifetime (so the host does not reveal app-body early, before leaving). */
   onPhaseChange?: (phase: ShellOverlayPhase) => void;
@@ -124,10 +117,6 @@ function oobeBlockProps(index: number): {
   };
 }
 
-/**
- * First-run (OOBE) wizard: a full-window overlay layered below LaunchSplash (z-200) and Radix
- * overlays (z-50), above the main UI. Three-step flow: welcome / appearance / connect providers.
- */
 export function OnboardingWizard({
   active,
   useTranslucency = false,
@@ -161,7 +150,6 @@ export function OnboardingWizard({
   const [direction, setDirection] = useState<StepDirection>("forward");
   /** The first entry into Step 1 plays no entry animation; enabled only after the user manually continues/goes back. */
   const [hasManualNavigation, setHasManualNavigation] = useState(false);
-  /** The old step currently exiting; cleared after its animation finishes. */
   const [leavingStep, setLeavingStep] = useState<LeavingStepState | null>(null);
   /** Snapshot of the Step 3 list bottom-edge fade, used to freeze the mask on exit remount. */
   const connectBottomFadeRef = useRef(false);
@@ -413,7 +401,6 @@ export function OnboardingWizard({
   );
 }
 
-/** Shared layout + bottom navigation row for Step 2/3. */
 function OnboardingStepShell({
   headingId,
   title,
@@ -486,7 +473,6 @@ function OnboardingStepShell({
   );
 }
 
-/** Step 1: centered brand icon and product name; the title and Continue fade in at a fixed timing of 0.5s / 1s after entry; the shimmer finishes its current round independently. */
 function OnboardingWelcomeStep({
   headingId,
   onContinue,
@@ -582,7 +568,6 @@ function OnboardingWelcomeStep({
   );
 }
 
-/** Step 2: appearance (light/dark/system, translucency, language). Subscribed in place; App does not need to pass it down. */
 function OnboardingAppearanceStep({
   headingId,
   settings,
@@ -624,7 +609,6 @@ function OnboardingAppearanceStep({
   );
 }
 
-/** Step 3: connect providers (skippable). */
 function OnboardingConnectStep({
   headingId,
   modelsBusy,
@@ -699,7 +683,6 @@ function OnboardingConnectStep({
   );
 }
 
-/** Step 4: Attribution (optional, on by default). */
 function OnboardingAttributionStep({
   headingId,
   settings,

@@ -79,7 +79,6 @@ export function DevelopmentRenderError({ error }: { error: Error }) {
               </div>
             </div>
             <div className="relative isolate flex flex-wrap items-center justify-between gap-1 border-t bg-muted/40 px-2 py-1.5">
-              {/* Extend the toggle behind the whole footer, leaving Copy as an independent button. */}
               <AnimatedCollapseTrigger
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),

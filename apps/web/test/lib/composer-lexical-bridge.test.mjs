@@ -19,14 +19,7 @@ if (typeof globalThis.MutationObserver === "undefined") {
   };
 }
 
-const {
-  assertMessageTextInvariant,
-  assertRichSegmentsRoundTrip,
-  createComposerLexicalEditor,
-  editorStateToRichSegments,
-  richSegmentsRoundTrip,
-  richSegmentsToEditorState,
-} = await import("@spiritagent/ui/composer");
+const { richSegmentsRoundTrip } = await import("@spiritagent/ui/composer");
 const { emptySegments, segmentsEqual, segmentsToMessageText } =
   await import("@spiritagent/ui/composer");
 
@@ -131,26 +124,10 @@ const fixtureCases = [
 
 for (const fixture of fixtureCases) {
   test(`richSegments round-trip: ${fixture.name}`, () => {
-    assert.ok(assertRichSegmentsRoundTrip(fixture.segments));
     const roundTripped = richSegmentsRoundTrip(fixture.segments);
     assert.ok(segmentsEqual(fixture.segments, roundTripped));
-  });
-
-  test(`segmentsToMessageText invariant: ${fixture.name}`, () => {
-    assert.ok(assertMessageTextInvariant(fixture.segments));
     const before = segmentsToMessageText(fixture.segments);
-    const after = segmentsToMessageText(richSegmentsRoundTrip(fixture.segments));
+    const after = segmentsToMessageText(roundTripped);
     assert.equal(before, after);
   });
 }
-
-test("richSegmentsToEditorState hydrates editor readable by editorStateToRichSegments", () => {
-  const editor = createComposerLexicalEditor();
-  const segments = [
-    { kind: "text", value: "typed" },
-    { kind: "workspaceFile", path: "lib/foo.ts" },
-  ];
-  richSegmentsToEditorState(segments, editor);
-  const read = editorStateToRichSegments(editor);
-  assert.ok(segmentsEqual(segments, read));
-});

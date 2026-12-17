@@ -135,11 +135,9 @@ describe("Web Host auth gate lifecycle", () => {
       </WorkspaceToolsChromeProvider>,
     );
 
-    // Initial mount before bootstrap snapshot arrives must not fetch or subscribe.
     expect(getWorkspaceToolTabs).not.toHaveBeenCalled();
     expect(subscribeWorkspaceToolTabsUpdates).not.toHaveBeenCalled();
 
-    // Unauthenticated state (401 -> auth gate) must still not fetch or subscribe.
     rerender(
       <WorkspaceToolsChromeProvider>
         <WorkspaceTabsProbe runtime={makeRuntime(true)} snapshot={null} />
@@ -148,7 +146,6 @@ describe("Web Host auth gate lifecycle", () => {
     expect(getWorkspaceToolTabs).not.toHaveBeenCalled();
     expect(subscribeWorkspaceToolTabsUpdates).not.toHaveBeenCalled();
 
-    // Authenticated bootstrap snapshot ready -> fetches and subscribes once.
     const readySnapshot = {
       workspaceRoot: "/workspace",
       activeSession: { sessionId: "session-1" },
@@ -162,7 +159,6 @@ describe("Web Host auth gate lifecycle", () => {
     expect(getWorkspaceToolTabs).toHaveBeenCalledTimes(1);
     expect(subscribeWorkspaceToolTabsUpdates).toHaveBeenCalledTimes(1);
 
-    // Subsequent 401 tears down the subscription.
     rerender(
       <WorkspaceToolsChromeProvider>
         <WorkspaceTabsProbe runtime={makeRuntime(true)} snapshot={readySnapshot} />

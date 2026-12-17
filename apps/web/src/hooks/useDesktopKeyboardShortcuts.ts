@@ -176,7 +176,6 @@ export function useDesktopKeyboardShortcuts({
   const onBubbleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const modPressed = isModShortcutPressed(event);
 
-    // Cmd/Ctrl+/ — open model picker.
     if (!event.defaultPrevented && modPressed && event.key === "/") {
       const picker = resolveModelPickerToOpen();
       if (picker) {
@@ -186,7 +185,6 @@ export function useDesktopKeyboardShortcuts({
       }
     }
 
-    // Cmd/Ctrl+T — open a new workspace tool tab.
     const newToolTabAction = resolveModTNewToolTabShortcutAction(
       {
         defaultPrevented: event.defaultPrevented,
@@ -204,7 +202,6 @@ export function useDesktopKeyboardShortcuts({
       return;
     }
 
-    // Cmd/Ctrl+\ — split conversation pane.
     const splitAction = resolveModBackslashSplitShortcutAction(
       {
         defaultPrevented: event.defaultPrevented,
@@ -258,7 +255,6 @@ export function useDesktopKeyboardShortcuts({
         return;
       }
 
-      // Cmd/Ctrl+, — open settings.
       const settingsAction = resolveModCommaSettingsShortcutAction(
         {
           defaultPrevented: event.defaultPrevented,
@@ -277,7 +273,6 @@ export function useDesktopKeyboardShortcuts({
       }
     }
 
-    // Cmd/Ctrl+[ and Cmd/Ctrl+] — navigation history back / forward.
     const historyAction = resolveModBracketHistoryShortcutAction({
       defaultPrevented: event.defaultPrevented,
       isComposing: event.isComposing || event.keyCode === 229,
@@ -297,7 +292,6 @@ export function useDesktopKeyboardShortcuts({
       return;
     }
 
-    // Escape — close settings and return to the previous non-settings surface.
     if (
       shouldTriggerSettingsEscapeShortcut(event, {
         activeSurface: activeSurfaceRef.current,
@@ -308,7 +302,6 @@ export function useDesktopKeyboardShortcuts({
       return;
     }
 
-    // Cmd/Ctrl+P and Cmd/Ctrl+Shift+P — file picker / action picker.
     const pickerAction = resolveModPShortcutAction({
       defaultPrevented: event.defaultPrevented,
       key: event.key,

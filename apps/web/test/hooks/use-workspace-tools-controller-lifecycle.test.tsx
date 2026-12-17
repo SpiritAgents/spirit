@@ -131,7 +131,6 @@ describe("useWorkspaceToolsController lifecycle", () => {
         latest.controller.setWorkspaceToolTabs(tabsWithTerminal);
       });
 
-      // Reject the superseded first persist; serialized queue proceeds to run the second persist.
       await act(async () => {
         firstPersist.reject(new Error("transient network error"));
         await Promise.resolve();
@@ -153,7 +152,6 @@ describe("useWorkspaceToolsController lifecycle", () => {
         await secondPersist.promise;
       });
 
-      // Re-setting identical tabs must remain deduplicated (stale failure did not wipe signature).
       act(() => {
         latest.controller.setWorkspaceToolTabs([...tabsWithTerminal]);
       });
@@ -217,13 +215,11 @@ describe("useWorkspaceToolsController lifecycle", () => {
       expect(latest.controller.workspaceToolTabs).toHaveLength(1);
     });
 
-    // Start first persist (in flight).
     act(() => {
       latest.controller.setWorkspaceToolTabs(tabsWithGit);
     });
     expect(syncWorkspaceToolTabs).toHaveBeenCalledTimes(1);
 
-    // Queue a second persistable change behind the in-flight persist.
     act(() => {
       latest.controller.setWorkspaceToolTabs(tabsWithTerminal);
     });

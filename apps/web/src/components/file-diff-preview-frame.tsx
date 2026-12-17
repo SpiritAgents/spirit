@@ -16,7 +16,6 @@ import { cn } from "@spiritagent/ui/cn";
 
 import "@/styles/tool-call-diff-view.css";
 
-/** 文件 Diff 预览框: header (file icon + name + dir) over a content-hugging line-numbered diff. */
 export type FileDiffPreviewFrameProps = {
   relativePath: string;
   languageId: string;
@@ -48,14 +47,10 @@ export function FileDiffPreviewFrame({
 
   return (
     <AnimatedCollapse open={open} onOpenChange={setOpen}>
-      {/* The container owns the border and the shared rounding; children never draw their own
-          corners, so the header/divider/diff junctions stay flush in both open and closed states. */}
       <div className="overflow-hidden rounded-md border border-outline-border">
         <AnimatedCollapseTrigger
           className={cn(
             "group/file-diff-frame flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-start text-xs",
-            // Same default fill as outline controls (background + translucent layer); hover
-            // stays on canvas-hover.
             "bg-background outline-none hover:bg-canvas-hover",
             DESKTOP_CONTENT_TRANSLUCENT_FILL,
             "rounded-md aria-expanded:rounded-b-none",
@@ -92,8 +87,6 @@ export function FileDiffPreviewFrame({
           <EditFileLineDeltaBadge delta={delta} className="ms-auto shrink-0" />
         </AnimatedCollapseTrigger>
         <AnimatedCollapseContent>
-          {/* The shared diff body: hugs short diffs, caps tall ones, transparent rows let the
-              card surface show through. */}
           <div className="border-t border-outline-border [&_.unified-diff-gutter]:text-muted-foreground/75">
             <DiffCodeScrollView lines={lines} languageId={languageId} />
           </div>

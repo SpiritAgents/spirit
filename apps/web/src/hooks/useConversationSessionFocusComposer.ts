@@ -20,14 +20,6 @@ export type UseConversationSessionFocusComposerOptions = {
   focusRequestId?: number;
 };
 
-/**
- * Move focus to the focused pane composer after the conversation surface is entered,
- * the composer session changes, or an explicit new-thread navigation settles.
- *
- * Settings keeps the conversation tree mounted, so a return from settings does not
- * change the session ID and does not remount the composer. `surfaceLeft` records
- * that visit so the same session still focuses the pane that is current on return.
- */
 export function useConversationSessionFocusComposer({
   sessionId,
   focusComposer,

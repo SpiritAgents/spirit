@@ -120,7 +120,6 @@ test("trackpad swipe inverts forward/backward in RTL while preserving physical m
   const tracker = createOnboardingTrackpadSwipeTracker();
   const rtlDoc = { querySelector: () => null, documentElement: { dir: "rtl" } };
 
-  // Swiping right (negative deltaX) advances forward in RTL.
   assert.equal(
     tracker.handleWheel(wheelEvent({ deltaX: -25, deltaY: 1 }), { now: 0, doc: rtlDoc }),
     null,
@@ -130,20 +129,17 @@ test("trackpad swipe inverts forward/backward in RTL while preserving physical m
     "forward",
   );
 
-  // Decaying negative momentum tail is absorbed.
   assert.equal(
     tracker.handleWheel(wheelEvent({ deltaX: -12, deltaY: 0 }), { now: 48, doc: rtlDoc }),
     null,
   );
 
-  // Reversing to positive deltaX triggers backward in RTL.
   assert.equal(tracker.handleWheel(wheelEvent({ deltaX: 25 }), { now: 220, doc: rtlDoc }), null);
   assert.equal(
     tracker.handleWheel(wheelEvent({ deltaX: 45 }), { now: 236, doc: rtlDoc }),
     "backward",
   );
 
-  // Rapid same-direction reacceleration in positive deltaX triggers backward again.
   assert.equal(tracker.handleWheel(wheelEvent({ deltaX: 4 }), { now: 350, doc: rtlDoc }), null);
   assert.equal(tracker.handleWheel(wheelEvent({ deltaX: 24 }), { now: 520, doc: rtlDoc }), null);
   assert.equal(

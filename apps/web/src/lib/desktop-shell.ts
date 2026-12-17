@@ -17,7 +17,6 @@ export function isNativeTranslucencyPlatform(
   return platform === "win32" || platform === "darwin";
 }
 
-/** Whether native window-level translucent materials such as Windows Mica / macOS Vibrancy are available. */
 export function isNativeTranslucencySupported(): boolean {
   return isNativeTranslucencyPlatform(desktopShellPlatform());
 }
@@ -29,12 +28,10 @@ export function isStatusTrayPlatform(
   return platform === "win32" || platform === "darwin";
 }
 
-/** Whether the current host supports a native status-bar / system-tray icon (macOS & Windows Electron only). */
 export function isStatusTraySupported(): boolean {
   return isStatusTrayPlatform(desktopShellPlatform());
 }
 
-/** True only in the Spirit Electron window (preload injects the native shell bridge). */
 export function isElectronChrome(): boolean {
   return isElectronHostBridgeAvailable();
 }
@@ -167,57 +164,47 @@ export function shortcutLabel(key: string): string {
   return isMacDesktopPlatform() ? `⌘${letter}` : `Ctrl+${letter}`;
 }
 
-/** Cmd/Ctrl + letter shortcut keys for tooltip Kbd chips. */
 export function modLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacDesktopPlatform() ? ["⌘", letter] : ["Ctrl", letter];
 }
 
-/** Alt+Cmd / Ctrl+Alt + letter shortcut keys for tooltip Kbd chips. */
 export function modAltLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacDesktopPlatform() ? ["⌥", "⌘", letter] : ["Ctrl", "Alt", letter];
 }
 
-/** Shift+Cmd / Ctrl+Shift + letter shortcut keys for tooltip Kbd chips. */
 export function modShiftLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacDesktopPlatform() ? ["⇧", "⌘", letter] : ["Ctrl", "Shift", letter];
 }
 
-/** Cmd/Ctrl + , shortcut keys for tooltip Kbd chips. */
 export function modCommaShortcutKbdKeys(): readonly string[] {
   return isMacDesktopPlatform() ? ["⌘", ","] : ["Ctrl", ","];
 }
 
-/** Cmd/Ctrl + [ or ] shortcut keys for history navigation tooltip Kbd chips. */
 export function modBracketShortcutKbdKeys(bracket: "[" | "]"): readonly string[] {
   return isMacDesktopPlatform() ? ["⌘", bracket] : ["Ctrl", bracket];
 }
 
-/** Cmd/Ctrl + , shortcut label for opening settings. */
 export function settingsShortcutLabel(): string {
   const keys = modCommaShortcutKbdKeys();
   return isMacDesktopPlatform() ? keys.join("") : keys.join("+");
 }
 
-/** Cmd/Ctrl + \\ shortcut keys for tooltip Kbd chips. */
 export function modBackslashShortcutKbdKeys(): readonly string[] {
   return isMacDesktopPlatform() ? ["⌘", "\\"] : ["Ctrl", "\\"];
 }
 
-/** Cmd/Ctrl + Shift + \\ shortcut keys for tooltip Kbd chips. */
 export function modShiftBackslashShortcutKbdKeys(): readonly string[] {
   return isMacDesktopPlatform() ? ["⌘", "⇧", "\\"] : ["Ctrl", "Shift", "\\"];
 }
 
-/** Cmd/Ctrl + \\ shortcut label for split-right. */
 export function modBackslashShortcutLabel(): string {
   const keys = modBackslashShortcutKbdKeys();
   return isMacDesktopPlatform() ? keys.join("") : keys.join("+");
 }
 
-/** Cmd/Ctrl + Shift + \\ shortcut label for split-down. */
 export function modShiftBackslashShortcutLabel(): string {
   const keys = modShiftBackslashShortcutKbdKeys();
   return isMacDesktopPlatform() ? keys.join("") : keys.join("+");
@@ -225,12 +212,10 @@ export function modShiftBackslashShortcutLabel(): string {
 
 type KeyboardModifierState = Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey">;
 
-/** Whether the platform primary shortcut modifier (⌘ on macOS desktop, Ctrl elsewhere) is held. */
 export function isModShortcutPressed(event: KeyboardModifierState): boolean {
   return isMacDesktopPlatform() ? event.metaKey : event.ctrlKey;
 }
 
-/** Whether Alt + primary shortcut modifier is held (⌥⌘ on macOS, Ctrl+Alt elsewhere). */
 export function isModAltShortcutPressed(event: KeyboardModifierState): boolean {
   if (!event.altKey) {
     return false;

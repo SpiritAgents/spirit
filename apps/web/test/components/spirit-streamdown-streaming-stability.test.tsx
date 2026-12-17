@@ -145,8 +145,6 @@ test("SpiritMessageCodeBlock throttles streaming highlights, preserves prefix co
     );
   expect(lineOneColor()).toBe("#0000ff");
 
-  // Rapid streaming deltas within the throttle window do not trigger highlight per token
-  // and keep the already-highlighted first line colored while rendering new lines immediately.
   let code = "const a = 1;";
   for (let i = 2; i <= 5; i += 1) {
     code += `\nconst v${i} = ${i};`;
@@ -156,7 +154,6 @@ test("SpiritMessageCodeBlock throttles streaming highlights, preserves prefix co
   }
   expect(getHighlightCalls()).toBe(1);
 
-  // Advancing past the throttle window fires one trailing highlight for the latest code.
   act(() => {
     vi.advanceTimersByTime(150);
   });
@@ -164,7 +161,6 @@ test("SpiritMessageCodeBlock throttles streaming highlights, preserves prefix co
   expect(pending).toHaveLength(1);
   const staleCallback = pending.shift()!;
 
-  // Completing the fence triggers an immediate final highlight without waiting for throttle.
   const finalCode = `${code}\nconst done = true;`;
   rerender(
     <SpiritMessageCodeBlock
@@ -184,7 +180,6 @@ test("SpiritMessageCodeBlock throttles streaming highlights, preserves prefix co
   expect(lineOneColor()).toBe("#0000ff");
   expect(container.querySelector("code")?.textContent).toBe(finalCode);
 
-  // An older in-flight callback resolving late must not overwrite the newer highlight.
   act(() => {
     staleCallback.resolve();
   });
@@ -219,7 +214,6 @@ test("SpiritMessageCodeBlock keeps default themes stable when StreamdownContext 
     pending.shift()!.resolve();
   });
 
-  // Unrelated re-render with the same code and undefined shikiTheme must not re-run highlight.
   rerender(
     <StreamdownContext.Provider value={{ ...contextValue }}>
       <SpiritMessageCodeBlock

@@ -87,7 +87,6 @@ function buildHighlightedLineSegmentsFromCodeUnits(
   return segments.length > 0 ? segments : [{ text: lineText, highlighted: false }];
 }
 
-/** rg submatch start/end are UTF-8 byte offsets; the display lineText is sliced by code unit. */
 export function buildHighlightedLineSegments(
   lineText: string,
   submatches: readonly { start: number; end: number }[],

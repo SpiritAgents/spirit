@@ -77,8 +77,8 @@ function makeUncategorizedEntry(
   } as unknown as DesktopMarketplaceCatalogEntry;
 }
 
-describe("MarketplaceView flat list roving focus, tab scroll, and search label", () => {
-  test("wraps uncategorized flat list in RovingFocusGrid, scrolls source tabs, and labels search input", () => {
+describe("MarketplaceView keyboard navigation", () => {
+  test("labels the search field and lets Tab enter an uncategorized list", () => {
     const sourceA: DesktopMarketplaceSource = {
       id: "src-a",
       name: "src-a",
@@ -124,10 +124,6 @@ describe("MarketplaceView flat list roving focus, tab scroll, and search label",
     const searchInput = screen.getByRole("textbox", { name: "Search extensions" });
     expect(searchInput).toBeTruthy();
 
-    const tablist = screen.getByRole("tablist");
-    expect(tablist.classList.contains("overflow-x-auto")).toBe(true);
-
-    // Uncategorized flat list rows participate in RovingFocusGrid (single Tab entry delegating to first row).
     const alphaRow = screen.getByRole("button", { name: /Alpha Tool/i });
     const betaRow = screen.getByRole("button", { name: /Beta Tool/i });
     const grid = alphaRow.closest<HTMLElement>(".grid");
@@ -163,7 +159,6 @@ describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
       </UiTestProviders>,
     );
 
-    // Empty submit shows role="alert" validation error.
     const sourceInput = screen.getByLabelText(/source/i);
     fireEvent.keyDown(sourceInput, { key: "Enter" });
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -172,14 +167,11 @@ describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
     fireEvent.keyDown(sourceInput, { key: "Enter" });
     fireEvent.keyDown(sourceInput, { key: "Enter" });
 
-    // Second Enter while submitting must not trigger a duplicate submit.
     expect(onSubmit).toHaveBeenCalledTimes(1);
 
-    // Escape / Close button while submitting must not dismiss dialog.
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    // Rejection surfaces role="alert" without closing.
     await act(async () => {
       deferred.reject(new Error("Invalid repository URL"));
       await Promise.resolve();

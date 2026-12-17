@@ -44,7 +44,6 @@ export type SettingsFormState = {
   translucency: TranslucencyPreference;
   systemNotifications: boolean;
   trayIcon: boolean;
-  /** Whether first-run onboarding (OOBE) has completed. */
   onboardingCompleted: boolean;
   webHostEnabled: boolean;
   webHostHost: string;
@@ -119,19 +118,12 @@ export type SettingsViewProps = {
   onCreateRule: (request: CreateRuleRequest) => Promise<void>;
   onDeleteRule: (request: DeleteRuleRequest) => Promise<void>;
   onListDreamsOverview: () => Promise<DesktopDreamOverviewItem[]>;
-  /** Skills page "Generate Skill": returns to the main conversation area and inserts a create-skill Chip; natural language follows directly. */
   onGenerateSkillNavigate?: () => void;
-  /** Rules page "Generate Rule": returns to the main conversation area and inserts a create-rule Chip. */
   onGenerateRuleNavigate?: () => void;
-  /** Hooks page "Generate Hooks": returns to the main conversation area and inserts a create-hook Chip. */
   onGenerateHookNavigate?: () => void;
-  /** Developer page: plays the context-compaction UI demo in the conversation area (no model call). */
   onStartCompactionUiDemo?: () => void;
-  /** Developer page: loads an extremely long message list performance demo in the conversation area (no model call). */
   onStartLongConversationListDemo?: () => void;
-  /** Developer page: tiles every tool approval form in the conversation area for style tuning (no model call). */
   onStartApprovalPreviewDemo?: () => void;
-  /** Developer page: lists collapsed agent tool cards in the conversation area, expandable to their real details (no model call). */
   onStartToolCardPreviewDemo?: () => void;
   /** Windows Mica / macOS Vibrancy: the inner layer is transparent to avoid double-tint darkening with settings-shell. */
   useTranslucency?: boolean;

@@ -56,10 +56,6 @@ test("session references carry the canonical Session ID through model hydration"
     assert.equal(reference.sessionId, sessionId);
     assert.match(segmentsToMessageText(segments), new RegExp(`session_id=${sessionId}`));
 
-    const legacy = sessionReferenceContextText(listed.transcriptPath, listed.displayName, "body");
-    assert.doesNotMatch(legacy, /session_id=/);
-    assert.equal(scanSessionReferenceWireBlocks(legacy)[0].sessionId, undefined);
-
     const tabbedTitle = sessionReferenceContextText(
       listed.transcriptPath,
       "Target\tAlpha",

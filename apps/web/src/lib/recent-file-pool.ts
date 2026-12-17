@@ -171,7 +171,6 @@ export function recordRecentFilePoolEntry(
   );
 }
 
-/** Drop entries by path (lazy eviction after the target turned out to be gone). */
 export function removeRecentFilePoolEntries(
   entries: readonly RecentFilePoolEntry[],
   paths: readonly string[],
@@ -187,7 +186,6 @@ export function removeRecentFilePoolEntries(
   return entries.filter((entry) => !keys.has(recentPoolEntryKey(entry.path)));
 }
 
-/** Entries visible in the given workspace: global entries plus entries scoped to this root. */
 export function visibleRecentPoolEntries(
   entries: readonly RecentFilePoolEntry[],
   workspaceRoot: string,

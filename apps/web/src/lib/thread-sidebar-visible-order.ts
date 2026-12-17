@@ -13,7 +13,6 @@ export type ListVisibleSidebarSessionsInput<T> = {
   pinnedSectionExpanded: boolean;
   workspaceSectionExpanded: boolean;
   noWorkspaceSectionExpanded: boolean;
-  /** Existing sidebar semantics: `[id] !== false` means the group is expanded. */
   collapsedWorkspaceIds: Record<string, boolean>;
   visibleCountByWorkspaceGroupId: Record<string, number>;
   pinnedVisibleCount: number;

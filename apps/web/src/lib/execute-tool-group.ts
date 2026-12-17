@@ -11,19 +11,16 @@ import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagen
 
 export { EXECUTE_TOOL_NAME };
 
-/** Execute cards detached to a background task (loops may outlive the main turn). */
 export function isBackgroundExecuteGroupTool(tool: ToolBlockSnapshot | undefined): boolean {
   return (
     tool?.toolName === EXECUTE_TOOL_NAME && !tool.taskNotification && Boolean(tool.backgroundTask)
   );
 }
 
-/** Execute cards running synchronously in the foreground timeline (not backgrounded). */
 export function isForegroundExecuteTool(tool: ToolBlockSnapshot | undefined): boolean {
   return tool?.toolName === EXECUTE_TOOL_NAME && !tool.taskNotification && !tool.backgroundTask;
 }
 
-/** Foreground execute that is still in-flight. */
 export function isRunningForegroundExecuteTool(tool: ToolBlockSnapshot | undefined): boolean {
   return isForegroundExecuteTool(tool) && toolCallPhaseShowsShimmer(tool!.phase);
 }
@@ -62,7 +59,6 @@ export function isStandaloneExecuteGroupTool(
   return Boolean(tool.toolCallId && concurrentRunningForegroundIds?.has(tool.toolCallId));
 }
 
-/** Inner tool calls keyed by their standalone outer execute call, in timeline order. */
 export function collectExecuteChildTools(
   messages: readonly ConversationMessageSnapshot[],
 ): ReadonlyMap<string, readonly ToolBlockSnapshot[]> {
@@ -90,7 +86,6 @@ export function collectExecuteChildTools(
   return children;
 }
 
-/** True when the message renders inside a standalone execute group rather than in the top-level stream. */
 export function isExecuteGroupChildMessage(
   message: ConversationMessageSnapshot | undefined,
   executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
@@ -99,7 +94,6 @@ export function isExecuteGroupChildMessage(
   return Boolean(parentId && executeChildTools.has(parentId));
 }
 
-/** True when `ExecuteToolExpandedBody` has output or an error panel to render for an execute tool. */
 export function executeToolHasExpandableOutput(tool: ToolBlockSnapshot): boolean {
   return (
     Boolean(tool.taskNotification?.outputError) ||
@@ -150,7 +144,6 @@ export function executeGroupChildCounts(children: readonly ToolBlockSnapshot[]):
   };
 }
 
-/** Foreground execution, or a background run that has not ended yet. */
 export function executeGroupIsRunning(tool: ToolBlockSnapshot): boolean {
   if (tool.backgroundTask) {
     return tool.backgroundTask.endedAtUnixMs === undefined;
@@ -163,7 +156,6 @@ export function executeGroupFailed(tool: ToolBlockSnapshot): boolean {
   return tool.phase === "failed" || tool.backgroundTask?.status === "failed";
 }
 
-/** An inner call is waiting on the user (approval or questions) — the group opens to show it. */
 export function executeGroupAwaitsUser(children: readonly ToolBlockSnapshot[]): boolean {
   return children.some((child) => child.phase === "pending-approval");
 }

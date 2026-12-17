@@ -244,7 +244,6 @@ describe("AutomationDetailView save flow", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Disk full");
-    // Must not refresh or overwrite the user's edited draft on error.
     expect(getAutomation).toHaveBeenCalledTimes(1);
     expect(titleInput.value).toBe("Unsaved title");
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
@@ -301,7 +300,6 @@ describe("AutomationDetailView save flow", () => {
     const titleInput = (await screen.findByDisplayValue("Daily check")) as HTMLInputElement;
     fireEvent.change(titleInput, { target: { value: "Weekly audit" } });
 
-    // Start save: updateAutomation resolves and onSave starts refresh #2.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await Promise.resolve();
@@ -335,7 +333,6 @@ describe("AutomationDetailView save flow", () => {
       "Weekly audit",
     );
 
-    // Now the superseding refresh #3 resolves with the saved definition.
     await act(async () => {
       effectRefreshDeferred.resolve({ definition: savedDefinition, runs: [] });
       await Promise.resolve();
@@ -420,7 +417,6 @@ describe("AutomationDetailView save flow", () => {
     );
     expect(getAutomation).toHaveBeenCalledTimes(3);
 
-    // Superseding effect refresh #3 rejects before superseded #2 settles.
     await act(async () => {
       effectRefreshDeferred.reject(new Error("Refresh failed"));
       await Promise.resolve();

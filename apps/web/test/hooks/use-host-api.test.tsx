@@ -82,7 +82,6 @@ describe("useHostApi singleton store", () => {
     expect(stateA?.ready).toBe(true);
     expect(stateB?.kind).toBe("web");
 
-    // Late-mounting consumer gets the ready HostApi synchronously on first render.
     render(<LateConsumer />);
     expect(stateLate?.api).toBe(fakeApi);
     expect(stateLate?.ready).toBe(true);
@@ -90,7 +89,6 @@ describe("useHostApi singleton store", () => {
   });
 
   it("ignores stale resolutions, rejections, and sync-throw microtasks from before resetHostApiStoreForTests", async () => {
-    // 1) Stale resolution across reset must not clobber the next test's state.
     const staleResolveDeferred = createDeferred<HostApi>();
     const freshResolveDeferred = createDeferred<HostApi>();
     const staleApi = { kind: "electron" } as unknown as HostApi;
@@ -133,7 +131,6 @@ describe("useHostApi singleton store", () => {
     second.unmount();
     resetHostApiStoreForTests();
 
-    // 2) Stale rejection across reset must not inject an error into the next test.
     const staleRejectDeferred = createDeferred<HostApi>();
     const freshAfterRejectDeferred = createDeferred<HostApi>();
     createHostApiMock.mockReturnValueOnce(staleRejectDeferred.promise);
@@ -164,7 +161,6 @@ describe("useHostApi singleton store", () => {
     fourth.unmount();
     resetHostApiStoreForTests();
 
-    // 3) Sync-throw microtask scheduled before reset must bail out after reset.
     createHostApiMock.mockImplementationOnce(() => {
       throw new Error("Sync init error");
     });

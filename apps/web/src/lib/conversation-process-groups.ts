@@ -29,7 +29,6 @@ export type ConversationProcessGroupRenderItem = {
   running?: boolean;
   /** Active foreground execute toolCallId eligible for Move to Background on this group. */
   activeExecuteToolCallId?: string;
-  /** True when an inner tool is waiting for user approval or questions. */
   awaitsUser?: boolean;
   /** True when the group's latest foreground execute failed and is not superseded by a later run. */
   failed?: boolean;

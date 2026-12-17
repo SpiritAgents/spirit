@@ -121,8 +121,6 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
   }
 
   if (isTaskOptionAction(item)) {
-    // Two-line form mirroring the composer slash menu: label (and optional declared
-    // icon) on the first line, gray detail on the second.
     const resolution = resolveTaskIcon(item.iconId);
     return (
       <div className="flex min-w-0 flex-1 items-start gap-2 overflow-hidden">

@@ -116,7 +116,6 @@ test("useConversationViewState renders once per streaming snapshot while preserv
   expect(latestState!.conversationPendingAuxState).toBe(initialAuxRef);
   expect(latestState!.conversationListRemountEpoch).toBe(0);
 
-  // Growing message count + changing aux still renders once and does not bump remountEpoch
   rerender(
     <Host
       snapshot={makeSnapshot(

@@ -34,13 +34,8 @@ export type ShellToolSummaryParts = {
 export type ToolCallSummaryParts = {
   headline: string;
   detail?: string;
-  /**
-   * Third summary segment after detail (e.g. get_diagnostics result), rendered
-   * lighter than detail; "failed" tone marks an execution failure reason.
-   */
   resultDetail?: string;
   resultDetailTone?: "default" | "failed";
-  /** When set, headline is split into verb (darkest) + reason (mid) for shell. */
   shellSummary?: ShellToolSummaryParts;
 };
 
@@ -87,13 +82,11 @@ const RUN_COMMAND_DEFAULT_HEADLINES = new Set([
   "运行命令",
   "运行命令中",
   "已运行命令",
-  // en base + context variants
   "Run command",
   "Running command",
   "Ran command",
 ]);
 
-/** Reverse-map an apply_patch headline back to its verb key. */
 const APPLY_PATCH_VERB_VARIANTS: ReadonlyArray<{ key: string; values: Set<string> }> = [
   {
     key: "tool.create",
@@ -145,7 +138,6 @@ function countDiagnosticsIssues(outputExcerpt: string | undefined): number {
   if (headerCount > 0) {
     return total;
   }
-  // Fallback: count by line (when there is no header)
   return outputExcerpt.split("\n").filter((line) => /^(error|warning)\s/.test(line.trim())).length;
 }
 
@@ -284,9 +276,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     };
   }
 
-  // --- Dynamic re-translation for known tools ---
-  // Re-derive headline from toolName + phase using the renderer's current locale
-  // so that switching language instantly refreshes all tool card verbs.
+  // Rebuild verbs in the current locale when the user switches language.
   if (tool.toolName === "apply_patch") {
     const matched = APPLY_PATCH_VERB_VARIANTS.find((entry) => entry.values.has(headline));
     if (matched) {
@@ -412,7 +402,6 @@ function createAutomationSummaryDetails(
   };
 }
 
-/** Plain one-line tool summary for clipboard export (matches MinimalToolSummary text). */
 export function formatToolCallSummaryPlainText(tool: ToolBlockSnapshot): string {
   const summary = getToolCallSummaryParts(tool);
   let text: string;

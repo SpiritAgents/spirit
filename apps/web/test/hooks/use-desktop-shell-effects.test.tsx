@@ -99,7 +99,6 @@ describe("useDesktopShellEffects native translucent backdrop detection", () => {
     expect(sidebarLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
     expect(dialogLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("false");
 
-    // Disabling translucency tears down detection and removes attributes
     act(() => {
       root.render(<Harness isElectronShell useTranslucency={false} />);
     });
@@ -191,7 +190,6 @@ describe("useDesktopShellEffects macOS fullscreen race and cleanup", () => {
       false,
     );
 
-    // Stale initial query resolves with true — must NOT overwrite the newer live state.
     await act(async () => {
       resolveInitial?.(true);
       await Promise.resolve();
@@ -226,7 +224,6 @@ describe("useDesktopShellEffects macOS fullscreen race and cleanup", () => {
       root.render(<Harness isElectronShell darwinElectronChrome useTranslucency={false} />);
     });
 
-    // Disable darwin chrome before initial query resolves.
     act(() => {
       root.render(<Harness isElectronShell darwinElectronChrome={false} useTranslucency={false} />);
     });
@@ -240,7 +237,6 @@ describe("useDesktopShellEffects macOS fullscreen race and cleanup", () => {
       false,
     );
 
-    // Re-enable, then unmount before initial query resolves.
     act(() => {
       root.render(<Harness isElectronShell darwinElectronChrome useTranslucency={false} />);
     });
@@ -312,7 +308,6 @@ describe("useDesktopShellEffects extension CSS stability", () => {
     expect(initialNodes).toHaveLength(1);
     const initialStyleNode = initialNodes[0];
 
-    // New array + new object references with identical CSS content.
     const clonedLayers: DesktopExtensionCssLayer[] = [
       {
         extensionId: "ext-theme",
@@ -333,7 +328,6 @@ describe("useDesktopShellEffects extension CSS stability", () => {
     expect(nodesAfterClone).toHaveLength(1);
     expect(nodesAfterClone[0]).toBe(initialStyleNode);
 
-    // Changing CSS content replaces the style node cleanly.
     const updatedLayers: DesktopExtensionCssLayer[] = [
       {
         extensionId: "ext-theme",

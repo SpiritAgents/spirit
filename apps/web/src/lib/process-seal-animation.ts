@@ -223,7 +223,6 @@ function useProcessSealAnimationPlan(
   return (groupId: string) => committed.shouldPlayByGroupId.get(groupId) ?? false;
 }
 
-/** Returns whether a newly mounted process group should play the seal collapse animation. */
 export function useProcessSealAnimationGate(input: {
   conversationViewKey: string;
   renderItems: readonly ConversationRenderItem[];

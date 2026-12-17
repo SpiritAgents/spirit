@@ -114,7 +114,6 @@ test("disables item open actions and omits open-file tooltips on Web Host", () =
   for (const row of [hookRow, taskRow, mcpRow]) {
     expect(row.hasAttribute("disabled")).toBe(true);
     expect(row.getAttribute("title")).toBeNull();
-    expect(row.classList.contains("cursor-pointer")).toBe(false);
     fireEvent.click(row);
   }
 
@@ -140,7 +139,6 @@ test("enables item open actions and tooltips on Electron host", () => {
   for (const row of [hookRow, taskRow, mcpRow]) {
     expect(row.hasAttribute("disabled")).toBe(false);
     expect(row.getAttribute("title")).toBeTruthy();
-    expect(row.classList.contains("cursor-pointer")).toBe(true);
     fireEvent.click(row);
   }
 

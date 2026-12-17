@@ -2,9 +2,9 @@
 
 import "../components/setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { setWebClientViewingSessionId } from "@/adapters/web";
 import { readComposerDraft } from "@/lib/composer-draft-store";
@@ -188,10 +188,6 @@ beforeEach(() => {
   showDesktopErrorToastMock.mockClear();
 });
 
-afterEach(() => {
-  cleanup();
-});
-
 describe("useDesktopRuntime effect regressions", () => {
   test("gates concurrent snapshots synchronously before paint during switchPaneWorkspace and accepts snapshots immediately after release", async () => {
     const initial = makeSnapshot({
@@ -274,13 +270,11 @@ describe("useDesktopRuntime effect regressions", () => {
       </StrictMode>,
     );
 
-    // Queue a settings patch while api is still null.
     await act(async () => {
       await latest.saveSettingsPatch({ dreamEnabled: true });
     });
     expect(api.updateConfig).not.toHaveBeenCalled();
 
-    // Host API becomes ready under StrictMode double-mount.
     mockHostApi = api;
     mockHostReady = true;
     rerender(
@@ -361,7 +355,6 @@ describe("useDesktopRuntime effect regressions", () => {
 
     unmount();
 
-    // Now test unmount cancellation while bootstrap is in flight.
     const slowDeferred = createDeferred<DesktopSnapshot>();
     const cancelledApi = createMockHostApi("electron").api;
     cancelledApi.bootstrap.mockReturnValueOnce(slowDeferred.promise);
@@ -405,7 +398,6 @@ describe("useDesktopRuntime effect regressions", () => {
     await flushMicrotasks();
     showDesktopErrorToastMock.mockClear();
 
-    // Two consecutive identical errors must both emit a toast.
     await act(async () => {
       await latest.saveSettingsPatch({ dreamEnabled: true });
     });
@@ -426,7 +418,6 @@ describe("useDesktopRuntime effect regressions", () => {
 
     showDesktopErrorToastMock.mockClear();
 
-    // Snapshot runtimeError emits only on transition, not repeatedly across polls with the same message.
     act(() => {
       emitDreamSnapshot(makeSnapshot({ revision: 2, runtimeError: "Host warning" }));
     });
@@ -436,7 +427,6 @@ describe("useDesktopRuntime effect regressions", () => {
     expect(showDesktopErrorToastMock).toHaveBeenCalledTimes(1);
     expect(showDesktopErrorToastMock).toHaveBeenCalledWith("Host warning", "desktop-runtime-error");
 
-    // Two consecutive identical question validation errors both emit question-error toasts.
     showDesktopErrorToastMock.mockClear();
     const questionSnapshot = makeSnapshot({
       revision: 4,
@@ -508,7 +498,6 @@ describe("useDesktopRuntime effect regressions", () => {
     });
     await flushMicrotasks();
 
-    // syncAfterProviderMutation refreshed once and marked revision 2 synced; no extra effect refetch.
     expect(api.providerListInstances).toHaveBeenCalledTimes(2);
   });
 
@@ -549,7 +538,6 @@ describe("useDesktopRuntime effect regressions", () => {
       });
       expect(latest.busyAction).toBe("session-mutation");
 
-      // Advance past debounce while busy: must not persist while blocked.
       act(() => {
         vi.advanceTimersByTime(500);
       });
@@ -588,7 +576,6 @@ describe("useDesktopRuntime effect regressions", () => {
       });
       expect(latest.busyAction).toBe("");
 
-      // Once busyAction clears, the dirty draft must be scheduled and persisted after debounce.
       act(() => {
         vi.advanceTimersByTime(450);
       });

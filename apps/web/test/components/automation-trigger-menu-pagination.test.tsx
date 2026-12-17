@@ -116,11 +116,9 @@ describe("AutomationTriggerMenu pagination and session lifecycle", () => {
     fireEvent.pointerDown(getByRole("button", { name: /Hourly/ }), { button: 0 });
     fireEvent.click(await findByText("Project Events"));
 
-    // Page 1 resolves with hasMore=true, observer fires immediately -> page 2 fails -> Retry button appears.
     const retryButton = await findByRole("button", { name: "Retry" });
     expect(retryButton).toBeTruthy();
 
-    // Flush extra microtasks/ticks to ensure no automatic retry loop occurs.
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -129,7 +127,6 @@ describe("AutomationTriggerMenu pagination and session lifecycle", () => {
     expect(page2Attempts).toBe(1);
     expect(observerConstructCount).toBe(1);
 
-    // Explicit Retry reloads page 1 cleanly.
     resolveMenu.mockResolvedValueOnce({
       items: [
         {
@@ -194,7 +191,6 @@ describe("AutomationTriggerMenu pagination and session lifecycle", () => {
       expect(resolveSessionIds.length).toBeGreaterThanOrEqual(2);
     });
 
-    // StrictMode mount -> cleanup -> remount must use a new sessionId that was not already cancelled.
     const firstSessionId = resolveSessionIds[0];
     const secondSessionId = resolveSessionIds[resolveSessionIds.length - 1];
     expect(firstSessionId).toBeTruthy();

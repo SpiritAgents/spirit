@@ -40,7 +40,6 @@ const WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY = "spirit-desktop-workspace-tools-
 
 export const WORKSPACE_TOOLS_MIN_WIDTH_PX = 240;
 export const WORKSPACE_TOOLS_DEFAULT_WIDTH_PX = 420;
-/** Width occupied by the left drag separator in the flex layout (a visible 1px line; the hit area extends left via ::before). */
 export const WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX = 1;
 export const WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO = 0.62;
 export const WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO = WORKSPACE_TOOLS_DEFAULT_WIDTH_PX / 1200;
@@ -201,7 +200,6 @@ const GIT_CHANGES_RATIO_LOOSE_MAX = 0.85;
 
 export const GIT_CHANGES_MIN_PX = 88;
 export const GIT_HISTORY_MIN_PX = 120;
-/** Rendered height of the Git history section header (`DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS = 40px`) used for split clamping. */
 export const GIT_HISTORY_HEADER_PX = 40;
 export const GIT_SPLITTER_PX = 4;
 

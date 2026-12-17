@@ -33,7 +33,6 @@ import type {
 
 type OnboardingConnectControlsProps = {
   modelsBusy: boolean;
-  /** Provider contributions from Daemon `provider.listCatalog` (localized + inline SVG icons). */
   providerCatalog: readonly ProviderContributionSummaryDto[];
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   onProviderModelsRefresh: (
@@ -52,11 +51,6 @@ type OnboardingConnectControlsProps = {
   freezeBottomFade?: boolean;
 };
 
-/**
- * OOBE connect-providers step content: pinned search at the top + full provider list (the whole
- * page scrolls in a ScrollArea); clicking a row opens the ProviderConnectDialog shared with the
- * settings page; connecting or not does not affect completing the wizard.
- */
 export function OnboardingConnectControls({
   modelsBusy,
   providerCatalog,

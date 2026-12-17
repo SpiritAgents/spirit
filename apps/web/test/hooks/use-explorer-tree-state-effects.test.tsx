@@ -66,7 +66,6 @@ describe("useExplorerTreeState effect regressions", () => {
       </StrictMode>,
     );
 
-    // StrictMode must only fire one initial root request.
     expect(listExplorerChildren).toHaveBeenCalledTimes(1);
     expect(listExplorerChildren).toHaveBeenCalledWith("");
 
@@ -106,7 +105,6 @@ describe("useExplorerTreeState effect regressions", () => {
       await Promise.resolve();
     });
 
-    // Late resolution of /ws-a's "a/b" prefetch must NOT pollute /ws-b's cache.
     await act(async () => {
       wsAAB.resolve({ entries: [{ kind: "file", name: "stale.txt" }] });
       await Promise.resolve();
@@ -158,7 +156,6 @@ describe("useExplorerTreeState effect regressions", () => {
       await Promise.resolve();
     });
 
-    // Resolve /ws-a AFTER /ws-b has already populated cache[""].
     await act(async () => {
       wsARoot.resolve({ entries: [{ kind: "file", name: "ws-a-stale.ts" }] });
       await Promise.resolve();
@@ -208,7 +205,6 @@ describe("useExplorerTreeState effect regressions", () => {
     });
     expect(latest.current!.cache[""]?.status).toBe("ready");
 
-    // Bump gitRevision 1 -> 2, leaving refresh in flight.
     phase = "git-a-2";
     rerender(
       <StrictMode>
@@ -223,7 +219,6 @@ describe("useExplorerTreeState effect regressions", () => {
       </StrictMode>,
     );
 
-    // Bump gitRevision 2 -> 3 before 2 settles.
     phase = "git-a-3";
     rerender(
       <StrictMode>
@@ -243,7 +238,6 @@ describe("useExplorerTreeState effect regressions", () => {
       await Promise.resolve();
     });
 
-    // Late rev-2 response must NOT overwrite rev-3 ignore flags.
     await act(async () => {
       wsAGitRefresh.resolve({ entries: [{ kind: "file", name: "a.ts", ignored: false }] });
       await Promise.resolve();
@@ -334,7 +328,6 @@ describe("useExplorerTreeState effect regressions", () => {
     expect(listExplorerChildrenA).toHaveBeenCalledWith("src");
     expect(listExplorerChildrenA).toHaveBeenCalledWith("src/features");
 
-    // Changing expandDirectoryPath or listExplorerChildren without bumping nonce must NOT re-fetch.
     rerender(
       <StrictMode>
         <Harness

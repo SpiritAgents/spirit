@@ -182,7 +182,6 @@ describe("WorkspaceToolsDock focus request nonce", () => {
     externalButton.focus();
     expect(document.activeElement).toBe(externalButton);
 
-    // Toggling provider A focuses panel A without leaking a focus request into provider B.
     act(() => {
       actionsA!.toggle();
     });
@@ -195,7 +194,6 @@ describe("WorkspaceToolsDock focus request nonce", () => {
     expect(document.activeElement).toBe(externalButton);
     expect(document.activeElement).not.toBe(panelB);
 
-    // Entering full screen focuses panel A, but exiting back to docked must not steal focus back.
     act(() => {
       actionsA!.enterFullScreen();
     });

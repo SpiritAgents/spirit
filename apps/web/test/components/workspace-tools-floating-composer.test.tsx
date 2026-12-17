@@ -240,7 +240,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
         expect(hiddenEditable.contains(window.getSelection()?.anchorNode ?? null)).toBe(false);
       }
 
-      // Simulate an IME composition lifecycle in the floating composer.
       await act(async () => {
         fireEvent.compositionStart(floatingEditable);
         floatingHandle?.insertPlainTextAtCaret("你好");
@@ -506,7 +505,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
 
     const { container } = render(<ApprovalSyncHarness />);
 
-    // Strictly one approval card mounted: inside the floating composer, not in hidden ComposerDock.
     const approvalCards = container.querySelectorAll(
       '[data-spirit-surface="pending-approval-card"]',
     );
@@ -516,11 +514,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
     ) as HTMLElement;
     expect(floatingHost.contains(approvalCards[0]!)).toBe(true);
 
-    // Blocking card takes priority over Changes and TODOs in the floating stack.
     expect(floatingHost.querySelector('[data-spirit-surface="composer-changes-card"]')).toBeNull();
     expect(floatingHost.querySelector('[data-spirit-surface="composer-todo-card"]')).toBeNull();
 
-    // Clicking Allow submits once with requestId.
     const allowBtn = screen.getByRole("button", { name: /^allow/i });
     fireEvent.click(allowBtn);
     expect(submitApproval).toHaveBeenCalledTimes(1);
@@ -530,7 +526,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
     fireEvent.keyDown(approvalCards[0]!, { key: "Enter" });
     expect(submitApproval).toHaveBeenCalledTimes(2);
 
-    // Exiting fullscreen moves the single approval card back to ComposerDock cleanly.
     fireEvent.click(screen.getByTestId("toggle-fullscreen"));
     const afterExitCards = container.querySelectorAll(
       '[data-spirit-surface="pending-approval-card"]',
@@ -777,7 +772,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
 
     const { container } = render(<QuestionsSyncHarness />);
 
-    // Strictly one PendingQuestionsCard mounted inside floating composer with frosted glass styling.
     const cards = container.querySelectorAll('[data-spirit-surface="pending-questions-card"]');
     expect(cards).toHaveLength(1);
     const floatingHost = container.querySelector(
@@ -785,16 +779,13 @@ describe("WorkspaceToolsFloatingComposer", () => {
     ) as HTMLElement;
     expect(floatingHost.contains(cards[0]!)).toBe(true);
 
-    // Select option on Question 1 -> advances to Question 2.
     fireEvent.click(screen.getByText("Local preview"));
     expect(screen.getByText("Add release notes")).toBeTruthy();
 
-    // Type custom answer on Question 2.
     const customInput = container.querySelector("#q-2-custom") as HTMLInputElement;
     fireEvent.change(customInput, { target: { value: "Shipped floating cards" } });
     expect(customInput.value).toBe("Shipped floating cards");
 
-    // Exit fullscreen -> ComposerDock preserves Question 2 step & typed draft.
     fireEvent.click(screen.getByTestId("toggle-fullscreen"));
     expect(
       container.querySelectorAll('[data-spirit-surface="pending-questions-card"]'),
@@ -804,7 +795,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
       "Shipped floating cards",
     );
 
-    // Re-enter fullscreen and click Done -> submits once.
     fireEvent.click(screen.getByTestId("toggle-fullscreen"));
     const doneButton = screen.getByRole("button", { name: /done/i });
     fireEvent.click(doneButton);

@@ -16,7 +16,6 @@ export type WorkspaceGitCommitContextMenuContentProps = {
   addToThreadDisabled?: boolean;
 };
 
-/** Content of the panel-level single ContextMenu (aligned with the thread-sidebar list capture pattern). */
 export function WorkspaceGitCommitContextMenuContent({
   commit,
   commitRef,

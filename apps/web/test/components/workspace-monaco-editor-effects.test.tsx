@@ -201,7 +201,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     expect(createdEditors).toHaveLength(1);
     const editor = createdEditors[0]!;
-    // Must create Monaco with latest initialText directly (not stale "" followed by setValue).
     expect(mockCreateEditor).toHaveBeenCalledWith(
       expect.any(HTMLElement),
       expect.objectContaining({ value: "draft-edit" }),
@@ -209,8 +208,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(editor.setValue).not.toHaveBeenCalled();
     expect(editor.value).toBe("draft-edit");
 
-    // Reverting editor text back to baselineText ("saved-original") must report dirty=false,
-    // proving baselineRef was initialized from baselineText rather than overwritten by initialText.
     act(() => {
       editor.simulateUserEdit("saved-original");
     });
@@ -239,7 +236,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     });
     expect(editor.setValue).not.toHaveBeenCalled();
 
-    // Updating baselineText alone must NEVER reset editor.setValue(initialText).
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/app.ts"
@@ -252,7 +248,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(editor.setValue).not.toHaveBeenCalled();
     expect(editor.value).toBe("original + unsaved edit");
 
-    // Genuine external initialText change DOES apply setValue.
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/app.ts"
@@ -291,7 +286,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     });
     expect(emitted).toEqual(["a", "ab"]);
 
-    // Parent commits lagging echo "a" while editor already holds "ab": must NOT roll back!
     md.rerender(
       <WorkspaceMonacoEditor
         relativePath="README.md"

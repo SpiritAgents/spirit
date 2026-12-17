@@ -158,7 +158,6 @@ test("aborted Code Mode run after intro body text anchors Continue on the traili
     ),
     true,
   );
-  // Earlier intro body row must not also show Continue.
   assert.notEqual(turnContinue.showContinueAtIndex, 1);
 });
 

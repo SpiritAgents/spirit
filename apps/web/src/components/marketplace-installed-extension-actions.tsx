@@ -35,7 +35,6 @@ type MarketplaceInstalledExtensionActionsProps = {
   rovingFocusId?: string;
 };
 
-/** Installed-extension actions shared by Marketplace rows and the detail header. */
 export function MarketplaceInstalledExtensionActions({
   item,
   authorizationVariant,

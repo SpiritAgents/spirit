@@ -125,7 +125,6 @@ export type ComposerDockProps = {
   onComposerDrop: (event: ReactDragEvent<HTMLElement>) => void;
   useTranslucency: boolean;
   onOpenGitTab: () => void;
-  /** Shows "back to bottom" when the user has scrolled up away from the bottom. */
   showScrollToBottom?: boolean;
   onScrollToBottom?: () => void;
   /** Conversation scroll viewport (used to convert the dock shape into viewport coordinates for the shape mask) */
@@ -218,7 +217,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const dockElementRef = useRef<HTMLDivElement | null>(null);
   const localRichInputRef = useRef<ComposerRichInputHandle | null>(null);
-  /** Column containing Changes/Todo + the input box */
   const composerChromeRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {

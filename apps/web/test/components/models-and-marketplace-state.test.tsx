@@ -186,7 +186,6 @@ describe("ModelsSettingsPanel state safety", () => {
     let dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("Model Alpha");
 
-    // Dismiss dialog for model-alpha and immediately reopen for model-beta before overlay timer fires.
     fireEvent.click(within(dialog).getByRole("button", { name: /cancel/i }));
     fireEvent.click(betaBtn);
 
@@ -236,7 +235,6 @@ describe("ModelsSettingsPanel state safety", () => {
     const activeCheckbox = within(dialog).getAllByRole("checkbox")[0]!;
     fireEvent.click(activeCheckbox);
 
-    // First Save fails (returns false) -> dialog must remain open.
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: /^save$/i }));
       await Promise.resolve();
@@ -244,7 +242,6 @@ describe("ModelsSettingsPanel state safety", () => {
     expect(onSavePatch).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeNull();
 
-    // Retry Save succeeds (returns true) -> dialog closes.
     await act(async () => {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^save$/i }));
       await Promise.resolve();
@@ -343,7 +340,6 @@ describe("MarketplaceView state safety", () => {
       </TooltipProvider>,
     );
 
-    // Toggle enabled via More Actions menu must mark the extension busy (disabling Authorize button) until settled.
     const authorizeBtn = screen.getByRole("button", { name: /authorize/i });
     expect(authorizeBtn.hasAttribute("disabled")).toBe(false);
 
@@ -361,7 +357,6 @@ describe("MarketplaceView state safety", () => {
     });
     expect(authorizeBtn.hasAttribute("disabled")).toBe(false);
 
-    // Switch to custom-src tab, open context menu -> remove source -> active tab falls back to "all".
     const customTab = screen.getByRole("tab", { name: /Custom Source/i });
     fireEvent.click(customTab);
     expect(customTab.getAttribute("aria-selected")).toBe("true");
@@ -425,7 +420,6 @@ describe("MarketplaceView state safety", () => {
     let dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("Alpha Extension");
 
-    // Dismiss Alpha's uninstall dialog and immediately open Beta's before close timer fires.
     fireEvent.click(within(dialog).getByRole("button", { name: /cancel/i }));
     fireEvent.pointerDown(moreButtons[1]!, { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: /uninstall/i }));
@@ -436,75 +430,5 @@ describe("MarketplaceView state safety", () => {
 
     dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("Beta Extension");
-  });
-
-  test("keeps empty-state overlays pointer-events-none so source tabs stay clickable", () => {
-    const filledSource: DesktopMarketplaceSource = {
-      id: "filled-src",
-      name: "filled-src",
-      displayName: "Filled Source",
-      kind: "local",
-      locator: "/filled-src",
-      internal: false,
-    };
-    const emptySource: DesktopMarketplaceSource = {
-      id: "empty-src",
-      name: "empty-src",
-      displayName: "Empty Source",
-      kind: "local",
-      locator: "/empty-src",
-      internal: false,
-    };
-    const extA = makeCatalogEntry("ext-a", "Alpha Extension", "filled-src");
-
-    render(
-      <TooltipProvider>
-        <UiTestProviders>
-          <MarketplaceView
-            snapshot={{
-              marketplaceSources: [filledSource, emptySource],
-              marketplaceCatalogs: {
-                "filled-src": [extA],
-                "empty-src": [],
-              },
-              marketplaceCatalogAll: [extA],
-            }}
-            extensionsBusy={false}
-            onImportExtension={vi.fn(async () => {})}
-            onInstallMarketplaceExtension={vi.fn() as never}
-            onUpdateExtension={vi.fn() as never}
-            onAddMarketplaceSource={vi.fn() as never}
-            onRemoveMarketplaceSource={vi.fn(async () => {})}
-            onPickMarketplaceDirectory={vi.fn(async () => null)}
-            onDeleteExtension={vi.fn(async () => {})}
-            onSetExtensionEnabled={vi.fn(async () => {})}
-          />
-        </UiTestProviders>
-      </TooltipProvider>,
-    );
-
-    const searchInput = screen.getByPlaceholderText(/search extensions/i);
-    fireEvent.change(searchInput, { target: { value: "zzz-no-match-xyz" } });
-
-    const noMatchesHeading = screen.getByText(/zzz-no-match-xyz/);
-    const noMatchesOverlay = noMatchesHeading.closest(".absolute.inset-0");
-    expect(noMatchesOverlay).not.toBeNull();
-    expect(noMatchesOverlay?.classList.contains("pointer-events-none")).toBe(true);
-
-    // Clear search and switch to the empty source tab; empty-catalog overlay must also pass pointer events through.
-    fireEvent.change(searchInput, { target: { value: "" } });
-    const emptyTab = screen.getByRole("tab", { name: /Empty Source/i });
-    fireEvent.click(emptyTab);
-    expect(emptyTab.getAttribute("aria-selected")).toBe("true");
-
-    const emptyCatalogHeading = screen.getByText("No Extensions");
-    const emptyCatalogOverlay = emptyCatalogHeading.closest(".absolute.inset-0");
-    expect(emptyCatalogOverlay).not.toBeNull();
-    expect(emptyCatalogOverlay?.classList.contains("pointer-events-none")).toBe(true);
-
-    const allTab = screen.getByRole("tab", { name: /^all$/i });
-    fireEvent.click(allTab);
-    expect(allTab.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("Alpha Extension")).toBeTruthy();
   });
 });

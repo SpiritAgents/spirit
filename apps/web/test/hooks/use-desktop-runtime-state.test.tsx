@@ -2,9 +2,9 @@
 
 import "../components/setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
 import type { HostApi } from "@/host-api";
@@ -217,10 +217,6 @@ beforeEach(() => {
   mockBuildAskQuestionsError = null;
 });
 
-afterEach(() => {
-  cleanup();
-});
-
 describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
   test("preserves pending question validation error until question identity changes", async () => {
     const initial = makeSnapshot({
@@ -254,7 +250,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.questionError).toBe("Please select an option");
 
-    // Re-render with the same pending question identity must keep the validation error visible.
     act(() => {
       emitDreamSnapshot(
         makeSnapshot({
@@ -265,7 +260,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.questionError).toBe("Please select an option");
 
-    // Switching to a different pending question identity clears the previous validation error.
     act(() => {
       emitDreamSnapshot(
         makeSnapshot({
@@ -330,7 +324,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-new"]);
 
-    // A stale rejection arriving after a newer refresh must not wipe the newer session list.
     const slowFail = createDeferred<SessionListItem[]>();
     const fastOk = createDeferred<SessionListItem[]>();
     api.listSessions.mockReturnValueOnce(slowFail.promise);
@@ -460,7 +453,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.settings.dreamEnabled).toBe(true);
 
-    // Failed setActiveModel rolls back activeModel to the host-confirmed model.
     api.updateConfig.mockRejectedValueOnce(new Error("Model unavailable"));
     await act(async () => {
       harness.runtime.setActiveModel({ providerId: "prov-1", name: "model-b" });
@@ -595,7 +587,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       );
     });
     await flushMicrotasks();
-    // Intermediate snapshot must not overwrite newer optimistic model-a.
     expect(harness.runtime.settings.activeModel.name).toBe("model-a");
     expect(api.updateConfig).toHaveBeenCalledTimes(2);
 
@@ -678,7 +669,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       openPromise = harness.runtime.openSession("session-2");
     });
 
-    // Rewind triggered mid-navigation must abort immediately without touching the target session.
     let rewindResult = true;
     await act(async () => {
       rewindResult = await harness.runtime.rewindAndSubmitMessage({
@@ -689,7 +679,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(rewindResult).toBe(false);
     expect(api.rewindAndSubmitMessage).not.toHaveBeenCalled();
 
-    // Pin triggered mid-navigation waits for openSession to settle instead of clobbering busyAction.
     act(() => {
       pinPromise = harness.runtime.setSessionPinned("session-2", true);
     });
@@ -731,7 +720,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.viewingSessionId).toBe("session-viewed");
     expect(getWebClientViewingSessionId()).toBe("session-viewed");
 
-    // Removing unrelated /workspace-b must not hijack the viewer on /workspace-a.
     api.forgetWorkspace.mockResolvedValueOnce(
       makeSnapshot({ sessionId: "session-host", workspaceRoot: "/workspace-c", revision: 3 }),
     );
@@ -842,8 +830,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       true,
     );
 
-    // refreshProviders finishes and bootstrap() invokes applySnapshot(bootstrapSnapshot);
-    // the stale revision=1 snapshot must not clobber revision=2.
     await act(async () => {
       catalogDeferred.resolve({ items: [] });
       await Promise.resolve();

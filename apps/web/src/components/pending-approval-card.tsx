@@ -92,8 +92,6 @@ export function PendingApprovalCard({
     }
   };
 
-  // Same send affordance as the composer send button (ArrowUp + Enter kbd tooltip), minus the
-  // abort state: this button only ever sends guidance.
   const guidanceSendButton = (
     <Button
       type="button"
@@ -109,7 +107,6 @@ export function PendingApprovalCard({
       disabled={guidanceSendDisabled}
       aria-label={t("app.sendGuidance")}
     >
-      {/* Same weight as the composer send icon: both are the send affordance. */}
       <ArrowUp className="size-3.5" strokeWidth={2.25} aria-hidden />
     </Button>
   );
@@ -127,8 +124,6 @@ export function PendingApprovalCard({
           : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
-      {/* gap-2 compensates for the description's leading-relaxed half-leading, keeping the
-          visual rhythm aligned with the 12px card padding. */}
       <CardHeader className="gap-2 px-3 py-0">
         <CardTitle className="min-w-0 truncate text-sm leading-tight">
           {pendingApproval.toolName}
@@ -138,10 +133,6 @@ export function PendingApprovalCard({
         ) : null}
         {automationApprovalLevel !== undefined ? (
           <>
-            {/* Automation approvals: the body is the overview verbatim (dialog proportions:
-                title text-lg → overview text-sm maps to card title text-sm → text-xs), with the
-                reason notes and the run approval level on their own lines below it so the
-                title/body rhythm stays intact. */}
             {pendingApproval.prompt.trim() ? (
               <CardDescription className="text-xs leading-relaxed text-foreground">
                 <ScrollArea
@@ -154,7 +145,6 @@ export function PendingApprovalCard({
             ) : null}
             {!hideReasonNotes ? <ApprovalReasonNotes pendingApproval={pendingApproval} /> : null}
             <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
-              {/* Icon inherits the row's muted color, matching the reason note's CircleAlert. */}
               <AutomationLevelIcon
                 strokeWidth={1.75}
                 className="mt-[3px] size-3 shrink-0"
@@ -175,8 +165,6 @@ export function PendingApprovalCard({
         ) : pendingApproval.fileContentPreview ? (
           <CardDescription className="flex min-w-0 flex-col gap-2 text-xs leading-normal">
             {pendingApproval.fileContentPreview.directory ? (
-              // ls: a bare listing box — no frame chrome, so it reads as "these entries come
-              // back", not "the directory gets uploaded".
               <DirectoryListPreview content={pendingApproval.fileContentPreview.content} />
             ) : (
               <FileContentPreviewFrame {...pendingApproval.fileContentPreview} />
@@ -184,16 +172,12 @@ export function PendingApprovalCard({
           </CardDescription>
         ) : shellCommand ? (
           <CardDescription className="text-xs leading-normal">
-            {/* Same border/size as the message-list shell card detail, but no fill so it blends
-                into the card; capped like the file frames so long scripts scroll instead of
-                stretching the card. */}
             <div className="max-h-[min(420px,50vh)] overflow-auto rounded-md border border-border/20 p-2">
               <ShellToolCommandHighlight command={shellCommand} />
             </div>
           </CardDescription>
         ) : mcpToolCallArgumentsJson ? (
           <CardDescription className="text-xs leading-normal">
-            {/* MCP arguments reuse the shell command card shell, highlighted as JSON. */}
             <div className="max-h-[min(420px,50vh)] overflow-auto rounded-md border border-border/20 p-2">
               <JsonToolArgumentsHighlight argumentsJson={mcpToolCallArgumentsJson} />
             </div>

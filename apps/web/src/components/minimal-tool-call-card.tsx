@@ -156,10 +156,6 @@ const statusSuffixToneClass: Record<ToolSummaryStatusSuffixTone, string> = {
   "failed-status": toolCardFailedStatusClass,
 };
 
-/**
- * Short tool-card summary grayscale: primary 100% + secondary hint level (`--foreground-subtle`);
- * shell commands additionally keep the lighter {@link toolCardFileNameDetailClass}.
- */
 const summaryDetailToneClass: Record<ToolSummaryDetailTone, string> = {
   default: "text-foreground-subtle",
   "single-line": "text-foreground-subtle",
@@ -168,7 +164,6 @@ const summaryDetailToneClass: Record<ToolSummaryDetailTone, string> = {
 
 export type ToolSummaryResultDetailTone = "default" | "failed";
 
-/** Result segment (e.g. diagnostics outcome) sits below detail in the grayscale hierarchy. */
 const summaryResultDetailToneClass: Record<ToolSummaryResultDetailTone, string> = {
   default: toolCardFileNameDetailClass,
   failed: toolCardFailedStatusClass,
@@ -365,8 +360,6 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
   );
   const detailLines = genericExpandableDetailLines(tool);
 
-  // ask_questions: Q/A groups resolved to readable titles and option labels; answers join with
-  // the locale's official list conjunction (Intl.ListFormat → "、"/", "/…).
   if (askQuestionsGroups) {
     return (
       <div className="space-y-2">
@@ -403,8 +396,6 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
     );
   }
 
-  // MCP tool_call: the model's arguments get their own Shiki-highlighted Input card above the
-  // Output (mirroring the Shell Input/Output reading order); both keep the muted detail chrome.
   if (mcpInputJson !== undefined) {
     return (
       <div className="space-y-2">
@@ -481,8 +472,6 @@ function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
     );
   }
 
-  // Same chrome as the other tool-detail panels (Shell detail): muted translucent fill, no
-  // fixed height, no reserved scrollbar gutter.
   return (
     <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15">
       <DiffCodeScrollView

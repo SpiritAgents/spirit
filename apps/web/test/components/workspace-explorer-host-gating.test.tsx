@@ -78,7 +78,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
     expect(dirRow.getAttribute("draggable")).toBeNull();
     expect(dirRow.getAttribute("data-explorer-folder-drop")).toBeNull();
 
-    // Dropping a dragged workspace entry on Web Host must not open a move confirmation dialog.
     fireEvent.drop(dirRow, {
       dataTransfer: {
         getData: (mime: string) =>
@@ -89,7 +88,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
     });
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
-    // Opening the context menu on Web Host disables Rename with the desktop-only tooltip.
     fireEvent.contextMenu(fileRow);
     const renameItem = await screen.findByRole("menuitem", { name: i18n.t("workspace.rename") });
     expect(renameItem.getAttribute("aria-disabled")).toBe("true");

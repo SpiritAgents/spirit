@@ -218,7 +218,6 @@ describe("ConversationList quote scroll effect", () => {
       </ScrollArea>,
     );
 
-    // Quote scroll must not re-fire on streaming deltas.
     expect(harness.cancelSendTop).toHaveBeenCalledTimes(1);
     expect(harness.releaseTailFollow).toHaveBeenCalledTimes(1);
     expect(scrollToSpy.mock.calls.length).toBe(initialScrollCalls);
@@ -252,7 +251,6 @@ describe("ConversationList quote scroll effect", () => {
       </ScrollArea>,
     );
 
-    // Switch session mid-scroll (before 450ms expires), clearing quoteScrollRequest to null.
     act(() => {
       vi.advanceTimersByTime(100);
     });
@@ -290,7 +288,6 @@ describe("ConversationList quote scroll effect", () => {
     );
 
     expect(harness.pinScrollToTail).toHaveBeenCalled();
-    // Stale timer from session-1 must not fire onQuoteScrollHandled later.
     act(() => {
       vi.advanceTimersByTime(500);
     });

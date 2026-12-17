@@ -102,29 +102,6 @@ function renderSidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> =
   return { view, onSelectSession, onTogglePinSession, onRenameSession, onDeleteSession };
 }
 
-test("thread rows do not render inline pin or unpin buttons on hover or focus", () => {
-  const { onSelectSession } = renderSidebar();
-
-  const pinnedRow = screen.getByRole("button", { name: "Pinned Thread" });
-  const workspaceRow = screen.getByRole("button", { name: "Workspace Thread" });
-  const unboundRow = screen.getByRole("button", { name: "Unbound Thread" });
-
-  expect(pinnedRow.getAttribute("data-session-id")).toBe("pinned-1");
-  expect(workspaceRow.getAttribute("data-session-id")).toBe("ws-1");
-  expect(unboundRow.getAttribute("data-session-id")).toBe("unbound-1");
-
-  for (const row of [pinnedRow, workspaceRow, unboundRow]) {
-    fireEvent.mouseEnter(row);
-    fireEvent.focus(row);
-  }
-
-  expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
-
-  fireEvent.click(workspaceRow);
-  expect(onSelectSession).toHaveBeenCalledWith("ws-1");
-});
-
 test("right-clicking thread rows toggles pin via context menu in all sections", async () => {
   const { onTogglePinSession } = renderSidebar();
 

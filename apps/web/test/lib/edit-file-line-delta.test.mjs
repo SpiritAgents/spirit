@@ -3,6 +3,7 @@ import { test } from "vitest";
 
 import {
   lineChangeCounts,
+  resolveToolLineDeltaForDisplay,
   toolLineDeltaFromArgumentsJson,
   toolLineDeltaFromRequest,
   tryExtractPartialJsonStringValue,
@@ -10,7 +11,7 @@ import {
 
 test("lineChangeCounts uses line-level LCS", () => {
   assert.deepEqual(lineChangeCounts("a\nb", "a\nc\nd"), { removed: 1, added: 2 });
-  assert.deepEqual(lineChangeCounts("same", "same"), { removed: 0, added: 0 });
+  assert.deepEqual(lineChangeCounts("first\r\nsecond", "first\nsecond"), { removed: 0, added: 0 });
 });
 
 test("tryExtractPartialJsonStringValue reads in-flight old_text", () => {
@@ -55,4 +56,13 @@ test("toolLineDeltaFromArgumentsJson reads a streaming apply_patch diff", () => 
     '{"operation":{"type":"update_file","path":"m.ts","diff":"+a\\n+b',
   );
   assert.deepEqual(delta, { added: 2, removed: 0 });
+});
+
+test("only successful deletions display the line count captured before deletion", () => {
+  const tool = { toolName: "delete_file", editLineDelta: { added: 0, removed: 42 } };
+  assert.deepEqual(
+    resolveToolLineDeltaForDisplay({ ...tool, phase: "succeeded" }),
+    tool.editLineDelta,
+  );
+  assert.equal(resolveToolLineDeltaForDisplay({ ...tool, phase: "failed" }), undefined);
 });

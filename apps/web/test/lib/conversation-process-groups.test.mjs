@@ -738,7 +738,6 @@ test("unwrapped foreground execute surfaces inner subagent and mcpApp inline and
     ),
     [0, "group:1,2", 3, "group:4"],
   );
-  // Active execute control belongs only to the trailing group after subagent.
   const leadingGroup = items[1];
   const trailingGroup = items[3];
   assert.equal(leadingGroup.kind, "process-group");

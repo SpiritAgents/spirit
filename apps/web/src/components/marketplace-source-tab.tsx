@@ -19,7 +19,6 @@ type MarketplaceSourceTabProps = {
   onRemove: (source: DesktopMarketplaceSource) => void;
 };
 
-/** One marketplace source tab; custom sources carry a right-click remove menu. */
 export function MarketplaceSourceTab({
   source,
   active,

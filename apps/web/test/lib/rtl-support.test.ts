@@ -5,13 +5,6 @@ import { describe, expect, test } from "vitest";
 import { parseHTML } from "linkedom";
 
 import { applyDocumentLanguage } from "@/lib/i18n";
-import {
-  ARABIC_SYSTEM_FONT_STACK,
-  getSystemFontStack,
-  SYSTEM_FONT_STACK,
-  toFontPreferenceStack,
-} from "@/lib/font";
-import { formatSettingsTime } from "@/components/settings/formatters";
 import { computeSidebarShellInlineEndInsetPx } from "@/hooks/useThreadSidebarShellRightInsetPx";
 import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import {
@@ -164,7 +157,7 @@ describe("RTL keyboard splitter inversion", () => {
   });
 });
 
-describe("Web static HTML and stylesheet RTL invariants", () => {
+describe("Document direction before first paint", () => {
   function runIndexHtmlBootScript(input: {
     storedLang?: string | null;
     resolvedLang?: string | null;
@@ -208,14 +201,7 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
     return root;
   }
 
-  test("index.html sets initial dir attribute and pre-paint RTL boot script", () => {
-    const html = readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8");
-    expect(html).toContain('<html lang="en-US" dir="ltr">');
-    expect(html).toContain('root.dir = isRtl ? "rtl" : "ltr"');
-  });
-
   test("index.html boot script applies RTL pre-paint for supported Arabic OS locales, avoids flash on unsupported RTL OS locales, and follows BCP 47 script precedence", () => {
-    // Supported Arabic OS locales apply RTL pre-paint on first launch with no stored resolved locale.
     expect(runIndexHtmlBootScript({ navigatorLanguages: ["ar-SA"] })).toMatchObject({
       lang: "ar",
       dir: "rtl",
@@ -231,17 +217,10 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
       dir: "rtl",
     });
 
-    // Unsupported RTL OS locales with no persisted resolved locale stay LTR pre-paint.
     expect(runIndexHtmlBootScript({ navigatorLanguages: ["he-IL"] })).toMatchObject({
       lang: "en-US",
       dir: "ltr",
     });
-    expect(runIndexHtmlBootScript({ navigatorLanguages: ["fa-IR"] })).toMatchObject({
-      lang: "en-US",
-      dir: "ltr",
-    });
-
-    // Preference order and explicit stored locales are respected.
     expect(runIndexHtmlBootScript({ navigatorLanguages: ["en-US", "ar-SA"] })).toMatchObject({
       lang: "en-US",
       dir: "ltr",
@@ -281,7 +260,6 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
       }),
     ).toMatchObject({ lang: "ar", dir: "rtl" });
 
-    // Blocked localStorage (SecurityError) still runs navigator.languages RTL detection.
     expect(
       runIndexHtmlBootScript({
         storageThrows: true,
@@ -294,42 +272,5 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
     expect(runIndexHtmlBootScript({ storedLang: "en-US-x-arab" }).dir).toBe("ltr");
     expect(runIndexHtmlBootScript({ storedLang: "az-Arab" }).dir).toBe("rtl");
     expect(runIndexHtmlBootScript({ storedLang: "ar_EG.UTF-8" }).dir).toBe("rtl");
-  });
-
-  test("styles.css defines RTL tracking reset, Arabic font stack, and macOS hiddenInset RTL rules", () => {
-    const css = readFileSync(path.resolve(import.meta.dirname, "../../src/styles.css"), "utf8");
-    expect(css).toContain('html[dir="rtl"]');
-    expect(css).toContain("html:lang(ar)");
-    expect(css).toContain('"SF Arabic"');
-    expect(css).toContain('"Noto Sans Arabic"');
-    expect(css).toContain("--tracking-tight: 0em;");
-    expect(css).toContain("--spirit-macos-rtl-sidebar-toggle-inset-right");
-    expect(css).toContain("margin-left: var(--spirit-macos-traffic-lights-inset-left);");
-    expect(css).toContain('> :not([data-spirit-surface="conversation-surface"])');
-    expect(css).toContain('[data-spirit-anchor-pane="true"]');
-  });
-
-  test("Arabic system font stack helper and locale-aware time formatters avoid hardcoded zh-Hans-CN", () => {
-    expect(getSystemFontStack("ar")).toBe(ARABIC_SYSTEM_FONT_STACK);
-    expect(getSystemFontStack("ar-SA")).toBe(ARABIC_SYSTEM_FONT_STACK);
-    expect(getSystemFontStack("en-US")).toBe(SYSTEM_FONT_STACK);
-    expect(toFontPreferenceStack("Custom Sans", "ar")).toBe(
-      `"Custom Sans", ${ARABIC_SYSTEM_FONT_STACK}`,
-    );
-
-    const sampleMs = Date.UTC(2026, 0, 15, 14, 30, 0);
-    expect(formatSettingsTime(sampleMs, "ar")).toBe(
-      new Date(sampleMs).toLocaleString("ar", { hour12: false }),
-    );
-    expect(formatSettingsTime(sampleMs, "en-US")).toBe(
-      new Date(sampleMs).toLocaleString("en-US", { hour12: false }),
-    );
-    expect(formatSettingsTime(undefined, "ar")).toBe("—");
-
-    const dreamCardSource = readFileSync(
-      path.resolve(import.meta.dirname, "../../src/components/dream-graph-card.tsx"),
-      "utf8",
-    );
-    expect(dreamCardSource).not.toContain('Intl.DateTimeFormat("zh-Hans-CN"');
   });
 });

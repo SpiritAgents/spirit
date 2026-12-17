@@ -111,7 +111,6 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   await flushUi();
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Gamma");
 
-  // Returning via ArrowUp back to the filter input closes the detail panel.
   fireEvent.keyDown(alphaItem, { key: "ArrowUp" });
   await flushUi(300);
   expect(document.activeElement).toBe(filterInput);
@@ -131,7 +130,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(document.activeElement).toBe(alphaItem);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  // Tab directly from menu item without hovering the detail panel.
   fireEvent.keyDown(alphaItem, { key: "Tab" });
   await flushUi();
 
@@ -142,7 +140,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(fastSwitch).toBeTruthy();
   expect(document.activeElement).toBe(effortTrigger);
 
-  // Tab moves through detail controls and returns to the anchor menu item.
   fireEvent.keyDown(effortTrigger!, { key: "Tab" });
   await flushUi();
   expect(document.activeElement).toBe(fastSwitch);
@@ -152,7 +149,6 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   expect(document.activeElement).toBe(alphaItem);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  // Shift+Tab from the first detail control returns to the anchor menu item.
   fireEvent.keyDown(alphaItem, { key: "Tab" });
   await flushUi();
   expect(document.activeElement).toBe(effortTrigger);

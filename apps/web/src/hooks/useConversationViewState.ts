@@ -336,7 +336,6 @@ export function useConversationViewState({
           composerDockHeightPx + CONVERSATION_SCROLL_BED_EXTRA_PX,
         )
       : CONVERSATION_COMPOSER_SCROLL_BED_FALLBACK_PX;
-  /** Conversation scroll shape mask under translucency; written back by ComposerDock from the input/Changes/TODO outline */
   const [conversationScrollOccludeMaskStyle, setConversationScrollOccludeMaskStyle] = useState<
     CSSProperties | undefined
   >(undefined);

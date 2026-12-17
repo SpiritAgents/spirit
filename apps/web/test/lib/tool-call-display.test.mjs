@@ -87,3 +87,32 @@ test("getToolCallSummaryParts: get_diagnostics sums issues across multiple files
     },
   );
 });
+
+test("getToolCallSummaryParts preserves outputError resultDetail on background task notifications", async () => {
+  await i18n.changeLanguage("en-US");
+  try {
+    const parts = getToolCallSummaryParts({
+      toolCallId: "task-3",
+      toolName: "shell",
+      phase: "failed",
+      headline: "Shell Failed",
+      headlineDetail: "sleep 10",
+      detailLines: [],
+      taskNotification: {
+        eventId: "evt-3",
+        origin: "background-task",
+        restored: false,
+        outputError: "log file missing",
+      },
+    });
+    assert.equal(parts.headline, "Shell Failed");
+    assert.equal(parts.detail, "sleep 10");
+    assert.equal(
+      parts.resultDetail,
+      i18n.t("tool.backgroundOutputUnavailable", { error: "log file missing" }),
+    );
+    assert.equal(parts.resultDetailTone, "failed");
+  } finally {
+    await i18n.changeLanguage("zh-Hans-CN");
+  }
+});

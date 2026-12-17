@@ -135,11 +135,9 @@ test("idle content height growth does not slam scrollTop to bottom and releases 
     triggerResizeObservers();
   });
 
-  // Must NOT jump to bottom (scrollTop stays 500), and followingTail releases so "Scroll to bottom" can appear.
   expect(viewport.scrollTop).toBe(500);
   expect(latestApi.followingTail).toBe(false);
 
-  // Explicit "Scroll to bottom" button (forceStick=true) still scrolls to bottom (1600 - 700 = 900).
   act(() => {
     latestApi.pinScrollToTail(true, "auto");
   });
@@ -226,14 +224,12 @@ test("streaming content growth smoothly chases the bottom while idle viewport re
     act(() => {
       latestApi.pinScrollToTail();
     });
-    // First frame advances partway (animated chase, not an instant jump).
     act(() => {
       stepRaf(16);
     });
     expect(viewport.scrollTop).toBeGreaterThan(650);
     expect(viewport.scrollTop).toBeLessThan(950);
 
-    // Subsequent frames settle cleanly to exact bottom (950).
     for (let i = 0; i < 40; i += 1) {
       act(() => {
         stepRaf(20);

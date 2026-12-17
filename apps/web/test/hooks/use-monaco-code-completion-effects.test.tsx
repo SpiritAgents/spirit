@@ -67,7 +67,6 @@ type FakeCompletionEditor = {
   contextKey: { value: boolean; set: ReturnType<typeof vi.fn> };
   createContextKey: ReturnType<typeof vi.fn>;
   addAction: ReturnType<typeof vi.fn>;
-  addCommand: ReturnType<typeof vi.fn>;
   getModel: ReturnType<typeof vi.fn>;
   getPosition: ReturnType<typeof vi.fn>;
   getValue: ReturnType<typeof vi.fn>;
@@ -112,7 +111,6 @@ function createFakeEditor(initialText = "const x = 1;"): FakeCompletionEditor {
         }),
       };
     }),
-    addCommand: vi.fn(),
     getModel: vi.fn(() => editor.model),
     getPosition: vi.fn(() => editor.position),
     getValue: vi.fn(() => initialText),
@@ -196,7 +194,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       />,
     );
 
-    // Trigger debounced completion request in lifecycle 1 ("src/a.ts").
     act(() => {
       editor.emitContentChange();
       vi.advanceTimersByTime(650);
@@ -214,7 +211,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       />,
     );
 
-    // Start first request in lifecycle 2 ("src/b.ts").
     act(() => {
       editor.emitContentChange();
       vi.advanceTimersByTime(650);
@@ -241,7 +237,6 @@ describe("useMonacoCodeCompletion effect regressions", () => {
 
     expect(requestedPaths).toEqual(["src/a.ts", "src/b.ts"]);
 
-    // When reqB1 finishes, lifecycle 2 drains its own pending fetch with "src/b.ts".
     await act(async () => {
       reqB1.resolve({ operations: [] });
       await Promise.resolve();
@@ -255,7 +250,7 @@ describe("useMonacoCodeCompletion effect regressions", () => {
     });
   });
 
-  test("registers disposable addAction without duplicating in StrictMode and safely cleans up disposed editors", () => {
+  test("keeps a single editor action under StrictMode and releases it after disposal", () => {
     const editor = createFakeEditor();
     const { unmount } = render(
       <StrictMode>
@@ -266,9 +261,7 @@ describe("useMonacoCodeCompletion effect regressions", () => {
       </StrictMode>,
     );
 
-    // Context key created once per editor instance via WeakMap, and addCommand is no longer used.
     expect(editor.createContextKey).toHaveBeenCalledTimes(1);
-    expect(editor.addCommand).not.toHaveBeenCalled();
     expect(editor.addAction).toHaveBeenCalledTimes(2);
     expect(editor.activeActions.size).toBe(1);
 

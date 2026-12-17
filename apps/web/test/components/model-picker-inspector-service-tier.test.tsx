@@ -230,7 +230,6 @@ test("single service tier renders a Switch with displayName, toggles tier id vs 
     flushTooltipHover(row);
     expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
 
-    // Moving away dismisses the tooltip.
     currentHit = document.body;
     act(() => {
       fireEvent.pointerMove(document.body, { clientX: 0, clientY: 0, pointerType: "mouse" });
@@ -238,7 +237,6 @@ test("single service tier renders a Switch with displayName, toggles tier id vs 
     });
     expect(screen.queryByRole("tooltip")).toBeNull();
 
-    // Toggling on selects the tier id; toggling off clears to undefined.
     fireEvent.click(toggle);
     expect(onServiceTierChange).toHaveBeenLastCalledWith(
       { providerId: "provider-a", name: "model-5" },
@@ -305,12 +303,10 @@ test("multiple dynamic service tiers show a dropdown with Default, displayName o
     const fastOption = screen.getByRole("option", { name: "Fast" });
     const ultrafastOption = screen.getByRole("option", { name: "Ultrafast" });
 
-    // Hovering a described dynamic option shows its tooltip.
     currentHit = fastOption;
     flushTooltipHover(fastOption);
     expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
 
-    // Hovering an undescribed dynamic option or Default closes the tooltip.
     currentHit = ultrafastOption;
     act(() => {
       fireEvent.pointerMove(ultrafastOption, { clientX: 20, clientY: 40, pointerType: "mouse" });
@@ -325,7 +321,6 @@ test("multiple dynamic service tiers show a dropdown with Default, displayName o
     });
     expect(screen.queryByRole("tooltip")).toBeNull();
 
-    // Selecting a dynamic option transmits its wire id.
     act(() => fastOption.focus());
     fireEvent.keyDown(fastOption, { key: "Enter" });
     expect(onServiceTierChange).toHaveBeenLastCalledWith(
@@ -334,7 +329,6 @@ test("multiple dynamic service tiers show a dropdown with Default, displayName o
     );
     expect(trigger.textContent).toBe("Fast");
 
-    // Selecting Default clears the tier back to undefined.
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const resetOption = screen.getByRole("option", { name: "Default" });
     act(() => resetOption.focus());
@@ -377,12 +371,10 @@ test("nested description tooltip inside ModelPickerMenu inspector does not dismi
       </UiTestProviders>,
     );
 
-    // Picker trigger button uses displayName ("Fast") rather than wire id ("Priority").
     const pickerTrigger = screen.getByRole("button", { name: "Select Model", hidden: true });
     expect(pickerTrigger.textContent).toContain("Fast");
     expect(pickerTrigger.textContent).not.toContain("Priority");
 
-    // Hover the model row to open the outer inspector tooltip.
     const menuItem = screen.getByRole("menuitem", { name: "Model Sol" });
     currentHit = menuItem;
     flushTooltipHover(menuItem, 50);
@@ -390,8 +382,6 @@ test("nested description tooltip inside ModelPickerMenu inspector does not dismi
     const toggle = screen.getByRole("switch", { name: "Fast" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
 
-    // Hover the Switch row inside the outer inspector tooltip: inner description tooltip opens
-    // while the outer inspector Switch remains mounted.
     const switchRow = toggle.parentElement!;
     currentHit = switchRow;
     flushTooltipHover(switchRow, 350);
@@ -452,14 +442,12 @@ test("multi-tier dropdown inside ModelPickerMenu inspector shows per-option tool
       screen.getAllByRole("tooltip").some((n) => n.textContent === "2x speed, increased usage"),
     ).toBe(true);
 
-    // Switching hover directly to another described option updates the tooltip.
     currentHit = ultrafastOption;
     flushTooltipHover(ultrafastOption, 50);
     expect(screen.getAllByRole("tooltip").some((n) => n.textContent === "4x speed, Pro tier")).toBe(
       true,
     );
 
-    // Hovering Default hides the option description tooltip while keeping the inspector mounted.
     currentHit = defaultOption;
     act(() => {
       fireEvent.pointerMove(defaultOption, { clientX: 20, clientY: 10, pointerType: "mouse" });
@@ -498,14 +486,12 @@ test("keyboard focus blur closes non-hoverable service tier description tooltips
     const fastOption = screen.getByRole("option", { name: "Fast" });
     const ultrafastOption = screen.getByRole("option", { name: "Ultrafast" });
 
-    // Focus the described option in keyboard mode to open its tooltip.
     act(() => {
       fastOption.focus();
       vi.advanceTimersByTime(350);
     });
     expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
 
-    // Moving keyboard focus to an undescribed sibling option inside SelectContent closes the tooltip.
     act(() => {
       ultrafastOption.focus();
       vi.advanceTimersByTime(400);
@@ -553,7 +539,6 @@ test("keyboard focus blur closes nested switch description tooltip without closi
     const toggle = screen.getByRole("switch", { name: "Fast" });
     const effortTrigger = screen.getByRole("combobox");
 
-    // Enter keyboard mode and focus the switch to open its description tooltip.
     act(() => {
       fireEvent.keyDown(document, { key: "Tab" });
       toggle.focus();
@@ -563,8 +548,6 @@ test("keyboard focus blur closes nested switch description tooltip without closi
       screen.getAllByRole("tooltip").some((n) => n.textContent === "2x speed, increased usage"),
     ).toBe(true);
 
-    // Tabbing to another control inside the same outer inspector closes the switch tooltip
-    // while keeping the outer inspector mounted.
     act(() => {
       effortTrigger.focus();
       vi.advanceTimersByTime(400);
@@ -615,7 +598,7 @@ test("undescribed service tier select avoids mounting an active tooltip hit-test
   }
 });
 
-test("option description tooltip sets inline pointerEvents none and Escape closes Select while open or lingering", () => {
+test("Escape closes the service tier dropdown while a tooltip is open or fading out", () => {
   vi.useFakeTimers();
   let currentHit: Element | null = null;
   const restoreHitTest = stubPointerHitTest(() => currentHit);
@@ -638,9 +621,7 @@ test("option description tooltip sets inline pointerEvents none and Escape close
     flushTooltipHover(fastOption);
     const openTooltip = screen.getByRole("tooltip");
     expect(openTooltip.textContent).toBe("2x speed, increased usage");
-    expect(openTooltip.style.pointerEvents).toBe("none");
 
-    // Pressing Escape while the tooltip is open closes SelectContent.
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
@@ -651,7 +632,6 @@ test("option description tooltip sets inline pointerEvents none and Escape close
       vi.advanceTimersByTime(400);
     });
 
-    // Reopen Select, open the tooltip, then move pointer off so the tooltip enters exit linger.
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const reopenedFastOption = screen.getByRole("option", { name: "Fast" });
     currentHit = reopenedFastOption;
@@ -669,13 +649,11 @@ test("option description tooltip sets inline pointerEvents none and Escape close
     });
     const lingeringTooltip = screen.getByRole("tooltip");
     expect(lingeringTooltip.getAttribute("data-state")).toBe("closed");
-    expect(lingeringTooltip.style.pointerEvents).toBe("none");
     act(() => {
       vi.advanceTimersByTime(120);
     });
     expect(screen.getByRole("tooltip")).toBe(lingeringTooltip);
 
-    // Pressing Escape during exit linger still closes SelectContent.
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });

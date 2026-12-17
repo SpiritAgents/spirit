@@ -184,13 +184,11 @@ describe("CreateAutomationDialog", () => {
     const cancelButton = screen.getByRole("button", { name: "Cancel" });
     fireEvent.click(createButton);
 
-    // Must not close before onSubmit finishes, and buttons stay disabled while submitting.
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(createButton.hasAttribute("disabled")).toBe(true);
     expect(cancelButton.hasAttribute("disabled")).toBe(true);
 
-    // On failure, dialog remains open with draft intact and renders inline alert.
     await act(async () => {
       firstSubmit.reject(new Error("Invalid schedule"));
       await Promise.resolve();
@@ -202,7 +200,6 @@ describe("CreateAutomationDialog", () => {
     expect(overviewInput.value).toBe("Check build status");
     expect(createButton.hasAttribute("disabled")).toBe(false);
 
-    // Retry succeeds -> dialog closes.
     fireEvent.click(createButton);
     await act(async () => {
       secondSubmit.resolve();

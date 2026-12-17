@@ -429,7 +429,6 @@ test("instance limit surfaces the ordered active instances and replace terminate
   assert.deepEqual(promptEvents, [true]);
   assert.equal(state.tabs.length, 2);
 
-  // The payload lists both active instances in start order with ISO timestamps.
   assert.deepEqual(
     prompt.activeInstances.map((entry) => entry.instance),
     [1, 2],
@@ -442,7 +441,6 @@ test("instance limit surfaces the ordered active instances and replace terminate
     assert.equal(Number.isNaN(Date.parse(entry.startedAt)), false);
   }
 
-  // Replacing the SECOND instance terminates it, never the oldest.
   resolveTaskInstanceLimitPrompt({ kind: "replace", instanceKey: `${task.key}|2` });
   await flush();
   assert.equal(getTaskInstanceLimitPrompt(), undefined);
@@ -494,7 +492,6 @@ test("a second instance-limit hit while the prompt is open cancels immediately",
 
   const third = runTaskByKey(task.key);
   await flush();
-  // The open prompt is untouched and the newer run was cancelled: nothing started.
   assert.equal(getTaskInstanceLimitPrompt(), prompt);
   assert.equal(state.tabs.length, 1);
   assert.equal(session.startInvocations.length, 1);
@@ -605,7 +602,6 @@ test("start rejection surfaces the error, clears running state, releases the ins
   assert.equal(after?.promptOnClose, false);
   assert.equal(state.toolsOpen, true);
 
-  // Instance slot was released, so rerunning does not trigger the instance-limit prompt.
   const second = runTaskByKey(task.key);
   await flush();
   assert.equal(getTaskInstanceLimitPrompt(), undefined);
@@ -653,7 +649,6 @@ test("initTaskRunService returns a dispose cleanup that clears deps and terminal
   const first = createDeps([task]);
   const disposeFirst = initTaskRunService(first.deps);
 
-  // Disposing the active registration clears deps so runTaskByKey becomes a no-op.
   disposeFirst();
   await runTaskByKey(task.key);
   assert.equal(first.state.tabs.length, 0);
@@ -672,13 +667,11 @@ test("initTaskRunService returns a dispose cleanup that clears deps and terminal
   const tab = onlyTaskTab(third.state);
   assert.equal(second.state.tabs.length, 0);
 
-  // Closing the tab while third is active must still notify the coordinator via the handler.
   userCloseTab(third.state, tab.id);
   const session = third.state.sessionsByTabId.get(tab.id);
   session.settleExit(0);
   await run;
 
-  // After disposing third, a new runTaskByKey becomes a no-op again.
   disposeThird();
   await runTaskByKey(task.key);
   assert.equal(third.state.tabs.length, 0);

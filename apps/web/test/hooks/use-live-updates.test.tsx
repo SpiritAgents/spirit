@@ -180,7 +180,6 @@ describe("useLiveUpdates", () => {
     // Another session is still busy, so a sleep timer is scheduled for the next poll iteration.
     expect(vi.getTimerCount()).toBe(1);
 
-    // Unmounting while sleeping clears the pending timeout immediately.
     rendered.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -272,7 +271,6 @@ describe("useLiveUpdates", () => {
     });
     expect(api1.poll).toHaveBeenCalledTimes(1);
 
-    // Swap to api2 while api1's poll is still in flight.
     rerender(<Harness api={api2} />);
 
     await act(async () => {
@@ -281,7 +279,6 @@ describe("useLiveUpdates", () => {
     });
     expect(appliedSnapshots).toEqual([]);
 
-    // Trigger resync on api2 and unmount before it settles.
     act(() => {
       dreamListener2?.({
         kind: "conversation-delta",

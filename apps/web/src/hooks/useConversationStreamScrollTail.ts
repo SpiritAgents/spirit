@@ -50,7 +50,6 @@ export type UseConversationStreamScrollTailOptions = {
   contentKey?: string;
   /** Increments on render when a send-to-top turn is triggered so child layout effects do not pre-pin to bottom. */
   sendTopTriggerNonce?: number;
-  /** Returns true while send-top animation or temporary bottom compensation is active. */
   isSendTopBlockingTail?: () => boolean;
   /** Called when the user explicitly forces tail-following (e.g. clicking "Scroll to bottom"). */
   onForceStickToBottom?: () => void;
@@ -59,15 +58,12 @@ export type UseConversationStreamScrollTailOptions = {
 export type UseConversationStreamScrollTailResult = {
   /** Re-stick to bottom when forceStick is true; behavior defaults to auto (instant pin during streaming); pass smooth for "back to bottom" clicks. */
   pinScrollToTail: (forceStick?: boolean, behavior?: ScrollBehavior) => void;
-  /** The user is still following the tail; false means they scrolled up and "back to bottom" can be shown. */
   followingTail: boolean;
-  /** Whether the "Scroll to bottom" button should be shown (suppressed while send-top holds the viewport without overflow below). */
   showScrollToBottom: boolean;
   /** Stop auto-pinning so a programmatic scroll (quote jump) is not pulled back to the tail. */
   releaseTailFollow: () => void;
   /** Prepare tail-follow state for a new send-top turn: keep tail-follow armed so once compensation is consumed, streaming smoothly follows to bottom unless the user scrolled up. */
   enterSendTopTurn: () => void;
-  /** Recompute showScrollToBottom after send-top animation or compensation state changes. */
   syncScrollToBottomVisibility: () => void;
 };
 

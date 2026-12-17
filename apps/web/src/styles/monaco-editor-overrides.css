@@ -16,7 +16,6 @@
   border-radius: 2px;
 }
 
-/* Inline completion ghost text: slightly lower opacity to distinguish it from typed text. */
 .monaco-editor .ghost-text,
 .monaco-editor .ghost-text-decoration,
 .monaco-editor .ghost-text-decoration-preview,
@@ -24,7 +23,6 @@
   opacity: 0.65;
 }
 
-/* Code completion delete diff: red span in editor, green preview widget. */
 .monaco-editor .spirit-code-completion-delete {
   background-color: color-mix(in srgb, #f8514966 70%, transparent);
   text-decoration: line-through;

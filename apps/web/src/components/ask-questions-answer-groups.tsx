@@ -2,10 +2,6 @@ import { useTranslation } from "react-i18next";
 
 import { joinAnswersForLocale, type AskQuestionsAnswerGroup } from "@/lib/ask-questions-display";
 
-/**
- * The ask_questions Q/A groups: small muted question labels with the answer below each. A group
- * submitted with no selection keeps its row with a muted no-selection placeholder (same size).
- */
 export function AskQuestionsAnswerGroups({
   groups,
 }: {

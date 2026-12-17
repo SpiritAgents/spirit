@@ -28,11 +28,6 @@ type OnboardingAppearanceControlsProps = {
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
 };
 
-/**
- * OOBE appearance step content: three-way appearance preview cards + translucency preference + language
- * selection. All selections take effect immediately, sharing the same save pipeline as the
- * settings page.
- */
 export function OnboardingAppearanceControls({
   appearance,
   onAppearanceChange,

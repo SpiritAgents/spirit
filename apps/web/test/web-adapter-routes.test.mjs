@@ -458,13 +458,11 @@ describe("createWebHostApi automation, extension settings, and requestId request
     const unsubUpdates = api.subscribeDreamUpdates((update) => updates.push(update));
 
     await new Promise((r) => setTimeout(r, 20));
-    // Malformed conversation-delta (missing tailMessages & conversationHead)
     streamController.enqueue(
       encoder.encode(
         `${JSON.stringify({ kind: "conversation-delta", seq: 1, sessionId: "sess-1" })}\n`,
       ),
     );
-    // Malformed full snapshot (missing conversation.messages)
     streamController.enqueue(
       encoder.encode(
         `${JSON.stringify({ kind: "full", seq: 2, snapshot: { sessionListRevision: 1 } })}\n`,

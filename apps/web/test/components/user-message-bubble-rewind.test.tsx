@@ -45,21 +45,18 @@ test("rewindable UserMessageBubble exposes an accessible action label and ignore
   const bubble = screen.getByRole("button", { name: "Edit and Rewind Message" });
   expect(bubble).toBeTruthy();
 
-  // Drag-selecting text inside the bubble must NOT trigger rewind on mouseup/click.
   vi.spyOn(window, "getSelection").mockReturnValue({
     toString: () => "release notes",
   } as unknown as Selection);
   fireEvent.click(bubble);
   expect(onRewindStart).not.toHaveBeenCalled();
 
-  // Clicking without an active selection triggers rewind normally.
   vi.spyOn(window, "getSelection").mockReturnValue({
     toString: () => "",
   } as unknown as Selection);
   fireEvent.click(bubble);
   expect(onRewindStart).toHaveBeenCalledTimes(1);
 
-  // Keyboard activation works when the bubble itself has focus.
   fireEvent.keyDown(bubble, { key: "Enter" });
   expect(onRewindStart).toHaveBeenCalledTimes(2);
 });
@@ -83,8 +80,6 @@ test("attachment-only rewindable UserMessageBubble does not wrap interactive att
     </UiTestProviders>,
   );
 
-  // Attachment-only rewindable messages omit the spurious Empty message bubble and expose
-  // a dedicated non-nested rewind button rather than wrapping ComposerLocalFileStrip in role="button".
   expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
   expect(container.querySelector('[role="button"]')).toBeNull();
   const rewindButton = screen.getByRole("button", { name: "Edit and Rewind Message" });

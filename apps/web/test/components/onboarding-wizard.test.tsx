@@ -129,7 +129,6 @@ describe("OnboardingWizard accessibility and done guard", () => {
       expect(step2Heading.textContent).toBe("Appearance");
       expect(document.activeElement).toBe(step2Heading);
 
-      // Advance to Step 3 and Step 4
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       const step3Heading = document.getElementById(headingId!) as HTMLElement;
       expect(step3Heading.tagName).toBe("H1");
@@ -173,19 +172,16 @@ describe("OnboardingWizard accessibility and done guard", () => {
     expect(backButton.disabled).toBe(true);
     expect(doneButton.getAttribute("aria-busy")).toBe("true");
 
-    // Duplicate click and Enter while busy are ignored
     fireEvent.click(doneButton);
     fireEvent.keyDown(window, { key: "Enter" });
     expect(onDone).toHaveBeenCalledTimes(1);
 
-    // Returning false shows localized error alert and re-enables button
     await act(async () => {
       resolveFirst(false);
     });
     expect(doneButton.disabled).toBe(false);
     expect(screen.getByRole("alert").textContent).toBe("Failed to finish setup. Please try again.");
 
-    // Rejecting shows the error message in role=alert without unhandled rejection
     await act(async () => {
       fireEvent.click(doneButton);
     });
@@ -222,7 +218,6 @@ describe("useShellOverlayState.handleOnboardingDone", () => {
 
     expect(result.current.onboardingVisible).toBe(true);
 
-    // Concurrent calls share the single in-flight request
     let firstPromise!: Promise<boolean>;
     let secondPromise!: Promise<boolean>;
     act(() => {
@@ -238,13 +233,11 @@ describe("useShellOverlayState.handleOnboardingDone", () => {
     });
     expect(result.current.onboardingVisible).toBe(true);
 
-    // Rejected save also keeps onboarding visible
     await act(async () => {
       expect(await result.current.handleOnboardingDone()).toBe(false);
     });
     expect(result.current.onboardingVisible).toBe(true);
 
-    // Successful save dismisses onboarding
     await act(async () => {
       expect(await result.current.handleOnboardingDone()).toBe(true);
     });

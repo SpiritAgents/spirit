@@ -68,7 +68,6 @@ test("executes reverse-RPC openExternal via window.open and replies once", () =>
   expect(openSpy).toHaveBeenCalledWith("https://example.com/auth", "_blank", "noopener,noreferrer");
   expect(onReply).toHaveBeenCalledWith({ requestId: "ext-1", ok: true });
 
-  // Re-rendering with the same pending request does not open a duplicate window.
   rerender(
     <ExtensionMessageBoxHost
       pendingRequests={[
@@ -117,7 +116,6 @@ test("links dialog aria-describedby to DialogDescription and guards dismissal wh
   expect(onReply).toHaveBeenCalledTimes(1);
   expect(document.querySelector("[data-slot='dialog-close']")).toBeNull();
 
-  // Escape must not trigger a cancel reply while a submission is in flight
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(onReply).toHaveBeenCalledTimes(1);
 });

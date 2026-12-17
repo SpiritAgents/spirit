@@ -161,7 +161,6 @@ test("restarts the event stream on bootstrap recovery after a 401 stream exit", 
   const unsubTools = api.subscribeWorkspaceToolTabsUpdates(() => {});
   await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
 
-  // Simulate user re-authenticating and clicking Retry (bootstrap).
   window.localStorage.setItem(storageKey, "fresh-fake-token");
   await api.bootstrap();
   await vi.waitFor(() =>

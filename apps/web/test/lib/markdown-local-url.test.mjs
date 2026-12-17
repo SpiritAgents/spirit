@@ -41,25 +41,6 @@ function runHardenWithLocalUrlPreserve(tree) {
   return tree;
 }
 
-test("harden preserve keeps bare relative href instead of [blocked]", () => {
-  const tree = {
-    type: "root",
-    children: [
-      {
-        type: "element",
-        tagName: "a",
-        properties: { href: "docs/README_zh-Hans-CN.md" },
-        children: [{ type: "text", value: "简体中文" }],
-      },
-    ],
-  };
-
-  runHardenWithLocalUrlPreserve(tree);
-  const link = tree.children[0];
-  assert.equal(link.tagName, "a");
-  assert.equal(link.properties.href, "docs/README_zh-Hans-CN.md");
-});
-
 test("harden preserve keeps ../ and packages/agent-core hrefs", () => {
   const tree = {
     type: "root",

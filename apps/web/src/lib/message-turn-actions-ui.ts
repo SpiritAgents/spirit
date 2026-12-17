@@ -153,6 +153,5 @@ export function shouldClearAssistantTurnHover(
   );
 }
 
-/** Hidden by default; revealed instantaneously via turnActionsHoverRevealed or turnActionsAlwaysVisible. */
 export const MESSAGE_TURN_ACTION_HIDDEN_CLASSES =
   "opacity-0 focus-visible:opacity-100 disabled:opacity-0";

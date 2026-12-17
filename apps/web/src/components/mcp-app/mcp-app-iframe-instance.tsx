@@ -625,7 +625,6 @@ export function McpAppIframeInstance({
     return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
   }, []);
 
-  // Push live theme / locale / displayMode updates without remounting the iframe.
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge || !initializedRef.current) {
@@ -646,7 +645,6 @@ export function McpAppIframeInstance({
     bridge.setHostContext(context);
   }, [buildHostContextFor, displayMode, i18n.language, resolvedDark, runtime.hostKind]);
 
-  // Push tool input / result updates when streaming completes.
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge || !initializedRef.current) {

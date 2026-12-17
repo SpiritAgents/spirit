@@ -1,31 +1,21 @@
 import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
 
-/** A section shows at most this many rows; the rest collapse behind the see-more entry. */
 export const MARKETPLACE_SECTION_VISIBLE_LIMIT = 6;
 
-/** The see-more entry names — and stacks the icons of — at most this many hidden rows. */
 export const MARKETPLACE_SECTION_NAMED_LIMIT = 3;
 
 export interface MarketplaceSectionTruncation {
-  /** Rows rendered while collapsed; the full list when it fits the limit. */
   visible: DesktopMarketplaceCatalogEntry[];
-  /** Rows behind the see-more entry while collapsed; empty when nothing is truncated. */
   hidden: DesktopMarketplaceCatalogEntry[];
   /**
    * The hidden rows the entry names and stacks icons for — the same items in
    * the same order, so the stacked icons always match the label.
    */
   named: DesktopMarketplaceCatalogEntry[];
-  /** Hidden rows beyond the named ones; 0 means the label names everything hidden. */
   restCount: number;
 }
 
-/**
- * Split a marketplace section into the rows shown while collapsed and the
- * rows behind its see-more entry. The entry label names `named` and adds
- * "and N more" only when `restCount` is non-zero — a single hidden row reads
- * "See {name}" with one icon, no stack.
- */
+// The see-more label and icon stack use the same leading subset of hidden rows.
 export function truncateMarketplaceSection(
   items: readonly DesktopMarketplaceCatalogEntry[],
 ): MarketplaceSectionTruncation {

@@ -279,7 +279,6 @@ describe("useDesktopKeyboardShortcuts", () => {
     expect(subscribeOpenSettings).toHaveBeenCalledTimes(1);
     expect(subscribeUiLayoutZoom).toHaveBeenCalledTimes(1);
 
-    // Shortcuts and IPC events invoke the latest callbacks, not stale ones.
     fireEvent.keyDown(document.body, { key: "n", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "[", code: "BracketLeft", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "=", ctrlKey: true });
@@ -318,14 +317,12 @@ describe("useDesktopKeyboardShortcuts", () => {
       </WorkspaceToolsChromeProvider>,
     );
 
-    // Open workspace tools via Mod+Alt+B, then activate workspace panel region via pointerdown.
     fireEvent.keyDown(window, { code: "KeyB", ctrlKey: true, altKey: true });
     fireEvent.pointerDown(panel);
     fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
     expect(onFocusWorkspaceToolTab).toHaveBeenCalledWith("tab-1");
     onFocusWorkspaceToolTab.mockClear();
 
-    // Toggle disabled -> cleanup must reset workspace panel region state.
     rerender(
       <WorkspaceToolsChromeProvider>
         <Harness {...props} disabled />

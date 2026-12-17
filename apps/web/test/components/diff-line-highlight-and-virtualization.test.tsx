@@ -159,7 +159,6 @@ test("UnifiedDiffCodeView renders small diffs (<=100 lines) directly and virtual
   expect(initialRenderedRows.length).toBeLessThan(120);
   expect(largeRender.container.querySelector('[data-diff-virtual-spacer="bottom"]')).not.toBeNull();
 
-  // Scrolling down updates the virtualized slice and renders a top spacer.
   const viewport = largeRender.getByTestId("scroll-viewport");
   Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 360 });
   Object.defineProperty(viewport, "scrollTop", { configurable: true, writable: true, value: 3600 });

@@ -75,7 +75,6 @@ export function initTaskRunService(nextDeps: TaskRunServiceDeps): () => void {
   };
 }
 
-/** Test-only escape hatch. */
 export function resetTaskRunService(): void {
   deps = undefined;
   coordinator = undefined;

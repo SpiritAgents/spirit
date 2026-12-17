@@ -2,9 +2,9 @@
 
 import "../components/setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   composerAttachmentViewFromPath,
@@ -22,10 +22,6 @@ function createDeferred<T>() {
   });
   return { promise, resolve, reject };
 }
-
-afterEach(() => {
-  cleanup();
-});
 
 describe("useLocalFileAttachmentPreviews", () => {
   test("does not storm-refetch when caller passes an inline setAttachments wrapper across re-renders", async () => {
@@ -54,7 +50,6 @@ describe("useLocalFileAttachmentPreviews", () => {
     const { rerender } = render(<Harness tick={0} />);
     expect(reader).toHaveBeenCalledTimes(1);
 
-    // Re-render many times while request is in flight.
     for (let tick = 1; tick <= 5; tick += 1) {
       rerender(<Harness tick={tick} />);
     }
@@ -93,7 +88,6 @@ describe("useLocalFileAttachmentPreviews", () => {
     render(<Harness />);
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // First image finishes while second is still in-flight.
     await act(async () => {
       deferredA.resolve("data:image/png;base64,AAA");
       await deferredA.promise;
@@ -101,10 +95,8 @@ describe("useLocalFileAttachmentPreviews", () => {
 
     expect(latestAttachments[0]?.previewDataUrl).toBe("data:image/png;base64,AAA");
     expect(latestAttachments[1]?.previewDataUrl).toBeNull();
-    // Second image must NOT be re-fetched when state updates for the first image.
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // Second image finishes and still populates its preview cleanly.
     await act(async () => {
       deferredB.resolve("data:image/png;base64,BBB");
       await deferredB.promise;
@@ -152,12 +144,10 @@ describe("useLocalFileAttachmentPreviews", () => {
     rerender(<Harness tick={1} />);
     rerender(<Harness tick={2} />);
 
-    // null-fail.png must only have been requested once, not retried on sibling update or rerender.
     expect(
       reader.mock.calls.filter(([filePath]) => filePath === "/workspace/null-fail.png"),
     ).toHaveLength(1);
 
-    // Removing and re-attaching the previously failed path allows a fresh retry.
     act(() => {
       setAttachmentsRef((current) =>
         current.filter((item) => item.path !== "/workspace/null-fail.png"),
@@ -209,19 +199,16 @@ describe("useLocalFileAttachmentPreviews", () => {
     render(<Harness />);
     expect(reader).toHaveBeenCalledTimes(2);
 
-    // Remove both attachments while their initial preview reads are still in flight.
     act(() => {
       setAttachmentsRef([]);
     });
 
-    // Both in-flight reads now fail (one resolves null, one rejects).
     await act(async () => {
       nullDeferred.resolve(null);
       rejectDeferred.reject(new Error("Transient read failure"));
       await Promise.allSettled([nullDeferred.promise, rejectDeferred.promise]);
     });
 
-    // Re-attaching both paths must trigger fresh preview reads instead of being stuck in failedPathsRef.
     act(() => {
       setAttachmentsRef([
         composerAttachmentViewFromPath("/workspace/remove-during-null.png"),

@@ -54,7 +54,6 @@ function clampShape(
   };
 }
 
-/** Derive a shape in viewport-relative coordinates from the viewport and element rects */
 export function conversationScrollOccludeShapeFromRects(
   viewportRect: DOMRectReadOnly,
   elementRect: DOMRectReadOnly,
@@ -84,7 +83,6 @@ export function readElementUniformBorderRadius(element: HTMLElement): number {
   );
 }
 
-/** Take only the top corner radii (TODO: rounded top, square bottom) */
 export function readElementTopBorderRadius(element: HTMLElement): number {
   const style = getComputedStyle(element);
   return Math.max(
@@ -110,7 +108,6 @@ function shapeToSvg(shape: ConversationScrollOccludeShape): string {
     const xR = (shape.x + r).toFixed(2);
     const xWR = (shape.x + shape.width - r).toFixed(2);
     const yR = (shape.y + r).toFixed(2);
-    // Rounded top, square bottom
     return `<path d="M${x},${yR} A${rStr},${rStr} 0 0 1 ${xR},${y} H${xWR} A${rStr},${rStr} 0 0 1 ${x2},${yR} V${y2} H${x} Z" fill="black"/>`;
   }
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${shape.rx.toFixed(2)}" ry="${shape.ry.toFixed(2)}" fill="black"/>`;

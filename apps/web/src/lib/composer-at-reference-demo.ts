@@ -1,5 +1,3 @@
-/** Builder for Composer @ reference menu (files + session drill-in). */
-
 import type { SessionListItem } from "@spiritagent/api/types";
 
 export const AT_REFERENCE_EMPTY_QUERY_FILE_LIMIT = 3;

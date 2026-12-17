@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { MarketplaceInstalledExtensionActions } from "@/components/marketplace-installed-extension-actions";
 import type {
@@ -30,10 +30,6 @@ function makeInstalledEntry(
     ...(authorizations ? { authorizations } : {}),
   } as DesktopMarketplaceCatalogEntry;
 }
-
-afterEach(() => {
-  cleanup();
-});
 
 describe("MarketplaceInstalledExtensionActions authorization tri-state", () => {
   test("hides Authorize button while configured is undefined (cold-start metadata-only warmup)", async () => {

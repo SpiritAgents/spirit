@@ -3,7 +3,6 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export type TurnContinuePresentation = {
   continuableMessage: ConversationMessageSnapshot;
-  /** List index where the turn action toolbar (Continue / Fork) should render. */
   showContinueAtIndex: number;
 };
 

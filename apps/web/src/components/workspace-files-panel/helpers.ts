@@ -69,7 +69,6 @@ export function collectAncestorDirectories(relativePath: string): string[] {
   return directories;
 }
 
-/** On rename focus, preselects the file name body without the last extension (e.g. App.tsx → App). */
 export function focusRenameInput(input: HTMLInputElement, filename: string): void {
   input.focus({ preventScroll: true });
   const lastDot = filename.lastIndexOf(".");

@@ -96,7 +96,6 @@ describe("mcp-apps pane state and layout math", () => {
     const second = computeInitialPipRect(viewport, first, [first]);
     expect(second).toEqual({ x: 780, y: 360, width: 380, height: 320 });
 
-    // Drag clamps safely within viewport margins.
     expect(movePipRect(first, -2000, -2000, viewport)).toEqual({
       x: 8,
       y: 8,
@@ -121,7 +120,6 @@ describe("mcp-apps pane state and layout math", () => {
     expect(pinnedTop.y).toBe(8);
     expect(pinnedTop.y + pinnedTop.height).toBe(start.y + start.height);
 
-    // East and south edges clamp to min size and viewport border.
     const minE = resizePipRect(start, "e", -500, 0, viewport);
     expect(minE.width).toBe(MCP_APP_PIP_MIN_WIDTH_PX);
     const maxE = resizePipRect(start, "e", 2000, 0, viewport);
@@ -212,24 +210,22 @@ describe("mcp-apps pane state and layout math", () => {
     atomicMoveNode(targetWithMoveBefore, moved);
     expect(calls).toEqual([["moveBefore", moved, null]]);
 
-    // No-op when already in targetParent.
     atomicMoveNode(targetWithMoveBefore, moved);
     expect(calls).toHaveLength(1);
 
-    // Falls back to appendChild when node is not connected yet or browser lacks moveBefore.
     const disconnected = { parentNode: null, isConnected: false };
     atomicMoveNode(targetWithMoveBefore, disconnected);
     expect(calls[1]).toEqual(["appendChild", disconnected]);
 
-    const legacyTarget = {
+    const appendOnlyTarget = {
       isConnected: true,
       appendChild(node) {
-        calls.push(["legacyAppendChild", node]);
-        node.parentNode = legacyTarget;
+        calls.push(["appendChildFallback", node]);
+        node.parentNode = appendOnlyTarget;
       },
     };
-    atomicMoveNode(legacyTarget, moved);
-    expect(calls[2]).toEqual(["legacyAppendChild", moved]);
+    atomicMoveNode(appendOnlyTarget, moved);
+    expect(calls[2]).toEqual(["appendChildFallback", moved]);
   });
 
   it("keeps MCP App tool messages uncollapsed outside process groups", () => {

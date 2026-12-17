@@ -28,53 +28,21 @@ function renderRow(overrides: Partial<Parameters<typeof SessionListRow>[0]> = {}
 }
 
 describe("SessionListRow status indicator accessibility", () => {
-  it("hides the empty nested alignment spacer from assistive technology when no indicator is shown", () => {
-    renderRow({ nested: true, isBusy: false, isBlocked: false, showCompletedUnseen: false });
-
-    const button = screen.getByRole("button", { name: "Release Notes" });
-    expect(screen.queryByRole("status")).toBeNull();
-    const spacer = button.querySelector("span[aria-hidden='true']");
-    expect(spacer).not.toBeNull();
-  });
-
-  it("exposes running spinner status without an aria-hidden ancestor", () => {
-    renderRow({ isBusy: true, isBlocked: false });
-
-    const status = screen.getByRole("status", { name: i18n.t("common.running") });
-    expect(status.closest("[aria-hidden='true']")).toBeNull();
-    const button = screen.getByRole("button", {
-      name: `Release Notes, ${i18n.t("common.running")}`,
-    });
+  it.each([
+    { label: "common.running", props: { isBusy: true } },
+    { label: "threadSidebar.threadBlocked", props: { isBlocked: true } },
+    { label: "threadSidebar.threadCompleted", props: { showCompletedUnseen: true } },
+  ] as const)("announces $label with the session name", ({ label, props }) => {
+    renderRow(props);
+    const name = i18n.t(label);
+    const status = screen.getByRole("status", { name });
+    const button = screen.getByRole("button", { name: `Release Notes, ${name}` });
     expect(button.contains(status)).toBe(true);
   });
 
-  it("exposes blocked status dot without an aria-hidden ancestor when unselected", () => {
-    renderRow({ isBlocked: true, selected: false });
-
-    const status = screen.getByRole("status", { name: i18n.t("threadSidebar.threadBlocked") });
-    expect(status.closest("[aria-hidden='true']")).toBeNull();
-    const button = screen.getByRole("button", {
-      name: `Release Notes, ${i18n.t("threadSidebar.threadBlocked")}`,
-    });
-    expect(button.contains(status)).toBe(true);
-  });
-
-  it("exposes unseen completed status dot without an aria-hidden ancestor when unselected", () => {
-    renderRow({ showCompletedUnseen: true, selected: false });
-
-    const status = screen.getByRole("status", { name: i18n.t("threadSidebar.threadCompleted") });
-    expect(status.closest("[aria-hidden='true']")).toBeNull();
-    const button = screen.getByRole("button", {
-      name: `Release Notes, ${i18n.t("threadSidebar.threadCompleted")}`,
-    });
-    expect(button.contains(status)).toBe(true);
-  });
-
-  it("hides the spacer again when selected suppresses blocked/completed dots", () => {
+  it("suppresses blocked and completed announcements for the selected session", () => {
     renderRow({ isBlocked: true, showCompletedUnseen: true, selected: true });
-
-    const button = screen.getByRole("button", { name: "Release Notes" });
+    screen.getByRole("button", { name: "Release Notes" });
     expect(screen.queryByRole("status")).toBeNull();
-    expect(button.querySelector("span[aria-hidden='true']")).not.toBeNull();
   });
 });

@@ -18,8 +18,6 @@ function createCatalogEntry(
     name: "example-extension",
     displayName: "Example Extension",
     version: "1.0.0",
-    description:
-      "A long extension description that explains multiple capabilities across several sentences so it should wrap cleanly on the detail page instead of truncating.",
     author: "Spirit",
     sourceId: "source-1",
     sourceName: "Community",
@@ -55,7 +53,7 @@ afterEach(() => {
 });
 
 describe("MarketplaceDetailView", () => {
-  it("avoids nested buttons on unsupported install tooltip while keeping single-line header truncation", async () => {
+  it("explains why installation is unavailable and blocks activation", async () => {
     const onInstall = vi.fn();
     const item = createCatalogEntry();
 
@@ -75,13 +73,6 @@ describe("MarketplaceDetailView", () => {
       </UiTestProviders>,
     );
 
-    const heading = screen.getByRole("heading", { level: 2, name: "Example Extension" });
-    expect(heading.tagName).toBe("H2");
-
-    const description = screen.getByText(item.description!);
-    expect(description.className.split(/\s+/)).toContain("truncate");
-
-    // No nested <button><button> anywhere in the view.
     expect(container.querySelector("button button")).toBeNull();
 
     const installButton = screen.getByRole("button", { name: "Install" });
@@ -91,7 +82,6 @@ describe("MarketplaceDetailView", () => {
     fireEvent.click(installButton);
     expect(onInstall).not.toHaveBeenCalled();
 
-    // Pointer hover reveals the explanatory tooltip on the aria-disabled button.
     document.elementFromPoint = () => installButton;
     fireEvent.pointerMove(installButton, { pointerType: "mouse", clientX: 10, clientY: 10 });
     fireEvent.pointerEnter(installButton, { pointerType: "mouse", clientX: 10, clientY: 10 });

@@ -39,7 +39,6 @@ function activateTerminalLink(event: MouseEvent, uri: string): void {
   openTerminalLink(uri);
 }
 
-/** Enables URL detection and OSC 8 hyperlinks for the integrated terminal (requires Ctrl/Cmd+click). */
 export function configureWorkspaceTerminalLinks(term: Terminal): void {
   term.options.linkHandler = {
     activate: (event, text) => {

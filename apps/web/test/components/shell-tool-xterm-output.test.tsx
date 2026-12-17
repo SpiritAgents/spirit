@@ -221,7 +221,6 @@ test("streams >512KB incremental appends with zero term.reset() calls and writes
   expect(term.resetCount).toBe(0);
   expect(term.writes).toEqual([chunkA, chunkB]);
 
-  // Crossing well past 512KB must continue appending only the delta with zero resets.
   rerender(<ShellToolXtermOutput text={chunkA + chunkB + chunkC} followTail />);
   expect(term.resetCount).toBe(0);
   expect(term.writes).toEqual([chunkA, chunkB, chunkC]);
@@ -257,10 +256,8 @@ test("resets terminal on genuine content replacement after >512KB output", () =>
 test("coalesces ResizeObserver and write fit() calls into a single RAF and cancels pending RAF on unmount", () => {
   const { rerender, unmount } = render(<ShellToolXtermOutput text="line 1\n" followTail />);
   const fitAddon = fitInstances[0]!;
-  // Initial mount runs fit() once synchronously.
   expect(fitAddon.fitCount).toBe(1);
 
-  // Multiple rapid resizes and writes within the same frame coalesce to 1 scheduled RAF.
   act(() => {
     for (const cb of resizeCallbacks) {
       cb();
@@ -278,7 +275,6 @@ test("coalesces ResizeObserver and write fit() calls into a single RAF and cance
   });
   expect(fitAddon.fitCount).toBe(2);
 
-  // Trigger another resize and unmount before the next frame fires.
   act(() => {
     for (const cb of resizeCallbacks) {
       cb();
@@ -344,7 +340,6 @@ test("pauses followTail when dragging the scrollbar upward and resumes after ret
   term.buffer.active.baseY = 50;
   term.buffer.active.viewportY = 50;
 
-  // User drags the scrollbar upward away from the bottom.
   act(() => {
     fireEvent.pointerDown(host, { button: 0, pointerType: "mouse" });
     term.buffer.active.viewportY = 30;
@@ -357,7 +352,6 @@ test("pauses followTail when dragging the scrollbar upward and resumes after ret
   });
   expect(term.scrollToBottomCount).toBe(1);
 
-  // Returning to the bottom re-arms followTail.
   act(() => {
     term.buffer.active.viewportY = 50;
     term.emitScroll();
@@ -394,7 +388,6 @@ test("pauses followTail on PageUp keyboard scroll without releasing on programma
   });
   expect(term.scrollToBottomCount).toBe(2);
 
-  // Keyboard PageUp moves viewport upward and pauses followTail.
   term.buffer.active.baseY = 55;
   term.buffer.active.viewportY = 55;
   act(() => {

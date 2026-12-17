@@ -171,11 +171,9 @@ describe("useAutomationRuntime", () => {
       trigger: "folderOpen",
     });
 
-    // Clearing workspaceRoot immediately clears stale taskMenuItems.
     rerender(<Harness workspaceRoot={undefined} />);
     expect(latestItems).toEqual([]);
 
-    // Switching to another workspace keeps taskMenuItems empty until the new list resolves.
     rerender(<Harness workspaceRoot="/workspace/beta" />);
     expect(latestItems).toEqual([]);
 

@@ -268,7 +268,6 @@ export function useProviderHeadlessAuth({
     cancelRunningAuth();
   });
 
-  // Auto-launch headless authorization immediately when no required pre-fields exist
   useEffect(() => {
     if (!open || !autoStartAuth || phase !== "auth") {
       return;
@@ -279,7 +278,6 @@ export function useProviderHeadlessAuth({
     };
   }, [autoStartAuth, open, phase]);
 
-  // Cancel any in-flight auth session when dialog closes or unmounts
   useEffect(() => {
     if (!open) {
       return;

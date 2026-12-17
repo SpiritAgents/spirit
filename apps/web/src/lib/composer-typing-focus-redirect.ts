@@ -1,15 +1,6 @@
-/**
- * Decision logic for redirecting pane typing focus into the composer.
- *
- * Background: whether an IME (e.g. pinyin) takes over a keystroke is already decided when
- * the key event reaches the app (Chromium performs IME dispatch in the browser process,
- * before the renderer's keydown). So focusing or injecting characters only inside keydown
- * means the first character never reaches the IME candidate window. The correct approach is
- * to move DOM focus into the composer as early as possible (pre-focus on click); the keydown
- * redirect is only a fallback, and it must only focus without intercepting the default
- * behavior, letting the native key pipeline deliver the character into the just-focused
- * contenteditable.
- */
+// Chromium dispatches IME input before the renderer receives keydown. Focus
+// the composer on click so the IME sees the first character. The keydown
+// fallback moves focus and lets the native input pipeline deliver the key.
 
 /** Do not redirect when the target is itself editable or activatable: buttons/links/menu items must keep their Enter/Space semantics. */
 export const TYPING_FOCUS_REDIRECT_INTERACTIVE_SELECTOR = [
@@ -43,7 +34,6 @@ export type TypingFocusRedirectKeyEvent = Pick<
   target: EventTarget | null;
 };
 
-/** The target is an editable element (including the composer itself and the hidden textareas of xterm/monaco). */
 export function isTypingFocusRedirectEditableTarget(target: TargetLike): boolean {
   if (!target) {
     return false;

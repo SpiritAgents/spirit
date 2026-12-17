@@ -65,12 +65,10 @@ describe("useWorkspaceFileIndex effect cleanup and callback stability", () => {
     expect(primeA).toHaveBeenCalledTimes(1);
     expect(getA).toHaveBeenCalledTimes(1);
 
-    // Passing fresh callback references must NOT restart polling or re-prime.
     rerender(<Harness prime={primeB} get={getB} />);
     expect(primeA).toHaveBeenCalledTimes(1);
     expect(primeB).not.toHaveBeenCalled();
 
-    // Unmounting must cancel the pending 50ms sleep timer cleanly.
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
@@ -105,7 +103,6 @@ describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () 
       </UiTestProviders>,
     );
 
-    // Initial empty mount must not schedule debounce timers or fire session null.
     expect(vi.getTimerCount()).toBe(0);
     expect(sessionA).not.toHaveBeenCalled();
 
@@ -119,7 +116,6 @@ describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () 
     expect(searchWorkspaceContent).toHaveBeenCalledTimes(1);
     expect(sessionA).toHaveBeenCalledTimes(1);
 
-    // Changing onSearchSessionChange identity must NOT re-run searchWorkspaceContent.
     rerender(
       <UiTestProviders>
         <TooltipProvider>
@@ -137,7 +133,6 @@ describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () 
     });
     expect(searchWorkspaceContent).toHaveBeenCalledTimes(1);
 
-    // Clearing the query resets session immediately (0ms, no debounce delay).
     fireEvent.change(input, { target: { value: "" } });
     expect(sessionB).toHaveBeenCalledWith(null);
     expect(vi.getTimerCount()).toBe(0);

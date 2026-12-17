@@ -3,7 +3,6 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 /** UI-only demo ids — negative, never persisted. */
 export const LONG_CONVERSATION_LIST_DEMO_ID_BASE = -930_000;
 
-/** Turn count for the perf harness (user + thinking + tools + assistant body per turn). */
 export const LONG_CONVERSATION_LIST_DEMO_TURN_COUNT = 80;
 
 const TOOL_SEQUENCE = ["read_file", "grep", "glob", "shell", "apply_patch"] as const;

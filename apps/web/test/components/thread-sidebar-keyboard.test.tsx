@@ -249,7 +249,6 @@ test("Shift+F10 and ContextMenu key open the row context menu on focused session
   });
   expect(document.activeElement).toBe(pinnedAlpha);
 
-  // Opening via Shift+F10 works without adding visible overflow buttons.
   fireEvent.keyDown(pinnedAlpha, { key: "F10", shiftKey: true });
 
   const unpinItem = await screen.findByRole("menuitem", { name: "Unpin" });
@@ -259,7 +258,6 @@ test("Shift+F10 and ContextMenu key open the row context menu on focused session
   fireEvent.click(unpinItem);
   expect(onTogglePinSession).toHaveBeenCalledWith("pinned-1", false);
 
-  // ContextMenu key also opens the workspace group context menu.
   const workspaceRow = screen.getByRole("button", { name: "alpha" });
   act(() => {
     workspaceRow.focus();

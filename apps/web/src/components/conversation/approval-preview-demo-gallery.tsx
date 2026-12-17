@@ -51,11 +51,6 @@ export function ApprovalPreviewDemoGallery({
   );
 }
 
-/**
- * The real interactive questions form driven by the demo fixture. Submitting resolves the drafts
- * through the same Q/A resolver the message-list card uses; skipping shows the runtime's
- * `{"status":"skipped"}` output, exactly what the completed card would fall back to.
- */
 function ApprovalPreviewDemoQuestionsCard({ useTranslucency }: { useTranslucency: boolean }) {
   const pendingQuestions = useMemo(() => buildApprovalPreviewDemoQuestions(), []);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});

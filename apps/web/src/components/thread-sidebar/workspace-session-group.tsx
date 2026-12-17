@@ -201,7 +201,6 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     draggable={workspaceNewThreadDragEnabled}
                     className={cn(
                       "me-0.5 size-6 shrink-0 focus-visible:ring-2 focus-visible:ring-inset",
-                      // Visibility keeps keyboard/tooltip anchors in-flow without fading.
                       workspaceRowHovered || plusTooltipAnchorLocked
                         ? "pointer-events-auto visible"
                         : "pointer-events-none invisible group-hover/workspace-row:pointer-events-auto group-hover/workspace-row:visible group-focus-within/workspace-row:pointer-events-auto group-focus-within/workspace-row:visible",

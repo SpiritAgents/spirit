@@ -15,7 +15,6 @@ import {
 import { cn } from "@spiritagent/ui/cn";
 import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
-/** Row layout dedicated to the Agents panel (grid); unlike the flex SettingsRow of the appearance and other panels. */
 export function AgentsSettingsRow({
   label,
   description,

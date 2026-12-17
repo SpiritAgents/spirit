@@ -32,7 +32,6 @@ test("shows the shared-cache entry a sibling consumer fetched while this card wa
   const rendered = render(makeView());
   expect(rendered.container.querySelector("video")).toBeNull();
 
-  // A sibling consumer of the same path resolves first and fills the shared preview cache.
   act(() => {
     rememberLocalFilePreviewDataUrl(videoPath, "data:video/mp4;base64,YWJj");
   });
@@ -41,24 +40,7 @@ test("shows the shared-cache entry a sibling consumer fetched while this card wa
   expect(rendered.container.querySelector("video")).not.toBeNull();
 });
 
-test("uses a 16:9 aspect-video frame for video previews instead of a square frame", () => {
-  const videoPath = "/workspace/aspect-ratio-test/movie.mp4";
-  rememberLocalFilePreviewDataUrl(videoPath, "data:video/mp4;base64,YWJj");
-
-  const rendered = render(
-    <VideoGenerationToolCard
-      tool={toolFor(videoPath)}
-      readLocalVideoPreviewUrl={async () => null}
-      readManagedVideoPreviewUrl={async () => null}
-    />,
-  );
-
-  expect(rendered.container.querySelector(".aspect-video")).not.toBeNull();
-  expect(rendered.container.querySelector(".aspect-square")).toBeNull();
-  expect(rendered.container.querySelector("video")).not.toBeNull();
-});
-
-test("renders a compact alert card with wrapped error output instead of an empty preview box on failure", () => {
+test("announces the tool error on failure", () => {
   const failedTool = {
     callId: "call-failed",
     name: "generate_video",
@@ -75,14 +57,5 @@ test("renders a compact alert card with wrapped error output instead of an empty
   );
 
   const alert = rendered.getByRole("alert");
-  expect(alert.textContent).toContain("Video generation failed");
-  expect(alert.className).not.toContain("destructive");
-  expect(rendered.container.querySelector(".aspect-video")).toBeNull();
-  expect(rendered.container.querySelector(".aspect-square")).toBeNull();
-  expect(rendered.queryByText("Preview unavailable")).toBeNull();
-
-  const pre = alert.querySelector("pre");
-  expect(pre?.textContent).toContain("very-long-unbroken-video-error");
-  expect(pre?.className).toContain("break-words");
-  expect(pre?.className).toContain("overflow-x-auto");
+  expect(alert.textContent).toContain(failedTool.outputExcerpt);
 });

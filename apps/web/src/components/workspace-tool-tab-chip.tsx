@@ -17,7 +17,6 @@ type WorkspaceToolTabChipProps = {
   onClose: (tabId: string) => void;
 };
 
-/** One Toggle surface around separate tab selection and close buttons. */
 export function WorkspaceToolTabChip({
   tab,
   icon: Icon,

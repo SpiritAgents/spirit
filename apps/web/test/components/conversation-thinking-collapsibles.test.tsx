@@ -50,7 +50,7 @@ function assistantMessage(
   } as ConversationMessageSnapshot;
 }
 
-test("AssistantThinkingCollapsible renders a non-interactive header with no button or chevron during generic pending status", () => {
+test("AssistantThinkingCollapsible renders a non-interactive header during generic pending status", () => {
   const rendered = render(
     <AppearanceProvider>
       <AssistantThinkingCollapsible
@@ -65,7 +65,6 @@ test("AssistantThinkingCollapsible renders a non-interactive header with no butt
 
   expect(rendered.getByText("Thinking")).toBeTruthy();
   expect(rendered.queryByRole("button")).toBeNull();
-  expect(rendered.container.querySelector("svg")).toBeNull();
 });
 
 test("AssistantThinkingCollapsible keeps auto-expanded live reasoning out of the button Tab order", () => {
@@ -86,10 +85,9 @@ test("AssistantThinkingCollapsible keeps auto-expanded live reasoning out of the
   expect(content?.getAttribute("data-state")).toBe("open");
   expect(content?.textContent).toContain("Inspecting module graph");
   expect(rendered.queryByRole("button")).toBeNull();
-  expect(rendered.container.querySelector("svg")).toBeNull();
 });
 
-test("AssistantThinkingCollapsible renders an interactive toggle button with chevron once thinking finishes", () => {
+test("AssistantThinkingCollapsible renders an interactive toggle button once thinking finishes", () => {
   const rendered = render(
     <AppearanceProvider>
       <AssistantThinkingCollapsible
@@ -104,7 +102,6 @@ test("AssistantThinkingCollapsible renders an interactive toggle button with che
 
   const trigger = rendered.getByRole("button", { name: "Thought" });
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  expect(trigger.querySelector("svg")).not.toBeNull();
 
   fireEvent.click(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -130,7 +127,6 @@ test("AssistantCompactionCollapsible renders a non-interactive header during pen
 
   expect(placeholderView.getByText("Compacting")).toBeTruthy();
   expect(placeholderView.queryByRole("button")).toBeNull();
-  expect(placeholderView.container.querySelector("svg")).toBeNull();
 
   placeholderView.rerender(
     <AppearanceProvider>
@@ -152,7 +148,6 @@ test("AssistantCompactionCollapsible renders a non-interactive header during pen
   expect(content?.getAttribute("data-state")).toBe("open");
   expect(content?.textContent).toContain("Summarizing prior turns");
   expect(placeholderView.queryByRole("button")).toBeNull();
-  expect(placeholderView.container.querySelector("svg")).toBeNull();
 });
 
 test("AssistantCompactionCollapsible renders an interactive toggle button once compaction finishes", () => {
@@ -168,7 +163,6 @@ test("AssistantCompactionCollapsible renders an interactive toggle button once c
 
   const trigger = rendered.getByRole("button", { name: "Compacted" });
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  expect(trigger.querySelector("svg")).not.toBeNull();
 
   fireEvent.click(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("true");

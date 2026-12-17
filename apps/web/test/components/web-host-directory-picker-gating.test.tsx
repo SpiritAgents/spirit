@@ -24,8 +24,8 @@ if (typeof globalThis.IntersectionObserver === "undefined") {
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { MarketplaceView } from "@/components/marketplace-view";
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
@@ -34,10 +34,6 @@ import i18n from "@/lib/i18n";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-});
-
-afterEach(() => {
-  cleanup();
 });
 
 test("MarketplaceView opens Add Marketplace URL dialog directly when native directory picker is unavailable", async () => {
