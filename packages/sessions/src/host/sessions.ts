@@ -9,7 +9,7 @@ import {
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
-  validateTimelineSnapshotV2,
+  validateTimelineSnapshot,
 } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 
@@ -161,8 +161,12 @@ export function storedSessionListItem(item: StoredSessionListItem): SessionListI
 /** Bundle state of a session loaded from the daemon. */
 export function restoreStoredSessionState(document: StoredSessionDocument): RestoredSessionState {
   const timeline = document.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
-  validateTimelineSnapshotV2(timeline);
-  const messages = timelinePersistedSnapshotToMessages(timeline);
+  validateTimelineSnapshot(timeline);
+  // Background views do not attach a runtime. Show the daemon's projection until
+  // attachment replaces it with the stored baseline and replays the journal.
+  const messages = timeline.length
+    ? timelinePersistedSnapshotToMessages(timeline)
+    : cloneConversationMessages(document.projectedMessages ?? []);
   const activePlanPath =
     document.activePlanPath?.trim() || extractActivePlanPathFromLlmHistory(document.llmHistory);
   const clientState = (document.clientState ?? {}) as SessionClientState;
@@ -173,7 +177,9 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
   >;
   return {
     messages,
-    desktopMessageTimeline: hydrateTimelineSnapshotFromPersistence(timeline),
+    ...(timeline.length
+      ? { desktopMessageTimeline: hydrateTimelineSnapshotFromPersistence(timeline) }
+      : {}),
     activeSession: {
       sessionId: document.sessionId,
       displayName: document.displayName,

@@ -5,7 +5,7 @@ import {
   ChatSessionSchemaError,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
-  validateTimelineSnapshotV2,
+  validateTimelineSnapshot,
 } from "./chat-schema.js";
 
 function toolRow(toolCallId: string) {
@@ -115,15 +115,24 @@ test("normalizeTimelineSnapshotForPersistence omits empty content for tool and t
   assert.equal(rows[2].content, "answer");
 });
 
-test("validateTimelineSnapshotV2 rejects empty assistant-text and legacy content on tool rows", () => {
+test("validateTimelineSnapshot accepts an empty baseline but rejects malformed snapshots and empty turns", () => {
+  assert.doesNotThrow(() => validateTimelineSnapshot([]));
+  assert.throws(() => validateTimelineSnapshot({} as never), ChatSessionSchemaError);
+  assert.throws(
+    () => validateTimelineSnapshot([{ turnId: 1, createdOrder: 0, segments: [] }]),
+    /has no persistable rows/,
+  );
+});
+
+test("validateTimelineSnapshot rejects empty assistant-text and legacy content on tool rows", () => {
   const valid = normalizeTimelineSnapshotForPersistence(
     sampleTurn([thinkingRow("reasoning"), toolRow("call-1"), textRow("answer")]) as any,
   );
-  assert.doesNotThrow(() => validateTimelineSnapshotV2(valid));
+  assert.doesNotThrow(() => validateTimelineSnapshot(valid));
 
   assert.throws(
     () =>
-      validateTimelineSnapshotV2(
+      validateTimelineSnapshot(
         sampleTurn([
           {
             rowId: "row-empty",
@@ -143,7 +152,7 @@ test("validateTimelineSnapshotV2 rejects empty assistant-text and legacy content
 
   assert.throws(
     () =>
-      validateTimelineSnapshotV2(
+      validateTimelineSnapshot(
         sampleTurn([
           {
             ...toolRow("call-1"),

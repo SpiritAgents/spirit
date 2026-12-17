@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { afterEach, test, vi } from "vitest";
 
@@ -65,6 +65,66 @@ test("a draft keeps its ID through the first turn and is listed afterwards", asy
     [[draftId, "Name this session"]],
   );
 });
+
+test.each([false, true])(
+  "switching workspaces during the first turn replays the detached session exactly once (preview: %s)",
+  async (previewFirst) => {
+    let finishTurn!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      finishTurn = resolve;
+    });
+    host = await startDaemonHost({
+      model: async (request) => {
+        if (lastUserText(request).includes("First request")) {
+          await reply;
+          return { text: "First response" };
+        }
+        return { text: "ok" };
+      },
+    });
+    await host.turn("Other conversation");
+    const otherId = activeId(host.snapshot);
+    const workspaceRoot = path.join(host.root, "second");
+    mkdirSync(workspaceRoot);
+    const sessionId = activeId(
+      await host.service.bootstrap({ workspaceRoot, workspaceBinding: "project" }),
+    );
+    try {
+      await host.service.submitUserTurn({ text: "First request" });
+      assert.equal(host.bundle(sessionId).runtime.isBusy(), true);
+      assert.equal(activeId(await host.service.openSession(otherId)), otherId);
+      assert.equal(host.bundle(sessionId), undefined);
+    } finally {
+      finishTurn();
+    }
+    await vi.waitFor(
+      async () => assert.equal((await stored(sessionId)).llmHistory.at(-1)?.role, "assistant"),
+      { timeout: 5_000 },
+    );
+    assert.deepEqual((await stored(sessionId)).desktopMessageTimeline, []);
+
+    const expected = [
+      ["user", "First request"],
+      ["assistant", "First response"],
+    ];
+    if (previewFirst) {
+      const preview = await host.service.openSession(sessionId, { activate: false });
+      assert.deepEqual(conversation(preview), expected);
+      assert.deepEqual((await stored(sessionId)).desktopMessageTimeline, []);
+    }
+    assert.deepEqual(conversation(await host.service.openSession(sessionId)), expected);
+    await host.settle(sessionId);
+    assert.equal((await stored(sessionId)).desktopMessageTimeline.length, 1);
+    await host.restart();
+    assert.deepEqual(conversation(await host.service.openSession(sessionId)), expected);
+    await host.turn("Follow up");
+    assert.deepEqual(conversation(await host.service.poll()), [
+      ...expected,
+      ["user", "Follow up"],
+      ["assistant", "ok"],
+    ]);
+  },
+);
 
 test("a draft that never ran a turn is discarded from the store", async () => {
   host = await startDaemonHost();

@@ -37,7 +37,7 @@ import { resolveEffectivePaneActiveModel } from "@spiritagent/sessions/host/acti
 import {
   hydrateTimelineSnapshotFromPersistence,
   timelinePersistedSnapshotToMessages,
-  validateTimelineSnapshotV2,
+  validateTimelineSnapshot,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/chat-schema";
 import {
@@ -517,9 +517,7 @@ export class RuntimeController {
     restoredPresentation: NonNullable<ReturnType<RemoteDesktopRuntime["takeRestoredPresentation"]>>,
   ): void {
     if (restoredPresentation.timeline) {
-      if (restoredPresentation.timeline.length !== 0) {
-        validateTimelineSnapshotV2(restoredPresentation.timeline);
-      }
+      validateTimelineSnapshot(restoredPresentation.timeline);
       bundle.messages = timelinePersistedSnapshotToMessages(restoredPresentation.timeline);
       bundle.messageTimeline = this.createMessageTimelineFromMessages(
         bundle.messages,

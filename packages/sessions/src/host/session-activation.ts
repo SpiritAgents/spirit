@@ -105,7 +105,9 @@ async function loadSessionBundle(
       ctx.createMessageTimelineFromMessages(messages, timeline),
     );
   if (!bundle.runtime) {
-    markTimelinesPersisted(bundle);
+    if (document.desktopMessageTimeline.length > 0) {
+      markTimelinesPersisted(bundle);
+    }
     markClientStatePersisted(bundle);
   }
   return bundle;

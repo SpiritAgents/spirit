@@ -225,18 +225,16 @@ export function normalizeTimelineSnapshotForPersistence(
   });
 }
 
-function validatePersistedTimelineRowV2(
+function validatePersistedTimelineRow(
   row: PersistedDesktopTimelineRowSnapshot,
   path: string,
 ): void {
   if (row.pending) {
-    throw new ChatSessionSchemaError(`${path}: pending rows are not allowed in chat schema v2`);
+    throw new ChatSessionSchemaError(`${path}: pending rows are not allowed`);
   }
 
   if (ROW_KINDS_WITHOUT_CONTENT.has(row.kind) && row.content !== undefined) {
-    throw new ChatSessionSchemaError(
-      `${path}: ${row.kind} rows must not include content in chat schema v2`,
-    );
+    throw new ChatSessionSchemaError(`${path}: ${row.kind} rows must not include content`);
   }
 
   const tool = normalizeToolBlockSnapshot(row.tool);
@@ -289,11 +287,10 @@ function validatePersistedTimelineRowV2(
   }
 }
 
-export function validateTimelineSnapshotV2(snapshot: PersistedDesktopTimelineTurnSnapshot[]): void {
-  if (!Array.isArray(snapshot) || snapshot.length === 0) {
-    throw new ChatSessionSchemaError(
-      "desktopMessageTimeline must be a non-empty array in chat schema v2",
-    );
+/** The first turn can still be entirely in the daemon's presentation journal. */
+export function validateTimelineSnapshot(snapshot: PersistedDesktopTimelineTurnSnapshot[]): void {
+  if (!Array.isArray(snapshot)) {
+    throw new ChatSessionSchemaError("desktopMessageTimeline must be an array");
   }
 
   snapshot.forEach((turn, turnIndex) => {
@@ -306,11 +303,11 @@ export function validateTimelineSnapshotV2(snapshot: PersistedDesktopTimelineTur
       );
     }
     if (turn.userRow) {
-      validatePersistedTimelineRowV2(turn.userRow, rowPath(turnIndex, undefined, undefined));
+      validatePersistedTimelineRow(turn.userRow, rowPath(turnIndex, undefined, undefined));
     }
     turn.segments.forEach((segment, segmentIndex) => {
       segment.rows.forEach((row, rowIndex) => {
-        validatePersistedTimelineRowV2(row, rowPath(turnIndex, segmentIndex, rowIndex));
+        validatePersistedTimelineRow(row, rowPath(turnIndex, segmentIndex, rowIndex));
       });
     });
     if (!turn.userRow && turn.segments.every((segment) => segment.rows.length === 0)) {
