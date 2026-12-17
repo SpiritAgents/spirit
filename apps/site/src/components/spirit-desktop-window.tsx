@@ -978,6 +978,7 @@ function SpiritDesktopWindowBody({
                   <DesktopConversationPreview
                     workspaceRoot={workspaceRoot}
                     workspaceBinding={workspaceBinding}
+                    currentBranch={currentBranch}
                     availableWorkspaces={availableWorkspaces}
                     onSelectWorkspace={handleSelectWorkspace}
                     onSelectNoWorkspace={handleSelectNoWorkspace}

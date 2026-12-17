@@ -14,6 +14,9 @@ import {
   type ComposerRichInputHandle,
   type RichSegment,
 } from "@spiritagent/ui/composer";
+import { ApprovalLevelMenu, type ApprovalLevel } from "@spiritagent/ui/chrome/approval-level-menu";
+import { BranchSelectMenu } from "@spiritagent/ui/chrome/branch-select-menu";
+import { WorkLocationMenu, type WorkLocationKind } from "@spiritagent/ui/chrome/work-location-menu";
 import {
   deriveWorkspaceLabel,
   sameWorkspacePath,
@@ -82,6 +85,7 @@ export type DemoStaticSnapshot = "defaultEnd";
 type DesktopConversationPreviewProps = {
   workspaceRoot: string;
   workspaceBinding?: DesktopWorkspaceBinding;
+  currentBranch?: string;
   availableWorkspaces: AvailableWorkspace[];
   models: ModelPickerModelProfile[];
   catalogHints?: ModelCatalogHint[];
@@ -187,10 +191,12 @@ const DEMO_TOOL_SUCCESS_DELAY_MS = 2120;
 const DEMO_ASSISTANT_STREAM_START_DELAY_MS = 2380;
 const DEMO_ASSISTANT_STREAM_SPEED_MS = 16;
 const MANUAL_ASSISTANT_RESPONSE_DELAY_MS = 220;
+const PREVIEW_BRANCHES = ["main", "feat/code-mode", "fix/oauth-refresh"] as const;
 
 export function DesktopConversationPreview({
   workspaceRoot,
   workspaceBinding = "project",
+  currentBranch = "main",
   availableWorkspaces,
   models,
   catalogHints,
@@ -226,6 +232,9 @@ export function DesktopConversationPreview({
   const interruptedRef = useRef(false);
   const resumeDemoCycleRef = useRef<(() => void) | null>(null);
   const [composerSegments, setComposerSegments] = useState<RichSegment[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState<string | undefined>(undefined);
+  const [workLocation, setWorkLocation] = useState<WorkLocationKind>("local");
+  const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
   const composer = segmentsToPlainText(composerSegments);
   const setComposer = useCallback(
     (text: string) => setComposerSegments(text ? [{ kind: "text", value: text }] : []),
@@ -401,11 +410,13 @@ export function DesktopConversationPreview({
 
   const handleSelectWorkspace = (nextWorkspaceRoot: string) => {
     takeConversationControl();
+    setSelectedBranch(undefined);
     onSelectWorkspace(nextWorkspaceRoot);
   };
 
   const handleAddWorkspaceClick = () => {
     takeConversationControl();
+    setSelectedBranch(undefined);
     onAddWorkspace();
   };
 
@@ -1020,6 +1031,36 @@ export function DesktopConversationPreview({
   const doodleText = activeWorkspaceLabel
     ? t("app.doodle.doSomethingIn", { workspace: activeWorkspaceLabel })
     : t("app.doodle.letsBuild");
+  const demoBranches = useMemo(
+    () =>
+      PREVIEW_BRANCHES.includes(currentBranch as (typeof PREVIEW_BRANCHES)[number])
+        ? [...PREVIEW_BRANCHES]
+        : [currentBranch, ...PREVIEW_BRANCHES],
+    [currentBranch],
+  );
+  const branchLabels = useMemo(
+    () => ({
+      selectBranch: t("composer.selectBranch"),
+      noBranch: t("error.noBranch"),
+    }),
+    [t],
+  );
+  const workLocationLabels = useMemo(
+    () => ({
+      selectWorkLocation: t("composer.selectWorkLocation"),
+      local: t("composer.workLocationLocal"),
+      newWorktree: t("composer.workLocationNewWorktree"),
+    }),
+    [t],
+  );
+  const approvalLevelLabels = useMemo(
+    () => ({
+      selectApprovalLevel: t("composer.selectApprovalLevel"),
+      defaultLevel: t("composer.approvalDefault"),
+      bypassApproval: t("composer.approvalBypass"),
+    }),
+    [t],
+  );
   const composerPlaceholder = isEmptySession
     ? t("composer.placeholderEmptySession")
     : t("composer.placeholderContinueSession");
@@ -1109,18 +1150,53 @@ export function DesktopConversationPreview({
           ) : null}
 
           {isEmptySession ? (
-            <EmptyStateWorkspaceSelector
-              currentWorkspaceRoot={workspaceRoot}
-              workspaceBinding={workspaceBinding}
-              availableWorkspaces={availableWorkspaces}
-              disabled={busy}
-              onSelectWorkspace={handleSelectWorkspace}
-              onSelectNoWorkspace={() => {
-                stopDemo();
-                onSelectNoWorkspace?.();
-              }}
-              onAddWorkspace={handleAddWorkspaceClick}
-            />
+            <div className="flex flex-wrap items-center gap-1 ps-1">
+              <EmptyStateWorkspaceSelector
+                currentWorkspaceRoot={workspaceRoot}
+                workspaceBinding={workspaceBinding}
+                availableWorkspaces={availableWorkspaces}
+                disabled={busy}
+                onSelectWorkspace={handleSelectWorkspace}
+                onSelectNoWorkspace={() => {
+                  stopDemo();
+                  onSelectNoWorkspace?.();
+                }}
+                onAddWorkspace={handleAddWorkspaceClick}
+              />
+              {workspaceBinding === "project" ? (
+                <>
+                  <BranchSelectMenu
+                    branches={demoBranches}
+                    selectedBranch={selectedBranch}
+                    currentBranch={currentBranch}
+                    labels={branchLabels}
+                    disabled={busy}
+                    onBranchChange={(branch) => {
+                      stopDemo();
+                      setSelectedBranch(branch);
+                    }}
+                  />
+                  <WorkLocationMenu
+                    workLocation={workLocation}
+                    labels={workLocationLabels}
+                    disabled={busy}
+                    onWorkLocationChange={(nextLocation) => {
+                      stopDemo();
+                      setWorkLocation(nextLocation);
+                    }}
+                  />
+                </>
+              ) : null}
+              <ApprovalLevelMenu
+                approvalLevel={approvalLevel}
+                labels={approvalLevelLabels}
+                disabled={busy}
+                onApprovalLevelChange={(nextLevel) => {
+                  stopDemo();
+                  setApprovalLevel(nextLevel);
+                }}
+              />
+            </div>
           ) : null}
 
           <div className="grid gap-1.5">
