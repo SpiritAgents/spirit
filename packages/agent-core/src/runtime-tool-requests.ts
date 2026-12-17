@@ -53,27 +53,20 @@ const subagentRequestSchema = z.object({
   worktree: z.boolean().optional(),
 });
 
-const finishTaskRequestSchema = z.object({
-  name: z.literal("finish_task"),
-  summary: optionalTrimmedString,
-});
-
 const runtimeOwnedToolRequestSchema = z.discriminatedUnion("name", [
   generateImageRequestSchema,
   generateVideoRequestSchema,
   subagentRequestSchema,
-  finishTaskRequestSchema,
 ]);
 
 export type RuntimeOwnedToolRequest =
   | { kind: "generate_image"; request: ImageGenerationRequest }
   | { kind: "generate_video"; request: VideoGenerationRequest }
-  | { kind: "subagent"; request: SubagentRequest }
-  | { kind: "finish_task"; summary: string };
+  | { kind: "subagent"; request: SubagentRequest };
 
 /**
  * Parses a canonical host-parsed tool request if it targets a runtime-owned tool
- * (`generate_image`, `generate_video`, `subagent`, or `finish_task`).
+ * (`generate_image`, `generate_video`, or `subagent`).
  * Returns `undefined` for non-runtime tools or invalid payloads.
  */
 export function parseRuntimeOwnedToolRequest(
@@ -134,11 +127,5 @@ export function parseRuntimeOwnedToolRequest(
         },
       };
     }
-
-    case "finish_task":
-      return {
-        kind: "finish_task",
-        summary: data.summary ?? "",
-      };
   }
 }

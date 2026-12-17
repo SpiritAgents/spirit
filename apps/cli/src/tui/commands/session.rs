@@ -130,25 +130,6 @@ impl TuiShell {
         });
     }
 
-    pub(crate) fn handle_start_implementing_slash(&mut self) {
-        if self.runtime.is_busy() || self.runtime.has_pending_tool_approval() {
-            self.messages.push(ThreadMessage {
-                role: MessageRole::Agent,
-                content: t!("tui.busy.pending_reply").into_owned(),
-                tool_block: None,
-            });
-            return;
-        }
-
-        self.set_input_mode(MainInputMode::Agent);
-        // The turn's user message is the `/start-implementing` row the input
-        // handler appended before dispatching here.
-        let rewind = self.rewind_target_for_last_message();
-        if let Err(err) = self.submit_runtime_action(|runtime| runtime.start_implementing(rewind)) {
-            self.push_agent_message(err.to_string());
-        }
-    }
-
     pub(crate) fn handle_continue_slash(&mut self) {
         if !self.can_continue_last_turn() {
             self.push_agent_message(t!("tui.continue.unavailable").into_owned());
@@ -171,44 +152,6 @@ impl TuiShell {
             }
             Err(err) => {
                 self.push_agent_message(t!("tui.continue.failed", err = err).into_owned());
-            }
-        }
-    }
-
-    pub(crate) fn handle_loop_slash(&mut self, args: &[&str]) {
-        let current = self.runtime.loop_enabled();
-        let next = match args {
-            [] => Some(!current),
-            ["on"] => Some(true),
-            ["off"] => Some(false),
-            ["status"] => {
-                self.push_agent_message(if current {
-                    t!("tui.loop.status_on").into_owned()
-                } else {
-                    t!("tui.loop.status_off").into_owned()
-                });
-                None
-            }
-            _ => {
-                self.push_agent_message(t!("tui.loop.usage").into_owned());
-                None
-            }
-        };
-
-        let Some(enabled) = next else {
-            return;
-        };
-
-        match self.runtime.set_loop_enabled(enabled) {
-            Ok(()) => {
-                self.push_agent_message(if enabled {
-                    t!("tui.loop.enabled").into_owned()
-                } else {
-                    t!("tui.loop.disabled").into_owned()
-                });
-            }
-            Err(err) => {
-                self.push_agent_message(t!("tui.loop.failed", err = err).into_owned());
             }
         }
     }

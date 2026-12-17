@@ -9,32 +9,12 @@ import {
   skillSlashQueryKey,
 } from "@spiritagent/ui/composer";
 
-test("buildSkillSlashSuggestions includes loop command", () => {
-  const suggestions = buildSkillSlashSuggestions("/loop", []);
-  assert.ok(suggestions.some((item) => item.kind === "loop" && item.alias === "/loop"));
-});
-
-test("buildSkillSlashSuggestions filters loop by prefix", () => {
-  const suggestions = buildSkillSlashSuggestions("/lo", []);
-  assert.ok(suggestions.some((item) => item.kind === "loop"));
-  assert.equal(
-    buildSkillSlashSuggestions("/compact", []).some((item) => item.kind === "loop"),
-    false,
-  );
-});
-
-test("buildSkillSlashSuggestions includes plan and ask commands", () => {
-  const suggestions = buildSkillSlashSuggestions("/", []);
-  assert.ok(suggestions.some((item) => item.kind === "plan" && item.alias === "/plan"));
-  assert.ok(suggestions.some((item) => item.kind === "ask" && item.alias === "/ask"));
-});
-
-test("buildSkillSlashSuggestions filters plan by prefix", () => {
-  const suggestions = buildSkillSlashSuggestions("/p", []);
-  assert.ok(suggestions.some((item) => item.kind === "plan"));
-  assert.equal(
-    buildSkillSlashSuggestions("/ask", []).some((item) => item.kind === "plan"),
-    false,
+test("built-in slash suggestions are limited to thread actions", () => {
+  assert.deepEqual(
+    buildSkillSlashSuggestions("/", [])
+      .map((item) => item.kind)
+      .sort(),
+    ["compact", "export-session", "fork", "side-chat"],
   );
 });
 
@@ -66,24 +46,14 @@ test("currentSkillSlashQueryAtCursor matches slash token in middle of text", () 
 });
 
 test("currentSkillSlashQueryAtCursor matches leading slash token", () => {
-  const input = "/loop";
+  const input = "/fork";
   const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
-  assert.deepEqual(query, { start: 0, end: 5, raw: "/loop" });
-});
-
-test("currentSkillSlashQueryAtCursor matches mid-text plan token", () => {
-  const input = "please /plan";
-  const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
-  assert.deepEqual(query, {
-    start: 7,
-    end: 12,
-    raw: "/plan",
-  });
+  assert.deepEqual(query, { start: 0, end: 5, raw: "/fork" });
 });
 
 test("currentSkillSlashQueryAtCursor rejects slash command followed by extra text", () => {
   assert.equal(
-    currentSkillSlashQueryAtCursor("/loop extra", Array.from("/loop extra").length),
+    currentSkillSlashQueryAtCursor("/fork extra", Array.from("/fork extra").length),
     undefined,
   );
   assert.equal(
@@ -93,12 +63,12 @@ test("currentSkillSlashQueryAtCursor rejects slash command followed by extra tex
 });
 
 test("currentSkillSlashQueryAtCursor matches slash token after newline", () => {
-  const input = "hello\n/plan";
+  const input = "hello\n/side";
   const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
   assert.deepEqual(query, {
     start: 6,
     end: 11,
-    raw: "/plan",
+    raw: "/side",
   });
 });
 
@@ -154,7 +124,7 @@ test("isCompactSlashComposerSegments matches chip-only compact composer", async 
   );
   assert.equal(
     isCompactSlashComposerSegments([
-      { kind: "plan" },
+      { kind: "workspaceFile", path: "example.md" },
       { kind: "skill", alias: COMPACT_SLASH_ALIAS },
       { kind: "text", value: " " },
     ]),

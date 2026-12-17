@@ -60,7 +60,6 @@ export type SessionUiState = {
   composerSegments: RichSegment[];
   questionDrafts: Record<string, QuestionDraft>;
   localFilePaths: string[];
-  agentModeChipDismissed: boolean;
 };
 
 export type CheckoutGitBranchResult =
@@ -159,7 +158,6 @@ export function updateConfigFromSettingsForm(
     systemNotifications: s.systemNotifications,
     trayIcon: s.trayIcon,
     onboardingCompleted: s.onboardingCompleted,
-    agentMode: s.agentMode,
     webHost,
     dreams: {
       enabled: s.dreamEnabled,

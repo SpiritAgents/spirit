@@ -70,8 +70,6 @@ pub struct MessageAuxSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finish_task_notice: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error_detail: Option<TurnErrorDetailSnapshot>,
@@ -312,18 +310,13 @@ pub fn assistant_aux_entries(
                 .compaction
                 .clone()
                 .filter(|value| !value.trim().is_empty());
-            let finish_task_notice = aux
-                .finish_task_notice
-                .clone()
-                .filter(|value| !value.trim().is_empty());
-            if thinking.is_none() && compaction.is_none() && finish_task_notice.is_none() {
+            if thinking.is_none() && compaction.is_none() {
                 None
             } else {
                 Some(AssistantAuxArchiveEntry {
                     message_index: *idx,
                     thinking,
                     compaction,
-                    finish_task_notice,
                 })
             }
         })
@@ -341,15 +334,10 @@ fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSn
         .compaction
         .clone()
         .filter(|value| !value.trim().is_empty());
-    let finish_task_notice = aux
-        .finish_task_notice
-        .clone()
-        .filter(|value| !value.trim().is_empty());
     let turn_error = aux.turn_error.filter(|value| *value);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
-        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -358,7 +346,6 @@ fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSn
         Some(MessageAuxSnapshot {
             thinking,
             compaction,
-            finish_task_notice,
             turn_error,
             turn_error_detail,
         })
@@ -374,15 +361,10 @@ fn assistant_aux_data_from_snapshot(snapshot: &MessageAuxSnapshot) -> Option<Ass
         .compaction
         .clone()
         .filter(|value| !value.trim().is_empty());
-    let finish_task_notice = snapshot
-        .finish_task_notice
-        .clone()
-        .filter(|value| !value.trim().is_empty());
     let turn_error = snapshot.turn_error.filter(|value| *value);
     let turn_error_detail = snapshot.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
-        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -391,7 +373,6 @@ fn assistant_aux_data_from_snapshot(snapshot: &MessageAuxSnapshot) -> Option<Ass
         Some(AssistantAuxData {
             thinking,
             compaction,
-            finish_task_notice,
             turn_error,
             turn_error_detail,
         })

@@ -1,5 +1,4 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import { isCompactSlashComposerRequest, isExportSessionSlashInput } from "@spiritagent/ui/composer";
 import type { ComposerDraftStore } from "@/hooks/composer-draft-store";
 import {
@@ -39,7 +38,6 @@ export interface UseSessionRuntimeOptions {
   pendingQuestions: DesktopSnapshot["conversation"]["pendingQuestions"] | null;
   questionDrafts: Record<string, QuestionDraft>;
   setApprovalGuidance: Dispatch<SetStateAction<string>>;
-  setAgentModeChipDismissed: Dispatch<SetStateAction<boolean>>;
 }
 
 export function useSessionRuntime({
@@ -48,13 +46,11 @@ export function useSessionRuntime({
   pendingQuestions,
   questionDrafts,
   setApprovalGuidance,
-  setAgentModeChipDismissed,
 }: UseSessionRuntimeOptions) {
   const {
     api,
     snapshot,
     snapshotRef,
-    settingsRef,
     busyActionRef,
     webViewingSessionId,
     webViewingSessionIdRef,
@@ -64,7 +60,6 @@ export function useSessionRuntime({
     setPaneSendBusySessionId,
     setRuntimeError,
     setQuestionError,
-    setSettings,
     advanceSessionNavigationGeneration,
     applySnapshot,
     refreshSessions,
@@ -152,7 +147,7 @@ export function useSessionRuntime({
           );
           applySnapshot(next);
           if (!slashTargetSessionId) {
-            resetComposerAfterSend(settingsRef.current.agentMode);
+            resetComposerAfterSend();
           }
           setRuntimeError("");
           void refreshSessions();
@@ -177,7 +172,7 @@ export function useSessionRuntime({
           );
           applySnapshot(next);
           if (!slashTargetSessionId) {
-            resetComposerAfterSend(settingsRef.current.agentMode);
+            resetComposerAfterSend();
           }
           setRuntimeError("");
           void refreshSessions();
@@ -246,9 +241,7 @@ export function useSessionRuntime({
         }
         applySnapshot(next);
         if (!targetSessionId) {
-          resetComposerAfterSend(settingsRef.current.agentMode, {
-            loopEnabled: next.conversation.loopEnabled === true,
-          });
+          resetComposerAfterSend();
         }
         setRuntimeError("");
         void refreshSessions();
@@ -274,7 +267,6 @@ export function useSessionRuntime({
       setBusyAction,
       setPaneSendBusySessionId,
       setRuntimeError,
-      settingsRef,
       snapshot,
       snapshotRef,
       syncWebViewingSessionId,
@@ -282,43 +274,6 @@ export function useSessionRuntime({
       webViewingSessionIdRef,
     ],
   );
-
-  const submitStartImplementing = useCallback(async (): Promise<boolean> => {
-    if (!api) {
-      return false;
-    }
-
-    try {
-      // Host switches to agent before the turn; exit chip mode locally so applySnapshot
-      // turn-in-flight / chip-preserve guards do not keep plan across the busy window.
-      setAgentModeChipDismissed(true);
-      const prevSettings = settingsRef.current;
-      const agentSettings = { ...prevSettings, agentMode: "agent" as DesktopAgentMode };
-      setSettings(agentSettings);
-      setBusyAction("send");
-      const next = await api.submitStartImplementing();
-      applySnapshot(next);
-      resetComposerAfterSend("agent");
-      setRuntimeError("");
-      void refreshSessions();
-      return true;
-    } catch (error) {
-      setRuntimeError(describeError(error));
-      return false;
-    } finally {
-      setBusyAction("");
-    }
-  }, [
-    api,
-    applySnapshot,
-    refreshSessions,
-    resetComposerAfterSend,
-    setAgentModeChipDismissed,
-    setBusyAction,
-    setRuntimeError,
-    setSettings,
-    settingsRef,
-  ]);
 
   const abortConversation = useCallback(
     async (request?: AbortConversationRequest): Promise<boolean> => {
@@ -388,25 +343,6 @@ export function useSessionRuntime({
       }
     },
     [api, applySnapshot, setRuntimeError],
-  );
-
-  const setLoopEnabled = useCallback(
-    async (enabled: boolean, sessionId?: string): Promise<boolean> => {
-      if (!api) {
-        return false;
-      }
-      try {
-        const next = await api.setLoopEnabled(enabled, sessionId);
-        applySnapshot(next);
-        setRuntimeError("");
-        void refreshSessions();
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
-      }
-    },
-    [api, applySnapshot, refreshSessions, setRuntimeError],
   );
 
   const setSubagentViewerTarget = useCallback(
@@ -557,7 +493,7 @@ export function useSessionRuntime({
           syncWebViewingSessionId(next.activeSession?.sessionId);
         }
         applySnapshot(next, { navGeneration });
-        resetComposerAfterSend(settingsRef.current.agentMode);
+        resetComposerAfterSend();
         setQuestionError("");
         setRuntimeError("");
         void refreshSessions();
@@ -586,7 +522,6 @@ export function useSessionRuntime({
       setBusyAction,
       setQuestionError,
       setRuntimeError,
-      settingsRef,
       syncWebViewingSessionId,
     ],
   );
@@ -609,7 +544,7 @@ export function useSessionRuntime({
             syncWebViewingSessionId(next.activeSession?.sessionId);
           }
           applySnapshot(next, { navGeneration });
-          resetComposerAfterSend(settingsRef.current.agentMode);
+          resetComposerAfterSend();
           setQuestionError("");
           setRuntimeError("");
           void refreshSessions();
@@ -643,7 +578,6 @@ export function useSessionRuntime({
       setBusyAction,
       setQuestionError,
       setRuntimeError,
-      settingsRef,
       snapshotRef,
       stashSessionUi,
       syncWebViewingSessionId,
@@ -1131,11 +1065,9 @@ export function useSessionRuntime({
     setLayoutNavigationPending,
     navigationDoodleVariant,
     sendMessage,
-    submitStartImplementing,
     abortConversation,
     abortShell,
     moveToBackground,
-    setLoopEnabled,
     setSubagentViewerTarget,
     setApprovalLevel,
     continueAssistantCompletion,

@@ -5,7 +5,7 @@ ACP ([Agent Client Protocol](https://agentclientprotocol.com)) server adapter fo
 ## What it provides
 
 - **Terminal Auth** — `initialize` advertises a `type: "terminal"` auth method; clients run `--setup` for interactive provider configuration, then call `authenticate` before `session/new`.
-- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/close`, `session/delete`, `session/set_mode`.
+- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/close`, `session/delete`.
 - **Streaming** — real-time `agent_message_chunk` and `agent_thought_chunk` for model output and reasoning.
 - **Permission bridge** — tool approval via ACP `request_permission`.
 - **Slash commands** — workspace and user Skills advertised as `available_commands_update`.

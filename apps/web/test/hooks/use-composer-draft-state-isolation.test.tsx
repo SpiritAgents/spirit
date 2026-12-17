@@ -32,9 +32,6 @@ function createMockRuntime(
     setComposerLocalFileAttachments: vi.fn(),
     composerDraftStore: undefined,
     readLocalImagePreviewDataUrl: vi.fn(async () => null),
-    settings: {
-      agentMode: "agent",
-    },
   } as unknown as DesktopRuntime;
 }
 
@@ -43,7 +40,6 @@ function createSnapshot(sessionId: string): DesktopSnapshot {
     activeSession: { sessionId },
     conversation: {
       messages: [],
-      loopEnabled: false,
     },
   } as unknown as DesktopSnapshot;
 }

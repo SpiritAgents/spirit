@@ -101,15 +101,14 @@ export function useMonacoCodeCompletion(options: {
   editor: monaco.editor.IStandaloneCodeEditor | null;
   relativePath: string;
   enabled: boolean;
-  readOnly: boolean;
   baselineText: string;
 }): void {
-  const { editor, relativePath, enabled, readOnly, baselineText } = options;
+  const { editor, relativePath, enabled, baselineText } = options;
   const { api } = useHostApi();
   const readFileState = useEffectEvent(() => ({ relativePath, baselineText }));
 
   useEffect(() => {
-    if (!editor || !api || readOnly || !enabled) {
+    if (!editor || !api || !enabled) {
       return;
     }
 
@@ -371,10 +370,10 @@ export function useMonacoCodeCompletion(options: {
       clearAllPreviews();
       void api.abortCodeCompletion();
     };
-  }, [api, editor, enabled, readOnly, relativePath]);
+  }, [api, editor, enabled, relativePath]);
 
   useEffect(() => {
-    if (!editor || !api || readOnly || !enabled) {
+    if (!editor || !api || !enabled) {
       return;
     }
 
@@ -399,5 +398,5 @@ export function useMonacoCodeCompletion(options: {
       }
       disposable.dispose();
     };
-  }, [api, editor, enabled, readOnly]);
+  }, [api, editor, enabled]);
 }

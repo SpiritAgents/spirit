@@ -58,7 +58,6 @@ export function buildPaneSessionSlice(input: {
   const conversation: ConversationSnapshot = {
     revision: bundle.conversationRevision,
     messages: conversationMessages,
-    loopEnabled: bundle.loopEnabled,
     approvalLevel: bundle.approvalLevel,
     ...(input.pendingUserTurn ? { pendingUserTurn: input.pendingUserTurn } : {}),
     pendingImagePaths: [...(input.pendingImagePaths ?? [])],

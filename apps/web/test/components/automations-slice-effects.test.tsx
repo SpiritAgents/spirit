@@ -191,8 +191,6 @@ describe("ExecuteToolExpandedBody background output polling", () => {
     } as unknown as ToolBlockSnapshot;
 
     const diffHost = {
-      workspaceRoot: "/workspace/demo",
-      readWorkspaceTextFile: vi.fn(async () => ({ text: "" })),
       readHostTextFile,
     };
 

@@ -17,7 +17,6 @@ import {
   SESSION_CREATE,
   SESSION_DETACH,
   SESSION_LIST,
-  SESSION_SET_MODE,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
   type SessionAbortResponse,
@@ -111,7 +110,7 @@ const VALID_CONFIG = {
 };
 
 describe("server ACP client support", () => {
-  it("supports acp clientKind, exposes agentMode, enforces requireExisting & workspace match, and honors closeIfUnattached", async () => {
+  it("supports acp clientKind, enforces requireExisting & workspace match, and honors closeIfUnattached", async () => {
     const { workspaceRoot, otherWorkspace, connectClient } = await setupDaemonFixture({
       configJson: VALID_CONFIG,
     });
@@ -120,16 +119,15 @@ describe("server ACP client support", () => {
 
     const created = await clientA.call<SessionInfo>(SESSION_CREATE, {
       workspaceRoot,
-      agentMode: "plan",
       requireConfiguredModel: true,
     });
     assert.equal(created.hostKind, "acp");
-    assert.equal(created.agentMode, "plan");
 
     const attachA = await clientA.call<SessionAttachResult>(SESSION_ATTACH, {
       sessionId: created.sessionId,
     });
-    assert.equal(attachA.session.agentMode, "plan");
+
+    assert.equal(attachA.session.sessionId, created.sessionId);
 
     // Second client attaches to same live session; detaching clientA must keep it alive.
     await clientB.call(SESSION_ATTACH, { sessionId: created.sessionId });
@@ -150,22 +148,21 @@ describe("server ACP client support", () => {
       /different workspace/i,
     );
 
-    // Switch mode and detach last client with closeIfUnattached -> closes session.
-    await clientB.call(SESSION_SET_MODE, { sessionId: created.sessionId, mode: "debug" });
+    // Detach the last client and close the session.
     const detachB = await clientB.call<{ closed: boolean }>(SESSION_DETACH, {
       sessionId: created.sessionId,
       closeIfUnattached: true,
     });
     assert.equal(detachB.closed, true);
 
-    // Reloading with requireExisting restores persisted mode and rejects missing IDs.
+    // Reloading with requireExisting restores the session and rejects missing IDs.
     const reloaded = await clientA.call<SessionInfo>(SESSION_CREATE, {
       sessionId: created.sessionId,
       workspaceRoot,
       requireExisting: true,
       requireConfiguredModel: true,
     });
-    assert.equal(reloaded.agentMode, "debug");
+    assert.equal(reloaded.sessionId, created.sessionId);
 
     await assert.rejects(
       () =>

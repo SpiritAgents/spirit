@@ -17,15 +17,11 @@ type DesktopConversationCopy = {
   demoUserPrompt: string;
   demoThinkingText: string;
   demoAssistantResponse: string;
-  agentDemo: DesktopAgentDemoCopy;
   designDemo: DesktopDesignDemoCopy;
   workspaceSelectorAria: string;
   workspaceSearchPlaceholder: string;
   noMatches: string;
   addWorkspace: string;
-  runModeAria: string;
-  agent: string;
-  plan: string;
   selectModelAria: string;
   modelFilterPlaceholder: string;
   noModels: string;
@@ -40,22 +36,6 @@ type DesktopConversationCopy = {
   runningToolOutput: string;
   emptyTitle: string;
   composerPlaceholder: string;
-};
-
-type DesktopAgentDemoCopy = {
-  demoUserPrompt: string;
-  demoThinkingText: string;
-  imageGenRunningHeadline: string;
-  imageGenSucceededHeadline: string;
-  createPlanHeadlineRunning: string;
-  createPlanHeadlineSucceeded: string;
-  demoAssistantResponse: string;
-  planMarkdown: string;
-  planPath: string;
-  generatingImage: string;
-  previewUnavailable: string;
-  viewLargeImage: string;
-  closeImagePreview: string;
 };
 
 type DesktopDesignDemoCopy = {
@@ -153,12 +133,10 @@ type DesktopThreadSidebarCopy = {
 type DesktopFilesCopy = {
   noWorkspace: string;
   fileListAria: string;
-  planNotCreated: string;
   unsavedCloseConfirm: string;
   saveAria: string;
   saveShortcutTitle: string;
   closeAria: string;
-  planPreviewBadge: string;
 };
 
 type DesktopToolsCopy = {
@@ -203,7 +181,6 @@ type DesktopPreviewCopy = {
   generatedWorkspaceOverview(root: string): string;
   heroSession: string;
   landingSession: string;
-  agentSession: string;
   designSession: string;
   desktopSession: string;
 };

@@ -1,5 +1,3 @@
-import { lstat, readFile } from "node:fs/promises";
-
 import type {
   ToolAgentExtensionSystemPrompt,
   McpService,
@@ -25,7 +23,6 @@ import type {
   DesktopWorkspaceListItem,
   ModelRef,
   PaneSessionSlice,
-  PlanSnapshot,
   ProviderListInstancesResponse,
   ProviderModelsListResponse,
   ProviderWorktreeGenerateNamesRequest,
@@ -81,7 +78,6 @@ export interface HostState {
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   metadata: HostMetadataSummary;
-  plan: PlanSnapshot;
   extensionsList: DesktopExtensionListItem[];
   marketplaceSources: DesktopMarketplaceSource[];
   marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]>;
@@ -142,7 +138,7 @@ export interface WorkbenchServiceContext {
   runtime: {
     refreshRuntime(options?: {
       refreshDaemonConfig?: boolean;
-      skipPlanSync?: boolean;
+      skipMetadataRefresh?: boolean;
     }): Promise<void>;
     refreshActiveModelTransportConfig(): Promise<void>;
     refreshRuntimeForBundle(
@@ -150,7 +146,7 @@ export interface WorkbenchServiceContext {
       options?: {
         inferencePreferenceOnly?: boolean;
         refreshDaemonConfig?: boolean;
-        skipPlanSync?: boolean;
+        skipMetadataRefresh?: boolean;
       },
     ): Promise<void>;
     flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
@@ -162,7 +158,7 @@ export interface WorkbenchServiceContext {
     refreshLspSnapshot(): Promise<void>;
     disposeAllLspServices(): Promise<void>;
     applyWebToolExposureToRuntimes(exposure: { webFetchEnabled: boolean }): Promise<void>;
-    syncPlanStateForBundle(bundle: SessionBundle): Promise<void>;
+    refreshHostMetadata(): Promise<void>;
     runSessionStartForBundle(
       bundle: SessionBundle,
       source: SessionStartHookInput["source"],
@@ -344,7 +340,7 @@ export interface WorkbenchServiceContext {
     workspaceContentInvalidationFor(
       workspaceRoot: string,
     ): WorkspaceContentInvalidation | undefined;
-    applyRecordedWorkspaceFileChange(bundle: SessionBundle, change: HostRecordedFileChange): void;
+    applyRecordedWorkspaceFileChange(change: HostRecordedFileChange): void;
     executeWorktreeBootstrapForActiveBundle(userPrompt: string): Promise<void>;
     syncHostWorkspaceRootToActiveBundle(bundle?: SessionBundle): Promise<boolean>;
     adoptWorkspaceRootForActiveBundle(
@@ -389,34 +385,6 @@ export interface WorkbenchServiceContext {
       decision: WorkspaceCapabilityTrustDecision,
     ): Promise<void>;
   };
-}
-
-export async function loadDesktopPlanSnapshot(
-  planPath: string,
-  _existsHint?: boolean,
-): Promise<PlanSnapshot> {
-  try {
-    const stat = await lstat(planPath);
-    if (!stat.isFile()) {
-      return {
-        path: planPath,
-        exists: false,
-      };
-    }
-
-    const content = await readFile(planPath, "utf8");
-    return {
-      path: planPath,
-      exists: true,
-      content,
-      modifiedAtUnixMs: stat.mtimeMs,
-    };
-  } catch {
-    return {
-      path: planPath,
-      exists: false,
-    };
-  }
 }
 
 export function normalizeApprovalDecision(

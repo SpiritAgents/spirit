@@ -37,8 +37,6 @@
       "workspaceSearchPlaceholder": "Buscar workspaces",
       "noMatches": "Nenhum resultado",
       "addWorkspace": "Adicionar Workspace",
-      "runModeAria": "Modo Execução",
-      "plan": "Plano",
       "selectModelAria": "Selecionar Modelo",
       "modelFilterPlaceholder": "Pesquisar modelos",
       "noModels": "Nenhum modelo disponível",
@@ -46,26 +44,10 @@
       "thought": "Pensou",
       "emptyTitle": "Comece algo.",
       "composerPlaceholder": "Digite uma mensagem",
-      "agentDemo": {
-        "previewUnavailable": "Pré-visualização indisponível",
-        "viewLargeImage": "Visualizar Imagem Grande",
-        "closeImagePreview": "Fechar Pré-visualização de Imagem",
-        "demoUserPrompt": "Planeje uma renovação do hero da página inicial. Gere uma imagem de mockup primeiro e depois escreva o plano de implementação.",
-        "demoThinkingText": "Revisando o layout e a mensagem atuais do hero.\nVerificando onde um mockup visual ajudaria o plano.\nPreparando para gerar uma imagem e depois rascunhar o documento do plano.",
-        "imageGenRunningHeadline": "Gerando imagem",
-        "imageGenSucceededHeadline": "Geração de imagem concluída",
-        "createPlanHeadlineRunning": "Criando",
-        "createPlanHeadlineSucceeded": "Criado",
-        "demoAssistantResponse": "O plano está pronto no painel do workspace.\n\n- A imagem mockup está embutida no topo do plano.\n- Revise as metas e as etapas de implementação quando estiver pronto para prosseguir.",
-        "planMarkdown": "# Renovação do Hero da Página Inicial\n\n![Mockup do Hero](/demo/hero-mockup.png)\n\n## Metas\n- Aprimorar a história de produtividade no hero e na nova seção de agente.\n- Manter a prévia do desktop interrompível e visualmente alinhada com o aplicativo.\n\n## Etapas de implementação\n1. Atualizar o título do hero e o texto de apoio para a produtividade do agente.\n2. Adicionar a seção de demonstração do plano do agente com os fluxos generate_image e create_plan.\n3. Abrir automaticamente a prévia do plano no dock do workspace após create_plan.",
-        "planPath": "plans/renovacao-hero-pagina-inicial.md",
-        "generatingImage": "Gerando imagem…"
-      },
       "manualAssistantResponse": "Baixe o {{product.name}}.",
       "demoUserPrompt": "Revise a página inicial atual e me diga o que melhorar em seguida.",
       "demoThinkingText": "Verificando a estrutura atual do Hero.\nProcurando as lacunas mais visíveis na superfície de conversação.\nPreparando um breve resumo de implementação.",
       "demoAssistantResponse": "Aqui está o próximo passo que eu tomaria.\n\n- Substitua a área de conversação vazia por uma demonstração real de streaming.\n- Mantenha a janela Hero interrompível para que os visitantes possam assumir o controle imediatamente.\n- Reutilize os estilos de mensagem do Desktop para Pensamento e chamadas de ferramenta, em vez de aproximá-los.",
-      "agent": "Agente",
       "sendTitle": "Enviar (Ctrl+Enter)",
       "compaction": "Compactação",
       "runningToolHeadline": "Visualizando",
@@ -133,13 +115,11 @@
     },
     "files": {
       "fileListAria": "Lista de Arquivos",
-      "planNotCreated": "O plano ainda não foi criado.",
       "unsavedCloseConfirm": "Há alterações não salvas. Fechar mesmo assim?",
       "saveAria": "Salvar",
       "closeAria": "Fechar",
       "noWorkspace": "Conecte um espaço de trabalho para navegar pelos arquivos",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "planPreviewBadge": "Pré-visualização"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S"
     },
     "tools": {
       "filesTab": "Arquivos",
@@ -181,7 +161,6 @@
       "generatedWorkspaceOverview": "Raiz do espaço de trabalho: {{root}}\\n\\nEste espaço de trabalho simulado mantém a aba de arquivos interativa sem montar o runtime completo do desktop.",
       "heroSession": "Recriação do desktop Hero",
       "landingSession": "Polimento da shell de destino",
-      "agentSession": "Plano de atualização do Hero",
       "designSession": "Atualização do texto do Hero",
       "desktopSession": "Paridade do runtime Electron"
     }
@@ -230,7 +209,7 @@
     "copied": "Copiado",
     "comingSoonJoke": "Em breve™",
     "inReview": "Em análise",
-    "cliFooter": "Agente  |  Aprovação Padrão  |  Loop Desligado          gpt-5"
+    "cliFooter": "Aprovação Padrão          gpt-5"
   },
   "landing": {
     "agent": {

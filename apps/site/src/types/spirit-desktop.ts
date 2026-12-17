@@ -37,13 +37,6 @@ export interface ToolBlockSnapshot {
   detailLines: string[];
   argsExcerpt?: string;
   outputExcerpt?: string;
-  imagePaths?: string[];
-}
-
-export interface PlanSnapshot {
-  path: string;
-  exists: boolean;
-  content: string;
 }
 
 export interface MessageAuxSnapshot {

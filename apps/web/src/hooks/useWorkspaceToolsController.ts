@@ -2,7 +2,6 @@ import { toast } from "sonner";
 import {
   useCallback,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,7 +19,6 @@ import {
   setActiveMcpAppFullscreenTabId,
 } from "@/lib/mcp-apps/window-state";
 import {
-  addWorkspaceToolTab,
   closeWorkspaceToolTab,
   createInitialWorkspaceToolsState,
   createMcpAppWorkspaceToolTab,
@@ -28,9 +26,7 @@ import {
   findWorkspaceToolTab,
   isWorkspaceToolTabKind,
   isWorkspaceToolTabVisibleInContext,
-  focusFirstTabOfKind,
   type WorkspaceMcpAppToolTab,
-  type WorkspaceToolTab,
 } from "@/lib/workspace-tool-tabs";
 import {
   buildOpenEditorFileInNewTabNavigation,
@@ -44,39 +40,6 @@ import {
 import { resolveWorkspaceGitTab } from "@/lib/workspace-git-navigation";
 import { openWorkspaceUrlWithFallback } from "@/lib/workspace-url-navigation";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
-
-type ObservedPlanState =
-  | { initialized: false }
-  | {
-      initialized: true;
-      sessionId: string | null;
-      exists: boolean;
-      modifiedAtUnixMs: number | undefined;
-    };
-
-function resolveWorkspacePlanReveal(
-  tabs: WorkspaceToolTab[],
-  activeTabId: string,
-): {
-  nextTabs?: WorkspaceToolTab[];
-  nextActiveTabId?: string;
-  targetFilesTabId: string;
-} {
-  const activeTab = findWorkspaceToolTab(tabs, activeTabId);
-  if (isWorkspaceToolTabKind(activeTab, "files")) {
-    return { targetFilesTabId: activeTabId };
-  }
-  const firstFilesId = focusFirstTabOfKind(tabs, "files");
-  if (firstFilesId) {
-    return { nextActiveTabId: firstFilesId, targetFilesTabId: firstFilesId };
-  }
-  const added = addWorkspaceToolTab(tabs, "files");
-  return {
-    nextTabs: added.tabs,
-    nextActiveTabId: added.activeId,
-    targetFilesTabId: added.activeId,
-  };
-}
 
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
@@ -131,10 +94,6 @@ export function useWorkspaceToolsController({
   const persistWorkspaceToolTabs = runtime.syncWorkspaceToolTabs;
   const openExternalUrl = runtime.openExternalUrl;
 
-  const [workspaceFilesPlanRevealNonce, setWorkspaceFilesPlanRevealNonce] = useState(0);
-  const [workspaceFilesPlanRevealTargetId, setWorkspaceFilesPlanRevealTargetId] = useState<
-    string | null
-  >(null);
   const [workspaceFileRevealNonce, setWorkspaceFileRevealNonce] = useState(0);
   const [workspaceFileRevealTargetId, setWorkspaceFileRevealTargetId] = useState<string | null>(
     null,
@@ -379,22 +338,6 @@ export function useWorkspaceToolsController({
     ],
   );
 
-  const openWorkspacePlan = useCallback(() => {
-    setWorkspaceToolsOpen(true);
-    const resolution = resolveWorkspacePlanReveal(
-      workspaceToolTabsRef.current,
-      activeWorkspaceToolTabIdRef.current,
-    );
-    if (resolution.nextTabs) {
-      setWorkspaceToolTabs(resolution.nextTabs);
-    }
-    if (resolution.nextActiveTabId) {
-      setActiveWorkspaceToolTabId(resolution.nextActiveTabId);
-    }
-    setWorkspaceFilesPlanRevealTargetId(resolution.targetFilesTabId);
-    setWorkspaceFilesPlanRevealNonce((value) => value + 1);
-  }, [setWorkspaceToolsOpen]);
-
   const openMcpAppTab = useCallback(
     (input: { instanceKey: string; appKey: string; sessionKey: string; tabTitle: string }) => {
       const existing = workspaceToolTabsRef.current.find(
@@ -595,60 +538,6 @@ export function useWorkspaceToolsController({
     return shell.subscribeOpenUrl((url) => openWorkspaceUrl(url));
   }, [openWorkspaceUrl]);
 
-  const [observedPlan, setObservedPlan] = useState<ObservedPlanState>({ initialized: false });
-  const [planAutoOpenRequestNonce, setPlanAutoOpenRequestNonce] = useState(0);
-  const plan = snapshot?.plan;
-  const planSessionId = snapshot?.activeSession?.sessionId ?? null;
-
-  if (
-    plan &&
-    (!observedPlan.initialized ||
-      observedPlan.sessionId !== planSessionId ||
-      observedPlan.exists !== plan.exists ||
-      observedPlan.modifiedAtUnixMs !== plan.modifiedAtUnixMs)
-  ) {
-    const sessionChanged = observedPlan.initialized && observedPlan.sessionId !== planSessionId;
-    const created =
-      observedPlan.initialized && !sessionChanged && !observedPlan.exists && plan.exists;
-    const modified =
-      observedPlan.initialized &&
-      !sessionChanged &&
-      plan.exists &&
-      plan.modifiedAtUnixMs !== undefined &&
-      observedPlan.modifiedAtUnixMs !== undefined &&
-      plan.modifiedAtUnixMs !== observedPlan.modifiedAtUnixMs;
-
-    setObservedPlan({
-      initialized: true,
-      sessionId: planSessionId,
-      exists: plan.exists,
-      modifiedAtUnixMs: plan.modifiedAtUnixMs,
-    });
-
-    if (created || modified) {
-      const resolution = resolveWorkspacePlanReveal(workspaceToolTabs, activeWorkspaceToolTabId);
-      if (resolution.nextTabs) {
-        setWorkspaceToolTabs(resolution.nextTabs);
-      }
-      if (resolution.nextActiveTabId) {
-        setActiveWorkspaceToolTabId(resolution.nextActiveTabId);
-      }
-      setWorkspaceFilesPlanRevealTargetId(resolution.targetFilesTabId);
-      setWorkspaceFilesPlanRevealNonce((value) => value + 1);
-      setPlanAutoOpenRequestNonce((value) => value + 1);
-    }
-  }
-
-  const openWorkspaceToolsChrome = useEffectEvent(() => {
-    setWorkspaceToolsOpen(true);
-  });
-
-  useEffect(() => {
-    if (planAutoOpenRequestNonce > 0) {
-      openWorkspaceToolsChrome();
-    }
-  }, [planAutoOpenRequestNonce]);
-
   const visibleWorkspaceToolTabs = useMemo(
     () =>
       workspaceToolTabs.filter((tab) =>
@@ -673,8 +562,6 @@ export function useWorkspaceToolsController({
     setWorkspaceToolsWidthRatio,
     browserTabEnabled,
 
-    workspaceFilesPlanRevealNonce,
-    workspaceFilesPlanRevealTargetId,
     workspaceFileRevealNonce,
     workspaceFileRevealTargetId,
     workspaceFileRevealPath,
@@ -693,7 +580,6 @@ export function useWorkspaceToolsController({
     focusWorkspaceToolTab,
 
     openGitTab,
-    openWorkspacePlan,
     openWorkspaceUrl,
     openMcpAppTab,
     closeMcpAppTab,

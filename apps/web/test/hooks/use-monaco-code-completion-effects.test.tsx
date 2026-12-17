@@ -143,14 +143,12 @@ function Harness(props: {
   editor: Monaco.editor.IStandaloneCodeEditor | null;
   relativePath: string;
   enabled?: boolean;
-  readOnly?: boolean;
   baselineText?: string;
 }) {
   useMonacoCodeCompletion({
     editor: props.editor,
     relativePath: props.relativePath,
     enabled: props.enabled ?? true,
-    readOnly: props.readOnly ?? false,
     baselineText: props.baselineText ?? "",
   });
   return null;

@@ -2,7 +2,6 @@ import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { PreviewImageGenerationToolCard } from "@/components/preview-image-generation-tool-card";
 import { BrowserElementChip } from "@/components/browser-element-chip";
 import { MarkdownMessage } from "@/components/markdown-message";
 import {
@@ -276,36 +275,14 @@ export function shouldCompactAfterPreviousMessage(
   );
 }
 
-export function shouldShowThinkingForMessage(
-  message: ConversationMessageSnapshot,
-  messages: ConversationMessageSnapshot[],
-  listIndex: number,
-  policy: "always" | "firstTurnOnly",
-): boolean {
-  if (!message.aux?.thinking?.trim()) {
-    return false;
-  }
-  if (policy === "always") {
-    return true;
-  }
-  const firstThinkingIndex = messages.findIndex(
-    (entry) => entry.role === "assistant" && Boolean(entry.aux?.thinking?.trim()),
-  );
-  return listIndex === firstThinkingIndex;
-}
-
 export function PreviewMessageCard({
   message,
   listIndex,
   compactAfterPrevious,
-  conversationMessages,
-  thinkingPolicy = "always",
 }: {
   message: ConversationMessageSnapshot;
   listIndex: number;
   compactAfterPrevious: boolean;
-  conversationMessages?: ConversationMessageSnapshot[];
-  thinkingPolicy?: "always" | "firstTurnOnly";
 }) {
   const { messages } = useI18n();
   const isUser = message.role === "user";
@@ -330,13 +307,7 @@ export function PreviewMessageCard({
         data-spirit-surface={isUser ? "message-user" : "message-assistant"}
         className={cn("min-w-0 space-y-2", isUser ? "max-w-[min(72%,22rem)]" : "w-full")}
       >
-        {!isUser &&
-        shouldShowThinkingForMessage(
-          message,
-          conversationMessages ?? [message],
-          listIndex,
-          thinkingPolicy,
-        ) ? (
+        {!isUser && message.aux?.thinking?.trim() ? (
           <AssistantThinkingCollapsible message={message} />
         ) : null}
         {!isUser && message.aux?.compaction ? (
@@ -377,14 +348,7 @@ export function PreviewMessageCard({
             />
           </div>
         ) : null}
-        {!isUser && message.tool ? (
-          message.tool.toolName === "generate_image" ||
-          message.tool.toolName === "generate_video" ? (
-            <PreviewImageGenerationToolCard tool={message.tool} />
-          ) : (
-            <PreviewToolCallCard tool={message.tool} />
-          )
-        ) : null}
+        {!isUser && message.tool ? <PreviewToolCallCard tool={message.tool} /> : null}
       </div>
     </div>
   );

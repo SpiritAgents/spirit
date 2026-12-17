@@ -395,11 +395,10 @@ export async function getWorkspaceFileReferenceIndexCommand(
 export async function readWorkspaceTextFileCommand(
   ctx: HostWorkspaceGitCommandContext,
   relativePath: string,
-  options?: import("@spiritagent/api/types").ReadWorkspaceTextFileOptions,
 ): Promise<WorkspaceReadTextFileResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
   const state = ctx.requireState();
-  return readWorkspaceTextFileFromDisk(state.workspaceRoot, relativePath, options);
+  return readWorkspaceTextFileFromDisk(state.workspaceRoot, relativePath);
 }
 
 export async function writeWorkspaceTextFileCommand(

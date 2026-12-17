@@ -15,10 +15,6 @@ export type ComposerLabels = {
   enqueueWhileBusy: string;
   /** aria-label of the send shortcut kbd hint */
   sendEnterKeyAriaLabel: string;
-  loopChip: string;
-  planChip: string;
-  workspacePlanChip: string;
-  askChip: string;
   addContext: string;
   files: string;
   mentions: string;
@@ -51,10 +47,6 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     abort: t("app.abort"),
     enqueueWhileBusy: t("composer.enqueueWhileBusy"),
     sendEnterKeyAriaLabel: t("composer.sendEnterKey"),
-    loopChip: t("composer.loopChipLabel"),
-    planChip: t("composer.planChipLabel"),
-    workspacePlanChip: t("workspace.plan"),
-    askChip: t("composer.askChipLabel"),
     addContext: t("composer.addContext"),
     files: t("composer.files"),
     mentions: t("composer.mentions"),

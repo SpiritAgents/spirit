@@ -75,7 +75,6 @@
         "aux": {
           "thinking": "Verified all fixture invariants.",
           "compaction": "Compacted 4 earlier turns.",
-          "finishTaskNotice": "Task completed cleanly.",
           "turnError": true,
           "turnErrorDetail": {
             "code": "rate_limit_exceeded",
@@ -257,8 +256,7 @@
       {
         "messageIndex": 1,
         "thinking": "Checked manifest fields.",
-        "compaction": "Summarized earlier turns.",
-        "finishTaskNotice": "All contract checks succeeded."
+        "compaction": "Summarized earlier turns."
       }
     ],
     "pendingAssistantAux": [

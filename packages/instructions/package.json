@@ -2,7 +2,7 @@
   "name": "@spiritagent/instructions",
   "version": "1.0.0-alpha.0",
   "private": true,
-  "description": "Rules, skills, and plan discovery for Spirit hosts",
+  "description": "Rule and skill discovery for Spirit hosts",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

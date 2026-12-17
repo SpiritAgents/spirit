@@ -699,10 +699,8 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
     const container = env.document.createElement("div");
     env.document.body.appendChild(container);
 
-    let planRevealCalls = 0;
     let toolsOpenCalls = 0;
     let designStateCalls = 0;
-    let planResetCalls = 0;
 
     const baseProps = {
       workspaceRoot: "/work/project",
@@ -715,22 +713,12 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
         },
       ],
       activeModel: "Model A",
-      planMode: false,
       onSelectWorkspace: () => {},
       onAddWorkspace: () => {},
       onModelSelect: () => {},
-      onPlanModeChange: () => {},
-      onPlanReveal: () => {
-        planRevealCalls += 1;
-      },
-      onPlanContentUpdate: () => {},
-      onPlanReset: () => {
-        planResetCalls += 1;
-      },
       onWorkspaceToolsOpen: () => {
         toolsOpenCalls += 1;
       },
-      onWorkspaceToolsClose: () => {},
       onDesignModeStateChange: () => {
         designStateCalls += 1;
       },
@@ -775,7 +763,7 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
         "manual submit should schedule the 220ms assistant response timer",
       );
 
-      // 2) Switch to prefersReducedMotion + agentPlan: switching out of static mode must clean up
+      // 2) Switch to prefersReducedMotion + designMode: switching out of static mode must clean up
       // the pending manual timer and render final snapshot synchronously.
       mounted.rerender(
         createElement(
@@ -783,7 +771,7 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
           null,
           createElement(DesktopConversationPreview, {
             ...baseProps,
-            demoVariant: "agentPlan",
+            demoVariant: "designMode",
             demoPlaybackActive: true,
           }),
         ),
@@ -795,10 +783,9 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
       );
       assert.equal(
         container.querySelectorAll('[data-spirit-surface="message-row"]').length,
-        5,
-        "reduced-motion agentPlan snapshot must render immediately",
+4,
+        "reduced-motion designMode snapshot must render immediately",
       );
-      const revealsBeforeUnmount = planRevealCalls;
       const toolsBeforeUnmount = toolsOpenCalls;
 
       // 3) Switch to paused (!demoPlaybackActive), submit manually again, then unmount before
@@ -828,7 +815,6 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
       assert.equal(pausedManualTimers.length, 1);
 
       const designBeforeUnmount = designStateCalls;
-      const resetsBeforeUnmount = planResetCalls;
 
       mounted.unmount();
       mounted = null;
@@ -840,10 +826,8 @@ test("DesktopConversationPreview renders static snapshots without flicker and cl
         true,
         "early-return paused branch cleanup must cancel manualResponseTimerRef on unmount",
       );
-      assert.equal(planRevealCalls, revealsBeforeUnmount);
       assert.equal(toolsOpenCalls, toolsBeforeUnmount);
       assert.equal(designStateCalls, designBeforeUnmount);
-      assert.equal(planResetCalls, resetsBeforeUnmount);
     } finally {
       mounted?.unmount();
     }

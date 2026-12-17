@@ -161,9 +161,8 @@ describe("gateToolCall", () => {
 });
 
 describe("commitToolOutcome", () => {
-  test("appends result to history & state and returns finished-turn when finish_task triggers", async () => {
+  test("appends the result to history and the model state", async () => {
     const historyStore: LlmMessage[] = [];
-    const turn = createTurnContext<TestRequest>();
     const committed = await commitToolOutcome(
       {
         options: {
@@ -178,32 +177,18 @@ describe("commitToolOutcome", () => {
         },
         historyStore,
         takeCodeModeNestedAgentsNotifications: () => undefined,
-        appendToolResultToState: (state, toolCallId, content) => ({
-          entries: [...state.entries, `${toolCallId}:${content}`],
-        }),
-        consumeCodeModeFinishTaskResult: (_id, _exec, state) => ({
-          kind: "completed",
-          assistantText: "all done",
-          state,
-          requestTrace: [],
-          toolExecutions: [],
-          compactions: [],
-        }),
       },
       {
         state: { entries: [] as string[] },
-        toolCallId: "call_finish",
+        toolCallId: "call_exec",
         toolName: "execute",
         request: { name: "execute" },
         summaryText: "done",
         failed: false,
-        turn,
       },
     );
 
-    assert.equal(committed.kind, "finished-turn");
-    assert.equal(committed.result.kind, "completed");
-    assert.deepEqual(committed.state.entries, ["call_finish:done"]);
+    assert.deepEqual(committed.entries, ["call_exec:done"]);
     assert.equal(historyStore.length, 1);
     assert.equal(historyStore[0]?.role, "tool");
   });

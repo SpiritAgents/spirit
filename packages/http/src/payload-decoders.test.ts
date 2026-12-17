@@ -148,13 +148,11 @@ describe("decodeModelRef", () => {
 });
 
 describe("domain payload decoders", () => {
-  it("decodes UpdateConfigRequest and never forwards legacy planMode, apiBase, or apiKey", () => {
+  it("decodes UpdateConfigRequest and never forwards legacy apiBase, or apiKey", () => {
     const decoded = decodeUpdateConfigRequest({
       activeModel: { providerId: "provider-a", name: "model-1" },
       apiBase: "http://127.0.0.1:8080/v1",
       apiKey: "sk-legacy-should-be-dropped",
-      agentMode: "plan",
-      planMode: true,
       translucency: "sidebar",
       serviceTier: null,
       webHost: { enabled: true, host: "127.0.0.1", port: 7788 },
@@ -164,14 +162,12 @@ describe("domain payload decoders", () => {
 
     expect(decoded).toEqual({
       activeModel: { providerId: "provider-a", name: "model-1" },
-      agentMode: "plan",
       translucency: "sidebar",
       serviceTier: null,
       webHost: { enabled: true, host: "127.0.0.1", port: 7788 },
       dreams: { enabled: false, debugMode: true },
       agents: { lsp: { enabled: true }, webFetch: { enabled: false } },
     });
-    expect("planMode" in decoded).toBe(false);
     expect("apiBase" in decoded).toBe(false);
     expect("apiKey" in decoded).toBe(false);
 
@@ -188,14 +184,6 @@ describe("domain payload decoders", () => {
 
     // Rejects bad fields
     expectBadRequest(() => decodeUpdateConfigRequest({}), /activeModel/);
-    expectBadRequest(
-      () =>
-        decodeUpdateConfigRequest({
-          activeModel: { providerId: "", name: "" },
-          agentMode: "unsupported",
-        }),
-      /agentMode/,
-    );
     expectBadRequest(
       () =>
         decodeUpdateConfigRequest({
@@ -315,10 +303,10 @@ describe("domain payload decoders", () => {
     expect(decodeOptionalChipNavigateMeta({ chipNavigateMeta: [] })).toEqual({});
     expect(
       decodeOptionalChipNavigateMeta({
-        chipNavigateMeta: [{ kind: "workspaceFile", isPlan: true }],
+        chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
       }),
     ).toEqual({
-      chipNavigateMeta: [{ kind: "workspaceFile", isPlan: true }],
+      chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
     });
     expectBadRequest(() => decodeOptionalChipNavigateMeta({ chipNavigateMeta: "not-array" }));
     expectBadRequest(() =>

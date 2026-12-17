@@ -229,113 +229,10 @@ const DEMO_HOOK_READ_CONTENT = `[12:01:04] daemon: checkpoint written
 const DEMO_HOOK_READ_MESSAGE =
   "Workspace hook audit-outside-reads asks for confirmation before reading files outside the workspace.";
 
-const DEMO_PLAN_NAME = "approval-form-style-polish";
-
 const DEMO_AUTOMATION_OVERVIEW = `Read the sessions that finished since the last run, summarize what
 each one changed, and file a short report in the automation's thread.
 Flag sessions that ended with unresolved approval prompts so a human
 can sweep them in the morning.`;
-
-const DEMO_PLAN_CONTENT = `# Plan: Approval Form Style Polish
-
-## Background
-
-The approval card used to render file changes as plain text metadata:
-a path, plus character counts for the old and new text. Reviewers had to
-approve blind, which made the approval gate feel like a formality.
-
-The diff preview frame changes that: every file-changing tool now shows
-the exact before/after content inside the approval form, and read
-approvals show the file content itself.
-
-## Goals
-
-- Every file approval form renders a preview frame.
-- Shell approvals keep the syntax-highlighted command block.
-- Hook-gated approvals reuse the same rich forms.
-- Delete previews start collapsed; everything else starts expanded.
-- Tall content scrolls inside the frame instead of stretching the card.
-
-## Non-Goals
-
-- The conversation tool cards keep their existing diff treatment.
-- Ask-questions forms are out of scope.
-
-## Work Items
-
-### Phase 1: Data Flow
-
-1. Add the file diff preview shape to the approval request contract.
-2. Build previews at authorize time in the host tool service.
-3. Keep previews plain JSON so they survive the host bridge.
-4. Drop previews that exceed the size budget.
-
-### Phase 2: Desktop Rendering
-
-1. Map the structured preview into card render payloads.
-2. Render diff frames for create / edit / delete / apply_patch / plan.
-3. Render a content frame for out-of-workspace reads.
-4. Surface the hook message as its own row on gated approvals.
-
-### Phase 3: Demo Gallery
-
-1. Mirror every descriptor shape in the demo entries.
-2. Split apply_patch into one card per operation.
-3. Add the create_plan preview example.
-4. Add the hook-gated shell example.
-
-## Edge Cases
-
-- The target file vanishes between the tool call and the approval:
-  the preview is dropped and the form falls back to the text prompt.
-- The patch context no longer matches the file: same fallback.
-- Binary or over-sized reads: no content preview, path row stays.
-- Empty plan content: the frame renders an empty body.
-
-## Risks
-
-- Large files make the approval payload heavy; the byte budget keeps
-  the host bridge responsive but drops the preview entirely.
-- A stale preview could show content the executor no longer sees;
-  previews are rebuilt at authorize time on every call to avoid this.
-
-## Rollout
-
-- Ship behind the existing approval form; no feature flag needed.
-- The demo gallery remains a developer settings toggle.
-- CLI and ACP keep their text-only approval rendering for now.
-
-## Verification
-
-- Unit tests for the preview builder cover every tool kind.
-- Snapshot mapper tests cover the delete-collapse rule.
-- The demo gallery renders every form without a model call.
-- Long content stays inside the frame's capped height.
-
-## Appendix: Frame Behavior
-
-| Operation | Default state | Content shown |
-| --------- | ------------- | ------------- |
-| create    | expanded      | new content   |
-| update    | expanded      | before/after  |
-| delete    | collapsed     | doomed file   |
-| read      | expanded      | file content  |
-
-Tables render as plain rows inside the frame; the gutter keeps line
-numbers aligned on the left edge of the content column.
-
-Final review pass: open the demo gallery, toggle every frame closed
-and open again, and confirm the card height stays stable while the
-list scrolls.
-
-## Follow-Ups
-
-- Word-wrap toggle for long lines in the frame.
-- Line-count cap for read previews, on top of the byte budget.
-- Multi-file patch envelopes if the tool contract ever grows them.
-- Sidebar deep link from a plan chip to its preview frame.
-- Localized line-count badge in the frame header for reads.
-`;
 
 function demoFileDiffPreview(
   path: string,
@@ -476,20 +373,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           DEMO_PATCH_DELETE_ORIGINAL,
           "",
           "delete",
-        ),
-      },
-    },
-    {
-      toolName: "create_plan",
-      approval: {
-        kind: "create_plan",
-        planName: DEMO_PLAN_NAME,
-        contentChars: [...DEMO_PLAN_CONTENT].length,
-        fileDiffPreview: demoFileDiffPreview(
-          `plans/${DEMO_PLAN_NAME}.md`,
-          "",
-          DEMO_PLAN_CONTENT,
-          "create",
         ),
       },
     },

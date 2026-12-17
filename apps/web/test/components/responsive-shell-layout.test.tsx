@@ -368,7 +368,6 @@ describe("responsive shell layout", () => {
               writeWorkspaceTextFile={async () => {}}
               readHostTextFile={async () => ({ text: "" })}
               writeHostTextFile={async () => {}}
-              plan={{ path: "", exists: false }}
               tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
               activeTabId="files-1"
               onTabsChange={() => {}}
@@ -444,7 +443,6 @@ describe("responsive shell layout", () => {
               writeWorkspaceTextFile={async () => {}}
               readHostTextFile={async () => ({ text: "" })}
               writeHostTextFile={async () => {}}
-              plan={{ path: "", exists: false }}
               tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
               activeTabId="files-1"
               onTabsChange={() => {}}
@@ -522,7 +520,6 @@ describe("responsive shell layout", () => {
               writeWorkspaceTextFile={async () => {}}
               readHostTextFile={async () => ({ text: "" })}
               writeHostTextFile={async () => {}}
-              plan={{ path: "", exists: false }}
               tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
               activeTabId="files-1"
               onTabsChange={() => {}}
@@ -599,7 +596,6 @@ describe("responsive shell layout", () => {
                 writeWorkspaceTextFile={async () => {}}
                 readHostTextFile={async () => ({ text: "" })}
                 writeHostTextFile={async () => {}}
-                plan={{ path: "", exists: false }}
                 tabs={[]}
                 activeTabId=""
                 onTabsChange={() => {}}

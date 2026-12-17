@@ -341,7 +341,6 @@ test("stored-session forks preserve every approval level and reject invalid anch
             { role: "assistant", content: createLlmMessageContentFromText("Answer") },
           ],
           subagentSessions: [],
-          loopEnabled: false,
           approvalLevel,
         },
         desktopMessages: [

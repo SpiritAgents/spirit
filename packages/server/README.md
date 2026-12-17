@@ -58,32 +58,29 @@ After the upgrade handshake the server sends a `server.connected` notification (
 
 **Sessions and agent flow**
 
-| Method                                  | Kind         | Purpose                                                                                                                                                                              |
-| --------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `session.create`                        | request      | Create a session (`workspaceRoot`, optional `approvalLevel`); the daemon resolves the model transport from shared config + OS keyring                                                |
-| `session.list`                          | request      | Live sessions in this daemon (id, workspace, host kind, busy, approval level)                                                                                                        |
-| `session.close`                         | request      | Abort + drop a session                                                                                                                                                               |
-| `session.submitUserTurn`                | request      | Start a user turn (`{ accepted: true }` or `{ queued: true }` when busy; the queue drains on idle)                                                                                   |
-| `session.startImplementing`             | request      | Switch to Agent mode and submit the core-owned approval prompt for the recorded plan; rejects busy sessions or pending input. Optional `clientTurnId` links the caller's UI message. |
-| `session.abort`                         | request      | Abort the active foreground turn, or pass `clientTurnId` to cancel only that queued/active turn (`outcome`: `aborted-active` / `cancelled-queued` / `no-op`)                         |
-| `session.abortShell`                    | request      | Abort a running shell process by tool call id                                                                                                                                        |
-| `session.setApprovalLevel`              | request      | `default` / `bypass-approval`                                                                                                                                                        |
-| `session.setMode`                       | request      | Switch agent mode: `agent` / `plan` / `ask` / `debug`                                                                                                                                |
-| `session.setLoopEnabled`                | request      | Toggle loop mode                                                                                                                                                                     |
-| `session.continueAssistantCompletion`   | request      | Continue completion from the history tail                                                                                                                                            |
-| `session.compactHistory`                | request      | Run manual history compaction                                                                                                                                                        |
-| `session.poll`                          | request      | Pull the current session projection (watchdog / headless clients)                                                                                                                    |
-| `session.replyPendingApproval`          | request      | Answer a pending tool approval (`{ kind: 'allow' \| 'deny', … }`)                                                                                                                    |
-| `session.replyPendingQuestions`         | request      | Answer a pending structured questionnaire                                                                                                                                            |
-| `session.replyWorkspaceCapabilityTrust` | request      | Answer a workspace trust prompt (`allowOnce` / `deny` / `alwaysTrust`; first reply wins)                                                                                             |
-| `session.runSessionStart`               | request      | Run the daemon-owned session start hook                                                                                                                                              |
-| `session.runSessionEnd`                 | request      | Run the daemon-owned session end hook                                                                                                                                                |
-| `runtime.event`                         | notification | One raw agent-core `RuntimeEvent` (`assistant-chunk`, `tool-call-started`, `approval-requested`, …) tagged with `sessionId`; broadcast to every connected client                     |
-| `session.userTurnSubmitted`             | notification | Shared user-turn boundary, including a client turn id for origin-client deduplication                                                                                                |
-| `session.turnFinished`                  | notification | Terminal state of a turn: `completed` / `failed` / `cancelled`                                                                                                                       |
-| `session.snapshot`                      | notification | Session projection pushed at interaction boundaries (approval/questions/turn end)                                                                                                    |
-| `session.titleUpdated`                  | notification | LLM-generated display title after the first user turn                                                                                                                                |
-| `workspace.trustRequested`              | notification | Hooks ask for workspace capability trust; reply with `session.replyWorkspaceCapabilityTrust`                                                                                         |
+| Method                                  | Kind         | Purpose                                                                                                                                                          |
+| --------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.create`                        | request      | Create a session (`workspaceRoot`, optional `approvalLevel`); the daemon resolves the model transport from shared config + OS keyring                            |
+| `session.list`                          | request      | Live sessions in this daemon (id, workspace, host kind, busy, approval level)                                                                                    |
+| `session.close`                         | request      | Abort + drop a session                                                                                                                                           |
+| `session.submitUserTurn`                | request      | Start a user turn (`{ accepted: true }` or `{ queued: true }` when busy; the queue drains on idle)                                                               |
+| `session.abort`                         | request      | Abort the active foreground turn, or pass `clientTurnId` to cancel only that queued/active turn (`outcome`: `aborted-active` / `cancelled-queued` / `no-op`)     |
+| `session.abortShell`                    | request      | Abort a running shell process by tool call id                                                                                                                    |
+| `session.setApprovalLevel`              | request      | `default` / `bypass-approval`                                                                                                                                    |
+| `session.continueAssistantCompletion`   | request      | Continue completion from the history tail                                                                                                                        |
+| `session.compactHistory`                | request      | Run manual history compaction                                                                                                                                    |
+| `session.poll`                          | request      | Pull the current session projection (watchdog / headless clients)                                                                                                |
+| `session.replyPendingApproval`          | request      | Answer a pending tool approval (`{ kind: 'allow' \| 'deny', … }`)                                                                                                |
+| `session.replyPendingQuestions`         | request      | Answer a pending structured questionnaire                                                                                                                        |
+| `session.replyWorkspaceCapabilityTrust` | request      | Answer a workspace trust prompt (`allowOnce` / `deny` / `alwaysTrust`; first reply wins)                                                                         |
+| `session.runSessionStart`               | request      | Run the daemon-owned session start hook                                                                                                                          |
+| `session.runSessionEnd`                 | request      | Run the daemon-owned session end hook                                                                                                                            |
+| `runtime.event`                         | notification | One raw agent-core `RuntimeEvent` (`assistant-chunk`, `tool-call-started`, `approval-requested`, …) tagged with `sessionId`; broadcast to every connected client |
+| `session.userTurnSubmitted`             | notification | Shared user-turn boundary, including a client turn id for origin-client deduplication                                                                            |
+| `session.turnFinished`                  | notification | Terminal state of a turn: `completed` / `failed` / `cancelled`                                                                                                   |
+| `session.snapshot`                      | notification | Session projection pushed at interaction boundaries (approval/questions/turn end)                                                                                |
+| `session.titleUpdated`                  | notification | LLM-generated display title after the first user turn                                                                                                            |
+| `workspace.trustRequested`              | notification | Hooks ask for workspace capability trust; reply with `session.replyWorkspaceCapabilityTrust`                                                                     |
 
 Notes for client authors:
 
@@ -95,7 +92,7 @@ Notes for client authors:
 
 ### Background tasks and session lifetime
 
-Shell and Subagent tasks are owned by the session, not its current foreground turn. `session.abort` cancels foreground work; already-backgrounded tasks continue. `session.detach` removes an observer without closing the session. Explicit `session.close` and daemon shutdown stop owned work. Model changes replace foreground bindings while running children retain their original model, mode, and workspace services.
+Shell and Subagent tasks are owned by the session, not its current foreground turn. `session.abort` cancels foreground work; already-backgrounded tasks continue. `session.detach` removes an observer without closing the session. Explicit `session.close` and daemon shutdown stop owned work. Model changes replace foreground bindings while running children retain their original model and workspace services.
 
 Tools may start from streaming previews, but their results are committed only after the assistant tool calls are recorded. A failed stream cancels foreground continuations instead of resuming from an orphan result; already-backgrounded tasks retain their session lifetime.
 
@@ -135,7 +132,7 @@ Remote access is **off by default**: the daemon binds loopback and requires the 
 - [`@spiritagent/agent-core`](https://www.npmjs.com/package/@spiritagent/agent-core) — agent runtime and tool contracts.
 - [`@spiritagent/sessions`](../sessions) — session persistence, transcripts, background tasks, and orchestration.
 - [`@spiritagent/tools`](../tools) — local tool execution and output archives.
-- [`@spiritagent/instructions`](../instructions) — Rules, Skills, and Plans.
+- [`@spiritagent/instructions`](../instructions) — Rules and Skills.
 - [`@spiritagent/acp-server`](https://www.npmjs.com/package/@spiritagent/acp-server) — ACP adapter for external editors.
 
 ## License

@@ -166,7 +166,6 @@ test("queued user MessageCard exposes a focusable actions trigger inside the mes
       providers={[]}
       providerCatalog={[]}
       activeModel={{ providerId: "test-provider", name: "test-model" }}
-      agentMode="agent"
       onContinue={() => {}}
       onRewindSegmentsChange={() => {}}
       onRewindStart={() => {}}
@@ -178,7 +177,6 @@ test("queued user MessageCard exposes a focusable actions trigger inside the mes
       onRewindDrop={() => {}}
       onModelSelect={() => {}}
       onModelEffortSelect={() => {}}
-      onAgentModeChange={() => {}}
       showThinkingCollapsible={false}
       thinkingReasoningLive={false}
       collapseThinkingDuringToolPreview={false}

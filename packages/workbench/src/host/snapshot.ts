@@ -44,7 +44,6 @@ export interface BuildDesktopSnapshotInput {
   git: DesktopGitSnapshot;
   workspaceContentInvalidation?: WorkspaceContentInvalidation;
   metadata: HostMetadataSummary;
-  plan: DesktopSnapshot["plan"];
   extensionsList: DesktopExtensionListItem[];
   marketplaceSources?: DesktopMarketplaceSource[];
   marketplaceCatalogs?: Record<string, DesktopMarketplaceCatalogEntry[]>;
@@ -120,7 +119,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(marketplaceWarnings ? { marketplaceWarnings } : {}),
     extensionCss: memoizeShallowArray(input.extensionCss),
     ...(input.extensionsLoading ? { extensionsLoading: true } : {}),
-    plan: memoizeShallowObject(input.plan),
     mcpStatus: input.mcpStatus,
     mcpServers: input.mcpServers,
     hooksList: input.hooksList,

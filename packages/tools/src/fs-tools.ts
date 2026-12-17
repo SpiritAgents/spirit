@@ -16,7 +16,6 @@ import type {
   HostToolRequest,
   HostWritableFileToolRequest,
 } from "@spiritagent/api/tools";
-import { isPathUnderPlansDir, resolvePlanFilePath } from "@spiritagent/instructions/plans";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
 import { product } from "@spiritagent/product";
 import { applyDiff } from "@spiritagent/workspace/apply-diff";
@@ -58,7 +57,6 @@ export interface ResolvedReadFileTarget {
 
 export type SpiritDataWritePathKind =
   | "outside"
-  | "plans"
   | "session-storage"
   | "host-managed-immutable"
   | "spirit-data";
@@ -77,9 +75,6 @@ export function classifyCanonicalSpiritDataWritePath(
   }
   if (/^(?:config\.json(?:\.lock)?$|workspace-capability-trust\.json$)/u.test(posixLower)) {
     return "host-managed-immutable";
-  }
-  if (/^plans(?:\/|$)/u.test(posixLower)) {
-    return "plans";
   }
   return "spirit-data";
 }
@@ -267,14 +262,13 @@ export async function executeReadFile(
 export async function executeCreateFile<QuestionSpec>(
   ctx: Pick<
     ToolServiceContext,
-    "context" | "workspaceRoot" | "spiritDataDir" | "fileChangeObserver" | "requestMetadataFor"
+    "workspaceRoot" | "spiritDataDir" | "fileChangeObserver" | "requestMetadataFor"
   >,
   request: Extract<HostToolRequest<QuestionSpec>, { name: "create_file" }>,
 ): Promise<string> {
   const inputPath = request.path;
   const content = request.content;
   const target = resolveWorkspaceWriteTarget(ctx, inputPath);
-  assertCreateFileAllowed(ctx, target);
   if (existsSync(target)) {
     throw new Error(`File already exists: ${target}`);
   }
@@ -285,27 +279,6 @@ export async function executeCreateFile<QuestionSpec>(
   await recordFileChange(ctx, request, target, before, after);
   return JSON.stringify({
     action: "create_file",
-    path: target,
-    chars: [...content].length,
-  });
-}
-
-export async function executeCreatePlan<QuestionSpec>(
-  ctx: Pick<ToolServiceContext, "context" | "fileChangeObserver" | "requestMetadataFor">,
-  request: Extract<HostToolRequest<QuestionSpec>, { name: "create_plan" }>,
-): Promise<string> {
-  const content = request.content;
-  const target = resolvePlanFilePath(ctx.context, request.plan_name);
-  if (existsSync(target)) {
-    throw new Error(`Plan file already exists: ${target}`);
-  }
-  const before = await readHostFileSnapshot(target);
-  await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(target, content, "utf8");
-  const after = await readHostFileSnapshot(target);
-  await recordFileChange(ctx, request, target, before, after);
-  return JSON.stringify({
-    action: "create_plan",
     path: target,
     chars: [...content].length,
   });
@@ -383,7 +356,7 @@ export async function executeEditFile<QuestionSpec>(
 export async function executeApplyPatch<QuestionSpec>(
   ctx: Pick<
     ToolServiceContext,
-    "context" | "workspaceRoot" | "spiritDataDir" | "fileChangeObserver" | "requestMetadataFor"
+    "workspaceRoot" | "spiritDataDir" | "fileChangeObserver" | "requestMetadataFor"
   >,
   request: Extract<HostToolRequest<QuestionSpec>, { name: typeof APPLY_PATCH_HOST_TOOL_NAME }>,
 ): Promise<HostToolExecutionOutput> {
@@ -589,17 +562,6 @@ async function tryResolveManagedGeneratedAssetPath(
   }
 }
 
-function assertCreateFileAllowed(
-  ctx: Pick<ToolServiceContext, "context">,
-  resolvedPath: string,
-): void {
-  if (isPathUnderPlansDir(resolvedPath, ctx.context)) {
-    throw new Error(
-      "Use create_plan to create files under plans/; use edit_file to modify existing plan files.",
-    );
-  }
-}
-
 /**
  * Attaches the exact before/after pair of an apply_patch write to the tool output, so hosts can
  * render a real diff on the completed tool card. Over-sized sides drop the payload; the card
@@ -666,15 +628,13 @@ async function recordFileChange<QuestionSpec>(
   before: HostRecordedFileChange["before"],
   after: HostRecordedFileChange["after"],
 ): Promise<void> {
-  const changeKind: HostFileChangeKind =
-    request.name === "create_plan" ? "create_file" : request.name;
   await recordWritableFileChange(
     ctx,
     request,
     resolvedPath,
     before,
     after,
-    changeKind,
+    request.name,
     summarizeFileToolRequest(request),
   );
 }
@@ -687,12 +647,6 @@ function summarizeFileToolRequest<QuestionSpec>(
       return {
         name: request.name,
         path: request.path,
-        contentChars: [...request.content].length,
-      };
-    case "create_plan":
-      return {
-        name: "create_file",
-        path: request.plan_name,
         contentChars: [...request.content].length,
       };
     case "edit_file":

@@ -66,7 +66,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
       <TooltipProvider>
         <WorkspaceFilesPanel
           workspaceRoot="/workspace"
-          plan={{ path: "", exists: false }}
           listExplorerChildren={listExplorerChildren}
         />
       </TooltipProvider>,
@@ -106,7 +105,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
       <TooltipProvider>
         <WorkspaceFilesPanel
           workspaceRoot="/workspace"
-          plan={{ path: "", exists: false }}
           listExplorerChildren={listExplorerChildren}
         />
       </TooltipProvider>,

@@ -17,7 +17,6 @@ import i18n from "@spiritagent/i18n/host";
 import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import type {
   DesktopSnapshot,
-  DesktopWorkspaceBinding,
   ProviderInspectedModelDto,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
@@ -35,24 +34,18 @@ import {
 } from "./session-bundle.js";
 import {
   loadConfig,
-  loadHostMetadata,
   normalizeAgentsConfig,
   normalizeDreamConfig,
   saveConfig,
   spiritDataDir,
   type DesktopConfigFile,
-  type HostMetadataSummary,
 } from "./storage.js";
 
 interface HostModelState {
-  workspaceRoot: string;
-  workspaceBinding: DesktopWorkspaceBinding;
   config: DesktopConfigFile;
-  metadata: HostMetadataSummary;
 }
 
 interface HostModelBundle {
-  activePlanPath?: string;
   activeModel?: ModelRef;
   deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent;
 }
@@ -96,7 +89,6 @@ export async function updateConfigCommand(
     const prevSecondaryLanguageModel = state.config.secondaryLanguageModel;
     const prevImageGenerationModel = state.config.imageGenerationModel;
     const prevVideoGenerationModel = state.config.videoGenerationModel;
-    const prevAgentMode = state.config.agentMode ?? "agent";
     const prevLspEnabled = state.config.agents.lsp.enabled;
     const prevWebFetchEnabled = state.config.agents.webFetch.enabled;
     const prevActiveModelProfile = resolveModelProfile(state.config, state.config.activeModel);
@@ -346,9 +338,6 @@ export async function updateConfigCommand(
     if (request.onboardingCompleted !== undefined) {
       state.config.onboardingCompleted = request.onboardingCompleted === true;
     }
-    if (request.agentMode !== undefined) {
-      state.config.agentMode = request.agentMode;
-    }
     if (request.webHost !== undefined) {
       const current = state.config.webHost;
       const next = request.webHost;
@@ -423,7 +412,6 @@ export async function updateConfigCommand(
     }
     await saveConfig(state.config);
 
-    const agentModeNow = state.config.agentMode ?? "agent";
     const lspEnabledChanged = state.config.agents.lsp.enabled !== prevLspEnabled;
     const webToolExposureChanged = state.config.agents.webFetch.enabled !== prevWebFetchEnabled;
     const modelChanged = !modelRefsEqual(state.config.activeModel, prevActiveModel);
@@ -433,13 +421,6 @@ export async function updateConfigCommand(
     const videoGenerationModelChanged =
       state.config.videoGenerationModel !== prevVideoGenerationModel &&
       !modelRefsEqual(state.config.videoGenerationModel, prevVideoGenerationModel);
-
-    if (agentModeNow !== prevAgentMode) {
-      state.metadata = await loadHostMetadata(state.workspaceRoot, agentModeNow, {
-        activePlanPath: ctx.activeBundle().activePlanPath,
-        workspaceBinding: state.workspaceBinding,
-      });
-    }
 
     if (lspEnabledChanged) {
       await ctx.disposeAllLspServices();
@@ -458,16 +439,12 @@ export async function updateConfigCommand(
       ctx.activeBundle().activeModel = state.config.activeModel;
     }
 
-    const transportOrPlanChanged =
-      agentModeNow !== prevAgentMode ||
-      modelChanged ||
-      imageGenerationModelChanged ||
-      videoGenerationModelChanged;
+    const transportChanged =
+      modelChanged || imageGenerationModelChanged || videoGenerationModelChanged;
     const activeModelProfile = resolveModelProfile(state.config, state.config.activeModel);
     const inferencePreferenceOnlyUpdate =
-      !transportOrPlanChanged &&
+      !transportChanged &&
       !lspEnabledChanged &&
-      agentModeNow === prevAgentMode &&
       activeModelProfile !== null &&
       prevActiveModelInference !== undefined &&
       modelRefsEqual(state.config.activeModel, prevActiveModel) &&
@@ -475,7 +452,7 @@ export async function updateConfigCommand(
         activeModelProfile.reasoningMode !== prevActiveModelInference.reasoningMode ||
         activeModelProfile.thinkingEnabled !== prevActiveModelInference.thinkingEnabled ||
         activeModelProfile.serviceTier !== prevActiveModelInference.serviceTier);
-    const deferRuntimeRefresh = wasBusy && transportOrPlanChanged;
+    const deferRuntimeRefresh = wasBusy && transportChanged;
 
     if (deferRuntimeRefresh) {
       deferRuntimeRefreshWhileBusy(ctx.activeBundle());

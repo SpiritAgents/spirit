@@ -3,29 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   formatChipWireBlock,
   formatLineRange,
-  resolveDesktopAgentMode,
   scanChipWireBlocks,
   scanSessionReferenceWireBlocks,
   sessionReferenceContextText,
   splitInfoPayloadAndLineRange,
 } from "./composer.js";
-
-describe("resolveDesktopAgentMode", () => {
-  it("accepts all supported agent modes", () => {
-    expect(resolveDesktopAgentMode({ agentMode: "agent" })).toBe("agent");
-    expect(resolveDesktopAgentMode({ agentMode: "plan" })).toBe("plan");
-    expect(resolveDesktopAgentMode({ agentMode: "ask" })).toBe("ask");
-    expect(resolveDesktopAgentMode({ agentMode: "debug" })).toBe("debug");
-  });
-
-  it("defaults to agent for missing or unknown values", () => {
-    expect(resolveDesktopAgentMode()).toBe("agent");
-    expect(resolveDesktopAgentMode({})).toBe("agent");
-    expect(resolveDesktopAgentMode({ agentMode: undefined })).toBe("agent");
-    expect(resolveDesktopAgentMode({ agentMode: "" })).toBe("agent");
-    expect(resolveDesktopAgentMode({ agentMode: "legacy" })).toBe("agent");
-  });
-});
 
 describe("chip wire block helpers", () => {
   it("formats and scans basic and empty wire blocks", () => {

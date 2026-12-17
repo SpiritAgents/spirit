@@ -87,7 +87,6 @@ function makeSnapshot(overrides?: {
       models: [],
       providers: [],
       providerRevision: overrides?.providerRevision ?? 1,
-      agentMode: "agent",
       translucency: "off",
       systemNotifications: true,
       trayIcon: true,

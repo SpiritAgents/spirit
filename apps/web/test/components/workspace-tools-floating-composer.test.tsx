@@ -293,7 +293,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
         pickerModels: [modelAlpha],
         pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
         pickerProviderCatalog: [],
-        settings: { activeModel: modelAlpha.ref, agentMode: "agent" },
+        settings: { activeModel: modelAlpha.ref },
         busyAction: null,
         approvalGuidance: guidance,
         setApprovalGuidance: setGuidance,
@@ -302,14 +302,11 @@ describe("WorkspaceToolsFloatingComposer", () => {
         updateQuestionDraft: () => {},
         submitQuestions: async () => {},
         skipQuestions: async () => {},
-        agentModeChipDismissed: false,
-        setAgentModeChipDismissed: () => {},
         setActiveModel: () => {},
         setModelEffort: async () => true,
         setModelMode: async () => true,
         setModelThinkingEnabled: async () => true,
         setModelServiceTier: async () => true,
-        setLoopEnabled: async () => {},
         abortConversation: async () => {},
       } as unknown as DesktopRuntime;
 
@@ -325,7 +322,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
         conversation: {
           messages: [{ id: 1, role: "user", text: "Hello" }],
           isBusy: true,
-          loopEnabled: false,
           pendingToolApproval: pendingApproval,
           todos: {
             items: [{ title: "Run tests", status: "in_progress" as const }],
@@ -372,7 +368,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
         composerBrowserElementAttachments: [],
         onComposerBrowserElementAttachmentsChange: () => {},
         onSubmitComposerMessage: () => {},
-        onComposerAgentModeChange: () => {},
         composerRichInputRef: richInputRef,
         onMessageQuoteAddToThread: () => {},
         onComposerKeyDown: () => {},
@@ -467,7 +462,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       composerBrowserElementAttachments={[]}
                       onComposerBrowserElementAttachmentsChange={() => {}}
                       onSubmitComposerMessage={() => {}}
-                      onComposerAgentModeChange={() => {}}
                       composerRichInputRef={richInputRef}
                       onComposerKeyDown={() => {}}
                       onComposerCursorCodeUnitsChange={() => {}}
@@ -491,7 +485,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
                     writeWorkspaceTextFile={noopWriteTextFile}
                     readHostTextFile={noopReadTextFile}
                     writeHostTextFile={noopWriteTextFile}
-                    plan={{ path: "", exists: false }}
                     tabs={tabs}
                     activeTabId={activeTabId}
                     onTabsChange={setTabs}
@@ -593,7 +586,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
         pickerModels: [modelAlpha],
         pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
         pickerProviderCatalog: [],
-        settings: { activeModel: modelAlpha.ref, agentMode: "agent" },
+        settings: { activeModel: modelAlpha.ref },
         busyAction: null,
         approvalGuidance: "",
         setApprovalGuidance: () => {},
@@ -602,14 +595,11 @@ describe("WorkspaceToolsFloatingComposer", () => {
         updateQuestionDraft: updateDraft,
         submitQuestions,
         skipQuestions,
-        agentModeChipDismissed: false,
-        setAgentModeChipDismissed: () => {},
         setActiveModel: () => {},
         setModelEffort: async () => true,
         setModelMode: async () => true,
         setModelThinkingEnabled: async () => true,
         setModelServiceTier: async () => true,
-        setLoopEnabled: async () => {},
         abortConversation: async () => {},
       } as unknown as DesktopRuntime;
 
@@ -621,7 +611,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
         conversation: {
           messages: [{ id: 1, role: "user", text: "Hello" }],
           isBusy: true,
-          loopEnabled: false,
           pendingQuestions,
         },
       } as unknown as DesktopSnapshot;
@@ -665,7 +654,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
         composerBrowserElementAttachments: [],
         onComposerBrowserElementAttachmentsChange: () => {},
         onSubmitComposerMessage: () => {},
-        onComposerAgentModeChange: () => {},
         composerRichInputRef: richInputRef,
         onMessageQuoteAddToThread: () => {},
         onComposerKeyDown: () => {},
@@ -745,7 +733,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       composerBrowserElementAttachments={[]}
                       onComposerBrowserElementAttachmentsChange={() => {}}
                       onSubmitComposerMessage={() => {}}
-                      onComposerAgentModeChange={() => {}}
                       composerRichInputRef={richInputRef}
                       onComposerKeyDown={() => {}}
                       onComposerCursorCodeUnitsChange={() => {}}
@@ -769,7 +756,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
                     writeWorkspaceTextFile={noopWriteTextFile}
                     readHostTextFile={noopReadTextFile}
                     writeHostTextFile={noopWriteTextFile}
-                    plan={{ path: "", exists: false }}
                     tabs={tabs}
                     activeTabId={activeTabId}
                     onTabsChange={setTabs}

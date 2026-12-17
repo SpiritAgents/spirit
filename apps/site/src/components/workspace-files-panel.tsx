@@ -3,16 +3,12 @@ import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { Folder, ListTodo } from "lucide-react";
+import { Folder } from "lucide-react";
 
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@spiritagent/ui/cn";
 import { workspaceExplorerIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
-import type {
-  PlanSnapshot,
-  WorkspaceExplorerEntry,
-  WorkspaceExplorerListResult,
-} from "@/types/spirit-desktop";
+import type { WorkspaceExplorerEntry, WorkspaceExplorerListResult } from "@/types/spirit-desktop";
 
 function describeError(error: unknown): string {
   if (error instanceof Error) {
@@ -39,21 +35,11 @@ type DirCacheEntry =
 export type WorkspaceFilesPanelProps = {
   workspaceRoot: string;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
-  plan?: PlanSnapshot;
-  selectedEntryKey?: string | null;
-  selectedRelativePath?: string | null;
-  onOpenPlan?: () => void;
-  onOpenFile?: (relativePath: string) => void;
 };
 
 export function WorkspaceFilesPanel({
   workspaceRoot,
   listExplorerChildren,
-  plan,
-  selectedEntryKey = null,
-  selectedRelativePath = null,
-  onOpenPlan,
-  onOpenFile,
 }: WorkspaceFilesPanelProps) {
   const { messages } = useI18n();
   const [rootOpen, setRootOpen] = useState(true);
@@ -174,40 +160,18 @@ export function WorkspaceFilesPanel({
           const open = isDir && expanded[childRel] === true;
 
           if (!isDir) {
-            const selected = selectedRelativePath === childRel;
-            const fileClassName = cn(
-              "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-foreground/90",
-              onOpenFile && "cursor-pointer hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
-              selected && "bg-foreground/[0.08] dark:bg-foreground/12",
-            );
             return (
               <li key={childRel} className="min-w-0">
-                {onOpenFile ? (
-                  <button
-                    type="button"
-                    className={fileClassName}
-                    style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
-                    aria-current={selected ? "true" : undefined}
-                    onClick={() => onOpenFile(childRel)}
-                  >
-                    <span className="inline-block w-4 shrink-0" aria-hidden />
-                    <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-                    <span dir="ltr" className="min-w-0 truncate">
-                      {entry.name}
-                    </span>
-                  </button>
-                ) : (
-                  <div
-                    className={fileClassName}
-                    style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
-                  >
-                    <span className="inline-block w-4 shrink-0" aria-hidden />
-                    <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-                    <span dir="ltr" className="min-w-0 truncate text-muted-foreground">
-                      {entry.name}
-                    </span>
-                  </div>
-                )}
+                <div
+                  className="flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-foreground/90"
+                  style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
+                >
+                  <span className="inline-block w-4 shrink-0" aria-hidden />
+                  <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
+                  <span dir="ltr" className="min-w-0 truncate text-muted-foreground">
+                    {entry.name}
+                  </span>
+                </div>
               </li>
             );
           }
@@ -252,25 +216,6 @@ export function WorkspaceFilesPanel({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-xs">
-      {plan ? (
-        <button
-          type="button"
-          className={cn(
-            `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-start ${FONT_WEIGHT_NORMAL}`,
-            "text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
-            onOpenPlan && "cursor-pointer",
-            selectedEntryKey === "plan" && "bg-foreground/[0.08] dark:bg-foreground/12",
-          )}
-          aria-current={selectedEntryKey === "plan" ? "true" : undefined}
-          onClick={() => onOpenPlan?.()}
-          title={plan.path}
-        >
-          <ListTodo className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-          <span dir="ltr" className="min-w-0 truncate">
-            {plan.path.split(/[/\\]/u).pop() ?? plan.path}
-          </span>
-        </button>
-      ) : null}
       <button
         type="button"
         className={cn(

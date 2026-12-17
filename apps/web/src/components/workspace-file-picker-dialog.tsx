@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ListTodo } from "lucide-react";
 
 import { mergeRecentIntoSuggestions } from "@spiritagent/api/workspace-file-reference-query";
 
@@ -37,7 +36,6 @@ type WorkspaceFilePickerDialogProps = {
   recentFiles: readonly string[];
   onOpenWorkspaceFile(relativePath: string): void;
   onOpenExternalFile(absolutePath: string): void;
-  onOpenPlan?: () => void;
   onValidateRecentFiles?: () => void;
   statHostTextFile(absolutePath: string): Promise<{ exists: boolean; isFile: boolean }>;
 };
@@ -52,7 +50,6 @@ function WorkspaceFilePickerContent({
   recentFiles,
   onOpenWorkspaceFile,
   onOpenExternalFile,
-  onOpenPlan,
   onValidateRecentFiles,
   statHostTextFile,
 }: WorkspaceFilePickerDialogProps) {
@@ -149,33 +146,8 @@ function WorkspaceFilePickerContent({
     closeAndOpenWorkspaceFile(path);
   };
 
-  const closeAndOpenPlan = () => {
-    onOpenChange(false);
-    onOpenPlan?.();
-  };
-
-  const planLabel = t("workspace.plan");
-  const planNeedle = trimmedQuery.toLowerCase();
-  const showPlan = Boolean(
-    onOpenPlan &&
-    (planNeedle === "" ||
-      "plan".includes(planNeedle) ||
-      planLabel.toLowerCase().includes(planNeedle)),
-  );
-  const recentFileKeys = new Set(recentFiles.map((path) => path.toLowerCase()));
-  const firstNonRecentIndex = suggestions.findIndex(
-    (path) => !recentFileKeys.has(path.toLowerCase()),
-  );
-  const planInsertIndex = showPlan
-    ? firstNonRecentIndex === -1
-      ? suggestions.length
-      : firstNonRecentIndex
-    : -1;
-
   const showEmpty =
-    suggestions.length === 0 &&
-    !showPlan &&
-    (!absolutePathCandidate || absolutePathExists === false);
+    suggestions.length === 0 && (!absolutePathCandidate || absolutePathExists === false);
   const showAbsolutePathIcon = Boolean(absolutePathCandidate && absolutePathExists !== false);
 
   return (
@@ -207,55 +179,16 @@ function WorkspaceFilePickerContent({
             </span>
           </CommandItem>
         ) : null}
-        {suggestions
-          .slice(0, planInsertIndex === -1 ? suggestions.length : planInsertIndex)
-          .map((path) => (
-            <CommandItem
-              key={path}
-              value={path}
-              className={DESKTOP_COMMAND_PALETTE_ITEM_CLASS}
-              onSelect={() => closeAndOpenSuggestion(path)}
-            >
-              <WorkspaceFilePickerRow path={path} />
-            </CommandItem>
-          ))}
-        {showPlan ? (
+        {suggestions.map((path) => (
           <CommandItem
-            key="plan"
-            value="plan:"
+            key={path}
+            value={path}
             className={DESKTOP_COMMAND_PALETTE_ITEM_CLASS}
-            onSelect={closeAndOpenPlan}
+            onSelect={() => closeAndOpenSuggestion(path)}
           >
-            <ListTodo
-              className={cn(
-                "size-3.5 shrink-0 text-popover-foreground",
-                DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-              )}
-              aria-hidden
-              strokeWidth={1.75}
-            />
-            <span
-              className={cn(
-                "min-w-0 truncate text-sm text-popover-foreground",
-                DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-              )}
-            >
-              {planLabel}
-            </span>
+            <WorkspaceFilePickerRow path={path} />
           </CommandItem>
-        ) : null}
-        {planInsertIndex > -1
-          ? suggestions.slice(planInsertIndex).map((path) => (
-              <CommandItem
-                key={path}
-                value={path}
-                className={DESKTOP_COMMAND_PALETTE_ITEM_CLASS}
-                onSelect={() => closeAndOpenSuggestion(path)}
-              >
-                <WorkspaceFilePickerRow path={path} />
-              </CommandItem>
-            ))
-          : null}
+        ))}
         {showEmpty ? (
           <CommandEmpty>
             {workspaceSearchEnabled && !indexReady

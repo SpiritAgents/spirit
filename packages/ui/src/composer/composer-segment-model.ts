@@ -187,7 +187,7 @@ export function extractComposerChipMetadata(segs: RichSegment[]): {
   return { referencedWorkspaceFilePaths, skillChipAliases };
 }
 
-type SeparatorSegmentClass = "text" | "inlineChip" | "block" | "quote" | "control";
+type SeparatorSegmentClass = "text" | "inlineChip" | "block" | "quote";
 
 function classifySegmentForSeparator(kind: RichSegment["kind"]): SeparatorSegmentClass {
   switch (kind) {
@@ -198,11 +198,6 @@ function classifySegmentForSeparator(kind: RichSegment["kind"]): SeparatorSegmen
       return "block";
     case "messageQuote":
       return "quote";
-    case "loop":
-    case "plan":
-    case "ask":
-    case "debug":
-      return "control";
     case "terminalSnippet":
     case "fileSnippet":
     case "gitCommit":
@@ -217,10 +212,9 @@ const NON_TEXT_SEPARATOR_TABLE: Record<
   Exclude<SeparatorSegmentClass, "text">,
   Record<Exclude<SeparatorSegmentClass, "text">, string>
 > = {
-  block: { block: "\n\n", inlineChip: "\n", quote: "\n", control: "\n\n" },
-  inlineChip: { block: "\n", inlineChip: "\n", quote: "\n", control: "\n\n" },
-  quote: { block: "\n", inlineChip: "\n", quote: "\n", control: "\n" },
-  control: { block: "\n\n", inlineChip: "\n\n", quote: "\n", control: "\n\n" },
+  block: { block: "\n\n", inlineChip: "\n", quote: "\n" },
+  inlineChip: { block: "\n", inlineChip: "\n", quote: "\n" },
+  quote: { block: "\n", inlineChip: "\n", quote: "\n" },
 };
 
 /** Separator between serialized parts; avoids extra blank lines around inline chips. */
@@ -232,15 +226,9 @@ export function messageSegmentSeparator(prev: RichSegment, next: RichSegment): s
     return "";
   }
   if (prevClass === "text") {
-    if (nextClass === "control") {
-      return "\n\n";
-    }
     return prev.kind === "text" && prev.value.endsWith("\n\n") ? "" : "\n";
   }
   if (nextClass === "text") {
-    if (prevClass === "control") {
-      return "\n\n";
-    }
     return next.kind === "text" && next.value ? "\n" : "";
   }
 
@@ -248,9 +236,7 @@ export function messageSegmentSeparator(prev: RichSegment, next: RichSegment): s
 }
 
 export function segmentsToMessageText(segs: RichSegment[]): string {
-  const merged = mergeAdjacentTextSegments(segs).filter(
-    (s) => s.kind !== "loop" && s.kind !== "plan" && s.kind !== "ask" && s.kind !== "debug",
-  );
+  const merged = mergeAdjacentTextSegments(segs);
   let out = "";
   for (let i = 0; i < merged.length; i++) {
     const seg = merged[i]!;
@@ -328,22 +314,10 @@ export function segmentsEqual(a: RichSegment[], b: RichSegment[]): boolean {
       return seg.attachment.id === other.attachment.id;
     }
     if (seg.kind === "workspaceFile" && other.kind === "workspaceFile") {
-      return seg.path === other.path && (seg.isPlan === true) === (other.isPlan === true);
+      return seg.path === other.path;
     }
     if (seg.kind === "sessionReference" && other.kind === "sessionReference") {
       return seg.path === other.path && seg.title === other.title;
-    }
-    if (seg.kind === "loop" && other.kind === "loop") {
-      return true;
-    }
-    if (seg.kind === "plan" && other.kind === "plan") {
-      return true;
-    }
-    if (seg.kind === "ask" && other.kind === "ask") {
-      return true;
-    }
-    if (seg.kind === "debug" && other.kind === "debug") {
-      return true;
     }
     if (seg.kind === "skill" && other.kind === "skill") {
       return seg.alias === other.alias;
@@ -352,84 +326,24 @@ export function segmentsEqual(a: RichSegment[], b: RichSegment[]): boolean {
   });
 }
 
-function pinAgentModeChipFromSegments(body: RichSegment[], segs: RichSegment[]): RichSegment[] {
-  const modeChip = segs.find((s) => s.kind === "plan" || s.kind === "ask" || s.kind === "debug");
-  if (modeChip?.kind !== "plan" && modeChip?.kind !== "ask" && modeChip?.kind !== "debug") {
-    return body;
-  }
-  const withoutMode = body.filter(
-    (s) => s.kind !== "plan" && s.kind !== "ask" && s.kind !== "debug",
-  );
-  const loopPart = withoutMode.filter((s) => s.kind === "loop");
-  const rest = withoutMode.filter((s) => s.kind !== "loop");
-  return mergeAdjacentTextSegments([...loopPart, { kind: modeChip.kind }, ...rest]);
-}
-
 export function syncSegmentsFromExternalValue(segs: RichSegment[], value: string): RichSegment[] {
-  const loopPinned = segs.some((s) => s.kind === "loop");
-  const inlineChips = segs.filter(
-    (
-      s,
-    ): s is Extract<
-      RichSegment,
-      {
-        kind:
-          | "element"
-          | "prDiff"
-          | "gitCommit"
-          | "terminalSnippet"
-          | "fileSnippet"
-          | "messageQuote"
-          | "workspaceFile"
-          | "sessionReference"
-          | "skill";
-      }
-    > =>
-      s.kind === "element" ||
-      s.kind === "prDiff" ||
-      s.kind === "gitCommit" ||
-      s.kind === "terminalSnippet" ||
-      s.kind === "fileSnippet" ||
-      s.kind === "messageQuote" ||
-      s.kind === "workspaceFile" ||
-      s.kind === "sessionReference" ||
-      s.kind === "skill",
-  );
-
-  let body: RichSegment[];
-  if (inlineChips.length === 0) {
-    body = value ? [{ kind: "text", value }] : emptySegments();
-  } else if (!value) {
-    body = emptySegments();
-  } else {
-    const out: RichSegment[] = [];
-    let textApplied = false;
-    for (const seg of segs) {
-      if (
-        seg.kind === "element" ||
-        seg.kind === "prDiff" ||
-        seg.kind === "gitCommit" ||
-        seg.kind === "terminalSnippet" ||
-        seg.kind === "fileSnippet" ||
-        seg.kind === "messageQuote" ||
-        seg.kind === "workspaceFile" ||
-        seg.kind === "sessionReference" ||
-        seg.kind === "skill"
-      ) {
-        out.push(seg);
-      } else if (seg.kind === "text" && !textApplied) {
-        out.push({ kind: "text", value });
-        textApplied = true;
-      }
-    }
-    if (!textApplied) {
-      out.unshift({ kind: "text", value });
-    }
-    body = mergeAdjacentTextSegments(out);
+  if (!value) {
+    return emptySegments();
   }
-
-  let result = loopPinned ? mergeAdjacentTextSegments([{ kind: "loop" }, ...body]) : body;
-  return pinAgentModeChipFromSegments(result, segs);
+  const out: RichSegment[] = [];
+  let textApplied = false;
+  for (const seg of segs) {
+    if (seg.kind !== "text") {
+      out.push(seg);
+    } else if (!textApplied) {
+      out.push({ kind: "text", value });
+      textApplied = true;
+    }
+  }
+  if (!textApplied) {
+    out.unshift({ kind: "text", value });
+  }
+  return mergeAdjacentTextSegments(out);
 }
 
 export type SegmentCaret = {
@@ -454,7 +368,6 @@ function isInlineChipSegment(seg: RichSegment | undefined): seg is Extract<
       | "messageQuote"
       | "workspaceFile"
       | "sessionReference"
-      | "loop"
       | "skill";
   }
 > {
@@ -467,7 +380,6 @@ function isInlineChipSegment(seg: RichSegment | undefined): seg is Extract<
     seg?.kind === "messageQuote" ||
     seg?.kind === "workspaceFile" ||
     seg?.kind === "sessionReference" ||
-    seg?.kind === "loop" ||
     seg?.kind === "skill"
   );
 }
@@ -694,10 +606,8 @@ export function replaceWorkspaceFileReferenceInSegments(
   query: ActiveWorkspaceFileReferenceQuery,
   path: string,
   finalize: boolean,
-  options?: { isPlan?: boolean },
 ): { segments: RichSegment[]; caret: SegmentCaret } {
   const normalizedPath = normalizeWorkspaceFilePath(path);
-  const planFlag = options?.isPlan === true ? { isPlan: true as const } : {};
   const merged = mergeAdjacentTextSegments(segs);
   const startCaret = plainTextOffsetToCaret(merged, query.start);
   const endCaret = plainTextOffsetToCaret(merged, query.end);
@@ -708,7 +618,6 @@ export function replaceWorkspaceFileReferenceInSegments(
     return insertSegmentAtCaret(merged, caretAtEnd(merged), {
       kind: "workspaceFile",
       path: normalizedPath,
-      ...planFlag,
     });
   }
 
@@ -725,7 +634,7 @@ export function replaceWorkspaceFileReferenceInSegments(
   const next: RichSegment[] = [
     ...merged.slice(0, index),
     ...(before ? [{ kind: "text" as const, value: before }] : []),
-    { kind: "workspaceFile", path: normalizedPath, ...planFlag },
+    { kind: "workspaceFile", path: normalizedPath },
     { kind: "text" as const, value: trailing },
     ...merged.slice(index + 1),
   ];

@@ -48,7 +48,6 @@ function createHarness(
     messageTimeline: timeline,
     archiveHistory: [],
     archiveSubagentSessions: [],
-    loopEnabled: false,
   };
   const ctx: any = {
     activeBundle: () => bundle,
@@ -196,7 +195,6 @@ test("in-flight inner subagent does not purge concurrent sibling inner tool rows
     messageTimeline: timeline,
     archiveHistory: [],
     archiveSubagentSessions: [],
-    loopEnabled: false,
   };
   const ctx: any = {
     activeBundle: () => bundle,

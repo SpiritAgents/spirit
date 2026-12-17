@@ -8,8 +8,6 @@ import {
   buildBuiltinHostToolDefinitions,
   buildCodeModeToolDescriptors,
   buildDreamHostToolDefinitions,
-  buildFinishTaskHostToolDefinitions,
-  buildPlanModeHostToolDefinitions,
   buildTodoHostToolDefinitions,
   DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS,
   createToolExecutionTextOutput,
@@ -178,8 +176,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
           required: ["name"],
           properties: { name: { type: "string" } },
         },
-        excludeFromAskMode: true,
-        agentModeExposure: "agent",
       },
     ]);
     proxy.setModelProfile({
@@ -1272,14 +1268,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.equal(namesWith.includes("delete_file"), false);
     assert.deepEqual(toolNames(proxy.toolDefinitionsJson()), [EXECUTE_TOOL_NAME]);
 
-    // Ask mode hides apply_patch even when options.applyPatch is set.
-    proxy.setAgentModeToolExposure("ask");
-    assert.equal(
-      proxy.codeModeToolDescriptors().some((d) => d.canonicalName === "apply_patch"),
-      false,
-    );
-    proxy.setAgentModeToolExposure("agent");
-
     // Execute an inner tools.apply_patch(...) call through the QuickJS sandbox.
     const sandboxResult = await executeCodeMode({
       code: `
@@ -1362,9 +1350,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
           subagentEnabled: true,
         }),
       ),
-      ...toolNames(buildFinishTaskHostToolDefinitions()),
       ...toolNames(buildTodoHostToolDefinitions()),
-      ...toolNames(buildPlanModeHostToolDefinitions()),
       ...toolNames(buildDreamHostToolDefinitions()),
       ...toolNames(buildLspHostToolDefinitions()),
       APPLY_PATCH_HOST_TOOL_NAME,

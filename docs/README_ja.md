@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### ランタイムとモード
 
 - **Turn machine** — ストリーミング応答、ツールラウンド、コンテキスト圧縮、使用量トラッキング。
-- **Agent / Plan / Ask / Debug モード** — フルツール、計画専用ワークフロー、編集ツールを契約層で除外した読み取り専用 Q&A、またはログポイント仮説を用いた構造化デバッグ。
 - **Subagents** — `subagent` が独立したツール面を持つ子実行へタスクを委譲。
-- **ループ制御** — マルチタスク型ループ有効時の任意 `finish_task`。
 - **巻き戻し可能な履歴** — ホスト側ロールバックと再送信向けのメッセージアーカイブ形式。
 
 ### モデルトランスポート
@@ -97,7 +95,7 @@ Agent Core は単一ランタイムの背後で複数の推論トランスポー
 - **Shell** — ホスト制御の承認付き `shell`
 - **Web** — `web_fetch`；検索はプロバイダーツールまたは設定済みホスト検索
 - **Delegation** — `subagent`
-- **Planning** — `create_plan`、セッション TODO ツール（`todo_list`、`todo_write`）
+- **Planning** — セッション TODO ツール（`todo_list`、`todo_write`）
 - **Multimodal** — `generate_image`、`generate_video`
 - **Dreams** — ワークスペース記憶要約向け `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`
 - **LSP** — 編集後の言語サーバ診断
@@ -109,7 +107,6 @@ Agent Core がモデルから見えるプロジェクト文脈を決定します
 - **Rules** — `AGENTS.md`、`.spirit/AGENTS.md`、ユーザールールスロットを system セクションにマージ。
 - **Skills** — カタログとアクティブ Skill 注入；ホストがディスク上のファイルを探索。
 - **MCP** — Model Context Protocol クライアント、レジストリ、tool/resource/prompt ブリッジ。
-- **Mode prompts** — Agent / Plan / Ask / Debug の境界；system テキストでツールを再列挙しない。
 
 ### 品質と評価
 
@@ -134,7 +131,7 @@ Agent Core がモデルから見えるプロジェクト文脈を決定します
 [`packages/acp-server`](../packages/acp-server) は薄いアダプターで、stdio / ndJSON 経由で Spirit を [Agent Client Protocol](https://agentclientprotocol.com)（ACP）サーバーとして公開します。**Zed** や **JetBrains Junie** など ACP 対応エディタが、カスタム統合なしで Spirit を AI コーディングエンジンとして接続できます。
 
 - **Terminal Auth** — `initialize` が `type: "terminal"` 認証を告知；クライアントは `spirit-acp --setup` で対話的 provider 設定後、`authenticate` → `session/new`。
-- **プロトコル面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`、`session/set_mode`。
+- **プロトコル面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`。
 - **ストリーミングと思考** — リアルタイム `agent_message_chunk` と推論出力向け `agent_thought_chunk`。
 - **権限ブリッジ** — ACP `request_permission` によるツール承認（allow-once / always-allow / reject）。
 - **Slash コマンド** — ワークスペースとユーザー Skills を `available_commands_update` で登録；`/skill-name` で Skill 有効化と system プロンプト注入。

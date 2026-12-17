@@ -279,7 +279,6 @@ const REQUEST_WRAPPED_COMMANDS = [
 ] as const satisfies readonly RequestWrappedCommand[];
 
 const VOID_COMMANDS = [
-  "submitStartImplementing",
   "mergeWorktreeToMain",
   "pushGitBranch",
   "refreshGitSnapshot",
@@ -340,12 +339,6 @@ const spiritDesktopApi = {
   },
   compactHistory(request) {
     return invokeDesktopCommand("compactHistory", request);
-  },
-  setLoopEnabled(enabled, sessionId) {
-    return invokeDesktopCommand("setLoopEnabled", {
-      enabled,
-      ...(sessionId ? { sessionId } : {}),
-    });
   },
   setApprovalLevel(approvalLevel, sessionId) {
     return invokeDesktopCommand("setApprovalLevel", {
@@ -416,10 +409,9 @@ const spiritDesktopApi = {
   listWorkspaceExplorerChildren(relativePath) {
     return invokeDesktopCommand("listWorkspaceExplorerChildren", { relativePath });
   },
-  readWorkspaceTextFile(relativePath, options) {
+  readWorkspaceTextFile(relativePath) {
     return invokeDesktopCommand("readWorkspaceTextFile", {
       relativePath,
-      ...(options?.optional ? { optional: true } : {}),
     });
   },
   revealWorkspaceEntry(relativePath, workspaceRoot) {

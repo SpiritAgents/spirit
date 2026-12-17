@@ -18,31 +18,12 @@ import {
   trimMessageTextAroundElements,
   messageContentToRichSegments,
   parseMessageContentParts,
-  segmentsEqual,
-} from "@spiritagent/ui/composer";
-import {
-  ensureLoopChipTypingTail,
-  ensureLoopPinned,
-  hasLoopSegment,
-  insertLoopSegment,
-  isCaretAtLoopRemovalPoint,
-  normalizeCaretForPinnedLoopChip,
-  removeLoopSegment,
 } from "@spiritagent/ui/composer";
 import {
   isCaretAtInlineChipRemovalPoint,
   normalizeCaretForInlineAttachmentChips,
   removeInlineChipAtRemovalPoint,
 } from "@spiritagent/ui/composer";
-import { normalizeCaretForComposer } from "@spiritagent/ui/composer";
-import {
-  currentAgentModeSegment,
-  hasAgentModeSegment,
-  insertAgentModeSegment,
-  isCaretAtAgentModeRemovalPoint,
-  removeAgentModeSegment,
-} from "@spiritagent/ui/composer";
-import { applyAgentModeChipPolicy, buildPostSendComposerSegments } from "@spiritagent/ui/composer";
 
 const sampleAttachment = {
   id: "el-1",
@@ -282,24 +263,6 @@ test("syncSegmentsFromExternalValue clears all segments when value empty", () =>
   assert.deepEqual(synced, [{ kind: "text", value: "" }]);
 });
 
-test("syncSegmentsFromExternalValue keeps ask chip when syncing plain text", () => {
-  const synced = syncSegmentsFromExternalValue(
-    [{ kind: "ask" }, { kind: "text", value: "old" }],
-    "new",
-  );
-  assert.deepEqual(synced, [{ kind: "ask" }, { kind: "text", value: "new" }]);
-});
-
-test("syncSegmentsFromExternalValue keeps plan chip after loop", () => {
-  const synced = syncSegmentsFromExternalValue(
-    [{ kind: "loop" }, { kind: "plan" }, { kind: "text", value: "a" }],
-    "b",
-  );
-  assert.equal(synced[0]?.kind, "loop");
-  assert.equal(synced[1]?.kind, "plan");
-  assert.equal(synced[2]?.kind === "text" && synced[2].value, "b");
-});
-
 test("syncSegmentsFromExternalValue replaces text while keeping elements", () => {
   const synced = syncSegmentsFromExternalValue(
     [
@@ -312,112 +275,6 @@ test("syncSegmentsFromExternalValue replaces text while keeping elements", () =>
     { kind: "text", value: "new" },
     { kind: "element", attachment: sampleAttachment },
   ]);
-});
-
-test("insertLoopSegment pins loop before body text", () => {
-  const { segments } = insertLoopSegment([{ kind: "text", value: "hello" }]);
-  assert.equal(segments[0]?.kind, "loop");
-  assert.equal(segments[1]?.kind === "text" && segments[1].value, "hello");
-  assert.equal(hasLoopSegment(segments), true);
-});
-
-test("insertLoopSegment appends loop after existing agent mode chip", () => {
-  const { segments } = insertLoopSegment([{ kind: "ask" }, { kind: "text", value: " " }]);
-  assert.equal(segments[0]?.kind, "ask");
-  assert.equal(segments[1]?.kind, "loop");
-  assert.equal(hasLoopSegment(segments), true);
-});
-
-test("insertLoopSegment adds trailing space after loop when composer empty", () => {
-  const { segments, caret } = insertLoopSegment(emptySegments());
-  assert.deepEqual(segments, [{ kind: "loop" }, { kind: "text", value: " " }]);
-  assert.equal(caret.segmentIndex, 1);
-  assert.equal(caret.offset, 1);
-});
-
-test("ensureLoopChipTypingTail restores typed tail spacer after slash removal leaves loop only", () => {
-  const pinned = ensureLoopChipTypingTail([{ kind: "loop" }]);
-  assert.deepEqual(pinned, [{ kind: "loop" }, { kind: "text", value: " " }]);
-});
-
-test("applyLoopSlash order: remove slash then insert loop on empty composer", () => {
-  const slashQuery = { start: 0, end: 5, raw: "/loop" };
-  const afterRemove = replaceSkillSlashQueryInSegments(
-    [{ kind: "text", value: "/loop" }],
-    slashQuery,
-    "",
-    false,
-  );
-  const { segments, caret } = insertLoopSegment(afterRemove.segments);
-  assert.deepEqual(segments, [{ kind: "loop" }, { kind: "text", value: " " }]);
-  assert.equal(caret.segmentIndex, 1);
-  assert.equal(caret.offset, 1);
-});
-
-test("ensureLoopPinned deduplicates and moves misplaced loop before body", () => {
-  const pinned = ensureLoopPinned([
-    { kind: "text", value: "tail" },
-    { kind: "loop" },
-    { kind: "loop" },
-  ]);
-  assert.equal(pinned.filter((s) => s.kind === "loop").length, 1);
-  assert.equal(pinned[0]?.kind, "loop");
-});
-
-test("ensureLoopPinned preserves ask then loop order", () => {
-  const pinned = ensureLoopPinned([
-    { kind: "ask" },
-    { kind: "loop" },
-    { kind: "text", value: "work" },
-  ]);
-  assert.equal(pinned[0]?.kind, "ask");
-  assert.equal(pinned[1]?.kind, "loop");
-  assert.equal(pinned[2]?.kind === "text" && pinned[2].value, "work");
-});
-
-test("segmentsToMessageText ignores loop chip", () => {
-  const message = segmentsToMessageText([{ kind: "loop" }, { kind: "text", value: "do work" }]);
-  assert.equal(message, "do work");
-});
-
-test("removeLoopSegment drops loop only", () => {
-  const next = removeLoopSegment([{ kind: "loop" }, { kind: "text", value: "keep" }]);
-  assert.equal(hasLoopSegment(next), false);
-  assert.equal(next[0]?.kind === "text" && next[0].value, "keep");
-});
-
-test("insertAgentModeSegment pins plan after loop", () => {
-  const { segments } = insertAgentModeSegment(
-    [{ kind: "loop" }, { kind: "text", value: "work" }],
-    "plan",
-  );
-  assert.equal(segments[0]?.kind, "loop");
-  assert.equal(segments[1]?.kind, "plan");
-  assert.equal(segments[2]?.kind === "text" && segments[2].value, "work");
-});
-
-test("replaceSkillSlashQueryInSegments preserves loop plan and skill when removing plan slash token", () => {
-  const initial = [
-    { kind: "loop" },
-    { kind: "plan" },
-    { kind: "skill", alias: "/git-commit" },
-    { kind: "text", value: "please /ask" },
-  ];
-  const plain = segmentsToPlainText(initial);
-  const slashStart = plain.indexOf("/ask");
-  const slashEnd = slashStart + "/ask".length;
-  const { segments } = replaceSkillSlashQueryInSegments(
-    initial,
-    { start: slashStart, end: slashEnd, raw: "/ask" },
-    "",
-  );
-  assert.equal(segments[0]?.kind, "loop");
-  assert.equal(segments[1]?.kind, "plan");
-  assert.ok(segments.some((s) => s.kind === "skill" && s.alias === "/git-commit"));
-  assert.deepEqual(
-    segments.filter((s) => s.kind === "text"),
-    [{ kind: "text", value: "please " }],
-  );
 });
 
 test("insertSegmentAtCaret allows multiple skill chips with different aliases", () => {
@@ -434,75 +291,6 @@ test("insertSegmentAtCaret allows multiple skill chips with different aliases", 
     },
   );
   assert.equal(segments.filter((s) => s.kind === "skill").length, 2);
-});
-
-test("insertSegmentAtCaret adds skill inline while preserving loop and plan chips", () => {
-  const base = [{ kind: "loop" }, { kind: "plan" }, { kind: "text", value: "please " }];
-  const { segments } = insertSegmentAtCaret(
-    base,
-    { segmentIndex: 2, offset: 7 },
-    {
-      kind: "skill",
-      alias: "/git-commit",
-    },
-  );
-  assert.equal(segments[0]?.kind, "loop");
-  assert.equal(segments[1]?.kind, "plan");
-  assert.ok(segments.some((s) => s.kind === "skill" && s.alias === "/git-commit"));
-  assert.ok(segments.some((s) => s.kind === "text" && s.value.includes("please")));
-});
-
-test("insertAgentModeSegment replaces plan with ask", () => {
-  const { segments } = insertAgentModeSegment(
-    [{ kind: "plan" }, { kind: "text", value: " " }],
-    "ask",
-  );
-  assert.equal(currentAgentModeSegment(segments), "ask");
-  assert.equal(
-    segments.some((s) => s.kind === "plan"),
-    false,
-  );
-});
-
-test("segmentsToMessageText ignores plan and ask chips", () => {
-  const message = segmentsToMessageText([
-    { kind: "plan" },
-    { kind: "ask" },
-    { kind: "text", value: "question" },
-  ]);
-  assert.equal(message, "question");
-});
-
-test("isCaretAtAgentModeRemovalPoint after plan chip", () => {
-  const segs = [{ kind: "plan" }, { kind: "text", value: " " }];
-  assert.equal(isCaretAtAgentModeRemovalPoint(segs, { segmentIndex: 1, offset: 0 }), true);
-  assert.equal(isCaretAtAgentModeRemovalPoint(segs, { segmentIndex: 1, offset: 1 }), false);
-});
-
-test("removeAgentModeSegment drops plan only", () => {
-  const next = removeAgentModeSegment([
-    { kind: "loop" },
-    { kind: "plan" },
-    { kind: "text", value: "keep" },
-  ]);
-  assert.equal(hasAgentModeSegment(next), false);
-  assert.equal(hasLoopSegment(next), true);
-  assert.equal(next[1]?.kind === "text" && next[1].value, "keep");
-});
-
-test("removeAgentModeSegment strips chip-inserted tail spacer", () => {
-  const next = removeAgentModeSegment([{ kind: "plan" }, { kind: "text", value: " " }]);
-  assert.deepEqual(next, [{ kind: "text", value: "" }]);
-});
-
-test("removeAgentModeSegment strips leading spacer from typed body", () => {
-  const next = removeAgentModeSegment([{ kind: "ask" }, { kind: "text", value: " hello" }]);
-  assert.deepEqual(next, [{ kind: "text", value: "hello" }]);
-});
-
-test("removeLoopSegment strips chip-inserted tail spacer", () => {
-  const next = removeLoopSegment([{ kind: "loop" }, { kind: "text", value: " " }]);
-  assert.deepEqual(next, [{ kind: "text", value: "" }]);
 });
 
 test("segmentsToPlainText includes workspace file token", () => {
@@ -532,15 +320,6 @@ test("plainTextOffsetToCaret maps plain offset after workspace file chip", () =>
   const offset = segmentsToPlainText(segs).indexOf(" tail") + 2;
   const roundtrip = plainTextOffsetToCaret(segs, offset);
   assert.deepEqual(roundtrip, caret);
-});
-
-test("replaceSkillSlashQueryInSegments removes slash token and keeps loop chip", () => {
-  const { segments } = replaceSkillSlashQueryInSegments(
-    [{ kind: "loop" }, { kind: "text", value: "hi /git" }],
-    { start: 3, end: 7, raw: "/git" },
-    "",
-  );
-  assert.deepEqual(segments, [{ kind: "loop" }, { kind: "text", value: "hi " }]);
 });
 
 test("replaceSkillSlashQueryInSegments replaces mid-text slash token with finalized text", () => {
@@ -593,39 +372,6 @@ test("replaceWorkspaceFileReferenceInSegments inserts chip and caret after final
   assert.equal(caret.offset, 1);
 });
 
-test("replaceWorkspaceFileReferenceInSegments marks Plan chips and keeps the wire pure", () => {
-  const { segments } = replaceWorkspaceFileReferenceInSegments(
-    [{ kind: "text", value: "@" }],
-    { start: 0, end: 1, raw: "@" },
-    "plans/test.md",
-    true,
-    { isPlan: true },
-  );
-  assert.deepEqual(segments, [
-    { kind: "workspaceFile", path: "plans/test.md", isPlan: true },
-    { kind: "text", value: " " },
-  ]);
-  // The wire block carries only the bare path, identical to a plain file reference.
-  assert.equal(segmentsToMessageText(segments).includes("```file:plans/test.md\n\n```"), true);
-  assert.equal(segmentsToMessageText(segments).includes("isPlan"), false);
-
-  const plain = replaceWorkspaceFileReferenceInSegments(
-    [{ kind: "text", value: "@" }],
-    { start: 0, end: 1, raw: "@" },
-    "plans/test.md",
-    true,
-  );
-  assert.deepEqual(plain.segments[0], { kind: "workspaceFile", path: "plans/test.md" });
-  // The flag participates in identity: a plan chip is not interchangeable with a file chip.
-  assert.equal(
-    segmentsEqual(
-      [{ kind: "workspaceFile", path: "plans/test.md", isPlan: true }],
-      [{ kind: "workspaceFile", path: "plans/test.md" }],
-    ),
-    false,
-  );
-});
-
 test("syncSegmentsFromExternalValue keeps workspace file chips", () => {
   const synced = syncSegmentsFromExternalValue(
     [
@@ -654,56 +400,6 @@ test("isComposerPlainEmpty treats lone newline as empty", () => {
   assert.equal(normalizeComposerPlain("\n"), "");
 });
 
-test("applyAgentModeChipPolicy inserts ask when not dismissed", () => {
-  const segs = applyAgentModeChipPolicy(emptySegments(), { hostMode: "ask", dismissed: false });
-  assert.equal(
-    segs.some((s) => s.kind === "ask"),
-    true,
-  );
-  assert.equal(segs.find((s) => s.kind === "text")?.value, " ");
-});
-
-test("applyAgentModeChipPolicy removes chip when dismissed", () => {
-  const segs = applyAgentModeChipPolicy([{ kind: "ask" }, { kind: "text", value: " " }], {
-    hostMode: "ask",
-    dismissed: true,
-  });
-  assert.equal(hasAgentModeSegment(segs), false);
-});
-
-test("buildPostSendComposerSegments pins ask chip and optional loop", () => {
-  assert.deepEqual(buildPostSendComposerSegments("agent", false), emptySegments());
-  const askOnly = buildPostSendComposerSegments("ask", false);
-  assert.equal(
-    askOnly.some((s) => s.kind === "ask"),
-    true,
-  );
-  assert.equal(hasLoopSegment(askOnly), false);
-  const askWithLoop = buildPostSendComposerSegments("ask", true);
-  assert.equal(
-    askWithLoop.some((s) => s.kind === "ask"),
-    true,
-  );
-  assert.equal(hasLoopSegment(askWithLoop), true);
-});
-
-test("normalizeCaretForPinnedLoopChip snaps caret before loop to after chip", () => {
-  const segs = [{ kind: "loop" }, { kind: "text", value: " " }];
-  const snapped = normalizeCaretForPinnedLoopChip(segs, { segmentIndex: 0, offset: 0 });
-  assert.equal(snapped.segmentIndex, 1);
-  assert.equal(snapped.offset, 1);
-  assert.equal(isCaretAtLoopRemovalPoint(segs, snapped), false);
-  assert.equal(isCaretAtLoopRemovalPoint(segs, { segmentIndex: 1, offset: 0 }), true);
-});
-
-test("normalizeCaretForPinnedLoopChip snaps caret on ask-then-loop chips", () => {
-  const segs = [{ kind: "ask" }, { kind: "loop" }, { kind: "text", value: " " }];
-  const snapped = normalizeCaretForPinnedLoopChip(segs, { segmentIndex: 1, offset: 0 });
-  assert.equal(snapped.segmentIndex, 2);
-  assert.equal(snapped.offset, 1);
-  assert.equal(isCaretAtLoopRemovalPoint(segs, { segmentIndex: 2, offset: 0 }), true);
-});
-
 test("normalizeCaretForInlineAttachmentChips snaps caret on file chip", () => {
   const segs = [
     { kind: "workspaceFile", path: "src/App.tsx" },
@@ -728,19 +424,6 @@ test("isCaretAtInlineChipRemovalPoint and removeInlineChipAtRemovalPoint", () =>
   const removed = removeInlineChipAtRemovalPoint(segs, caret);
   assert.deepEqual(removed?.segments, [{ kind: "text", value: "see  please" }]);
 });
-
-test("normalizeCaretForComposer chains loop and inline chip fixes", () => {
-  const segs = [
-    { kind: "loop" },
-    { kind: "workspaceFile", path: "a.ts" },
-    { kind: "text", value: " " },
-  ];
-  const snapped = normalizeCaretForComposer(segs, { segmentIndex: 1, offset: 0 });
-  assert.equal(snapped.segmentIndex, 2);
-  assert.equal(snapped.offset, 1);
-});
-
-// --- Skill chip tests ---
 
 test("segmentsToMessageText serializes skill chip as wire block", () => {
   const message = segmentsToMessageText([

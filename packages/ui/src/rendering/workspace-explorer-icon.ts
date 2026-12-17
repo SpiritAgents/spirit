@@ -7,7 +7,6 @@ import {
   FileText,
   Folder,
   Image as ImageIcon,
-  ListTodo,
   Settings2,
   Terminal,
   type LucideIcon,
@@ -91,13 +90,7 @@ export function workspaceExplorerIcon(name: string, kind: WorkspaceExplorerEntry
 }
 
 /** Resolves the icon when the files tool tab has a tabTitle; returns undefined when there is no title. */
-export function resolveWorkspaceFilesTabIcon(
-  tabTitle: string | undefined,
-  options?: { isPlan?: boolean },
-): LucideIcon | undefined {
-  if (options?.isPlan) {
-    return ListTodo;
-  }
+export function resolveWorkspaceFilesTabIcon(tabTitle: string | undefined): LucideIcon | undefined {
   const title = tabTitle?.trim();
   if (!title) {
     return undefined;

@@ -41,14 +41,13 @@ export function sourceArchiveForFork(
   const messages = buildArchiveMessagesFromConversation(sourceMessages);
   const assistantAux = buildArchiveAssistantAuxFromConversation(sourceMessages);
   if (runtime) {
-    return { ...runtime.toArchive(messages, assistantAux), loopEnabled: sourceBundle.loopEnabled };
+    return runtime.toArchive(messages, assistantAux);
   }
   return {
     messages,
     assistantAux,
     llmHistory: sourceBundle.archiveHistory,
     subagentSessions: sourceBundle.archiveSubagentSessions ?? [],
-    loopEnabled: sourceBundle.loopEnabled,
   };
 }
 

@@ -317,7 +317,6 @@ mod tests {
     fn busy_snapshot(is_busy: bool) -> Value {
         json!({
             "approvalLevel": "default",
-            "loopEnabled": false,
             "isBusy": is_busy,
             "hasPendingApproval": false,
             "hasPendingManualApproval": false,

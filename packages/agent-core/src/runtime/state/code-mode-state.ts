@@ -1,14 +1,12 @@
 import { formatNestedAgentsReminder, type NestedAgentsNotification } from "../../nested-agents.js";
-import type { DeferredUserGuidance, RuntimeToolExecution } from "../types.js";
+import type { DeferredUserGuidance } from "../types.js";
 
 /**
- * Owns per-turn Code Mode execution queues and side-channel state (finish_task captures,
- * nested AGENTS.md notifications, deduplicated inner call IDs, deferred user guidances, and
- * foreground abort controller).
+ * Owns per-turn Code Mode execution queues, nested AGENTS.md notifications,
+ * deduplicated inner call IDs, deferred user guidance, and the foreground abort controller.
  */
-export class CodeModeRuntimeState<ToolRequest> {
+export class CodeModeRuntimeState {
   foregroundAbortController = new AbortController();
-  readonly finishTaskExecutions = new Map<string, RuntimeToolExecution<ToolRequest>>();
   readonly nestedAgentsByToolCallId = new Map<string, NestedAgentsNotification[]>();
   readonly deliveredToolCallIds = new Set<string>();
   readonly deferredUserGuidances: DeferredUserGuidance[] = [];
@@ -19,7 +17,6 @@ export class CodeModeRuntimeState<ToolRequest> {
   }
 
   clearPerTurnCaches(): void {
-    this.finishTaskExecutions.clear();
     this.nestedAgentsByToolCallId.clear();
     this.deliveredToolCallIds.clear();
   }
@@ -27,22 +24,6 @@ export class CodeModeRuntimeState<ToolRequest> {
   clearAll(): void {
     this.clearPerTurnCaches();
     this.deferredUserGuidances.length = 0;
-  }
-
-  recordFinishTask(
-    outerToolCallId: string,
-    execution: RuntimeToolExecution<ToolRequest>,
-    shuttingDown: boolean,
-  ): void {
-    if (!shuttingDown) {
-      this.finishTaskExecutions.set(outerToolCallId, execution);
-    }
-  }
-
-  takeFinishTask(outerToolCallId: string): RuntimeToolExecution<ToolRequest> | undefined {
-    const captured = this.finishTaskExecutions.get(outerToolCallId);
-    this.finishTaskExecutions.delete(outerToolCallId);
-    return captured;
   }
 
   recordNestedAgents(

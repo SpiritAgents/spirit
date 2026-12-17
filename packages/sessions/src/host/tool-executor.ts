@@ -3,7 +3,6 @@ import {
   createLlmImageContentPart,
   createLlmVideoContentPart,
   createLlmTextContentPart,
-  filterContributedToolDefinitionsForAgentMode,
   AuthorizationDecision,
   createToolExecutionTextOutput,
   JsonValue,
@@ -68,7 +67,6 @@ import { createHostMcpService } from "@spiritagent/mcp/mcp-config-source";
 
 import type { AskQuestionsQuestionSpec } from "@spiritagent/api/types";
 import { spiritDataDir } from "./storage.js";
-import type { DesktopAgentMode } from "@spiritagent/api/composer";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 
 export type FetchMcpResourceToolRequest = Parameters<
@@ -155,7 +153,6 @@ export class DesktopToolExecutor {
   private readonly dreamScope: HostDreamScope | undefined;
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
   private readonly hostContributedToolsEnabled: boolean;
-  private agentMode: DesktopAgentMode = "agent";
   private approvalLevel: ApprovalLevel = "default";
   private readonly mcpUiOpener: McpUiOpener | undefined;
   private readonly automationTriggerContributions:
@@ -218,12 +215,6 @@ export class DesktopToolExecutor {
 
   setApprovalLevel(level: ApprovalLevel): void {
     this.approvalLevel = normalizeApprovalLevel(level);
-  }
-
-  setLoopToolExposure(_loopEnabled: boolean): void {}
-
-  setAgentModeToolExposure(agentMode: DesktopAgentMode): void {
-    this.agentMode = agentMode;
   }
 
   approvalLevelSnapshot(): ApprovalLevel {
@@ -473,10 +464,11 @@ export class DesktopToolExecutor {
       return [];
     }
 
-    return filterContributedToolDefinitionsForAgentMode(
-      [createAutomationContributedTool(this.automationTriggerContributions?.() ?? [])],
-      this.agentMode,
-    ).map((definition) => toBuiltInLazyToolIndexEntry(definition));
+    return [
+      toBuiltInLazyToolIndexEntry(
+        createAutomationContributedTool(this.automationTriggerContributions?.() ?? []),
+      ),
+    ];
   }
 
   private lazyToolGatewayBackend() {

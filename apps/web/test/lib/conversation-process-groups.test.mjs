@@ -57,7 +57,7 @@ test("isProcessEligibleMetaMessage accepts tools and standalone thinking", () =>
       role: "assistant",
       content: "",
       pending: false,
-      tool: { toolName: "finish_task", phase: "succeeded", headline: "x", detailLines: [] },
+      tool: { toolName: "todo_write", phase: "succeeded", headline: "x", detailLines: [] },
     }),
     false,
   );
@@ -751,7 +751,7 @@ test("unwrapped foreground execute surfaces inner subagent and mcpApp inline and
   }
 });
 
-test("hidden inner tools (finish_task, todo_write) inside foreground execute stay hidden and do not split groups", () => {
+test("hidden inner tools (todo_write) inside foreground execute stay hidden and do not split groups", () => {
   const messages = [
     { id: 1, role: "user", content: "Finish", pending: false },
     toolMessage(2, { toolName: "execute", toolCallId: "exec-1" }),
@@ -764,7 +764,7 @@ test("hidden inner tools (finish_task, todo_write) inside foreground execute sta
     toolMessage(5, { toolName: "edit_file", toolCallId: "exec-1#cm3", parentToolCallId: "exec-1" }),
     toolMessage(6, { toolName: "execute", toolCallId: "exec-2" }),
     toolMessage(7, {
-      toolName: "finish_task",
+      toolName: "todo_write",
       toolCallId: "exec-2#cm1",
       parentToolCallId: "exec-2",
     }),
@@ -901,7 +901,7 @@ test("sandwiched thinking followed only by an elided execute and hidden child st
       outputExcerpt: "",
     }),
     toolMessage(5, {
-      toolName: "finish_task",
+      toolName: "todo_write",
       toolCallId: "exec-1#cm1",
       parentToolCallId: "exec-1",
       phase: "succeeded",

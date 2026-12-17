@@ -83,7 +83,6 @@ export function ToolCardPreviewDemoGallery({ tools }: { tools: readonly ToolBloc
             saveLocalImageAs={demoSaveLocalImageAs}
             onOpenSubagentViewer={() => {}}
             onOpenReadFile={() => {}}
-            onOpenPlan={() => {}}
             onAbortShell={() => {}}
           />
         ))}

@@ -121,19 +121,7 @@ function stripInlineChipTailSpacer(
 }
 
 function shouldStripLeadingSpacerAfterChip(segs: RichSegment[], chipIndex: number): boolean {
-  const before = segs.slice(0, chipIndex);
-  if (before.length === 0) {
-    return true;
-  }
-  return before.every((s) => {
-    if (s.kind === "loop" || s.kind === "plan" || s.kind === "ask" || s.kind === "debug") {
-      return true;
-    }
-    if (s.kind === "text") {
-      return s.value === "";
-    }
-    return false;
-  });
+  return segs.slice(0, chipIndex).every((s) => s.kind === "text" && !s.value);
 }
 
 function isWhitespaceOnlyText(value: string): boolean {

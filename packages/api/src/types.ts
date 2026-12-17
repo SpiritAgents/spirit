@@ -19,11 +19,10 @@ import type {
 } from "@spiritagent/agent-core";
 import type { ToolExecutionFileChangeDiff } from "@spiritagent/agent-core";
 
-import type { ComposerLocalFileAttachmentView, DesktopAgentMode, RichSegment } from "./composer.js";
+import type { ComposerLocalFileAttachmentView, RichSegment } from "./composer.js";
 import type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 import type { TranslucencyPreference } from "./lib/translucency.js";
 
-export type { DesktopAgentMode };
 import type { WorkspaceFileReferenceSuggestionsResult } from "./workspace-file-reference-query.js";
 import type { ApprovalLevel } from "./approval-level.js";
 import type { WorkLocationKind } from "./work-location.js";
@@ -114,8 +113,6 @@ export interface UpdateConfigRequest {
   trayIcon?: boolean;
   /** Whether first-launch onboarding (OOBE) has completed; absent means no change to the saved value. */
   onboardingCompleted?: boolean;
-  /** Absent means no change to the run mode (Agent / Plan / Ask / Debug). */
-  agentMode?: DesktopAgentMode;
   /** Absent means no change to the saved Desktop Web remote control config. */
   webHost?: DesktopWebHostConfigUpdate;
   /** Absent means no change to the saved dreams config. */
@@ -1243,11 +1240,6 @@ export interface WorkspaceReadTextFileResult {
   image?: { mimeType: string };
 }
 
-/** readWorkspaceTextFile options; with optional, a missing file returns empty text instead of throwing. */
-export interface ReadWorkspaceTextFileOptions {
-  optional?: boolean;
-}
-
 export interface WriteWorkspaceTextFileRequest {
   relativePath: string;
   text: string;
@@ -1401,7 +1393,6 @@ export interface DesktopSnapshot {
   extensionCss: DesktopExtensionCssLayer[];
   /** Extension background warmup in progress (does not block session navigation or sending messages). */
   extensionsLoading?: boolean;
-  plan: PlanSnapshot;
   mcpStatus: McpStatusSnapshot;
   mcpServers: DesktopMcpServerListItem[];
   hooksList: DesktopHookListItem[];
@@ -1551,8 +1542,6 @@ export interface DesktopConfigSnapshot {
   trayIcon?: boolean;
   /** Whether first-launch onboarding (OOBE) has completed; treated as false when the field is absent. */
   onboardingCompleted?: boolean;
-  /** Run mode: affects host instruction metadata, tool exposure, and agentMode. */
-  agentMode: DesktopAgentMode;
   /** Aligned with `spiritDataDir()/model-catalog-cache`; an empty array when there is no cache. */
   modelCatalogHints?: DesktopModelCatalogHint[];
 }
@@ -1829,13 +1818,6 @@ export interface DiscoverySummary {
   enabled: number;
 }
 
-export interface PlanSnapshot {
-  path: string;
-  exists: boolean;
-  content?: string;
-  modifiedAtUnixMs?: number;
-}
-
 export interface McpStatusSnapshot {
   revision: number;
   state: "idle" | "loading" | "ready" | "error";
@@ -1871,7 +1853,6 @@ export interface ConversationSnapshot {
   /** Monotonic per session bundle; bumps on rewind restore so stale poll snapshots are ignored. */
   revision: number;
   messages: ConversationMessageSnapshot[];
-  loopEnabled: boolean;
   approvalLevel: ApprovalLevel;
   pendingUserTurn?: string;
   pendingImagePaths: string[];
@@ -1952,7 +1933,7 @@ export interface ToolBlockSnapshot {
   resultDetail?: string;
   /** Visual tone for `resultDetail` (`"default"` or `"failed"`). */
   resultDetailTone?: "default" | "failed";
-  /** create_file / create_plan / edit_file / delete_file: line +/- counts on tool card headline. */
+  /** create_file / edit_file / delete_file: line +/- counts on tool card headline. */
   editLineDelta?: { added: number; removed: number };
   /** delete_file: the full text frozen before deletion, for the expanded Diff (the file no longer exists on disk after completion). */
   deleteFileBaselineText?: string;
@@ -1988,8 +1969,6 @@ export interface TurnErrorDetailSnapshot {
 export interface MessageAuxSnapshot {
   thinking?: string;
   compaction?: string;
-  /** Loop finish_task: no tool card; show a gray note line below the assistant body */
-  finishTaskNotice?: string;
   /** Turn-level LLM/transport failure: show the error copy as a card instead of normal Agent body text */
   turnError?: boolean;
   /** Structured upstream error metadata for localized error cards and recovery actions */

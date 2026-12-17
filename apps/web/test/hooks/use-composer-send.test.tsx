@@ -138,13 +138,10 @@ describe("useComposerSend pending approval Enter shortcut", () => {
     expect(submitApproval).not.toHaveBeenCalled();
   });
 
-  test("still approves on Enter when composer only has pinned mode chips and no draft text", () => {
+  test("still approves on Enter when composer contains only whitespace", () => {
     const submitApproval = vi.fn(async () => {});
     render(
-      <SendHarness
-        segments={[{ kind: "plan" }, { kind: "loop" }, { kind: "text", value: " " }]}
-        submitApproval={submitApproval}
-      />,
+      <SendHarness segments={[{ kind: "text", value: " " }]} submitApproval={submitApproval} />,
     );
 
     fireEvent.keyDown(screen.getByLabelText("Composer"), { key: "Enter" });
@@ -193,7 +190,6 @@ describe("useComposerSend pending approval Enter shortcut", () => {
         () =>
           ({
             settings: {
-              agentMode: "agent",
               activeModel: { providerId: "test-provider", name: "Model" },
               theme: "system",
               uiLocale: "en-US",
@@ -203,8 +199,6 @@ describe("useComposerSend pending approval Enter shortcut", () => {
             setComposerSegments: setSegments,
             composerLocalFileAttachments: [],
             setComposerLocalFileAttachments: () => {},
-            agentModeChipDismissed: false,
-            setAgentModeChipDismissed: () => {},
             busyAction: null,
             submitApproval,
             summary: { canSend: true },
@@ -228,13 +222,11 @@ describe("useComposerSend pending approval Enter shortcut", () => {
             conversation: {
               messages: [],
               isBusy: false,
-              loopEnabled: false,
               pendingToolApproval: pendingApprovalFixture,
             },
             config: {
               activeModel: { providerId: "test-provider", name: "Model" },
               activeApiKeyConfigured: true,
-              agentMode: "agent",
               models: [],
             },
             skills: [],

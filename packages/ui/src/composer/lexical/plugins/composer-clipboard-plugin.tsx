@@ -8,13 +8,13 @@ import {
   insertSegmentAtCaret,
   type RichSegment,
 } from "../../composer-segment-model.js";
-import type { ComposerSegmentsCommitFn } from "./composer-commands-plugin.js";
+import type { ComposerCommitSegments } from "../../use-composer-keydown-command.js";
 
 const LEXICAL_JSON_MIME = "application/x-lexical-editor";
 
 type ComposerClipboardPluginProps = {
   segmentsRef: React.MutableRefObject<RichSegment[]>;
-  commitSegments: ComposerSegmentsCommitFn;
+  commitSegments: ComposerCommitSegments;
   onPaste?: (e: ClipboardEvent<HTMLDivElement>) => void;
 };
 

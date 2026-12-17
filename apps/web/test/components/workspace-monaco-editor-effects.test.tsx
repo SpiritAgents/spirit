@@ -15,13 +15,11 @@ function createDeferred<T>() {
 
 type FakeEditor = {
   value: string;
-  readOnly: boolean;
   disposed: boolean;
   contentListeners: Set<() => void>;
   decorationCollections: Array<{ clear: ReturnType<typeof vi.fn>; entries: unknown[] }>;
   getValue: ReturnType<typeof vi.fn>;
   setValue: ReturnType<typeof vi.fn>;
-  updateOptions: ReturnType<typeof vi.fn>;
   getOption: ReturnType<typeof vi.fn>;
   getModel: ReturnType<typeof vi.fn>;
   getSelection: ReturnType<typeof vi.fn>;
@@ -49,66 +47,58 @@ const { createdEditors, shikiDeferredRef, mockCreateEditor, mockEnsureMonacoShik
     const shikiDeferredRef: { current: ReturnType<typeof createDeferred<void>> | null } = {
       current: null,
     };
-    const mockCreateEditor = vi.fn(
-      (container: HTMLElement, options: { value?: string; readOnly?: boolean }) => {
-        const contentListeners = new Set<() => void>();
-        const decorationCollections: FakeEditor["decorationCollections"] = [];
-        const editor: FakeEditor = {
-          value: options.value ?? "",
-          readOnly: Boolean(options.readOnly),
-          disposed: false,
-          contentListeners,
-          decorationCollections,
-          getValue: vi.fn(() => editor.value),
-          setValue: vi.fn((next: string) => {
-            editor.value = next;
-            for (const listener of contentListeners) {
-              listener();
-            }
-          }),
-          updateOptions: vi.fn((next: { readOnly?: boolean }) => {
-            if (next.readOnly !== undefined) {
-              editor.readOnly = next.readOnly;
-            }
-          }),
-          getOption: vi.fn(() => editor.readOnly),
-          getModel: vi.fn(() => (editor.disposed ? null : { id: "model" })),
-          getSelection: vi.fn(() => null),
-          hasTextFocus: vi.fn(() => false),
-          getContainerDomNode: vi.fn(() => container),
-          setPosition: vi.fn(),
-          revealLineInCenter: vi.fn(),
-          focus: vi.fn(),
-          createDecorationsCollection: vi.fn((entries: unknown[]) => {
-            const col = { clear: vi.fn(), entries };
-            decorationCollections.push(col);
-            return col;
-          }),
-          onDidChangeModelContent: vi.fn((listener: () => void) => {
-            contentListeners.add(listener);
-            return { dispose: () => contentListeners.delete(listener) };
-          }),
-          onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
-          onDidFocusEditorText: vi.fn(() => ({ dispose: vi.fn() })),
-          onDidBlurEditorText: vi.fn(() => ({ dispose: vi.fn() })),
-          addCommand: vi.fn(() => "cmd-id"),
-          trigger: vi.fn(),
-          getAction: vi.fn(() => undefined),
-          executeEdits: vi.fn(),
-          dispose: vi.fn(() => {
-            editor.disposed = true;
-          }),
-          simulateUserEdit(nextValue: string) {
-            editor.value = nextValue;
-            for (const listener of contentListeners) {
-              listener();
-            }
-          },
-        };
-        createdEditors.push(editor);
-        return editor;
-      },
-    );
+    const mockCreateEditor = vi.fn((container: HTMLElement, options: { value?: string }) => {
+      const contentListeners = new Set<() => void>();
+      const decorationCollections: FakeEditor["decorationCollections"] = [];
+      const editor: FakeEditor = {
+        value: options.value ?? "",
+        disposed: false,
+        contentListeners,
+        decorationCollections,
+        getValue: vi.fn(() => editor.value),
+        setValue: vi.fn((next: string) => {
+          editor.value = next;
+          for (const listener of contentListeners) {
+            listener();
+          }
+        }),
+        getOption: vi.fn(() => false),
+        getModel: vi.fn(() => (editor.disposed ? null : { id: "model" })),
+        getSelection: vi.fn(() => null),
+        hasTextFocus: vi.fn(() => false),
+        getContainerDomNode: vi.fn(() => container),
+        setPosition: vi.fn(),
+        revealLineInCenter: vi.fn(),
+        focus: vi.fn(),
+        createDecorationsCollection: vi.fn((entries: unknown[]) => {
+          const col = { clear: vi.fn(), entries };
+          decorationCollections.push(col);
+          return col;
+        }),
+        onDidChangeModelContent: vi.fn((listener: () => void) => {
+          contentListeners.add(listener);
+          return { dispose: () => contentListeners.delete(listener) };
+        }),
+        onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
+        onDidFocusEditorText: vi.fn(() => ({ dispose: vi.fn() })),
+        onDidBlurEditorText: vi.fn(() => ({ dispose: vi.fn() })),
+        addCommand: vi.fn(() => "cmd-id"),
+        trigger: vi.fn(),
+        getAction: vi.fn(() => undefined),
+        executeEdits: vi.fn(),
+        dispose: vi.fn(() => {
+          editor.disposed = true;
+        }),
+        simulateUserEdit(nextValue: string) {
+          editor.value = nextValue;
+          for (const listener of contentListeners) {
+            listener();
+          }
+        },
+      };
+      createdEditors.push(editor);
+      return editor;
+    });
     const mockEnsureMonacoShikiReady = vi.fn(() => {
       if (shikiDeferredRef.current) {
         return shikiDeferredRef.current.promise;
@@ -315,14 +305,13 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(mdEditor.value).toBe("ab");
   });
 
-  test("toggles readOnly via updateOptions without recreating editor and applies search decorations and revealLocation once activeEditor mounts", async () => {
+  test("applies search decorations and revealLocation once activeEditor mounts", async () => {
     const onRevealConsumed = vi.fn();
 
     const { rerender, unmount } = render(
       <WorkspaceMonacoEditor
         relativePath="src/index.ts"
         initialText="line1\nline2"
-        readOnly={false}
         onSave={vi.fn(async () => undefined)}
         revealLocation={{ line: 2, column: 3 }}
         onRevealConsumed={onRevealConsumed}
@@ -342,12 +331,10 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(onRevealConsumed).toHaveBeenCalledTimes(1);
     expect(editor.decorationCollections).toHaveLength(1);
 
-    // Toggling readOnly updates options in place without disposing/recreating Monaco.
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/index.ts"
         initialText="line1\nline2"
-        readOnly
         onSave={vi.fn(async () => undefined)}
         revealLocation={null}
         onRevealConsumed={onRevealConsumed}
@@ -357,7 +344,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     expect(createdEditors).toHaveLength(1);
     expect(editor.dispose).not.toHaveBeenCalled();
-    expect(editor.updateOptions).toHaveBeenCalledWith({ readOnly: true });
     expect(editor.decorationCollections[0]!.clear).toHaveBeenCalledTimes(1);
 
     unmount();
@@ -371,7 +357,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
       <WorkspaceMonacoEditor
         relativePath="/ext/a.ts"
         initialText={"a1\na2"}
-        readOnly={false}
         onSave={vi.fn(async () => undefined)}
         onRevealConsumed={onRevealConsumed}
       />,
@@ -387,19 +372,17 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     editorA.revealLineInCenter.mockClear();
     editorA.focus.mockClear();
     editorA.createDecorationsCollection.mockClear();
-    editorA.updateOptions.mockClear();
     editorA.setValue.mockClear();
     onRevealConsumed.mockClear();
 
     // Defer creation of the replacement editor so we can inspect the exact commit
-    // where relativePath changes alongside revealLocation, searchMatchRanges, readOnly, and initialText.
+    // where relativePath changes alongside revealLocation, searchMatchRanges, and initialText.
     shikiDeferredRef.current = createDeferred<void>();
 
     rerender(
       <WorkspaceMonacoEditor
         relativePath="/ext/b.ts"
         initialText={"b1\nb2\nb3"}
-        readOnly
         onSave={vi.fn(async () => undefined)}
         revealLocation={{ line: 3, column: 2 }}
         onRevealConsumed={onRevealConsumed}
@@ -412,7 +395,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(editorA.revealLineInCenter).not.toHaveBeenCalled();
     expect(editorA.focus).not.toHaveBeenCalled();
     expect(editorA.createDecorationsCollection).not.toHaveBeenCalled();
-    expect(editorA.updateOptions).not.toHaveBeenCalled();
     expect(editorA.setValue).not.toHaveBeenCalled();
     expect(onRevealConsumed).not.toHaveBeenCalled();
 
@@ -424,7 +406,6 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(createdEditors).toHaveLength(2);
     const editorB = createdEditors[1]!;
     expect(editorB.value).toBe("b1\nb2\nb3");
-    expect(editorB.readOnly).toBe(true);
     expect(editorB.setPosition).toHaveBeenCalledWith({ lineNumber: 3, column: 2 });
     expect(editorB.revealLineInCenter).toHaveBeenCalledWith(3);
     expect(editorB.focus).toHaveBeenCalledTimes(1);

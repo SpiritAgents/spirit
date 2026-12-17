@@ -127,14 +127,6 @@ const fixtureCases = [
       { kind: "text", value: " " },
     ],
   },
-  {
-    name: "structural chips",
-    segments: [{ kind: "loop" }, { kind: "plan" }, { kind: "text", value: " " }],
-  },
-  {
-    name: "ask and debug chips",
-    segments: [{ kind: "ask" }, { kind: "debug" }, { kind: "text", value: "draft" }],
-  },
 ];
 
 for (const fixture of fixtureCases) {
@@ -155,7 +147,6 @@ for (const fixture of fixtureCases) {
 test("richSegmentsToEditorState hydrates editor readable by editorStateToRichSegments", () => {
   const editor = createComposerLexicalEditor();
   const segments = [
-    { kind: "plan" },
     { kind: "text", value: "typed" },
     { kind: "workspaceFile", path: "lib/foo.ts" },
   ];

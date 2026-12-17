@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
@@ -7,25 +7,21 @@ import {
   useWorkspaceToolsChromeWidthFlight,
 } from "@/contexts/workspace-tools-chrome-context";
 import type { useComposerController } from "@/hooks/useComposerController";
-import type { useConversationViewState } from "@/hooks/useConversationViewState";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import { useFocusedPaneComposerInsertCallbacks } from "@/lib/focused-pane-composer-insert";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { cn } from "@spiritagent/ui/cn";
 
-type ConversationViewState = ReturnType<typeof useConversationViewState>;
 type ComposerController = ReturnType<typeof useComposerController>;
 type WorkspaceToolsController = ReturnType<typeof useWorkspaceToolsController>;
 
 const EMPTY_EXTENSIONS_LIST: DesktopSnapshot["extensionsList"] = [];
-const EMPTY_PLAN: DesktopSnapshot["plan"] = { path: "", exists: false };
 
 export type ConversationWorkspaceToolsDockProps = {
   useTranslucency: boolean;
   snapshot: DesktopSnapshot | null;
   runtime: DesktopRuntime;
-  conversation: ConversationViewState;
   composer: ComposerController;
   workspaceTools: WorkspaceToolsController;
 };
@@ -35,7 +31,6 @@ export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspac
   useTranslucency,
   snapshot,
   runtime,
-  conversation,
   composer,
   workspaceTools,
 }: ConversationWorkspaceToolsDockProps) {
@@ -51,18 +46,6 @@ export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspac
     handleWorkspaceFileAddToThread: composer.handleWorkspaceFileAddToThread,
     handleMessageQuoteAddToThread: composer.handleMessageQuoteAddToThread,
   });
-
-  const handleComposerAgentModeChangeRef = useRef(composer.handleComposerAgentModeChange);
-  const submitStartImplementingRef = useRef(runtime.submitStartImplementing);
-  useLayoutEffect(() => {
-    handleComposerAgentModeChangeRef.current = composer.handleComposerAgentModeChange;
-    submitStartImplementingRef.current = runtime.submitStartImplementing;
-  });
-
-  const handleStartImplementing = useCallback(() => {
-    handleComposerAgentModeChangeRef.current("agent");
-    void submitStartImplementingRef.current();
-  }, []);
 
   // Settled full screen: the wrapper (the conversation row's direct flex item) takes the full row
   // width so the shell's 100% resolves against a definite containing block and the conversation
@@ -92,13 +75,6 @@ export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspac
         readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
         readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-        plan={snapshot?.plan ?? EMPTY_PLAN}
-        onStartImplementing={handleStartImplementing}
-        startImplementingDisabled={
-          conversation.startImplementingDisabled || !snapshot?.plan?.exists
-        }
-        autoRevealPlanNonce={workspaceTools.workspaceFilesPlanRevealNonce}
-        planRevealTabId={workspaceTools.workspaceFilesPlanRevealTargetId}
         autoRevealFileNonce={workspaceTools.workspaceFileRevealNonce}
         fileRevealTabId={workspaceTools.workspaceFileRevealTargetId}
         fileRevealPath={workspaceTools.workspaceFileRevealPath}

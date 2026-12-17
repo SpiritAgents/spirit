@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
-use crate::{plan::PlanMetadata, rules::RuleEntry, skills::SkillEntry};
+use crate::{rules::RuleEntry, skills::SkillEntry};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,7 +11,6 @@ pub struct CliHostMetadataSnapshot {
     pub skill_entries: Vec<SkillEntry>,
     #[serde(default)]
     pub extension_skill_entries: Vec<CliExtensionSkillSlashEntry>,
-    pub plan_metadata: PlanMetadata,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

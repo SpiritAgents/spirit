@@ -91,7 +91,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -105,7 +104,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 1,
@@ -259,7 +257,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -273,7 +270,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 1,
@@ -395,7 +391,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: remoteBusy,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -409,7 +404,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: remoteBusy,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -546,7 +540,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -560,7 +553,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -635,7 +627,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -652,7 +643,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -746,7 +736,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -760,7 +749,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 1,
@@ -820,7 +808,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -834,7 +821,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -923,7 +909,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -937,7 +922,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -1018,7 +1002,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -1066,7 +1049,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -1080,7 +1062,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -1161,7 +1142,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -1175,7 +1155,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -1253,7 +1232,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -1274,7 +1252,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -1371,7 +1348,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -1386,7 +1362,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 1,
@@ -1470,7 +1445,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -1484,7 +1458,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -1570,93 +1543,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await manager.shutdown();
   });
 
-  it("refreshes enabledSkillCatalog when setSessionMode switches modes", async () => {
-    const requestedModes: string[] = [];
-    const fakeDaemon = {
-      onNotification: () => () => {},
-      onDisconnect: () => () => {},
-      onConnected: () => () => {},
-      close() {},
-      async call(method: string, params?: Record<string, unknown>) {
-        switch (method) {
-          case SESSION_CREATE:
-            return {
-              sessionId: "sess-skills-mode",
-              workspaceRoot: "/tmp/ws",
-              hostKind: "acp",
-              createdAt: new Date().toISOString(),
-              isBusy: false,
-              approvalLevel: "default",
-              agentMode: "agent",
-              model: "fixture-model",
-              sessionKind: "default",
-              attachmentCount: 0,
-            };
-          case SESSION_ATTACH:
-            return {
-              session: {
-                sessionId: "sess-skills-mode",
-                workspaceRoot: "/tmp/ws",
-                hostKind: "acp",
-                createdAt: new Date().toISOString(),
-                isBusy: false,
-                approvalLevel: "default",
-                agentMode: "agent",
-                model: "fixture-model",
-                sessionKind: "default",
-                attachmentCount: 1,
-              },
-              snapshot: {},
-            };
-          case "host.loadCliMetadata": {
-            const mode = String(params?.["agentMode"] ?? "agent");
-            requestedModes.push(mode);
-            return {
-              skillEntries: [
-                {
-                  enabled: true,
-                  source: {
-                    id: `skill-${mode}`,
-                    scope: "workspace",
-                    name: `skill-${mode}`,
-                    description: `Skill for ${mode}`,
-                    path: `/tmp/ws/.agents/skills/skill-${mode}/SKILL.md`,
-                  },
-                },
-              ],
-              extensionSkillEntries: [],
-            };
-          }
-          case "session.runSessionStart":
-          case "session.setMode":
-            return { ok: true };
-          case SESSION_DETACH:
-            return { closed: true };
-          default:
-            return {};
-        }
-      },
-    } as unknown as AcpDaemonConnection;
-
-    const manager = new SessionManager(
-      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
-      fakeDaemon,
-    );
-    const created = await manager.createSession("/tmp/ws", () => {});
-    assert.deepEqual(
-      created.enabledSkillCatalog.map((entry) => entry.name),
-      ["skill-agent"],
-    );
-
-    await manager.setSessionMode(created.sessionId, "plan");
-    assert.deepEqual(requestedModes, ["agent", "plan"]);
-    assert.deepEqual(
-      manager.getSession(created.sessionId)?.enabledSkillCatalog.map((entry) => entry.name),
-      ["skill-plan"],
-    );
-    await manager.shutdown();
-  });
-
   it("allows retried delivery of an interaction request after releaseInteractionRequest", async () => {
     const notifications = new Set<(notification: JsonRpcNotification) => void>();
     const emit = (method: string, params: Record<string, unknown>) => {
@@ -1684,7 +1570,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 0,
@@ -1698,7 +1583,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 1,
@@ -1747,7 +1631,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await manager.shutdown();
   });
 
-  it("refreshes skill catalog on reconnect without deadlocking AcpDaemonConnection when mode changed", async () => {
+  it("refreshes skill catalog on reconnect without deadlocking AcpDaemonConnection when the workspace changes", async () => {
     let connectCount = 0;
     const disconnectHandlers = new Set<(error: Error) => void>();
 
@@ -1765,7 +1649,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
         close() {
           isOpen = false;
         },
-        async call(method: string, params?: Record<string, unknown>) {
+        async call(method: string) {
           switch (method) {
             case SERVER_INITIALIZE:
               return {
@@ -1777,13 +1661,12 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               };
             case SESSION_CREATE:
               return {
-                sessionId: "sess-reattach-mode",
-                workspaceRoot: "/tmp/ws",
+                sessionId: "sess-reattach-workspace",
+                workspaceRoot: attempt === 1 ? "/tmp/ws" : "/tmp/new-ws",
                 hostKind: "acp",
                 createdAt: new Date().toISOString(),
                 isBusy: false,
                 approvalLevel: "default",
-                agentMode: "agent",
                 model: "fixture-model",
                 sessionKind: "default",
                 attachmentCount: 0,
@@ -1791,14 +1674,12 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             case SESSION_ATTACH:
               return {
                 session: {
-                  sessionId: "sess-reattach-mode",
-                  workspaceRoot: "/tmp/ws",
+                  sessionId: "sess-reattach-workspace",
+                  workspaceRoot: attempt === 1 ? "/tmp/ws" : "/tmp/new-ws",
                   hostKind: "acp",
                   createdAt: new Date().toISOString(),
                   isBusy: false,
                   approvalLevel: "default",
-                  // Second connect (reconnect) reports a mode changed by another client.
-                  agentMode: attempt === 1 ? "agent" : "plan",
                   model: "fixture-model",
                   sessionKind: "default",
                   attachmentCount: 1,
@@ -1806,17 +1687,17 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
                 snapshot: {},
               };
             case "host.loadCliMetadata": {
-              const mode = String(params?.["agentMode"] ?? "agent");
+              const version = attempt;
               return {
                 skillEntries: [
                   {
                     enabled: true,
                     source: {
-                      id: `skill-${mode}`,
+                      id: `skill-${version}`,
                       scope: "workspace",
-                      name: `skill-${mode}`,
-                      description: `Skill for ${mode}`,
-                      path: `/tmp/ws/.agents/skills/skill-${mode}/SKILL.md`,
+                      name: `skill-${version}`,
+                      description: `Skill for ${version}`,
+                      path: `/tmp/ws/.agents/skills/skill-${version}/SKILL.md`,
                     },
                   },
                 ],
@@ -1849,7 +1730,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const created = await manager.createSession("/tmp/ws", () => {});
     assert.deepEqual(
       created.enabledSkillCatalog.map((s) => s.name),
-      ["skill-agent"],
+      ["skill-1"],
     );
 
     // Simulate a socket drop so the next call reconnects via AcpDaemonConnection.openConnection().
@@ -1858,13 +1739,11 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       listener(new Error("socket dropped"));
     }
 
-    // Reconnect triggers reattachSessions inside onConnected while mode changed agent -> plan.
     // Must complete without deadlocking on daemon.call -> ensureConnected().
     await daemonConn.ensureConnected();
-    assert.equal(manager.getSession(created.sessionId)?.currentMode, "plan");
     assert.deepEqual(
       manager.getSession(created.sessionId)?.enabledSkillCatalog.map((s) => s.name),
-      ["skill-plan"],
+      ["skill-2"],
     );
 
     await manager.shutdown();
@@ -1893,7 +1772,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -1907,7 +1785,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -2016,7 +1893,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: true,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 1,
@@ -2030,7 +1906,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: true,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 2,
@@ -2137,7 +2012,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -2153,7 +2027,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               isBusy: false,
               queuedTurns: reattached ? 1 : 0,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -2254,7 +2127,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             createdAt: new Date().toISOString(),
             isBusy: false,
             approvalLevel: "default",
-            agentMode: "agent",
             model: "fixture-model",
             sessionKind: "default",
             attachmentCount: 0,
@@ -2268,7 +2140,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
               createdAt: new Date().toISOString(),
               isBusy: false,
               approvalLevel: "default",
-              agentMode: "agent",
               model: "fixture-model",
               sessionKind: "default",
               attachmentCount: 1,
@@ -2303,8 +2174,6 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
           };
         }
         case "session.runSessionStart":
-          return { ok: true };
-        case "session.setMode":
           return { ok: true };
         case SESSION_DETACH:
           return { closed: true };
@@ -2387,12 +2256,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       ["skill-ws-offline-drift"],
     );
 
-    // setSessionMode uses the updated workspaceRoot rather than the stale initial root.
-    await manager.setSessionMode(created.sessionId, "plan");
     assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], "/tmp/ws-offline-drift");
     assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "project");
 
-    // 3. Moving to workspaceBinding "none" retains the binding across setSessionMode, resolveActiveSkill, and reconnect.
+    // 3. Moving to workspaceBinding "none" retains the binding across resolveActiveSkill and reconnect.
     const { homedir } = await import("node:os");
     const homeRoot = path.resolve(homedir());
     currentDaemonWorkspace = homeRoot;
@@ -2409,9 +2276,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
     assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
 
-    await manager.setSessionMode(created.sessionId, "agent");
     assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], homeRoot);
-    assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
 
     await manager.resolveActiveSkill(created.sessionId, {
       id: "skill:user",

@@ -62,10 +62,8 @@ const listProps = {
   rewindRichInputRef: { current: null },
   models: [],
   activeModel: { providerId: "test", name: "test-model" },
-  agentMode: "agent",
   onOpenSubagentViewer: undefined,
   onOpenReadFile: undefined,
-  onOpenPlan: undefined,
   onStartMessageRewind: vi.fn(),
   onSubmitMessageRewind: vi.fn(),
   onRewindRemoveLocalFileAttachment: vi.fn(),
@@ -73,7 +71,6 @@ const listProps = {
   onRewindPaste: vi.fn(),
   onRewindDragOver: vi.fn(),
   onRewindDrop: vi.fn(),
-  onComposerAgentModeChange: vi.fn(),
   onForkMessage: vi.fn(),
 } satisfies ConversationListProps;
 

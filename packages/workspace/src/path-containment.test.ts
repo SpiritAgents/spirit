@@ -196,7 +196,6 @@ describe("isInsideSpiritManagedUserArea", () => {
     const base = createTempDir();
     const realSpiritData = path.join(base, "real-spirit-data");
     const realUserAgents = path.join(base, "real-agents");
-    mkdirSync(path.join(realSpiritData, "plans"), { recursive: true });
     mkdirSync(path.join(realSpiritData, "skills"), { recursive: true });
     mkdirSync(path.join(realUserAgents, "skills"), { recursive: true });
 
@@ -205,12 +204,12 @@ describe("isInsideSpiritManagedUserArea", () => {
     symlinkSync(realSpiritData, linkedSpiritData);
     symlinkSync(realUserAgents, linkedUserAgents);
 
-    const planFile = path.join(realSpiritData, "plans", "plan-1.md");
+    const localSkillFile = path.join(realSpiritData, "skills", "SKILL.md");
     const skillFile = path.join(realUserAgents, "skills", "my-skill", "SKILL.md");
     const userRules = path.join(realSpiritData, "AGENTS.md");
     const configFile = path.join(realSpiritData, "config.json");
 
-    writeFileSync(planFile, "# Plan", "utf8");
+    writeFileSync(localSkillFile, "# Skill", "utf8");
     writeFileSync(userRules, "# Rules", "utf8");
     writeFileSync(configFile, "{}", "utf8");
 
@@ -219,7 +218,7 @@ describe("isInsideSpiritManagedUserArea", () => {
       userAgentsDir: linkedUserAgents,
     };
 
-    expect(isInsideSpiritManagedUserArea(planFile, context)).toBe(true);
+    expect(isInsideSpiritManagedUserArea(localSkillFile, context)).toBe(true);
     expect(isInsideSpiritManagedUserArea(skillFile, context)).toBe(true);
     expect(isInsideSpiritManagedUserArea(userRules, context)).toBe(true);
     expect(isInsideSpiritManagedUserArea(configFile, context)).toBe(false);
@@ -228,17 +227,17 @@ describe("isInsideSpiritManagedUserArea", () => {
     const outsideDir = path.join(base, "outside");
     const outsideSubdir = path.join(outsideDir, "sub");
     mkdirSync(outsideSubdir, { recursive: true });
-    symlinkSync(outsideSubdir, path.join(realSpiritData, "plans", "linked-sub"));
-    symlinkSync("../escaped-plan.md", path.join(outsideSubdir, "dangling.md"));
+    symlinkSync(outsideSubdir, path.join(realSpiritData, "skills", "linked-sub"));
+    symlinkSync("../escaped-skill.md", path.join(outsideSubdir, "dangling.md"));
     expect(
       isInsideSpiritManagedUserArea(
-        path.join(linkedSpiritData, "plans", "linked-sub", "dangling.md"),
+        path.join(linkedSpiritData, "skills", "linked-sub", "dangling.md"),
         context,
       ),
     ).toBe(false);
 
-    const planLoop = path.join(realSpiritData, "plans", "loop.md");
-    symlinkSync("missing/../loop.md", planLoop);
-    expect(isInsideSpiritManagedUserArea(planLoop, context)).toBe(false);
+    const skillLoop = path.join(realSpiritData, "skills", "loop.md");
+    symlinkSync("missing/../loop.md", skillLoop);
+    expect(isInsideSpiritManagedUserArea(skillLoop, context)).toBe(false);
   });
 });

@@ -1,9 +1,7 @@
 import {
-  buildAgentModeSystemMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
   buildExtensionsSystemMessage,
-  buildLoopModeSystemMessage,
   buildMcpCatalogSystemMessage,
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
@@ -20,7 +18,6 @@ import {
   type ToolAgentEnabledRule,
   type ToolAgentEnabledSkillCatalogEntry,
   type ToolAgentExtensionSystemPrompt,
-  type ToolAgentPlanMetadata,
   type ToolAgentState,
 } from "@spiritagent/agent-core";
 import type { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
@@ -34,9 +31,7 @@ export interface RuntimePromptContextDeps {
   basicInfo: ToolAgentBasicInfo;
   hostUiPromptSection?: string;
   hostPromptProviderId?: string;
-  getPlanMetadata: () => ToolAgentPlanMetadata | undefined;
   resolveExtensionSystemPrompts: () => ToolAgentExtensionSystemPrompt[];
-  getLoopEnabled: () => boolean;
   getAttribution: () => { commitEnabled: boolean; prEnabled: boolean } | undefined;
 }
 
@@ -52,19 +47,16 @@ export interface RuntimeStateFactories {
 
 export function createRuntimeStateFactories(deps: RuntimePromptContextDeps): RuntimeStateFactories {
   const sharedHistoryOptions = () => {
-    const planMetadata = deps.getPlanMetadata();
     const attribution = deps.getAttribution();
     return {
       enabledRules: deps.enabledRules,
       enabledSkillCatalog: deps.enabledSkillCatalog,
       model: deps.transportConfig.model,
-      ...(planMetadata === undefined ? {} : { planMetadata }),
       extensionSystemPrompts: deps.resolveExtensionSystemPrompts(),
       basicInfo: deps.basicInfo,
       ...(deps.hostUiPromptSection === undefined
         ? {}
         : { hostUiPromptSection: deps.hostUiPromptSection }),
-      loopEnabled: deps.getLoopEnabled(),
       mcpToolCatalog: deps.toolExecutor.mcpToolCatalogSnapshot(),
       ...(attribution === undefined ? {} : { attribution }),
       ...(deps.hostPromptProviderId === undefined
@@ -114,9 +106,7 @@ export function exportRuntimeStateSnapshot(
   const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
     deps.toolExecutor.mcpToolCatalogSnapshot(),
   );
-  const agentModeSystemPrompt = buildAgentModeSystemMessage(deps.getPlanMetadata());
   const attributionSystemPrompt = buildAttributionSystemMessage(deps.getAttribution());
-  const loopModeSystemPrompt = buildLoopModeSystemMessage(runtime.loopEnabled());
   const extensionsSystemPrompt = buildExtensionsSystemMessage(deps.resolveExtensionSystemPrompts());
   const basicInfoSystemPrompt = buildBasicInfoSystemMessage(deps.basicInfo);
   return {
@@ -131,9 +121,7 @@ export function exportRuntimeStateSnapshot(
         ? {}
         : { skillsCatalog: skillsCatalogSystemPrompt }),
       ...(mcpCatalogSystemPrompt === undefined ? {} : { mcpCatalog: mcpCatalogSystemPrompt }),
-      agentMode: agentModeSystemPrompt,
       ...(attributionSystemPrompt === undefined ? {} : { attribution: attributionSystemPrompt }),
-      ...(loopModeSystemPrompt === undefined ? {} : { loopMode: loopModeSystemPrompt }),
       ...(extensionsSystemPrompt === undefined ? {} : { extensions: extensionsSystemPrompt }),
       ...(basicInfoSystemPrompt === undefined ? {} : { basicInfo: basicInfoSystemPrompt }),
       ...(deps.hostUiPromptSection === undefined ? {} : { hostUi: deps.hostUiPromptSection }),

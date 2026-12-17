@@ -61,7 +61,10 @@ describe("lexical caret math helpers", () => {
 
   it("snaps carets targeting a chip segment to adjacent editable text", () => {
     const editor = createTestEditor();
-    const segments: RichSegment[] = [{ kind: "plan" }, { kind: "text", value: " draft" }];
+    const segments: RichSegment[] = [
+      { kind: "skill", alias: "/review" },
+      { kind: "text", value: " draft" },
+    ];
     richSegmentsToEditorState(segments, editor);
 
     segmentCaretToLexicalSelection(editor, segments, { segmentIndex: 0, offset: 0 });

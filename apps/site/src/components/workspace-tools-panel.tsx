@@ -16,7 +16,7 @@ import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { FileText, GitBranch, Terminal } from "lucide-react";
 
 import { WorkspaceBrowserPreviewTab } from "@/components/workspace-browser-preview-tab";
-import { WorkspaceFilesTab } from "@/components/workspace-files-tab";
+import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
 import { WorkspaceGitPreviewTab } from "@/components/workspace-git-preview-tab";
 import { WorkspaceTerminalTab } from "@/components/workspace-terminal-tab";
 import { protectBrandTokens } from "@/components/no-translate";
@@ -40,7 +40,7 @@ import {
   type WorkspaceToolTabKind,
 } from "@/lib/workspace-tool-tabs";
 import { cn } from "@spiritagent/ui/cn";
-import type { PlanSnapshot, WorkspaceExplorerListResult } from "@/types/spirit-desktop";
+import type { WorkspaceExplorerListResult } from "@/types/spirit-desktop";
 
 export type WorkspaceToolsTab = "files" | "terminal" | "git";
 
@@ -57,10 +57,6 @@ export type WorkspaceToolsDockProps = {
   className?: string;
   baseToneClassName?: string;
   useTranslucency?: boolean;
-  plan?: PlanSnapshot;
-  planPreviewContent?: string;
-  planRevealNonce?: number;
-  hideFileTree?: boolean;
   dockMode?: "legacy" | "designMode";
   designModeState?: DesignModeDemoState;
   onDesignModeStateChange?: (patch: Partial<DesignModeDemoState>) => void;
@@ -116,10 +112,6 @@ export function WorkspaceToolsDock({
   className,
   baseToneClassName,
   useTranslucency = false,
-  plan,
-  planPreviewContent = "",
-  planRevealNonce = 0,
-  hideFileTree = false,
   dockMode = "legacy",
   designModeState,
   onDesignModeStateChange,
@@ -222,13 +214,9 @@ export function WorkspaceToolsDock({
     if (legacyTab === "files") {
       return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-2 pb-2 pt-2">
-          <WorkspaceFilesTab
+          <WorkspaceFilesPanel
             workspaceRoot={workspaceRoot}
             listExplorerChildren={listExplorerChildren}
-            plan={plan}
-            planPreviewContent={planPreviewContent}
-            autoRevealPlanNonce={planRevealNonce}
-            hideFileTree={hideFileTree}
           />
         </div>
       );
@@ -261,10 +249,9 @@ export function WorkspaceToolsDock({
     if (tab.kind === "files") {
       return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-2 pb-2 pt-2">
-          <WorkspaceFilesTab
+          <WorkspaceFilesPanel
             workspaceRoot={workspaceRoot}
             listExplorerChildren={listExplorerChildren}
-            hideFileTree={hideFileTree}
           />
         </div>
       );

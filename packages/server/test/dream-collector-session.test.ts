@@ -87,7 +87,7 @@ describe("dream-collector session", () => {
       assert.equal(result.enabledSkillCatalog.length, 0);
 
       const beforeToolNames = toolNamesFromDefinitions(result.toolExecutor.toolDefinitionsJson());
-      await result.reloadHostMetadata("plan");
+      await result.reloadHostMetadata();
       const afterToolNames = toolNamesFromDefinitions(result.toolExecutor.toolDefinitionsJson());
       assert.deepEqual(afterToolNames, beforeToolNames);
     });

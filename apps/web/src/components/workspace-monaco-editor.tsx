@@ -64,7 +64,6 @@ export type WorkspaceMonacoEditorProps = {
   onSave: (text: string) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
   onTextChange?: (text: string) => void;
-  readOnly?: boolean;
   codeCompletionEnabled?: boolean;
   onEditorReady?: (editor: monaco.editor.IStandaloneCodeEditor | null) => void;
   revealLocation?: EditorFileRevealLocation | null;
@@ -80,7 +79,6 @@ export function WorkspaceMonacoEditor({
   onSave,
   onDirtyChange,
   onTextChange,
-  readOnly = false,
   codeCompletionEnabled = true,
   onEditorReady,
   revealLocation = null,
@@ -107,7 +105,6 @@ export function WorkspaceMonacoEditor({
     editor: activeEditor,
     relativePath,
     enabled: codeCompletionEnabled,
-    readOnly,
     baselineText: baselineText ?? initialText,
   });
 
@@ -143,7 +140,6 @@ export function WorkspaceMonacoEditor({
   const readLatestEditorProps = useEffectEvent(() => ({
     initialText,
     baselineText,
-    readOnly,
   }));
 
   const handleEditorReady = useEffectEvent((editor: monaco.editor.IStandaloneCodeEditor | null) => {
@@ -218,13 +214,6 @@ export function WorkspaceMonacoEditor({
     if (!activeEditor || activeEditor !== editorRef.current || activeEditor.getModel() === null) {
       return;
     }
-    activeEditor.updateOptions({ readOnly });
-  }, [activeEditor, readOnly]);
-
-  useEffect(() => {
-    if (!activeEditor || activeEditor !== editorRef.current || activeEditor.getModel() === null) {
-      return;
-    }
     const echoIndex = pendingEchoTextsRef.current.indexOf(initialText);
     if (echoIndex !== -1) {
       pendingEchoTextsRef.current.splice(0, echoIndex + 1);
@@ -279,18 +268,14 @@ export function WorkspaceMonacoEditor({
       } else {
         applySpiritMonacoEditorTheme();
       }
-      const {
-        initialText: latestInitialText,
-        baselineText: latestBaselineText,
-        readOnly: latestReadOnly,
-      } = readLatestEditorProps();
+      const { initialText: latestInitialText, baselineText: latestBaselineText } =
+        readLatestEditorProps();
       baselineRef.current = latestBaselineText ?? latestInitialText;
       lastExternalInitialTextRef.current = latestInitialText;
       pendingEchoTextsRef.current = [];
       editor = monaco.editor.create(containerRef.current, {
         value: latestInitialText,
         language: monacoLanguageId(relativePath),
-        readOnly: latestReadOnly,
         minimap: { enabled: false },
         fontSize: 12,
         scrollBeyondLastLine: false,

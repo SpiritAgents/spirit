@@ -42,7 +42,7 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
   await mkdir(workspaceDir, { recursive: true });
   await mkdir(outsideDir, { recursive: true });
   await mkdir(path.join(dataDir, "server"), { recursive: true });
-  await mkdir(path.join(dataDir, "plans"), { recursive: true });
+  await mkdir(path.join(dataDir, "rules"), { recursive: true });
   await mkdir(path.join(dataDir, "sessions", "s1", "tool-outputs"), { recursive: true });
   await mkdir(path.join(homeDir, ".ssh"), { recursive: true });
 
@@ -51,7 +51,7 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
   const configFile = path.join(dataDir, "config.json");
   const trustFile = path.join(dataDir, "workspace-capability-trust.json");
   const sshKeyFile = path.join(homeDir, ".ssh", "id_ed25519");
-  const planFile = path.join(dataDir, "plans", "plan.md");
+  const ruleFile = path.join(dataDir, "rules", "rule.md");
   const toolOutputFile = path.join(dataDir, "sessions", "s1", "tool-outputs", "call.txt");
   const symlinkEscape = path.join(workspaceDir, "escape.txt");
 
@@ -60,7 +60,7 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
   await writeFile(configFile, "{}", "utf8");
   await writeFile(trustFile, "{}", "utf8");
   await writeFile(sshKeyFile, "PRIVATE KEY", "utf8");
-  await writeFile(planFile, "# Plan", "utf8");
+  await writeFile(ruleFile, "# Rule", "utf8");
   await writeFile(toolOutputFile, "tool output", "utf8");
   await symlink(outsideFile, symlinkEscape);
 
@@ -103,9 +103,9 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
     );
 
     // Safe Spirit content subdirectories remain readable/writable as intended.
-    assert.equal((await readHostTextFile(planFile, access)).text, "# Plan");
-    await writeHostTextFile(planFile, "# Updated Plan", access);
-    assert.equal((await readHostTextFile(planFile, access)).text, "# Updated Plan");
+    assert.equal((await readHostTextFile(ruleFile, access)).text, "# Rule");
+    await writeHostTextFile(ruleFile, "# Updated Rule", access);
+    assert.equal((await readHostTextFile(ruleFile, access)).text, "# Updated Rule");
 
     // Session tool output archives are readable, but not writable via host file write.
     assert.equal((await readHostTextFile(toolOutputFile, access)).text, "tool output");

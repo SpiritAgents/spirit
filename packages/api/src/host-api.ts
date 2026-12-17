@@ -79,7 +79,6 @@ import type {
   WorkspaceReadTextFileResult,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
-  ReadWorkspaceTextFileOptions,
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
   SubmitGitChipRequest,
@@ -175,11 +174,9 @@ export interface HostApi {
   deleteRule(request: DeleteRuleRequest): Promise<DesktopSnapshot>;
   deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot>;
   submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot>;
-  submitStartImplementing(): Promise<DesktopSnapshot>;
   exportSession?(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
   compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
   submitUserTurn(request: SubmitUserTurnRequest): Promise<DesktopSnapshot>;
-  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<DesktopSnapshot>;
   setApprovalLevel(approvalLevel: ApprovalLevel, sessionId?: string): Promise<DesktopSnapshot>;
   setPendingGitBranch(branch: string): Promise<DesktopSnapshot>;
   setWorkLocation(workLocation: WorkLocationKind): Promise<DesktopSnapshot>;
@@ -317,10 +314,7 @@ export interface HostApi {
     import("./types.js").WorkspaceFileReferenceIndexSnapshot
   >;
   listWorkspaceExplorerChildren(relativePath: string): Promise<WorkspaceExplorerListResult>;
-  readWorkspaceTextFile(
-    relativePath: string,
-    options?: ReadWorkspaceTextFileOptions,
-  ): Promise<WorkspaceReadTextFileResult>;
+  readWorkspaceTextFile(relativePath: string): Promise<WorkspaceReadTextFileResult>;
   searchWorkspaceContent(
     request: WorkspaceContentSearchRequest,
   ): Promise<WorkspaceContentSearchResult>;

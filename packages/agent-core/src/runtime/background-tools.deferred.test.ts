@@ -156,8 +156,6 @@ test("scheduleBackgroundToolExecutionAsync defers while background slot is busy"
     advanceTurnToolState: () => {},
     resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
       fallback,
-    completeTurn: () => {},
-    consumeCodeModeFinishTaskResult: () => undefined,
     takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 

@@ -14,11 +14,7 @@ import {
   updateConfigCommand,
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
-import {
-  loadConfig,
-  loadHostMetadata,
-  runWithSpiritDataDir,
-} from "@spiritagent/sessions/host/storage";
+import { loadConfig, runWithSpiritDataDir } from "@spiritagent/sessions/host/storage";
 import {
   assertSpiritConfigSchemaVersion,
   configFilePath,
@@ -144,7 +140,6 @@ async function executeHostModelCommandInScope(
   }
   const mutatedProviderInstanceIds = new Set<string>();
   const context = await createInitializedModelContext(
-    workspaceRoot,
     spiritDataDir,
     options,
     mutatedProviderInstanceIds,
@@ -168,14 +163,13 @@ async function executeHostModelCommandInScope(
 }
 
 async function createInitializedModelContext(
-  workspaceRoot: string,
   spiritDataDir: string,
   options?: HostModelCommandOptions,
   mutatedProviderInstanceIds?: Set<string>,
 ): Promise<HostModelCommandContext> {
-  const [config, metadata] = await Promise.all([loadConfig(), loadHostMetadata(workspaceRoot)]);
+  const config = await loadConfig();
   const context = modelContext();
-  context.requireState = () => ({ workspaceRoot, workspaceBinding: "project", config, metadata });
+  context.requireState = () => ({ config });
   context.activeBundle = () => ({
     activeModel: config.activeModel,
   });

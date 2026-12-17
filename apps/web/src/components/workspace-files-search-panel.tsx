@@ -401,7 +401,7 @@ export function WorkspaceFilesSearchPanel({
 
                 if (row.kind === "header") {
                   const headerName = pathBasename(row.relativePath);
-                  const PlanTabIcon = resolveWorkspaceFilesTabIcon(headerName);
+                  const FileTabIcon = resolveWorkspaceFilesTabIcon(headerName);
                   const isExpanded = expandedPaths.has(row.normalizedPath);
                   return (
                     <div
@@ -432,8 +432,8 @@ export function WorkspaceFilesSearchPanel({
                               strokeWidth={1.75}
                             />
                           )}
-                          {PlanTabIcon ? (
-                            <PlanTabIcon
+                          {FileTabIcon ? (
+                            <FileTabIcon
                               className="size-3.5 shrink-0 opacity-80"
                               aria-hidden
                               strokeWidth={1.75}

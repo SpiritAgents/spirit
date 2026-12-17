@@ -246,11 +246,7 @@ pub(crate) struct GitWorktreesResponse {
 
 pub fn handle_skill_cli(action: SkillCommand) -> Result<()> {
     let workspace_root = DefaultAppPaths::new().workspace_root();
-    let raw = call_config_rpc(
-        &workspace_root,
-        "host.loadCliMetadata",
-        json!({ "agentMode": "agent" }),
-    )?;
+    let raw = call_config_rpc(&workspace_root, "host.loadCliMetadata", json!({}))?;
     let metadata: CliHostMetadataSnapshot = serde_json::from_value(raw)?;
     match action {
         SkillCommand::List { json } => {

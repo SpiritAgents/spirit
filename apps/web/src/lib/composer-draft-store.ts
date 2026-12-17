@@ -67,9 +67,6 @@ function isPersistedRichSegment(value: unknown): value is RichSegment {
   if (kind === "skill") {
     return typeof (value as { alias?: unknown }).alias === "string";
   }
-  if (kind === "loop" || kind === "plan" || kind === "ask" || kind === "debug") {
-    return true;
-  }
   if (
     kind === "element" ||
     kind === "prDiff" ||

@@ -1,26 +1,9 @@
-import type { AgentMode, JsonObject } from "./ports.js";
+import type { JsonObject } from "./ports.js";
 import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
 
 const STANDARD_FILE_TOOL_NAMES = new Set(["create_file", "edit_file", "delete_file"]);
 
 export const APPLY_PATCH_HOST_TOOL_NAME = "apply_patch";
-
-export interface ApplyPatchEligibilityInput {
-  applyPatch?: boolean;
-  agentMode?: AgentMode;
-}
-
-export function shouldUseApplyPatchFileTools(
-  input: ApplyPatchEligibilityInput | undefined,
-  options?: { agentMode?: AgentMode },
-): boolean {
-  const agentMode = options?.agentMode ?? input?.agentMode ?? "agent";
-  if (agentMode === "ask") {
-    return false;
-  }
-
-  return input?.applyPatch === true;
-}
 
 export function filterStandardHostFileToolDefinitions(
   definitions: readonly ToolDefinition[],

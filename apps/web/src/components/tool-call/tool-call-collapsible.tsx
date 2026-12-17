@@ -23,7 +23,6 @@ export function ToolCallCollapsible({
   saveLocalImageAs,
   onOpenSubagentViewer,
   onOpenReadFile,
-  onOpenPlan,
   onAbortShell,
   onMoveToBackground,
   moveBackgroundShortcutEligible,
@@ -36,7 +35,6 @@ export function ToolCallCollapsible({
   saveLocalImageAs: SaveLocalImageAs;
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
-  onOpenPlan?: () => void;
   onAbortShell?: (toolCallId: string) => void;
   onMoveToBackground?: (toolCallId: string) => void;
   moveBackgroundShortcutEligible?: boolean;
@@ -87,7 +85,6 @@ export function ToolCallCollapsible({
             saveLocalImageAs={saveLocalImageAs}
             onOpenSubagentViewer={onOpenSubagentViewer}
             onOpenReadFile={onOpenReadFile}
-            onOpenPlan={onOpenPlan}
             onAbortShell={onAbortShell}
           />
         )}
@@ -101,7 +98,6 @@ export function ToolCallCollapsible({
       workspaceRoot={workspaceRoot}
       onOpenSubagentViewer={onOpenSubagentViewer}
       onOpenReadFile={onOpenReadFile}
-      onOpenPlan={onOpenPlan}
       onAbortShell={onAbortShell}
     />
   );

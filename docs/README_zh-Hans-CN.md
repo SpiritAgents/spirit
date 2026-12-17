@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### 运行时与模式
 
 - **回合状态机（Turn machine）** — 流式助手输出、工具轮次、上下文压缩，以及上下文用量追踪。
-- **智能体 / Plan / Ask / Debug 模式** — 完整工具访问、仅规划工作流、在契约层剥离编辑工具的只读问答，或基于日志埋点假设的结构化调试。
 - **子智能体（Subagents）** — `subagent` 将聚焦任务委派给子运行，子运行拥有独立工具面。
-- **循环控制** — 启用多任务式循环时，可选 `finish_task`。
 - **可回退的历史** — 消息归档格式便于宿主侧回滚并重新提交。
 
 ### 模型传输层
@@ -97,7 +95,7 @@ Agent Core 在统一运行时背后路由多种推理传输层：
 - **Shell** — `shell`，由宿主控制审批
 - **Web** — `web_fetch`；搜索通过提供商工具或已配置的宿主搜索实现
 - **委派** — `subagent`
-- **规划** — `create_plan`，会话 TODO 工具（`todo_list`、`todo_write`）
+- **规划** — 会话 TODO 工具（`todo_list`、`todo_write`）
 - **多模态** — `generate_image`、`generate_video`
 - **Dreams** — `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`，用于工作区记忆摘要
 - **LSP** — 编辑后展示语言服务器诊断信息
@@ -109,7 +107,6 @@ Agent Core 决定模型如何“看见”项目上下文：
 - **Rules** — `AGENTS.md`、`.spirit/AGENTS.md` 与用户规则槽位合并进 system 段落。
 - **Skills** — 目录与激活 Skill 注入；宿主在磁盘上发现文件。
 - **MCP** — Model Context Protocol 客户端、注册表，以及 tool/resource/prompt 桥接。
-- **模式提示词** — 智能体、Plan、Ask、Debug 边界约束，不在 system 文本中重复列举工具。
 
 ### 质量与评估
 
@@ -134,7 +131,7 @@ Agent Core 决定模型如何“看见”项目上下文：
 [`packages/acp-server`](../packages/acp-server) 是一个薄适配层，通过 stdio / ndJSON 将 Spirit 以 [Agent Client Protocol](https://agentclientprotocol.com)（ACP）服务器的形式对外暴露。任何兼容 ACP 的编辑器 — 如 **Zed** 或 **JetBrains Junie** — 都可以直接接入 Spirit 作为其 AI 编码引擎，无需定制集成。
 
 - **Terminal Auth** — `initialize` 声明 `type: "terminal"` 认证方式；客户端可 spawn `spirit-acp --setup` 进行交互式 provider 配置，随后 `authenticate`，再 `session/new`。
-- **协议表面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`、`session/set_mode`。
+- **协议表面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`。
 - **流式与思考** — 实时 `agent_message_chunk` 流式输出，以及 `agent_thought_chunk` 用于模型推理过程展示。
 - **权限桥接** — 通过 ACP `request_permission` 进行工具审批，支持 allow-once / always-allow / reject 选项。
 - **Slash 命令** — 工作区与用户级 Skills 通过 `available_commands_update` 注册为命令；输入 `/skill-name` 即可激活 Skill 并将其指令注入系统提示词。

@@ -70,7 +70,6 @@ function cloneAux(aux: MessageAuxSnapshot | undefined): MessageAuxSnapshot | und
   return {
     ...(aux.thinking ? { thinking: aux.thinking } : {}),
     ...(aux.compaction ? { compaction: aux.compaction } : {}),
-    ...(aux.finishTaskNotice ? { finishTaskNotice: aux.finishTaskNotice } : {}),
     ...(aux.turnError ? { turnError: true } : {}),
     ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
   };
@@ -98,13 +97,12 @@ function cloneRowForPersistence(
       return undefined;
     }
     const hasContent = hasTrimmedContent(row.content);
-    const hasFinishNotice = Boolean(aux?.finishTaskNotice?.trim());
-    if (!hasContent && !hasFinishNotice) {
+    if (!hasContent) {
       return undefined;
     }
     return {
       ...base,
-      ...(hasContent ? { content: row.content } : {}),
+      content: row.content,
       ...(row.localFileAttachments?.length
         ? {
             localFileAttachments: row.localFileAttachments.map((attachment) => ({ ...attachment })),
@@ -163,13 +161,12 @@ function cloneRowForPersistence(
 
   if (row.kind === "standalone-subagent-status") {
     const hasContent = hasTrimmedContent(row.content);
-    const hasAux = Boolean(aux?.finishTaskNotice?.trim());
-    if (!hasContent && !hasAux) {
+    if (!hasContent) {
       return undefined;
     }
     return {
       ...base,
-      ...(hasContent ? { content: row.content } : {}),
+      content: row.content,
       ...(aux ? { aux: cloneAux(aux) } : {}),
     };
   }
@@ -249,10 +246,8 @@ function validatePersistedTimelineRow(
       }
       return;
     case "assistant-text":
-      if (!hasTrimmedContent(row.content) && !aux?.finishTaskNotice?.trim()) {
-        throw new ChatSessionSchemaError(
-          `${path}: assistant-text rows require non-empty content or aux.finishTaskNotice`,
-        );
+      if (!hasTrimmedContent(row.content)) {
+        throw new ChatSessionSchemaError(`${path}: assistant-text rows require non-empty content`);
       }
       if (tool) {
         throw new ChatSessionSchemaError(`${path}: assistant-text rows must not include tool`);
@@ -276,9 +271,9 @@ function validatePersistedTimelineRow(
       }
       return;
     case "standalone-subagent-status":
-      if (!hasTrimmedContent(row.content) && !aux?.finishTaskNotice?.trim()) {
+      if (!hasTrimmedContent(row.content)) {
         throw new ChatSessionSchemaError(
-          `${path}: standalone-subagent-status rows require content or aux.finishTaskNotice`,
+          `${path}: standalone-subagent-status rows require content`,
         );
       }
       return;

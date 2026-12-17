@@ -91,15 +91,6 @@ export function formatApprovalRejectionText(
     : "[denied by user] tool call rejected by user approval policy";
 }
 
-interface LoopContinuationGuidanceRuntime<State, ToolRequest> {
-  options: Pick<
-    AgentRuntimeOptions<unknown, State, ToolRequest>,
-    "appendUserMessage" | "createToolAgentState"
-  >;
-  historyStore: LlmMessage[];
-  pendingUserTurnStore: string | undefined;
-}
-
 export function enqueueDeferredUserGuidance<ToolRequest>(
   turn: RuntimeTurnContext<ToolRequest>,
   userMessage: string,
@@ -304,36 +295,6 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
     state: nextState,
     pendingUserInput: nextPendingUserInput,
   };
-}
-
-export function appendLoopContinuationGuidance<State, ToolRequest>(
-  runtime: LoopContinuationGuidanceRuntime<State, ToolRequest>,
-  state: State,
-  originalUserInput: string,
-): State {
-  const guidance = formatLoopContinuationGuidance(originalUserInput);
-  const contentForLlm = formatUserMessageContentForLlm(guidance);
-  runtime.historyStore.push({
-    role: "user",
-    content: createLlmMessageContentFromText(contentForLlm),
-  });
-  runtime.pendingUserTurnStore = originalUserInput;
-
-  if (runtime.options.appendUserMessage) {
-    return runtime.options.appendUserMessage(state, contentForLlm);
-  }
-
-  return runtime.options.createToolAgentState(runtime.historyStore, originalUserInput);
-}
-
-export function formatLoopContinuationGuidance(originalUserInput: string): string {
-  const original = originalUserInput.trim() || "(empty original user request)";
-  return [
-    "Revisit the user's goal and the results so far. Continue with useful improvements or verification within the requested scope, respecting any explicit iteration requirement. Call tools.finish_task(...) inside execute when the requested work is complete; if blocked, explain what is needed.",
-    "",
-    "Original user request:",
-    original,
-  ].join("\n");
 }
 
 export function cloneHistory(history: LlmMessage[]): LlmMessage[] {

@@ -19,7 +19,6 @@ use crate::{
     locale, logging,
     mcp_types::{ManagedMcpServer, McpDiscoveredPrompt},
     move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
-    plan::PlanMetadata,
     ports::{
         AppPaths, ApprovalLevel, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome,
         SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode,
@@ -38,7 +37,7 @@ use crate::{
     ui::UiRuntimeState,
     view::{
         AssistantAuxData, BottomFormKind, CliUiHookSlot, CliUiHookTokenRole, CliUiHookTokensView,
-        CliUiHookVariant, CliUiHookView, InputSuggestion, InputSuggestionKind, MainInputMode,
+        CliUiHookVariant, CliUiHookView, InputSuggestion, InputSuggestionKind,
         MarketplaceDetailView, MarketplaceFlowStep, MarketplaceSourceTabView, MarketplaceViewModel,
         MessageRole, PendingAssistantAux, PendingSubagentApprovalView, SlashFlowItemView,
         SlashFlowView, SubagentApprovalInputView, SubagentSessionDetailView,
@@ -95,7 +94,6 @@ pub struct TuiShell {
     last_spinner_tick: Instant,
     move_background_hint: MoveBackgroundHintState,
     last_move_bg_hint_visible: bool,
-    last_plan_metadata_poll: Instant,
     last_completed_assistant_msg_index: Option<usize>,
     last_mcp_status_revision: u64,
     slash: slash::SlashState,
@@ -113,7 +111,6 @@ pub struct TuiShell {
     should_quit: bool,
     runtime: RuntimeHandle,
     app_paths: Arc<dyn AppPaths>,
-    plan_metadata: PlanMetadata,
     rule_entries: Vec<RuleEntry>,
     skill_entries: Vec<SkillEntry>,
     extension_skill_entries: Vec<SkillEntry>,
@@ -167,10 +164,9 @@ impl TuiShell {
             last_spinner_tick: Instant::now(),
             move_background_hint: MoveBackgroundHintState::default(),
             last_move_bg_hint_visible: false,
-            last_plan_metadata_poll: Instant::now(),
             last_completed_assistant_msg_index: None,
             last_mcp_status_revision: 0,
-            slash: slash::SlashState::new(),
+            slash: slash::SlashState::default(),
             session_display_name: None,
             session_title_source: None,
             overlay: ActiveOverlay::None,
@@ -185,7 +181,6 @@ impl TuiShell {
             should_quit: false,
             runtime,
             app_paths: Arc::new(DefaultAppPaths::new()),
-            plan_metadata: crate::plan::bootstrap_plan_metadata(),
             rule_entries: Vec::new(),
             skill_entries: Vec::new(),
             extension_skill_entries: Vec::new(),
@@ -228,7 +223,7 @@ impl TuiShell {
         let workspace_root = app_paths.workspace_root();
         let mut runtime = RuntimeHandle::new(config.clone(), workspace_root.clone())
             .context("Failed to initialize TypeScript runtime bridge")?;
-        let cli_metadata = match runtime.load_cli_host_metadata("agent") {
+        let cli_metadata = match runtime.load_cli_host_metadata() {
             Ok(metadata) => metadata,
             Err(err) => {
                 runtime.close_session();
@@ -242,7 +237,6 @@ impl TuiShell {
             .into_iter()
             .map(skill_entry_from_extension_slash)
             .collect();
-        let plan_metadata = cli_metadata.plan_metadata;
         let extension_entries = runtime.list_extensions().unwrap_or_else(|err| {
             logging::log_event(&format!("[extensions] failed to initialize list: {err:#}"));
             Vec::new()
@@ -264,10 +258,9 @@ impl TuiShell {
             last_spinner_tick: Instant::now(),
             move_background_hint: MoveBackgroundHintState::default(),
             last_move_bg_hint_visible: false,
-            last_plan_metadata_poll: Instant::now(),
             last_completed_assistant_msg_index: None,
             last_mcp_status_revision: initial_mcp_status.revision,
-            slash: slash::SlashState::new(),
+            slash: slash::SlashState::default(),
             session_display_name: None,
             session_title_source: None,
             overlay: ActiveOverlay::None,
@@ -282,7 +275,6 @@ impl TuiShell {
             should_quit: false,
             runtime,
             app_paths,
-            plan_metadata,
             rule_entries,
             skill_entries,
             extension_skill_entries,
@@ -338,11 +330,11 @@ impl TuiShell {
 
     pub fn refresh_rules_from_disk(&mut self) -> Result<()> {
         self.runtime
-            .reload_host_metadata(self.agent_mode())
+            .reload_host_metadata()
             .context("Failed to refresh shared rule runtime metadata")?;
         let metadata = self
             .runtime
-            .load_cli_host_metadata(self.agent_mode())
+            .load_cli_host_metadata()
             .context("Failed to read shared rule metadata")?;
         self.rule_entries = metadata.rule_entries;
         self.skill_entries = metadata.skill_entries;
@@ -351,17 +343,16 @@ impl TuiShell {
             .into_iter()
             .map(skill_entry_from_extension_slash)
             .collect();
-        self.plan_metadata = metadata.plan_metadata;
         Ok(())
     }
 
     pub fn refresh_skills_from_disk(&mut self) -> Result<()> {
         self.runtime
-            .reload_host_metadata(self.agent_mode())
+            .reload_host_metadata()
             .context("Failed to refresh shared skill runtime metadata")?;
         let metadata = self
             .runtime
-            .load_cli_host_metadata(self.agent_mode())
+            .load_cli_host_metadata()
             .context("Failed to read shared skill metadata")?;
         self.rule_entries = metadata.rule_entries;
         self.skill_entries = metadata.skill_entries;
@@ -370,7 +361,6 @@ impl TuiShell {
             .into_iter()
             .map(skill_entry_from_extension_slash)
             .collect();
-        self.plan_metadata = metadata.plan_metadata;
         if self.current_slash_query().is_some() {
             self.refresh_suggestions();
         }
@@ -383,7 +373,7 @@ impl TuiShell {
             .list_extensions()
             .context("Failed to read extension list")?;
         self.cli_ui_hooks = compile_cli_ui_hooks(&self.extension_entries);
-        if let Ok(metadata) = self.runtime.load_cli_host_metadata(self.agent_mode()) {
+        if let Ok(metadata) = self.runtime.load_cli_host_metadata() {
             self.extension_skill_entries = metadata
                 .extension_skill_entries
                 .into_iter()
@@ -452,9 +442,7 @@ impl TuiShell {
             return;
         };
 
-        let commands = slash::slash_commands_for_shell(self);
-        self.slash.commands = commands.clone();
-        self.slash.suggestions = slash::compute_suggestions(self, &query, &commands);
+        self.slash.suggestions = slash::compute_suggestions(self, &query);
 
         if self.slash.selected_suggestion >= self.slash.suggestions.len() {
             self.slash.selected_suggestion = 0;
@@ -497,15 +485,6 @@ impl TuiShell {
             && self.refresh_active_subagent_view()
         {
             changed = true;
-        }
-        let should_poll_plan = changed
-            || (self.agent_mode() == "plan"
-                && self.last_plan_metadata_poll.elapsed() >= Duration::from_secs(1));
-        if should_poll_plan {
-            self.last_plan_metadata_poll = Instant::now();
-            if self.refresh_plan_metadata_from_disk() {
-                changed = true;
-            }
         }
         if self.file_reference_index_loading && self.current_file_reference_query().is_some() {
             self.refresh_suggestions();
@@ -627,7 +606,7 @@ impl TuiShell {
         self.workspace_binding = self.runtime.session_workspace_binding();
         let current_root = self.runtime.session_workspace_root();
         if current_root != previous_root || self.workspace_binding != previous_binding {
-            if let Ok(metadata) = self.runtime.load_cli_host_metadata(self.agent_mode()) {
+            if let Ok(metadata) = self.runtime.load_cli_host_metadata() {
                 self.rule_entries = metadata.rule_entries;
                 self.skill_entries = metadata.skill_entries;
                 self.extension_skill_entries = metadata
@@ -635,7 +614,6 @@ impl TuiShell {
                     .into_iter()
                     .map(skill_entry_from_extension_slash)
                     .collect();
-                self.plan_metadata = metadata.plan_metadata;
             }
             if self.workspace_binding != WorkspaceBinding::None {
                 let _ = self.runtime.prime_workspace_file_reference_index();
@@ -759,10 +737,6 @@ impl TuiShell {
 
     pub fn is_tui_picker_active(&self) -> bool {
         self.overlay.is_tui_mode()
-    }
-
-    pub fn is_mode_picker_active(&self) -> bool {
-        self.overlay.is_mode()
     }
 
     pub fn is_thread_picker_active(&self) -> bool {
@@ -1037,7 +1011,7 @@ impl TuiShell {
         } else {
             WorkspaceBinding::Project
         };
-        if let Ok(metadata) = self.runtime.load_cli_host_metadata(self.agent_mode()) {
+        if let Ok(metadata) = self.runtime.load_cli_host_metadata() {
             self.rule_entries = metadata.rule_entries;
             self.skill_entries = metadata.skill_entries;
             self.extension_skill_entries = metadata
@@ -1045,7 +1019,6 @@ impl TuiShell {
                 .into_iter()
                 .map(skill_entry_from_extension_slash)
                 .collect();
-            self.plan_metadata = metadata.plan_metadata;
         }
         if self.workspace_binding != WorkspaceBinding::None {
             let _ = self.runtime.prime_workspace_file_reference_index();
@@ -1117,9 +1090,18 @@ impl TuiShell {
     ) -> Result<()> {
         self.flush_pending_provider_config_sync();
         let rewind = self.rewind_target_for_last_message();
-        self.submit_runtime_action(|runtime| {
-            runtime.submit_user_turn(user_turn, explicit_images, rewind)
-        })
+        self.last_turn_can_continue = false;
+        if self.messages.is_empty() {
+            return Ok(());
+        }
+        let submit_result = self
+            .runtime
+            .submit_user_turn(user_turn, explicit_images, rewind);
+        if submit_result.is_err() {
+            self.messages.pop();
+        }
+        self.apply_runtime_events();
+        submit_result
     }
 
     /// Rewind target of the user message that was just appended: the daemon
@@ -1136,22 +1118,6 @@ impl TuiShell {
     /// The single mapping from rows of `messages` to the stored conversation.
     fn persisted_rows(&self) -> Vec<Option<PersistedRow>> {
         rewind::persisted_rows(&self.messages, &self.session_notices, &self.message_ids)
-    }
-
-    fn submit_runtime_action(
-        &mut self,
-        submit: impl FnOnce(&mut RuntimeHandle) -> Result<()>,
-    ) -> Result<()> {
-        self.last_turn_can_continue = false;
-        if self.messages.is_empty() {
-            return Ok(());
-        }
-        let submit_result = submit(&mut self.runtime);
-        if submit_result.is_err() {
-            self.messages.pop();
-        }
-        self.apply_runtime_events();
-        submit_result
     }
 
     fn refresh_todo_items(&mut self) {
@@ -1282,15 +1248,13 @@ impl TuiShell {
         }
         self.rewind_to_message(message_id)?;
 
-        let workspace_root = self.app_paths.workspace_root();
-        let runtime_turn = user_turn_text_for_mode(&workspace_root, self.input.mode, trimmed);
         self.messages.push(ThreadMessage {
             role: MessageRole::User,
             content: trimmed.to_string(),
             tool_block: None,
         });
         self.input.push_history_entry(trimmed.to_string());
-        self.submit_runtime_user_turn(runtime_turn, None)
+        self.submit_runtime_user_turn(trimmed.to_string(), None)
     }
 
     fn fork_to_message(&mut self, message_id: usize) -> Result<()> {
@@ -1369,31 +1333,6 @@ impl TuiShell {
         self.scroll_history_to_bottom();
     }
 
-    fn refresh_plan_metadata_from_disk(&mut self) -> bool {
-        let Ok(next) = self.runtime.load_plan_metadata(self.agent_mode()) else {
-            return false;
-        };
-        if next == self.plan_metadata {
-            return false;
-        }
-
-        self.plan_metadata = next.clone();
-        self.runtime.replace_plan_metadata(next);
-        true
-    }
-
-    fn push_plan_metadata_snapshot(&mut self) {
-        let Ok(next) = self.runtime.load_plan_metadata(self.agent_mode()) else {
-            return;
-        };
-        if next == self.plan_metadata {
-            return;
-        }
-
-        self.plan_metadata = next.clone();
-        self.runtime.replace_plan_metadata(next);
-    }
-
     fn start_manual_shell_execution(&mut self, command: String) {
         self.runtime
             .execute_manual_tool_command(&manual_shell_tool_command(&command));
@@ -1443,14 +1382,6 @@ fn rewindable_user_rows(
             (message.role == MessageRole::User && can_rewind(row.id)).then_some((view_index, row))
         })
         .collect()
-}
-
-fn user_turn_text_for_mode(
-    _workspace_root: &Path,
-    _input_mode: MainInputMode,
-    raw_message: &str,
-) -> String {
-    raw_message.to_string()
 }
 
 fn apply_generated_session_title_if_allowed(
@@ -1781,39 +1712,6 @@ mod tests {
         let reloaded_user_row = timeline[1].user_row.as_ref().expect("second turn user row");
         assert_eq!(reloaded_user_row.message_id, target.message_id);
         assert_eq!(reloaded_user_row.content.as_deref(), Some("Second"));
-    }
-
-    #[test]
-    fn start_implementing_rewind_target_points_at_its_user_row() {
-        // The input handler appends the command row before the turn is submitted.
-        let messages = vec![
-            ThreadMessage::new(MessageRole::User, "Plan the change"),
-            ThreadMessage::new(MessageRole::Agent, "Here is the plan."),
-            ThreadMessage::new(MessageRole::User, "/start-implementing"),
-        ];
-        let aux = Default::default();
-        let rows = rewind::persisted_rows(&messages, &[], &MessageIds::default());
-
-        let target = turn_rewind_target(&messages, &aux, &rows, |turns| turns)
-            .expect("the start-implementing turn is rewindable");
-        assert_eq!(
-            (
-                target.message_id,
-                target.message_index,
-                target.timeline_turns
-            ),
-            (3, 2, 1)
-        );
-        let timeline = build_persisted_timeline(&rewind::persisted_snapshots(
-            rewind::conversation_snapshots(&messages, &aux, None),
-            &rows,
-        ));
-        let user_row = timeline[1].user_row.as_ref().expect("user row");
-        assert_eq!(user_row.content.as_deref(), Some("/start-implementing"));
-        assert_eq!(user_row.message_id, target.message_id);
-
-        // The assistant's plan is never the target of a turn.
-        assert!(turn_rewind_target(&messages[..2], &aux, &rows, |turns| turns).is_none());
     }
 
     #[test]

@@ -22,7 +22,6 @@ function snapshot(overrides = {}) {
     conversation: {
       revision: 1,
       messages,
-      loopEnabled: false,
       approvalLevel: "default",
       pendingImagePaths: [],
       pendingMcpResources: [],

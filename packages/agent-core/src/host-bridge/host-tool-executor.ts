@@ -10,7 +10,6 @@ import {
 import { describeError } from "../errors.js";
 import { isJsonObject } from "../json-guards.js";
 import type {
-  AgentMode,
   AuthorizationDecision,
   GeneratedImageFile,
   GeneratedImageSaveRequest,
@@ -24,24 +23,14 @@ import type {
   ToolExecutor,
 } from "../ports.js";
 import { createToolExecutionTextOutput } from "../ports.js";
-import { createToolDefinition } from "../tool-definition.js";
 import {
   buildApplyPatchToolDefinition,
   filterStandardHostFileToolDefinitions,
-  shouldUseApplyPatchFileTools,
 } from "../apply-patch-eligibility.js";
 import {
-  applyHostToolDescriptionHints,
   applySubagentLanguageModelSelectors,
-  assertAgentModeAllowsHostTool,
-  assertFinishTaskToolAllowed,
   buildBuiltinHostToolDefinitions,
-  buildFinishTaskHostToolDefinitions,
-  buildPlanModeHostToolDefinitions,
-  filterHostToolDefinitionsForAgentMode,
-  isPlanAgentMode,
   type BuiltinHostToolDefinitionEnvironment,
-  type HostToolDescriptionHint,
 } from "../host-tools.js";
 import { throwUnknownToolError, toolNamesFromDefinitions } from "../unknown-tool-error.js";
 import { buildLspHostToolDefinitions } from "../lsp/tool-definitions.js";
@@ -112,9 +101,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private todoToolDefinitionsCache: ToolDefinition[] = [];
   private dreamToolDefinitionsCache: ToolDefinition[] = [];
   private dreamOnlyToolSurface = false;
-  private loopToolDefinitionsCache: ToolDefinition[] = [];
-  private loopToolExposureEnabled = false;
-  private agentMode: AgentMode = "agent";
   private hostToolDefinitionsLoaded = false;
   private backgroundTasksEnabled = false;
   private subagentEnabled = true;
@@ -131,7 +117,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     | import("@spiritagent/provider").ResolvedModelProfile
     | undefined;
   private webFetchEnabledOverride: boolean | undefined;
-  private hostToolDescriptionHints: HostToolDescriptionHint[] = [];
   private subagentLanguageModelSelectorResolver: (() => readonly string[]) | undefined;
   private subagentLanguageModelSelectors: readonly string[] = [];
   private mcpCatalogRevision = -1;
@@ -189,12 +174,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return this.codeModeToolDescriptorsCache;
   }
 
-  /** Host-contributed description hints (e.g. Desktop Mermaid), merged at assembly. */
-  setHostToolDescriptionHints(hints: HostToolDescriptionHint[] | undefined): void {
-    this.hostToolDescriptionHints = Array.isArray(hints) ? [...hints] : [];
-    this.refreshMergedToolDefinitions();
-  }
-
   /** Resolve the current provider catalog whenever model-visible tool definitions are read. */
   setSubagentLanguageModelSelectorResolver(resolver: (() => readonly string[]) | undefined): void {
     this.subagentLanguageModelSelectorResolver = resolver;
@@ -224,12 +203,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     this.refreshMergedToolDefinitions();
   }
 
-  setLoopToolExposure(loopEnabled: boolean): void {
-    this.loopToolExposureEnabled = loopEnabled;
-    this.loopToolDefinitionsCache = loopEnabled ? buildFinishTaskHostToolDefinitions() : [];
-    this.refreshMergedToolDefinitions();
-  }
-
   setBackgroundTaskExposure(enabled: boolean): void {
     this.backgroundTasksEnabled = enabled;
     this.hostToolDefinitionsLoaded = false;
@@ -238,11 +211,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   setSubagentExposure(enabled: boolean): void {
     this.subagentEnabled = enabled;
     this.hostToolDefinitionsLoaded = false;
-  }
-
-  setAgentModeToolExposure(agentMode: AgentMode): void {
-    this.agentMode = agentMode;
-    this.refreshMergedToolDefinitions();
   }
 
   setApprovalLevel(level: LazyToolGatewayApprovalLevel): void {
@@ -406,7 +374,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         throw new Error(`Unknown MCP tool: ${lazyTarget.server}/${lazyTarget.tool}`);
       }
       const entry = findBuiltInLazyToolIndexEntry(
-        this.activeBuiltInLazyTools(),
+        this.builtInLazyToolsCache,
         lazyTarget.server,
         lazyTarget.tool,
       );
@@ -425,15 +393,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         }),
       );
     }
-
-    const innerDefinitions = this.codeModeToolDescriptors().map((descriptor) =>
-      createToolDefinition(descriptor.canonicalName, descriptor.description, {
-        type: "object",
-        properties: {},
-      }),
-    );
-    assertFinishTaskToolAllowed(canonicalName, this.loopToolExposureEnabled, innerDefinitions);
-    assertAgentModeAllowsHostTool(canonicalName, this.agentMode, innerDefinitions);
 
     const localMcpRequest = await this.mcp.requestFromFunctionCall(canonicalName, argumentsJson);
     if (localMcpRequest) {
@@ -691,7 +650,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   mcpToolCatalogSnapshot() {
     const merged = mergeLazyToolCatalogSnapshots(
       this.mcp.catalogSnapshot({ activeProvider: this.activeProvider }),
-      this.activeBuiltInLazyTools(),
+      this.builtInLazyToolsCache,
     );
     const reservedRootKeys = this.codeModeToolDescriptorsCache
       .filter((descriptor) => !descriptor.lazy && !descriptor.namespace)
@@ -974,33 +933,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     };
   }
 
-  private activeBuiltInLazyTools(): BuiltInLazyToolIndexEntry[] {
-    if (this.builtInLazyToolsCache.length === 0) {
-      return [];
-    }
-    return this.builtInLazyToolsCache.filter((entry) => {
-      if (this.agentMode === "ask" && entry.excludeFromAskMode) {
-        return false;
-      }
-      if (
-        entry.agentModeExposure === "agent" &&
-        this.agentMode !== "agent" &&
-        this.agentMode !== "debug"
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }
-
   private refreshMergedToolDefinitions(): void {
     if (this.dreamOnlyToolSurface) {
-      const dreamDefinitions = applyHostToolDescriptionHints(
-        this.dreamToolDefinitionsCache,
-        this.hostToolDescriptionHints,
-      );
       this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
-        nonLazyFunctionDefinitions: dreamDefinitions,
+        nonLazyFunctionDefinitions: this.dreamToolDefinitionsCache,
       });
       this.toolDefinitionsCache = [
         buildExecuteHostToolDefinition({
@@ -1021,51 +957,30 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (webFetchDisabled) {
       hostDefinitions = filterToolDefinitionByName(hostDefinitions, "web_fetch");
     }
-    const useApplyPatch = shouldUseApplyPatchFileTools(this.modelProfileForToolDefinitions, {
-      agentMode: this.agentMode,
-    });
-    if (useApplyPatch) {
+    if (this.modelProfileForToolDefinitions?.applyPatch === true) {
       hostDefinitions = [
         ...filterStandardHostFileToolDefinitions(hostDefinitions),
         buildApplyPatchToolDefinition(),
       ];
     }
-    const planDefinitions = isPlanAgentMode(this.agentMode)
-      ? buildPlanModeHostToolDefinitions(useApplyPatch ? "apply_patch" : "edit_file")
-      : [];
-    const mergedSandboxHostDefinitions = filterHostToolDefinitionsForAgentMode(
-      [
-        ...hostDefinitions,
-        ...this.loopToolDefinitionsCache,
-        ...planDefinitions,
-        ...this.todoToolDefinitionsCache,
-      ],
-      this.agentMode,
-    );
-
     const lspDefinitions = this.lsp?.enabled
       ? buildLspHostToolDefinitions(this.lsp.readyProvidersForToolDefinitions())
       : [];
     const mcpDefinitions = this.mcp.toolDefinitionsJson({
       activeProvider: this.activeProvider,
     });
-    const activeBuiltInLazy = this.activeBuiltInLazyTools();
     this.mcpCatalogRevision = this.mcp.catalogRevision();
 
     const localSandboxDefinitions = mergeToolDefinitions(
-      mergedSandboxHostDefinitions,
+      [...hostDefinitions, ...this.todoToolDefinitionsCache],
       mcpDefinitions,
       lspDefinitions,
     );
 
-    const sandboxCandidateDefinitions = applyHostToolDescriptionHints(
-      localSandboxDefinitions,
-      this.hostToolDescriptionHints,
-    );
     this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
-      nonLazyFunctionDefinitions: sandboxCandidateDefinitions,
+      nonLazyFunctionDefinitions: localSandboxDefinitions,
       mcpToolIndex: this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }),
-      builtInLazyTools: activeBuiltInLazy,
+      builtInLazyTools: this.builtInLazyToolsCache,
     });
 
     const nonLazyDescriptors = this.codeModeToolDescriptorsCache.filter((d) => !d.lazy);

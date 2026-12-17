@@ -10,7 +10,6 @@ import type {
   BrowserElementAttachment,
   ComposerLocalFileAttachmentView,
   ComposerRichInputHandle,
-  DesktopAgentMode,
   RichSegment,
 } from "@spiritagent/ui/composer";
 import { modelRefsEqual } from "@spiritagent/ui/model-picker";
@@ -25,9 +24,7 @@ export type BoundComposerDockBindings = {
   composerBrowserElementAttachments: BrowserElementAttachment[];
   onComposerBrowserElementAttachmentsChange: (attachments: BrowserElementAttachment[]) => void;
   composerPlaceholder: string;
-  composerAgentModeChipPlaceholder?: string;
   composerLocalFileAttachments: ComposerLocalFileAttachmentView[];
-  onComposerAgentModeChange: (mode: DesktopAgentMode) => void;
   onComposerKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onComposerCursorCodeUnitsChange: (selectionStart: number) => void;
   composerCanSend: boolean;
@@ -105,7 +102,6 @@ export function buildBoundComposerSurfaceProps({
       );
     },
     placeholder: dock.composerPlaceholder,
-    agentModeChipPlaceholder: dock.composerAgentModeChipPlaceholder,
     localFileAttachments: dock.composerLocalFileAttachments,
     models: runtime.pickerModels,
     modelsLoaded: runtime.providerInstancesLoaded,
@@ -113,8 +109,6 @@ export function buildBoundComposerSurfaceProps({
     providerCatalog: runtime.pickerProviderCatalog,
     activeModel: snapshot?.config.activeModel ?? runtime.settings.activeModel,
     lastInputTokens: snapshot?.conversation.lastInputTokens,
-    agentMode: runtime.settings.agentMode,
-    loopEnabled: snapshot?.conversation.loopEnabled === true,
     onModelSelect: switchModel,
     onModelEffortSelect: (ref, effort) => {
       const currentActive = snapshot?.config.activeModel ?? runtime.settings.activeModel;
@@ -136,13 +130,6 @@ export function buildBoundComposerSurfaceProps({
     },
     onModelThinkingEnabledSelect: runtime.setModelThinkingEnabled,
     onModelServiceTierSelect: runtime.setModelServiceTier,
-    onAgentModeChange: dock.onComposerAgentModeChange,
-    onLoopEnabledChange: (enabled) => {
-      void runtime.setLoopEnabled(
-        enabled,
-        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
-      );
-    },
     richInputRef,
     onKeyDown: dock.onComposerKeyDown,
     onSelectionChange: (selectionStart) => {
@@ -154,8 +141,6 @@ export function buildBoundComposerSurfaceProps({
     hasComposerPayload: dock.composerHasPayload,
     canAbort: dock.conversationInterruptible,
     busy: dock.composerBusy,
-    agentModeChipDismissed: runtime.agentModeChipDismissed,
-    onAgentModeChipDismissChange: runtime.setAgentModeChipDismissed,
     readOnly: activeSessionReadOnly,
     showAddContextButton: true,
     canPickLocalFile: runtime.hostKind === "electron",

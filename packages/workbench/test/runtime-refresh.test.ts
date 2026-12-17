@@ -30,7 +30,6 @@ function idleSnapshot() {
     hasPendingQuestions: false,
     childSessions: [],
     isBusy: false,
-    loopEnabled: false,
     approvalLevel: "default",
   };
 }
@@ -45,9 +44,7 @@ vi.mock("@spiritagent/server/client", () => ({
             return { ok: true };
           case "session.attach":
             return { session: daemon.session, snapshot: idleSnapshot() };
-          case "session.setLoopEnabled":
           case "session.setApprovalLevel":
-          case "session.setMode":
           case "session.setWebToolExposure":
           case "session.pushDesktopTimeline":
           case "session.submitUserTurn":
@@ -145,7 +142,7 @@ async function withHostService(
   };
   vi.spyOn((service as any).sessionRegistry, "activeSessionId").mockReturnValue(bundle.id);
   vi.spyOn((service as any).sessionRegistry, "getActive").mockReturnValue(bundle);
-  (service as any).controllers.runtime.syncPlanStateForBundle = async () => {};
+  (service as any).controllers.runtime.refreshHostMetadata = async () => {};
   (service as any).controllers.runtime.refreshTodoSnapshotForBundle = async () => {};
   daemon.archive = {
     messages: [],

@@ -5,7 +5,6 @@ import type {
   HostTextFileStatResult,
   ModelRef,
   QueryWorkspaceFileReferenceSuggestionsRequest,
-  ReadWorkspaceTextFileOptions,
   WorkLocationKind,
   WorkspaceCapabilityTrustDecision,
   WorkspaceContentSearchRequest,
@@ -383,11 +382,8 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
   );
 
   const readWorkspaceTextFile = useCallback(
-    async (
-      relativePath: string,
-      options?: ReadWorkspaceTextFileOptions,
-    ): Promise<WorkspaceReadTextFileResult> =>
-      requireApi(api).readWorkspaceTextFile(relativePath, options),
+    async (relativePath: string): Promise<WorkspaceReadTextFileResult> =>
+      requireApi(api).readWorkspaceTextFile(relativePath),
     [api],
   );
 

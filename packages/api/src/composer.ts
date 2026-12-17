@@ -1,17 +1,5 @@
 /** Runtime-neutral composer domain types and pure wire-block helpers. */
 
-export type DesktopAgentMode = "agent" | "plan" | "ask" | "debug";
-
-export function resolveDesktopAgentMode(input?: {
-  agentMode?: DesktopAgentMode | string | undefined;
-}): DesktopAgentMode {
-  const mode = input?.agentMode;
-  if (mode === "agent" || mode === "plan" || mode === "ask" || mode === "debug") {
-    return mode;
-  }
-  return "agent";
-}
-
 export type QuoteChipOrigin = "session" | "side-chat";
 
 export interface MessageQuoteAttachment {
@@ -103,14 +91,8 @@ export type RichSegment =
       kind: "workspaceFile";
       path: string;
       sourceTabId?: string;
-      /** The reference was inserted as the session Plan file; UI-only, persisted via chipNavigateMeta. */
-      isPlan?: boolean;
     }
   | { kind: "sessionReference"; path: string; title: string; content?: string; sessionId?: string }
-  | { kind: "loop" }
-  | { kind: "plan" }
-  | { kind: "ask" }
-  | { kind: "debug" }
   | { kind: "skill"; alias: string };
 
 /** Host conversation snapshot attachment shape; structural subset of the desktop snapshot type. */

@@ -47,8 +47,6 @@ const defaultMessages = {
       modelFilterPlaceholder: "Filter models",
       noModels: "No models available",
       sendTitle: "Send",
-      plan: "Plan",
-      agent: "Agent",
     },
     window: {
       toolbarAria: "Sidebar and tools",

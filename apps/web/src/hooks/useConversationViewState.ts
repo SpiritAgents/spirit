@@ -391,16 +391,6 @@ export function useConversationViewState({
     hasMultipleVisiblePanes,
   ]);
 
-  const startImplementingDisabled =
-    !snapshot?.runtimeReady ||
-    activeSessionReadOnly ||
-    runtime.busyAction === "session" ||
-    Boolean(pendingApproval) ||
-    Boolean(pendingQuestions) ||
-    (useIsolatedPane
-      ? snapshot?.conversation.isBusy === true && !conversationInterruptible
-      : runtime.busyAction === "send" && !conversationInterruptible);
-
   const closeSubagentViewer = subagentViewer.close;
   const subagentViewerToolCallId = subagentViewer.toolCallId;
   const previousSessionIdRef = useRef(sessionId);
@@ -474,7 +464,6 @@ export function useConversationViewState({
     conversationInterruptible,
     continueBusy,
     conversationAbortShortcutEligibleRef,
-    startImplementingDisabled,
     doodleText,
     handleOpenSubagentViewer,
   };

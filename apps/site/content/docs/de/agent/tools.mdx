@@ -1,33 +1,29 @@
 ---
 title: Werkzeuge
-description: Werkzeuge, die der Agent aufrufen kann. Einige erscheinen nur, wenn das Modell, der Slot oder der Modus qualifiziert ist.
+description: Werkzeuge, die der Agent aufrufen kann.
 ---
-
-Diese Werkzeuge arbeiten auf dem von Ihnen geöffneten Arbeitsbereich. Der Fragemodus kann lesen und suchen; er schließt `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video` und `create_plan` aus.
 
 | Werkzeug          | Rolle                                                                                                                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_file`       | Dateiinhalte (standardmäßig ~200-Zeilen-Abschnitte), unterstützte Bilder oder Referenzen auf erzeugte Medien lesen                                                                      |
-| `create_file`     | Eine neue Datei innerhalb des Arbeitsbereichs oder von {{product.name|mdx}} verwalteter Regel-/Plan-/Skill-Pfade erstellen. Der Fragemodus kann es nicht aufrufen                       |
-| `edit_file`       | Eine vorhandene Datei durch Ersetzen eines exakten Ausschnitts (`old_text` → `new_text`) bearbeiten. Der Fragemodus kann es nicht aufrufen                                              |
-| `delete_file`     | Eine vorhandene Datei löschen. Der Fragemodus kann es nicht aufrufen                                                                                                                    |
-| `apply_patch`     | Verfügbar, wenn das aufgelöste Modellprofil `applyPatch: true` deklariert (z. B. unterstützte OpenAI-Modelle); ersetzt `create_file` / `edit_file` / `delete_file` auf diesem Pfad. Der Fragemodus kann es nicht aufrufen |
+| `create_file`     | Eine neue Datei innerhalb des Arbeitsbereichs oder von {{product.name|mdx}} verwalteter Regel-/Skill-Pfade erstellen. |
+| `edit_file`       | Eine vorhandene Datei durch Ersetzen eines exakten Ausschnitts (`old_text` → `new_text`) bearbeiten. |
+| `delete_file`     | Eine vorhandene Datei löschen. |
+| `apply_patch`     | Verfügbar, wenn das aufgelöste Modellprofil `applyPatch: true` deklariert (z. B. unterstützte OpenAI-Modelle); ersetzt `create_file` / `edit_file` / `delete_file` auf diesem Pfad. |
 | `glob`            | Workspace-Pfade per Glob finden (berücksichtigt `.gitignore`)                                                                                                                           |
 | `grep`            | Dateiinhalte im Arbeitsbereich mit ripgrep durchsuchen (berücksichtigt `.gitignore`, sofern `include_ignored` nicht gesetzt ist)                                                        |
 | `ls`              | Ein Verzeichnis auflisten, nicht rekursiv. Der Pfad muss absolut sein                                                                                                                   |
-| `shell`           | Mit `reason` und `command` einen Befehl ausführen (unterstützt optionale `background`-Optionen, wenn Hintergrundaufgaben aktiviert sind). Der Fragemodus kann ihn nicht aufrufen        |
+| `shell`           | Mit `reason` und `command` einen Befehl ausführen (unterstützt optionale `background`-Optionen, wenn Hintergrundaufgaben aktiviert sind). |
 | `web_fetch`       | Eine `http`- oder `https`-URL abrufen und lesbares Markdown oder ein unterstütztes Bild zurückgeben. Ein Host-Werkzeug, keine Provider-Suche                                            |
 | `delay`           | Verfügbar, wenn Hintergrundaufgaben aktiviert sind. Eine Dauer (`seconds`) abwarten oder warten, bis eine Hintergrundaufgabe (`task_id`) beendet ist                                    |
 | `stop_task`       | Verfügbar, wenn Hintergrundaufgaben aktiviert sind. Eine laufende Hintergrundaufgabe (`task_id`) stoppen                                                                                |
-| `generate_image`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Bildmodell zugewiesen haben. Erzeugt 1–10 Bilder oder bearbeitet Referenzbilder. Der Fragemodus kann es nicht aufrufen        |
-| `generate_video`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Videomodell zugewiesen haben. Erzeugt ein kurzes Video. Der Fragemodus kann es nicht aufrufen                                 |
-| `get_diagnostics` | Verfügbar, wenn LSP aktiviert und ein Sprachserver bereit ist. Übergibt `paths`; gibt Fehler und Warnungen zurück. Der Fragemodus kann es verwenden                                     |
+| `generate_image`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Bildmodell zugewiesen haben. Erzeugt 1–10 Bilder oder bearbeitet Referenzbilder. |
+| `generate_video`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Videomodell zugewiesen haben. Erzeugt ein kurzes Video. |
+| `get_diagnostics` | Verfügbar, wenn LSP aktiviert und ein Sprachserver bereit ist. Übergibt `paths`; gibt Fehler und Warnungen zurück. |
 | `ask_questions`   | Strukturierte Fragen; die Runde wartet, bis Sie antworten. Siehe [Fragen stellen](./ask-questions.mdx)                                                                                  |
 | `subagent`        | Arbeit an einen untergeordneten Agenten delegieren oder eine bestehende Sitzung fortsetzen. Siehe [Unteragenten](./subagents.mdx)                                                       |
-| `create_plan`     | Nur Plan-Modus. Schreibt `plans/{name}.md`. Der Fragemodus kann es nicht aufrufen. Siehe [Modi](./modes.mdx)                                                                            |
 | `todo_list`       | Listet Aufgaben für den aktuellen Thread auf                                                                                                                                            |
 | `todo_write`      | Ersetzt die gesamte Aufgabenliste für die aktuelle Sitzung                                                                                                                              |
-| `finish_task`     | Nur verfügbar, wenn [Loop](./loop.mdx) aktiviert ist. Markiert die aktuelle Aufgabe als abgeschlossen                                                                                   |
 | `dream_list`      | Wenn [Dreams](../customize/dreams.mdx) auf dem Desktop verfügbar ist, listet nicht abgelaufene Zusammenfassungen für den aktuellen Arbeitsbereich und Git-Branch auf                    |
 | `dream_read`      | Einen vollständigen Dream anhand der ID lesen. Schreibwerkzeuge (`dream_record`, `dream_update`, `dream_delete`) gehören zum Hintergrundsammler, nicht zur Konversation                 |
 

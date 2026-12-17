@@ -284,10 +284,6 @@
       "types": "./dist/host/tool-executor.d.ts",
       "default": "./dist/host/tool-executor.js"
     },
-    "./host/tool-file-change": {
-      "types": "./dist/host/tool-file-change.d.ts",
-      "default": "./dist/host/tool-file-change.js"
-    },
     "./host/tool-output-excerpt": {
       "types": "./dist/host/tool-output-excerpt.d.ts",
       "default": "./dist/host/tool-output-excerpt.js"

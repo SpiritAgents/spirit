@@ -50,8 +50,6 @@ function approvalRequestText(request: ToolApprovalRequest): string {
       }\nPath: ${request.path}`;
     case "create_file":
       return `High-risk tool call: create file\nPath: ${request.path}\nContent length: ${request.contentChars} chars`;
-    case "create_plan":
-      return `High-risk tool call: create plan\nName: ${request.planName}\nContent length: ${request.contentChars} chars`;
     case "edit_file":
       return `High-risk tool call: edit file (exact replacement)\nPath: ${request.path}\nOld text length: ${request.oldChars} chars\nNew text length: ${request.newChars} chars`;
     case "delete_file":

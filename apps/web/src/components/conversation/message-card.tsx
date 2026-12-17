@@ -19,7 +19,6 @@ import {
 import { TurnErrorMessageCard } from "@/components/conversation/turn-error-message-card";
 import { QueuedUserMessageActions } from "@/components/queued-user-message-actions";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import { segmentsToAttachments } from "@spiritagent/ui/composer";
 import type {
   ReadLocalImagePreview,
@@ -71,7 +70,6 @@ function MessageCardImpl({
   providers,
   providerCatalog,
   activeModel,
-  agentMode,
   onContinue,
   onRewindSegmentsChange,
   onRewindStart,
@@ -86,7 +84,6 @@ function MessageCardImpl({
   onModelModeSelect,
   onModelThinkingEnabledSelect,
   onModelServiceTierSelect,
-  onAgentModeChange,
   pendingAuxState,
   showThinkingCollapsible: showThinkingCollapsibleEligible,
   thinkingReasoningLive,
@@ -102,7 +99,6 @@ function MessageCardImpl({
   saveLocalImageAs,
   onOpenSubagentViewer,
   onOpenReadFile,
-  onOpenPlan,
   onAbortShell,
   onMoveToBackground,
   moveBackgroundShortcutEligible,
@@ -157,7 +153,6 @@ function MessageCardImpl({
   providers?: readonly ProviderEntryMeta[];
   providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModel: ModelRef;
-  agentMode: DesktopAgentMode;
   onContinue(message: ConversationMessageSnapshot): void;
   onRewindSegmentsChange(segments: import("@spiritagent/ui/composer").RichSegment[]): void;
   onRewindStart(message: ConversationMessageSnapshot, listIndex: number): void;
@@ -178,7 +173,6 @@ function MessageCardImpl({
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
   ): void | Promise<boolean>;
-  onAgentModeChange(mode: DesktopAgentMode): void;
   readManagedImagePreviewDataUrl: ReadManagedImagePreview;
   readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl: ReadLocalImagePreview;
@@ -186,7 +180,6 @@ function MessageCardImpl({
   saveLocalImageAs: SaveLocalImageAs;
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
-  onOpenPlan?: () => void;
   onAbortShell?: (toolCallId: string) => void;
   onMoveToBackground?: (toolCallId: string) => void;
   moveBackgroundShortcutEligible?: boolean;
@@ -296,15 +289,11 @@ function MessageCardImpl({
             providers={providers}
             providerCatalog={providerCatalog}
             activeModel={activeModel}
-            agentMode={agentMode}
-            loopEnabled={false}
             onModelSelect={onModelSelect}
             onModelEffortSelect={onModelEffortSelect}
             onModelModeSelect={onModelModeSelect}
             onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
             onModelServiceTierSelect={onModelServiceTierSelect}
-            onAgentModeChange={onAgentModeChange}
-            onLoopEnabledChange={() => {}}
             canSend={rewindCanSubmit}
             busy={rewindBusy}
             showAddContextButton
@@ -404,11 +393,6 @@ function MessageCardImpl({
             </div>
           )
         ) : null}
-        {!isUser && message.aux?.finishTaskNotice ? (
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {message.aux.finishTaskNotice}
-          </p>
-        ) : null}
         {!isUser && message.tool ? (
           <ToolCallCollapsible
             tool={message.tool}
@@ -419,7 +403,6 @@ function MessageCardImpl({
             saveLocalImageAs={saveLocalImageAs}
             onOpenSubagentViewer={onOpenSubagentViewer}
             onOpenReadFile={onOpenReadFile}
-            onOpenPlan={onOpenPlan}
             onAbortShell={onAbortShell}
             onMoveToBackground={onMoveToBackground}
             moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}

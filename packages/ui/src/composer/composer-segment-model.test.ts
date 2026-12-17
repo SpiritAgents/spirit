@@ -103,12 +103,6 @@ const serializableNonTextSegments: readonly RichSegment[] = [
   ...inlineChipSegments,
   sampleQuote,
 ];
-const controlSegments: readonly RichSegment[] = [
-  { kind: "loop" },
-  { kind: "plan" },
-  { kind: "ask" },
-  { kind: "debug" },
-];
 
 describe("messageSegmentSeparator", () => {
   it("returns empty string between adjacent text segments", () => {
@@ -160,20 +154,9 @@ describe("messageSegmentSeparator", () => {
   });
 
   it("uses single newline when messageQuote is adjacent to any non-text segment", () => {
-    for (const other of [...serializableNonTextSegments, ...controlSegments]) {
+    for (const other of serializableNonTextSegments) {
       expect(messageSegmentSeparator(sampleQuote, other)).toBe("\n");
       expect(messageSegmentSeparator(other, sampleQuote)).toBe("\n");
-    }
-  });
-
-  it("uses double newline for control segments paired with text, blocks, inline chips, or controls", () => {
-    for (const control of controlSegments) {
-      expect(messageSegmentSeparator(control, { kind: "text", value: "hi" })).toBe("\n\n");
-      expect(messageSegmentSeparator({ kind: "text", value: "hi" }, control)).toBe("\n\n");
-      for (const other of [...blockSegments, ...inlineChipSegments, ...controlSegments]) {
-        expect(messageSegmentSeparator(control, other)).toBe("\n\n");
-        expect(messageSegmentSeparator(other, control)).toBe("\n\n");
-      }
     }
   });
 

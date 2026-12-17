@@ -199,11 +199,11 @@ test("aborted Code Mode turn with trailing hidden inner tool or elided execute a
       content: "",
       pending: false,
       tool: {
-        toolName: "finish_task",
+        toolName: "todo_write",
         toolCallId: "exec-1#cm2",
         parentToolCallId: "exec-1",
         phase: "succeeded",
-        headline: "Finish",
+        headline: "Update todos",
         detailLines: [],
       },
     },

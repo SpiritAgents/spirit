@@ -32,7 +32,6 @@ fn minimal_snapshot_json() -> Value {
         "childSessions": [],
         "currentPendingQuestions": null,
         "isBusy": false,
-        "loopEnabled": false,
         "approvalLevel": "default",
         "backgroundToolStatus": null
     })
@@ -573,7 +572,7 @@ fn runtime_event_notifications_set_wake_flag_and_deliver_text_deltas() {
 }
 
 #[test]
-fn snapshot_notification_syncs_busy_mode_approval_and_loop_state() {
+fn snapshot_notification_syncs_busy_and_approval_state() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
@@ -582,9 +581,7 @@ fn snapshot_notification_syncs_busy_mode_approval_and_loop_state() {
 
         let mut snap = minimal_snapshot_json();
         snap["isBusy"] = json!(true);
-        snap["loopEnabled"] = json!(true);
         snap["approvalLevel"] = json!("bypass-approval");
-        snap["agentMode"] = json!("plan");
         snap["pendingImagePaths"] = json!(["/tmp/a.png"]);
         let note = json!({
             "jsonrpc": "2.0",
@@ -609,7 +606,6 @@ fn snapshot_notification_syncs_busy_mode_approval_and_loop_state() {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(runtime.is_busy());
-    assert!(runtime.loop_enabled());
     assert_eq!(runtime.approval_level(), ApprovalLevel::BypassApproval);
     assert_eq!(runtime.session().pending_image_paths(), &["/tmp/a.png"]);
     runtime.client.close();
@@ -1859,11 +1855,6 @@ fn host_rpcs_use_session_workspace_root_and_new_session_uses_launch_workspace_ro
                     "ruleEntries": [],
                     "skillEntries": [],
                     "extensionSkillEntries": [],
-                    "planMetadata": {
-                        "agentMode": "agent",
-                        "path": "",
-                        "exists": false
-                    }
                 }),
                 "session.create" => json!({
                     "sessionId": "sess-2",
@@ -1901,7 +1892,7 @@ fn host_rpcs_use_session_workspace_root_and_new_session_uses_launch_workspace_ro
         crate::ports::WorkspaceBinding::None
     );
 
-    let _ = runtime.load_cli_host_metadata("agent").unwrap();
+    let _ = runtime.load_cli_host_metadata().unwrap();
     runtime.start_new_session().unwrap();
     assert_eq!(runtime.session_workspace_root(), Path::new("/workspace"));
     assert_eq!(

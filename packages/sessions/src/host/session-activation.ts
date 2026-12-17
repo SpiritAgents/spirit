@@ -57,7 +57,7 @@ export interface SessionActivationContext {
     messages: ConversationMessageSnapshot[],
     timelineSnapshot?: DesktopTimelineTurnSnapshot[],
   ): DesktopMessageTimeline;
-  syncPlanStateForBundle(bundle: SessionBundle): Promise<void>;
+  refreshHostMetadata(): Promise<void>;
   syncHostWorkspaceRootToActiveBundle(bundle: SessionBundle): Promise<boolean>;
   syncHostActiveModelToActiveBundle(bundle: SessionBundle): Promise<boolean>;
   tickSession(bundle: SessionBundle): Promise<void>;
@@ -287,9 +287,7 @@ export function runtimeActivationSignature(
     model: resolveEffectivePaneActiveModel(bundle, state),
     imageModel: state.config.imageGenerationModel ?? "",
     workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
-    agentMode: state.config.agentMode ?? "agent",
     approvalLevel: bundle.approvalLevel,
-    loopEnabled: bundle.loopEnabled,
   });
 }
 
@@ -311,7 +309,7 @@ export async function finishSessionActivationCommand(
 ): Promise<void> {
   const adoptedWorkspaceRoot = await ctx.syncHostWorkspaceRootToActiveBundle(bundle);
   if (!adoptedWorkspaceRoot) {
-    await ctx.syncPlanStateForBundle(bundle);
+    await ctx.refreshHostMetadata();
   }
   await ctx.syncHostActiveModelToActiveBundle(bundle);
   if (bundle.runtime?.isBusy()) {

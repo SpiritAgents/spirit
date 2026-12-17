@@ -15,7 +15,6 @@ import type {
   QueryWorkspaceFileReferenceSuggestionsRequest,
   ReadGitCommitMessageRequest,
   ReadGitHistoryRequest,
-  ReadWorkspaceTextFileOptions,
   RememberWorkspaceRequest,
   SubmitGitChipRequest,
   WorkspaceContentInvalidation,
@@ -76,7 +75,6 @@ import {
   saveConfig,
   spiritDataDir,
 } from "@spiritagent/sessions/host/storage";
-import { applyToolFileChange } from "@spiritagent/sessions/host/tool-file-change";
 import {
   needsHostWorkspaceRootSync,
   resolveEffectiveWorkspaceRoot,
@@ -319,7 +317,7 @@ export class GitWorkspaceController {
 
           const [rawGit] = await Promise.all([
             readWorkspaceGitSnapshot(resolvedRoot),
-            this.ctx.runtime.syncPlanStateForBundle(bundle),
+            this.ctx.runtime.refreshHostMetadata(),
             this.ctx.runtime.refreshLspSnapshot().catch(() => {}),
           ]);
           if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
@@ -552,11 +550,8 @@ export class GitWorkspaceController {
     return getWorkspaceFileReferenceIndexCommand(this.workspaceGitCommandContext());
   }
 
-  async readWorkspaceTextFile(
-    relativePath: string,
-    options?: ReadWorkspaceTextFileOptions,
-  ): Promise<WorkspaceReadTextFileResult> {
-    return readWorkspaceTextFileCommand(this.workspaceGitCommandContext(), relativePath, options);
+  async readWorkspaceTextFile(relativePath: string): Promise<WorkspaceReadTextFileResult> {
+    return readWorkspaceTextFileCommand(this.workspaceGitCommandContext(), relativePath);
   }
 
   async searchWorkspaceContent(
@@ -710,20 +705,7 @@ export class GitWorkspaceController {
     this.workspaceContentInvalidation = nextWorkspaceContentInvalidation(current, paths, reason);
   }
 
-  applyRecordedWorkspaceFileChange(bundle: SessionBundle, change: HostRecordedFileChange): void {
-    void applyToolFileChange(
-      {
-        state: () => this.ctx.state(),
-        activeSessionId: () => this.ctx.sessionRegistry.activeSessionId(),
-      },
-      bundle,
-      change,
-    ).then(() => {
-      this.publishWorkspaceFileMutation(change);
-    });
-  }
-
-  private publishWorkspaceFileMutation(change: HostRecordedFileChange): void {
+  applyRecordedWorkspaceFileChange(change: HostRecordedFileChange): void {
     const state = this.ctx.state();
     if (!state) {
       return;
@@ -823,7 +805,7 @@ export class GitWorkspaceController {
     this.ctx.automationsTasks.syncTasksWatcher();
 
     const gitPromise = readWorkspaceGitSnapshot(resolved);
-    await this.ctx.runtime.syncPlanStateForBundle(bundle);
+    await this.ctx.runtime.refreshHostMetadata();
 
     if (options?.deferHeavyWork) {
       state.git = applyGitRevision(await gitPromise, 0, { reset: true });
@@ -837,7 +819,7 @@ export class GitWorkspaceController {
 
     const [git] = await Promise.all([
       gitPromise,
-      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true }),
+      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true }),
     ]);
     state.git = applyGitRevision(git, 0, { reset: true });
     void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
@@ -852,7 +834,7 @@ export class GitWorkspaceController {
     workspaceRoot: string,
     switchingWorkspace: boolean,
   ): Promise<void> {
-    await this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true });
+    await this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true });
     if (switchingWorkspace) {
       this.ctx.extensions.notifyWorkspaceStartup(workspaceRoot);
     }
@@ -905,7 +887,7 @@ export class GitWorkspaceController {
     };
 
     const gitPromise = readWorkspaceGitSnapshot(home);
-    await Promise.all([saveConfig(state.config), this.ctx.runtime.syncPlanStateForBundle(bundle)]);
+    await Promise.all([saveConfig(state.config), this.ctx.runtime.refreshHostMetadata()]);
 
     if (options?.deferHeavyWork) {
       const git = applyGitRevision(await gitPromise, 0, { reset: true });
@@ -921,7 +903,7 @@ export class GitWorkspaceController {
 
     const [rawGit] = await Promise.all([
       gitPromise,
-      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true }),
+      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true }),
     ]);
     const git = applyGitRevision(rawGit, 0, { reset: true });
     git.workLocation = bundle.workLocation;

@@ -158,12 +158,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     expect(badMessageId.status).toBe(400);
 
     // Wrong type for boolean
-    const badLoop = await fetch(`${baseUrl}/api/loop`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ enabled: "yes" }),
-    });
-    expect(badLoop.status).toBe(400);
 
     // Malformed modelRef on /api/sessions/split/model
     for (const badPayload of [
@@ -215,7 +209,7 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ ok: true });
 
-    // POST /api/config strips legacy planMode, apiBase, and apiKey
+    // POST /api/config strips legacy apiBase, and apiKey
     const configRes = await fetch(`${baseUrl}/api/config`, {
       method: "POST",
       headers: authHeaders,
@@ -223,8 +217,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         activeModel: { providerId: "provider-a", name: "model-1" },
         apiBase: "http://127.0.0.1:9999/v1",
         apiKey: "sk-legacy-should-be-dropped",
-        agentMode: "agent",
-        planMode: true,
       }),
     });
     expect(configRes.status).toBe(200);
@@ -259,7 +251,7 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
       body: JSON.stringify({
         text: "hello",
         sessionId: "  sess-1  ",
-        chipNavigateMeta: [{ kind: "workspaceFile", isPlan: true }],
+        chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
       }),
     });
     expect(submitRes.status).toBe(200);
@@ -301,7 +293,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         payload: {
           request: {
             activeModel: { providerId: "provider-a", name: "model-1" },
-            agentMode: "agent",
           },
         },
       },
@@ -329,7 +320,7 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         payload: {
           text: "hello",
           sessionId: "sess-1",
-          chipNavigateMeta: [{ kind: "workspaceFile", isPlan: true }],
+          chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
         },
       },
       {
@@ -354,18 +345,8 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     ]);
   });
 
-  it("forwards optional sessionId on loop, approval level, fork, and compact routes", async () => {
+  it("forwards optional sessionId on approval level, fork, and compact routes", async () => {
     const { baseUrl, authHeaders, dispatched } = await startTestHost();
-
-    expect(
-      (
-        await fetch(`${baseUrl}/api/loop`, {
-          method: "POST",
-          headers: authHeaders,
-          body: JSON.stringify({ enabled: true, sessionId: "sess-pane-2" }),
-        })
-      ).status,
-    ).toBe(200);
 
     expect(
       (
@@ -398,10 +379,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     ).toBe(200);
 
     expect(dispatched).toEqual([
-      {
-        command: "setLoopEnabled",
-        payload: { enabled: true, sessionId: "sess-pane-2" },
-      },
       {
         command: "setApprovalLevel",
         payload: { approvalLevel: "bypass-approval", sessionId: "sess-pane-2" },

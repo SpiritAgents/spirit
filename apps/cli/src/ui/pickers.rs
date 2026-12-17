@@ -556,7 +556,6 @@ pub(in crate::ui) fn suggestion_summary(suggestion: &InputSuggestion) -> String 
         "/new" => t!("ui.suggestion.summary.new").into_owned(),
         "/quit" | "/exit" => crate::locale::product_text("ui.suggestion.summary.quit").into_owned(),
         "/continue" => t!("ui.suggestion.summary.continue").into_owned(),
-        "/loop" => t!("ui.suggestion.summary.loop").into_owned(),
         "/model" => t!("ui.suggestion.summary.model").into_owned(),
         "/compact" => t!("ui.suggestion.summary.compact").into_owned(),
         "/session" => t!("ui.suggestion.summary.sessions").into_owned(),
@@ -577,12 +576,6 @@ pub(in crate::ui) fn suggestion_summary(suggestion: &InputSuggestion) -> String 
         "/approval" => t!("ui.suggestion.summary.approval").into_owned(),
         "/remote" => t!("ui.suggestion.summary.remote").into_owned(),
         "/tui" => t!("ui.suggestion.summary.tui").into_owned(),
-        "/mode" => t!("ui.suggestion.summary.mode").into_owned(),
-        "/agent" => t!("ui.suggestion.summary.agent").into_owned(),
-        "/plan" => t!("ui.suggestion.summary.plan").into_owned(),
-        "/ask" => t!("ui.suggestion.summary.ask").into_owned(),
-        "/debug" => t!("ui.suggestion.summary.debug").into_owned(),
-        "/start-implementing" => t!("ui.suggestion.summary.start_implementing").into_owned(),
         _ => String::new(),
     }
 }
@@ -604,14 +597,6 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
             t!("ui.suggestion.usage.heading").into_owned(),
             "    /continue".to_string(),
             t!("ui.suggestion.usage.continue_note").into_owned(),
-        ],
-        "/loop" => vec![
-            t!("ui.suggestion.usage.heading").into_owned(),
-            "    /loop".to_string(),
-            "    /loop on".to_string(),
-            "    /loop off".to_string(),
-            "    /loop status".to_string(),
-            t!("ui.suggestion.usage.loop_note").into_owned(),
         ],
         "/model" => vec![
             t!("ui.suggestion.usage.heading").into_owned(),
@@ -740,20 +725,6 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
             "    /tui".to_string(),
             "    /tui inline".to_string(),
             "    /tui fullscreen".to_string(),
-        ],
-        "/mode" => vec![
-            t!("ui.suggestion.usage.heading").into_owned(),
-            "    /mode".to_string(),
-            "    /mode agent".to_string(),
-            "    /mode plan".to_string(),
-            "    /mode ask".to_string(),
-            "    /mode debug".to_string(),
-            t!("ui.suggestion.usage.mode_note").into_owned(),
-        ],
-        "/start-implementing" => vec![
-            t!("ui.suggestion.usage.heading").into_owned(),
-            "    /start-implementing".to_string(),
-            crate::locale::product_text("ui.suggestion.usage.start_implementing_note").into_owned(),
         ],
         _ => Vec::new(),
     }
@@ -1092,15 +1063,6 @@ pub(crate) fn tui_mode_label(mode: crate::ports::TuiMode) -> String {
     }
 }
 
-pub(crate) fn input_mode_label(mode: crate::view::MainInputMode) -> String {
-    match mode {
-        crate::view::MainInputMode::Agent => t!("ui.footer.mode.agent").into_owned(),
-        crate::view::MainInputMode::Plan => t!("ui.footer.mode.plan").into_owned(),
-        crate::view::MainInputMode::Ask => t!("ui.footer.mode.ask").into_owned(),
-        crate::view::MainInputMode::Debug => t!("ui.footer.mode.debug").into_owned(),
-    }
-}
-
 pub(in crate::ui) fn build_approval_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
@@ -1172,47 +1134,6 @@ pub(in crate::ui) fn build_tui_picker_lines(
         lines.push(build_titled_row_with_suffix(
             picker_selection_prefix_for_dir(is_selected, app.direction),
             &tui_mode_label(mode),
-            &active_suffix,
-            row_style,
-            meta_style,
-            max_width,
-            app.direction,
-        ));
-    }
-
-    lines.push(build_picker_footer_line(
-        selected,
-        total,
-        &[],
-        max_width,
-        app.direction,
-    ));
-    lines
-}
-
-pub(in crate::ui) fn build_mode_picker_lines(
-    app: &TuiViewModel<'_>,
-    max_items: usize,
-    max_width: usize,
-) -> Vec<Line<'static>> {
-    let options = crate::view::MainInputMode::ALL;
-    let selected = app.mode_picker_index.min(options.len().saturating_sub(1));
-    let total = options.len();
-    let (start, end) = inline_picker_bounds(total, selected, max_items);
-
-    let mut lines = Vec::new();
-    for (idx, mode) in options.iter().copied().enumerate().take(end).skip(start) {
-        let is_selected = idx == selected;
-        let row_style = inline_picker_text_style(is_selected);
-        let meta_style = inline_picker_meta_style(is_selected);
-        let active_suffix = if mode == app.input_mode {
-            t!("ui.picker.languages.current_suffix").into_owned()
-        } else {
-            String::new()
-        };
-        lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix_for_dir(is_selected, app.direction),
-            &input_mode_label(mode),
             &active_suffix,
             row_style,
             meta_style,
@@ -1402,11 +1323,9 @@ mod tests {
         TuiViewModel {
             input: Cow::Borrowed(""),
             input_cursor: 0,
-            input_mode: MainInputMode::Agent,
             shell_mode_active: false,
             pending_image_paths: Cow::Borrowed(&[]),
             pending_mcp_resources: Cow::Borrowed(&[]),
-            loop_enabled: false,
             approval_level: ApprovalLevel::Default,
             history_truncated_before: 0,
             messages: Cow::Borrowed(&[]),
@@ -1428,8 +1347,6 @@ mod tests {
             approval_picker_index: 0,
             tui_picker_active: false,
             tui_picker_index: 0,
-            mode_picker_active: false,
-            mode_picker_index: 0,
             thread_picker_active: false,
             thread_picker_index: 0,
             thread_picker_sessions: Cow::Borrowed(&[]),

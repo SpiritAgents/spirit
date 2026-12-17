@@ -49,7 +49,6 @@ const baseSettings: SettingsFormState = {
   systemNotifications: true,
   trayIcon: true,
   onboardingCompleted: false,
-  agentMode: "agent",
   webHostEnabled: false,
   webHostHost: "127.0.0.1",
   webHostPort: 4121,

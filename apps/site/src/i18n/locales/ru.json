@@ -37,8 +37,6 @@
       "workspaceSearchPlaceholder": "Поиск рабочих пространств",
       "noMatches": "Нет совпадений",
       "addWorkspace": "Добавить рабочее пространство",
-      "runModeAria": "Режим запуска",
-      "plan": "План",
       "selectModelAria": "Выбрать модель",
       "modelFilterPlaceholder": "Поиск моделей",
       "noModels": "Нет доступных моделей",
@@ -46,26 +44,10 @@
       "thought": "Подумал",
       "emptyTitle": "Начнём.",
       "composerPlaceholder": "Введите сообщение",
-      "agentDemo": {
-        "previewUnavailable": "Предпросмотр недоступен",
-        "viewLargeImage": "Просмотреть большое изображение",
-        "closeImagePreview": "Закрыть предпросмотр изображения",
-        "demoUserPrompt": "Спланируйте обновление hero-секции. Сначала сгенерируйте изображение-макет, затем напишите план реализации.",
-        "demoThinkingText": "Просматриваю текущий макет и сообщения hero.\nПроверяю, где визуальный макет поможет плану.\nГотовлюсь сгенерировать изображение, затем составить документ плана.",
-        "imageGenRunningHeadline": "Генерация изображения",
-        "imageGenSucceededHeadline": "Генерация изображения завершена",
-        "createPlanHeadlineRunning": "Создание",
-        "createPlanHeadlineSucceeded": "Создано",
-        "demoAssistantResponse": "План готов на панели рабочей области.\n\n- Изображение-макет встроено в начало плана.\n- Просмотрите цели и шаги реализации, когда будете готовы продолжить.",
-        "planMarkdown": "# Обновление Hero-секции\n\n![Макет Hero](/demo/hero-mockup.png)\n\n## Цели\n- Усилить историю продуктивности в hero и новой секции агента.\n- Сохранить предпросмотр Desktop прерываемым и визуально согласованным с приложением.\n\n## Шаги реализации\n1. Обновить заголовок hero и поддерживающий текст для продуктивности агента.\n2. Добавить демо-секцию плана агента с потоками generate_image и create_plan.\n3. Автоматически открывать предпросмотр плана в док-панели рабочей области после create_plan.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "Генерация изображения…"
-      },
       "manualAssistantResponse": "Скачайте {{product.name}}.",
       "demoUserPrompt": "Просмотрите текущую целевую страницу и подскажите, что улучшить дальше.",
       "demoThinkingText": "Проверяю текущую структуру Hero.\nИщу самые заметные пробелы в поверхности беседы.\nГотовлю краткую сводку по реализации.",
       "demoAssistantResponse": "Вот следующий шаг, который я бы предпринял.\n\n- Замените пустую область беседы на реальное потоковое демо.\n- Оставьте окно Hero прерываемым, чтобы посетители могли сразу взять управление.\n- Используйте стили сообщений Desktop для Thinking и вызовов инструментов вместо приблизительных.",
-      "agent": "Агент",
       "sendTitle": "Отправить (Ctrl+Enter)",
       "compaction": "Сжатие",
       "runningToolHeadline": "Просмотр",
@@ -130,13 +112,11 @@
     },
     "files": {
       "fileListAria": "Список файлов",
-      "planNotCreated": "План ещё не создан.",
       "unsavedCloseConfirm": "Есть несохранённые изменения. Всё равно закрыть?",
       "saveAria": "Сохранить",
       "closeAria": "Закрыть",
       "noWorkspace": "Подключите рабочую область, чтобы просматривать файлы",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "planPreviewBadge": "Предпросмотр"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S"
     },
     "tools": {
       "filesTab": "Файлы",
@@ -178,7 +158,6 @@
       "generatedWorkspaceOverview": "Корень рабочей области: {{root}}\\n\\nЭта имитация рабочей области сохраняет интерактивность вкладки файлов без подключения полной среды выполнения Desktop.",
       "heroSession": "Воссоздание рабочего стола Hero",
       "landingSession": "Полировка оболочки целевой страницы",
-      "agentSession": "План обновления Hero",
       "designSession": "Обновление текста Hero",
       "desktopSession": "Паритет среды выполнения Electron"
     }
@@ -227,7 +206,7 @@
     "copied": "Скопировано",
     "comingSoonJoke": "Скоро™",
     "inReview": "На проверке",
-    "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
+    "cliFooter": "Default Approval          gpt-5"
   },
   "landing": {
     "agent": {

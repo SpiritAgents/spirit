@@ -1,22 +1,9 @@
 import { useCallback, useImperativeHandle, type ForwardedRef, type RefObject } from "react";
 import type { LexicalEditor } from "lexical";
 
-import type { DesktopAgentMode } from "./agent-mode.js";
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
-import { applyAgentModeChipPolicy, buildSegmentsAfterSend } from "./composer-agent-mode-policy.js";
 import {
-  caretAfterAgentModeChip,
-  hasAgentModeSegment,
-  insertAgentModeSegment,
-  isAgentModeChipKind,
-  removeAgentModeSegment,
-  type AgentModeChipKind,
-} from "./composer-agent-mode-segments.js";
-import { hasLoopSegment, insertLoopSegment, removeLoopSegment } from "./composer-loop-segments.js";
-import {
-  caretAtEnd,
   caretToPlainTextOffset,
-  emptySegments,
   type ActiveSkillSlashQuery,
   type ActiveWorkspaceFileReferenceQuery,
   type RichSegment,
@@ -39,13 +26,6 @@ import type { PrDiffAttachment } from "./pr-diff-attachment.js";
 import type { TerminalSnippetAttachment } from "./terminal-snippet-attachment.js";
 import type { ComposerSegmentSyncState } from "./use-composer-segment-sync.js";
 
-export type InsertLoopChipOptions = {
-  /** Drop existing composer text; use after /loop or post-send reset. */
-  clearText?: boolean;
-};
-
-export type InsertAgentModeChipOptions = InsertLoopChipOptions;
-
 export type InsertSkillChipOptions = {
   /** Drop existing composer text; use when prefilling from settings or similar. */
   clearText?: boolean;
@@ -66,7 +46,6 @@ export type ComposerRichInputHandle = {
     path: string,
     query: ActiveWorkspaceFileReferenceQuery,
     finalize?: boolean,
-    options?: { isPlan?: boolean },
   ): void;
   insertSessionReference(
     session: { path: string; title: string; content?: string; sessionId?: string },
@@ -74,12 +53,6 @@ export type ComposerRichInputHandle = {
     finalize?: boolean,
   ): void;
   insertWorkspaceFileAtCaret(path: string, sourceTabId?: string): void;
-  insertLoopChip(options?: InsertLoopChipOptions): void;
-  removeLoopChip(): void;
-  insertPlanChip(options?: InsertAgentModeChipOptions): void;
-  insertAskChip(options?: InsertAgentModeChipOptions): void;
-  insertDebugChip(options?: InsertAgentModeChipOptions): void;
-  removeAgentModeChip(): void;
   insertSkillChip(alias: string, options?: InsertSkillChipOptions): void;
   replaceSkillSlashQuery(
     query: ActiveSkillSlashQuery,
@@ -88,8 +61,6 @@ export type ComposerRichInputHandle = {
   ): void;
   removeSkillSlashQuery(query: ActiveSkillSlashQuery): void;
   insertPlainTextAtCaret(text: string): void;
-  /** Called by the host after a successful send: restores the chip (if still plan/ask) and places the cursor after the chip. */
-  resetAfterSend(agentMode: DesktopAgentMode): void;
   getSegments(): RichSegment[];
   setSegments(segments: RichSegment[]): void;
   getPlainTextCaretClientRect(plainTextOffset: number): DOMRect | null;
@@ -100,27 +71,9 @@ export function useComposerRichInputHandle(options: {
   editor: LexicalEditor;
   contentEditableRef: RefObject<HTMLDivElement | null>;
   sync: ComposerSegmentSyncState;
-}): {
-  removeLoopChip: () => void;
-  removeAgentModeChip: () => void;
-} {
+}): void {
   const { ref, editor, contentEditableRef, sync } = options;
-  const {
-    segmentsRef,
-    skipExternalSegmentsSyncRef,
-    loopEnabledRef,
-    agentModeRef,
-    hadLoopRef,
-    hadAgentModeRef,
-    agentModeChipDismissedRef,
-    onLoopEnabledChangeRef,
-    onAgentModeChangeRef,
-    onAgentModeChipDismissChangeRef,
-    applyComposerPolicy,
-    reportSelectionChange,
-    commitSegments,
-    applySegments,
-  } = sync;
+  const { segmentsRef, reportSelectionChange, applySegments } = sync;
 
   const getSegments = useCallback((): RichSegment[] => segmentsRef.current, [segmentsRef]);
 
@@ -185,17 +138,11 @@ export function useComposerRichInputHandle(options: {
   );
 
   const insertWorkspaceFileReference = useCallback(
-    (
-      path: string,
-      query: ActiveWorkspaceFileReferenceQuery,
-      finalize = true,
-      refOptions?: { isPlan?: boolean },
-    ) => {
+    (path: string, query: ActiveWorkspaceFileReferenceQuery, finalize = true) => {
       editor.dispatchCommand(INSERT_WORKSPACE_FILE_REFERENCE_COMMAND, {
         path,
         query,
         finalize,
-        ...(refOptions?.isPlan === true ? { isPlan: true } : {}),
       });
     },
     [editor],
@@ -244,78 +191,6 @@ export function useComposerRichInputHandle(options: {
     [editor],
   );
 
-  const insertLoopChip = useCallback(
-    (chipOptions?: InsertLoopChipOptions) => {
-      editor.focus();
-      const base = chipOptions?.clearText ? emptySegments() : segmentsRef.current;
-      if (!chipOptions?.clearText && hasLoopSegment(base)) {
-        return;
-      }
-      const { segments: next, caret } = insertLoopSegment(base);
-      if (chipOptions?.clearText) {
-        loopEnabledRef.current = true;
-      }
-      hadLoopRef.current = true;
-      commitSegments(next, caret, { syncLoop: false });
-    },
-    [commitSegments, editor, hadLoopRef, loopEnabledRef, segmentsRef],
-  );
-
-  const removeLoopChip = useCallback(() => {
-    if (!hasLoopSegment(segmentsRef.current)) {
-      return;
-    }
-    const next = applyComposerPolicy(removeLoopSegment(segmentsRef.current));
-    loopEnabledRef.current = false;
-    hadLoopRef.current = false;
-    commitSegments(next, { segmentIndex: 0, offset: 0 }, { syncLoop: false });
-    onLoopEnabledChangeRef.current?.(false);
-  }, [
-    applyComposerPolicy,
-    commitSegments,
-    hadLoopRef,
-    loopEnabledRef,
-    onLoopEnabledChangeRef,
-    segmentsRef,
-  ]);
-
-  const insertAgentModeChip = useCallback(
-    (mode: AgentModeChipKind, chipOptions?: InsertAgentModeChipOptions) => {
-      editor.focus();
-      const base = chipOptions?.clearText ? emptySegments() : segmentsRef.current;
-      agentModeChipDismissedRef.current = false;
-      onAgentModeChipDismissChangeRef.current?.(false);
-      const { segments: next, caret } = insertAgentModeSegment(base, mode);
-      agentModeRef.current = mode;
-      hadAgentModeRef.current = true;
-      commitSegments(next, caret, { syncAgentMode: false });
-    },
-    [
-      agentModeChipDismissedRef,
-      agentModeRef,
-      commitSegments,
-      editor,
-      hadAgentModeRef,
-      onAgentModeChipDismissChangeRef,
-      segmentsRef,
-    ],
-  );
-
-  const insertPlanChip = useCallback(
-    (chipOptions?: InsertAgentModeChipOptions) => insertAgentModeChip("plan", chipOptions),
-    [insertAgentModeChip],
-  );
-
-  const insertAskChip = useCallback(
-    (chipOptions?: InsertAgentModeChipOptions) => insertAgentModeChip("ask", chipOptions),
-    [insertAgentModeChip],
-  );
-
-  const insertDebugChip = useCallback(
-    (chipOptions?: InsertAgentModeChipOptions) => insertAgentModeChip("debug", chipOptions),
-    [insertAgentModeChip],
-  );
-
   const insertPlainTextAtCaret = useCallback(
     (text: string) => {
       editor.dispatchCommand(INSERT_PLAIN_TEXT_COMMAND, { text });
@@ -332,52 +207,6 @@ export function useComposerRichInputHandle(options: {
       });
     },
     [editor],
-  );
-
-  const removeAgentModeChip = useCallback(() => {
-    if (!hasAgentModeSegment(segmentsRef.current)) {
-      return;
-    }
-    agentModeChipDismissedRef.current = true;
-    onAgentModeChipDismissChangeRef.current?.(true);
-    const next = applyAgentModeChipPolicy(removeAgentModeSegment(segmentsRef.current), {
-      hostMode: agentModeRef.current,
-      dismissed: true,
-    });
-    hadAgentModeRef.current = false;
-    commitSegments(next, { segmentIndex: 0, offset: 0 }, { syncAgentMode: false });
-    if (isAgentModeChipKind(agentModeRef.current)) {
-      onAgentModeChangeRef.current?.("agent");
-    }
-  }, [
-    agentModeChipDismissedRef,
-    agentModeRef,
-    commitSegments,
-    hadAgentModeRef,
-    onAgentModeChangeRef,
-    onAgentModeChipDismissChangeRef,
-    segmentsRef,
-  ]);
-
-  const resetAfterSend = useCallback(
-    (mode: DesktopAgentMode) => {
-      agentModeChipDismissedRef.current = false;
-      onAgentModeChipDismissChangeRef.current?.(false);
-      let next = buildSegmentsAfterSend(mode);
-      if (loopEnabledRef.current) {
-        next = insertLoopSegment(next).segments;
-      }
-      const caret = hasAgentModeSegment(next) ? caretAfterAgentModeChip(next) : caretAtEnd(next);
-      skipExternalSegmentsSyncRef.current = true;
-      commitSegments(next, caret, { syncLoop: false, syncAgentMode: false });
-    },
-    [
-      agentModeChipDismissedRef,
-      commitSegments,
-      loopEnabledRef,
-      onAgentModeChipDismissChangeRef,
-      skipExternalSegmentsSyncRef,
-    ],
   );
 
   const focusAtEnd = useCallback(() => {
@@ -427,17 +256,10 @@ export function useComposerRichInputHandle(options: {
       insertWorkspaceFileReference,
       insertSessionReference,
       insertWorkspaceFileAtCaret,
-      insertLoopChip,
-      removeLoopChip,
-      insertPlanChip,
-      insertAskChip,
-      insertDebugChip,
-      removeAgentModeChip,
       insertSkillChip,
       replaceSkillSlashQuery,
       removeSkillSlashQuery,
       insertPlainTextAtCaret,
-      resetAfterSend,
       getSegments,
       setSegments: (next: RichSegment[]) => applySegments(next),
       getPlainTextCaretClientRect,
@@ -457,20 +279,11 @@ export function useComposerRichInputHandle(options: {
       replaceSkillSlashQuery,
       removeSkillSlashQuery,
       insertPlainTextAtCaret,
-      insertLoopChip,
-      removeLoopChip,
-      insertPlanChip,
-      insertAskChip,
-      insertDebugChip,
-      removeAgentModeChip,
       insertSkillChip,
-      resetAfterSend,
       focusAtEnd,
       getSegments,
       getPlainTextCaretClientRect,
       applySegments,
     ],
   );
-
-  return { removeLoopChip, removeAgentModeChip };
 }

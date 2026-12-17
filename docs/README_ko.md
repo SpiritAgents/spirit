@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### 런타임과 모드
 
 - **Turn machine** — 스트리밍 응답, 도구 라운드, 컨텍스트 압축, 사용량 추적.
-- **Agent / Plan / Ask / Debug 모드** — 전체 도구, 계획 전용 워크플로, 계약 계층에서 편집 도구를 제거한 읽기 전용 Q&A, 또는 로그 포인트 가설을 활용한 구조화된 디버깅.
 - **Subagents** — `subagent`가 독립 도구 표면을 가진 하위 실행에 작업 위임.
-- **루프 제어** — 멀티태스크형 루프 활성화 시 선택적 `finish_task`.
 - **되감기 가능한 기록** — 호스트 측 롤백 및 재제출을 위한 메시지 아카이브 형식.
 
 ### 모델 트랜스포트
@@ -97,7 +95,7 @@ Agent Core는 단일 런타임 뒤에서 여러 추론 트랜스포트를 라우
 - **Shell** — 호스트 제어 승인이 있는 `shell`
 - **Web** — `web_fetch`; 검색은 프로바이더 도구 또는 구성된 호스트 검색
 - **Delegation** — `subagent`
-- **Planning** — `create_plan`, 세션 TODO 도구(`todo_list`, `todo_write`)
+- **Planning** — 세션 TODO 도구(`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — 워크스페이스 메모리 요약용 `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete`
 - **LSP** — 편집 후 언어 서버 진단
@@ -109,7 +107,6 @@ Agent Core가 모델이 보는 프로젝트 컨텍스트를 결정합니다:
 - **Rules** — `AGENTS.md`, `.spirit/AGENTS.md`, 사용자 규칙 슬롯을 system 섹션에 병합.
 - **Skills** — 카탈로그 및 활성 Skill 주입; 호스트가 디스크에서 파일 탐색.
 - **MCP** — Model Context Protocol 클라이언트, 레지스트리, tool/resource/prompt 브리지.
-- **Mode prompts** — Agent, Plan, Ask, Debug 경계; system 텍스트에서 도구 재나열 금지.
 
 ### 품질과 평가
 
@@ -134,7 +131,7 @@ Agent Core가 모델이 보는 프로젝트 컨텍스트를 결정합니다:
 [`packages/acp-server`](../packages/acp-server)는 얇은 어댑터로, stdio / ndJSON을 통해 Spirit를 [Agent Client Protocol](https://agentclientprotocol.com)(ACP) 서버로 노출합니다. **Zed**나 **JetBrains Junie** 같은 ACP 호환 에디터가 맞춤 통합 없이 Spirit를 AI 코딩 엔진으로 연결할 수 있습니다.
 
 - **Terminal Auth** — `initialize`가 `type: "terminal"` 인증 선언; 클라이언트는 `spirit-acp --setup`으로 대화형 provider 구성 후 `authenticate` → `session/new`.
-- **프로토콜 표면** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`, `session/set_mode`.
+- **프로토콜 표면** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`.
 - **스트리밍 및 사고** — 실시간 `agent_message_chunk`와 추론 출력용 `agent_thought_chunk`.
 - **권한 브리지** — ACP `request_permission`으로 도구 승인(allow-once / always-allow / reject).
 - **Slash 명령** — 워크스페이스 및 사용자 Skills를 `available_commands_update`로 등록; `/skill-name`으로 Skill 활성화 및 system 프롬프트 주입.

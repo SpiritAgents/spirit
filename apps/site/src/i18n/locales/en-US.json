@@ -43,7 +43,7 @@
     "copied": "Copied",
     "comingSoonJoke": "Coming Soon™",
     "inReview": "In Review",
-    "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
+    "cliFooter": "Default Approval          gpt-5"
   },
   "landing": {
     "agent": {
@@ -184,9 +184,6 @@
       "workspaceSearchPlaceholder": "Search workspaces",
       "noMatches": "No matches",
       "addWorkspace": "Add Workspace",
-      "runModeAria": "Run Mode",
-      "agent": "Agent",
-      "plan": "Plan",
       "selectModelAria": "Select Model",
       "modelFilterPlaceholder": "Search models",
       "noModels": "No models available",
@@ -204,21 +201,6 @@
       "runningToolOutput": "Found a single Hero section, a reused Desktop shell, and a static conversation empty state.",
       "emptyTitle": "Start something.",
       "composerPlaceholder": "Type a message",
-      "agentDemo": {
-        "demoUserPrompt": "Plan a landing hero refresh. Generate a mockup image first, then write the implementation plan.",
-        "demoThinkingText": "Reviewing the current hero layout and messaging.\nChecking where a visual mockup would help the plan.\nPreparing to generate an image, then draft the plan document.",
-        "imageGenRunningHeadline": "Generating image",
-        "imageGenSucceededHeadline": "Image generation complete",
-        "createPlanHeadlineRunning": "Creating",
-        "createPlanHeadlineSucceeded": "Created",
-        "demoAssistantResponse": "The plan is ready in the workspace panel.\n\n- Mockup image is embedded at the top of the plan.\n- Review the goals and implementation steps when you are ready to proceed.",
-        "planMarkdown": "# Landing Hero Refresh\n\n![Hero mockup](/demo/hero-mockup.png)\n\n## Goals\n- Sharpen the productivity story in the hero and new agent section.\n- Keep the desktop preview interruptible and visually aligned with the app.\n\n## Implementation steps\n1. Update hero headline and supporting copy for agent productivity.\n2. Add the agent plan demo section with generate_image and create_plan flows.\n3. Auto-open the plan preview in the workspace dock after create_plan.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "Generating image…",
-        "previewUnavailable": "Preview unavailable",
-        "viewLargeImage": "View Large Image",
-        "closeImagePreview": "Close Image Preview"
-      },
       "designDemo": {
         "demoUserPrompt": "Improve this headline — make it sharper and more compelling.",
         "demoThinkingText": "Reviewing the selected hero headline.\nChecking tone and clarity against the productivity story.\nPreparing a stronger headline update in messages.",
@@ -277,12 +259,10 @@
     "files": {
       "noWorkspace": "Connect a workspace to browse files",
       "fileListAria": "File List",
-      "planNotCreated": "Plan has not been created yet.",
       "unsavedCloseConfirm": "There are unsaved changes. Close anyway?",
       "saveAria": "Save",
       "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "closeAria": "Close",
-      "planPreviewBadge": "Preview"
+      "closeAria": "Close"
     },
     "tools": {
       "filesTab": "Files",
@@ -324,7 +304,6 @@
       "generatedWorkspaceOverview": "Workspace root: {{root}}\\n\\nThis mock workspace keeps the file tab interactive without mounting the full desktop runtime.",
       "heroSession": "Hero desktop recreation",
       "landingSession": "Landing shell polish",
-      "agentSession": "Hero refresh plan",
       "designSession": "Hero copy refresh",
       "desktopSession": "Electron runtime parity"
     }

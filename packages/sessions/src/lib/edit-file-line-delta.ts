@@ -3,13 +3,7 @@ export type EditFileLineDelta = {
   removed: number;
 };
 
-const TOOLS_WITH_LINE_DELTA = new Set([
-  "edit_file",
-  "create_file",
-  "create_plan",
-  "delete_file",
-  "apply_patch",
-]);
+const TOOLS_WITH_LINE_DELTA = new Set(["edit_file", "create_file", "delete_file", "apply_patch"]);
 
 export function isToolWithLineDelta(toolName: string): boolean {
   return TOOLS_WITH_LINE_DELTA.has(toolName);
@@ -222,7 +216,7 @@ export function toolLineDeltaFromRequest(
 
   const record = request as Record<string, unknown>;
 
-  if (toolName === "create_file" || toolName === "create_plan") {
+  if (toolName === "create_file") {
     const content = typeof record.content === "string" ? record.content : "";
     return createContentLineDelta(content);
   }
@@ -262,7 +256,7 @@ export function toolLineDeltaFromArgumentsJson(
   try {
     return toolLineDeltaFromRequest(toolName, JSON.parse(trimmed) as unknown, options);
   } catch {
-    if (toolName === "create_file" || toolName === "create_plan") {
+    if (toolName === "create_file") {
       const content = tryExtractPartialJsonStringValue(trimmed, "content");
       return content !== undefined ? createContentLineDelta(content) : undefined;
     }

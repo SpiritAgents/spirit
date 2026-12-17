@@ -23,7 +23,6 @@ impl PendingMcpResource {
 pub struct SessionModel {
     pending_image_paths: Vec<String>,
     pending_mcp_resources: Vec<PendingMcpResource>,
-    loop_enabled: bool,
     approval_level: ApprovalLevel,
 }
 
@@ -38,14 +37,6 @@ impl SessionModel {
 
     pub fn pending_mcp_resources(&self) -> &[PendingMcpResource] {
         &self.pending_mcp_resources
-    }
-
-    pub fn loop_enabled(&self) -> bool {
-        self.loop_enabled
-    }
-
-    pub fn set_loop_enabled(&mut self, enabled: bool) {
-        self.loop_enabled = enabled;
     }
 
     pub fn approval_level(&self) -> ApprovalLevel {

@@ -23,7 +23,6 @@ pub mod os_open;
 pub mod parity_cli;
 pub mod permissions;
 pub mod permissions_types;
-pub mod plan;
 pub mod ports;
 pub mod product;
 pub mod relative_time;

@@ -93,8 +93,6 @@ struct StoredSessionConversation {
     session_title_source: Option<String>,
     #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
     approval_level: ApprovalLevel,
-    #[serde(default)]
-    loop_enabled: bool,
     llm_history: Vec<ArchivedLlmMessage>,
     #[serde(default)]
     subagent_sessions: Vec<SubagentSessionArchiveEntry>,
@@ -120,7 +118,6 @@ pub(crate) fn stored_session_document(stored: serde_json::Value) -> Result<Store
             messages,
             assistant_aux,
             llm_history: conversation.llm_history,
-            loop_enabled: conversation.loop_enabled,
             approval_level: conversation.approval_level,
             subagent_sessions: conversation.subagent_sessions,
             desktop_messages: Some(desktop_messages),
@@ -143,7 +140,6 @@ mod tests {
             "modifiedAtUnixMs": 1_700_000_000_000u64,
             "transcriptPath": "/data/sessions/fixture/transcript.jsonl",
             "sessionTitleSource": "seed",
-            "loopEnabled": false,
             "llmHistory": [
                 { "role": "user", "content": [{ "type": "text", "text": "Imported request." }] },
                 { "role": "assistant", "content": [{ "type": "text", "text": "Imported answer." }] }

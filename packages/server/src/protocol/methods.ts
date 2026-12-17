@@ -35,8 +35,6 @@ export const SESSION_LIST = "session.list";
 export const SESSION_CLOSE = "session.close";
 /** RPC: submit a user turn; streaming arrives via `runtime.event`. */
 export const SESSION_SUBMIT_USER_TURN = "session.submitUserTurn";
-/** RPC: approve the recorded plan, switch to Agent mode, and submit the shared implementation prompt. */
-export const SESSION_START_IMPLEMENTING = "session.startImplementing";
 /** RPC: abort the current turn, or cancel a specific queued/active turn by clientTurnId. */
 export const SESSION_ABORT = "session.abort";
 /** RPC: abort a running daemon shell by tool call id. */
@@ -50,10 +48,6 @@ export const SESSION_REPLY_PENDING_APPROVAL = "session.replyPendingApproval";
 export const SESSION_REPLY_PENDING_QUESTIONS = "session.replyPendingQuestions";
 /** RPC: resolve a spirit/ui/open Dialog without yielding the turn. */
 export const SESSION_RESOLVE_EXTENSION_UI = "session.resolveExtensionUi";
-/** RPC: switch agent mode (agent | plan | ask | debug). */
-export const SESSION_SET_MODE = "session.setMode";
-/** RPC: toggle loop mode. */
-export const SESSION_SET_LOOP_ENABLED = "session.setLoopEnabled";
 /** RPC: continue assistant completion from history tail. */
 export const SESSION_CONTINUE_COMPLETION = "session.continueAssistantCompletion";
 /** RPC: run manual history compaction. */
@@ -99,7 +93,7 @@ export const SESSION_SUBAGENT_ARCHIVE = "session.subagentSessionArchive";
 export const SESSION_SUBAGENT_AUX = "session.subagentPendingAuxState";
 /** RPC: re-resolve transport from config.json, preserving history. */
 export const SESSION_REPLACE_CONFIG = "session.replaceConfig";
-/** RPC: re-run rules/skills/plan discovery. */
+/** RPC: re-run rules/skills discovery. */
 export const SESSION_RELOAD_METADATA = "session.reloadHostMetadata";
 /** RPC: run the sessionStart hook (startup | resume | open). */
 export const SESSION_RUN_SESSION_START = "session.runSessionStart";
@@ -280,7 +274,6 @@ export interface SessionInfo {
   createdAt: string;
   isBusy: boolean;
   approvalLevel: SessionApprovalLevel;
-  agentMode: "agent" | "plan" | "ask" | "debug";
   providerId?: string;
   model: string;
   queuedTurns?: number;

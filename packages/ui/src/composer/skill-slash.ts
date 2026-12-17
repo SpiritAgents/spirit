@@ -5,17 +5,11 @@ import { isComposerPlainEmpty } from "./composer-segment-model.js";
 import { skillContextText } from "./skill-wire-text.js";
 import type { ComposerSkillListItem } from "./types.js";
 
-const COMPACT_COMPOSER_STRUCTURAL_KINDS = new Set(["loop"]);
-
 export type SkillSlashSuggestionKind =
   | "export-session"
   | "compact"
   | "fork"
   | "side-chat"
-  | "loop"
-  | "plan"
-  | "ask"
-  | "debug"
   | "skill";
 
 export interface SkillSlashSuggestion {
@@ -40,10 +34,6 @@ export const COMPACT_SLASH_ALIAS = "/compact";
 export const FORK_SLASH_ALIAS = "/fork";
 export const SIDE_CHAT_SLASH_ALIAS = "/side";
 export const SIDE_CHAT_SLASH_SEARCH_ALIASES = ["/btw"] as const;
-export const LOOP_SLASH_ALIAS = "/loop";
-export const PLAN_SLASH_ALIAS = "/plan";
-export const ASK_SLASH_ALIAS = "/ask";
-export const DEBUG_SLASH_ALIAS = "/debug";
 
 export const STATIC_SLASH_COMMANDS: readonly SkillSlashSuggestion[] = [
   {
@@ -75,34 +65,6 @@ export const STATIC_SLASH_COMMANDS: readonly SkillSlashSuggestion[] = [
     descriptionKey: "slash.sideChat",
     kind: "side-chat",
     searchAliases: SIDE_CHAT_SLASH_SEARCH_ALIASES,
-  },
-  {
-    id: "command:loop",
-    alias: LOOP_SLASH_ALIAS,
-    name: "Loop",
-    descriptionKey: "slash.loop",
-    kind: "loop",
-  },
-  {
-    id: "command:plan",
-    alias: PLAN_SLASH_ALIAS,
-    name: "Plan",
-    descriptionKey: "slash.plan",
-    kind: "plan",
-  },
-  {
-    id: "command:ask",
-    alias: ASK_SLASH_ALIAS,
-    name: "Ask",
-    descriptionKey: "slash.ask",
-    kind: "ask",
-  },
-  {
-    id: "command:debug",
-    alias: DEBUG_SLASH_ALIAS,
-    name: "Debug",
-    descriptionKey: "slash.debug",
-    kind: "debug",
   },
 ] as const;
 
@@ -229,9 +191,6 @@ export function isCompactSlashComposerSegments(segs: readonly RichSegment[]): bo
   let hasOtherContent = false;
 
   for (const seg of segs) {
-    if (COMPACT_COMPOSER_STRUCTURAL_KINDS.has(seg.kind)) {
-      continue;
-    }
     if (seg.kind === "skill") {
       if (seg.alias === COMPACT_SLASH_ALIAS) {
         compactSkill = true;

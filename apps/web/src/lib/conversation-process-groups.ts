@@ -348,7 +348,7 @@ export function buildConversationRenderItems(
   while (index < messages.length) {
     const message = messages[index];
     // Inner tool calls of standalone (backgrounded / concurrent) executes and hidden inner tools
-    // (finish_task / todo_write) never render as top-level stream rows.
+    // (todo_write) never render as top-level stream rows.
     if (isSkippedChildMessage(message)) {
       index += 1;
       continue;

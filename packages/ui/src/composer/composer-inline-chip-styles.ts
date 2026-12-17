@@ -3,9 +3,6 @@ import { FONT_WEIGHT_NORMAL } from "../typography.js";
 /** Inline chip icon; ~5/6 of composer `text-sm` (12px), same ratio as the previous 10px-on-12px pairing. */
 export const COMPOSER_CHIP_ICON_SIZE_PX = 12;
 
-/** Persistent pill chips (Plan / Ask / Debug / Loop): keep the pre-alignment 10px icon on `text-xs`. */
-export const COMPOSER_PILL_CHIP_ICON_SIZE_PX = 10;
-
 // Must not add select-none: it would suppress native selection painting in the chip subtree
 // Must be inline (not inline-flex): the label text merges into the outer line box so the selection band matches plain text in height and color
 // whitespace-nowrap: the chip never wraps internally, preserving atomic-unit behavior

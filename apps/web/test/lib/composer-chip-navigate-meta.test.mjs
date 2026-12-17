@@ -33,7 +33,6 @@ test("extractChipNavigateMeta follows document order of navigable chips", () => 
   const meta = extractChipNavigateMeta([
     { kind: "text", value: "see " },
     { kind: "workspaceFile", path: "src/a.ts", sourceTabId: "tab-a" },
-    { kind: "plan" },
     { kind: "skill", alias: "/foo" },
     { kind: "fileSnippet", attachment: fileSnippet },
     { kind: "messageQuote", attachment: quote },
@@ -101,30 +100,4 @@ test("applyChipNavigateMeta is a no-op when kinds do not align", () => {
   const next = applyChipNavigateMeta(segments, [{ kind: "skill" }]);
   assert.equal(next, segments);
   assert.equal(next[0]?.kind === "workspaceFile" && next[0].sourceTabId, undefined);
-});
-
-test("workspaceFile isPlan rides the meta round-trip and stays out of the wire", () => {
-  const segments = [
-    { kind: "text", value: "see " },
-    { kind: "workspaceFile", path: "plans/test.md", isPlan: true },
-    { kind: "workspaceFile", path: "src/a.ts" },
-  ];
-  const meta = extractChipNavigateMeta(segments);
-  assert.deepEqual(meta, [{ kind: "workspaceFile", isPlan: true }, { kind: "workspaceFile" }]);
-
-  const wire = segmentsToMessageText(segments);
-  assert.equal(wire.includes("isPlan"), false);
-  // The plan chip's wire block is identical to a plain file reference block.
-  assert.equal(wire.includes("```file:plans/test.md\n\n```"), true);
-
-  const restored = applyChipNavigateMeta(messageContentToRichSegments(wire, "m"), meta);
-  const planSegment = restored.find(
-    (segment) => segment.kind === "workspaceFile" && segment.path === "plans/test.md",
-  );
-  assert.equal(planSegment?.kind === "workspaceFile" && planSegment.isPlan, true);
-  const fileSegment = restored.find(
-    (segment) => segment.kind === "workspaceFile" && segment.path === "src/a.ts",
-  );
-  assert.equal(fileSegment?.kind === "workspaceFile" && "isPlan" in fileSegment, false);
-  assert.deepEqual(extractChipNavigateMeta(restored), meta);
 });

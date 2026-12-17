@@ -256,7 +256,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
 
     const emitLiveSpy = vi.fn();
     const notifyListSpy = vi.fn();
-    const syncPlanSpy = vi.fn(async () => {});
+    const refreshMetadataSpy = vi.fn(async () => {});
     const refreshLspSpy = vi.fn(async () => {});
     const syncTasksSpy = vi.fn();
     const evalTasksSpy = vi.fn(async () => {});
@@ -281,7 +281,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       runtime: {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
-        syncPlanStateForBundle: syncPlanSpy,
+        refreshHostMetadata: refreshMetadataSpy,
         refreshLspSnapshot: refreshLspSpy,
       },
       extensions: {
@@ -336,7 +336,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       assert.equal(activeBundle.scopedGit, undefined);
       assert.deepEqual(setToolExecutorSpy.mock.calls, [[undefined]]);
       assert.deepEqual(notifyWorkspaceStartupSpy.mock.calls, [[path.resolve(targetDir)]]);
-      assert.equal(syncPlanSpy.mock.calls.length, 1);
+      assert.equal(refreshMetadataSpy.mock.calls.length, 1);
       assert.equal(syncTasksSpy.mock.calls.length, 1);
       assert.equal(emitLiveSpy.mock.calls.length, 1);
       assert.equal(notifyListSpy.mock.calls.length, 1);
@@ -388,18 +388,18 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       return next;
     };
 
-    let releaseFirstSyncPlan!: () => void;
-    let firstSyncPlanEntered!: () => void;
+    let releaseFirstMetadataRefresh!: () => void;
+    let firstMetadataRefreshEntered!: () => void;
     const firstEnteredPromise = new Promise<void>((resolve) => {
-      firstSyncPlanEntered = resolve;
+      firstMetadataRefreshEntered = resolve;
     });
-    let syncPlanCalls = 0;
-    const syncPlanSpy = vi.fn(async () => {
-      syncPlanCalls += 1;
-      if (syncPlanCalls === 1) {
-        firstSyncPlanEntered();
+    let refreshMetadataCalls = 0;
+    const refreshMetadataSpy = vi.fn(async () => {
+      refreshMetadataCalls += 1;
+      if (refreshMetadataCalls === 1) {
+        firstMetadataRefreshEntered();
         await new Promise<void>((resolve) => {
-          releaseFirstSyncPlan = resolve;
+          releaseFirstMetadataRefresh = resolve;
         });
       }
     });
@@ -424,7 +424,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       runtime: {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
-        syncPlanStateForBundle: syncPlanSpy,
+        refreshHostMetadata: refreshMetadataSpy,
         refreshLspSnapshot: async () => {},
       },
       extensions: {
@@ -455,7 +455,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       });
       await firstEnteredPromise;
 
-      // Second notification arrives while the first is awaiting syncPlanStateForBundle.
+      // Second notification arrives while the first is awaiting refreshHostMetadata.
       handle({
         sessionId: "sess-1",
         sessionKind: "default",
@@ -466,7 +466,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         updatedAtUnixMs: 2,
       });
 
-      releaseFirstSyncPlan();
+      releaseFirstMetadataRefresh();
       await queue;
 
       assert.equal(state.workspaceRoot, path.resolve(wsB));
@@ -523,7 +523,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
     const emitLiveSpy = vi.fn();
     const notifyListSpy = vi.fn();
     const notifyWorkspaceStartupSpy = vi.fn();
-    const syncPlanSpy = vi.fn(async () => {
+    const refreshMetadataSpy = vi.fn(async () => {
       // Simulate active session switching away before the awaited work finishes.
       currentActive = bundle2;
     });
@@ -545,7 +545,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       runtime: {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
-        syncPlanStateForBundle: syncPlanSpy,
+        refreshHostMetadata: refreshMetadataSpy,
         refreshLspSnapshot: async () => {},
       },
       extensions: {
@@ -659,7 +659,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       runtime: {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
-        syncPlanStateForBundle: async () => {},
+        refreshHostMetadata: async () => {},
         refreshLspSnapshot: async () => {},
       },
       extensions: {

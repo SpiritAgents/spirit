@@ -9,7 +9,6 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  buildPostSendComposerSegments,
   composerAttachmentViewFromPath,
   emptySegments,
   hasInlineAttachmentChipSegments,
@@ -282,9 +281,7 @@ export function useComposerDraftState({
       return;
     }
     cancelPendingPaneDraftPersist();
-    const agentMode = runtime.settings.agentMode;
-    const loopEnabled = snapshot?.conversation.loopEnabled === true;
-    const segments = buildPostSendComposerSegments(agentMode, loopEnabled);
+    const segments = emptySegments();
     paneComposerSegmentsRef.current = segments;
     paneLocalFileAttachmentsRef.current = [];
     setPaneDraftState((current) => ({
@@ -296,13 +293,7 @@ export function useComposerDraftState({
       localFilePaths: [],
       segments,
     });
-  }, [
-    cancelPendingPaneDraftPersist,
-    isPaneIsolated,
-    paneComposerDraftKey,
-    runtime.settings.agentMode,
-    snapshot?.conversation.loopEnabled,
-  ]);
+  }, [cancelPendingPaneDraftPersist, isPaneIsolated, paneComposerDraftKey]);
 
   useLocalFileAttachmentPreviews(
     composerLocalFileAttachments,

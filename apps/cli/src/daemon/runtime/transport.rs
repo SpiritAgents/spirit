@@ -266,9 +266,6 @@ impl DaemonRuntime {
                     self.sync.desktop_timeline_resync_pending = true;
                 }
             }
-            "session.fileChanged" if for_this_session => {
-                self.track_plan_file_change(params.get("change").unwrap_or(&Value::Null));
-            }
             "workspace.trustRequested" if for_this_session => {
                 self.handle_trust_request(&params);
             }
@@ -357,8 +354,7 @@ impl DaemonRuntime {
             }
             _ => {}
         }
-        // Turns the daemon starts on its own after a turn of this client (loop
-        // iterations, background task notifications) are this client's to store.
+        // Follow-up turns from background task notifications are this client's to store.
         if for_this_session && self.drives_turns && self.sync.is_busy_cache {
             self.timeline.mark_due();
         }

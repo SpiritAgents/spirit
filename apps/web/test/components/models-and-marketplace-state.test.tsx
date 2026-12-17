@@ -68,7 +68,6 @@ function makeSettings(): SettingsFormState {
     systemNotifications: true,
     trayIcon: true,
     onboardingCompleted: true,
-    agentMode: "agent",
     webHostEnabled: false,
     webHostHost: "127.0.0.1",
     webHostPort: 7788,

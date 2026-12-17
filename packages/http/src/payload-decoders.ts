@@ -2,7 +2,6 @@ import type {
   ApprovalLevel,
   AskQuestionsAnswer,
   AskQuestionsResult,
-  DesktopAgentMode,
   DesktopApprovalDecision,
   DesktopAutomationSchedule,
   DesktopAutomationTrigger,
@@ -57,12 +56,6 @@ export const WORKSPACE_BINDINGS = [
   "project",
   "none",
 ] as const satisfies readonly DesktopWorkspaceBinding[];
-export const DESKTOP_AGENT_MODES = [
-  "agent",
-  "plan",
-  "ask",
-  "debug",
-] as const satisfies readonly DesktopAgentMode[];
 export const TRANSLUCENCY_PREFERENCES = [
   "off",
   "sidebar",
@@ -1384,7 +1377,7 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
 
 /**
  * Decodes `POST /api/config` into `UpdateConfigRequest`.
- * Note: legacy `planMode`, `apiBase`, and `apiKey` are intentionally neither decoded nor forwarded;
+ * Note: legacy `apiBase`, and `apiKey` are intentionally neither decoded nor forwarded;
  * provider endpoints and credentials are mutated exclusively through Provider Host RPCs.
  */
 export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
@@ -1409,7 +1402,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const systemNotifications = optionalBoolean(obj, "systemNotifications");
   const trayIcon = optionalBoolean(obj, "trayIcon");
   const onboardingCompleted = optionalBoolean(obj, "onboardingCompleted");
-  const agentMode = optionalEnum(obj, "agentMode", DESKTOP_AGENT_MODES);
   const webHost =
     obj.webHost !== undefined ? decodeWebHostConfigUpdate(obj.webHost, "webHost") : undefined;
   const dreams =
@@ -1432,7 +1424,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),
     ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
-    ...(agentMode !== undefined ? { agentMode } : {}),
     ...(webHost !== undefined ? { webHost } : {}),
     ...(dreams !== undefined ? { dreams } : {}),
     ...(agents !== undefined ? { agents } : {}),

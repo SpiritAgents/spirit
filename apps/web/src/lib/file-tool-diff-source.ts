@@ -1,28 +1,11 @@
-import {
-  tryExtractPartialJsonStringValue,
-  tryExtractPartialPlanName,
-} from "./edit-file-line-delta.js";
+import { tryExtractPartialJsonStringValue } from "./edit-file-line-delta.js";
 import { applyPatchSnippetPair } from "./apply-patch-snippet.js";
 import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
 import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
-/** Host request uses `plan_name`; streaming / model JSON uses slug in `name`. */
-function planSlugFromCreatePlanRecord(record: Record<string, unknown>): string | undefined {
-  const planName = typeof record.plan_name === "string" ? record.plan_name.trim() : "";
-  if (planName) {
-    return planName;
-  }
-  const streamedName = typeof record.name === "string" ? record.name.trim() : "";
-  if (!streamedName || streamedName === "create_plan") {
-    return undefined;
-  }
-  return streamedName;
-}
-
 export const FILE_DIFF_TOOL_NAMES = new Set([
   "create_file",
-  "create_plan",
   "edit_file",
   "delete_file",
   "apply_patch",
@@ -46,54 +29,13 @@ export type FileToolDiffResolveResult = FileToolDiffSource | "truncated" | "too-
 
 export type ResolveFileToolDiffOptions = {
   open: boolean;
-  workspaceRoot?: string;
-  planBaselineText?: string;
 };
 
 function textExceedsDiffLimit(text: string): boolean {
   return new TextEncoder().encode(text).length > FILE_TOOL_DIFF_MAX_BYTES;
 }
 
-function planRelativePath(planName: string): string {
-  const slug = planName.trim();
-  return `plans/${slug}.md`;
-}
-
-/** Resolve the plans/{name}.md path of create_plan from the tool snapshot. */
-export function resolvePlanRelativePath(
-  tool: ToolBlockSnapshot,
-  argumentsJson?: string,
-): string | undefined {
-  if (tool.toolName !== "create_plan") {
-    return undefined;
-  }
-  const json = argumentsJson?.trim() || fileToolDiffArgumentsJsonForTool(tool) || tool.argsExcerpt;
-  if (!json?.trim()) {
-    return undefined;
-  }
-  const parsed = parseToolArgsExcerpt(json);
-  if (parsed) {
-    const name = parsed.name;
-    if (typeof name === "string" && name.trim()) {
-      return planRelativePath(name);
-    }
-    return undefined;
-  }
-  const name = tryExtractPartialPlanName(json);
-  if (name) {
-    return planRelativePath(name);
-  }
-  return undefined;
-}
-
-function extractPathFromRequest(
-  toolName: string,
-  record: Record<string, unknown>,
-): string | undefined {
-  if (toolName === "create_plan") {
-    const slug = planSlugFromCreatePlanRecord(record);
-    return slug ? planRelativePath(slug) : undefined;
-  }
+function extractPathFromRequest(record: Record<string, unknown>): string | undefined {
   const pathValue = record.path;
   return typeof pathValue === "string" && pathValue.trim() ? pathValue.trim() : undefined;
 }
@@ -117,13 +59,6 @@ function parsePartialRequestRecord(
   toolName: string,
   argumentsJson: string,
 ): Record<string, unknown> | undefined {
-  if (toolName === "create_plan") {
-    const name = tryExtractPartialPlanName(argumentsJson);
-    return name
-      ? { name, content: tryExtractPartialJsonStringValue(argumentsJson, "content") ?? "" }
-      : undefined;
-  }
-
   const path = tryExtractPartialJsonStringValue(argumentsJson, "path");
   if (!path) {
     return undefined;
@@ -163,7 +98,7 @@ function parsePartialRequestRecord(
   return undefined;
 }
 
-/** Resolve the relative or absolute path of create/edit/delete/plan tools from the tool snapshot. */
+/** Resolve the relative or absolute path of create/edit/delete tools from the tool snapshot. */
 export function resolvePathFromFileDiffToolSnapshot(
   tool: ToolBlockSnapshot,
   argumentsJson?: string,
@@ -172,7 +107,7 @@ export function resolvePathFromFileDiffToolSnapshot(
   if (!record) {
     return undefined;
   }
-  return extractPathFromRequest(tool.toolName, record);
+  return extractPathFromRequest(record);
 }
 
 function resolveApplyPatchFromRecord(
@@ -230,12 +165,11 @@ function resolveApplyPatchFromRecord(
 function resolveFromRecord(
   tool: ToolBlockSnapshot,
   record: Record<string, unknown>,
-  options: ResolveFileToolDiffOptions,
 ): FileToolDiffResolveResult {
   if (tool.toolName === "apply_patch") {
     return resolveApplyPatchFromRecord(tool, record);
   }
-  const relativePath = extractPathFromRequest(tool.toolName, record);
+  const relativePath = extractPathFromRequest(record);
   if (!relativePath) {
     return undefined;
   }
@@ -253,22 +187,18 @@ function resolveFromRecord(
     };
   }
 
-  if (tool.toolName === "create_file" || tool.toolName === "create_plan") {
+  if (tool.toolName === "create_file") {
     const content = typeof record.content === "string" ? record.content : "";
-    const original =
-      tool.toolName === "create_plan" && options.planBaselineText !== undefined
-        ? options.planBaselineText
-        : "";
-    if (textExceedsDiffLimit(content) || textExceedsDiffLimit(original)) {
+    if (textExceedsDiffLimit(content)) {
       return "too-large";
     }
-    if (!content && !original) {
+    if (!content) {
       return undefined;
     }
     return {
       relativePath,
       languageId: monacoLanguageId(relativePath),
-      original,
+      original: "",
       modified: content,
     };
   }
@@ -330,7 +260,7 @@ export function resolveFileToolDiffSource(
   if (argumentsJson?.trim()) {
     const parsed = parseToolArgsExcerpt(argumentsJson);
     if (parsed) {
-      const fromComplete = resolveFromRecord(tool, parsed, options);
+      const fromComplete = resolveFromRecord(tool, parsed);
       if (fromComplete !== undefined) {
         return fromComplete;
       }
@@ -341,12 +271,12 @@ export function resolveFileToolDiffSource(
     ? parsePartialRequestRecord(tool.toolName, argumentsJson)
     : undefined;
   if (partial) {
-    return resolveFromRecord(tool, partial, options);
+    return resolveFromRecord(tool, partial);
   }
 
   const fromExcerpt = parseRequestRecord(tool, argumentsJson);
   if (fromExcerpt) {
-    return resolveFromRecord(tool, fromExcerpt, options);
+    return resolveFromRecord(tool, fromExcerpt);
   }
 
   if (tool.toolName === "delete_file" && tool.deleteFileBaselineText !== undefined) {
@@ -355,7 +285,7 @@ export function resolveFileToolDiffSource(
       ? tryExtractPartialJsonStringValue(argumentsJson, "path")
       : undefined;
     const pathValue = pathFromStream ?? pathFromExcerpt ?? "file";
-    return resolveFromRecord(tool, { path: pathValue }, options);
+    return resolveFromRecord(tool, { path: pathValue });
   }
 
   if (

@@ -72,9 +72,6 @@ export function extractChipNavigateMeta(
     if (sourceTabId) {
       item.sourceTabId = sourceTabId;
     }
-    if (segment.kind === "workspaceFile" && segment.isPlan === true) {
-      item.isPlan = true;
-    }
     if (segment.kind === "messageQuote") {
       Object.assign(item, quoteFieldsFromSegment(segment));
     }
@@ -134,11 +131,10 @@ function applyMetaToSegment(
 ): RichSegment {
   switch (segment.kind) {
     case "workspaceFile":
-      return item.sourceTabId || item.isPlan === true
+      return item.sourceTabId
         ? {
             ...segment,
-            ...(item.sourceTabId ? { sourceTabId: item.sourceTabId } : {}),
-            ...(item.isPlan === true ? { isPlan: true } : {}),
+            sourceTabId: item.sourceTabId,
           }
         : segment;
     case "messageQuote":

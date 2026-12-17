@@ -568,7 +568,6 @@ it("restores interrupted work and its UI timeline without invoking the model or 
     sessionId: storageKey,
     kind: "default",
     workspaceRoot,
-    agentMode: "plan",
     initialized: true,
     archive: {
       messages: [],
@@ -614,9 +613,6 @@ it("restores interrupted work and its UI timeline without invoking the model or 
     projectedMessages: [],
   });
   await manager.replaceConfig(first.sessionId);
-  expect(JSON.stringify(await manager.exportState(first.sessionId))).toContain(
-    "You are in Plan mode",
-  );
   await manager.closeSession(first.sessionId);
   const second = await manager.createSession(params);
   expect(manager.snapshot(second.sessionId).backgroundTaskNotifications).toHaveLength(1);
@@ -783,7 +779,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   ).not.toContain("Child final response.");
 });
 
-it("keeps target background work on its original model and mode without waking the parent", async () => {
+it("keeps target background work on its original model without waking the parent", async () => {
   const { root, dataDir, workspaceRoot } = await fixture();
   const { manager, finishedSessionIds } = managerFor(dataDir);
   const gate = path.join(root, "release-child");
@@ -819,7 +815,6 @@ it("keeps target background work on its original model and mode without waking t
   expect(targetId).toBeTruthy();
   // The caller's own Subagent task notification still wakes the parent once.
   await waitUntil(() => finishedSessionIds.filter((id) => id === sessionId).length === 2);
-  await manager.setAgentMode(sessionId, "ask");
   await manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" });
   const parentCompletionsAfterReconfigure = finishedSessionIds.filter(
     (id) => id === sessionId,
@@ -1249,7 +1244,6 @@ it("persists and reuses a continued session worktree across restart", async () =
   const parent = await manager.createSession({
     workspaceRoot,
     hostKind: "desktop",
-    agentMode: "debug",
     modelRef: { providerId: "fixture", name: "next-model" },
   });
   let replies = 0;
@@ -1309,7 +1303,6 @@ it("persists and reuses a continued session worktree across restart", async () =
     workLocation: "worktree",
     worktreePath: created.worktreePath,
     worktreeBranch: created.worktreeBranch,
-    agentMode: "debug",
   });
   await manager.shutdown();
 

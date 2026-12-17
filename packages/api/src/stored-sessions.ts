@@ -45,10 +45,8 @@ export interface StoredSessionDocument extends StoredSessionListItem {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  activePlanPath?: string;
   approvalLevel?: ApprovalLevel;
   activeModel?: ModelRef;
-  loopEnabled: boolean;
   llmHistory: ChatArchive["llmHistory"];
   subagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
   desktopMessageTimeline: unknown[];

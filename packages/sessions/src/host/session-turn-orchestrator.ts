@@ -63,7 +63,6 @@ type TurnOrchestration = {
 };
 
 export interface SubmitUserTurnAfterInitializedOptions {
-  startImplementing?: boolean;
   preserveRewindWarnings?: boolean;
   displayText?: string;
   turnSkills?: ToolAgentActiveSkill[];
@@ -194,7 +193,7 @@ export async function submitUserTurnAfterInitializedCommand(
     { resolveModelCapabilities: ctx.resolveModelCapabilities },
   );
 
-  if (directMediaTool && trimmed && !options.startImplementing) {
+  if (directMediaTool && trimmed) {
     try {
       await startComposerDirectMediaTurn(ctx, {
         bundle,
@@ -239,11 +238,7 @@ export async function submitUserTurnAfterInitializedCommand(
         .findIndex((message) => message.id === userMessage.id),
       timelineTurns: timelineTurnsBeforeTurn,
     };
-    if (options.startImplementing) {
-      await runtime.startImplementing(rewind);
-    } else {
-      await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills, rewind);
-    }
+    await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills, rewind);
     bundle.rewindableMessageIds.add(userMessage.id);
     ctx.refreshArchiveFromRuntime(bundle);
     await runtime.poll();

@@ -11,7 +11,6 @@ import {
 import { STREAM_EVENT_BUDGET_PER_POLL, STREAM_STALL_TIMEOUT_MS } from "./constants.js";
 import {
   applyDeferredUserGuidance,
-  appendLoopContinuationGuidance,
   cloneHistory,
   renderError,
   resolveFinalAssistantHistoryMessage,
@@ -84,7 +83,6 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
     toolName: string,
     toolCallId?: string,
   ): Promise<ToolExecutionResult>;
-  loopEnabled(): boolean;
 }
 
 export function handleStreamStallTimeout<Config, State, ToolRequest>(
@@ -595,22 +593,6 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
 
       const assistantText = runtime.options.extractAssistantText(round.state)?.trim();
       if (assistantText) {
-        if (runtime.loopEnabled()) {
-          clearPendingStreamingState(runtime);
-          const continuationState = appendLoopContinuationGuidance(
-            runtime,
-            round.state,
-            pending.pendingUserInput,
-          );
-          await startStreamingRound(
-            runtime,
-            continuationState,
-            pending.pendingUserInput,
-            pending.turn,
-            true,
-          );
-          return true;
-        }
         runtime.storeCompletedTurnResult({
           kind: "completed",
           assistantText,
@@ -785,21 +767,6 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
     );
     runtime.pendingUserTurnStore = undefined;
     clearPendingStreamingState(runtime);
-    if (runtime.loopEnabled()) {
-      const continuationState = appendLoopContinuationGuidance(
-        runtime,
-        round.state,
-        pending.pendingUserInput,
-      );
-      await startStreamingRound(
-        runtime,
-        continuationState,
-        pending.pendingUserInput,
-        pending.turn,
-        true,
-      );
-      return;
-    }
     runtime.storeCompletedTurnResult(completedResult);
     runtime.emitEvent({ kind: "assistant-response-completed" });
     return;
@@ -807,21 +774,6 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
   if (pending.streamEnded) {
     clearPendingStreamingState(runtime);
-    if (runtime.loopEnabled()) {
-      const continuationState = appendLoopContinuationGuidance(
-        runtime,
-        round.state,
-        pending.pendingUserInput,
-      );
-      await startStreamingRound(
-        runtime,
-        continuationState,
-        pending.pendingUserInput,
-        pending.turn,
-        true,
-      );
-      return;
-    }
     runtime.storeCompletedTurnResult(completedResult);
   }
 }

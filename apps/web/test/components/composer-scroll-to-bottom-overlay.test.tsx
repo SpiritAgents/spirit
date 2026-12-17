@@ -45,7 +45,6 @@ const pendingQuestionsFixture: PendingQuestionsSnapshot = {
 function createRuntime(): DesktopRuntime {
   return {
     settings: {
-      agentMode: "agent",
       activeModel: { providerId: "test-provider", name: "Model" },
       theme: "system",
       uiLocale: "en-US",
@@ -68,11 +67,8 @@ function createRuntime(): DesktopRuntime {
     setModelMode: () => {},
     setModelThinkingEnabled: () => {},
     setModelServiceTier: () => {},
-    setLoopEnabled: async () => {},
     setApprovalLevel: async () => {},
     abortConversation: async () => {},
-    agentModeChipDismissed: false,
-    setAgentModeChipDismissed: () => {},
     hostKind: "web",
     saveLocalImageAs: async () => {},
   } as unknown as DesktopRuntime;
@@ -96,14 +92,12 @@ function createSnapshot(
     conversation: {
       messages: [],
       isBusy: false,
-      loopEnabled: false,
       approvalLevel: "default",
       pendingToolApproval: undefined,
     },
     config: {
       activeModel: { providerId: "test-provider", name: "Model" },
       activeApiKeyConfigured: true,
-      agentMode: "agent",
       models: [],
     },
     skills: [],
@@ -176,7 +170,6 @@ function DockHarness({
             composerBrowserElementAttachments={[]}
             onComposerBrowserElementAttachmentsChange={() => {}}
             onSubmitComposerMessage={() => {}}
-            onComposerAgentModeChange={() => {}}
             composerRichInputRef={richInputRef}
             onComposerKeyDown={() => {}}
             onComposerCursorCodeUnitsChange={() => {}}

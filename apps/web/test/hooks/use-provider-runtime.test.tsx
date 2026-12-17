@@ -22,7 +22,6 @@ function createSnapshot(providerRevision = 0): DesktopSnapshot {
       activeModel: { providerId: "alpha", name: "model-1" },
       activeApiKeyConfigured: true,
       providerRevision,
-      agentMode: "agent",
     },
   } as unknown as DesktopSnapshot;
 }

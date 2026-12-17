@@ -56,7 +56,6 @@ export interface BridgeRuntimeSnapshot<ToolRequest = JsonValue> {
   currentPendingQuestions?: RuntimePendingQuestions<ToolRequest>;
   childSessions: RuntimeSubagentSessionSummary[];
   isBusy: boolean;
-  loopEnabled: boolean;
   approvalLevel: BridgeApprovalLevel;
   backgroundToolStatus?: string;
   backgroundTasks?: import("../background-tasks.js").BackgroundTaskRecord[];

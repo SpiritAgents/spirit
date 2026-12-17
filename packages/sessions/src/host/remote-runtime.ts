@@ -45,10 +45,7 @@ import {
 } from "../lib/subagent-display.js";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { PersistedDesktopTimelineTurnSnapshot } from "./chat-schema.js";
-import {
-  buildDesktopToolDescriptionHints,
-  buildDesktopUiMarkdownPromptSection,
-} from "./desktop-ui-markdown-prompt.js";
+import { buildDesktopUiMarkdownPromptSection } from "./desktop-ui-markdown-prompt.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 
 type PresentationArchive = ChatArchive & {
@@ -74,7 +71,6 @@ interface RemoteDesktopRuntimeInput {
   modelRef: ModelRef;
   /** Per-session effort override (e.g., from an automation definition). */
   effort?: EffortToken;
-  agentMode: "agent" | "plan" | "ask" | "debug";
   archive: ChatArchive;
   approvalLevel: "default" | "bypass-approval";
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
@@ -143,7 +139,6 @@ interface SessionAttachResult {
     model: string;
     providerId?: string;
     approvalLevel?: "default" | "bypass-approval";
-    agentMode?: "agent" | "plan" | "ask" | "debug";
     restoredFromDisk?: boolean;
     initialized?: boolean;
     webFetchEnabled?: boolean;
@@ -285,7 +280,6 @@ const EMPTY_SNAPSHOT: BridgeRuntimeSnapshot<DesktopToolRequest> = {
   hasPendingQuestions: false,
   childSessions: [],
   isBusy: false,
-  loopEnabled: false,
   approvalLevel: "default",
 };
 
@@ -388,10 +382,7 @@ function buildRemoteDesktopRuntime(
 
 async function applyRemoteSessionPreferences(
   runtime: RemoteDesktopRuntime,
-  input: Pick<
-    RemoteDesktopRuntimeInput,
-    "approvalLevel" | "archive" | "agentMode" | "webToolExposure"
-  >,
+  input: Pick<RemoteDesktopRuntimeInput, "approvalLevel" | "webToolExposure">,
   attached: SessionAttachResult,
 ): Promise<void> {
   const updates: Promise<unknown>[] = [];
@@ -401,12 +392,7 @@ async function applyRemoteSessionPreferences(
       runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel }),
     );
   }
-  // When Attach reuses an existing daemon session, the mode must be re-synced; otherwise the UI/host config
-  // has switched to Plan while the daemon still keeps the Agent from creation (no create_plan / system still says You are in Agent mode).
-  if (attached.session.agentMode !== input.agentMode) {
-    updates.push(runtime.clientCall("session.setMode", { mode: input.agentMode }));
-  }
-  // Same re-sync rationale as setMode: the daemon session resolves the toggles at creation,
+  // The daemon session resolves the toggles at creation,
   // so a reused session can lag behind a config.json edit made while it was running.
   if (
     input.webToolExposure &&
@@ -420,12 +406,6 @@ async function applyRemoteSessionPreferences(
   }
   if (updates.length > 0) {
     await Promise.all(updates);
-  }
-  if (
-    typeof input.archive.loopEnabled === "boolean" &&
-    attached.snapshot.loopEnabled !== input.archive.loopEnabled
-  ) {
-    runtime.setLoopEnabled(input.archive.loopEnabled);
   }
 }
 
@@ -493,7 +473,6 @@ export async function openRemoteDesktopRuntime(
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
-    agentMode: input.agentMode,
     approvalLevel: input.approvalLevel,
     ...(input.webToolExposure ? { webFetchEnabled: input.webToolExposure.webFetchEnabled } : {}),
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),
@@ -508,7 +487,6 @@ export async function openRemoteDesktopRuntime(
       ? {}
       : {
           hostUiPromptSection: buildDesktopUiMarkdownPromptSection(),
-          hostToolDescriptionHints: buildDesktopToolDescriptionHints(),
         }),
     ...(input.basicInfoHost ? { basicInfoHost: input.basicInfoHost } : {}),
   });
@@ -741,33 +719,19 @@ export class RemoteDesktopRuntime {
     /** The user message of the turn; the daemon records a rewind checkpoint for it. */
     rewind?: { messageId: number; messageIndex: number; timelineTurns: number },
   ): Promise<void> {
-    await this.startTurnRpc("session.submitUserTurn", {
-      text,
-      explicitImages,
-      explicitWorkspaceFiles,
-      activeSkills,
-      ...(rewind ? { rewind } : {}),
-    });
-  }
-
-  async startImplementing(rewind?: {
-    messageId: number;
-    messageIndex: number;
-    timelineTurns: number;
-  }): Promise<void> {
-    await this.startTurnRpc("session.startImplementing", rewind ? { rewind } : {});
-  }
-
-  private async startTurnRpc(method: string, params: Record<string, unknown>): Promise<void> {
     await this.awaitMutations();
     this.snapshot = { ...this.snapshot, isBusy: true };
     const clientTurnId = randomUUID();
     this.pendingLocalClientTurnIds.add(clientTurnId);
     try {
-      await this.client.call(method, {
+      await this.client.call("session.submitUserTurn", {
         sessionId: this.sessionId,
         clientTurnId,
-        ...params,
+        text,
+        explicitImages,
+        explicitWorkspaceFiles,
+        activeSkills,
+        ...(rewind ? { rewind } : {}),
       });
     } catch (error) {
       this.pendingLocalClientTurnIds.delete(clientTurnId);
@@ -841,7 +805,6 @@ export class RemoteDesktopRuntime {
       ...structuredClone(this.archive),
       messages: structuredClone(messages),
       assistantAux: structuredClone(assistantAux),
-      loopEnabled: this.snapshot.loopEnabled,
     };
   }
 
@@ -895,16 +858,6 @@ export class RemoteDesktopRuntime {
 
   isBusy(): boolean {
     return this.snapshot.isBusy;
-  }
-
-  loopEnabled(): boolean {
-    return this.snapshot.loopEnabled;
-  }
-
-  setLoopEnabled(enabled: boolean): void {
-    this.snapshot = { ...this.snapshot, loopEnabled: enabled };
-    this.archive = { ...this.archive, loopEnabled: enabled };
-    this.enqueueMutation("session.setLoopEnabled", { enabled });
   }
 
   hasPendingApproval(): boolean {

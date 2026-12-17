@@ -162,23 +162,23 @@ function renderGroupWithRealChildren(children: readonly ToolBlockSnapshot[]) {
   );
 }
 
-test("inner finish_task never renders a card or counts in execute group stats", () => {
+test("inner todo_write never renders a card or counts in execute group stats", () => {
   renderGroupWithRealChildren([
     child(1, "read_file", "succeeded"),
-    child(2, "finish_task", "succeeded"),
+    child(2, "todo_write", "succeeded"),
   ]);
 
   expect(screen.getByText("1 Explored")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("Read")).toBeTruthy();
-  expect(screen.queryByText("finish_task card")).toBeNull();
+  expect(screen.queryByText("todo_write card")).toBeNull();
 });
 
-test("an execute whose only inner call is finish_task shows no Code toggle", () => {
-  renderGroupWithRealChildren([child(1, "finish_task", "succeeded")]);
+test("an execute whose only inner call is todo_write shows no Code toggle", () => {
+  renderGroupWithRealChildren([child(1, "todo_write", "succeeded")]);
 
   expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
-  expect(screen.queryByText("finish_task card")).toBeNull();
+  expect(screen.queryByText("todo_write card")).toBeNull();
 });
 
 test("inner provider-tool cards render label, expand Input/Output, and honor suppressExpand", () => {

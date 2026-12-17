@@ -7,7 +7,6 @@ import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsibl
 import type {
   ComposerLocalFileAttachmentView,
   ComposerRichInputHandle,
-  DesktopAgentMode,
   RichSegment,
 } from "@spiritagent/ui/composer";
 import { MessageCard } from "@/components/conversation/message-card";
@@ -114,7 +113,6 @@ type ProcessGroupRowProps = {
   saveLocalImageAs: DesktopRuntime["saveLocalImageAs"];
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
   onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
-  onOpenPlan: (() => void) | undefined;
   onAbortShell: (toolCallId: string) => void;
   onMoveToBackground: (toolCallId: string) => void;
   onProcessGroupManualOpenChange: (groupId: string, open: boolean) => void;
@@ -146,7 +144,6 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
   saveLocalImageAs,
   onOpenSubagentViewer,
   onOpenReadFile,
-  onOpenPlan,
   onAbortShell,
   onMoveToBackground,
   onProcessGroupManualOpenChange,
@@ -187,13 +184,11 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
         saveLocalImageAs={saveLocalImageAs}
         onOpenSubagentViewer={onOpenSubagentViewer}
         onOpenReadFile={onOpenReadFile}
-        onOpenPlan={onOpenPlan}
         onAbortShell={onAbortShell}
       />
     ),
     [
       onAbortShell,
-      onOpenPlan,
       onOpenReadFile,
       onOpenSubagentViewer,
       readLocalImagePreviewDataUrl,
@@ -332,7 +327,6 @@ function areProcessGroupRowPropsEqual(
     prev.saveLocalImageAs !== next.saveLocalImageAs ||
     prev.onOpenSubagentViewer !== next.onOpenSubagentViewer ||
     prev.onOpenReadFile !== next.onOpenReadFile ||
-    prev.onOpenPlan !== next.onOpenPlan ||
     prev.onAbortShell !== next.onAbortShell ||
     prev.onMoveToBackground !== next.onMoveToBackground ||
     prev.onProcessGroupManualOpenChange !== next.onProcessGroupManualOpenChange ||
@@ -397,10 +391,8 @@ export type ConversationListProps = {
   providers?: readonly import("@spiritagent/ui/model-picker").ProviderEntryMeta[];
   providerCatalog?: readonly import("@spiritagent/ui/model-picker").ProviderPickerCatalogRow[];
   activeModel: ModelRef;
-  agentMode: DesktopAgentMode;
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
   onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
-  onOpenPlan: (() => void) | undefined;
   onStartMessageRewind: (message: ConversationMessageSnapshot, listIndex: number) => void;
   onSubmitMessageRewind: () => void;
   onRewindRemoveLocalFileAttachment: (path: string) => void;
@@ -408,7 +400,6 @@ export type ConversationListProps = {
   onRewindPaste: (event: import("react").ClipboardEvent<HTMLTextAreaElement>) => void;
   onRewindDragOver: (event: import("react").DragEvent<HTMLElement>) => void;
   onRewindDrop: (event: import("react").DragEvent<HTMLElement>) => void;
-  onComposerAgentModeChange: (mode: DesktopAgentMode) => void;
   onForkMessage: (message: ConversationMessageSnapshot, listIndex: number) => void;
   moveBackgroundShortcutTarget?: MoveBackgroundShortcutTarget;
 };
@@ -447,10 +438,8 @@ export function ConversationList({
   providers,
   providerCatalog,
   activeModel,
-  agentMode,
   onOpenSubagentViewer,
   onOpenReadFile,
-  onOpenPlan,
   onStartMessageRewind,
   onSubmitMessageRewind,
   onRewindRemoveLocalFileAttachment,
@@ -458,7 +447,6 @@ export function ConversationList({
   onRewindPaste,
   onRewindDragOver,
   onRewindDrop,
-  onComposerAgentModeChange,
   onForkMessage,
   moveBackgroundShortcutTarget,
 }: ConversationListProps) {
@@ -593,11 +581,9 @@ export function ConversationList({
 
   const toolCallDiffHostValue = useMemo(
     () => ({
-      workspaceRoot,
-      readWorkspaceTextFile: runtime.readWorkspaceTextFile,
       readHostTextFile: runtime.readHostTextFile,
     }),
-    [workspaceRoot, runtime.readWorkspaceTextFile, runtime.readHostTextFile],
+    [runtime.readHostTextFile],
   );
 
   const sizingRef = useRef<HTMLDivElement | null>(null);
@@ -929,7 +915,6 @@ export function ConversationList({
           saveLocalImageAs={runtime.saveLocalImageAs}
           onOpenSubagentViewer={onOpenSubagentViewer}
           onOpenReadFile={onOpenReadFile}
-          onOpenPlan={onOpenPlan}
           onAbortShell={handleAbortShell}
           onMoveToBackground={handleMoveToBackground}
           onProcessGroupManualOpenChange={onProcessGroupManualOpenChange}
@@ -1011,7 +996,6 @@ export function ConversationList({
         providers={rewindSelected ? providers : undefined}
         providerCatalog={rewindSelected ? providerCatalog : undefined}
         activeModel={rewindSelected ? activeModel : EMPTY_ACTIVE_MODEL}
-        agentMode={agentMode}
         onContinue={handleContinueMessage}
         onRewindStart={onStartMessageRewind}
         onRewindSegmentsChange={handleRewindSegmentsChange}
@@ -1026,7 +1010,6 @@ export function ConversationList({
         onModelModeSelect={handleModelModeSelect}
         onModelThinkingEnabledSelect={runtime.setModelThinkingEnabled}
         onModelServiceTierSelect={runtime.setModelServiceTier}
-        onAgentModeChange={onComposerAgentModeChange}
         readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
         readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
         readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
@@ -1035,7 +1018,6 @@ export function ConversationList({
         workspaceRoot={workspaceRoot}
         onOpenSubagentViewer={onOpenSubagentViewer}
         onOpenReadFile={onOpenReadFile}
-        onOpenPlan={onOpenPlan}
         onAbortShell={handleAbortShell}
         onMoveToBackground={handleMoveToBackground}
         moveBackgroundShortcutEligible={(() => {

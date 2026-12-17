@@ -154,8 +154,6 @@ test("startBackgroundToolExecutionAsync emits tool-execution-output-chunk for sh
     advanceTurnToolState: () => {},
     resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
       fallback,
-    completeTurn: () => {},
-    consumeCodeModeFinishTaskResult: () => undefined,
     takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 

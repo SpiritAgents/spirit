@@ -64,7 +64,6 @@ import type {
 } from "@spiritagent/ui/model-picker";
 import type {
   DesktopWorkspaceBinding,
-  PlanSnapshot,
   SessionListItem,
   WorkspaceExplorerEntry,
   WorkspaceExplorerListResult,
@@ -72,12 +71,11 @@ import type {
 
 type SurfaceMode = "conversation" | "settings" | "marketplace";
 type NonSettingsSurface = "conversation" | "marketplace";
-type DemoVariant = "default" | "agentPlan" | "designMode";
-type InitialSessionKey = "new" | "hero" | "landing" | "agent" | "design";
+type DemoVariant = "default" | "designMode";
+type InitialSessionKey = "new" | "hero" | "landing" | "design";
 
 export type SpiritDesktopWindowProps = {
   demoVariant?: DemoVariant;
-  initialPlanMode?: boolean;
   initialWorkspaceToolsOpen?: boolean;
   initialSessionKey?: InitialSessionKey;
   demoPlaybackActive?: boolean;
@@ -333,12 +331,6 @@ function createInitialSessions(copy: Messages["desktop"]["previews"]): SessionLi
       workspaceRoot: SITE_WORKSPACE_ROOT,
     },
     {
-      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\agent-plan.json`,
-      displayName: copy.agentSession,
-      modifiedAtUnixMs: 1_775_499_400_000,
-      workspaceRoot: SITE_WORKSPACE_ROOT,
-    },
-    {
       path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\design-copy.json`,
       displayName: copy.designSession,
       modifiedAtUnixMs: 1_775_499_550_000,
@@ -359,13 +351,6 @@ function resolveInitialSessionPath(
 ): string | null {
   if (sessionKey === "new" || !sessions.length) {
     return null;
-  }
-  if (sessionKey === "agent") {
-    return (
-      sessions.find((session) => session.path.includes("agent-plan"))?.path ??
-      sessions[0]?.path ??
-      null
-    );
   }
   if (sessionKey === "design") {
     return (
@@ -484,7 +469,6 @@ function PreviewSurfacePlaceholder({
 
 export function SpiritDesktopWindow({
   demoVariant = "default",
-  initialPlanMode = false,
   initialWorkspaceToolsOpen,
   initialSessionKey,
   demoPlaybackActive = true,
@@ -496,7 +480,6 @@ export function SpiritDesktopWindow({
   nestedPreview = false,
 }: SpiritDesktopWindowProps) {
   const { messages } = useI18n();
-  const agentDemoCopy = messages.desktop.conversation.agentDemo;
   const sitePreview = useMemo(
     () => createSitePreview(messages.desktop.previews),
     [messages.desktop.previews],
@@ -524,35 +507,20 @@ export function SpiritDesktopWindow({
     sortSessionsNewestFirst(initialSessions),
   );
   const [activeSessionPath, setActiveSessionPath] = useState<string | null>(() =>
-    resolveInitialSessionPath(
-      initialSessions,
-      initialSessionKey ?? (demoVariant === "agentPlan" ? "agent" : "hero"),
-    ),
+    resolveInitialSessionPath(initialSessions, initialSessionKey ?? "hero"),
   );
   const [activeSurface, setActiveSurface] = useState<SurfaceMode>("conversation");
   const [lastNonSettingsSurface, setLastNonSettingsSurface] =
     useState<NonSettingsSurface>("conversation");
   const [settingsTab, setSettingsTab] = useState<SettingsSidebarTab>("basic");
   const [threadSidebarOpen, setThreadSidebarOpen] = useState(() => {
-    if (demoVariant === "agentPlan" || demoVariant === "designMode") {
-      return false;
-    }
-    // Deterministic SSR/client snapshot; viewport adjustments run after mount.
-    return true;
-  });
-  const [workspaceToolsOpen, setWorkspaceToolsOpen] = useState(() => {
-    if (initialWorkspaceToolsOpen !== undefined) {
-      return initialWorkspaceToolsOpen;
-    }
-    if (demoVariant === "agentPlan") {
-      return false;
-    }
     if (demoVariant === "designMode") {
-      return true;
+      return false;
     }
     // Deterministic SSR/client snapshot; viewport adjustments run after mount.
     return true;
   });
+  const [workspaceToolsOpen, setWorkspaceToolsOpen] = useState(initialWorkspaceToolsOpen ?? true);
   const [workspaceToolsWidthPx, setWorkspaceToolsWidthPx] = useState(() =>
     readWorkspaceToolsWidthPx(),
   );
@@ -567,14 +535,6 @@ export function SpiritDesktopWindow({
       ),
     );
   }, []);
-  const [planMode, setPlanMode] = useState(initialPlanMode);
-  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() => ({
-    path: agentDemoCopy.planPath,
-    exists: false,
-    content: "",
-  }));
-  const [planRevealNonce, setPlanRevealNonce] = useState(0);
-  const [planPreviewContent, setPlanPreviewContent] = useState("");
   const [designModeDemoState, setDesignModeDemoState] = useState<DesignModeDemoState>(
     INITIAL_DESIGN_MODE_DEMO_STATE,
   );
@@ -753,17 +713,9 @@ export function SpiritDesktopWindow({
             activeModel={activeModel}
             setActiveModel={setActiveModel}
             onModelEffortSelect={handleModelEffortSelect}
-            planMode={planMode}
-            setPlanMode={setPlanMode}
             demoVariant={demoVariant}
             demoPlaybackActive={demoPlaybackActive}
             demoStaticSnapshot={demoStaticSnapshot}
-            planSnapshot={planSnapshot}
-            planRevealNonce={planRevealNonce}
-            planPreviewContent={planPreviewContent}
-            setPlanSnapshot={setPlanSnapshot}
-            setPlanRevealNonce={setPlanRevealNonce}
-            setPlanPreviewContent={setPlanPreviewContent}
             designModeDemoState={designModeDemoState}
             setDesignModeDemoState={setDesignModeDemoState}
             designModeUserInteractRef={designModeUserInteractRef}
@@ -812,17 +764,9 @@ type SpiritDesktopWindowBodyProps = {
   activeModel: string;
   setActiveModel: (model: string) => void;
   onModelEffortSelect: (ref: ModelRef, effort: ModelEffortSelection) => void;
-  planMode: boolean;
-  setPlanMode: (plan: boolean) => void;
   demoVariant: DemoVariant;
   demoPlaybackActive: boolean;
   demoStaticSnapshot?: "defaultEnd";
-  planSnapshot: PlanSnapshot;
-  planRevealNonce: number;
-  planPreviewContent: string;
-  setPlanSnapshot: Dispatch<SetStateAction<PlanSnapshot>>;
-  setPlanRevealNonce: Dispatch<SetStateAction<number>>;
-  setPlanPreviewContent: Dispatch<SetStateAction<string>>;
   designModeDemoState: DesignModeDemoState;
   setDesignModeDemoState: Dispatch<SetStateAction<DesignModeDemoState>>;
   designModeUserInteractRef: React.MutableRefObject<(() => void) | null>;
@@ -866,17 +810,9 @@ function SpiritDesktopWindowBody({
   activeModel,
   setActiveModel,
   onModelEffortSelect,
-  planMode,
-  setPlanMode,
   demoVariant,
   demoPlaybackActive,
   demoStaticSnapshot,
-  planSnapshot,
-  planRevealNonce,
-  planPreviewContent,
-  setPlanSnapshot,
-  setPlanRevealNonce,
-  setPlanPreviewContent,
   designModeDemoState,
   setDesignModeDemoState,
   designModeUserInteractRef,
@@ -1049,48 +985,24 @@ function SpiritDesktopWindowBody({
                     models={models}
                     catalogHints={MOCK_MODEL_CATALOG_HINTS}
                     activeModel={activeModel}
-                    planMode={planMode}
                     demoVariant={demoVariant}
                     demoPlaybackActive={demoPlaybackActive}
                     demoStaticSnapshot={demoStaticSnapshot}
                     baseToneClassName={contentBaseToneClassName}
                     onModelSelect={setActiveModel}
                     onModelEffortSelect={onModelEffortSelect}
-                    onPlanModeChange={setPlanMode}
-                    {...(demoVariant === "agentPlan"
+                    {...(demoVariant === "designMode"
                       ? {
-                          onPlanReveal: () => {
-                            setPlanSnapshot((current) => ({ ...current, exists: true }));
-                            setPlanRevealNonce((current) => current + 1);
+                          onDesignModeStateChange: (patch: Partial<DesignModeDemoState>) => {
+                            setDesignModeDemoState((current) => ({ ...current, ...patch }));
                           },
-                          onPlanContentUpdate: (content: string) => {
-                            setPlanPreviewContent(content);
-                            setPlanSnapshot((current) => ({ ...current, exists: true, content }));
-                          },
-                          onPlanReset: () => {
-                            setPlanSnapshot((current) => ({
-                              ...current,
-                              exists: false,
-                              content: "",
-                            }));
-                            setPlanPreviewContent("");
-                            setPlanRevealNonce(0);
+                          onDesignModeReset: () => {
+                            setDesignModeDemoState(INITIAL_DESIGN_MODE_DEMO_STATE);
                           },
                           onWorkspaceToolsOpen: () => setWorkspaceToolsOpen(true),
-                          onWorkspaceToolsClose: () => setWorkspaceToolsOpen(false),
+                          designModeUserInteractRef,
                         }
-                      : demoVariant === "designMode"
-                        ? {
-                            onDesignModeStateChange: (patch: Partial<DesignModeDemoState>) => {
-                              setDesignModeDemoState((current) => ({ ...current, ...patch }));
-                            },
-                            onDesignModeReset: () => {
-                              setDesignModeDemoState(INITIAL_DESIGN_MODE_DEMO_STATE);
-                            },
-                            onWorkspaceToolsOpen: () => setWorkspaceToolsOpen(true),
-                            designModeUserInteractRef,
-                          }
-                        : {})}
+                      : {})}
                   />
                 ) : activeSurface === "settings" ? (
                   settingsTab === "models" ? (
@@ -1138,10 +1050,6 @@ function SpiritDesktopWindowBody({
                     open={workspaceToolsOpen}
                     widthPx={workspaceToolsWidthPx}
                     onWidthPxChange={setWorkspaceToolsWidthPx}
-                    plan={demoVariant === "agentPlan" ? planSnapshot : undefined}
-                    planPreviewContent={planPreviewContent}
-                    planRevealNonce={planRevealNonce}
-                    hideFileTree={demoVariant === "agentPlan"}
                     dockMode={demoVariant === "designMode" ? "designMode" : "legacy"}
                     designModeState={demoVariant === "designMode" ? designModeDemoState : undefined}
                     onDesignModeStateChange={

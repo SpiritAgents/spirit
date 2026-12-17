@@ -28,38 +28,6 @@ pub enum InputSuggestionKind {
     FileReference,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MainInputMode {
-    #[default]
-    Agent,
-    Plan,
-    Ask,
-    Debug,
-}
-
-impl MainInputMode {
-    pub const ALL: [Self; 4] = [Self::Agent, Self::Plan, Self::Ask, Self::Debug];
-
-    pub fn agent_mode(self) -> &'static str {
-        match self {
-            Self::Agent => "agent",
-            Self::Plan => "plan",
-            Self::Ask => "ask",
-            Self::Debug => "debug",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "agent" => Some(Self::Agent),
-            "plan" => Some(Self::Plan),
-            "ask" => Some(Self::Ask),
-            "debug" => Some(Self::Debug),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InputSuggestion {
     pub label: String,
@@ -98,7 +66,6 @@ pub struct ContextUsageView {
 pub struct AssistantAuxData {
     pub thinking: Option<String>,
     pub compaction: Option<String>,
-    pub finish_task_notice: Option<String>,
     pub turn_error: Option<bool>,
     pub turn_error_detail: Option<crate::rewind::TurnErrorDetailSnapshot>,
 }
@@ -451,11 +418,9 @@ pub struct ModelPickerItemView {
 pub struct TuiViewModel<'a> {
     pub input: Cow<'a, str>,
     pub input_cursor: usize,
-    pub input_mode: MainInputMode,
     pub shell_mode_active: bool,
     pub pending_image_paths: Cow<'a, [String]>,
     pub pending_mcp_resources: Cow<'a, [PendingMcpResource]>,
-    pub loop_enabled: bool,
     pub approval_level: crate::ports::ApprovalLevel,
     pub history_truncated_before: usize,
     pub messages: Cow<'a, [ThreadMessage]>,
@@ -477,8 +442,6 @@ pub struct TuiViewModel<'a> {
     pub approval_picker_index: usize,
     pub tui_picker_active: bool,
     pub tui_picker_index: usize,
-    pub mode_picker_active: bool,
-    pub mode_picker_index: usize,
     pub thread_picker_active: bool,
     pub thread_picker_index: usize,
     pub thread_picker_sessions: Cow<'a, [crate::ports::ThreadSessionListItem]>,

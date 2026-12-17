@@ -25,7 +25,6 @@ export type WorkspaceFilesDocumentPaneProps = {
   doc: LoadedDoc | null;
   selectedEntry: SelectedEntry;
   workspaceRoot: string;
-  planPath: string;
   selectedEntryKey: string | null;
   selectedPath: string;
   draftText: string;
@@ -63,7 +62,6 @@ export function WorkspaceFilesDocumentPane({
   doc,
   selectedEntry,
   workspaceRoot,
-  planPath,
   selectedEntryKey,
   selectedPath,
   draftText,
@@ -98,10 +96,6 @@ export function WorkspaceFilesDocumentPane({
           <div className="h-full min-h-0 w-full" />
         ) : doc?.status === "error" ? (
           <p className="p-2 text-xs text-destructive/90">{doc.message}</p>
-        ) : doc?.status === "empty" ? (
-          <div className="flex h-full items-center justify-center p-4 text-center text-xs leading-relaxed text-muted-foreground">
-            {t("workspace.planNotCreated")}
-          </div>
         ) : doc?.status === "binary" ? (
           <div className="flex h-full items-center justify-center p-4 text-center text-xs leading-relaxed text-muted-foreground">
             {t("workspace.binaryFileNotSupported")}
@@ -119,7 +113,6 @@ export function WorkspaceFilesDocumentPane({
               api={api}
               selectedEntry={selectedEntry}
               workspaceRoot={workspaceRoot}
-              planPath={planPath}
               draftText={draftText}
               selectedPath={selectedPath}
               useTranslucency={useTranslucency}
@@ -135,11 +128,10 @@ export function WorkspaceFilesDocumentPane({
           ) : (
             <WorkspaceFilesEditorPane
               selectedEntryKey={selectedEntryKey}
-              relativePath={doc.readOnly ? (planPath.split(/[/\\]/).pop() ?? "plan") : doc.subtitle}
+              relativePath={doc.subtitle}
               selectedPath={selectedPath}
               draftText={draftText}
               savedText={savedText}
-              readOnly={doc.readOnly}
               isMarkdownDocument={isMarkdownDocument}
               codeCompletionEnabled={codeCompletionEnabled}
               selectionEnabled={selectionEnabled}

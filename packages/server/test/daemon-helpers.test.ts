@@ -209,8 +209,8 @@ describe("daemon extracted helpers", () => {
         JSON.stringify({
           jsonrpc: "2.0",
           id: 7,
-          method: "host.loadPlanMetadata",
-          params: { workspaceRoot: dir, agentMode: "invalid-mode" },
+          method: "host.loadCliMetadata",
+          params: { workspaceRoot: 42 },
         }),
       );
 
@@ -221,7 +221,6 @@ describe("daemon extracted helpers", () => {
       };
       assert.equal(response.id, 7);
       assert.equal(response.error?.code, JSON_RPC_INVALID_PARAMS);
-      assert.match(response.error?.message ?? "", /invalid agentMode/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

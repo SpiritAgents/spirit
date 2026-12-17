@@ -85,7 +85,6 @@ const APPROVAL_LEVELS = ["default", "bypass-approval"] as const;
 const WEBVIEW_CHANGE_KINDS = ["attached", "state", "destroyed"] as const;
 const WEBVIEW_DOWNLOAD_STATES = ["progressing", "completed", "cancelled", "interrupted"] as const;
 const HOOK_SCOPES = ["user", "workspace"] as const;
-const AGENT_MODES = ["agent", "plan", "ask", "debug"] as const;
 const TRANSLUCENCY_PREFERENCES = ["off", "sidebar", "all"] as const;
 const ACTIVATION_EVENT_SET: ReadonlySet<string> = new Set(
   SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS,
@@ -472,17 +471,10 @@ export function parseArchiveAssistantAux(
     const compaction = optionalStringField(obj, "compaction", `${itemField}.compaction`, {
       nullable: true,
     });
-    const finishTaskNotice = optionalStringField(
-      obj,
-      "finishTaskNotice",
-      `${itemField}.finishTaskNotice`,
-      { nullable: true },
-    );
     return {
       messageIndex,
       ...(thinking !== undefined ? { thinking } : {}),
       ...(compaction !== undefined ? { compaction } : {}),
-      ...(finishTaskNotice !== undefined ? { finishTaskNotice } : {}),
     };
   });
 }
@@ -829,7 +821,6 @@ export function parseChatArchive(raw: unknown, field = "archive"): ChatArchiveWi
           `${field}.backgroundTaskNotifications`,
         )
       : undefined;
-  const loopEnabled = optionalBooleanField(raw, "loopEnabled", `${field}.loopEnabled`);
   const approvalLevel = optionalEnumField(
     raw,
     "approvalLevel",
@@ -860,7 +851,6 @@ export function parseChatArchive(raw: unknown, field = "archive"): ChatArchiveWi
     llmHistory,
     ...(subagentSessions !== undefined ? { subagentSessions } : {}),
     ...(backgroundTaskNotifications !== undefined ? { backgroundTaskNotifications } : {}),
-    ...(loopEnabled !== undefined ? { loopEnabled } : {}),
     ...(approvalLevel !== undefined ? { approvalLevel } : {}),
     ...(nestedAgentsSeen !== undefined ? { nestedAgentsSeen } : {}),
     ...(rawTimeline !== undefined ? { desktopMessageTimeline: rawTimeline } : {}),
@@ -890,7 +880,6 @@ function assertConversationMessageSnapshot(
     const auxObj = requirePlainRecord(obj["aux"], `${field}.aux`);
     optionalStringField(auxObj, "thinking", `${field}.aux.thinking`);
     optionalStringField(auxObj, "compaction", `${field}.aux.compaction`);
-    optionalStringField(auxObj, "finishTaskNotice", `${field}.aux.finishTaskNotice`);
     optionalBooleanField(auxObj, "turnError", `${field}.aux.turnError`);
     if (auxObj["turnErrorDetail"] !== undefined) {
       const detailObj = requirePlainRecord(
@@ -1552,7 +1541,6 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
     "onboardingCompleted",
     `${field}.onboardingCompleted`,
   );
-  const agentMode = optionalEnumField(obj, "agentMode", AGENT_MODES, `${field}.agentMode`);
   const webHost =
     obj["webHost"] !== undefined
       ? parseWebHostConfigUpdate(obj["webHost"], `${field}.webHost`)
@@ -1581,7 +1569,6 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),
     ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
-    ...(agentMode !== undefined ? { agentMode } : {}),
     ...(webHost !== undefined ? { webHost } : {}),
     ...(dreams !== undefined ? { dreams } : {}),
     ...(agents !== undefined ? { agents } : {}),

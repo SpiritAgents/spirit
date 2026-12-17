@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import type {
-  AgentMode,
   BackgroundTaskNotification,
   BackgroundTaskRecord,
   JsonValue,
@@ -26,7 +25,6 @@ import {
   SESSION_REPLY_PENDING_QUESTIONS,
   SESSION_REPLY_TRUST,
   SESSION_RUN_SESSION_START,
-  SESSION_SET_MODE,
   SESSION_SNAPSHOT,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
@@ -41,12 +39,7 @@ import { AcpDaemonConnection } from "./daemon-client.js";
 import type { ServerRpcClient } from "@spiritagent/server/client";
 import type { WorkspaceTrustDecision, WorkspaceTrustRequestPayload } from "./permission-bridge.js";
 import { extractEnabledSkillCatalog, type DaemonCliMetadataSkillResponse } from "./skill-bridge.js";
-import {
-  AVAILABLE_MODES,
-  normalizeModeId,
-  type AcpServerConfig,
-  type AcpSessionState,
-} from "./types.js";
+import { type AcpServerConfig, type AcpSessionState } from "./types.js";
 
 export type StopReason = "end_turn" | "refusal" | "cancelled";
 export type EventSink = (sessionId: string, event: RuntimeEvent<JsonValue>) => void;
@@ -59,8 +52,6 @@ export type TrustRequestSink = (
 export interface SessionSummary {
   sessionId: string;
   workspaceRoot: string;
-  currentMode: AgentMode;
-  modes: typeof AVAILABLE_MODES;
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
 }
 
@@ -161,7 +152,6 @@ export class SessionManager {
   async createSession(
     workspaceRoot: string,
     onEvent: EventSink,
-    initialMode: AgentMode = "agent",
     options?: {
       onTrustRequest?: TrustRequestSink;
     },
@@ -169,7 +159,7 @@ export class SessionManager {
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    const task = this.doCreateSession(workspaceRoot, onEvent, initialMode, options).finally(() => {
+    const task = this.doCreateSession(workspaceRoot, onEvent, options).finally(() => {
       this.creating.delete(task);
     });
     this.creating.add(task);
@@ -179,14 +169,12 @@ export class SessionManager {
   private async doCreateSession(
     workspaceRoot: string,
     onEvent: EventSink,
-    initialMode: AgentMode,
     options?: {
       onTrustRequest?: TrustRequestSink;
     },
   ): Promise<SessionSummary> {
     const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
       workspaceRoot,
-      agentMode: initialMode,
       requireConfiguredModel: true,
     });
     let attached: SessionAttachResult;
@@ -205,7 +193,6 @@ export class SessionManager {
       sessionId: attached.session.sessionId,
       workspaceRoot: attached.session.workspaceRoot,
       workspaceBinding,
-      currentMode: attached.session.agentMode,
       enabledSkillCatalog: [],
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
@@ -223,7 +210,6 @@ export class SessionManager {
     }
     tracked.enabledSkillCatalog = await this.loadSkillCatalog(
       attached.session.workspaceRoot,
-      attached.session.agentMode,
       undefined,
       tracked.workspaceBinding,
     );
@@ -303,7 +289,6 @@ export class SessionManager {
       sessionId: attached.session.sessionId,
       workspaceRoot: attached.session.workspaceRoot,
       workspaceBinding,
-      currentMode: attached.session.agentMode,
       enabledSkillCatalog: [],
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
@@ -321,7 +306,6 @@ export class SessionManager {
     }
     tracked.enabledSkillCatalog = await this.loadSkillCatalog(
       attached.session.workspaceRoot,
-      attached.session.agentMode,
       undefined,
       tracked.workspaceBinding,
     );
@@ -377,14 +361,12 @@ export class SessionManager {
 
   private async loadSkillCatalog(
     workspaceRoot: string,
-    agentMode: AgentMode,
     client?: ServerRpcClient,
     workspaceBinding?: "project" | "none",
   ): Promise<ToolAgentEnabledSkillCatalogEntry[]> {
     try {
       const params = {
         workspaceRoot,
-        agentMode,
         ...(workspaceBinding ? { workspaceBinding } : {}),
       };
       const metadata = client
@@ -578,32 +560,6 @@ export class SessionManager {
     }
   }
 
-  async setSessionMode(sessionId: string, modeId: string): Promise<AgentMode> {
-    const session = this.sessions.get(sessionId);
-    if (!session || session.closing) {
-      throw new Error(`Session ${sessionId} not found`);
-    }
-    const mode = normalizeModeId(modeId);
-    await this.daemon.call(SESSION_SET_MODE, { sessionId, mode });
-    session.currentMode = mode;
-    const seq = (session.workspaceChangeSeq += 1);
-    const catalog = await this.loadSkillCatalog(
-      session.workspaceRoot,
-      mode,
-      undefined,
-      session.workspaceBinding,
-    );
-    if (
-      !this.shuttingDown &&
-      !session.closing &&
-      this.sessions.get(sessionId) === session &&
-      session.workspaceChangeSeq === seq
-    ) {
-      session.enabledSkillCatalog = catalog;
-    }
-    return mode;
-  }
-
   releaseInteractionRequest(
     sessionId: string,
     kind: "approval" | "questions" | "trust",
@@ -730,8 +686,6 @@ export class SessionManager {
     return {
       sessionId: session.sessionId,
       workspaceRoot: session.workspaceRoot,
-      currentMode: session.currentMode,
-      modes: AVAILABLE_MODES,
       enabledSkillCatalog: session.enabledSkillCatalog,
     };
   }
@@ -812,12 +766,7 @@ export class SessionManager {
         const seq = (session.workspaceChangeSeq += 1);
         session.workspaceRoot = workspaceRoot;
         session.workspaceBinding = workspaceBinding;
-        void this.loadSkillCatalog(
-          workspaceRoot,
-          session.currentMode,
-          undefined,
-          workspaceBinding,
-        ).then((catalog) => {
+        void this.loadSkillCatalog(workspaceRoot, undefined, workspaceBinding).then((catalog) => {
           if (
             !this.shuttingDown &&
             !session.closing &&
@@ -923,12 +872,10 @@ export class SessionManager {
             sessionId,
           });
         }
-        const previousMode = session.currentMode;
         const previousWorkspaceRoot = session.workspaceRoot;
         const previousWorkspaceBinding = session.workspaceBinding;
         const nextWorkspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
         session.needsReattach = false;
-        session.currentMode = attached.session.agentMode;
         session.workspaceRoot = attached.session.workspaceRoot;
         session.workspaceBinding = nextWorkspaceBinding;
         if (!isAttachedBusy(attached)) {
@@ -938,11 +885,10 @@ export class SessionManager {
           normalizeComparablePath(attached.session.workspaceRoot) !==
             normalizeComparablePath(previousWorkspaceRoot) ||
           nextWorkspaceBinding !== previousWorkspaceBinding;
-        if ((attached.session.agentMode !== previousMode || workspaceChanged) && !session.closing) {
+        if (workspaceChanged && !session.closing) {
           const seq = (session.workspaceChangeSeq += 1);
           const catalog = await this.loadSkillCatalog(
             session.workspaceRoot,
-            attached.session.agentMode,
             client,
             session.workspaceBinding,
           );

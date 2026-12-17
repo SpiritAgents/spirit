@@ -32,7 +32,6 @@ function rowToken(message: ConversationMessageSnapshot) {
   if (message.tool) return `tool:${message.tool.toolCallId}:${message.tool.phase}`;
   if (message.aux?.thinking) return `thinking:${message.aux.thinking}`;
   if (message.aux?.compaction) return `compaction:${message.aux.compaction}`;
-  if (message.aux?.finishTaskNotice) return `finish:${message.aux.finishTaskNotice}`;
   return `${message.pending ? "pending" : "assistant"}:${message.content}`;
 }
 
@@ -305,44 +304,6 @@ test("built-in tool round-trip keeps interleaved body-tool-body order in one seg
     "tool:find-2:succeeded",
     "assistant:The second call succeeded.",
   ]);
-});
-
-test("finish_task notice clears duplicate completion text instead of adding a second row", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("Hello there");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("Hello! I am Spirit, how can I help you?");
-  timeline.completeActiveAssistantSegment();
-
-  timeline.beginAssistantSegment("continuation");
-  timeline.appendAssistantTextChunk("greeted the user, no follow-up task");
-  timeline.completeActiveAssistantSegment();
-  timeline.materializeFinishTaskNotice(
-    "Task completed: greeted the user, no follow-up task.",
-    "greeted the user, no follow-up task",
-  );
-
-  assert.deepEqual(timeline.toMessages().map(rowToken), [
-    "user:Hello there",
-    "assistant:Hello! I am Spirit, how can I help you?",
-    "finish:Task completed: greeted the user, no follow-up task.",
-  ]);
-});
-
-test("updatePendingAssistantAux preserves finishTaskNotice on assistant text row", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("loop");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("Body content.");
-  timeline.materializeFinishTaskNotice("Task completed: verified each.", "verified each");
-
-  timeline.updatePendingAssistantAux("thinking", "Still reasoning about the reply.");
-
-  assert.equal(
-    timeline.toMessages().find((message) => message.content.includes("Body content."))?.aux
-      ?.finishTaskNotice,
-    "Task completed: verified each.",
-  );
 });
 
 test("materializeCompletedAssistantText does not duplicate before-tools preamble after web search", () => {

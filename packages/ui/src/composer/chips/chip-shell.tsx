@@ -266,21 +266,13 @@ export function ChipIcon({
   );
 }
 
-export function ChipIconSvg({
-  className,
-  children,
-  size = COMPOSER_CHIP_ICON_SIZE_PX,
-}: {
-  className?: string;
-  children: ReactNode;
-  size?: number;
-}) {
+export function ChipIconSvg({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <ChipIcon className={className}>
       <svg
         viewBox="0 0 24 24"
-        width={size}
-        height={size}
+        width={COMPOSER_CHIP_ICON_SIZE_PX}
+        height={COMPOSER_CHIP_ICON_SIZE_PX}
         fill="none"
         stroke="currentColor"
         strokeWidth={1.75}

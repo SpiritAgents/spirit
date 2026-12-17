@@ -34,7 +34,6 @@ import {
 import { Button } from "../button.js";
 import type { SaveLocalImageAs } from "./types.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip.js";
-import type { DesktopAgentMode } from "./agent-mode.js";
 import { ComposerLabelsProvider, useComposerLabels } from "./labels.js";
 import { modelRefsEqual } from "../model-picker/model-ref.js";
 import { selectedModelEffort } from "../model-picker/model-picker-controls.js";
@@ -86,7 +85,6 @@ export type ComposerSurfaceProps = {
   onSegmentsChange(segments: RichSegment[]): void;
   localFileAttachments: readonly ComposerLocalFileAttachmentView[];
   placeholder: string;
-  agentModeChipPlaceholder?: string;
   models: readonly ModelPickerModelProfile[];
   modelsLoaded?: boolean;
   catalogHints?: readonly ModelCatalogHint[];
@@ -95,8 +93,6 @@ export type ComposerSurfaceProps = {
   activeModel: ModelRef;
   /** Last upstream-measured conversation input tokens; absent means unknown. */
   lastInputTokens?: number;
-  agentMode: DesktopAgentMode;
-  loopEnabled: boolean;
   canSend: boolean;
   hasComposerPayload?: boolean;
   canAbort?: boolean;
@@ -115,8 +111,6 @@ export type ComposerSurfaceProps = {
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
   ): void | Promise<boolean>;
-  onAgentModeChange(mode: DesktopAgentMode): void;
-  onLoopEnabledChange?(enabled: boolean): void;
   richInputRef?: RefObject<ComposerRichInputHandle | null>;
   /** Host-injected extra Lexical plugins (e.g. Desktop's Edit-menu command bridge). */
   extraPlugins?: ReactNode;
@@ -133,8 +127,6 @@ export type ComposerSurfaceProps = {
   onDrop?(event: ReactDragEvent<HTMLElement>): void;
   browserElementAttachments?: readonly BrowserElementAttachment[];
   onElementAttachmentsChange?(attachments: BrowserElementAttachment[]): void;
-  agentModeChipDismissed?: boolean;
-  onAgentModeChipDismissChange?(dismissed: boolean): void;
   saveLocalImageAs?: SaveLocalImageAs;
   /** Global-shortcut wiring for the model picker (Desktop Cmd+/ bridge); absent = no registration. */
   modelPickerShortcutTarget?: ModelPickerShortcutTarget;
@@ -170,7 +162,6 @@ export function ComposerSurface({
   onSegmentsChange,
   localFileAttachments,
   placeholder,
-  agentModeChipPlaceholder,
   models,
   modelsLoaded,
   catalogHints,
@@ -178,8 +169,6 @@ export function ComposerSurface({
   providerCatalog,
   activeModel,
   lastInputTokens,
-  agentMode,
-  loopEnabled = false,
   canSend,
   hasComposerPayload,
   canAbort = false,
@@ -192,8 +181,6 @@ export function ComposerSurface({
   onModelModeSelect,
   onModelThinkingEnabledSelect,
   onModelServiceTierSelect,
-  onAgentModeChange,
-  onLoopEnabledChange,
   richInputRef,
   extraPlugins,
   onKeyDown,
@@ -209,8 +196,6 @@ export function ComposerSurface({
   onDrop,
   browserElementAttachments,
   onElementAttachmentsChange,
-  agentModeChipDismissed = false,
-  onAgentModeChipDismissChange,
   saveLocalImageAs,
   modelPickerShortcutTarget,
   useTranslucency = false,
@@ -469,24 +454,13 @@ export function ComposerSurface({
       onSegmentsChange={onSegmentsChange}
       elementAttachments={browserElementAttachments}
       placeholder={placeholder}
-      agentModeChipPlaceholder={agentModeChipPlaceholder}
       readOnly={readOnly}
-      loopEnabled={loopEnabled}
-      loopChipLabel={labels.loopChip}
-      agentMode={agentMode}
-      planChipLabel={labels.planChip}
-      workspacePlanChipLabel={labels.workspacePlanChip}
-      askChipLabel={labels.askChip}
       extraPlugins={extraPlugins}
       compactSingleLine={isSingleLinePill}
       onContentEditableElementChange={
         adaptivePillEnabled ? handleContentEditableElementChange : undefined
       }
       onElementAttachmentsChange={(atts) => onElementAttachmentsChange?.(atts)}
-      onLoopEnabledChange={onLoopEnabledChange}
-      onAgentModeChange={onAgentModeChange}
-      agentModeChipDismissed={agentModeChipDismissed}
-      onAgentModeChipDismissChange={onAgentModeChipDismissChange}
       // Lexical's contenteditable surface emits HTMLDivElement events while the shared composer props accept HTMLTextAreaElement events.
       onPaste={(e) => onPaste?.(e as unknown as ReactClipboardEvent<HTMLTextAreaElement>)}
       onKeyDown={(e) => {

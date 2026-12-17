@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### 執行時與模式
 
 - **回合狀態機（Turn machine）** — 串流助手輸出、工具輪次、上下文壓縮，以及上下文用量追蹤。
-- **智慧體 / Plan / Ask / Debug 模式** — 完整工具存取、僅規劃工作流、在契約層剝離編輯工具的唯讀問答，或基於日誌埋點假設的結構化除錯。
 - **子智慧體（Subagents）** — `subagent` 將聚焦任務委派給子執行，子執行擁有獨立工具面。
-- **迴圈控制** — 啟用多任務式迴圈時，可選 `finish_task`。
 - **可回退的歷史** — 訊息封存格式便於宿主側回滾並重新提交。
 
 ### 模型傳輸層
@@ -97,7 +95,7 @@ Agent Core 在統一執行時背後路由多種推理傳輸層：
 - **Shell** — `shell`，由宿主控制審批
 - **Web** — `web_fetch`；搜尋透過提供商工具或已設定的宿主搜尋實現
 - **委派** — `subagent`
-- **規劃** — `create_plan`，工作階段 TODO 工具（`todo_list`、`todo_write`）
+- **規劃** — 工作階段 TODO 工具（`todo_list`、`todo_write`）
 - **多模態** — `generate_image`、`generate_video`
 - **Dreams** — `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`，用於工作區記憶摘要
 - **LSP** — 編輯後展示語言伺服器診斷資訊
@@ -109,7 +107,6 @@ Agent Core 決定模型如何「看見」專案上下文：
 - **Rules** — `AGENTS.md`、`.spirit/AGENTS.md` 與使用者規則槽位合併進 system 段落。
 - **Skills** — 目錄與啟用 Skill 注入；宿主在磁碟上探索檔案。
 - **MCP** — Model Context Protocol 用戶端、註冊表，以及 tool/resource/prompt 橋接。
-- **模式提示詞** — 智慧體、Plan、Ask、Debug 邊界約束，不在 system 文字中重複列舉工具。
 
 ### 品質與評估
 
@@ -134,7 +131,7 @@ Agent Core 決定模型如何「看見」專案上下文：
 [`packages/acp-server`](../packages/acp-server) 是一個薄適配層，透過 stdio / ndJSON 將 Spirit 以 [Agent Client Protocol](https://agentclientprotocol.com)（ACP）伺服器的形式對外暴露。任何相容 ACP 的編輯器 — 如 **Zed** 或 **JetBrains Junie** — 都可以直接接入 Spirit 作為其 AI 編碼引擎，無需客製整合。
 
 - **Terminal Auth** — `initialize` 宣告 `type: "terminal"` 認證方式；用戶端可 spawn `spirit-acp --setup` 進行互動式 provider 設定，隨後 `authenticate`，再 `session/new`。
-- **協議表面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`、`session/set_mode`。
+- **協議表面** — `initialize`、`authenticate`、`logout`、`session/new`、`session/prompt`、`session/cancel`、`session/close`。
 - **串流與思考** — 即時 `agent_message_chunk` 串流輸出，以及 `agent_thought_chunk` 用於模型推理過程展示。
 - **權限橋接** — 透過 ACP `request_permission` 進行工具審批，支援 allow-once / always-allow / reject 選項。
 - **Slash 命令** — 工作區與使用者級 Skills 透過 `available_commands_update` 註冊為命令；輸入 `/skill-name` 即可啟用 Skill 並將其指令注入系統提示詞。

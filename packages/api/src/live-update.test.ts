@@ -24,7 +24,6 @@ function makeConversation(overrides: Partial<ConversationSnapshot> = {}): Conver
   return {
     revision: 1,
     messages: [],
-    loopEnabled: false,
     approvalLevel: "default",
     pendingImagePaths: [],
     pendingMcpResources: [],

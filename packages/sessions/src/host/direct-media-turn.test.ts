@@ -112,7 +112,6 @@ function createDirectMediaHarness(harnessConfig = config) {
     archiveHistory: [],
     messages: [],
     messageTimeline: timeline,
-    loopEnabled: false,
     archiveSubagentSessions: [],
     persisted: createPersistedSessionState(),
     runtime: {

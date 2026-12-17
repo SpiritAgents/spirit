@@ -13,9 +13,7 @@ import {
   type JsonValue,
   type LlmMessage,
   type LlmProviderToolContentPart,
-  type AgentMode,
   type ToolCallRequest,
-  normalizeAgentMode,
 } from "./ports.js";
 import type { ToolAgentMcpToolCatalogSnapshot } from "./mcp/types.js";
 import {
@@ -40,8 +38,6 @@ const SPIRIT_CONTEXT_BLOCK_TAGS = [
   LLM_CONTEXT_TAGS.rules,
   LLM_CONTEXT_TAGS.skills_catalog,
   LLM_CONTEXT_TAGS.mcp_catalog,
-  LLM_CONTEXT_TAGS.agent_mode,
-  LLM_CONTEXT_TAGS.loop_mode,
   LLM_CONTEXT_TAGS.attribution,
   LLM_CONTEXT_TAGS.extensions,
   LLM_CONTEXT_TAGS.dreams,
@@ -225,12 +221,6 @@ export interface ToolAgentActiveSkill {
   resourcesTruncated: boolean;
 }
 
-export interface ToolAgentPlanMetadata {
-  path: string;
-  exists: boolean;
-  agentMode?: AgentMode;
-}
-
 export interface ToolAgentExtensionSystemPrompt {
   extensionId: string;
   extensionName: string;
@@ -343,12 +333,10 @@ export function buildToolAgentMessages(input: {
   mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot;
   model: string;
   providerId?: string;
-  planMetadata?: ToolAgentPlanMetadata;
   extensionSystemPrompts?: ToolAgentExtensionSystemPrompt[];
   dreamsContextText?: string;
   basicInfo?: ToolAgentBasicInfo;
   hostUiPromptSection?: string;
-  loopEnabled?: boolean;
   attribution?: ToolAgentAttributionFlags;
   webFetchEnabled?: boolean;
 }): JsonValue[] {
@@ -357,8 +345,6 @@ export function buildToolAgentMessages(input: {
     input.enabledSkillCatalog ?? [],
   );
   const mcpCatalogSystemMessage = buildMcpCatalogSystemMessage(input.mcpToolCatalog);
-  const agentModeSystemMessage = buildAgentModeSystemMessage(input.planMetadata);
-  const loopModeSystemMessage = buildLoopModeSystemMessage(input.loopEnabled);
   const attributionSystemMessage = buildAttributionSystemMessage(input.attribution);
   const extensionsSystemMessage = buildExtensionsSystemMessage(input.extensionSystemPrompts ?? []);
   const dreamsSystemMessage = buildDreamsSystemMessage(input.dreamsContextText);
@@ -366,16 +352,13 @@ export function buildToolAgentMessages(input: {
 
   // Order sections from most static to most dynamic to maximize KV prefix cache hits:
   // 1. Static host/workspace instructions (UI guidance, rules, skills catalog, attribution, extensions)
-  // 2. Session-toggleable modes (agent mode, loop mode)
-  // 3. Volatile runtime context (basic info, dreams, dynamic MCP/tool catalog)
+  // 2. Volatile runtime context (basic info, dreams, dynamic MCP/tool catalog)
   const orderedSections = [
     input.hostUiPromptSection,
     rulesSystemMessage,
     skillsCatalogSystemMessage,
     attributionSystemMessage,
     extensionsSystemMessage,
-    agentModeSystemMessage,
-    loopModeSystemMessage,
     basicInfoSystemMessage,
     dreamsSystemMessage,
     mcpCatalogSystemMessage,
@@ -846,84 +829,6 @@ export function buildMcpCatalogSystemMessage(
   }
 
   return wrapLlmContextBlock(LLM_CONTEXT_TAGS.mcp_catalog, lines.join("\n"));
-}
-
-export function buildAgentModeSystemMessage(planMetadata?: ToolAgentPlanMetadata): string {
-  const agentMode = normalizeAgentMode(planMetadata);
-  const lines = [`You are in ${agentModeLabel(agentMode)} mode.`, ""];
-
-  if (agentMode === "plan") {
-    lines.push(
-      "Clarify the user's goal and scope as needed, then investigate the workspace and prepare an actionable implementation plan. Explain the key decisions and trade-offs for the user to review. Implementation begins after the user approves the plan.",
-    );
-  } else if (agentMode === "ask") {
-    lines.push(
-      "Help read-only. Only call tools that are available in this request. If the user wants edits or execution, ask them to switch to Agent mode.",
-    );
-  } else if (agentMode === "debug") {
-    lines.push(
-      "When the user reports a bug, do not attempt a fix immediately. Instead:",
-      "",
-      "1. Propose hypotheses about the root cause, ranked by likelihood.",
-      "2. Insert structured log points in the relevant source code to test each hypothesis.",
-      "",
-      `Each log point should append one NDJSON line to a file under ${product.workspaceDataFolderName}/logs/ at runtime:`,
-      `- Directory: ${product.workspaceDataFolderName}/logs/ under the workspace root`,
-      "- Filename: kebab-case (e.g. auth-retry-failure.json)",
-      "- Format: NDJSON (one JSON object per line)",
-      "- Required fields:",
-      '  - "hypotheses": array of hypotheses being tested',
-      '  - "message": short header describing what this log captures',
-      '  - "data": evidence source (stack traces, variable snapshots, timing, etc.)',
-      "",
-      'Wrap every debug log insertion in a collapsible region named "agent log"',
-      "(e.g. // #region agent log … // #endregion in JS/TS; use the language's",
-      "equivalent elsewhere). Remove entire regions after the bug is verified fixed.",
-      "",
-      '3. After inserting log points, tell the user the reproduction steps and ask them to reply "resolved" or "still reproducing".',
-      "   - If resolved: remove the log points and confirm.",
-      "   - If still reproducing: read the log files, analyze evidence, refine hypotheses, and continue.",
-    );
-  } else {
-    lines.push(
-      "Handle the user's requests efficiently, professionally, and carefully—including analysis, edits, shell commands, and verification when appropriate.",
-    );
-  }
-
-  return wrapLlmContextBlock(LLM_CONTEXT_TAGS.agent_mode, lines.join("\n"));
-}
-
-function agentModeLabel(agentMode: AgentMode): string {
-  switch (agentMode) {
-    case "plan":
-      return "Plan";
-    case "ask":
-      return "Ask";
-    case "debug":
-      return "Debug";
-    default:
-      return "Agent";
-  }
-}
-
-export function buildLoopModeSystemMessage(loopEnabled?: boolean): string | undefined {
-  if (loopEnabled !== true) {
-    return undefined;
-  }
-
-  return wrapLlmContextBlock(
-    LLM_CONTEXT_TAGS.loop_mode,
-    [
-      "Loop mode is enabled.",
-      "Do not end the conversation until you are confident that the user's task is fully complete.",
-      "Ordinary assistant replies do not stop the loop; keep working, calling tools, and verifying results until the task is done.",
-      "Call `await tools.finish_task({})` inside `execute` only when no further work is needed.",
-    ].join("\n"),
-  );
-}
-
-export function hasLoopModeSystemMessage(content: string): boolean {
-  return includesLlmContextBlock(content, LLM_CONTEXT_TAGS.loop_mode);
 }
 
 export function buildAttributionSystemMessage(

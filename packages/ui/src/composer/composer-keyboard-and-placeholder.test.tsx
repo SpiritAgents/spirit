@@ -20,10 +20,6 @@ const TEST_COMPOSER_LABELS: ComposerLabels = {
   abort: "Stop",
   enqueueWhileBusy: "Queue",
   sendEnterKeyAriaLabel: "Enter",
-  loopChip: "Loop",
-  planChip: "Plan",
-  workspacePlanChip: "Plan",
-  askChip: "Ask",
   addContext: "Add Context",
   files: "Files",
   mentions: "Mentions",
@@ -213,14 +209,11 @@ describe("Composer keyboard and placeholder behavior", () => {
                 placeholder="Ask a detailed question"
                 models={[]}
                 activeModel={{ providerId: "", name: "" }}
-                agentMode="agent"
-                loopEnabled={false}
                 canSend
                 busy={false}
                 onSubmit={onSubmit}
                 onModelSelect={() => {}}
                 onModelEffortSelect={() => {}}
-                onAgentModeChange={() => {}}
               />
             </ComposerLabelsProvider>
           </ModelPickerLabelsProvider>
@@ -271,14 +264,11 @@ describe("Composer keyboard and placeholder behavior", () => {
                 placeholder="Type a message"
                 models={[]}
                 activeModel={{ providerId: "", name: "" }}
-                agentMode="agent"
-                loopEnabled={false}
                 canSend={false}
                 busy={false}
                 onSubmit={() => {}}
                 onModelSelect={() => {}}
                 onModelEffortSelect={() => {}}
-                onAgentModeChange={() => {}}
                 onDragOver={(event) => {
                   event.preventDefault();
                 }}

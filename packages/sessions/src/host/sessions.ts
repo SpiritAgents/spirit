@@ -20,7 +20,6 @@ import type {
   SessionListItem,
 } from "@spiritagent/api/types";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
-import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions/plans";
 import type { ModelRef } from "@spiritagent/config";
 import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { QueuedUserTurn } from "./message-queue.js";
@@ -64,10 +63,8 @@ export interface RestoredSessionState {
   sessionKind: StoredSessionKind;
   /** Split pane a side chat belongs to. */
   paneId?: string;
-  loopEnabled: boolean;
   approvalLevel: ApprovalLevel;
   activeModel?: ModelRef;
-  activePlanPath?: string;
   pinnedAtUnixMs?: number;
   contextUsage?: ConversationContextUsageSnapshot;
   subagentDesktopMessagesBySessionId?: Map<string, ConversationMessageSnapshot[]>;
@@ -123,7 +120,6 @@ export function restoreEphemeralSessionState(record: EphemeralSessionRecord): Re
     archiveSubagentSessions: [],
     rewindableMessageIds: [],
     sessionKind: "default",
-    loopEnabled: false,
     approvalLevel: "default",
   };
 }
@@ -167,8 +163,6 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
   const messages = timeline.length
     ? timelinePersistedSnapshotToMessages(timeline)
     : cloneConversationMessages(document.projectedMessages ?? []);
-  const activePlanPath =
-    document.activePlanPath?.trim() || extractActivePlanPathFromLlmHistory(document.llmHistory);
   const clientState = (document.clientState ?? {}) as SessionClientState;
   const contextUsage = normalizeContextUsageSnapshot(clientState.contextUsage);
   const subagentTimelines = document.subagentDesktopTimelines as Record<
@@ -192,13 +186,11 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
     ...(typeof clientState.paneId === "string" && clientState.paneId
       ? { paneId: clientState.paneId }
       : {}),
-    loopEnabled: document.loopEnabled,
     approvalLevel: normalizeApprovalLevel(document.approvalLevel),
     workLocation: document.workLocation ?? "local",
     ...(document.worktreePath ? { worktreePath: document.worktreePath } : {}),
     ...(document.worktreeBranch ? { worktreeBranch: document.worktreeBranch } : {}),
     ...(document.activeModel ? { activeModel: document.activeModel } : {}),
-    ...(activePlanPath ? { activePlanPath } : {}),
     ...(document.pinnedAtUnixMs ? { pinnedAtUnixMs: document.pinnedAtUnixMs } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(Object.keys(subagentTimelines).length > 0
@@ -275,7 +267,6 @@ export function buildArchiveAssistantAuxFromConversation(
         messageIndex: index,
         ...(message.aux.thinking ? { thinking: message.aux.thinking } : {}),
         ...(message.aux.compaction ? { compaction: message.aux.compaction } : {}),
-        ...(message.aux.finishTaskNotice ? { finishTaskNotice: message.aux.finishTaskNotice } : {}),
       },
     ];
   });

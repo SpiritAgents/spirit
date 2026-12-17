@@ -214,16 +214,13 @@ export function useConversationPaneController({
     },
     [processGroupManualOpenKey, setProcessGroupManualOpen],
   );
-  const { openEditorFile, openWorkspacePlan } = workspaceTools;
+  const { openEditorFile } = workspaceTools;
   const onOpenReadFile = useCallback(
     (target: EditorFileTarget) => {
       openEditorFile(target);
     },
     [openEditorFile],
   );
-  const onOpenPlan = useCallback(() => {
-    openWorkspacePlan();
-  }, [openWorkspacePlan]);
   const { forkSession } = runtime;
   const onForkMessage = useCallback(
     (message: ConversationMessageSnapshot, listIndex: number) => {
@@ -261,7 +258,6 @@ export function useConversationPaneController({
       ? undefined
       : conversation.handleOpenSubagentViewer,
     onOpenReadFile,
-    onOpenPlan,
     onStartMessageRewind: messageRewind.startMessageRewind,
     onForkMessage,
     onSubmitMessageRewind: messageRewind.submitMessageRewind,
@@ -270,7 +266,6 @@ export function useConversationPaneController({
     onRewindPaste: messageRewind.handleRewindComposerPaste,
     onRewindDragOver: messageRewind.handleRewindComposerDragOver,
     onRewindDrop: messageRewind.handleRewindComposerDrop,
-    onComposerAgentModeChange: composer.handleComposerAgentModeChange,
   };
 
   const composerDock: ComposerDockSectionProps = {
@@ -315,7 +310,6 @@ export function useConversationPaneController({
     onDismissSlashSuggestions: composer.dismissSlashSuggestions,
     composerCursorCodeUnits: composer.composerCursorCodeUnits,
     composerPlaceholder: composer.composerPlaceholder,
-    composerAgentModeChipPlaceholder: composer.composerAgentModeChipPlaceholder,
     composerCanSend: composer.composerCanSend,
     composerHasPayload: composer.composerHasPayload,
     composerBusy: composer.composerBusy,
@@ -323,7 +317,6 @@ export function useConversationPaneController({
     composerBrowserElementAttachments: composer.composerBrowserElementAttachments,
     onComposerBrowserElementAttachmentsChange: composer.setComposerBrowserElementAttachments,
     onSubmitComposerMessage: composer.submitComposerMessage,
-    onComposerAgentModeChange: composer.handleComposerAgentModeChange,
     composerRichInputRef: composer.composerRichInputRef,
     onMessageQuoteAddToThread: composer.handleMessageQuoteAddToThread,
     onComposerKeyDown: composer.handleComposerKeyDown,

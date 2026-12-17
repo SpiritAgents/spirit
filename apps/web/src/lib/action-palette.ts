@@ -11,20 +11,18 @@ const en = defaultResources["en-US"].translation;
 
 export type ActionPaletteTranslate = (key: string) => string;
 
-export type ActionPaletteGroup = "thread" | "mode" | "workspace" | "appearance";
+export type ActionPaletteGroup = "thread" | "workspace" | "appearance";
 
 export type ActionPaletteView = "root" | "appearance" | "locale" | "tasks";
 
 export const ACTION_PALETTE_GROUP_ORDER: readonly ActionPaletteGroup[] = [
   "thread",
-  "mode",
   "workspace",
   "appearance",
 ] as const;
 
 export const ACTION_PALETTE_GROUP_LABEL_KEYS: Record<ActionPaletteGroup, string> = {
   thread: "actionPalette.group.thread",
-  mode: "actionPalette.group.mode",
   workspace: "actionPalette.group.workspace",
   appearance: "actionPalette.group.appearance",
 };
@@ -87,7 +85,7 @@ export type TaskOptionActionPaletteItem = {
 };
 
 export type SlashActionPaletteItem = SkillSlashSuggestion & {
-  group: "thread" | "mode";
+  group: "thread";
 };
 
 export type ActionPaletteItem =
@@ -128,17 +126,11 @@ const TASK_MENU_ITEM: TaskMenuActionPaletteItem = {
   labelKey: "actionPalette.runTask",
 };
 
-const MODE_SLASH_KINDS = new Set<SkillSlashSuggestion["kind"]>(["loop", "plan", "ask", "debug"]);
-
-function slashPaletteGroup(kind: SkillSlashSuggestion["kind"]): "thread" | "mode" {
-  return MODE_SLASH_KINDS.has(kind) ? "mode" : "thread";
-}
-
 const ROOT_ITEMS: ActionPaletteItem[] = [
   NEW_THREAD_ITEM,
   ...STATIC_SLASH_COMMANDS.map((command): SlashActionPaletteItem => ({
     ...command,
-    group: slashPaletteGroup(command.kind),
+    group: "thread",
   })),
   APPEARANCE_MENU_ITEM,
   LOCALE_MENU_ITEM,
@@ -356,10 +348,6 @@ export function isSlashActionPaletteItem(item: ActionPaletteItem): item is Slash
     item.kind === "compact" ||
     item.kind === "fork" ||
     item.kind === "side-chat" ||
-    item.kind === "loop" ||
-    item.kind === "plan" ||
-    item.kind === "ask" ||
-    item.kind === "debug" ||
     item.kind === "skill"
   );
 }

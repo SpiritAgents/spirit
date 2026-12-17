@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
-  buildAgentModeSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamsSystemMessage,
   buildExtensionsSystemMessage,
@@ -63,7 +62,7 @@ import {
   type SubmitUserTurnAfterInitializedOptions,
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
-import { loadConfig, loadHostMetadata, saveConfig } from "@spiritagent/sessions/host/storage";
+import { loadConfig } from "@spiritagent/sessions/host/storage";
 import { WorkspaceTasksTrustPromptQueue } from "@spiritagent/sessions/host/tasks-trust-prompt";
 import {
   startWorktreeBootstrapTurnCommand,
@@ -215,34 +214,6 @@ export class ConversationController {
     }
   }
 
-  async submitStartImplementing(): Promise<DesktopSnapshot> {
-    return this.ctx.runSerialized(async () => {
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const runtime = this.ctx.requireRuntime();
-      if (
-        runtime.isBusy() ||
-        runtime.currentPendingApproval() ||
-        runtime.currentPendingQuestions()
-      ) {
-        throw new Error(i18n.t("error.runtimeBusy"));
-      }
-
-      const state = this.ctx.requireState();
-      const bundle = this.ctx.activeBundle();
-      if ((state.config.agentMode ?? "agent") !== "agent") {
-        state.config.agentMode = "agent";
-        await saveConfig(state.config);
-        state.metadata = await loadHostMetadata(state.workspaceRoot, "agent", {
-          activePlanPath: bundle.activePlanPath,
-          workspaceBinding: state.workspaceBinding,
-        });
-      }
-      return this.submitUserTurnAfterInitialized(i18n.t("workspace.startImplementing"), {
-        startImplementing: true,
-      });
-    });
-  }
-
   async compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
@@ -315,7 +286,6 @@ export class ConversationController {
           const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
             toolExecutor.mcpToolCatalogSnapshot(),
           );
-          const agentModeSystemPrompt = buildAgentModeSystemMessage(state.metadata.planMetadata);
           const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
           const dreamsSystemPrompt = buildDreamsSystemMessage(
             await buildDreamContextText({
@@ -353,7 +323,6 @@ export class ConversationController {
               ...(mcpCatalogSystemPrompt === undefined
                 ? {}
                 : { mcpCatalog: mcpCatalogSystemPrompt }),
-              agentMode: agentModeSystemPrompt,
               ...(extensionsSystemPrompt === undefined
                 ? {}
                 : { extensions: extensionsSystemPrompt }),
@@ -462,25 +431,6 @@ export class ConversationController {
         throw error;
       }
     }, "submit-user-turn");
-  }
-
-  async setLoopEnabled(enabled: boolean, sessionId?: string): Promise<DesktopSnapshot> {
-    return this.ctx.runSerialized(async () => {
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const targetSessionId = sessionId?.trim();
-      const bundle = targetSessionId
-        ? this.ctx.sessionRegistry.get(targetSessionId)
-        : this.ctx.activeBundle();
-      if (!bundle) {
-        throw new Error("Session not found.");
-      }
-      bundle.loopEnabled = enabled;
-      const toolExecutor = await this.ctx.runtime.ensureToolExecutor(bundle);
-      toolExecutor.setLoopToolExposure(enabled);
-      bundle.runtime?.setLoopEnabled(enabled);
-      await this.ctx.runtime.persistSessionBundle(bundle);
-      return this.ctx.runtime.buildSnapshot();
-    });
   }
 
   async setApprovalLevel(

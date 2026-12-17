@@ -40,25 +40,6 @@ test("closed tracked files tab falls back to same-path tab or new reveal", () =>
   );
 });
 
-test("plan-flagged file chips open the Plan tab regardless of runtime plan state", () => {
-  assert.deepEqual(
-    resolveComposerChipNavigate(
-      { kind: "workspaceFile", path: "plans/test.md", isPlan: true },
-      env(),
-    ),
-    { navigable: true, action: { type: "open-plan" } },
-  );
-  // Without the flag the same path is an ordinary file reference.
-  const decision = resolveComposerChipNavigate(
-    { kind: "workspaceFile", path: "plans/test.md" },
-    env(),
-  );
-  assert.deepEqual(decision, {
-    navigable: true,
-    action: { type: "reveal-workspace-path", relativePath: "plans/test.md" },
-  });
-});
-
 test("PR chips route their URL and source tab through the generic extension dispatcher", () => {
   const target = {
     kind: "prDiff",

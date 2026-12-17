@@ -48,9 +48,9 @@ describe("composer chip navigate meta parser", () => {
     for (const kind of NAVIGABLE_COMPOSER_CHIP_KINDS) {
       expect(isNavigableComposerChipKind(kind)).toBe(true);
     }
-    expect(isNavigableComposerChipKind("plan")).toBe(false);
 
-    const original = [{ kind: "workspaceFile" as const, sourceTabId: "tab-1", isPlan: true }];
+    expect(isNavigableComposerChipKind("unknown")).toBe(false);
+    const original = [{ kind: "workspaceFile" as const, sourceTabId: "tab-1" }];
     const cloned = cloneChipNavigateMeta(original);
     expect(cloned).toEqual(original);
     expect(cloned[0]).not.toBe(original[0]);
@@ -70,11 +70,9 @@ describe("composer chip navigate meta parser", () => {
       {
         kind: "workspaceFile",
         sourceTabId: "  tab-9  ",
-        isPlan: true,
       },
       {
         kind: "messageQuote",
-        isPlan: true,
         quoteSessionId: "  sess-7  ",
         quoteMessageId: 42,
         quoteOrigin: "side-chat",
@@ -88,7 +86,7 @@ describe("composer chip navigate meta parser", () => {
     ]);
 
     expect(parsed).toEqual([
-      { kind: "workspaceFile", sourceTabId: "tab-9", isPlan: true },
+      { kind: "workspaceFile", sourceTabId: "tab-9" },
       {
         kind: "messageQuote",
         quoteSessionId: "sess-7",

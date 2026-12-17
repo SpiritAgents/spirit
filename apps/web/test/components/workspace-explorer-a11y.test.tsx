@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("WorkspaceFilesExplorerToolbar accessibility", () => {
-  test("labels the Markdown view-mode radiogroup and applies a focus ring to Start Implementing", () => {
+  test("labels the Markdown view-mode radiogroup", () => {
     render(
       <UiTestProviders>
         <TooltipProvider>
@@ -32,10 +32,6 @@ describe("WorkspaceFilesExplorerToolbar accessibility", () => {
             markdownViewMode="preview"
             onToggleMarkdownViewMode={vi.fn()}
             docReady
-            docReadOnly={false}
-            showStartImplementing
-            startImplementingDisabled={false}
-            onStartImplementing={vi.fn()}
           />
         </TooltipProvider>
       </UiTestProviders>,
@@ -43,9 +39,6 @@ describe("WorkspaceFilesExplorerToolbar accessibility", () => {
 
     const radioGroup = screen.getByRole("radiogroup", { name: "Markdown View Mode" });
     expect(radioGroup).toBeTruthy();
-
-    const startButton = screen.getByRole("button", { name: "Start Implementing" });
-    expect(startButton.className).toContain("focus-visible:ring-2");
   });
 });
 

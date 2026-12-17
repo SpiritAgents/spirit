@@ -409,7 +409,6 @@ describe("SessionManager", () => {
         assistantAux: [],
         llmHistory: [],
         subagentSessions: [],
-        loopEnabled: false,
       });
       assert.equal(manager.getDesktopTimeline(created.sessionId), null);
 

@@ -17,10 +17,8 @@ import {
   runSessionStartHookAndApply,
   truncateHistoryForCompaction,
   truncateToolAgentStateForContextRetry,
-  type AgentMode,
   type AgentRuntimeOptions,
   type ChatArchive,
-  type HostToolDescriptionHint,
   type JsonValue,
   type McpService,
   type ProviderRuntimeConfig,
@@ -35,11 +33,7 @@ import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { ModelRef } from "@spiritagent/config";
-import {
-  createNestedAgentsTracker,
-  extractActivePlanPathFromLlmHistory,
-  parseCreatePlanPathFromToolOutput,
-} from "@spiritagent/instructions";
+import { createNestedAgentsTracker } from "@spiritagent/instructions";
 import { createHostMcpService } from "@spiritagent/mcp";
 import type { EffortToken } from "@spiritagent/provider";
 import {
@@ -131,8 +125,6 @@ export interface ServerRuntimeOptions {
   includeWorkspaceScope?: boolean;
   /** Explicit per-session gate for workspace-scoped hooks (`false` skips without prompting). */
   allowWorkspaceHooks?: boolean;
-  agentMode?: AgentMode;
-  activePlanPath?: string;
   sessionKind?: ServerSessionKind;
   origin?: StoredSessionOrigin;
   subagentSessionDelegate?: import("@spiritagent/agent-core").SubagentSessionDelegate;
@@ -160,11 +152,6 @@ export interface ServerRuntimeOptions {
    */
   hostUiPromptSection?: string;
   /**
-   * Host-contributed, tool-targeted description hints (e.g. Desktop Mermaid on
-   * create_plan content). Merged into tool definitions by agent-core.
-   */
-  hostToolDescriptionHints?: HostToolDescriptionHint[];
-  /**
    * Optional `<basic_info>` host override (e.g. Web + page URL).
    * When omitted, derived from the session's ClientKind via the session manager.
    */
@@ -191,13 +178,8 @@ interface ServerRuntimeBindings {
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
   /** Mutable array reference — turn handlers read it, slash activation mutates it. */
   activeSkills: ToolAgentActiveSkill[];
-  setAgentMode: (mode: AgentMode) => Promise<void>;
   setApprovalLevel: (level: ApprovalLevel) => void;
   approvalLevelSnapshot: () => ApprovalLevel;
-  agentModeSnapshot: () => AgentMode;
-  activePlanPathSnapshot: () => string | undefined;
-  setActivePlanPath: (path?: string) => void;
-  setLoopEnabled: (enabled: boolean) => void;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
   /** Re-read saved attribution preferences and subagent model selectors before a foreground turn. */
@@ -206,8 +188,8 @@ interface ServerRuntimeBindings {
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
   /** sessionEnd hook (switch/close). */
   runSessionEnd: (reason: "abort" | "switch" | "close") => Promise<void>;
-  /** Re-run rules/skills/plan discovery (mode switch or file changes). */
-  reloadHostMetadata: (mode: AgentMode) => Promise<void>;
+  /** Re-run rules/skills discovery. */
+  reloadHostMetadata: () => Promise<void>;
   /** Export api messages + request trace + assembled system prompts. */
   exportState: () => Promise<unknown>;
   /**
@@ -240,7 +222,6 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
     options: ServerRuntimeOptions,
     reconfigureOptions?: {
       allowWhileBusy?: boolean;
-      preserveActivePlanPath?: boolean;
       beforeReplace?: () => void;
     },
   ): Promise<ServerRuntimeResult>;
@@ -320,7 +301,6 @@ export async function createServerRuntime(
         // so SessionStore.writeHistory can hit its per-entry hash cache in O(delta).
         llmHistory: [...result.runtime.history()],
         subagentSessions: [...result.runtime.childSessionArchives()],
-        loopEnabled: result.runtime.loopEnabled(),
         ...(nestedAgentsSeen && Object.keys(nestedAgentsSeen).length > 0
           ? { nestedAgentsSeen }
           : {}),
@@ -328,11 +308,9 @@ export async function createServerRuntime(
     };
     const persist = async (state: { initialized?: boolean } = {}): Promise<void> => {
       initialized ||= state.initialized === true || result.runtime.history().length > 0;
-      const activePlanPath = result.activePlanPathSnapshot();
       sessionStore.save({
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
-        agentMode: result.agentModeSnapshot(),
         ...(result.title ? { title: result.title } : {}),
         ...(modelRef ? { modelRef } : {}),
         kind: sessionKind,
@@ -341,7 +319,6 @@ export async function createServerRuntime(
         workLocation: result.workLocation,
         ...(result.worktreePath ? { worktreePath: result.worktreePath } : {}),
         ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
-        ...(activePlanPath ? { activePlanPath } : {}),
         initialized,
         archive: buildArchiveForPersistence(),
         presentation: presentation.snapshot(),
@@ -379,24 +356,10 @@ export async function createServerRuntime(
       onEvent,
       sessionKind,
       ...(modelRef ? { modelRef } : {}),
-      ...(saved ? { agentMode: saved.agentMode } : {}),
-      ...(saved?.activePlanPath ? { activePlanPath: saved.activePlanPath } : {}),
     });
     executors.add(prepared.toolExecutor);
     ownedDisposables.add(prepared.disposeOwnedResources);
     let activeDisposeOwnedResources = prepared.disposeOwnedResources;
-    let planClearHistoryIndex = 0;
-    const planHistoryState: PlanHistoryWatermarkState = {
-      getClearHistoryIndex: (historyLength) => {
-        if (historyLength < planClearHistoryIndex) {
-          planClearHistoryIndex = 0;
-        }
-        return planClearHistoryIndex;
-      },
-      markClearedAt: (historyLength) => {
-        planClearHistoryIndex = historyLength;
-      },
-    };
     const configurePreparedRuntime = (environment: PreparedServerRuntime): void => {
       environment.runtimeOptions.backgroundTasks = {
         manager: tasks,
@@ -418,7 +381,7 @@ export async function createServerRuntime(
       nextOptions?: ServerRuntimeOptions,
     ): ServerRuntimeResult => {
       activeNestedAgentsTracker = environment.runtimeOptions.nestedAgentsTracker;
-      const bindings = environment.bind(runtime, planHistoryState);
+      const bindings = environment.bind(runtime);
       executors.add(bindings.toolExecutor);
       const workspaceRoot =
         nextOptions?.workspaceRoot ?? previous?.workspaceRoot ?? options.workspaceRoot;
@@ -466,13 +429,10 @@ export async function createServerRuntime(
         reconfigure: async (next, reconfigureOptions) => {
           const previous = result;
           const previousDisposeOwnedResources = activeDisposeOwnedResources;
-          const preservePlan = reconfigureOptions?.preserveActivePlanPath !== false;
-          const activePlanPath = preservePlan ? previous.activePlanPathSnapshot() : "";
           const fresh = await prepareServerRuntime({
             ...next,
             onEvent,
             sessionKind,
-            ...(activePlanPath ? { activePlanPath } : { activePlanPath: "" }),
           });
           try {
             reconfigureOptions?.beforeReplace?.();
@@ -498,9 +458,6 @@ export async function createServerRuntime(
             throw error;
           }
           modelRef = next.modelRef;
-          if (!preservePlan) {
-            planClearHistoryIndex = runtime.history().length;
-          }
           executors.add(fresh.toolExecutor);
           ownedDisposables.add(fresh.disposeOwnedResources);
           activeDisposeOwnedResources = fresh.disposeOwnedResources;
@@ -567,20 +524,12 @@ export async function createServerRuntime(
   }
 }
 
-interface PlanHistoryWatermarkState {
-  getClearHistoryIndex(historyLength: number): number;
-  markClearedAt(historyLength: number): void;
-}
-
 interface PreparedServerRuntime {
   toolExecutor: HostToolExecutorProxy;
   runtimeOptions: AgentRuntimeOptions<ServerRuntimeTransportConfig, ToolAgentState, JsonValue>;
   disposeOwnedResources: () => Promise<void>;
   providerId?: string;
-  bind(
-    runtime: ServerHostRuntime,
-    planHistoryState: PlanHistoryWatermarkState,
-  ): ServerRuntimeBindings;
+  bind(runtime: ServerHostRuntime): ServerRuntimeBindings;
 }
 
 async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<PreparedServerRuntime> {
@@ -685,7 +634,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     // 2. Local tool service, LSP bindings, approval level, and tool definitions.
     const extensionManager = isDreamCollector ? undefined : extensionRuntime.manager;
     const extensionStateStore = isDreamCollector ? undefined : extensionRuntime.stateStore;
-    let updateActivePlanPath: ((activePlanPath?: string) => void) | undefined;
 
     const wiredExecutor = await setupRuntimeToolExecutor({
       workspaceRoot,
@@ -702,26 +650,19 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.profile ? { modelProfile: extensionBinding.profile } : {}),
       ...(activeMcpProvider ? { activeMcpProvider } : {}),
       webFetchEnabled: transportConfig.webFetchEnabled !== false,
-      ...(options.hostToolDescriptionHints
-        ? { hostToolDescriptionHints: options.hostToolDescriptionHints }
-        : {}),
       getSubagentSelectors: providerSession.getSubagentSelectors,
-      onCreatePlanRecorded: (resolvedPath) => updateActivePlanPath?.(resolvedPath),
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
 
-    // 3 & 4. Rules, skills, plan metadata, extension prompts, and basic info in parallel.
+    // 3 & 4. Rules, skills, extension prompts, and basic info in parallel.
     const [instructions, basicInfo] = await Promise.all([
       createRuntimeInstructionState({
         workspaceRoot,
         spiritDataDir,
         isDreamCollector,
         includeWorkspaceScope,
-        ...(options.agentMode ? { agentMode: options.agentMode } : {}),
-        ...(options.activePlanPath !== undefined ? { activePlanPath: options.activePlanPath } : {}),
         mcpService,
         ...(activeMcpProvider ? { activeMcpProvider } : {}),
-        toolExecutor,
         ...(extensionManager ? { extensionManager } : {}),
         ...(extensionStateStore ? { extensionStateStore } : {}),
         extensionHostBridge,
@@ -738,7 +679,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         ...(options.basicInfoHost ? { basicInfoHost: options.basicInfoHost } : {}),
       }),
     ]);
-    updateActivePlanPath = instructions.setActivePlanPath;
     await toolExecutor.refreshCaches();
     const hookSessionContext = {
       sessionId,
@@ -762,7 +702,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     // 5. Prompt context & runtime state factories.
     const hostUiPromptSection = normalizeHostUiPromptSection(options.hostUiPromptSection);
     const activeSkills: ToolAgentActiveSkill[] = [];
-    let loopEnabled = false;
     let attribution = resolveRuntimeAttribution(extConfig, { isDreamCollector, hostKind });
 
     const promptContextDeps: RuntimePromptContextDeps = {
@@ -774,9 +713,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       basicInfo,
       ...(hostUiPromptSection !== undefined ? { hostUiPromptSection } : {}),
       ...(hostPromptProviderId !== undefined ? { hostPromptProviderId } : {}),
-      getPlanMetadata: instructions.getPlanMetadata,
       resolveExtensionSystemPrompts: instructions.resolveExtensionSystemPrompts,
-      getLoopEnabled: () => loopEnabled,
       getAttribution: () => attribution,
     };
     const stateFactories = createRuntimeStateFactories(promptContextDeps);
@@ -833,9 +770,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             providerRuntime,
             extensionHostBridge,
             workspaceRoot: scopedRoot,
-            activePlanPath: "",
             approvalLevel: wiredExecutor.getApprovalLevel(),
-            agentMode: instructions.getPlanMetadata()?.agentMode ?? "agent",
           });
           return {
             runtimeOptions: child.runtimeOptions,
@@ -852,14 +787,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       llmTransport: new ProviderContractLlmTransport(),
       ...mediaGenerators,
       onEvent: (event) => {
-        if (
-          event.kind === "tool-execution-finished" &&
-          event.execution.toolName === "create_plan" &&
-          !event.execution.failed
-        ) {
-          const planPath = parseCreatePlanPathFromToolOutput(event.execution.output);
-          if (planPath) instructions.setActivePlanPath(planPath);
-        }
         if (event.kind === "context-usage-updated") {
           latestInputTokens = event.usage.inputTokens;
         }
@@ -872,7 +799,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       runtimeOptions,
       disposeOwnedResources,
       ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
-      bind: (runtime, planHistoryState) => ({
+      bind: (runtime) => ({
         runtime,
         toolExecutor,
         mcpService,
@@ -883,32 +810,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         enabledRules: instructions.enabledRules,
         enabledSkillCatalog: instructions.enabledSkillCatalog,
         activeSkills,
-        setAgentMode: instructions.setAgentMode,
         setApprovalLevel: wiredExecutor.setApprovalLevel,
         approvalLevelSnapshot: wiredExecutor.getApprovalLevel,
-        agentModeSnapshot: () => instructions.getPlanMetadata()?.agentMode ?? "agent",
-        activePlanPathSnapshot: () => {
-          const explicit = instructions.getPlanMetadata()?.path.trim();
-          if (explicit) {
-            return explicit;
-          }
-          const history = runtime.history();
-          const watermark = planHistoryState.getClearHistoryIndex(history.length);
-          return extractActivePlanPathFromLlmHistory(
-            watermark > 0 ? history.slice(watermark) : history,
-          );
-        },
-        setActivePlanPath: (activePlanPath?: string) => {
-          instructions.setActivePlanPath(activePlanPath);
-          if (!activePlanPath?.trim()) {
-            planHistoryState.markClearedAt(runtime.history().length);
-          }
-        },
-        setLoopEnabled: (enabled) => {
-          loopEnabled = enabled;
-          runtime.setLoopEnabled(enabled);
-          toolExecutor.setLoopToolExposure(enabled);
-        },
         refreshExtensions: async () => {
           if (isDreamCollector || !extensionManager) {
             return;

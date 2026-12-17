@@ -3,7 +3,6 @@ import { mkdir, open, readFile, rename, rm, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import type {
-  AgentMode,
   BackgroundTaskRecord,
   ChatArchive,
   SubagentSessionArchiveEntry,
@@ -46,11 +45,8 @@ export interface StoredSession {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  agentMode: AgentMode;
   modelRef?: ModelRef;
   approvalLevel?: StoredSessionApprovalLevel;
-  loopEnabled: boolean;
-  activePlanPath?: string;
   pinnedAtUnixMs?: number;
   createdAtUnixMs: number;
   /** Last user activity; the session list sorts by it. */
@@ -72,10 +68,8 @@ export interface CreateStoredSessionInput {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  agentMode?: AgentMode;
   modelRef?: ModelRef;
   approvalLevel?: StoredSessionApprovalLevel;
-  activePlanPath?: string;
   pinnedAtUnixMs?: number;
   createdAtUnixMs?: number;
   updatedAtUnixMs?: number;
@@ -93,11 +87,8 @@ export interface StoredSessionPatch {
   workLocation?: WorkLocationKind | null;
   worktreePath?: string | null;
   worktreeBranch?: string | null;
-  agentMode?: AgentMode;
   modelRef?: ModelRef | null;
   approvalLevel?: StoredSessionApprovalLevel | null;
-  loopEnabled?: boolean;
-  activePlanPath?: string | null;
   pinnedAtUnixMs?: number | null;
   updatedAtUnixMs?: number;
   origin?: StoredSessionOrigin | null;
@@ -141,7 +132,6 @@ interface RewindSubagentState {
 interface RewindCheckpointState {
   subagents: RewindSubagentState[];
   todos: HostTodoRecord[];
-  loopEnabled: boolean;
   runtimeState: string | null;
 }
 
@@ -192,8 +182,8 @@ const MAIN_TIMELINE_SCOPE = "";
 const MAX_HASH_SNAPSHOT_NODES = 4096;
 
 const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
-  worktree_path, worktree_branch, agent_mode, model_ref, approval_level, loop_enabled,
-  active_plan_path, pinned_at, created_at, updated_at, origin, initialized, client_state`;
+  worktree_path, worktree_branch, model_ref, approval_level,
+  pinned_at, created_at, updated_at, origin, initialized, client_state`;
 
 function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22);
@@ -273,7 +263,6 @@ function sessionFromRow(row: SqlRow): StoredSession {
   const worktreeBranch = optionalText(row.worktree_branch);
   const modelRef = parseJson<ModelRef>(row.model_ref);
   const approvalLevel = optionalText(row.approval_level) as StoredSessionApprovalLevel | undefined;
-  const activePlanPath = optionalText(row.active_plan_path);
   const pinnedAtUnixMs = optionalNumber(row.pinned_at);
   const origin = parseJson<StoredSessionOrigin>(row.origin);
   const clientState = parseJson<Record<string, unknown>>(row.client_state);
@@ -287,11 +276,8 @@ function sessionFromRow(row: SqlRow): StoredSession {
     ...(workLocation ? { workLocation } : {}),
     ...(worktreePath ? { worktreePath } : {}),
     ...(worktreeBranch ? { worktreeBranch } : {}),
-    agentMode: String(row.agent_mode) as AgentMode,
     ...(modelRef ? { modelRef } : {}),
     ...(approvalLevel ? { approvalLevel } : {}),
-    loopEnabled: row.loop_enabled === 1,
-    ...(activePlanPath ? { activePlanPath } : {}),
     ...(pinnedAtUnixMs !== undefined ? { pinnedAtUnixMs } : {}),
     createdAtUnixMs: Number(row.created_at),
     updatedAtUnixMs: Number(row.updated_at),
@@ -338,9 +324,9 @@ export class SessionStore {
     const createdAt = input.createdAtUnixMs ?? now;
     this.database.run(
       `INSERT INTO sessions (id, kind, workspace_root, title, title_source,
-         git_branch, work_location, worktree_path, worktree_branch, agent_mode, model_ref,
-         approval_level, active_plan_path, pinned_at, created_at, updated_at, origin, client_state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         git_branch, work_location, worktree_path, worktree_branch, model_ref,
+         approval_level, pinned_at, created_at, updated_at, origin, client_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       assertSessionId(input.id),
       input.kind ?? "default",
       input.workspaceRoot,
@@ -350,10 +336,8 @@ export class SessionStore {
       input.workLocation ?? null,
       input.worktreePath ?? null,
       input.worktreeBranch ?? null,
-      input.agentMode ?? "agent",
       jsonOrNull(input.modelRef),
       input.approvalLevel ?? null,
-      input.activePlanPath ?? null,
       input.pinnedAtUnixMs ?? null,
       createdAt,
       input.updatedAtUnixMs ?? createdAt,
@@ -395,11 +379,8 @@ export class SessionStore {
     set("work_location", patch.workLocation);
     set("worktree_path", patch.worktreePath);
     set("worktree_branch", patch.worktreeBranch);
-    set("agent_mode", patch.agentMode);
     set("model_ref", patch.modelRef === undefined ? undefined : jsonOrNull(patch.modelRef));
     set("approval_level", patch.approvalLevel);
-    set("loop_enabled", patch.loopEnabled === undefined ? undefined : Number(patch.loopEnabled));
-    set("active_plan_path", patch.activePlanPath);
     set("pinned_at", patch.pinnedAtUnixMs);
     set("updated_at", patch.updatedAtUnixMs);
     set("origin", patch.origin === undefined ? undefined : jsonOrNull(patch.origin));
@@ -594,10 +575,7 @@ export class SessionStore {
   }
 
   readArchive(sessionId: string): ChatArchive {
-    const row = this.sessionRow(
-      sessionId,
-      "history_head, loop_enabled, approval_level, runtime_state",
-    );
+    const row = this.sessionRow(sessionId, "history_head, approval_level, runtime_state");
     const runtimeState =
       parseJson<Pick<ChatArchive, "backgroundTaskNotifications" | "nestedAgentsSeen">>(
         row.runtime_state,
@@ -620,7 +598,6 @@ export class SessionStore {
       ...runtimeState,
       llmHistory: this.readHistory(optionalNumber(row.history_head) ?? null),
       subagentSessions,
-      loopEnabled: row.loop_enabled === 1,
       ...(approvalLevel ? { approvalLevel } : {}),
     };
   }
@@ -689,9 +666,8 @@ export class SessionStore {
           : {}),
       };
       this.database.run(
-        "UPDATE sessions SET history_head = ?, loop_enabled = ?, runtime_state = ? WHERE id = ?",
+        "UPDATE sessions SET history_head = ?, runtime_state = ? WHERE id = ?",
         main.head,
-        Number(archive.loopEnabled === true),
         Object.keys(runtimeState).length > 0 ? JSON.stringify(runtimeState) : null,
         sessionId,
       );
@@ -987,10 +963,7 @@ export class SessionStore {
    */
   captureRewindPoint(sessionId: string): RewindPoint {
     return this.database.transaction(() => {
-      const row = this.sessionRow(
-        sessionId,
-        "history_head, loop_enabled, runtime_state, rewind_next_sequence",
-      );
+      const row = this.sessionRow(sessionId, "history_head, runtime_state, rewind_next_sequence");
       const sequence = Number(row.rewind_next_sequence);
       this.database.run(
         "UPDATE sessions SET rewind_next_sequence = ? WHERE id = ?",
@@ -1014,7 +987,6 @@ export class SessionStore {
               historyHead: optionalNumber(subagent.history_head) ?? null,
             })),
           todos: this.readTodos(sessionId),
-          loopEnabled: row.loop_enabled === 1,
           runtimeState: optionalText(row.runtime_state) ?? null,
         },
       };
@@ -1231,12 +1203,11 @@ export class SessionStore {
         );
       }
       this.database.run(
-        `UPDATE sessions SET history_head = ?, loop_enabled = ?, runtime_state = ?, todos = ?,
+        `UPDATE sessions SET history_head = ?, runtime_state = ?, todos = ?,
            timeline_revision = timeline_revision + 1, timeline_updated_at = ?,
            timeline_presentation_sequence = presentation_sequence
          WHERE id = ?`,
         optionalNumber(checkpoint.history_head) ?? null,
-        Number(state.loopEnabled),
         state.runtimeState,
         state.todos.length > 0 ? JSON.stringify(state.todos) : null,
         Date.now(),

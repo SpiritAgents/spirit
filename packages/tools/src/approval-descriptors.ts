@@ -96,7 +96,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     }
 
     switch (request.name) {
-      case "finish_task":
       case "delay":
       case "stop_task":
       case "glob":
@@ -176,11 +175,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
         return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
           this.describeCreateFileApproval(request),
         );
-      case "create_plan":
-        return {
-          kind: "need-approval",
-          approval: await this.describeCreatePlanApproval(request),
-        };
       case CREATE_AUTOMATION_TOOL_NAME:
         return {
           kind: "need-approval",
@@ -233,8 +227,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
         }
         case "create_file":
           return this.describeCreateFileApproval(request);
-        case "create_plan":
-          return this.describeCreatePlanApproval(request);
         case "edit_file":
           return this.describeEditFileApproval(request);
         case "delete_file":
@@ -348,22 +340,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     return {
       kind: "create_file",
       path: request.path,
-      contentChars: [...request.content].length,
-      ...(fileDiffPreview ? { fileDiffPreview } : {}),
-    };
-  }
-
-  private async describeCreatePlanApproval(
-    request: Extract<HostToolRequest<QuestionSpec>, { name: "create_plan" }>,
-  ): Promise<ToolApprovalRequest> {
-    const fileDiffPreview = await this.approvalFileDiffPreview({
-      kind: "create_plan",
-      planName: request.plan_name,
-      content: request.content,
-    });
-    return {
-      kind: "create_plan",
-      planName: request.plan_name,
       contentChars: [...request.content].length,
       ...(fileDiffPreview ? { fileDiffPreview } : {}),
     };

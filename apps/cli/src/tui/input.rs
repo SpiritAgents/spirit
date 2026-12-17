@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{bidi, locale::TextDirection, view::MainInputMode};
+use crate::{bidi, locale::TextDirection};
 
 const INTERRUPT_ESCAPE_ARM_WINDOW: Duration = Duration::from_millis(800);
 
@@ -18,7 +18,6 @@ fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec<(us
 pub(crate) struct InputState {
     pub(crate) value: String,
     pub(crate) cursor: usize,
-    pub(crate) mode: MainInputMode,
     pub(crate) shell_mode_active: bool,
     wrap_width: Option<usize>,
     preferred_col: Option<usize>,
@@ -32,7 +31,6 @@ impl InputState {
         Self {
             value: String::new(),
             cursor: 0,
-            mode: MainInputMode::Agent,
             shell_mode_active: false,
             wrap_width: None,
             preferred_col: None,
@@ -282,24 +280,6 @@ impl TuiShell {
         self.current_input_suggestion_kind().is_some()
     }
 
-    pub fn input_mode(&self) -> MainInputMode {
-        self.input.mode
-    }
-
-    pub fn set_input_mode(&mut self, mode: MainInputMode) {
-        if self.input.mode == mode {
-            return;
-        }
-
-        self.input.mode = mode;
-        self.refresh_suggestions();
-        self.push_plan_metadata_snapshot();
-    }
-
-    pub fn agent_mode(&self) -> &'static str {
-        self.input.mode.agent_mode()
-    }
-
     pub fn can_enter_shell_mode(&self) -> bool {
         manual_shell::should_enter_shell_mode(
             '!',
@@ -532,10 +512,6 @@ impl TuiShell {
         self.last_turn_can_continue
     }
 
-    pub fn has_active_plan(&self) -> bool {
-        self.runtime.has_active_plan()
-    }
-
     pub fn clear_interrupt_escape_arm(&mut self) {
         self.interrupt_escape_armed_at = None;
     }
@@ -718,14 +694,9 @@ impl TuiShell {
 
         if trimmed_message.starts_with('/') {
             self.handle_slash_command(trimmed_message);
-        } else {
-            let workspace_root = self.app_paths.workspace_root();
-            let runtime_turn =
-                user_turn_text_for_mode(&workspace_root, self.input.mode, &raw_message);
-            if self.submit_runtime_user_turn(runtime_turn, None).is_err() {
-                self.refresh_suggestions();
-                return;
-            }
+        } else if self.submit_runtime_user_turn(raw_message, None).is_err() {
+            self.refresh_suggestions();
+            return;
         }
 
         self.set_input(String::new());

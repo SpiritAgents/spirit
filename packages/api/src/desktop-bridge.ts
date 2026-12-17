@@ -95,7 +95,6 @@ import type {
   QueuedUserTurnRequest,
   ReadGitCommitMessageRequest,
   ReadGitHistoryRequest,
-  ReadWorkspaceTextFileOptions,
   RecordCodeCompletionFileStateRequest,
   RememberWorkspaceRequest,
   RemoveMarketplaceSourceRequest,
@@ -371,11 +370,9 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   deleteRule(request: DeleteRuleRequest): Promise<DesktopSnapshot>;
   deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot>;
   submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot>;
-  submitStartImplementing(): Promise<DesktopSnapshot>;
   exportSession(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
   compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
   submitUserTurn(request: SubmitUserTurnRequest): Promise<DesktopSnapshot>;
-  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<DesktopSnapshot>;
   setApprovalLevel(approvalLevel: ApprovalLevel, sessionId?: string): Promise<DesktopSnapshot>;
   setPendingGitBranch(branch: string): Promise<DesktopSnapshot>;
   setWorkLocation(workLocation: WorkLocationKind): Promise<DesktopSnapshot>;
@@ -487,10 +484,7 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   readGitWorkingTree(): Promise<GitWorkingTreeSnapshot>;
   readGitHistory(request?: ReadGitHistoryRequest): Promise<GitHistorySnapshot>;
   readGitCommitMessage(request: ReadGitCommitMessageRequest): Promise<GitCommitMessageSnapshot>;
-  readWorkspaceTextFile(
-    relativePath: string,
-    options?: ReadWorkspaceTextFileOptions,
-  ): Promise<WorkspaceReadTextFileResult>;
+  readWorkspaceTextFile(relativePath: string): Promise<WorkspaceReadTextFileResult>;
   searchWorkspaceContent(
     request: WorkspaceContentSearchRequest,
   ): Promise<WorkspaceContentSearchResult>;

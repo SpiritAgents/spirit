@@ -231,12 +231,6 @@ fn row_from_assistant_message(
     let aux = sanitize_aux(message.aux.as_ref());
     if message.content.trim().is_empty() {
         let aux = aux?;
-        if aux.finish_task_notice.is_some() {
-            return Some(PersistedTimelineRow {
-                aux: Some(aux),
-                ..base("assistant-text", Some("after-tools"))
-            });
-        }
         if aux.compaction.is_some() {
             return Some(PersistedTimelineRow {
                 aux: Some(MessageAuxSnapshot {
@@ -292,7 +286,6 @@ pub fn derive_archive_projection(
                 message_index: index,
                 thinking: aux.thinking,
                 compaction: aux.compaction,
-                finish_task_notice: aux.finish_task_notice,
             });
         }
     }
@@ -426,15 +419,10 @@ fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> 
     let aux = aux?;
     let thinking = aux.thinking.clone().filter(|v| !v.trim().is_empty());
     let compaction = aux.compaction.clone().filter(|v| !v.trim().is_empty());
-    let finish_task_notice = aux
-        .finish_task_notice
-        .clone()
-        .filter(|v| !v.trim().is_empty());
     let turn_error = aux.turn_error.filter(|v| *v);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
-        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -443,7 +431,6 @@ fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> 
         Some(MessageAuxSnapshot {
             thinking,
             compaction,
-            finish_task_notice,
             turn_error,
             turn_error_detail,
         })
@@ -549,7 +536,7 @@ mod tests {
                 content: "answer".to_string(),
                 tool: None,
                 aux: Some(MessageAuxSnapshot {
-                    finish_task_notice: Some("Done".to_string()),
+                    thinking: Some("Done".to_string()),
                     ..Default::default()
                 }),
                 pending: false,
@@ -571,10 +558,7 @@ mod tests {
         assert_eq!(tool.parent_tool_call_id.as_deref(), Some("exec-1"));
         assert_eq!(tool.provider_tool_label.as_deref(), Some("Reader"));
         assert_eq!(
-            rows[1]
-                .aux
-                .as_ref()
-                .and_then(|a| a.finish_task_notice.as_deref()),
+            rows[1].aux.as_ref().and_then(|a| a.thinking.as_deref()),
             Some("Done")
         );
     }
@@ -634,54 +618,5 @@ mod tests {
             .expect("retry succeeds");
         assert_eq!(sent_positions, vec![3]);
         assert!(!state.is_pending());
-    }
-
-    #[test]
-    fn empty_content_finish_task_notice_preserves_sibling_aux_fields() {
-        let messages = vec![
-            ConversationMessageSnapshot {
-                id: 1,
-                role: ConversationMessageRole::User,
-                content: "finish up".to_string(),
-                tool: None,
-                aux: None,
-                pending: false,
-            },
-            ConversationMessageSnapshot {
-                id: 2,
-                role: ConversationMessageRole::Assistant,
-                content: "   ".to_string(),
-                tool: None,
-                aux: Some(MessageAuxSnapshot {
-                    thinking: Some("final verification".to_string()),
-                    compaction: Some("compacted summary".to_string()),
-                    finish_task_notice: Some("All checks passed".to_string()),
-                    turn_error: Some(true),
-                    turn_error_detail: Some(crate::rewind::TurnErrorDetailSnapshot {
-                        code: Some("rate_limited".to_string()),
-                        status: Some(429),
-                        ..Default::default()
-                    }),
-                }),
-                pending: false,
-            },
-        ];
-
-        let timeline = build_persisted_timeline(&messages);
-        assert_eq!(timeline.len(), 1);
-        let aux = timeline[0].segments[0].rows[0]
-            .aux
-            .as_ref()
-            .expect("aux preserved");
-        assert_eq!(aux.thinking.as_deref(), Some("final verification"));
-        assert_eq!(aux.compaction.as_deref(), Some("compacted summary"));
-        assert_eq!(aux.finish_task_notice.as_deref(), Some("All checks passed"));
-        assert_eq!(aux.turn_error, Some(true));
-        assert_eq!(
-            aux.turn_error_detail
-                .as_ref()
-                .and_then(|d| d.code.as_deref()),
-            Some("rate_limited")
-        );
     }
 }

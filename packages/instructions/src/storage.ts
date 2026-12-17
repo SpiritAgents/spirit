@@ -14,7 +14,6 @@ export const WORKSPACE_RULE_FILE_NAME = "AGENTS.md";
 export const WORKSPACE_SPIRIT_RULE_FILE_NAME = path.join(SPIRIT_DIR_NAME, WORKSPACE_RULE_FILE_NAME);
 export const WORKSPACE_SPIRIT_SKILLS_DIR = path.join(SPIRIT_DIR_NAME, SKILLS_DIR_NAME);
 const WORKSPACE_AGENTS_SKILLS_DIR = path.join(AGENTS_DIR_NAME, SKILLS_DIR_NAME);
-const PLANS_DIR_NAME = "plans";
 const RULES_STATE_FILE_NAME = "rules-state.json";
 const SKILLS_STATE_FILE_NAME = "skills-state.json";
 
@@ -41,7 +40,6 @@ export interface InstructionPaths {
   userAgentsSkillsDir: string;
   rulesStateFile: string;
   skillsStateFile: string;
-  plansDir: string;
 }
 
 export function resolveInstructionPaths(context: InstructionDiscoveryContext): InstructionPaths {
@@ -57,7 +55,6 @@ export function resolveInstructionPaths(context: InstructionDiscoveryContext): I
     userAgentsSkillsDir: path.join(userAgentsDir, SKILLS_DIR_NAME),
     rulesStateFile: path.join(context.spiritDataDir, RULES_STATE_FILE_NAME),
     skillsStateFile: path.join(context.spiritDataDir, SKILLS_STATE_FILE_NAME),
-    plansDir: path.join(context.spiritDataDir, PLANS_DIR_NAME),
   };
 }
 

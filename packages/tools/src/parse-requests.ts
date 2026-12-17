@@ -107,13 +107,6 @@ export function parseFunctionCallRequest<QuestionSpec = HostAskQuestionsQuestion
   const parsed = parseJsonObject(argumentsJson);
 
   switch (name) {
-    case "finish_task": {
-      const summary = optionalStringStrict(parsed, "summary");
-      return {
-        name,
-        ...(summary ? { summary } : {}),
-      };
-    }
     case "shell": {
       const background = parseBackgroundOptions(parsed.background);
       return {
@@ -254,12 +247,6 @@ export function parseFunctionCallRequest<QuestionSpec = HostAskQuestionsQuestion
       return {
         name,
         path: requiredString(parsed, "path"),
-        content: requiredString(parsed, "content"),
-      };
-    case "create_plan":
-      return {
-        name,
-        plan_name: requiredString(parsed, "name"),
         content: requiredString(parsed, "content"),
       };
     case CREATE_AUTOMATION_TOOL_NAME: {

@@ -15,12 +15,11 @@ import type {
   PermissionMemoryTarget,
   ToolApprovalPrompt,
   ToolCallRequest,
-  ToolExecutionHostUi,
   ToolExecutor,
 } from "../ports.js";
 import type { NestedAgentsNotification } from "../nested-agents.js";
 import { prepareAndSyncRuntimeToolResultToHistory } from "./tool-output-append.js";
-import type { AgentRuntimeOptions, RuntimeTurnContext, RuntimeTurnResult } from "./types.js";
+import type { AgentRuntimeOptions } from "./types.js";
 
 export type ToolCallGateDenialKind =
   | "hook"
@@ -230,13 +229,6 @@ export interface CommitToolOutcomeRuntime<Config, State, ToolRequest> {
   takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
   ): readonly NestedAgentsNotification[] | undefined;
-  appendToolResultToState(state: State, toolCallId: string, content: string): State;
-  consumeCodeModeFinishTaskResult(
-    outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-    state: State,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): RuntimeTurnResult<State, ToolRequest> | undefined;
 }
 
 export interface CommitToolOutcomeInput<State, ToolRequest> {
@@ -247,31 +239,15 @@ export interface CommitToolOutcomeInput<State, ToolRequest> {
   summaryText: string;
   failed: boolean;
   outputBudgetManaged?: boolean;
-  hostUi?: ToolExecutionHostUi;
-  turn: RuntimeTurnContext<ToolRequest>;
-  /** When provided, builds the next state after syncing history instead of calling `appendToolResultToState`. */
+  /** When provided, builds the next state after syncing history instead of calling `appendToolResultMessage`. */
   buildNextState?: (preparedOutput: string) => State;
 }
 
-export type CommittedToolOutcome<State, ToolRequest> =
-  | {
-      kind: "finished-turn";
-      state: State;
-      result: RuntimeTurnResult<State, ToolRequest>;
-    }
-  | {
-      kind: "continue";
-      state: State;
-    };
-
-/**
- * Single tail commit for a completed tool call: truncates/syncs output to history, appends to
- * model state, and checks whether Code Mode `finish_task` terminated the turn.
- */
+/** Sync a completed tool call to history and return the next model state. */
 export async function commitToolOutcome<Config, State, ToolRequest>(
   runtime: CommitToolOutcomeRuntime<Config, State, ToolRequest>,
   input: CommitToolOutcomeInput<State, ToolRequest>,
-): Promise<CommittedToolOutcome<State, ToolRequest>> {
+): Promise<State> {
   const preparedOutput = await prepareAndSyncRuntimeToolResultToHistory(
     runtime,
     input.toolCallId,
@@ -283,29 +259,7 @@ export async function commitToolOutcome<Config, State, ToolRequest>(
       ...(input.outputBudgetManaged === true ? { outputBudgetManaged: true } : {}),
     },
   );
-  const nextState = input.buildNextState
+  return input.buildNextState
     ? input.buildNextState(preparedOutput)
-    : runtime.appendToolResultToState(input.state, input.toolCallId, preparedOutput);
-
-  const finishTurnResult = runtime.consumeCodeModeFinishTaskResult(
-    input.toolCallId,
-    {
-      failed: input.failed,
-      ...(input.hostUi ? { hostUi: input.hostUi } : {}),
-    },
-    nextState,
-    input.turn,
-  );
-  if (finishTurnResult) {
-    return {
-      kind: "finished-turn",
-      state: nextState,
-      result: finishTurnResult,
-    };
-  }
-
-  return {
-    kind: "continue",
-    state: nextState,
-  };
+    : runtime.options.appendToolResultMessage(input.state, input.toolCallId, preparedOutput);
 }

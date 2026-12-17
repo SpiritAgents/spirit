@@ -80,7 +80,6 @@ describe("WorkspaceToolsDock accessibility", () => {
               <WorkspaceToolsDock
                 workspaceRoot="/workspace"
                 sessionKey="session-1"
-                plan={{ path: "", exists: false }}
                 tabs={tabs}
                 activeTabId="files-1"
                 onTabsChange={() => {}}
@@ -149,7 +148,6 @@ describe("WorkspaceToolsDock focus request nonce", () => {
               <WorkspaceToolsDock
                 workspaceRoot="/workspace"
                 sessionKey="session-1"
-                plan={{ path: "", exists: false }}
                 tabs={tabs}
                 activeTabId="files-1"
                 onTabsChange={() => {}}

@@ -109,7 +109,6 @@ function createStableHarness() {
   const onRewindPaste = vi.fn();
   const onRewindDragOver = vi.fn();
   const onRewindDrop = vi.fn();
-  const onComposerAgentModeChange = vi.fn();
   const onForkMessage = vi.fn();
 
   return function buildProps(
@@ -146,10 +145,8 @@ function createStableHarness() {
       models: [],
       providerCatalog: [],
       activeModel: { providerId: "test", name: "model-a" } satisfies ModelRef,
-      agentMode: "agent",
       onOpenSubagentViewer: undefined,
       onOpenReadFile: undefined,
-      onOpenPlan: undefined,
       onStartMessageRewind,
       onSubmitMessageRewind,
       onRewindRemoveLocalFileAttachment,
@@ -157,7 +154,6 @@ function createStableHarness() {
       onRewindPaste,
       onRewindDragOver,
       onRewindDrop,
-      onComposerAgentModeChange,
       onForkMessage,
       ...overrides,
     };

@@ -141,7 +141,7 @@ it("starts a new chain when history diverges and drops the unreachable one", asy
   expect(count(dataDir, "history_entries")).toBe(3);
 });
 
-it("round-trips subagent sessions, loop mode, and runtime state", async () => {
+it("round-trips subagent sessions and runtime state", async () => {
   const { store } = await fixture();
   const id = newSession(store);
   const subagent = {
@@ -160,14 +160,12 @@ it("round-trips subagent sessions, loop mode, and runtime state", async () => {
     id,
     archive(["a"], {
       subagentSessions: [subagent],
-      loopEnabled: true,
       nestedAgentsSeen: { "/workspace/AGENTS.md": "hash" },
     }),
   );
 
   const restored = store.readArchive(id);
   expect(restored.subagentSessions).toEqual([subagent]);
-  expect(restored.loopEnabled).toBe(true);
   expect(restored.nestedAgentsSeen).toEqual({ "/workspace/AGENTS.md": "hash" });
 
   store.saveArchive(id, archive(["a"]));

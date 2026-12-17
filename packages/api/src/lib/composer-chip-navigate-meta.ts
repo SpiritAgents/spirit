@@ -20,8 +20,6 @@ export type NavigableComposerChipKind = (typeof NAVIGABLE_COMPOSER_CHIP_KINDS)[n
 export type ComposerChipNavigateMeta = {
   kind: NavigableComposerChipKind;
   sourceTabId?: string;
-  /** workspaceFile chips only: the reference is the session Plan file (render + navigate as Plan). */
-  isPlan?: boolean;
   quoteSessionId?: string;
   quoteMessageId?: number;
   quoteOrigin?: QuoteChipOrigin;
@@ -65,9 +63,6 @@ export function parseChipNavigateMeta(value: unknown): ComposerChipNavigateMeta[
     const sourceTabId = (item as { sourceTabId?: unknown }).sourceTabId;
     if (typeof sourceTabId === "string" && sourceTabId.trim()) {
       next.sourceTabId = sourceTabId.trim();
-    }
-    if (kind === "workspaceFile" && (item as { isPlan?: unknown }).isPlan === true) {
-      next.isPlan = true;
     }
     const quoteSessionId = (item as { quoteSessionId?: unknown }).quoteSessionId;
     if (typeof quoteSessionId === "string" && quoteSessionId.trim()) {

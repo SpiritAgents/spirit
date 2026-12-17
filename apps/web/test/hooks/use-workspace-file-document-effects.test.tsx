@@ -18,7 +18,7 @@ import {
   type UseWorkspaceFilesTabCallbacksOptions,
 } from "@/components/workspace-files-tab/use-workspace-files-tab-callbacks";
 import type { HostApi } from "@/host-api";
-import type { PlanSnapshot, WorkspaceReadTextFileResult } from "@spiritagent/api/types";
+import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -29,8 +29,6 @@ function createDeferred<T>() {
   });
   return { promise, resolve, reject };
 }
-
-const emptyPlan: PlanSnapshot = { exists: false, path: ".spirit/plan.md", content: "" };
 
 function makeDocHarness() {
   const latest: { current: ReturnType<typeof useWorkspaceFileDocument> | null } = { current: null };
@@ -60,8 +58,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     const baseProps: Omit<UseWorkspaceFileDocumentOptions, "selectedEntry" | "selectedPath"> = {
       api,
       workspaceRoot: "/ws",
-      plan: emptyPlan,
-      planLabel: "Plan",
       readWorkspaceTextFile,
       writeWorkspaceTextFile: vi.fn(async () => undefined),
       readHostTextFile: vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({ text: "" })),
@@ -156,8 +152,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     const baseProps: Omit<UseWorkspaceFileDocumentOptions, "selectedEntry" | "selectedPath"> = {
       api: null,
       workspaceRoot: "/ws",
-      plan: emptyPlan,
-      planLabel: "Plan",
       readWorkspaceTextFile,
       writeWorkspaceTextFile: vi.fn(async () => undefined),
       readHostTextFile: vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({ text: "" })),
@@ -228,8 +222,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     > = {
       api: null,
       workspaceRoot: "/ws",
-      plan: emptyPlan,
-      planLabel: "Plan",
       readWorkspaceTextFile,
       writeWorkspaceTextFile: vi.fn(async () => undefined),
       readHostTextFile: vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({ text: "" })),
@@ -332,7 +324,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     const onTitleChange = vi.fn();
     const onDirtyChange = vi.fn();
     const onFilesWorkspacePathChange = vi.fn();
-    const onFilesPlanChange = vi.fn();
     const onFilesViewModeChange = vi.fn();
 
     const latest: { current: ReturnType<typeof useWorkspaceFilesTabCallbacks> | null } = {
@@ -344,16 +335,13 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     }
 
     const baseProps: Omit<UseWorkspaceFilesTabCallbacksOptions, "selectedEntry"> = {
-      planLabel: "Plan",
       markdownViewMode: "edit",
       isPreviewVisible: false,
-      docReadOnly: false,
       draftText: "a",
       savedText: "a",
       onTitleChange,
       onDirtyChange,
       onFilesWorkspacePathChange,
-      onFilesPlanChange,
       onFilesViewModeChange,
     };
 
@@ -382,7 +370,7 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     expect(onFilesWorkspacePathChange).toHaveBeenLastCalledWith("src/b.ts");
   });
 
-  test("syncs onFilesViewModeChange when prop-driven file or plan reveal changes markdownViewMode on an already-selected entry", () => {
+  test("syncs onFilesViewModeChange when prop-driven file reveal changes markdownViewMode on an already-selected entry", () => {
     const onFilesViewModeChange = vi.fn();
 
     const latest: {
@@ -396,10 +384,8 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
       const nav = useWorkspaceFileNavigation(props);
       const callbacks = useWorkspaceFilesTabCallbacks({
         selectedEntry: nav.selectedEntry,
-        planLabel: "Plan",
         markdownViewMode: nav.markdownViewMode,
         isPreviewVisible: false,
-        docReadOnly: false,
         draftText: "",
         savedText: "",
         onFilesViewModeChange,
@@ -409,8 +395,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
     }
 
     const baseNavProps: UseWorkspaceFileNavigationOptions = {
-      autoRevealPlanNonce: 0,
-      planRevealEnabled: false,
       autoRevealFileNonce: 0,
       fileRevealEnabled: false,
       fileRevealPath: "",
@@ -484,54 +468,6 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
 
     expect(latest.current!.nav.markdownViewMode).toBe("preview");
     expect(onFilesViewModeChange).toHaveBeenCalledTimes(3);
-    expect(onFilesViewModeChange).toHaveBeenLastCalledWith("preview");
-
-    // Prop-driven plan reveal selects plan in preview mode (already reported "preview").
-    rerender(
-      <StrictMode>
-        <Harness
-          {...baseNavProps}
-          autoRevealPlanNonce={1}
-          planRevealEnabled
-          autoRevealFileNonce={3}
-          fileRevealEnabled={false}
-          fileRevealPath="README.md"
-          fileRevealViewMode="preview"
-        />
-      </StrictMode>,
-    );
-
-    expect(latest.current!.nav.selectedEntry).toEqual({ kind: "plan" });
-    expect(latest.current!.nav.markdownViewMode).toBe("preview");
-    expect(onFilesViewModeChange).toHaveBeenCalledTimes(3);
-
-    // User switches the selected plan entry to edit mode.
-    act(() => {
-      latest.current!.nav.onToggleMarkdownViewMode("edit");
-    });
-
-    expect(latest.current!.nav.markdownViewMode).toBe("edit");
-    expect(onFilesViewModeChange).toHaveBeenCalledTimes(4);
-    expect(onFilesViewModeChange).toHaveBeenLastCalledWith("edit");
-
-    // Prop-driven plan reveal fires again while plan is already selected: must report "preview".
-    rerender(
-      <StrictMode>
-        <Harness
-          {...baseNavProps}
-          autoRevealPlanNonce={2}
-          planRevealEnabled
-          autoRevealFileNonce={3}
-          fileRevealEnabled={false}
-          fileRevealPath="README.md"
-          fileRevealViewMode="preview"
-        />
-      </StrictMode>,
-    );
-
-    expect(latest.current!.nav.selectedEntry).toEqual({ kind: "plan" });
-    expect(latest.current!.nav.markdownViewMode).toBe("preview");
-    expect(onFilesViewModeChange).toHaveBeenCalledTimes(5);
     expect(onFilesViewModeChange).toHaveBeenLastCalledWith("preview");
   });
 

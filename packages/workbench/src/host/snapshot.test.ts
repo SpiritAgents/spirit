@@ -12,7 +12,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
   const activeConversation = {
     revision: 1,
     messages: [{ id: 1, role: "assistant" as const, content: "hello", pending: true }],
-    loopEnabled: false,
     approvalLevel: "default" as const,
     pendingImagePaths: [],
     pendingMcpResources: [],
@@ -21,7 +20,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
   const secondaryConversation = {
     revision: 1,
     messages: [{ id: 2, role: "assistant" as const, content: "pane 2", pending: false }],
-    loopEnabled: false,
     approvalLevel: "default" as const,
     pendingImagePaths: [],
     pendingMcpResources: [],
@@ -64,7 +62,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
       rules: { discovered: 0, enabled: 0, entries: [] },
       skills: { discovered: 0, enabled: 0, entries: [] },
     } as unknown as BuildDesktopSnapshotInput["metadata"],
-    plan: { active: false } as unknown as BuildDesktopSnapshotInput["plan"],
     extensionsList: [
       { id: "ext-1", name: "Ext 1", version: "1.0.0", enabled: true },
     ] as unknown as BuildDesktopSnapshotInput["extensionsList"],
@@ -152,7 +149,6 @@ describe("buildDesktopSnapshot structural sharing and active pane deduplication"
     assert.equal(second.marketplaceCatalogAll, first.marketplaceCatalogAll);
     assert.equal(second.automationsList, first.automationsList);
     assert.equal(second.git, first.git);
-    assert.equal(second.plan, first.plan);
     assert.equal(second.activeSession, first.activeSession);
     assert.equal(second.paneSessions, first.paneSessions);
   });

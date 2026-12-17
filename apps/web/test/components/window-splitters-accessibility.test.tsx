@@ -221,7 +221,6 @@ describe("Window splitter accessibility", () => {
           <WorkspaceToolsDock
             workspaceRoot="/workspace"
             sessionKey="session-1"
-            plan={{ path: "", exists: false }}
             tabs={tabs}
             activeTabId="files-1"
             onTabsChange={() => {}}
@@ -397,7 +396,6 @@ describe("Window splitter accessibility", () => {
         <div ref={handleSplitContainerRef}>
           <WorkspaceFilesSidebarPane
             workspaceRoot="/workspace"
-            plan={{ path: "", exists: false }}
             listExplorerChildren={noopListExplorerChildren}
             selectedEntryKey="file:src/index.ts"
             hasSelectedEntry
@@ -409,7 +407,6 @@ describe("Window splitter accessibility", () => {
             directoryRevealPath=""
             directoryRevealNonce={0}
             onOpenFile={() => {}}
-            onOpenPlan={() => {}}
             onWorkspaceEntryRemapped={() => {}}
             onWorkspaceEntryDeleted={() => {}}
             onOpenSearchMatch={() => {}}
