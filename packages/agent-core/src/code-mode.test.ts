@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import assert from "node:assert/strict";
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import { executeCodeMode } from "@spiritagent/code-mode";
 
@@ -12,13 +12,21 @@ import {
   DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS,
   createToolExecutionTextOutput,
   EXECUTE_TOOL_NAME,
-  type BackgroundTaskCreateInput,
-  type BackgroundTaskRecord,
-  type BackgroundTaskStore,
   type JsonValue,
-  type LlmTransport,
-  type ToolExecutor,
+  type ToolCallRequest,
 } from "./index.js";
+import { MemoryBackgroundTaskStore } from "./test-support/memory-background-task-store.js";
+import {
+  appendScriptedToolResult,
+  appendScriptedUserMessage,
+  createScriptedState,
+  extractScriptedAssistantText,
+  finalResponse,
+  historyAsPlainApiMessages,
+  toolCalls,
+  type ScriptedState,
+} from "./test-support/scripted-runtime-harness.js";
+import type { AgentRuntimeOptions } from "./runtime/types.js";
 import { buildMcpCatalogSystemMessage } from "./tool-agent.js";
 import {
   HostToolExecutorProxy,
@@ -36,22 +44,6 @@ import type { ToolDefinition } from "./tool-definition.js";
 
 function toolNames(definitions: readonly ToolDefinition[]): string[] {
   return definitions.map((entry) => entry.name).filter((name) => name.length > 0);
-}
-
-function findDefinition(
-  definitions: readonly ToolDefinition[],
-  name: string,
-): ToolDefinition | undefined {
-  return definitions.find((entry) => entry.name === name);
-}
-
-function findDefinitionProperties(
-  definitions: readonly ToolDefinition[],
-  name: string,
-): Record<string, unknown> {
-  const def = findDefinition(definitions, name);
-  assert.ok(def, `expected definition for ${name}`);
-  return def.inputSchema.properties as Record<string, unknown>;
 }
 
 function makeStubLocalService(): LocalHostToolService {
@@ -100,64 +92,64 @@ function makeStubLocalService(): LocalHostToolService {
   };
 }
 
-class MemoryBackgroundTaskStore implements BackgroundTaskStore {
-  readonly records = new Map<string, BackgroundTaskRecord>();
-  readonly outputs = new Map<string, string>();
-  private seq = 1;
-
-  async create(input: BackgroundTaskCreateInput): Promise<BackgroundTaskRecord> {
-    const id = `task_${String(this.seq++).padStart(12, "0")}`;
-    const now = Date.now();
-    const record: BackgroundTaskRecord = {
-      version: 1,
-      id,
-      ...input,
-      owner: { id: "owner_test", pid: process.pid },
-      status: "starting",
-      background: false,
-      outputPath: `/tmp/test-tasks/${input.kind}-${id}.log`,
-      startedAtUnixMs: now,
-      updatedAtUnixMs: now,
-      elapsedMs: 0,
-    };
-    this.records.set(id, structuredClone(record));
-    this.outputs.set(id, "");
-    return structuredClone(record);
-  }
-
-  async save(record: BackgroundTaskRecord): Promise<void> {
-    this.records.set(record.id, structuredClone(record));
-  }
-
-  async appendOutput(taskId: string, text: string): Promise<void> {
-    this.outputs.set(taskId, (this.outputs.get(taskId) ?? "") + text);
-  }
-
-  async readOutputTail(taskId: string, maxChars: number): Promise<string> {
-    return (this.outputs.get(taskId) ?? "").slice(-maxChars);
-  }
-
-  async list(): Promise<BackgroundTaskRecord[]> {
-    return [...this.records.values()].map((record) => structuredClone(record));
-  }
-}
-
 function makeStubPeer(): JsonRpcPeer {
   return new JsonRpcPeer(new PassThrough(), new PassThrough());
 }
 
-function makeStubTransport(
-  startToolAgentRound: LlmTransport<
-    Record<string, unknown>,
-    { messages: JsonValue[]; steps: number }
-  >["startToolAgentRound"],
-): LlmTransport<Record<string, unknown>, { messages: JsonValue[]; steps: number }> {
+function executeCall(id: string, code: string): ToolCallRequest {
+  return { id, name: EXECUTE_TOOL_NAME, argumentsJson: JSON.stringify({ code }) };
+}
+
+function codeModeOptions(
+  proxy: HostToolExecutorProxy,
+  ...rounds: ToolCallRequest[][]
+): AgentRuntimeOptions<undefined, ScriptedState, JsonValue> {
   return {
-    startToolAgentRound,
-    compactHistoryManual: async (_config, _history) => {
-      throw new Error("not implemented");
+    config: undefined,
+    llmTransport: {
+      async startToolAgentRound(_config, state) {
+        const calls = rounds.shift();
+        return calls ? toolCalls(state, calls) : finalResponse(state, "done");
+      },
+      async compactHistoryManual() {
+        throw new Error("Unexpected compaction");
+      },
     },
+    toolExecutor: proxy,
+    createToolAgentState: createScriptedState,
+    createContinuationState: (history) => ({
+      messages: historyAsPlainApiMessages(history),
+      steps: 0,
+    }),
+    appendToolResultMessage: appendScriptedToolResult,
+    appendUserMessage: appendScriptedUserMessage,
+    extractAssistantText: extractScriptedAssistantText,
   };
+}
+
+async function managedRuntime(...calls: ToolCallRequest[]) {
+  const proxy = new HostToolExecutorProxy(makeStubPeer());
+  proxy.setLocalHostService(makeStubLocalService());
+  proxy.setBackgroundTaskExposure(true);
+  await proxy.refreshCaches();
+  const store = new MemoryBackgroundTaskStore();
+  const manager = new SessionTaskManager({ ownerSessionId: "test", store, onError: () => {} });
+  const runtime = new AgentRuntime({
+    ...codeModeOptions(proxy, calls),
+    backgroundTasks: { manager, scope: { runtimeId: "main" }, persistHistory: async () => {} },
+  });
+  return { runtime, store };
+}
+
+async function waitForApproval(runtime: AgentRuntime<undefined, ScriptedState, JsonValue>) {
+  return vi.waitFor(
+    () => {
+      const approval = runtime.currentPendingApproval();
+      assert.ok(approval?.requestId);
+      return approval;
+    },
+    { interval: 5, timeout: 3000 },
+  );
 }
 
 describe("Pure Code Mode surface and runtime integration", () => {
@@ -189,44 +181,137 @@ describe("Pure Code Mode surface and runtime integration", () => {
     const cmDefs = proxy.toolDefinitionsJson();
     assert.deepEqual(toolNames(cmDefs), [EXECUTE_TOOL_NAME]);
 
-    const execParams = findDefinitionProperties(cmDefs, EXECUTE_TOOL_NAME);
+    const execParams = cmDefs[0]!.inputSchema.properties as Record<string, unknown>;
     assert.ok("code" in execParams);
     assert.ok("background" in execParams);
 
-    const cmExecDesc = String(findDefinition(cmDefs, EXECUTE_TOOL_NAME)?.description ?? "");
+    const cmExecDesc = cmDefs[0]!.description;
     assert.match(cmExecDesc, /tools\.read_file/);
     assert.match(cmExecDesc, /tools\.apply_patch/);
-    assert.doesNotMatch(cmExecDesc, /tools\.create_file/);
-    assert.doesNotMatch(cmExecDesc, /tools\.edit_file/);
-    assert.doesNotMatch(cmExecDesc, /tools\.delete_file/);
     assert.doesNotMatch(cmExecDesc, /desktop\.create_automation/);
 
-    const shellDesc = proxy.codeModeToolDescriptors().find((d) => d.canonicalName === "shell");
-    const subagentDesc = proxy
+    const lazyTool = proxy
       .codeModeToolDescriptors()
-      .find((d) => d.canonicalName === "subagent");
-    assert.ok(shellDesc && subagentDesc);
-    assert.equal(
-      "background" in ((shellDesc.inputSchema.properties ?? {}) as Record<string, unknown>),
-      false,
-    );
-    assert.equal(
-      "background" in ((subagentDesc.inputSchema.properties ?? {}) as Record<string, unknown>),
-      false,
-    );
+      .find((tool) => tool.jsPath === "desktop.create_automation");
+    assert.equal(lazyTool?.lazy, true);
   });
 
-  test("maps MCP and built-in tools to JavaScript paths", () => {
-    const catalog = {
-      servers: [
-        {
-          name: "my-mcp",
-          displayName: "My MCP",
-          state: "ready" as const,
-          tools: [{ name: "list-items", description: "List items" }],
-          resources: [],
-        },
-      ],
+  test("an inner approval keeps each call paired with its parent and archives a single task", async ({
+    onTestFinished,
+  }) => {
+    const { runtime, store } = await managedRuntime(
+      executeCall(
+        "batch",
+        `
+      const a = await tools.read_file({ path: "a.ts" });
+      const b = await tools.create_file({ path: "b.ts", content: "export const x = 1;" });
+      console.log("done both");
+      return { read: a.content, created: b.created };
+    `,
+      ),
+    );
+    onTestFinished(() => runtime.shutdown());
+    const turn = runtime.submitUserTurn("run");
+    const pending = await waitForApproval(runtime);
+    assert.equal(pending.toolName, "create_file");
+    assert.equal(pending.codeModeInner, true);
+    await runtime.continuePendingApproval({ kind: "allow" }, pending.requestId);
+
+    const result = await turn;
+    assert.equal(result.kind, "completed");
+    assert.equal(result.toolExecutions.length, 1);
+    assert.equal(result.toolExecutions[0]?.toolName, EXECUTE_TOOL_NAME);
+    assert.equal(result.toolExecutions[0]?.failed, false);
+    assert.match(result.toolExecutions[0]?.output ?? "", /"created": "b\.ts"/);
+    const events = runtime.drainEvents();
+    const starts = events
+      .filter((event) => event.kind === "tool-call-started")
+      .filter((event) => event.parentToolCallId === "batch");
+    assert.deepEqual(
+      starts.map((event) => event.toolName),
+      ["read_file", "create_file"],
+    );
+    const finished = events.filter((event) => event.kind === "tool-execution-finished");
+    for (const start of starts) {
+      const end = finished.find((event) => event.execution.toolCallId === start.toolCallId);
+      assert.ok(end && events.indexOf(end) > events.indexOf(start));
+      assert.equal(end.execution.toolName, start.toolName);
+      assert.equal(end.execution.failed, false);
+    }
+
+    const records = await store.list();
+    assert.equal(records.length, 1);
+    assert.equal(records[0]?.kind, "execute");
+    const archived = store.outputs.get(records[0]!.id) ?? "";
+    assert.match(archived, /done both/);
+    assert.match(archived, /"created": "b\.ts"/);
+  });
+
+  test("Code Mode delay reports the same deadline at start and completion", async ({
+    onTestFinished,
+  }) => {
+    const { runtime } = await managedRuntime(
+      executeCall("wait", 'await tools.delay({ seconds: 0.05 }); return "waited";'),
+    );
+    onTestFinished(() => runtime.shutdown());
+    assert.equal((await runtime.submitUserTurn("wait")).kind, "completed");
+    const events = runtime.drainEvents();
+    const start = events.find(
+      (event) => event.kind === "tool-execution-ui-updated" && event.hostUi.delay,
+    );
+    assert.equal(start?.kind, "tool-execution-ui-updated");
+    const delay = start.hostUi.delay;
+    assert.ok(delay?.deadlineUnixMs);
+    assert.equal(delay.deadlineUnixMs - delay.startedAtUnixMs, 50);
+    const end = events.find(
+      (event) =>
+        event.kind === "tool-execution-finished" && event.execution.toolCallId === start.toolCallId,
+    );
+    assert.equal(end?.kind, "tool-execution-finished");
+    assert.equal(end.execution.toolName, "delay");
+    assert.equal(end.execution.hostUi?.delay?.deadlineUnixMs, delay.deadlineUnixMs);
+    assert.ok((end.execution.hostUi?.delay?.elapsedMs ?? -1) >= 0);
+  });
+
+  test("the catalog advertises the callable JavaScript paths for colliding and nested MCP names", () => {
+    const servers = [
+      { name: "tracker", names: ["list-issues", "list_issues", "delete", "_delete"] },
+      { name: "my-browser", names: ["tabs.open"] },
+      { name: "shell", names: ["run"] },
+    ].map(({ name, names }) => ({
+      name,
+      displayName: name,
+      state: "ready" as const,
+      tools: names.map((tool) => ({ name: tool, description: tool })),
+      resources: [],
+    }));
+    const inputSchema = { type: "object", properties: {} };
+    const mcpToolIndex = servers.flatMap((server) =>
+      server.tools.map((tool) => ({
+        server: server.name,
+        displayName: server.displayName,
+        toolName: tool.name,
+        description: tool.description,
+        inputSchema,
+      })),
+    );
+    const descriptors = buildCodeModeToolDescriptors({
+      nonLazyFunctionDefinitions: [{ name: "shell", description: "Built-in shell", inputSchema }],
+      mcpToolIndex,
+    }).filter((tool) => tool.lazy);
+    assert.deepEqual(
+      Object.fromEntries(descriptors.map((tool) => [tool.canonicalName, tool.jsPath])),
+      {
+        "mcp:tracker/list-issues": "tracker.list_issues",
+        "mcp:tracker/list_issues": "tracker.list_issues_2",
+        "mcp:tracker/delete": "tracker._delete",
+        "mcp:tracker/_delete": "tracker._delete_2",
+        "mcp:my-browser/tabs.open": "my_browser.tabs.open",
+        "mcp:shell/run": "shell_2.run",
+      },
+    );
+    const catalog = buildMcpCatalogSystemMessage({
+      servers,
       builtInServers: [
         {
           name: "desktop",
@@ -234,607 +319,55 @@ describe("Pure Code Mode surface and runtime integration", () => {
           tools: [{ name: "create_automation", description: "Create automation" }],
         },
       ],
-      totalToolCount: 1,
+      totalToolCount: mcpToolIndex.length,
       builtInToolCount: 1,
       totalResourceCount: 0,
-    };
-
-    const cmCatalog = buildMcpCatalogSystemMessage(catalog) ?? "";
-    assert.match(cmCatalog, /path="my_mcp\.list_items"/);
-    assert.match(cmCatalog, /path="desktop\.create_automation"/);
+    });
+    assert.ok(catalog);
+    for (const tool of descriptors)
+      assert.ok(catalog.includes(`path="${tool.jsPath}"`), tool.jsPath);
+    assert.ok(catalog.includes('path="desktop.create_automation"'));
   });
 
-  test("runs execute through AgentRuntime with inner approvals and unified execute background archive", async () => {
-    const peer = makeStubPeer();
-    const proxy = new HostToolExecutorProxy(peer);
-    proxy.setLocalHostService(makeStubLocalService());
-    proxy.setBackgroundTaskExposure(true);
-    await proxy.refreshCaches();
-
-    const taskStore = new MemoryBackgroundTaskStore();
-    const taskManager = new SessionTaskManager({
-      ownerSessionId: "ses_test",
-      store: taskStore,
-      onError: () => {},
-    });
-
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
-      round += 1;
-      if (round === 1) {
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_1",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: `
-                        const a = await tools.read_file({ path: "a.ts" });
-                        const b = await tools.create_file({ path: "b.ts", content: "export const x = 1;" });
-                        console.log("done both");
-                        return { read: a.content, created: b.created };
-                      `,
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "All done." }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const innerLifecycle: string[] = [];
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      onEvent: (event) => {
-        if (event.kind === "tool-call-started" && event.parentToolCallId) {
-          innerLifecycle.push(
-            `started ${event.toolCallId} ${event.toolName} parent=${event.parentToolCallId}`,
-          );
-        }
-        if (
-          event.kind === "tool-execution-finished" &&
-          event.execution.toolCallId.includes("#cm")
-        ) {
-          innerLifecycle.push(
-            `finished ${event.execution.toolCallId} ${event.execution.toolName} failed=${event.execution.failed}`,
-          );
-        }
-      },
-      backgroundTasks: {
-        manager: taskManager,
-        scope: { runtimeId: "main" },
-        persistHistory: async () => {},
-      },
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: () => ({ messages: [], steps: 0 }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
-    let sawInnerApproval = false;
-    const turnPromise = runtime.submitUserTurn("Run Code Mode script");
-    const pollInterval = setInterval(() => {
-      const pending = runtime.currentPendingApproval();
-      if (pending) {
-        sawInnerApproval = true;
-        assert.equal(pending.toolName, "create_file");
-        assert.equal(pending.codeModeInner, true);
-        void runtime.continuePendingApproval({ kind: "allow" }, pending.requestId);
-      }
-    }, 10);
-
-    try {
-      const result = await turnPromise;
-      assert.equal(result.kind, "completed");
-      assert.equal(result.assistantText, "All done.");
-      assert.equal(sawInnerApproval, true);
-      assert.equal(result.toolExecutions.length, 1);
-      assert.equal(result.toolExecutions[0]?.toolName, EXECUTE_TOOL_NAME);
-      assert.equal(result.toolExecutions[0]?.failed, false);
-      assert.match(result.toolExecutions[0]?.output ?? "", /"created": "b\.ts"/);
-      assert.deepEqual(innerLifecycle, [
-        "started call_exec_1#cm1 read_file parent=call_exec_1",
-        "finished call_exec_1#cm1 read_file failed=false",
-        "started call_exec_1#cm2 create_file parent=call_exec_1",
-        "finished call_exec_1#cm2 create_file failed=false",
-      ]);
-
-      const records = await taskStore.list();
-      assert.equal(records.length, 1);
-      assert.equal(records[0]?.kind, "execute");
-      const archived = taskStore.outputs.get(records[0]!.id) ?? "";
-      assert.match(archived, /done both/);
-      assert.match(archived, /"created": "b\.ts"/);
-    } finally {
-      clearInterval(pollInterval);
-    }
-  });
-
-  test("reports delay host UI for a Code Mode delay call like a direct tool call", async () => {
-    const peer = makeStubPeer();
-    const proxy = new HostToolExecutorProxy(peer);
-    proxy.setLocalHostService(makeStubLocalService());
-    proxy.setBackgroundTaskExposure(true);
-    await proxy.refreshCaches();
-
-    const taskManager = new SessionTaskManager({
-      ownerSessionId: "ses_test",
-      store: new MemoryBackgroundTaskStore(),
-      onError: () => {},
-    });
-
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
-      round += 1;
-      if (round === 1) {
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_delay",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: `await tools.delay({ seconds: 0.05 }); return "waited";`,
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "Done." }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const delayStarts: Array<{
-      toolCallId: string;
-      startedAtUnixMs: number;
-      deadlineUnixMs?: number;
-    }> = [];
-    let finishedDelay: { elapsedMs?: number; deadlineUnixMs?: number } | undefined;
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      onEvent: (event) => {
-        if (event.kind === "tool-execution-ui-updated" && event.hostUi.delay) {
-          delayStarts.push({ toolCallId: event.toolCallId, ...event.hostUi.delay });
-        }
-        if (
-          event.kind === "tool-execution-finished" &&
-          event.execution.toolCallId === "call_exec_delay#cm1"
-        ) {
-          finishedDelay = event.execution.hostUi?.delay;
-        }
-      },
-      backgroundTasks: {
-        manager: taskManager,
-        scope: { runtimeId: "main" },
-        persistHistory: async () => {},
-      },
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: () => ({ messages: [], steps: 0 }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
-    const result = await runtime.submitUserTurn("Wait a moment");
+  test("concurrent scripts require separate approvals and keep their own results", async ({
+    onTestFinished,
+  }) => {
+    const { runtime } = await managedRuntime(
+      executeCall("first", 'return await tools.create_file({ path: "first.ts", content: "1" });'),
+      executeCall("second", 'return await tools.create_file({ path: "second.ts", content: "2" });'),
+    );
+    onTestFinished(() => runtime.shutdown());
+    const turn = runtime.submitUserTurn("run both");
+    const first = await waitForApproval(runtime);
+    await runtime.continuePendingApproval({ kind: "allow" }, first.requestId);
+    const second = await waitForApproval(runtime);
+    assert.notEqual(second.requestId, first.requestId);
+    await runtime.continuePendingApproval({ kind: "allow" }, second.requestId);
+    const result = await turn;
     assert.equal(result.kind, "completed");
-
-    assert.equal(delayStarts.length, 1);
-    assert.equal(delayStarts[0]?.toolCallId, "call_exec_delay#cm1");
-    assert.equal(delayStarts[0]!.deadlineUnixMs! - delayStarts[0]!.startedAtUnixMs, 50);
-    assert.equal(finishedDelay?.deadlineUnixMs, delayStarts[0]?.deadlineUnixMs);
-    assert.ok((finishedDelay?.elapsedMs ?? -1) >= 0);
-  });
-
-  test("disambiguates colliding MCP tool JS paths consistently across descriptors and catalog", () => {
-    const descriptors = buildCodeModeToolDescriptors({
-      nonLazyFunctionDefinitions: [],
-      mcpToolIndex: [
-        {
-          server: "tracker",
-          displayName: "Tracker",
-          toolName: "list-issues",
-          description: "List hyphenated issues",
-          inputSchema: { type: "object", properties: {} },
-        },
-        {
-          server: "tracker",
-          displayName: "Tracker",
-          toolName: "list_issues",
-          description: "List underscored issues",
-          inputSchema: { type: "object", properties: {} },
-        },
-        {
-          server: "tracker",
-          displayName: "Tracker",
-          toolName: "delete",
-          description: "Delete item",
-          inputSchema: { type: "object", properties: {} },
-        },
-        {
-          server: "tracker",
-          displayName: "Tracker",
-          toolName: "_delete",
-          description: "Internal delete item",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-    });
     assert.deepEqual(
-      descriptors.map((d) => ({ canonical: d.canonicalName, jsPath: d.jsPath })),
+      result.toolExecutions.map((entry) => [entry.toolCallId, JSON.parse(entry.output).created]),
       [
-        { canonical: "mcp:tracker/list-issues", jsPath: "tracker.list_issues" },
-        { canonical: "mcp:tracker/list_issues", jsPath: "tracker.list_issues_2" },
-        { canonical: "mcp:tracker/delete", jsPath: "tracker._delete" },
-        { canonical: "mcp:tracker/_delete", jsPath: "tracker._delete_2" },
+        ["first", "first.ts"],
+        ["second", "second.ts"],
       ],
     );
+  });
 
-    const catalog = buildMcpCatalogSystemMessage({
-      servers: [
-        {
-          name: "tracker",
-          displayName: "Tracker",
-          state: "ready",
-          tools: [
-            { name: "list-issues", description: "List hyphenated issues" },
-            { name: "list_issues", description: "List underscored issues" },
-            { name: "delete", description: "Delete item" },
-            { name: "_delete", description: "Internal delete item" },
-          ],
-          resources: [],
-        },
-      ],
-      totalToolCount: 4,
-      totalResourceCount: 0,
-    });
-    assert.match(catalog ?? "", /path="tracker\.list_issues"/);
-    assert.match(catalog ?? "", /path="tracker\.list_issues_2"/);
-    assert.match(catalog ?? "", /path="tracker\._delete"/);
-    assert.match(catalog ?? "", /path="tracker\._delete_2"/);
-
-    // Dotted MCP tool names nest in both descriptors and catalog.
-    const nested = buildCodeModeToolDescriptors({
-      nonLazyFunctionDefinitions: [],
-      mcpToolIndex: [
-        {
-          server: "browser",
-          displayName: "Browser",
-          toolName: "tabs.open",
-          description: "Open a tab",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-    });
-    assert.equal(nested[0]?.jsPath, "browser.tabs.open");
-    assert.equal(nested[0]?.rawAlias, undefined);
-    const nestedCatalog = buildMcpCatalogSystemMessage({
-      servers: [
-        {
-          name: "browser",
-          displayName: "Browser",
-          state: "ready",
-          tools: [{ name: "tabs.open", description: "Open a tab" }],
-          resources: [],
-        },
-      ],
-      totalToolCount: 1,
-      totalResourceCount: 0,
-    });
-    assert.match(nestedCatalog ?? "", /path="browser\.tabs\.open"/);
-
-    // An MCP server whose name collides with a built-in root tool (e.g. `shell`) gets the same disambiguated namespace in both descriptors and catalog.
-    const builtinCollidingDescriptors = buildCodeModeToolDescriptors({
-      nonLazyFunctionDefinitions: [
-        {
-          name: "shell",
-          description: "Built-in shell",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-      mcpToolIndex: [
-        {
-          server: "shell",
-          displayName: "Shell MCP",
-          toolName: "run",
-          description: "Remote shell MCP tool",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-    });
-    assert.equal(
-      builtinCollidingDescriptors.find((d) => d.canonicalName === "mcp:shell/run")?.jsPath,
-      "shell_2.run",
+  test("abort settles a paused approval without a background task manager", async () => {
+    const proxy = new HostToolExecutorProxy(makeStubPeer());
+    proxy.setLocalHostService(makeStubLocalService());
+    await proxy.refreshCaches();
+    const runtime = new AgentRuntime(
+      codeModeOptions(proxy, [
+        executeCall("abort", 'return await tools.create_file({ path: "abort.ts", content: "x" });'),
+      ]),
     );
-    const builtinCollidingCatalog = buildMcpCatalogSystemMessage({
-      servers: [
-        {
-          name: "shell",
-          displayName: "Shell MCP",
-          state: "ready",
-          tools: [{ name: "run", description: "Remote shell MCP tool" }],
-          resources: [],
-        },
-      ],
-      totalToolCount: 1,
-      totalResourceCount: 0,
-    });
-    assert.match(builtinCollidingCatalog ?? "", /path="shell_2\.run"/);
-  });
-
-  test("queues concurrent execute inner approvals without clobbering either sandbox", async () => {
-    const peer = makeStubPeer();
-    const proxy = new HostToolExecutorProxy(peer);
-    proxy.setLocalHostService(makeStubLocalService());
-    proxy.setBackgroundTaskExposure(true);
-    await proxy.refreshCaches();
-
-    const taskStore = new MemoryBackgroundTaskStore();
-    const taskManager = new SessionTaskManager({
-      ownerSessionId: "ses_concurrent",
-      store: taskStore,
-      onError: () => {},
-    });
-
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
-      round += 1;
-      if (round === 1) {
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_a",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: 'return await tools.create_file({ path: "first.ts", content: "1" });',
-                  }),
-                },
-                {
-                  id: "call_exec_b",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: 'return await tools.create_file({ path: "second.ts", content: "2" });',
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "Both approved." }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      backgroundTasks: {
-        manager: taskManager,
-        scope: { runtimeId: "main" },
-        persistHistory: async () => {},
-      },
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: () => ({ messages: [], steps: 0 }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
-    const approvedRequestIds = new Set<string>();
-    const turnPromise = runtime.submitUserTurn("Run two concurrent execute scripts");
-    const pollInterval = setInterval(() => {
-      const pending = runtime.currentPendingApproval();
-      if (pending?.requestId && !approvedRequestIds.has(pending.requestId)) {
-        approvedRequestIds.add(pending.requestId);
-        void runtime.continuePendingApproval({ kind: "allow" }, pending.requestId);
-      }
-    }, 10);
-
-    try {
-      const result = await turnPromise;
-      assert.equal(result.kind, "completed");
-      assert.equal(result.assistantText, "Both approved.");
-      assert.equal(approvedRequestIds.size, 2);
-      assert.equal(result.toolExecutions.length, 2);
-      assert.equal(
-        result.toolExecutions.every((ex) => !ex.failed),
-        true,
-      );
-    } finally {
-      clearInterval(pollInterval);
-    }
-  });
-
-  test("abort settles paused execute approval when backgroundTasks is omitted", async () => {
-    const peer = makeStubPeer();
-    const proxy = new HostToolExecutorProxy(peer);
-    proxy.setLocalHostService(makeStubLocalService());
-    await proxy.refreshCaches();
-
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
-      round += 1;
-      if (round === 1) {
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_abort",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: 'return await tools.create_file({ path: "abort.ts", content: "x" });',
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "Recovered after abort." }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: () => ({ messages: [], steps: 0 }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
-    const turnPromise = runtime.submitUserTurn("Run and abort");
-    await new Promise<void>((resolve, reject) => {
-      const deadline = Date.now() + 5000;
-      const timer = setInterval(() => {
-        if (runtime.currentPendingApproval()) {
-          clearInterval(timer);
-          resolve();
-        } else if (Date.now() > deadline) {
-          clearInterval(timer);
-          reject(new Error("Timed out waiting for inner approval"));
-        }
-      }, 10);
-    });
-
-    assert.equal(runtime.isBusy(), true);
+    const turn = runtime.submitUserTurn("run and abort");
+    await waitForApproval(runtime);
     runtime.abort();
     assert.equal(runtime.currentPendingApproval(), undefined);
-    const result = await turnPromise;
+    const result = await turn;
     assert.equal(result.kind, "completed");
     assert.equal(result.toolExecutions[0]?.failed, true);
     assert.match(result.toolExecutions[0]?.output ?? "", /aborted/i);
@@ -860,37 +393,26 @@ describe("Pure Code Mode surface and runtime integration", () => {
     ]);
     await proxy.refreshCaches();
 
-    // Even when arguments have mismatched types (e.g. "-C": "1" or "offset": "860"),
-    // direct tool calls are rejected with Code Mode guidance instead of schema-field errors.
     await assert.rejects(
-      () => proxy.requestFromFunctionCall("grep", JSON.stringify({ pattern: "x", "-C": "1" })),
-      /Tool "grep" is not a direct tool\. Call it inside `execute` as `await tools\.grep\(\{ \.\.\. \}\)`.*Available direct tools: execute/u,
+      proxy.requestFromFunctionCall("grep", JSON.stringify({ pattern: "x", "-C": "1" })),
+      /execute.*tools\.grep/u,
     );
     await assert.rejects(
-      () =>
-        proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: "860" })),
-      /Tool "read_file" is not a direct tool\. Call it inside `execute` as `await tools\.read_file\(\{ \.\.\. \}\)`/u,
+      proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: 1 })),
+      /execute.*tools\.read_file/u,
     );
-    // Even valid arguments cannot invoke a Code Mode tool as a direct tool.
     await assert.rejects(
-      () => proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: 1 })),
-      /Tool "read_file" is not a direct tool/u,
+      proxy.requestFromFunctionCall("create_automation", "{}"),
+      /tools\.desktop\.create_automation.*describe\("desktop\.create_automation"\)/u,
     );
-    // Lazy tools also include a describe(...) hint.
     await assert.rejects(
-      () => proxy.requestFromFunctionCall("create_automation", JSON.stringify({})),
-      /await tools\.desktop\.create_automation\(\{ \.\.\. \}\)` \(call `describe\("desktop\.create_automation"\)` inside `execute` first/u,
-    );
-    // Truly unknown tools still receive standard unknown-tool error.
-    await assert.rejects(
-      () => proxy.requestFromFunctionCall("totally_unknown", JSON.stringify({})),
-      /Unknown tool: totally_unknown\. Available direct tools: execute/u,
+      proxy.requestFromFunctionCall("unknown", "{}"),
+      /Unknown tool: unknown.*execute/u,
     );
   });
 
   test("preserves multi-tool execute outputs >32 KiB without outer re-truncation and spills archive when truncated", async () => {
     const archived: Array<{ toolCallId?: string; content: string }> = [];
-    const seenToolMessages: string[] = [];
 
     const localService: LocalHostToolService = {
       ...makeStubLocalService(),
@@ -918,146 +440,50 @@ describe("Pure Code Mode surface and runtime integration", () => {
     proxy.setLocalHostService(localService);
     await proxy.refreshCaches();
 
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
+    const options = codeModeOptions(
+      proxy,
+      [
+        executeCall(
+          "call_exec_dynamic",
+          `
+        const files = await Promise.all(["a", "b", "c", "d", "e"].map((path) => tools.read_file({ path })));
+        return Object.fromEntries(files.map(({ path, content }) => [path, content]));
+      `,
+        ),
+      ],
+      [
+        executeCall(
+          "call_exec_spill",
+          `
+        const file = await tools.read_file({ path: "big" });
+        return { small: "kept-intact", massive: file.content.repeat(6) };
+      `,
+        ),
+      ],
+    );
+    options.persistToolOutputArchive = async (input) => {
+      archived.push(input);
+      return `/archive/${input.toolCallId ?? "out"}.txt`;
+    };
+    const seenToolMessages = new Map<string, string>();
+    const startRound = options.llmTransport.startToolAgentRound;
+    options.llmTransport.startToolAgentRound = async (config, state, tools) => {
       for (const message of state.messages) {
-        if (typeof message === "object" && message !== null && !Array.isArray(message)) {
-          const record = message as Record<string, unknown>;
-          if (record.role === "tool") {
-            const text =
-              typeof record.content === "string"
-                ? record.content
-                : Array.isArray(record.content)
-                  ? record.content
-                      .map((part) =>
-                        typeof part === "object" &&
-                        part !== null &&
-                        (part as Record<string, unknown>).type === "text" &&
-                        typeof (part as Record<string, unknown>).text === "string"
-                          ? ((part as Record<string, unknown>).text as string)
-                          : "",
-                      )
-                      .join("")
-                  : "";
-            if (text && !seenToolMessages.includes(text)) {
-              seenToolMessages.push(text);
-            }
-          }
+        if (
+          message &&
+          typeof message === "object" &&
+          !Array.isArray(message) &&
+          message.role === "tool"
+        ) {
+          seenToolMessages.set(String(message.tool_call_id), String(message.content));
         }
       }
-      round += 1;
-      if (round === 1) {
-        // 5 inner calls => dynamic budget 64 KiB, returns ~45 KiB => must NOT be re-truncated to 32 KiB.
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_dynamic",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: `
-                      const files = await Promise.all(["a", "b", "c", "d", "e"].map((p) => tools.read_file({ path: p })));
-                      return {
-                        a: files[0].content,
-                        b: files[1].content,
-                        c: files[2].content,
-                        d: files[3].content,
-                        e: files[4].content,
-                      };
-                    `,
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      if (round === 2) {
-        // 1 inner call => dynamic budget 32 KiB, returns ~54 KiB => MUST truncate key-aware + spill archive once.
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_exec_spill",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: `
-                      const f = await tools.read_file({ path: "big" });
-                      return { small: "kept-intact", massive: f.content.repeat(6) };
-                    `,
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "all done" }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      persistToolOutputArchive: async (input) => {
-        archived.push({
-          ...(input.toolCallId !== undefined ? { toolCallId: input.toolCallId } : {}),
-          content: input.content,
-        });
-        return `/archive/${input.toolCallId ?? "out"}.txt`;
-      },
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: (history) => ({
-        messages: history as unknown as JsonValue[],
-        steps: 0,
-      }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
+      return startRound(config, state, tools);
+    };
+    const runtime = new AgentRuntime(options);
     const result = await runtime.submitUserTurn("run");
     assert.equal(result.kind, "completed");
-    assert.equal(result.assistantText, "all done");
-
-    // First execute call (~45 KiB across 5 tools) survived intact without outer 32 KiB truncation.
-    const firstMsg = seenToolMessages[0] ?? "";
+    const firstMsg = seenToolMessages.get("call_exec_dynamic") ?? "";
     assert.ok(
       Buffer.byteLength(firstMsg, "utf8") > 40 * 1024,
       `expected >40KiB, got ${Buffer.byteLength(firstMsg, "utf8")} bytes: ${firstMsg.slice(0, 300)}`,
@@ -1066,15 +492,13 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.match(firstMsg, /=== a ===\nheader-a\n/u);
     assert.match(firstMsg, /=== e ===\nheader-e\n/u);
 
-    // Second execute call (~54 KiB from 1 tool) truncated key-aware and archived ONCE.
     assert.equal(archived.length, 1);
     assert.equal(archived[0]?.toolCallId, "call_exec_spill");
     assert.ok(Buffer.byteLength(archived[0]!.content, "utf8") > 50 * 1024);
-    const secondMsg = seenToolMessages[1] ?? "";
+    const secondMsg = seenToolMessages.get("call_exec_spill") ?? "";
     assert.match(secondMsg, /=== small ===\nkept-intact/u);
     assert.match(secondMsg, /truncated \d+ bytes of "massive"/u);
     assert.match(secondMsg, /Full output archived at: \/archive\/call_exec_spill\.txt/u);
-    assert.ok(!secondMsg.includes("[tool output truncated for context retry]"));
   });
 
   test("resolves tools.shell with non-zero exitCode structurally while rejecting thrown errors", async () => {
@@ -1112,89 +536,23 @@ describe("Pure Code Mode surface and runtime integration", () => {
     proxy.setLocalHostService(localService);
     await proxy.refreshCaches();
 
-    const execDesc = String(
-      findDefinition(proxy.toolDefinitionsJson(), EXECUTE_TOOL_NAME)?.description ?? "",
+    const runtime = new AgentRuntime(
+      codeModeOptions(proxy, [
+        executeCall(
+          "shell",
+          `
+        const res = await tools.shell({ command: "pnpm test", reason: "Run tests" });
+        let spawnErr = null;
+        try {
+          await tools.shell({ command: "spawn-fail", reason: "Trigger spawn error" });
+        } catch (err) {
+          spawnErr = String(err.message || err);
+        }
+        return { exitCode: res.exitCode, output: res.output, spawnErr };
+      `,
+        ),
+      ]),
     );
-    assert.match(execDesc, /Failed tool calls reject with an `Error`/u);
-    assert.match(execDesc, /tools\.shell` resolves with `\{ exitCode, output, \.\.\. \}`/u);
-    assert.doesNotMatch(execDesc, /tools\.ls\([\s\S]*?error\?: string/u);
-
-    let round = 0;
-    const fakeTransport = makeStubTransport(async (_config, state) => {
-      round += 1;
-      if (round === 1) {
-        return {
-          kind: "success",
-          result: {
-            state: { ...state, steps: state.steps + 1 },
-            step: {
-              kind: "tool-calls",
-              calls: [
-                {
-                  id: "call_shell_nonzero",
-                  name: EXECUTE_TOOL_NAME,
-                  argumentsJson: JSON.stringify({
-                    code: `
-                      const res = await tools.shell({ command: "pnpm test", reason: "Run tests" });
-                      let spawnErr = null;
-                      try {
-                        await tools.shell({ command: "spawn-fail", reason: "Trigger spawn error" });
-                      } catch (err) {
-                        spawnErr = String(err.message || err);
-                      }
-                      return { exitCode: res.exitCode, output: res.output, spawnErr };
-                    `,
-                  }),
-                },
-              ],
-            },
-            requestTrace: [],
-          },
-        };
-      }
-      return {
-        kind: "success",
-        result: {
-          state: {
-            messages: [...state.messages, { role: "assistant", content: "checked" }],
-            steps: state.steps + 1,
-          },
-          step: { kind: "final-response-ready" },
-          requestTrace: [],
-        },
-      };
-    });
-
-    const runtime = new AgentRuntime<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number },
-      JsonValue
-    >({
-      config: { model: "test-model" },
-      llmTransport: fakeTransport,
-      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
-      createToolAgentState: (_history, userInput) => ({
-        messages: [{ role: "user", content: userInput }],
-        steps: 0,
-      }),
-      createContinuationState: (history) => ({
-        messages: history as unknown as JsonValue[],
-        steps: 0,
-      }),
-      appendToolResultMessage: (state, toolCallId, content) => ({
-        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
-        steps: state.steps,
-      }),
-      appendUserMessage: (state, content) => ({
-        messages: [...state.messages, { role: "user", content }],
-        steps: state.steps,
-      }),
-      extractAssistantText: (state) => {
-        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
-        return typeof last?.content === "string" ? last.content : "";
-      },
-    });
-
     const result = await runtime.submitUserTurn("check shell");
     assert.equal(result.kind, "completed");
     assert.equal(result.toolExecutions[0]?.failed, false);

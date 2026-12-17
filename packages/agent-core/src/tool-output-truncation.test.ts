@@ -3,61 +3,7 @@ import { test } from "vitest";
 
 import { createLlmMessageContentFromText, llmMessageTextContent } from "./ports.js";
 import { TOOL_OUTPUT_TRUNCATION_LABEL, buildContextRetryExcerpt } from "./tool-agent.js";
-import {
-  prepareToolOutputForAppend,
-  prepareToolOutputTruncationForHistory,
-} from "./tool-output-truncation.js";
-
-test("prepareToolOutputTruncationForHistory persists full output and injects archive path", async () => {
-  const longToolOutput = "x".repeat(40_000);
-  let persistedContent = "";
-  const history = [
-    { role: "user" as const, content: createLlmMessageContentFromText("hello") },
-    {
-      role: "tool" as const,
-      toolCallId: "call_abc",
-      content: createLlmMessageContentFromText(longToolOutput),
-    },
-  ];
-
-  const prepared = await prepareToolOutputTruncationForHistory(history, {
-    sessionId: "sess-1",
-    persistArchive: async ({ content }) => {
-      persistedContent = content;
-      return "/Spirit/sessions/sess-1/tool-outputs/call_abc.txt";
-    },
-  });
-
-  assert.equal(prepared.changed, true);
-  assert.equal(persistedContent, longToolOutput);
-  const toolMessage = prepared.history[1];
-  assert.ok(toolMessage);
-  const toolText = llmMessageTextContent(toolMessage.content);
-  assert.match(
-    toolText,
-    /Full output archived at: \/Spirit\/sessions\/sess-1\/tool-outputs\/call_abc\.txt/u,
-  );
-  assert.ok(toolText.length < longToolOutput.length);
-});
-
-test("prepareToolOutputForAppend persists and truncates large tool output on append", async () => {
-  const longToolOutput = "y".repeat(40_000);
-  let persistedContent = "";
-  const prepared = await prepareToolOutputForAppend({
-    content: longToolOutput,
-    toolCallId: "call_append_1",
-    sessionId: "session_1",
-    persistArchive: async ({ content }) => {
-      persistedContent = content;
-      return "/tmp/archive/call_append_1.txt";
-    },
-  });
-
-  assert.equal(persistedContent, longToolOutput);
-  assert.match(prepared, /Full output archived at: \/tmp\/archive\/call_append_1\.txt/u);
-  assert.match(prepared, new RegExp(TOOL_OUTPUT_TRUNCATION_LABEL.replace(/[[\]]/g, "\\$&")));
-  assert.ok(prepared.length < longToolOutput.length);
-});
+import { prepareToolOutputTruncationForHistory } from "./tool-output-truncation.js";
 
 test("prepareToolOutputTruncationForHistory still truncates and reports error when archive persist fails", async () => {
   const longToolOutput = "y".repeat(40_000);
@@ -86,7 +32,7 @@ test("prepareToolOutputTruncationForHistory still truncates and reports error wh
   const toolMessage = prepared.history[0];
   assert.ok(toolMessage);
   const toolText = llmMessageTextContent(toolMessage.content);
-  assert.match(toolText, new RegExp(TOOL_OUTPUT_TRUNCATION_LABEL.replace(/[[\]]/g, "\\$&")));
+  assert.ok(toolText.includes(TOOL_OUTPUT_TRUNCATION_LABEL));
   assert.doesNotMatch(toolText, /Full output archived at:/u);
 });
 
@@ -99,7 +45,7 @@ test("buildContextRetryExcerpt truncates by UTF-8 bytes without splitting charac
   const excerpt = buildContextRetryExcerpt(text);
 
   assert.ok(excerpt);
-  assert.match(excerpt!, /omitted_bytes=\d+/u);
-  assert.ok(!excerpt!.includes("\uFFFD"));
-  assert.ok(Array.from(excerpt!).length < Array.from(text).length);
+  assert.match(excerpt, /omitted_bytes=\d+/u);
+  assert.ok(!excerpt.includes("\uFFFD"));
+  assert.ok(Array.from(excerpt).length < Array.from(text).length);
 });

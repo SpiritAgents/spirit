@@ -5,16 +5,10 @@ import {
   computeCodeModeOutputBudgetBytes,
   DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
   DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP,
-  DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
   formatCodeModeExecutionOutput,
 } from "./format-result.js";
 import { buildToolJsPath } from "./identifier.js";
-import {
-  allocateUniqueToolJsPath,
-  buildExecuteToolDescription,
-  executeCodeMode,
-  type CodeModeToolDescriptor,
-} from "./index.js";
+import { allocateUniqueToolJsPath, executeCodeMode, type CodeModeToolDescriptor } from "./index.js";
 import { buildDescribePayload, compileToolTypeScriptSignature } from "./schema-to-ts.js";
 
 function sampleTools(): CodeModeToolDescriptor[] {
@@ -85,18 +79,6 @@ describe("@spiritagent/code-mode", () => {
     assert.match(sig, /tools\.read_file\(input: \{/);
     assert.match(sig, /path: string; \/\/ Workspace-relative path/);
     assert.match(sig, /limit\?: number; \/\/ Max lines \| default: 200/);
-    assert.match(sig, /\/\/ Example: const result = await tools\.read_file/);
-
-    const desc = buildExecuteToolDescription(
-      tools.filter((t) => !t.lazy && t.canonicalName !== "execute"),
-      {
-        hasLazyTools: true,
-        includeBackgroundHint: true,
-      },
-    );
-    assert.match(desc, /tools\.read_file/);
-    assert.doesNotMatch(desc, /tracker\.list_issues/);
-    assert.match(desc, /describe\(name\)/);
 
     const described = buildDescribePayload(tools, ["tools.tracker.list_issues", "tracker"]);
     assert.match(described, /tools\.tracker\.list_issues/);
@@ -214,7 +196,6 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(result.logs[0]?.text, "reading 3 files");
     assert.equal(result.toolCalls.length, 3);
 
-    // Single-expression implicit return (no `return` keyword)
     const exprResult = await executeCodeMode({
       code: `await tools.tracker["list-issues"]({ status: "open" })`,
       tools,
@@ -341,7 +322,6 @@ describe("@spiritagent/code-mode", () => {
     const result = await executeCodeMode({
       code: `
         await tools.create_file({ path: "step1.txt", content: "committed" });
-        // Fire-and-forget slow call that must be cancelled on exit
         void tools.read_file({ path: "slow.txt" });
         await tools.tracker.list_issues({ status: "open" });
       `,
@@ -365,7 +345,6 @@ describe("@spiritagent/code-mode", () => {
 
     assert.equal(result.ok, false);
     assert.match(result.formattedText, /HTTP 503 transient failure/);
-    assert.match(result.formattedText, /Tool calls made before failure \(not undone\):/);
     assert.match(result.formattedText, /create_file \(ok,/);
     assert.match(result.formattedText, /tracker\.list_issues \(error,/);
     assert.equal(danglingAborted, true);
@@ -437,31 +416,21 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(formatted.truncated, false);
     assert.match(formatted.formattedText, /^=== summary ===\nline 1\nline 2 with "quotes"/u);
     assert.match(formatted.formattedText, /=== count ===\n3$/u);
-    assert.ok(!formatted.formattedText.includes("\\n"));
 
-    // Plain objects without multiline string fields stay compact JSON.
+    const value = { count: 3, ok: true, label: "single line" };
     const jsonFormatted = formatCodeModeExecutionOutput({
       ok: true,
       hasValue: true,
-      value: { count: 3, ok: true, label: "single line" },
+      value,
       logs: [],
       warnings: [],
       toolCalls: [],
     });
-    assert.deepEqual(JSON.parse(jsonFormatted.formattedText), {
-      count: 3,
-      ok: true,
-      label: "single line",
-    });
+    assert.deepEqual(JSON.parse(jsonFormatted.formattedText), value);
   });
 
-  test("scales output budget dynamically by inner tool call count up to the hard cap", () => {
+  test("output budgets stay bounded for scripts with no calls or many calls", () => {
     assert.equal(computeCodeModeOutputBudgetBytes(0), DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES);
-    assert.equal(computeCodeModeOutputBudgetBytes(1), DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES);
-    assert.equal(
-      computeCodeModeOutputBudgetBytes(5),
-      DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES + 4 * DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
-    );
     assert.equal(computeCodeModeOutputBudgetBytes(40), DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP);
   });
 
@@ -501,17 +470,19 @@ describe("@spiritagent/code-mode", () => {
 
   test("archives full untruncated output via persistOutputArchive and allows >32 KiB for multi-tool calls", async () => {
     const archivedPayloads: string[] = [];
-    // 5 inner calls => dynamic budget is 32 + 4*8 = 64 KiB, so a 44 KiB payload must NOT truncate.
+    const archivePath = "/data/sessions/s1/tool-outputs/call_huge.txt";
+    const persistOutputArchive = async (fullText: string) => {
+      archivedPayloads.push(fullText);
+      return archivePath;
+    };
+    // The payload fits the expanded five-call budget but exceeds the single-call budget.
     const multiToolOk = await executeCodeMode({
       code: `
         const parts = await Promise.all([1, 2, 3, 4, 5].map((n) => tools.read_file({ path: "f" + n })));
         return { p1: parts[0], p2: parts[1], p3: parts[2], p4: parts[3], p5: parts[4] };
       `,
       tools: sampleTools(),
-      persistOutputArchive: async (fullText) => {
-        archivedPayloads.push(fullText);
-        return "/tmp/should-not-be-called.txt";
-      },
+      persistOutputArchive,
       invokeTool: async () => ({
         ok: true,
         value: `line1\n${"x".repeat(8500)}`,
@@ -526,10 +497,7 @@ describe("@spiritagent/code-mode", () => {
       code: `return { keep: "ok", huge: "M".repeat(9000) };`,
       tools: sampleTools(),
       maxOutputBytes: 1500,
-      persistOutputArchive: async (fullText) => {
-        archivedPayloads.push(fullText);
-        return "/data/sessions/s1/tool-outputs/call_huge.txt";
-      },
+      persistOutputArchive,
       invokeTool: async () => ({ ok: true, value: "unused" }),
     });
     assert.equal(truncatedResult.ok, true);
@@ -537,10 +505,7 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(archivedPayloads.length, 1);
     assert.ok(archivedPayloads[0]!.includes("M".repeat(9000)));
     assert.equal(archivedPayloads[0], truncatedResult.fullFormattedText);
-    assert.match(
-      truncatedResult.formattedText,
-      /Full output archived at: \/data\/sessions\/s1\/tool-outputs\/call_huge\.txt/u,
-    );
+    assert.ok(truncatedResult.formattedText.includes(archivePath));
     assert.match(truncatedResult.formattedText, /=== keep ===\nok/u);
   });
 

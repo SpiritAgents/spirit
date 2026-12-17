@@ -80,10 +80,6 @@ export interface GateToolCallInput<ToolRequest> {
   onAuthorizedParse?: (request: ToolRequest) => void;
 }
 
-/**
- * Single tool-call gate pipeline: parse -> attachRequestMetadata -> PreToolUse hook ->
- * authorize -> approval/question resolution.
- */
 export async function gateToolCall<ToolRequest>(
   input: GateToolCallInput<ToolRequest>,
 ): Promise<ToolCallGateOutcome<ToolRequest>> {

@@ -485,11 +485,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     });
   }
 
-  /**
-   * Only local built-in tools carry approval descriptors; MCP / lazy-gateway / LSP requests have
-   * no rich approval form, and peer (remote bridge) mode has no describe RPC — those corners keep
-   * the hook message-only form.
-   */
+  /** Only local built-ins support previews. The peer bridge has no describe RPC. */
   async describeApproval(request: JsonValue): Promise<ToolApprovalRequest | undefined> {
     if (isExecuteToolRequest(request)) {
       return undefined;

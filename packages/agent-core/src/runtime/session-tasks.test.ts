@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackgroundTaskRecord, BackgroundTaskStore } from "../background-tasks.js";
+import { MemoryBackgroundTaskStore } from "../test-support/memory-background-task-store.js";
 
 vi.mock("@spiritagent/code-mode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@spiritagent/code-mode")>();
@@ -53,52 +53,17 @@ import {
 import { AgentRuntime, buildParentSubagentToolResultText } from "../runtime.js";
 import {
   HostExecutor,
-  SubagentTransport,
-  createScriptedState,
-  appendScriptedToolResult,
-  appendScriptedUserMessage,
-  extractScriptedAssistantText,
+  createScriptedRuntimeOptions,
+  finalResponse,
+  toolCalls,
   type ScriptedState,
   type ScriptedToolRequest,
 } from "../test-support/scripted-runtime-harness.js";
 import { SessionTaskManager, waitForTaskDelay } from "./session-tasks.js";
 
 function fixture() {
-  let nextId = 0;
-  const records = new Map<string, BackgroundTaskRecord>();
-  const outputs = new Map<string, string>();
-  const store: BackgroundTaskStore = {
-    async create(input) {
-      const id = `task_${(++nextId).toString(16).padStart(12, "0")}`;
-      const record: BackgroundTaskRecord = {
-        ...input,
-        version: 1,
-        id,
-        owner: { id: "test", pid: 100 },
-        status: "starting",
-        background: false,
-        outputPath: `/tasks/${id}.log`,
-        startedAtUnixMs: Date.now(),
-        updatedAtUnixMs: Date.now(),
-        elapsedMs: 0,
-      };
-      records.set(id, structuredClone(record));
-      outputs.set(id, "");
-      return record;
-    },
-    async save(record) {
-      records.set(record.id, structuredClone(record));
-    },
-    async appendOutput(id, text) {
-      outputs.set(id, outputs.get(id) + text);
-    },
-    async readOutputTail(id, size) {
-      return outputs.get(id)!.slice(-size);
-    },
-    async list() {
-      return [...records.values()].map((record) => structuredClone(record));
-    },
-  };
+  const store = new MemoryBackgroundTaskStore();
+  const { records, outputs } = store;
   const errors = vi.fn();
   const manager = new SessionTaskManager({ ownerSessionId: "test", store, onError: errors });
   const scope = { runtimeId: "main" };
@@ -407,51 +372,6 @@ describe("session task lifecycle", () => {
   });
 });
 
-function finalResponse(
-  state: ScriptedState,
-  text: string,
-): ToolAgentRoundCompletion<ScriptedState> {
-  return {
-    kind: "success",
-    result: {
-      state: {
-        messages: [...state.messages, { role: "assistant", content: text }],
-        steps: state.steps + 1,
-      },
-      step: { kind: "final-response-ready" },
-      requestTrace: [],
-    },
-  };
-}
-
-function toolCalls(
-  state: ScriptedState,
-  calls: ToolCallRequest[],
-): ToolAgentRoundCompletion<ScriptedState> {
-  return {
-    kind: "success",
-    result: {
-      state: {
-        messages: [
-          ...state.messages,
-          {
-            role: "assistant",
-            content: "",
-            tool_calls: calls.map((call) => ({
-              id: call.id,
-              type: "function",
-              function: { name: call.name, arguments: call.argumentsJson },
-            })),
-          },
-        ],
-        steps: state.steps + 1,
-      },
-      step: { kind: "tool-calls", calls },
-      requestTrace: [],
-    },
-  };
-}
-
 function executeCall(
   id: string,
   tool: string,
@@ -489,20 +409,12 @@ function runtimeFixture(
       return { ...createToolExecutionTextOutput("shell complete"), execution: { exitCode: 0 } };
     }
   }
-  class Transport extends SubagentTransport {
-    override async startToolAgentRound(_config: undefined, state: ScriptedState) {
-      return script(state);
-    }
-  }
   const persisted = vi.fn(async () => {});
   const runtime = new AgentRuntime({
-    config: undefined,
-    llmTransport: new Transport(),
+    ...createScriptedRuntimeOptions({
+      startToolAgentRound: async (_config, state) => script(state),
+    }),
     toolExecutor: new Executor(),
-    createToolAgentState: createScriptedState,
-    appendToolResultMessage: appendScriptedToolResult,
-    appendUserMessage: appendScriptedUserMessage,
-    extractAssistantText: extractScriptedAssistantText,
     backgroundTasks: { manager: tasks.manager, scope: tasks.scope, persistHistory: persisted },
     ...(subagentSessionDelegate ? { subagentSessionDelegate } : {}),
   });
@@ -688,7 +600,6 @@ describe("managed tasks in AgentRuntime", () => {
       .find((event) => event.kind === "tool-execution-ui-updated");
     expect(started).toMatchObject({
       kind: "tool-execution-ui-updated",
-      toolCallId: "delay-ui#cm1",
       toolName: "delay",
       hostUi: {
         delay: { deadlineUnixMs: expect.any(Number), startedAtUnixMs: expect.any(Number) },
@@ -703,6 +614,7 @@ describe("managed tasks in AgentRuntime", () => {
       .drainEvents()
       .filter((event) => event.kind === "tool-execution-finished")
       .find((event) => event.execution.toolName === "delay");
+    expect(finished?.execution.toolCallId).toBe(started?.toolCallId);
     expect(finished?.execution.hostUi?.delay?.elapsedMs).toBe(2000);
     await runtime.shutdown();
   });

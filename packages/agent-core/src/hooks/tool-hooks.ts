@@ -93,10 +93,8 @@ export function resolveApprovalGateAfterAuthorize<ToolRequest>(
 }
 
 /**
- * Resolves the approval gate after authorization. For the corner where a hook asks on a call
- * the host auto-allowed, the executor lazily describes the structured approval, so the hook
- * prompt renders the same rich form as a direct tool approval. Only that corner pays for
- * descriptor building (describeApproval may read file contents for previews).
+ * Building a preview can read files. Only request one when a hook needs approval and the host
+ * supplied none.
  */
 export async function resolveDescribedApprovalGate<ToolRequest>(
   toolExecutor: Pick<ToolExecutor<ToolRequest>, "describeApproval">,

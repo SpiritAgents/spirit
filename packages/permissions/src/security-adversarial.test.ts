@@ -1169,12 +1169,13 @@ describe("read_file case-sensitivity and path-escape adversarial checks", () => 
     const rules: PermissionDomainRules = { ".env": "deny", "secrets/*": "deny", "*": "allow" };
     const expectCaseInsensitive = process.platform === "win32" || process.platform === "darwin";
 
-    for (const target of [
-      path.join(workspaceRoot, ".ENV"),
-      path.join(workspaceRoot, "SECRETS", "API.KEY"),
-    ]) {
+    for (const [target, pattern] of [
+      [path.join(workspaceRoot, ".ENV"), ".env"],
+      [path.join(workspaceRoot, "SECRETS", "API.KEY"), "secrets/*"],
+    ] as const) {
       const res = evaluateReadFilePermission(target, rules, { workspaceRoot });
       assert.equal(res.verdict, expectCaseInsensitive ? "deny" : "allow");
+      if (expectCaseInsensitive) assert.deepEqual(res.matched, { pattern, action: "deny" });
     }
   });
 

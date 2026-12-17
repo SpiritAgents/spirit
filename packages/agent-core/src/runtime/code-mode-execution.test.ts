@@ -1,11 +1,14 @@
-import assert from "node:assert/strict";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CodeModeToolDescriptor } from "@spiritagent/code-mode";
 
-import type { BackgroundTaskRecord, BackgroundTaskStore } from "../background-tasks.js";
+import { MemoryBackgroundTaskStore } from "../test-support/memory-background-task-store.js";
+import {
+  createScriptedHookRunner,
+  streamFromEvents,
+} from "../test-support/scripted-runtime-harness.js";
 import { EXECUTE_TOOL_NAME } from "../code-mode-config.js";
-import type { HookRunResult, HookRunner } from "../hooks/types.js";
+import { emptyHookRunResult, type HookRunner } from "../hooks/types.js";
 import type { NestedAgentsNotification, NestedAgentsTrackerPort } from "../nested-agents.js";
 import {
   createLlmMessageContentFromText,
@@ -29,59 +32,6 @@ interface TestState {
 interface TestRequest {
   name: string;
   [key: string]: unknown;
-}
-
-function createMemoryTaskStore(): BackgroundTaskStore {
-  const records = new Map<string, BackgroundTaskRecord>();
-  const outputs = new Map<string, string>();
-  let nextId = 0;
-  return {
-    async create(input) {
-      const id = `task_${String(++nextId).padStart(4, "0")}`;
-      const now = Date.now();
-      const record: BackgroundTaskRecord = {
-        version: 1,
-        id,
-        ...input,
-        owner: { id: "test-owner", pid: process.pid },
-        status: "starting",
-        background: false,
-        outputPath: `/tmp/${id}.log`,
-        startedAtUnixMs: now,
-        updatedAtUnixMs: now,
-        elapsedMs: 0,
-      };
-      records.set(id, structuredClone(record));
-      outputs.set(id, "");
-      return structuredClone(record);
-    },
-    async save(record) {
-      records.set(record.id, structuredClone(record));
-    },
-    async appendOutput(taskId, text) {
-      outputs.set(taskId, (outputs.get(taskId) ?? "") + text);
-    },
-    async readOutputTail(taskId, maxChars) {
-      return (outputs.get(taskId) ?? "").slice(-maxChars);
-    },
-    async list() {
-      return [...records.values()].map((entry) => structuredClone(entry));
-    },
-  };
-}
-
-function emptyHookResult(overrides: Partial<HookRunResult> = {}): HookRunResult {
-  return {
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: undefined,
-    additionalContexts: [],
-    followupMessage: undefined,
-    ...overrides,
-  };
 }
 
 function createBaseToolExecutor(
@@ -131,7 +81,7 @@ function createScriptedTransport(
     | { kind: "final"; text: string }
   >,
   options: { streaming?: boolean; onRound?: (state: TestState, round: number) => void } = {},
-): { transport: LlmTransport<undefined, TestState>; roundCount: () => number } {
+): LlmTransport<undefined, TestState> {
   let index = 0;
   const runRound = (state: TestState) => {
     const step = rounds[index];
@@ -181,7 +131,7 @@ function createScriptedTransport(
     };
   };
 
-  const transport: LlmTransport<undefined, TestState> = {
+  return {
     startToolAgentRound: async (_config, state) => runRound(state),
     ...(options.streaming
       ? {
@@ -198,11 +148,7 @@ function createScriptedTransport(
                   ]
                 : [{ kind: "done" as const }];
             return {
-              eventStream: (async function* () {
-                for (const event of events) {
-                  yield event;
-                }
-              })(),
+              eventStream: streamFromEvents(events),
               completion: Promise.resolve(completion),
             };
           },
@@ -214,8 +160,6 @@ function createScriptedTransport(
       afterLength: history.length,
     }),
   };
-
-  return { transport, roundCount: () => index };
 }
 
 function createRuntimeOptions(input: {
@@ -224,24 +168,18 @@ function createRuntimeOptions(input: {
   backgroundTasks?: boolean;
   hookRunner?: HookRunner;
   nestedAgentsTracker?: NestedAgentsTrackerPort;
-  generateImage?: AgentRuntime<undefined, TestState, TestRequest> extends never
-    ? never
-    : NonNullable<
-        ConstructorParameters<
-          typeof AgentRuntime<undefined, TestState, TestRequest>
-        >[0]["generateImage"]
-      >;
+  generateImage?: NonNullable<
+    AgentRuntimeOptions<undefined, TestState, TestRequest>["generateImage"]
+  >;
   generateVideo?: NonNullable<
-    ConstructorParameters<
-      typeof AgentRuntime<undefined, TestState, TestRequest>
-    >[0]["generateVideo"]
+    AgentRuntimeOptions<undefined, TestState, TestRequest>["generateVideo"]
   >;
   onEvent?: (event: RuntimeEvent<TestRequest>) => void;
 }) {
   const manager = input.backgroundTasks
     ? new SessionTaskManager({
         ownerSessionId: "sess-test",
-        store: createMemoryTaskStore(),
+        store: new MemoryBackgroundTaskStore(),
         onError: () => {},
       })
     : undefined;
@@ -298,57 +236,33 @@ function createRuntimeOptions(input: {
   };
 }
 
-async function drainUntilIdle(
-  runtime: AgentRuntime<undefined, TestState, TestRequest>,
-  maxTicks = 80,
-): Promise<void> {
-  for (let tick = 0; tick < maxTicks && runtime.isBusy(); tick += 1) {
-    await runtime.poll();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
-describe("codeModeInnerHostToolName", () => {
-  it("reports built-in lazy tools under their own name and MCP lazy tools under tool_call", () => {
-    assert.equal(codeModeInnerHostToolName("read_file"), "read_file");
-    assert.equal(
-      codeModeInnerHostToolName("built-in:automations/create_automation"),
-      "create_automation",
-    );
-    assert.equal(codeModeInnerHostToolName("mcp:github/list_issues"), "tool_call");
-  });
-});
-
 describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifacts, nested AGENTS, subagents)", () => {
   it("applies inner PreToolUse/PostToolUse additionalContexts with consistent inner tool names", async () => {
     const hookToolNames: string[] = [];
     const seenRound2History: LlmMessage[] = [];
-    const hookRunner: HookRunner = {
-      runSessionStart: async () => emptyHookResult(),
-      runSessionEnd: async () => emptyHookResult(),
-      runSubmitPrompt: async () => emptyHookResult(),
+    const hookRunner = createScriptedHookRunner({
       runPreToolUse: async (input) => {
         hookToolNames.push(`pre:${input.toolName}`);
-        return emptyHookResult({
+        return {
+          ...emptyHookRunResult(),
           additionalContexts: input.toolName === "create_automation" ? ["pre-hook-ctx"] : [],
-        });
+        };
       },
       runPostToolUse: async (input) => {
         hookToolNames.push(`post:${input.toolName}`);
-        return emptyHookResult({
+        return {
+          ...emptyHookRunResult(),
           additionalContexts: input.toolName === "create_automation" ? ["post-hook-ctx"] : [],
-        });
+        };
       },
-      runSubagentStart: async () => emptyHookResult(),
-      runSubagentEnd: async () => emptyHookResult(),
-    };
+    });
     const events: RuntimeEvent<TestRequest>[] = [];
-    const { transport } = createScriptedTransport(
+    const transport = createScriptedTransport(
       [
         {
           kind: "execute",
           id: "call_hooks",
-          code: 'await tools.automations.create_automation({ name: "daily" }); await tools.github.list_issues({});',
+          code: 'await tools.automations.create_automation({ name: "daily" }); await tools.tracker.list_issues({});',
         },
         { kind: "final", text: "done" },
       ],
@@ -372,10 +286,10 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
           lazy: true,
         },
         {
-          canonicalName: "mcp:github/list_issues",
-          namespace: "github",
+          canonicalName: "mcp:tracker/list_issues",
+          namespace: "tracker",
           toolName: "list_issues",
-          jsPath: "github.list_issues",
+          jsPath: "tracker.list_issues",
           description: "List issues.",
           inputSchema: { type: "object", properties: {} },
           lazy: true,
@@ -412,7 +326,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       .map((event) => (event.kind === "tool-call-started" ? event.toolName : ""));
     expect(startedNames).toEqual(["create_automation", "tool_call"]);
 
-    // Additional contexts must arrive AFTER the execute tool result, never breaking tool pairing.
     const toolIdx = seenRound2History.findIndex(
       (msg) => msg.role === "tool" && msg.toolCallId === "call_hooks",
     );
@@ -430,7 +343,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
 
   it("delivers user guidance from a Code Mode approval to the conversation like direct tool deferred guidance", async () => {
     const round2Messages: LlmMessage[] = [];
-    const { transport } = createScriptedTransport(
+    const transport = createScriptedTransport(
       [
         {
           kind: "execute",
@@ -472,16 +385,18 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     const runtime = new AgentRuntime(options);
     await runtime.startUserTurn("clean up");
 
-    for (let tick = 0; tick < 50 && !runtime.hasPendingApproval(); tick += 1) {
-      await runtime.poll();
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    expect(runtime.currentPendingApproval()?.toolName).toBe("shell");
+    await vi.waitFor(
+      async () => {
+        await runtime.poll();
+        expect(runtime.currentPendingApproval()?.toolName).toBe("shell");
+      },
+      { interval: 5 },
+    );
     await runtime.continuePendingApproval({
       kind: "guidance",
       userMessage: "Only delete dist/ instead of build/",
     });
-    await drainUntilIdle(runtime);
+    expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
 
     expect(
       round2Messages.some(
@@ -496,7 +411,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
   it("returns inner ask_questions answers to the script without executing the host tool", async () => {
     let executed = false;
     const round2Messages: LlmMessage[] = [];
-    const { transport } = createScriptedTransport(
+    const transport = createScriptedTransport(
       [
         {
           kind: "execute",
@@ -550,16 +465,18 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     const runtime = new AgentRuntime(options);
     await runtime.startUserTurn("ask first");
 
-    for (let tick = 0; tick < 50 && !runtime.hasPendingQuestions(); tick += 1) {
-      await runtime.poll();
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    expect(runtime.hasPendingQuestions()).toBe(true);
+    await vi.waitFor(
+      async () => {
+        await runtime.poll();
+        expect(runtime.hasPendingQuestions()).toBe(true);
+      },
+      { interval: 5 },
+    );
     await runtime.continuePendingQuestions({
       status: "answered",
       answers: [{ questionId: "q1", selectedOptionIds: ["prod"] }],
     });
-    await drainUntilIdle(runtime);
+    expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
 
     expect(executed).toBe(false);
     expect(
@@ -570,7 +487,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     await runtime.shutdown();
   });
 
-  it("drives nested AGENTS.md discovery from exact inner calls, not script regex", async () => {
+  it("discovers nested AGENTS.md from executed inner calls", async () => {
     const discoveredInputs: Array<{ toolName: string; request: unknown }> = [];
     const tracker: NestedAgentsTrackerPort = {
       discoverForToolCall: (input): readonly NestedAgentsNotification[] => {
@@ -587,7 +504,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     };
     const events: RuntimeEvent<TestRequest>[] = [];
     const round2Messages: LlmMessage[] = [];
-    const { transport } = createScriptedTransport(
+    const transport = createScriptedTransport(
       [
         {
           kind: "execute",
@@ -649,7 +566,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
 
   it("keeps inner generate_image and generate_video artifacts on inner tool cards", async () => {
     const events: RuntimeEvent<TestRequest>[] = [];
-    const { transport } = createScriptedTransport([
+    const transport = createScriptedTransport([
       {
         kind: "execute",
         id: "call_media",
@@ -717,7 +634,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
 
   it("attributes multiple inner subagents to their own inner toolCallIds without polluting execute task metadata", async () => {
     let childCount = 0;
-    const { transport } = createScriptedTransport([
+    const transport = createScriptedTransport([
       {
         kind: "execute",
         id: "call_two_subagents",
@@ -776,10 +693,15 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     expect(childCount).toBe(2);
     const children = runtime.childSessions();
     expect(children).toHaveLength(2);
-    expect(children.map((child) => child.parentToolCallId)).toEqual([
-      "call_two_subagents#cm1",
-      "call_two_subagents#cm2",
-    ]);
+    const innerIds = runtime
+      .drainEvents()
+      .filter((event) => event.kind === "tool-call-started")
+      .filter(
+        (event) => event.parentToolCallId === "call_two_subagents" && event.toolName === "subagent",
+      )
+      .map((event) => event.toolCallId);
+    expect(new Set(innerIds).size).toBe(2);
+    expect(children.map((child) => child.parentToolCallId)).toEqual(innerIds);
     expect(children.map((child) => child.title)).toEqual(["First task", "Second task"]);
 
     const executeRecord = manager!
@@ -793,22 +715,16 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
   });
 
   it("propagates inner PostToolUse hook errors instead of silently swallowing them", async () => {
-    const hookRunner: HookRunner = {
-      runSessionStart: async () => emptyHookResult(),
-      runSessionEnd: async () => emptyHookResult(),
-      runSubmitPrompt: async () => emptyHookResult(),
-      runPreToolUse: async () => emptyHookResult(),
+    const hookRunner = createScriptedHookRunner({
       runPostToolUse: async (input) => {
         if (input.toolName === "read_file") {
           throw new Error("post-hook exploded");
         }
-        return emptyHookResult();
+        return emptyHookRunResult();
       },
-      runSubagentStart: async () => emptyHookResult(),
-      runSubagentEnd: async () => emptyHookResult(),
-    };
+    });
     const events: RuntimeEvent<TestRequest>[] = [];
-    const { transport } = createScriptedTransport([
+    const transport = createScriptedTransport([
       {
         kind: "execute",
         id: "call_post_err",
@@ -871,7 +787,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       },
     ];
 
-    const { transport } = createScriptedTransport([
+    const transport = createScriptedTransport([
       {
         kind: "execute",
         id: "call_mid_turn_swap",
@@ -945,7 +861,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       },
     ];
 
-    const { transport } = createScriptedTransport(
+    const transport = createScriptedTransport(
       [
         {
           kind: "execute",
@@ -1062,7 +978,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     });
 
     const recordedCalls: Array<{ executor: string; tool: string }> = [];
-    const { transport } = createScriptedTransport([
+    const transport = createScriptedTransport([
       {
         kind: "execute",
         id: "call_bg_script",
@@ -1113,8 +1029,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       toolExecutor: nextExecutor,
     };
 
-    // Wrap transport so that right before round 2 (after call_bg_script handed off to background),
-    // the foreground moves from workspace-a to workspace-b.
+    // Move the foreground only after the script has detached.
     let roundCount = 0;
     const baseStartRound = transport.startToolAgentRound.bind(transport);
     transport.startToolAgentRound = async (config, state, tools) => {

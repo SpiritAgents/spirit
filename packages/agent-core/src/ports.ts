@@ -600,12 +600,7 @@ export type PermissionMemoryTarget =
   | { kind: "shell"; command: string }
   | { kind: "read_file"; path: string };
 
-/**
- * Before/after file content pair attached to a file-change approval request, so hosts can render
- * a diff preview inside the approval form. Produced by the executor at authorization time and
- * kept as plain JSON to survive host-bridge IPC. Absent when the preview could not be built (an
- * unreadable target, an over-sized file, …); hosts then fall back to the plain text prompt.
- */
+/** Hosts fall back to the text prompt when a file is unreadable or exceeds the preview budget. */
 export interface ToolApprovalFileDiffPreview {
   path: string;
   /** Content before the change; "" when the file is being created. */
@@ -616,11 +611,7 @@ export interface ToolApprovalFileDiffPreview {
   operation: "create" | "update" | "delete";
 }
 
-/**
- * Text content preview attached to an out-of-workspace read approval, so the approval form can
- * show what the agent would receive instead of just the path. Plain JSON for host-bridge IPC;
- * absent when the target is binary, over-sized, or unreadable at authorization time.
- */
+/** Read previews omit binary, oversized, or unreadable targets. */
 export interface ToolApprovalFileContentPreview {
   /** Display path: the canonical absolute path of the read target. */
   path: string;
@@ -629,9 +620,8 @@ export interface ToolApprovalFileContentPreview {
 }
 
 /**
- * Structured description of a tool call that needs approval, produced by the executor side.
- * Display strings (localized) are built by each host; this payload must stay plain JSON so it
- * survives host-bridge IPC.
+ * Hosts localize the prompt. The request and its previews must survive host-bridge IPC as plain
+ * JSON.
  */
 export type ToolApprovalRequest =
   | { kind: "shell"; command: string; reason?: string; terminal: string }
@@ -710,11 +700,7 @@ export type ToolApprovalPrompt =
   | {
       kind: "hook";
       message: string | undefined;
-      /**
-       * The host authorization's structured request when the hook ask fires alongside a
-       * need-approval outcome, so hosts can render the same command / file previews as a
-       * direct tool approval. Absent when the hook asks on an otherwise auto-allowed call.
-       */
+      /** Host approval details or a preview requested by the hook for an allowed call. */
       request?: ToolApprovalRequest;
     };
 
@@ -757,11 +743,8 @@ export interface ToolExecutor<
   requestFromFunctionCall(name: string, argumentsJson: string): Promise<ToolRequest>;
   authorize(request: ToolRequest): Promise<AuthorizationDecision>;
   /**
-   * Best-effort structured approval descriptor for a call the host would auto-allow; the turn
-   * machine uses it to enrich hook-gated approvals (hook ask + host allow) with the same rich
-   * form a real approval would render. Lazy by design: only invoked for that corner, so
-   * auto-allowed calls never pay for descriptor building. Returns undefined when the tool has
-   * no descriptor. Pure: no state mutation, no permission side effects.
+   * Describes an auto-allowed call for a hook prompt without changing permissions or executor
+   * state.
    */
   describeApproval?(request: ToolRequest): Promise<ToolApprovalRequest | undefined>;
   rememberApproval(target: PermissionMemoryTarget, scope: "session" | "config"): Promise<void>;

@@ -218,11 +218,6 @@ export class NodeHostToolService<
     return this.approvalController.authorize(request);
   }
 
-  /**
-   * Structured approval descriptor for a call the host would auto-allow, used to enrich
-   * hook-gated approvals with the same rich form (ToolExecutor.describeApproval). Best-effort:
-   * unresolvable paths or unknown tools return undefined and the hook message stands alone.
-   */
   async describeApproval(
     request: HostToolRequest<QuestionSpec>,
   ): Promise<ToolApprovalRequest | undefined> {
