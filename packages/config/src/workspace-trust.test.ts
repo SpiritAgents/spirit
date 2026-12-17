@@ -80,45 +80,34 @@ test("sync and async trust loaders default missing tasks and MCP entries to empt
   }
 });
 
-test("evaluateWorkspaceCapabilityTrustGate handles none, needsPrompt, allow, hashChanged, and denied consistently", async () => {
+test("session decisions suppress prompts only for matching workspace content", async () => {
   clearWorkspaceCapabilityTrustSessionForTests();
   const dataDir = await mkdtemp(join(tmpdir(), "spirit-trust-gate-"));
   try {
-    // Missing root or hash -> none
-    assert.deepEqual(
-      await evaluateWorkspaceCapabilityTrustGate({
-        spiritDataDir: dataDir,
-        kind: "tasks",
-        workspaceRoot: undefined,
-        contentHash: "hash-1",
-        items: [{ id: "a" }],
-      }),
-      { status: "none" },
-    );
-    assert.deepEqual(
-      await evaluateWorkspaceCapabilityTrustGate({
-        spiritDataDir: dataDir,
-        kind: "tasks",
-        workspaceRoot: "/repo",
-        contentHash: undefined,
-        items: [{ id: "a" }],
-      }),
-      { status: "none" },
-    );
-
-    // Untrusted -> needsPrompt with items resolved lazily
-    let itemCalls = 0;
-    const first = await evaluateWorkspaceCapabilityTrustGate({
+    const target = {
       spiritDataDir: dataDir,
-      kind: "tasks",
+      kind: "tasks" as const,
       workspaceRoot: "/repo",
       contentHash: "hash-1",
+    };
+    let itemCalls = 0;
+    const request = {
+      ...target,
       items: () => {
         itemCalls += 1;
         return [{ id: "a" }];
       },
-    });
-    assert.deepEqual(first, {
+    };
+    assert.deepEqual(
+      await evaluateWorkspaceCapabilityTrustGate({ ...request, workspaceRoot: undefined }),
+      { status: "none" },
+    );
+    assert.deepEqual(
+      await evaluateWorkspaceCapabilityTrustGate({ ...request, contentHash: undefined }),
+      { status: "none" },
+    );
+
+    assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(request), {
       status: "needsPrompt",
       workspaceRoot: "/repo",
       contentHash: "hash-1",
@@ -127,75 +116,32 @@ test("evaluateWorkspaceCapabilityTrustGate handles none, needsPrompt, allow, has
     });
     assert.equal(itemCalls, 1);
 
-    // Session deny suppresses re-prompt without invoking items thunk
-    await applyWorkspaceCapabilityTrustDecision({
-      spiritDataDir: dataDir,
-      kind: "tasks",
-      workspaceRoot: "/repo",
-      contentHash: "hash-1",
-      decision: "deny",
-    });
-    assert.deepEqual(
-      await evaluateWorkspaceCapabilityTrustGate({
-        spiritDataDir: dataDir,
-        kind: "tasks",
-        workspaceRoot: "/repo",
-        contentHash: "hash-1",
-        items: () => {
-          itemCalls += 1;
-          return [{ id: "a" }];
-        },
-      }),
-      { status: "denied" },
-    );
+    await applyWorkspaceCapabilityTrustDecision({ ...target, decision: "deny" });
+    assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(request), { status: "denied" });
     assert.equal(itemCalls, 1);
 
-    // Permanent trust allows matching hash and flags hashChanged on mismatch
     clearWorkspaceCapabilityTrustSessionForTests();
     await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", "/repo", "hash-1");
-    assert.deepEqual(
-      await evaluateWorkspaceCapabilityTrustGate({
-        spiritDataDir: dataDir,
-        kind: "tasks",
-        workspaceRoot: "/repo",
-        contentHash: "hash-1",
-        items: [{ id: "a" }],
-      }),
-      { status: "allow", contentHash: "hash-1", hashChanged: false },
-    );
-    const changed = await evaluateWorkspaceCapabilityTrustGate({
-      spiritDataDir: dataDir,
-      kind: "tasks",
-      workspaceRoot: "/repo",
-      contentHash: "hash-2",
-      items: [{ id: "b" }],
+    assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(request), {
+      status: "allow",
+      contentHash: "hash-1",
+      hashChanged: false,
     });
-    assert.deepEqual(changed, {
+    const changed = { ...target, contentHash: "hash-2" };
+    const changedRequest = { ...changed, items: [{ id: "b" }] };
+    assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(changedRequest), {
       status: "needsPrompt",
       workspaceRoot: "/repo",
       contentHash: "hash-2",
       hashChanged: true,
       items: [{ id: "b" }],
     });
-
-    // Session allow with stale permanent record reports hashChanged: true
-    await applyWorkspaceCapabilityTrustDecision({
-      spiritDataDir: dataDir,
-      kind: "tasks",
-      workspaceRoot: "/repo",
+    await applyWorkspaceCapabilityTrustDecision({ ...changed, decision: "allowOnce" });
+    assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(changedRequest), {
+      status: "allow",
       contentHash: "hash-2",
-      decision: "allowOnce",
+      hashChanged: true,
     });
-    assert.deepEqual(
-      await evaluateWorkspaceCapabilityTrustGate({
-        spiritDataDir: dataDir,
-        kind: "tasks",
-        workspaceRoot: "/repo",
-        contentHash: "hash-2",
-        items: [{ id: "b" }],
-      }),
-      { status: "allow", contentHash: "hash-2", hashChanged: true },
-    );
   } finally {
     clearWorkspaceCapabilityTrustSessionForTests();
     await rm(dataDir, { recursive: true, force: true });

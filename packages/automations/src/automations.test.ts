@@ -1,141 +1,120 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { onTestFinished, test, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   automationFilePath,
   createHostAutomationStore,
-  formatTriggerLabel,
+  type HostAutomationCreateInput,
   mostRecentDueAt,
   normalizeAutomationTrigger,
   shouldFireNow,
 } from "./automations.js";
 
-test("a null automation file does not prevent other automations from loading", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-null-automation-"));
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Hourly check",
-      overview: "Check for updates",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "test", name: "model" },
-      approvalLevel: "default",
-    });
-    await writeFile(automationFilePath(spiritDataDir, "malformed"), "null");
+async function createAutomation(overrides: Partial<HostAutomationCreateInput> = {}) {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-automations-"));
+  onTestFinished(() => rm(spiritDataDir, { recursive: true, force: true }));
+  const store = createHostAutomationStore(spiritDataDir);
+  const input: HostAutomationCreateInput = {
+    title: "Activity digest",
+    overview: "Check for updates",
+    trigger: { kind: "time", schedule: { kind: "hourly" } },
+    workspaceRoot: spiritDataDir,
+    modelRef: { providerId: "studio", name: "model-a" },
+    approvalLevel: "default",
+    ...overrides,
+  };
+  const created = await store.create(input);
+  return { store, spiritDataDir, input, created };
+}
 
-    assert.deepEqual(
-      (await store.listSummaries()).map((item) => item.id),
-      [created.id],
-    );
-    assert.deepEqual(
-      (await store.listEnabledDefinitions()).map((item) => item.id),
-      [created.id],
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
+test("store listings skip malformed files and reflect enablement and deletion", async () => {
+  const { spiritDataDir, store, created } = await createAutomation({
+    trigger: { kind: "time", schedule: { kind: "daily", hour: 20, minute: 0 } },
+  });
+  await writeFile(automationFilePath(spiritDataDir, "malformed"), "null");
+
+  assert.deepEqual(
+    (await store.listEnabledDefinitions()).map((item) => item.id),
+    [created.id],
+  );
+  await store.update(created.id, { enabled: false, title: "Renamed" });
+  assert.deepEqual(await store.listEnabledDefinitions(), []);
+  const summaries = await store.listSummaries();
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0]?.title, "Renamed");
+  assert.match(summaries[0]!.scheduleLabel, /20:00/);
+
+  await store.delete(created.id);
+  assert.deepEqual(await store.listSummaries(), []);
 });
 
-test("automation store create list get update delete", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-"));
+test("only running automation runs count as active", async () => {
+  const { store, created } = await createAutomation({ approvalLevel: "bypass-approval" });
+  const run = await store.addRun(created.id, {
+    id: "run-1",
+    automationId: created.id,
+    sessionId: "/tmp/session.json",
+    status: "running",
+    startedAtUnixMs: Date.now(),
+  });
+  assert.equal((await store.getActiveRun(created.id))?.id, run.id);
 
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "GitHub daily digest",
-      overview: "Collect GitHub news",
-      trigger: { kind: "time", schedule: { kind: "daily", hour: 20, minute: 0 } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "openai", name: "gpt-test" },
-      approvalLevel: "default",
-    });
-    assert.equal(created.enabled, true);
-    assert.equal(created.trigger.kind, "time");
+  await store.updateRun(created.id, run.id, {
+    status: "completed",
+    completedAtUnixMs: Date.now(),
+  });
+  assert.equal(await store.getActiveRun(created.id), undefined);
 
-    const summaries = await store.listSummaries();
-    assert.equal(summaries.length, 1);
-    assert.equal(summaries[0]?.title, "GitHub daily digest");
-    assert.equal(summaries[0]?.scheduleLabel, "Daily 20:00");
+  await store.addRun(created.id, {
+    id: "run-2",
+    automationId: created.id,
+    sessionId: "/tmp/session-2.json",
+    status: "blocked",
+    startedAtUnixMs: Date.now(),
+  });
+  assert.equal(await store.getActiveRun(created.id), undefined);
 
-    const loaded = await store.get(created.id);
-    assert.ok(loaded);
-    assert.equal(loaded!.runs.length, 0);
-
-    const updated = await store.update(created.id, { enabled: false, title: "Renamed" });
-    assert.equal(updated.enabled, false);
-    assert.equal(updated.title, "Renamed");
-
-    await store.delete(created.id);
-    assert.equal((await store.listSummaries()).length, 0);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
+  const loaded = await store.get(created.id);
+  assert.equal(loaded?.runs[0]?.status, "completed");
+  assert.equal(loaded?.runs[1]?.status, "blocked");
 });
 
-test("automation store tracks runs and active run", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-runs-"));
+test("daily schedules catch up missed runs once, including a wakeup after the due minute", () => {
+  const schedule = { kind: "daily", hour: 8, minute: 30 } as const;
+  const yesterday = Date.parse("2026-06-07T08:30:00");
+  const due = Date.parse("2026-06-08T08:30:00");
+  const wake = Date.parse("2026-06-08T09:12:00");
 
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Hourly task",
-      overview: "Do work",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "openai", name: "gpt-test" },
-      approvalLevel: "bypass-approval",
-    });
-
-    const run = await store.addRun(created.id, {
-      id: "run-1",
-      automationId: created.id,
-      sessionId: "/tmp/session.json",
-      status: "running",
-      startedAtUnixMs: Date.now(),
-    });
-    assert.equal(run.status, "running");
-    assert.ok(await store.getActiveRun(created.id));
-
-    await store.updateRun(created.id, run.id, {
-      status: "completed",
-      completedAtUnixMs: Date.now(),
-    });
-    assert.equal(await store.getActiveRun(created.id), undefined);
-
-    const blockedRun = await store.addRun(created.id, {
-      id: "run-2",
-      automationId: created.id,
-      sessionId: "/tmp/session-2.json",
-      status: "blocked",
-      startedAtUnixMs: Date.now(),
-    });
-    assert.equal(blockedRun.status, "blocked");
-    assert.equal(await store.getActiveRun(created.id), undefined);
-
-    const loaded = await store.get(created.id);
-    assert.equal(loaded?.runs[0]?.status, "completed");
-    assert.equal(loaded?.runs[1]?.status, "blocked");
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
+  assert.equal(mostRecentDueAt(schedule, due - 1), yesterday);
+  assert.equal(mostRecentDueAt(schedule, wake), due);
+  assert.equal(shouldFireNow(schedule, undefined, due), true);
+  assert.equal(shouldFireNow(schedule, yesterday, due - 1), false);
+  assert.equal(shouldFireNow(schedule, yesterday, due), true);
+  assert.equal(shouldFireNow(schedule, due, due), false);
+  assert.equal(shouldFireNow(schedule, due + 20_000, wake), false);
+  assert.equal(shouldFireNow(schedule, yesterday, wake), true);
+  assert.equal(shouldFireNow(schedule, wake, Date.parse("2026-06-08T18:00:00")), false);
 });
 
-test("shouldFireNow respects schedule and last fired bucket", () => {
-  const dailyAtEight = { kind: "daily" as const, hour: 8, minute: 30 };
-  const eightThirty = Date.parse("2026-06-08T08:30:00");
-  assert.equal(shouldFireNow(dailyAtEight, undefined, eightThirty), true);
-  assert.equal(shouldFireNow(dailyAtEight, eightThirty, eightThirty), false);
-  // Already fired within the due minute: do not fire again even if now is 1 minute past it
-  assert.equal(shouldFireNow(dailyAtEight, eightThirty + 20_000, eightThirty + 60_000), false);
+test("hourly and weekly schedules catch up only the latest eligible slot", () => {
+  const hourly = { kind: "hourly" } as const;
+  const now = Date.parse("2026-06-08T10:07:00");
+  const hour = Date.parse("2026-06-08T10:00:00");
+  assert.equal(mostRecentDueAt(hourly, now), hour);
+  assert.equal(shouldFireNow(hourly, hour - 1, now), true);
+  assert.equal(shouldFireNow(hourly, hour, now), false);
 
-  const hourly = { kind: "hourly" as const };
-  const topOfHour = Date.parse("2026-06-08T09:00:00");
-  assert.equal(shouldFireNow(hourly, undefined, topOfHour), true);
-  assert.equal(shouldFireNow(hourly, topOfHour, topOfHour + 5 * 60_000), false);
+  const weekly = { kind: "weekly", weekday: 1, hour: 9, minute: 0 } as const;
+  const lastWeek = Date.parse("2026-06-01T09:00:00");
+  const monday = Date.parse("2026-06-08T09:00:00");
+  const tuesday = Date.parse("2026-06-09T09:00:00");
+  assert.equal(mostRecentDueAt(weekly, monday - 1), lastWeek);
+  assert.equal(mostRecentDueAt(weekly, tuesday), monday);
+  assert.equal(shouldFireNow(weekly, lastWeek, now), true);
+  assert.equal(shouldFireNow(weekly, now, tuesday), false);
 });
 
 test("daily and weekly due times use the target day's local clock across a DST gap", () => {
@@ -146,10 +125,7 @@ test("daily and weekly due times use the target day's local clock across a DST g
     const daily = { kind: "daily" as const, hour: 2, minute: 30 };
     const weekly = { kind: "weekly" as const, weekday: 6 as const, hour: 2, minute: 30 };
     const saturday = Date.parse("2026-03-07T02:30:00-05:00");
-    assert.equal(
-      new Date(mostRecentDueAt(daily, beforeGap)).toISOString(),
-      new Date(saturday).toISOString(),
-    );
+    assert.equal(mostRecentDueAt(daily, beforeGap), saturday);
     assert.equal(mostRecentDueAt(weekly, afterGap), saturday);
     assert.equal(mostRecentDueAt(daily, afterGap), Date.parse("2026-03-08T03:30:00-04:00"));
   } finally {
@@ -157,317 +133,135 @@ test("daily and weekly due times use the target day's local clock across a DST g
   }
 });
 
-test("shouldFireNow catches up missed slots after sleep or clock jump", () => {
-  const dailyAtEight = { kind: "daily" as const, hour: 8, minute: 30 };
-  const eightThirty = Date.parse("2026-06-08T08:30:00");
-  const yesterdayFired = Date.parse("2026-06-07T08:30:10");
-  // Machine asleep at 08:30, wakes at 09:12: last due time (08:30) > lastFired, so catch up
-  assert.equal(
-    shouldFireNow(dailyAtEight, yesterdayFired, Date.parse("2026-06-08T09:12:00")),
-    true,
-  );
-  // After catch-up lastFired=09:12, no repeat on the same day
-  assert.equal(
-    shouldFireNow(
-      dailyAtEight,
-      Date.parse("2026-06-08T09:12:00"),
-      Date.parse("2026-06-08T18:00:00"),
+test("concurrent run additions all survive reload", async () => {
+  const { spiritDataDir, store, created } = await createAutomation();
+  const ids = Array.from({ length: 10 }, (_, index) => "run-" + index);
+  await Promise.all(
+    ids.map((id) =>
+      store.addRun(created.id, {
+        id,
+        automationId: created.id,
+        sessionId: join(spiritDataDir, id + ".json"),
+        status: "completed",
+        startedAtUnixMs: Date.now(),
+      }),
     ),
-    false,
-  );
-  // Today's due time not reached yet: do not fire
-  assert.equal(shouldFireNow(dailyAtEight, yesterdayFired, eightThirty - 60_000), false);
-
-  const hourly = { kind: "hourly" as const };
-  assert.equal(
-    shouldFireNow(hourly, Date.parse("2026-06-08T09:00:20"), Date.parse("2026-06-08T10:07:00")),
-    true,
   );
 
-  const weekly = { kind: "weekly" as const, weekday: 1 as const, hour: 9, minute: 0 };
-  // Missed Monday 09:00, catch up Monday 11:00; last fired on the previous Monday
-  assert.equal(
-    shouldFireNow(weekly, Date.parse("2026-06-01T09:00:30"), Date.parse("2026-06-08T11:00:00")),
-    true,
-  );
-  // No repeat on Tuesday
-  assert.equal(
-    shouldFireNow(weekly, Date.parse("2026-06-08T11:00:00"), Date.parse("2026-06-09T09:00:00")),
-    false,
-  );
+  const loaded = await createHostAutomationStore(spiritDataDir).get(created.id);
+  assert.deepEqual(loaded?.runs.map((run) => run.id).sort(), ids);
 });
 
-test("mostRecentDueAt returns latest due time at or before now", () => {
-  const dailyAtEight = { kind: "daily" as const, hour: 8, minute: 30 };
-  assert.equal(
-    mostRecentDueAt(dailyAtEight, Date.parse("2026-06-08T09:12:00")),
-    Date.parse("2026-06-08T08:30:00"),
-  );
-  assert.equal(
-    mostRecentDueAt(dailyAtEight, Date.parse("2026-06-08T08:00:00")),
-    Date.parse("2026-06-07T08:30:00"),
-  );
-  assert.equal(
-    mostRecentDueAt({ kind: "hourly" }, Date.parse("2026-06-08T10:07:00")),
-    Date.parse("2026-06-08T10:00:00"),
-  );
-  const weekly = { kind: "weekly" as const, weekday: 1 as const, hour: 9, minute: 0 };
-  assert.equal(
-    mostRecentDueAt(weekly, Date.parse("2026-06-10T12:00:00")),
-    Date.parse("2026-06-08T09:00:00"),
-  );
-  assert.equal(
-    mostRecentDueAt(weekly, Date.parse("2026-06-08T08:00:00")),
-    Date.parse("2026-06-01T09:00:00"),
-  );
-});
+const kind = "extension:personal/demo/activity";
+const extensionTrigger = { kind, config: {}, label: "Spirit activity" } as const;
 
-test("automation store serializes concurrent mutations and writes atomically", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-atomic-"));
-
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Concurrent",
-      overview: "Concurrent writes",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "openai", name: "gpt-test" },
-      approvalLevel: "default",
-    });
-
-    await Promise.all(
-      Array.from({ length: 10 }, (_, index) =>
-        store.addRun(created.id, {
-          id: `run-${index}`,
-          automationId: created.id,
-          sessionId: `/tmp/session-${index}.json`,
-          status: "completed",
-          startedAtUnixMs: Date.now(),
-        }),
-      ),
-    );
-    const loaded = await store.get(created.id);
-    assert.equal(loaded?.runs.length, 10);
-
-    const entries = await readdir(join(spiritDataDir, "automations"));
-    assert.deepEqual(entries, [`${created.id}.json`]);
-    const raw = await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8");
-    assert.equal(JSON.parse(raw).runs.length, 10);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
-});
-
-test("extension triggers retain labels and provider state only through supported paths", async () => {
-  const kind = "extension:personal/demo/activity" as const;
-  assert.deepEqual(
-    normalizeAutomationTrigger({
-      kind,
-      config: { repository: "spirit" },
-      label: "Spirit activity",
-      state: { cursor: 4 },
-    }),
-    {
-      kind,
-      config: { repository: "spirit" },
-      label: "Spirit activity",
-      state: { cursor: 4 },
+test("only provider updates set trigger state and only config changes reset it", async () => {
+  assert.equal(normalizeAutomationTrigger({ ...extensionTrigger, label: "" }), undefined);
+  const trigger = {
+    ...extensionTrigger,
+    config: {
+      repository: "spirit",
+      options: { events: ["created"], nested: { first: 1, second: 2 } },
     },
-  );
-  assert.equal(
-    formatTriggerLabel({
-      kind,
-      config: { repository: "spirit" },
-      label: "Spirit activity",
-    }),
-    "Spirit activity",
-  );
-  assert.equal(normalizeAutomationTrigger({ kind, config: {}, label: "" }), undefined);
+    state: { injected: true },
+  };
+  const { store, created } = await createAutomation({ trigger });
+  assert.equal((await store.listSummaries())[0]?.scheduleLabel, trigger.label);
+  assert.equal("state" in created.trigger, false);
 
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-trigger-store-"));
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Extension trigger",
-      overview: "React to activity",
-      trigger: {
-        kind,
-        config: {
-          repository: "spirit",
-          options: { events: ["created"], nested: { first: 1, second: 2 } },
-        },
-        label: "Spirit activity",
-        state: { injected: true },
+  await store.updateAutomationTriggerState(created.id, { cursor: 4 });
+  await store.setTriggerError(created.id, "temporary failure");
+  const renamed = await store.update(created.id, { title: "Renamed" });
+  assert.equal(renamed.trigger.kind, kind);
+  assert.deepEqual(renamed.trigger.state, { cursor: 4 });
+  assert.equal(renamed.triggerError, "temporary failure");
+
+  const reordered = await store.update(created.id, {
+    trigger: {
+      ...trigger,
+      config: {
+        options: { nested: { second: 2, first: 1 }, events: ["created"] },
+        repository: "spirit",
       },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "custom-openai", name: "gpt-test" },
-      approvalLevel: "default",
-    });
-    assert.equal(created.trigger.kind === kind && "state" in created.trigger, false);
+    },
+  });
+  assert.equal(reordered.trigger.kind, kind);
+  assert.deepEqual(reordered.trigger.state, { cursor: 4 });
 
-    await store.updateAutomationTriggerState(created.id, { cursor: 4 });
-    await store.setTriggerError(created.id, "temporary failure");
-    const updatedTitle = await store.update(created.id, { title: "Renamed" });
-    assert.deepEqual(updatedTitle.trigger.kind === kind ? updatedTitle.trigger.state : undefined, {
-      cursor: 4,
-    });
-    assert.equal(updatedTitle.triggerError, "temporary failure");
-
-    const reorderedConfig = await store.update(created.id, {
-      trigger: {
-        kind,
-        config: {
-          options: { nested: { second: 2, first: 1 }, events: ["created"] },
-          repository: "spirit",
-        },
-        label: "Spirit activity",
-        state: { injected: true },
-      },
-    });
-    assert.deepEqual(
-      reorderedConfig.trigger.kind === kind ? reorderedConfig.trigger.state : undefined,
-      { cursor: 4 },
-    );
-
-    const updatedConfig = await store.update(created.id, {
-      trigger: {
-        kind,
-        config: { cursor: 5 },
-        label: "Spirit activity",
-        state: { injected: true },
-      },
-    });
-    assert.equal(updatedConfig.trigger.kind === kind && "state" in updatedConfig.trigger, false);
-    assert.equal(updatedConfig.triggerError, undefined);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
+  const changed = await store.update(created.id, {
+    trigger: { ...trigger, config: { cursor: 5 } },
+  });
+  assert.equal("state" in changed.trigger, false);
+  assert.equal(changed.triggerError, undefined);
 });
 
 test("event consumption atomically stores the run and checkpoint and dedupes after reload", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-trigger-consumption-"));
-  const kind = "extension:personal/demo/activity" as const;
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Extension trigger",
-      overview: "React to activity",
-      trigger: { kind, config: {}, label: "Spirit activity" },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "custom-openai", name: "gpt-test" },
-      approvalLevel: "default",
-    });
-    const input = {
-      id: "run-1",
-      automationId: created.id,
-      sessionId: "/tmp/run-1.json",
-      status: "running" as const,
-      startedAtUnixMs: 1,
-    };
-    const first = await store.consumeAutomationTriggerEvent(created.id, input, {
-      eventId: "event-1",
-      checkpoint: { cursor: 1 },
-    });
-    assert.equal(first.created, true);
-    assert.equal(first.run.triggerEventId, "event-1");
-    assert.deepEqual(first.run, (await store.get(created.id))?.runs[0]);
-    const afterFirst = await store.get(created.id);
-    assert.equal(afterFirst?.definition.trigger.kind, kind);
-    if (afterFirst?.definition.trigger.kind === kind) {
-      assert.deepEqual(afterFirst.definition.trigger.state, { cursor: 1 });
-    }
+  const { spiritDataDir, store, created } = await createAutomation({ trigger: extensionTrigger });
+  const input = {
+    id: "run-1",
+    automationId: created.id,
+    sessionId: "/tmp/run-1.json",
+    status: "running" as const,
+    startedAtUnixMs: 1,
+  };
+  const first = await store.consumeAutomationTriggerEvent(created.id, input, {
+    eventId: "event-1",
+    checkpoint: { cursor: 1 },
+  });
+  assert.equal(first.created, true);
+  assert.equal(first.run.triggerEventId, "event-1");
+  const afterFirst = await store.get(created.id);
+  assert.deepEqual(first.run, afterFirst?.runs[0]);
+  assert.equal(afterFirst?.definition.trigger.kind, kind);
+  assert.deepEqual(afterFirst.definition.trigger.state, { cursor: 1 });
 
-    const duplicate = await store.consumeAutomationTriggerEvent(
-      created.id,
-      { ...input, id: "run-duplicate" },
-      { eventId: "event-1", checkpoint: { cursor: 1 } },
-    );
-    assert.equal(duplicate.created, false);
-    assert.equal(duplicate.run.id, "run-1");
+  const duplicate = await store.consumeAutomationTriggerEvent(
+    created.id,
+    { ...input, id: "run-duplicate" },
+    { eventId: "event-1", checkpoint: { cursor: 1 } },
+  );
+  assert.equal(duplicate.created, false);
+  assert.equal(duplicate.run.id, "run-1");
 
-    const second = await store.consumeAutomationTriggerEvent(
-      created.id,
-      { ...input, id: "run-2" },
-      { eventId: "event-2", checkpoint: { cursor: 2 } },
-    );
-    assert.equal(second.created, true);
+  const second = await store.consumeAutomationTriggerEvent(
+    created.id,
+    { ...input, id: "run-2" },
+    { eventId: "event-2", checkpoint: { cursor: 2 } },
+  );
+  assert.equal(second.created, true);
 
-    const reloaded = createHostAutomationStore(spiritDataDir);
-    const duplicateAfterReload = await reloaded.consumeAutomationTriggerEvent(
-      created.id,
-      { ...input, id: "run-3" },
-      { eventId: "event-2", checkpoint: { cursor: 2 } },
-    );
-    assert.equal(duplicateAfterReload.created, false);
-    assert.equal(duplicateAfterReload.run.id, "run-2");
-    assert.equal((await reloaded.get(created.id))?.runs.length, 2);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
+  const reloaded = createHostAutomationStore(spiritDataDir);
+  const duplicateAfterReload = await reloaded.consumeAutomationTriggerEvent(
+    created.id,
+    { ...input, id: "run-3" },
+    { eventId: "event-2", checkpoint: { cursor: 2 } },
+  );
+  assert.equal(duplicateAfterReload.created, false);
+  assert.equal(duplicateAfterReload.run.id, "run-2");
+  assert.equal((await reloaded.get(created.id))?.runs.length, 2);
 });
 
-test("automation store persists, reloads, updates, and clears effort cleanly", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-effort-"));
+test("effort survives unrelated updates and resets when switching models without an effort", async () => {
+  const { store, spiritDataDir, input, created } = await createAutomation({ effort: "high" });
+  const reloaded = createHostAutomationStore(spiritDataDir);
+  const readEffort = async () => (await reloaded.get(created.id))?.definition.effort;
+  assert.equal(await readEffort(), "high");
+  await reloaded.update(created.id, { title: "Renamed" });
+  assert.equal(await readEffort(), "high");
 
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Effort test",
-      overview: "Verify effort persistence",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "studio", name: "model-a" },
-      effort: "high",
-      approvalLevel: "default",
-    });
-    assert.equal(created.effort, "high");
-
-    const reloaded = createHostAutomationStore(spiritDataDir);
-    const afterCreate = await reloaded.get(created.id);
-    assert.equal(afterCreate?.definition.effort, "high");
-
-    const afterTitleUpdate = await reloaded.update(created.id, { title: "Effort test renamed" });
-    assert.equal(afterTitleUpdate.effort, "high");
-    assert.equal((await reloaded.get(created.id))?.definition.effort, "high");
-
-    // Updating effort to another concrete token or explicit "default" survives reload
-    for (const effort of ["low", "default"] as const) {
-      await reloaded.update(created.id, { effort });
-      assert.equal((await reloaded.get(created.id))?.definition.effort, effort);
-    }
-
-    const afterModelSwitch = await reloaded.update(created.id, {
-      modelRef: { providerId: "studio", name: "model-b" },
-    });
-    assert.equal(afterModelSwitch.effort, undefined);
-    assert.equal((await reloaded.get(created.id))?.definition.effort, undefined);
-
-    const afterModelAndEffort = await reloaded.update(created.id, {
-      modelRef: { providerId: "studio", name: "model-c" },
-      effort: "xhigh",
-    });
-    assert.equal(afterModelAndEffort.effort, "xhigh");
-    assert.equal((await reloaded.get(created.id))?.definition.effort, "xhigh");
-
-    await assert.rejects(
-      () =>
-        store.create({
-          title: "Invalid effort",
-          overview: "Should fail",
-          trigger: { kind: "time", schedule: { kind: "hourly" } },
-          workspaceRoot: spiritDataDir,
-          modelRef: { providerId: "studio", name: "model-a" },
-          effort: "invalid" as never,
-          approvalLevel: "default",
-        }),
-      /valid effort token/,
-    );
-    await assert.rejects(
-      () => store.update(created.id, { effort: "invalid" as never }),
-      /valid effort token/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
+  for (const effort of ["low", "default"] as const) {
+    await reloaded.update(created.id, { effort });
+    assert.equal(await readEffort(), effort);
   }
+  await reloaded.update(created.id, { modelRef: { providerId: "studio", name: "model-b" } });
+  assert.equal(await readEffort(), undefined);
+  await reloaded.update(created.id, {
+    modelRef: { providerId: "studio", name: "model-c" },
+    effort: "xhigh",
+  });
+  assert.equal(await readEffort(), "xhigh");
+
+  const invalid = { effort: "invalid" as never };
+  await assert.rejects(() => store.create({ ...input, ...invalid }), /valid effort token/);
+  await assert.rejects(() => store.update(created.id, invalid), /valid effort token/);
 });

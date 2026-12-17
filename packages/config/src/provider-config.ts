@@ -14,20 +14,17 @@ import {
   type ProviderKeyringReference,
 } from "./schema-base.js";
 
-/** One credential channel declaration stored under `providers[].credentials[slot]`. */
 export interface ProviderCredentialChannel {
   value?: string;
   env?: string;
   keyring?: ProviderKeyringReference;
 }
 
-/** User-declared manual model entry persisted under `providers[].manualModels[]`. */
 export interface ProviderManualModelEntry {
   name: string;
   profile?: ModelProfileOverride;
 }
 
-/** Per-model user preferences persisted under `providers[].modelPreferences[modelName]`. */
 export interface ProviderModelPreferences {
   effort?: EffortToken;
   thinkingEnabled?: boolean;
@@ -36,11 +33,7 @@ export interface ProviderModelPreferences {
   profile?: ModelProfileOverride;
 }
 
-/**
- * Field-level patch for a model's persisted `ProviderModelPreferences`.
- * For each field: omitted/`undefined` leaves the existing value unchanged, `null` clears it,
- * and a non-null value sets it.
- */
+/** Omitted or undefined fields keep their values. A null field clears its value. */
 export interface ProviderModelPreferencesPatch {
   effort?: EffortToken | null;
   thinkingEnabled?: boolean | null;
@@ -49,7 +42,6 @@ export interface ProviderModelPreferencesPatch {
   profile?: ModelProfileOverride | null;
 }
 
-/** Extension-backed provider instance entry persisted in `config.json` (`schemaVersion: 1`). */
 export interface ProviderInstanceConfigEntry {
   id: string;
   extensionId: string;
@@ -62,7 +54,6 @@ export interface ProviderInstanceConfigEntry {
   modelPreferences?: Record<string, ProviderModelPreferences>;
 }
 
-/** Core extension-provider `config.json` shape (`schemaVersion: 1`). */
 export interface ExtensionSpiritConfigCore {
   schemaVersion: typeof SPIRIT_CONFIG_SCHEMA_VERSION;
   providers: ProviderInstanceConfigEntry[];
@@ -72,7 +63,7 @@ export interface ExtensionSpiritConfigCore {
   videoGenerationModel?: ModelRef;
 }
 
-/** Unrelated top-level `config.json` sections (`permission`, `agents`, `webHost`, ...) pass through. */
+/** Preserve unrelated top-level sections when updating provider settings. */
 export interface ExtensionSpiritConfigFile extends ExtensionSpiritConfigCore {
   [key: string]: unknown;
 }
@@ -491,7 +482,6 @@ export function getProviderModelPreferences(
   return prefs[modelName];
 }
 
-/** Returns true when a `ProviderModelPreferences` object has no meaningful fields set. */
 export function isEmptyProviderModelPreferences(
   preferences: ProviderModelPreferences | undefined,
 ): boolean {
@@ -509,11 +499,7 @@ export function isEmptyProviderModelPreferences(
   return !preferences.profile || Object.keys(preferences.profile).length === 0;
 }
 
-/**
- * Returns a new `modelPreferences` record with `modelName` set to `preferences` (or removed when
- * `preferences` is `undefined`/empty). Returns `undefined` when the resulting map is empty.
- * Safe for prototype property names such as `"__proto__"`, `"constructor"`, and `"toString"`.
- */
+/** Drops empty entries and maps. Model names may include prototype keys such as "__proto__". */
 export function withProviderModelPreferences(
   existingMap: Readonly<Record<string, ProviderModelPreferences>> | undefined,
   modelName: string,
@@ -605,12 +591,7 @@ function validateModelPreferences(
   return isEmptyProviderModelPreferences(normalized) ? undefined : normalized;
 }
 
-/**
- * Merges a field-level `ProviderModelPreferencesPatch` into an existing `ProviderModelPreferences`
- * entry (or `undefined` for first-time preference writes). Omitted or `undefined` keys preserve
- * existing values, `null` clears the field, and non-null values replace that single field.
- * Returns `undefined` when all preference fields are cleared so empty entries are never persisted.
- */
+/** Returns undefined when the last preference is cleared to avoid persisting empty entries. */
 export function applyProviderModelPreferencesPatch(
   existing: ProviderModelPreferences | undefined,
   patch: unknown,
@@ -767,12 +748,9 @@ function validateRoleModelRef(
 }
 
 /**
- * Validates ONLY the extension-provider `config.json` shell (`schemaVersion === 1`, unique
- * instance IDs, field types, and role `ModelRef`s referencing existing provider instances).
- * Model availability is resolved dynamically by `@spiritagent/provider-host` from valid provider
- * catalogs plus explicit `manualModels`, so role references are NOT checked against a persisted
- * model list here.
- * Does NOT fail on unknown `extensionId` values or opaque `config` fields.
+ * Validate provider instance IDs and role references here. Provider Host resolves model
+ * availability from catalogs and manual models. Extension IDs and provider-specific config
+ * remain opaque.
  */
 export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpiritConfigFile {
   if (!isPlainRecord(raw)) {
