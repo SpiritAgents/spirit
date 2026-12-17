@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import type { ExtensionSpiritConfigCore } from "@spiritagent/config/provider-config";
 import {
@@ -10,12 +9,16 @@ import {
   providerUnifiedSlotAccount,
   setProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
-import { createHostExtensionManager } from "@spiritagent/extensions";
 import { ModelKnobValidationError, type ProviderStreamEvent } from "@spiritagent/provider";
 
 import { ProviderInstanceUnavailableError } from "./errors.js";
 import { ProviderHostRegistry } from "./registry.js";
-import { createMemoryKeyringStore, writePreparedProviderExtension } from "./test-helpers.js";
+import {
+  createMemoryKeyringStore,
+  deferred,
+  providerWorkspace,
+  writePreparedProviderExtension,
+} from "./test-helpers.js";
 
 function baseMessages(displayName: string) {
   return {
@@ -27,59 +30,41 @@ function baseMessages(displayName: string) {
 }
 
 test("inspectInstances tolerates missing, disabled, and mismatched extensions with zero activation", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-inspect-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-inspect-src-"));
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
   const markerKey = "__spiritInspectZeroActivation";
   try {
     (globalThis as Record<string, unknown>)[markerKey] = false;
     const extDir = path.join(srcDir, "demo-ext");
     await writePreparedProviderExtension(extDir, {
       name: "demo-ext",
-      main: "index.mjs",
       messages: baseMessages("Demo Provider"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "demo",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [{ key: "apiKey", required: true }],
-              connectForm: {
-                fields: [
-                  {
-                    key: "apiKey",
-                    kind: "secret",
-                    target: "credential",
-                    label: { message: "provider.keyLabel" },
-                    required: true,
-                  },
-                ],
+      providers: [
+        {
+          id: "demo",
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [{ key: "apiKey", required: true }],
+          connectForm: {
+            fields: [
+              {
+                key: "apiKey",
+                kind: "secret",
+                target: "credential",
+                label: { message: "provider.keyLabel" },
+                required: true,
               },
-            },
-          ],
+            ],
+          },
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `globalThis.${markerKey} = true; export function activate() { return {}; }\n`,
-      },
+      ],
+      entry: `globalThis.${markerKey} = true; export function activate() { return {}; }\n`,
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
     await manager.setEnabled("built-in/demo-ext", false);
 
     const { store } = createMemoryKeyringStore();
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-    });
+    const registry = createRegistry({ keyringStore: store });
 
     const config: ExtensionSpiritConfigCore = {
       schemaVersion: 1,
@@ -137,14 +122,11 @@ test("inspectInstances tolerates missing, disabled, and mismatched extensions wi
     assert.equal((globalThis as Record<string, unknown>)[markerKey], false);
   } finally {
     delete (globalThis as Record<string, unknown>)[markerKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("getInstance enforces capability parity, scoped credentials, knob fail-fast, providerState isolation, and catalog refresh without config.json writeback", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-live-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-live-src-"));
+  const { spiritDataDir, srcDir, manager, createRegistry } = await providerWorkspace();
   const stateKey = "__spiritRegLiveState";
   try {
     const tracker = {
@@ -160,39 +142,28 @@ test("getInstance enforces capability parity, scoped credentials, knob fail-fast
     const goodDir = path.join(srcDir, "good-provider");
     await writePreparedProviderExtension(goodDir, {
       name: "good-provider",
-      main: "index.mjs",
       messages: baseMessages("Good Provider"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "good",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "apiKey", required: true }],
-              connectForm: {
-                fields: [
-                  {
-                    key: "apiKey",
-                    kind: "secret",
-                    target: "credential",
-                    label: { message: "provider.keyLabel" },
-                    required: true,
-                  },
-                ],
+      providers: [
+        {
+          id: "good",
+          capabilities: ["chat", "catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [{ key: "apiKey", required: true }],
+          connectForm: {
+            fields: [
+              {
+                key: "apiKey",
+                kind: "secret",
+                target: "credential",
+                label: { message: "provider.keyLabel" },
+                required: true,
               },
-              catalogTtl: "1h",
-            },
-          ],
+            ],
+          },
+          catalogTtl: "1h",
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   return {
     providers: {
@@ -222,7 +193,6 @@ export function activate() {
             catalog: {
               async list() {
                 globalThis.${stateKey}.catalogCalls += 1;
-                await new Promise((resolve) => setTimeout(resolve, 20));
                 if (globalThis.${stateKey}.catalogShouldFail) {
                   throw new Error("offline");
                 }
@@ -243,62 +213,36 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
     const unusedDir = path.join(srcDir, "unused-provider");
     await writePreparedProviderExtension(unusedDir, {
       name: "unused-provider",
-      main: "index.mjs",
       messages: baseMessages("Unused Provider"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "unused",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [],
-              connectForm: { fields: [] },
-            },
-          ],
+      providers: [
+        {
+          id: "unused",
+          capabilities: ["chat", "catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [],
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `globalThis.${stateKey}.unusedActivated = true; export function activate() { return {}; }\n`,
-      },
+      ],
+      entry: `globalThis.${stateKey}.unusedActivated = true; export function activate() { return {}; }\n`,
     });
 
     const badCapDir = path.join(srcDir, "mismatch-provider");
     await writePreparedProviderExtension(badCapDir, {
       name: "mismatch-provider",
-      main: "index.mjs",
       messages: baseMessages("Mismatch Provider"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "mismatch",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "jsonSchema"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [],
-              connectForm: { fields: [] },
-            },
-          ],
+      providers: [
+        {
+          id: "mismatch",
+          capabilities: ["chat", "jsonSchema"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [],
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   return {
     providers: {
@@ -313,10 +257,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: goodDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: unusedDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: badCapDir });
@@ -329,12 +271,7 @@ export function activate() {
     );
 
     let currentNow = 1_000_000;
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-      now: () => currentNow,
-    });
+    const registry = createRegistry({ keyringStore: store, now: () => currentNow });
 
     const config: ExtensionSpiritConfigCore = {
       schemaVersion: 1,
@@ -444,156 +381,107 @@ export function activate() {
       await stream[Symbol.asyncIterator]().next();
     }, ModelKnobValidationError);
     assert.equal(invalidKnobConfig.providers[0]?.modelPreferences?.["model-alpha"]?.effort, "max");
-
-    await registry.dispose();
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("isProviderInstanceConfigured gates requiresProviderInstance and createExtensionProviderAccessor isolates extensions", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-gate-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-gate-src-"));
-  try {
-    const extA = path.join(srcDir, "ext-a");
-    await writePreparedProviderExtension(extA, {
-      name: "ext-a",
-      messages: baseMessages("Ext A"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "prov-a",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [{ key: "apiKey", required: true }],
-              connectForm: { fields: [] },
-            },
-          ],
-        },
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
+  const extA = path.join(srcDir, "ext-a");
+  await writePreparedProviderExtension(extA, {
+    name: "ext-a",
+    messages: baseMessages("Ext A"),
+    providers: [
+      {
+        id: "prov-a",
+        capabilities: ["chat"],
+        models: { catalog: false, manual: true },
+        credentialSlots: [{ key: "apiKey", required: true }],
       },
-      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
-    });
+    ],
+  });
 
-    const extB = path.join(srcDir, "ext-b");
-    await writePreparedProviderExtension(extB, {
-      name: "ext-b",
-      messages: baseMessages("Ext B"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "prov-b",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [], // no-auth provider (0 required slots)
-              connectForm: { fields: [] },
-            },
-          ],
-        },
+  const extB = path.join(srcDir, "ext-b");
+  await writePreparedProviderExtension(extB, {
+    name: "ext-b",
+    messages: baseMessages("Ext B"),
+    providers: [
+      {
+        id: "prov-b",
+        capabilities: ["chat"],
+        models: { catalog: false, manual: true },
+        credentialSlots: [], // no-auth provider (0 required slots)
       },
-      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
-    });
+    ],
+  });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
-    await manager.installPreparedDirectory({ preparedDirectoryPath: extA });
-    await manager.installPreparedDirectory({ preparedDirectoryPath: extB });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: extA });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: extB });
 
-    const { store } = createMemoryKeyringStore();
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-    });
+  const { store } = createMemoryKeyringStore();
+  const registry = createRegistry({ keyringStore: store });
 
-    const config: ExtensionSpiritConfigCore = {
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "inst-a",
-          extensionId: "built-in/ext-a",
-          provider: "prov-a",
-          config: { region: "us" },
-        },
-        { id: "inst-b", extensionId: "built-in/ext-b", provider: "prov-b", config: {} },
-      ],
-    };
+  const config: ExtensionSpiritConfigCore = {
+    schemaVersion: 1,
+    providers: [
+      {
+        id: "inst-a",
+        extensionId: "built-in/ext-a",
+        provider: "prov-a",
+        config: { region: "us" },
+      },
+      { id: "inst-b", extensionId: "built-in/ext-b", provider: "prov-b", config: {} },
+    ],
+  };
 
-    assert.equal(
-      await registry.isProviderInstanceConfigured(config, "built-in/ext-a", "prov-a"),
-      false,
-    );
-    assert.equal(
-      await registry.isProviderInstanceConfigured(config, "built-in/ext-b", "prov-b"),
-      true,
-    );
+  assert.equal(
+    await registry.isProviderInstanceConfigured(config, "built-in/ext-a", "prov-a"),
+    false,
+  );
+  assert.equal(
+    await registry.isProviderInstanceConfigured(config, "built-in/ext-b", "prov-b"),
+    true,
+  );
 
-    store.setPassword(
-      PROVIDER_KEYRING_SERVICE,
-      providerUnifiedSlotAccount("inst-a", "apiKey"),
-      "secret-a",
-    );
-    assert.equal(
-      await registry.isProviderInstanceConfigured(config, "built-in/ext-a", "prov-a"),
-      true,
-    );
+  store.setPassword(
+    PROVIDER_KEYRING_SERVICE,
+    providerUnifiedSlotAccount("inst-a", "apiKey"),
+    "secret-a",
+  );
+  assert.equal(
+    await registry.isProviderInstanceConfigured(config, "built-in/ext-a", "prov-a"),
+    true,
+  );
 
-    const accessorA = registry.createExtensionProviderAccessor("built-in/ext-a", () => config);
-    const listedA = await accessorA.listInstances();
-    assert.deepEqual(
-      listedA.map((item) => item.instanceId),
-      ["inst-a"],
-    );
-    assert.equal(await accessorA.getCredential("inst-a", "apiKey"), "secret-a");
-    await assert.rejects(
-      () => accessorA.getCredential("inst-b", "apiKey"),
-      /not available to extension/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
-  }
+  const accessorA = registry.createExtensionProviderAccessor("built-in/ext-a", () => config);
+  const listedA = await accessorA.listInstances();
+  assert.deepEqual(
+    listedA.map((item) => item.instanceId),
+    ["inst-a"],
+  );
+  assert.equal(await accessorA.getCredential("inst-a", "apiKey"), "secret-a");
+  await assert.rejects(
+    () => accessorA.getCredential("inst-b", "apiKey"),
+    /not available to extension/,
+  );
 });
 
 test("disposeInstance clears activationFailures and refreshCatalog applies each caller's throwOnError independently", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-fail-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-fail-src-"));
-  try {
-    const extDir = path.join(srcDir, "flaky-demo");
-    await writePreparedProviderExtension(extDir, {
-      name: "flaky-demo",
-      main: "index.mjs",
-      messages: baseMessages("Flaky Demo"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "flaky-demo",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "apiKey", required: true }],
-              connectForm: { fields: [] },
-            },
-          ],
-        },
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
+  const extDir = path.join(srcDir, "flaky-demo");
+  await writePreparedProviderExtension(extDir, {
+    name: "flaky-demo",
+    messages: baseMessages("Flaky Demo"),
+    providers: [
+      {
+        id: "flaky-demo",
+        capabilities: ["chat", "catalog"],
+        models: { catalog: true, manual: false },
+        credentialSlots: [{ key: "apiKey", required: true }],
       },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+    ],
+    entry: `
 let catalogFetches = 0;
 export function activate() {
   return {
@@ -624,173 +512,139 @@ export function activate() {
   };
 }
 `,
+  });
+
+  await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+  const { store } = createMemoryKeyringStore();
+  store.setPassword(
+    PROVIDER_KEYRING_SERVICE,
+    providerUnifiedSlotAccount("flaky-1", "apiKey"),
+    "broken",
+  );
+
+  const registry = createRegistry({ keyringStore: store });
+
+  const config: ExtensionSpiritConfigCore = {
+    schemaVersion: 1,
+    providers: [
+      {
+        id: "flaky-1",
+        extensionId: "built-in/flaky-demo",
+        provider: "flaky-demo",
+        config: {},
       },
-    });
+    ],
+  };
 
-    const manager = createHostExtensionManager({ spiritDataDir });
-    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  await assert.rejects(() => registry.getInstance(config, "flaky-1"), /missing valid key/);
+  const failedInspect = await registry.inspectInstances(config);
+  assert.equal(failedInspect[0]?.status, "unavailable");
+  assert.equal(failedInspect[0]?.unavailableReason, "activation-failed");
+  assert.equal(failedInspect[0]?.credentialsConfigured, true);
 
-    const { store } = createMemoryKeyringStore();
-    store.setPassword(
-      PROVIDER_KEYRING_SERVICE,
-      providerUnifiedSlotAccount("flaky-1", "apiKey"),
-      "broken",
-    );
+  store.setPassword(
+    PROVIDER_KEYRING_SERVICE,
+    providerUnifiedSlotAccount("flaky-1", "apiKey"),
+    "fail-catalog",
+  );
+  await registry.disposeInstance("flaky-1");
+  const recoveredInspect = await registry.inspectInstances(config);
+  assert.equal(recoveredInspect[0]?.status, "ready");
+  assert.equal(recoveredInspect[0]?.credentialsConfigured, true);
 
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-    });
+  onTestFinished(() => {
+    delete (globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"];
+  });
+  const silentPromise = registry.refreshCatalog(config, "flaky-1", {
+    force: true,
+    throwOnError: false,
+  });
+  const strictPromise = registry.refreshCatalog(config, "flaky-1", {
+    force: true,
+    throwOnError: true,
+  });
 
-    const config: ExtensionSpiritConfigCore = {
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "flaky-1",
-          extensionId: "built-in/flaky-demo",
-          provider: "flaky-demo",
-          config: {},
-        },
-      ],
-    };
-
-    await assert.rejects(() => registry.getInstance(config, "flaky-1"), /missing valid key/);
-    const failedInspect = await registry.inspectInstances(config);
-    assert.equal(failedInspect[0]?.status, "unavailable");
-    assert.equal(failedInspect[0]?.unavailableReason, "activation-failed");
-    assert.equal(failedInspect[0]?.credentialsConfigured, true);
-
-    store.setPassword(
-      PROVIDER_KEYRING_SERVICE,
-      providerUnifiedSlotAccount("flaky-1", "apiKey"),
-      "fail-catalog",
-    );
-    await registry.disposeInstance("flaky-1");
-    const recoveredInspect = await registry.inspectInstances(config);
-    assert.equal(recoveredInspect[0]?.status, "ready");
-    assert.equal(recoveredInspect[0]?.credentialsConfigured, true);
-
-    (globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"] = 0;
-    const silentPromise = registry.refreshCatalog(config, "flaky-1", {
-      force: true,
-      throwOnError: false,
-    });
-    const strictPromise = registry.refreshCatalog(config, "flaky-1", {
-      force: true,
-      throwOnError: true,
-    });
-
-    const silentResult = await silentPromise;
-    assert.equal(silentResult, undefined);
-    await assert.rejects(() => strictPromise, /upstream catalog down/);
-    assert.equal((globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"], 1);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
-  }
+  const [silentResult] = await Promise.all([
+    silentPromise,
+    assert.rejects(strictPromise, /upstream catalog down/),
+  ]);
+  assert.equal(silentResult, undefined);
+  assert.equal((globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"], 1);
 });
 
 test("inspectInstances reports credentialsConfigured accurately without activating extensions", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-creds-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-creds-src-"));
-  try {
-    const extDir = path.join(srcDir, "creds-ext");
-    await writePreparedProviderExtension(extDir, {
-      name: "creds-demo",
-      main: "index.mjs",
-      messages: {
-        "en-US": {
-          metadata: { displayName: "Creds Demo", description: "Creds demo.", keyword: "provider" },
-          provider: { displayName: "Creds Demo", optionalDisplayName: "Optional Creds" },
-        },
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
+  const extDir = path.join(srcDir, "creds-ext");
+  await writePreparedProviderExtension(extDir, {
+    name: "creds-demo",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Creds Demo", description: "Creds demo.", keyword: "provider" },
+        provider: { displayName: "Creds Demo", optionalDisplayName: "Optional Creds" },
       },
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "required-cred",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [
-                { key: "apiKey", required: true },
-                { key: "orgId", required: false },
-              ],
-              connectForm: { fields: [] },
-            },
-            {
-              id: "optional-only",
-              displayName: { message: "provider.optionalDisplayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [{ key: "apiKey", required: false }],
-              connectForm: { fields: [] },
-            },
-          ],
-        },
+    },
+    providers: [
+      {
+        id: "required-cred",
+        capabilities: ["chat"],
+        models: { catalog: false, manual: true },
+        credentialSlots: [
+          { key: "apiKey", required: true },
+          { key: "orgId", required: false },
+        ],
       },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `export function activate() { throw new Error("must not activate"); }`,
+      {
+        id: "optional-only",
+        displayName: { message: "provider.optionalDisplayName" },
+        capabilities: ["chat"],
+        models: { catalog: false, manual: true },
+        credentialSlots: [{ key: "apiKey", required: false }],
       },
-    });
+    ],
+    entry: `export function activate() { throw new Error("must not activate"); }`,
+  });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
-    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
-    const { store } = createMemoryKeyringStore();
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-      env: {},
-    });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  const { store } = createMemoryKeyringStore();
+  const registry = createRegistry({ keyringStore: store, env: {} });
 
-    const config: ExtensionSpiritConfigCore = {
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "missing-key",
-          extensionId: "built-in/creds-demo",
-          provider: "required-cred",
-          config: {},
-          manualModels: [{ name: "m1" }],
-        },
-        {
-          id: "has-key",
-          extensionId: "built-in/creds-demo",
-          provider: "required-cred",
-          config: {},
-          credentials: { apiKey: { value: "secret" } },
-          manualModels: [{ name: "m1" }],
-        },
-        {
-          id: "optional-inst",
-          extensionId: "built-in/creds-demo",
-          provider: "optional-only",
-          config: {},
-          manualModels: [{ name: "m1" }],
-        },
-      ],
-    };
+  const config: ExtensionSpiritConfigCore = {
+    schemaVersion: 1,
+    providers: [
+      {
+        id: "missing-key",
+        extensionId: "built-in/creds-demo",
+        provider: "required-cred",
+        config: {},
+        manualModels: [{ name: "m1" }],
+      },
+      {
+        id: "has-key",
+        extensionId: "built-in/creds-demo",
+        provider: "required-cred",
+        config: {},
+        credentials: { apiKey: { value: "secret" } },
+        manualModels: [{ name: "m1" }],
+      },
+      {
+        id: "optional-inst",
+        extensionId: "built-in/creds-demo",
+        provider: "optional-only",
+        config: {},
+        manualModels: [{ name: "m1" }],
+      },
+    ],
+  };
 
-    const inspected = await registry.inspectInstances(config);
-    assert.equal(inspected.find((i) => i.id === "missing-key")?.credentialsConfigured, false);
-    assert.equal(inspected.find((i) => i.id === "has-key")?.credentialsConfigured, true);
-    assert.equal(inspected.find((i) => i.id === "optional-inst")?.credentialsConfigured, true);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
-  }
+  const inspected = await registry.inspectInstances(config);
+  assert.equal(inspected.find((i) => i.id === "missing-key")?.credentialsConfigured, false);
+  assert.equal(inspected.find((i) => i.id === "has-key")?.credentialsConfigured, true);
+  assert.equal(inspected.find((i) => i.id === "optional-inst")?.credentialsConfigured, true);
 });
 
 test("refreshCatalog stamps post-rotation credentialFingerprint when catalog.list rotates a credential slot", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cat-rot-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cat-rot-src-"));
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
   const stateKey = "__spiritRegCatalogRotateState";
   try {
     const tracker = {
@@ -801,29 +655,17 @@ test("refreshCatalog stamps post-rotation credentialFingerprint when catalog.lis
     const extDir = path.join(srcDir, "rotating-catalog");
     await writePreparedProviderExtension(extDir, {
       name: "rotating-catalog",
-      main: "index.mjs",
       messages: baseMessages("Rotating Catalog"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "rotating",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "oauth", required: true }],
-              connectForm: { fields: [] },
-              catalogTtl: "1h",
-            },
-          ],
+      providers: [
+        {
+          id: "rotating",
+          capabilities: ["chat", "catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [{ key: "oauth", required: true }],
+          catalogTtl: "1h",
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   return {
     providers: {
@@ -863,10 +705,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
     const { store } = createMemoryKeyringStore();
@@ -876,12 +716,7 @@ export function activate() {
       "token-v1",
     );
 
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-      now: () => 2_000_000,
-    });
+    const registry = createRegistry({ keyringStore: store, now: () => 2_000_000 });
 
     const config: ExtensionSpiritConfigCore = {
       schemaVersion: 1,
@@ -930,18 +765,13 @@ export function activate() {
       // consume
     }
     assert.deepEqual(tracker.receivedKnobs, { effort: "high" });
-
-    await registry.dispose();
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("credentials.update re-stamps archive on in-place rotation while wipe and external replacement still invalidate", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cred-rot-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cred-rot-src-"));
+  const { spiritDataDir, srcDir, manager, createRegistry } = await providerWorkspace();
   const stateKey = "__spiritRegCredRotateState";
   try {
     const tracker = {
@@ -954,29 +784,17 @@ test("credentials.update re-stamps archive on in-place rotation while wipe and e
     const extDir = path.join(srcDir, "turn-rotating");
     await writePreparedProviderExtension(extDir, {
       name: "turn-rotating",
-      main: "index.mjs",
       messages: baseMessages("Turn Rotating"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "turn-rot",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat", "catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "oauth", required: true }],
-              connectForm: { fields: [] },
-              catalogTtl: "1h",
-            },
-          ],
+      providers: [
+        {
+          id: "turn-rot",
+          capabilities: ["chat", "catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [{ key: "oauth", required: true }],
+          catalogTtl: "1h",
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   return {
     providers: {
@@ -1021,10 +839,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
     const { store } = createMemoryKeyringStore();
@@ -1035,12 +851,7 @@ export function activate() {
     );
 
     let currentNow = 1_000_000;
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-      now: () => currentNow,
-    });
+    const registry = createRegistry({ keyringStore: store, now: () => currentNow });
 
     const config: ExtensionSpiritConfigCore = {
       schemaVersion: 1,
@@ -1128,28 +939,17 @@ export function activate() {
     // Subsequent in-place rotation after external replacement must NOT resurrect stale archive
     await credentialsAccessor.update("oauth", () => "token-reconnected-2");
     assert.equal((await registry.inspectInstances(config))[0]?.models.length, 0);
-
-    await registry.dispose();
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("refreshCatalog serializes archive writes with concurrent credentials.update restamps", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-race-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-race-src-"));
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
   const stateKey = "__spiritRegArchiveRaceState";
   try {
-    let releaseCatalog!: () => void;
-    const catalogPaused = new Promise<void>((resolve) => {
-      releaseCatalog = resolve;
-    });
-    let catalogStarted!: () => void;
-    const catalogEntered = new Promise<void>((resolve) => {
-      catalogStarted = resolve;
-    });
+    const { promise: catalogPaused, resolve: releaseCatalog } = deferred();
+    const { promise: catalogEntered, resolve: catalogStarted } = deferred();
     let triggerRotate!: () => Promise<void>;
 
     (globalThis as Record<string, unknown>)[stateKey] = {
@@ -1163,29 +963,17 @@ test("refreshCatalog serializes archive writes with concurrent credentials.updat
     const extDir = path.join(srcDir, "race-ext");
     await writePreparedProviderExtension(extDir, {
       name: "race-ext",
-      main: "index.mjs",
       messages: baseMessages("Race Ext"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "race",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["catalog"],
-              models: { catalog: true, manual: false },
-              credentialSlots: [{ key: "oauth", required: true }],
-              connectForm: { fields: [] },
-              catalogTtl: "1h",
-            },
-          ],
+      providers: [
+        {
+          id: "race",
+          capabilities: ["catalog"],
+          models: { catalog: true, manual: false },
+          credentialSlots: [{ key: "oauth", required: true }],
+          catalogTtl: "1h",
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   return {
     providers: {
@@ -1209,10 +997,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
     const { store } = createMemoryKeyringStore();
@@ -1222,12 +1008,7 @@ export function activate() {
       "token-v1",
     );
 
-    const registry = new ProviderHostRegistry({
-      spiritDataDir,
-      extensionManager: manager,
-      keyringStore: store,
-      now: () => 4_000_000,
-    });
+    const registry = createRegistry({ keyringStore: store, now: () => 4_000_000 });
 
     const config: ExtensionSpiritConfigCore = {
       schemaVersion: 1,
@@ -1251,28 +1032,17 @@ export function activate() {
 
     const inspected = await registry.inspectInstances(config);
     assert.equal(inspected[0]?.models[0]?.profileSource, "catalog");
-
-    await registry.dispose();
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("disposeInstance with abortInFlight: false retires an active stream without aborting it and disposes on completion", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-src-"));
+  const { spiritDataDir, srcDir, manager } = await providerWorkspace();
   const stateKey = "__spiritRegRetireState";
   try {
-    let releaseStream!: () => void;
-    const streamGate = new Promise<void>((resolve) => {
-      releaseStream = resolve;
-    });
-    let streamEnteredResolve!: () => void;
-    const streamEntered = new Promise<void>((resolve) => {
-      streamEnteredResolve = resolve;
-    });
+    const { promise: streamGate, resolve: releaseStream } = deferred();
+    const { promise: streamEntered, resolve: streamEnteredResolve } = deferred();
     const state = {
       disposedEndpoints: [] as string[],
       seenAborted: false,
@@ -1284,28 +1054,16 @@ test("disposeInstance with abortInFlight: false retires an active stream without
     const extDir = path.join(srcDir, "retire-ext");
     await writePreparedProviderExtension(extDir, {
       name: "retire-ext",
-      main: "index.mjs",
       messages: baseMessages("Retire Ext"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "retire",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [],
-              connectForm: { fields: [] },
-            },
-          ],
+      providers: [
+        {
+          id: "retire",
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [],
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   const state = globalThis[${JSON.stringify(stateKey)}];
   return {
@@ -1348,10 +1106,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
     const registry = new ProviderHostRegistry({ spiritDataDir, extensionManager: manager });
 
@@ -1426,27 +1182,19 @@ export function activate() {
     assert.deepEqual(state.disposedEndpoints, ["https://v1.invalid", "https://v2.invalid"]);
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });
 
 test("explicit disposeInstance and registry.dispose abort retired instances once and await async teardown", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-abort-"));
-  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-abort-src-"));
+  const { spiritDataDir, srcDir, manager } = await providerWorkspace();
   const stateKey = "__spiritRegRetireAbortState";
   try {
-    let streamEnteredResolve!: () => void;
-    const streamEntered = new Promise<void>((resolve) => {
-      streamEnteredResolve = resolve;
-    });
-    let releaseAsyncDispose!: () => void;
-    const asyncDisposeGate = new Promise<void>((resolve) => {
-      releaseAsyncDispose = resolve;
-    });
+    const { promise: streamEntered, resolve: streamEnteredResolve } = deferred();
+    const { promise: asyncDisposeGate, resolve: releaseAsyncDispose } = deferred();
+    const disposeStarted = deferred();
     const state = {
+      onDisposeStarted: disposeStarted.resolve,
       disposeCount: 0,
-      asyncDisposeCompleted: false,
       abortedInStream: false,
       onStreamEntered: streamEnteredResolve,
       asyncDisposeGate,
@@ -1456,28 +1204,16 @@ test("explicit disposeInstance and registry.dispose abort retired instances once
     const extDir = path.join(srcDir, "retire-abort-ext");
     await writePreparedProviderExtension(extDir, {
       name: "retire-abort-ext",
-      main: "index.mjs",
       messages: baseMessages("Retire Abort Ext"),
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["provider"],
-        contributes: {
-          providers: [
-            {
-              id: "retire-abort",
-              displayName: { message: "provider.displayName" },
-              icon: { type: "file", path: "icon.svg" },
-              capabilities: ["chat"],
-              models: { catalog: false, manual: true },
-              credentialSlots: [],
-              connectForm: { fields: [] },
-            },
-          ],
+      providers: [
+        {
+          id: "retire-abort",
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [],
         },
-      },
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "index.mjs": `
+      ],
+      entry: `
 export function activate() {
   const state = globalThis[${JSON.stringify(stateKey)}];
   return {
@@ -1500,8 +1236,8 @@ export function activate() {
             },
             async dispose() {
               state.disposeCount += 1;
+              state.onDisposeStarted();
               await state.asyncDisposeGate;
-              state.asyncDisposeCompleted = true;
             },
           };
         },
@@ -1510,10 +1246,8 @@ export function activate() {
   };
 }
 `,
-      },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
     const registry = new ProviderHostRegistry({ spiritDataDir, extensionManager: manager });
 
@@ -1531,8 +1265,7 @@ export function activate() {
     };
 
     const streamPromise = (async () => {
-      const drained: ProviderStreamEvent[] = [];
-      for await (const ev of registry.streamChatTurn(config, {
+      for await (const event of registry.streamChatTurn(config, {
         instanceId: "inst-retire",
         modelName: "m1",
         purpose: "agent",
@@ -1540,39 +1273,28 @@ export function activate() {
         messages: [],
         tools: [],
       })) {
-        drained.push(ev);
+        assert.notEqual(event.type, "error");
       }
-      return drained;
     })();
 
     await streamEntered;
     await registry.disposeInstance("inst-retire", { abortInFlight: false });
     assert.equal(state.disposeCount, 0);
 
-    let explicitResolved = false;
-    const explicitDispose = registry.disposeInstance("inst-retire").then(() => {
-      explicitResolved = true;
-    });
+    const explicitDispose = registry.disposeInstance("inst-retire");
     await streamPromise;
     assert.equal(state.abortedInStream, true);
-    // Async dispose gate has not opened yet, so disposeInstance must still be waiting
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    assert.equal(explicitResolved, false);
-
-    let registryDisposeResolved = false;
-    const regDispose = registry.dispose().then(() => {
-      registryDisposeResolved = true;
-    });
-    releaseAsyncDispose();
-    await Promise.all([explicitDispose, regDispose]);
-
-    assert.equal(explicitResolved, true);
-    assert.equal(registryDisposeResolved, true);
-    assert.equal(state.asyncDisposeCompleted, true);
+    await disposeStarted.promise;
+    const regDispose = registry.dispose();
+    const nextTurn = new Promise<"pending">((resolve) => setImmediate(resolve, "pending"));
+    try {
+      assert.equal(await Promise.race([explicitDispose, regDispose, nextTurn]), "pending");
+    } finally {
+      releaseAsyncDispose();
+      await Promise.all([explicitDispose, regDispose]);
+    }
     assert.equal(state.disposeCount, 1);
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(srcDir, { recursive: true, force: true });
   }
 });

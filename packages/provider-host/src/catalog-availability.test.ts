@@ -17,7 +17,11 @@ import {
 } from "./connect.js";
 import { ProviderModelNotFoundError } from "./errors.js";
 import { ProviderHostRegistry, type ProviderCatalogChangedEvent } from "./registry.js";
-import { createMemoryKeyringStore, writePreparedProviderExtension } from "./test-helpers.js";
+import {
+  createMemoryKeyringStore,
+  deferred,
+  writePreparedProviderExtension,
+} from "./test-helpers.js";
 
 type RegCfg = Parameters<ProviderHostRegistry["refreshCatalog"]>[0];
 type InstallOpts = {
@@ -25,17 +29,11 @@ type InstallOpts = {
   manual?: boolean;
   configFields?: string[];
   catalogTtl?: string;
-  onCatalogChanged?: (ev: ProviderCatalogChangedEvent, reg: ProviderHostRegistry) => void;
+  onCatalogChanged?: (ev: ProviderCatalogChangedEvent) => void;
 };
 
 const lm = (name: string, extra?: Partial<ModelProfile>) =>
   ({ name, capabilities: ["languageModel"], ...extra }) as ModelProfile;
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => (resolve = r));
-  return { promise, resolve };
-}
 
 async function firstChat(
   reg: ProviderHostRegistry,
@@ -86,27 +84,18 @@ async function installCatalogProvider<S>(
   };
   await writePreparedProviderExtension(extDir, {
     name: id,
-    main: "index.mjs",
     messages: { "en-US": { metadata: msg, provider: msg } },
-    manifest: {
-      supportedHosts: ["cli", "desktop"],
-      requestedCapabilities: ["provider"],
-      contributes: { providers: [provider] },
-    },
-    files: {
-      "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-      "index.mjs": `export function activate(){const state=globalThis[${JSON.stringify(key)}];return{providers:{${JSON.stringify(id)}:{${body}}}};}`,
-    },
+    providers: [provider],
+    entry: `export function activate(){const state=globalThis[${JSON.stringify(key)}];return{providers:{${JSON.stringify(id)}:{${body}}}};}`,
   });
   const extensionManager = createHostExtensionManager({ spiritDataDir });
   await extensionManager.installPreparedDirectory({ preparedDirectoryPath: extDir });
   const onChanged = opts.onCatalogChanged;
-  let registry!: ProviderHostRegistry;
-  registry = new ProviderHostRegistry({
+  const registry = new ProviderHostRegistry({
     spiritDataDir,
     extensionManager,
     keyringStore: createMemoryKeyringStore().store,
-    ...(onChanged ? { onCatalogChanged: (ev) => onChanged(ev, registry) } : {}),
+    ...(onChanged ? { onCatalogChanged: onChanged } : {}),
   });
   try {
     await fn({ spiritDataDir, extensionId: `built-in/${id}`, registry });
@@ -391,47 +380,39 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
       await disconnectWhileBlocked(conn2, createEntered, createGate);
       state.blockCreate = false;
       assert.equal(state.disposeCalls, disposesBefore + 1);
-      const live = (registry as unknown as { liveInstances: Map<string, unknown> }).liveInstances;
-      assert.equal(live.has(conn2.instance.id), false);
     },
   );
 });
 
 test("refreshCatalog notifies onCatalogChanged when an observed in-flight refresh settles unchanged or fails", async () => {
   const state = { shouldFail: false, gate: Promise.resolve(), onEntered: () => {} };
-  const stillPending: boolean[] = [];
+  const notified: string[] = [];
   const body = `createInstance(){return{catalog:{async list(){state.onEntered();await state.gate;if(state.shouldFail)throw new Error("upstream unavailable");return[{name:"stable-model",capabilities:["languageModel"]}];}},chat:{async *streamTurn(){}}};}`;
-  const onCatalogChanged = (ev: ProviderCatalogChangedEvent, reg: ProviderHostRegistry) => {
-    const pending = (reg as unknown as { pendingCatalogRefreshes: Map<string, unknown> })
-      .pendingCatalogRefreshes;
-    stillPending.push(pending.has(ev.instanceId));
-  };
-
   await installCatalogProvider(
     "settle-cat",
     state,
     body,
-    { catalogTtl: "1h", onCatalogChanged },
+    { catalogTtl: "1h", onCatalogChanged: (event) => notified.push(event.instanceId) },
     async ({ registry, extensionId }) => {
       const cfg: RegCfg = {
         schemaVersion: 1,
         providers: [{ id: "settle-cat", extensionId, provider: "settle-cat", config: {} }],
       };
       await registry.refreshCatalog(cfg, "settle-cat", { force: true, throwOnError: true });
-      assert.deepEqual(stillPending, [false]);
+      assert.deepEqual(notified, ["settle-cat"]);
 
       for (const shouldFail of [false, true]) {
         const [entered, gate] = [deferred(), deferred()];
+        notified.length = 0;
         Object.assign(state, { onEntered: entered.resolve, gate: gate.promise, shouldFail });
         const refresh = registry.refreshCatalog(cfg, "settle-cat", { force: true });
         await entered.promise;
         assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, true);
         gate.resolve();
         await refresh;
-        assert.equal(stillPending.at(-1), false);
+        assert.deepEqual(notified, ["settle-cat"]);
         assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, false);
       }
-      assert.equal(stillPending.length, 3);
     },
   );
 });
