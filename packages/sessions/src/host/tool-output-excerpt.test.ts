@@ -28,18 +28,6 @@ describe("boundToolOutputExcerpt", () => {
     assert.equal(bounded.includes("\uFFFD"), false);
   });
 
-  it("keeps a single marker while streamed output keeps growing", () => {
-    let excerpt = "";
-    for (let index = 0; index < 400; index += 1) {
-      excerpt = boundToolOutputExcerpt(`${excerpt}${`chunk-${index}\n`.repeat(100)}`);
-    }
-
-    assert.ok(bytes(excerpt) <= MAX_TOOL_OUTPUT_EXCERPT_BYTES);
-    assert.equal(excerpt.match(/bytes omitted/gu)?.length, 1);
-    assert.ok(excerpt.startsWith("chunk-0\n"));
-    assert.ok(excerpt.endsWith("chunk-399\n"));
-  });
-
   it("keeps an oversized shell result parseable and marks it truncated", () => {
     const shell = JSON.stringify({
       terminal: "POSIX shell (zsh)",

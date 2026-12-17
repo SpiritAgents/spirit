@@ -8,6 +8,7 @@ import {
   createDesktopHttpHost,
   createDesktopHttpRequestHandler,
   isAllowedRequestHostHeader,
+  isLoopbackHttpRequest,
 } from "./http-host.js";
 import {
   closeDesktopWebHostDeviceConnections,
@@ -229,6 +230,16 @@ test("API requests retain Host header validation before token authentication", a
   });
   assert.equal(rejected.statusCode, 403);
   assert.equal(missing.statusCode, 403);
+});
+
+test("requires both the socket peer and the Host header to be loopback for OAuth", () => {
+  const options = { method: "POST", url: "/api/providers/auth/begin" };
+  assert.ok(isLoopbackHttpRequest(makeRequest({ ...options, host: "[::1]:7788", ip: "::1" })));
+  assert.equal(isLoopbackHttpRequest(makeRequest({ ...options, ip: "192.168.1.10" })), false);
+  assert.equal(
+    isLoopbackHttpRequest(makeRequest({ ...options, host: "192.168.1.50:7788" })),
+    false,
+  );
 });
 
 test("isAllowedRequestHostHeader keeps configured host and wildcard rules", () => {

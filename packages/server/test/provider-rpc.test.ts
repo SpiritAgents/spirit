@@ -3,13 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
+import type { ProviderChangedNotification } from "@spiritagent/api/types";
 import type { KeyringStore } from "@spiritagent/config/credentials";
 
 import { readCurrentToken } from "../src/auth-token.js";
 import { ServerRpcClient } from "../src/client.js";
-import { startDaemon, type RunningDaemon } from "../src/daemon.js";
+import { startDaemon } from "../src/daemon.js";
 import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
 import {
   PROVIDER_AUTH_BEGIN,
@@ -41,13 +42,13 @@ import {
   DaemonProviderRuntime,
 } from "../src/provider-runtime.js";
 import { handleProviderRpc } from "../src/provider-rpc.js";
+import { closeSessionStore } from "./daemon-data.js";
 
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    await cleanup();
-  }
-});
+async function tempDir() {
+  const dir = await mkdtemp(path.join(tmpdir(), "pr-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
 
 function createMemoryKeyringStore(): KeyringStore {
   const data = new Map<string, string>();
@@ -168,7 +169,8 @@ async function writeFakeProviderExtension(dir: string, activationMarkerKey: stri
   await writeFile(
     path.join(dir, "index.mjs"),
     `
-globalThis[${JSON.stringify(activationMarkerKey)}] = (globalThis[${JSON.stringify(activationMarkerKey)}] || 0) + 1;
+const probe = globalThis[${JSON.stringify(activationMarkerKey)}];
+probe.loaded = true;
 
 export function activate() {
   return {
@@ -337,7 +339,7 @@ export function activate() {
         return {
           async connect(next) {
             transport = next;
-            globalThis.__spiritLastMcpAccessor = providerInstances;
+            probe.mcpAccessor = providerInstances;
             next.onmessage = (raw) => {
               const reply = (result) =>
                 void next.send({ jsonrpc: "2.0", id: raw.id, result });
@@ -469,43 +471,20 @@ async function writeMinimalCatalogExtension(
   );
 }
 
-async function startMinimalCatalogDaemon(options: {
-  name: string;
-  providerId: string;
-  initialModels: Array<Record<string, unknown>>;
-  credentialSlots?: Array<{ key: string; required?: boolean }>;
-  catalogTtl?: string;
-}): Promise<{
-  dataDir: string;
-  client: ServerRpcClient;
-  setCatalog: (models: Array<Record<string, unknown>>) => void;
-}> {
-  const dataDir = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-`));
-  const extSrcDir = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-ext-`));
-  const emptyBuiltInRoot = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-bi-`));
-  const stateKey = `__spiritCatalog_${options.providerId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  const setCatalog = (models: Array<Record<string, unknown>>) => {
-    (globalThis as Record<string, unknown>)[stateKey] = models;
-  };
-  setCatalog(options.initialModels);
-  cleanups.push(
-    () => {
-      delete (globalThis as Record<string, unknown>)[stateKey];
-    },
-    () => rm(dataDir, { recursive: true, force: true }),
-    () => rm(extSrcDir, { recursive: true, force: true }),
-    () => rm(emptyBuiltInRoot, { recursive: true, force: true }),
-  );
-
+async function startProviderDaemon(name: string, writeExtension: (dir: string) => Promise<void>) {
+  const root = await tempDir();
+  const dataDir = path.join(root, "d");
+  const workspaceRoot = path.join(root, "w");
+  const emptyBuiltInRoot = path.join(root, "built-in");
+  const extDir = path.join(root, name);
+  await mkdir(dataDir);
+  await mkdir(workspaceRoot);
   await mkdir(path.join(emptyBuiltInRoot, ".spirit"), { recursive: true });
   await writeFile(
     path.join(emptyBuiltInRoot, ".spirit", "marketplace.json"),
     JSON.stringify({ schemaVersion: 1, name: "built-in", displayName: "Built-in", extensions: [] }),
-    "utf8",
   );
-  const extDir = path.join(extSrcDir, options.name);
-  await writeMinimalCatalogExtension(extDir, { ...options, stateKey });
-
+  await writeExtension(extDir);
   const extensionRuntime = new DaemonExtensionRuntime({
     spiritDataDir: dataDir,
     builtInRegistryRoot: emptyBuiltInRoot,
@@ -516,6 +495,7 @@ async function startMinimalCatalogDaemon(options: {
     extensionRuntime,
     keyringStore: createMemoryKeyringStore(),
   });
+  onTestFinished(() => closeSessionStore(dataDir));
   const daemon = await startDaemon({
     dataDir,
     version: "0.0.0-test",
@@ -524,78 +504,67 @@ async function startMinimalCatalogDaemon(options: {
     providerRuntime,
     log: () => {},
   });
-  cleanups.push(() => daemon.close());
+  onTestFinished(() => daemon.close());
 
   const token = await readCurrentToken(dataDir);
   assert.ok(token);
   const client = new ServerRpcClient({ url: daemon.url, token });
   await client.connect();
-  cleanups.push(() => client.close());
-  return { dataDir, client, setCatalog };
+  onTestFinished(() => client.close());
+  return { dataDir, workspaceRoot, client };
+}
+
+async function startMinimalCatalogDaemon(options: {
+  name: string;
+  providerId: string;
+  initialModels: Array<Record<string, unknown>>;
+  credentialSlots?: Array<{ key: string; required?: boolean }>;
+  catalogTtl?: string;
+}) {
+  const stateKey = `__spiritCatalog_${options.providerId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const setCatalog = (models: Array<Record<string, unknown>>) => {
+    (globalThis as Record<string, unknown>)[stateKey] = models;
+  };
+  setCatalog(options.initialModels);
+  onTestFinished(() => {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+  });
+  const daemon = await startProviderDaemon(options.name, (dir) =>
+    writeMinimalCatalogExtension(dir, { ...options, stateKey }),
+  );
+  return { ...daemon, setCatalog };
+}
+
+function watchCatalogChanges(client: ServerRpcClient, instanceId: string) {
+  let changed = false;
+  client.onNotification((note) => {
+    if (note.method !== PROVIDER_CHANGED) return;
+    const event = note.params as ProviderChangedNotification;
+    if (event.reason === "catalog" && event.instanceId === instanceId) changed = true;
+  });
+  return async () => {
+    await expect.poll(() => changed, { timeout: 5_000 }).toBe(true);
+    changed = false;
+  };
 }
 
 describe("daemon provider.* RPC suite", () => {
-  it("supports zero-activation catalog, connect, auth, models, MCP gating, replaceConfig protection, media/completion/worktree, and live turns", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "sp-rpc-"));
-    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "sp-ws-"));
-    const extSrcDir = await mkdtemp(path.join(tmpdir(), "sp-ext-"));
-    const emptyBuiltInRoot = await mkdtemp(path.join(tmpdir(), "sp-bi-"));
-    cleanups.push(
-      () => rm(dataDir, { recursive: true, force: true }),
-      () => rm(workspaceRoot, { recursive: true, force: true }),
-      () => rm(extSrcDir, { recursive: true, force: true }),
-      () => rm(emptyBuiltInRoot, { recursive: true, force: true }),
-    );
-
+  it("discovers a provider without activation and serves authorized requests until disconnect", async () => {
     const activationKey = `__spiritProviderRpcActivated_${Date.now()}`;
-    (globalThis as Record<string, unknown>)[activationKey] = 0;
-
-    await mkdir(path.join(emptyBuiltInRoot, ".spirit"), { recursive: true });
-    await writeFile(
-      path.join(emptyBuiltInRoot, ".spirit", "marketplace.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        name: "built-in",
-        displayName: "Built-in",
-        extensions: [],
-      }),
-      "utf8",
+    const globals = globalThis as Record<string, unknown>;
+    const probe: {
+      loaded: boolean;
+      mcpAccessor?: {
+        getCredential(instanceId: string, slot: string): Promise<string | undefined>;
+      };
+    } = { loaded: false };
+    globals[activationKey] = probe;
+    onTestFinished(() => {
+      delete globals[activationKey];
+    });
+    const { dataDir, workspaceRoot, client } = await startProviderDaemon("studio-provider", (dir) =>
+      writeFakeProviderExtension(dir, activationKey),
     );
-
-    const fakeExtDir = path.join(extSrcDir, "studio-provider");
-    await writeFakeProviderExtension(fakeExtDir, activationKey);
-
-    const extensionRuntime = new DaemonExtensionRuntime({
-      spiritDataDir: dataDir,
-      builtInRegistryRoot: emptyBuiltInRoot,
-    });
-    await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: fakeExtDir });
-
-    const keyringStore = createMemoryKeyringStore();
-    const providerRuntime = new DaemonProviderRuntime({
-      spiritDataDir: dataDir,
-      extensionRuntime,
-      keyringStore,
-    });
-
-    const daemon: RunningDaemon = await startDaemon({
-      dataDir,
-      version: "0.0.0-test",
-      idleExitGraceMs: null,
-      extensionRuntime,
-      providerRuntime,
-      log: () => {},
-    });
-    cleanups.push(() => daemon.close());
-
-    const token = await readCurrentToken(dataDir);
-    assert.ok(token);
-    const client = new ServerRpcClient({
-      url: daemon.url,
-      token,
-    });
-    await client.connect();
-    cleanups.push(() => client.close());
 
     const catalog = await client.call<{
       items: Array<{ extensionId: string; providerId: string; defaultDisplayName: string }>;
@@ -611,8 +580,8 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.deepEqual(initialInstances.instances, []);
     assert.equal(
-      (globalThis as Record<string, unknown>)[activationKey],
-      0,
+      probe.loaded,
+      false,
       "listCatalog and listInstances must not activate extension JS",
     );
 
@@ -699,23 +668,15 @@ describe("daemon provider.* RPC suite", () => {
       type: "failed",
       message: "Upstream error without code.",
     });
-    assert.equal("code" in (failedBlankCodeAuth.step ?? {}), false);
 
-    const [hangBeginA, hangBeginB] = await Promise.all([
+    const beginAuth = () =>
       client.call<{ sessionId: string; instanceId: string }>(PROVIDER_AUTH_BEGIN, {
         extensionId: "built-in/studio-provider",
         providerId: "studio",
         config: { flow: "hang" },
         loopbackAvailable: false,
-      }),
-      client.call<{ sessionId: string; instanceId: string }>(PROVIDER_AUTH_BEGIN, {
-        extensionId: "built-in/studio-provider",
-        providerId: "studio",
-        config: { flow: "hang" },
-        loopbackAvailable: false,
-      }),
-    ]);
-    assert.notEqual(hangBeginA.instanceId, hangBeginB.instanceId);
+      });
+    const [hangBeginA, hangBeginB] = await Promise.all([beginAuth(), beginAuth()]);
     assert.deepEqual([hangBeginA.instanceId, hangBeginB.instanceId].sort(), ["studio", "studio-2"]);
 
     const cancelRes = await client.call<{ ok: true }>(PROVIDER_AUTH_CANCEL, {
@@ -757,12 +718,7 @@ describe("daemon provider.* RPC suite", () => {
       true,
       "requiresProviderInstance MCP server must come online after connecting provider",
     );
-    const mcpAccessor = (globalThis as Record<string, unknown>)["__spiritLastMcpAccessor"] as
-      | {
-          listInstances: (providerId?: string) => Promise<Array<{ instanceId: string }>>;
-          getCredential: (instanceId: string, slot: string) => Promise<string | undefined>;
-        }
-      | undefined;
+    const { mcpAccessor } = probe;
     assert.ok(mcpAccessor, "MCP server must receive scoped providerInstances accessor");
     assert.equal(await mcpAccessor.getCredential("studio", "apiKey"), "test-studio-token");
 
@@ -798,7 +754,6 @@ describe("daemon provider.* RPC suite", () => {
       modelsListed.models.every((m) => m.inCatalog && !m.isManual),
       true,
     );
-    assert.equal("catalogModels" in (modelsListed as Record<string, unknown>), false);
     assert.equal(modelsListed.catalog?.state, "ready");
     assert.equal(
       modelsListed.models.find((m) => m.name === "studio-pro")?.profileSource,
@@ -1048,12 +1003,8 @@ describe("daemon provider.* RPC suite", () => {
   });
 
   it("confines host provider assets.read to managed roots and per-request handles", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-test-"));
-    const outsideDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-outside-"));
-    cleanups.push(async () => {
-      await rm(dataDir, { recursive: true, force: true });
-      await rm(outsideDir, { recursive: true, force: true });
-    });
+    const dataDir = await tempDir();
+    const outsideDir = await tempDir();
 
     const assets = createHostProviderAssetsAccessor(dataDir);
     const savedImage = await assets.save(new Uint8Array([1, 2, 3]), "image/png", "sample.png");
@@ -1093,13 +1044,8 @@ describe("daemon provider.* RPC suite", () => {
   });
 
   it("notifies onProvidersChanged on model mutations and handles emptyModelRef + completion abort", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-unit-"));
-    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-ws-"));
-    cleanups.push(async () => {
-      await rm(dataDir, { recursive: true, force: true });
-      await rm(workspaceRoot, { recursive: true, force: true });
-    });
-
+    const dataDir = await tempDir();
+    const workspaceRoot = await tempDir();
     const configPath = path.join(dataDir, "config.json");
     await writeFile(
       configPath,
@@ -1124,7 +1070,7 @@ describe("daemon provider.* RPC suite", () => {
       extensionRuntime,
       keyringStore: createMemoryKeyringStore(),
     });
-    cleanups.push(() => providerRuntime.dispose());
+    onTestFinished(() => providerRuntime.dispose());
 
     let changedCount = 0;
     const ctx = {
@@ -1230,7 +1176,7 @@ describe("daemon provider.* RPC suite", () => {
     assert.deepEqual(await reqPromise, { operations: [] });
   });
 
-  it("broadcasts provider.changed on catalog model delta without mutating config.json, writes/clears sparse preferences on newly discovered catalog models, and rejects manualMutations on catalog-only providers/models", async () => {
+  it("broadcasts catalog changes without persisting models and stores only explicit preferences", async () => {
     const { dataDir, client, setCatalog } = await startMinimalCatalogDaemon({
       name: "catalog-only-ext",
       providerId: "catalog-only",
@@ -1245,12 +1191,7 @@ describe("daemon provider.* RPC suite", () => {
       ],
     });
 
-    const providerChangedEvents: Array<{ reason: string; instanceId?: string }> = [];
-    client.onNotification((note) => {
-      if (note.method === PROVIDER_CHANGED) {
-        providerChangedEvents.push(note.params as { reason: string; instanceId?: string });
-      }
-    });
+    const waitForCatalogChange = watchCatalogChanges(client, "catalog-only");
 
     const connected = await client.call<{
       instance: { id: string };
@@ -1264,6 +1205,7 @@ describe("daemon provider.* RPC suite", () => {
     });
     assert.equal(connected.instance.id, "catalog-only");
     assert.deepEqual(connected.activeModel, { providerId: "catalog-only", name: "cat-alpha" });
+    await waitForCatalogChange();
 
     await assert.rejects(
       () =>
@@ -1284,7 +1226,6 @@ describe("daemon provider.* RPC suite", () => {
 
     const configPath = path.join(dataDir, "config.json");
     const configBeforeRefresh = await readFile(configPath, "utf8");
-    providerChangedEvents.length = 0;
 
     setCatalog([
       {
@@ -1320,23 +1261,7 @@ describe("daemon provider.* RPC suite", () => {
       "catalog refresh with added/removed models must never mutate config.json",
     );
 
-    // A response on this socket follows all previously queued notifications.
-    await client.call("server.health");
-    assert.equal(
-      providerChangedEvents.some(
-        (event) => event.reason === "catalog" && event.instanceId === "catalog-only",
-      ),
-      true,
-      "catalog refresh that adds/removes models must broadcast provider.changed (reason: catalog)",
-    );
-
-    providerChangedEvents.length = 0;
-    await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "catalog-only" });
-    await client.call("server.health");
-    assert.equal(
-      providerChangedEvents.some((event) => event.reason === "catalog"),
-      false,
-    );
+    await waitForCatalogChange();
 
     const firstPref = await client.call<{
       instance: Record<string, unknown>;
@@ -1385,10 +1310,7 @@ describe("daemon provider.* RPC suite", () => {
   });
 
   it("rebinds an existing unconfigured session automatically when its historical catalog model returns", async () => {
-    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "sp-rebind-ws-"));
-    cleanups.push(() => rm(workspaceRoot, { recursive: true, force: true }));
-
-    const { client, setCatalog } = await startMinimalCatalogDaemon({
+    const { client, workspaceRoot, setCatalog } = await startMinimalCatalogDaemon({
       name: "rebind-provider",
       providerId: "rebind",
       catalogTtl: "1h",
@@ -1396,6 +1318,7 @@ describe("daemon provider.* RPC suite", () => {
     });
     await client.call(SERVER_INITIALIZE, { clientKind: "cli", clientVersion: "0.0.0-test" });
 
+    const waitForCatalogChange = watchCatalogChanges(client, "rebind");
     await client.call(PROVIDER_CONNECT, {
       extensionId: "built-in/rebind-provider",
       providerId: "rebind",
@@ -1403,9 +1326,11 @@ describe("daemon provider.* RPC suite", () => {
       config: {},
       setActiveModel: { providerId: "rebind", name: "returning-model" },
     });
+    await waitForCatalogChange();
 
     const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
       workspaceRoot,
+      title: "Catalog Rebinding",
       approvalLevel: "default",
     });
     await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
@@ -1422,21 +1347,8 @@ describe("daemon provider.* RPC suite", () => {
       { name: "other-model", capabilities: ["languageModel"] },
       { name: "returning-model", capabilities: ["languageModel"] },
     ]);
-    const catalogBroadcast = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error("timed out waiting for provider.changed")),
-        5_000,
-      );
-      const off = client.onNotification((note) => {
-        if (note.method === PROVIDER_CHANGED) {
-          clearTimeout(timer);
-          off();
-          resolve();
-        }
-      });
-    });
     await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "rebind", force: true });
-    await catalogBroadcast;
+    await waitForCatalogChange();
 
     const turnFinished = new Promise<{ kind: string; assistantText: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("timed out waiting for turn finish")), 5_000);

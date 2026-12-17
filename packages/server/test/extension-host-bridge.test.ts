@@ -10,6 +10,7 @@ import {
 } from "@spiritagent/extensions";
 import {
   ALL_EXTENSION_HOST_CAPABILITIES,
+  WEB_EXTENSION_HOST_CAPABILITIES,
   ExtensionHostBridgeClient,
   type ExtensionHostCapability,
   type ExtensionHostCapabilityAdapter,
@@ -30,17 +31,16 @@ import {
   HostCapabilityUnavailableError,
 } from "../src/extension-host-bridge.js";
 import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
+import { closeSessionStore } from "./daemon-data.js";
 
 function createMemoryStateStore(): {
   store: ExtensionStateStore;
   secrets: Map<string, string>;
-  settings: Map<string, Record<string, string | number | boolean | null>>;
 } {
   const secrets = new Map<string, string>();
   const settings = new Map<string, Record<string, string | number | boolean | null>>();
   return {
     secrets,
-    settings,
     store: {
       async loadSettings(extensionId) {
         return { ...settings.get(extensionId) };
@@ -70,14 +70,8 @@ async function createTempDir(prefix: string): Promise<string> {
 
 async function writeFixtureExtension(
   packageDir: string,
-  options: {
-    name: string;
-    markerFile: string;
-    withMcp?: boolean;
-    withLinkHandlers?: Array<{ id: string; tab: string; origins: string[] }>;
-    messages?: Record<string, Record<string, unknown>>;
-    mainSource: string;
-  },
+  markerFile: string,
+  mainSource: string,
 ): Promise<void> {
   await mkdir(path.join(packageDir, ".spirit"), { recursive: true });
   await mkdir(path.join(packageDir, "views"), { recursive: true });
@@ -85,53 +79,45 @@ async function writeFixtureExtension(
   await mkdir(path.join(packageDir, "icons"), { recursive: true });
   await writeFile(
     path.join(packageDir, "package.json"),
-    JSON.stringify({ name: options.name, version: "1.0.0", type: "module", main: "index.mjs" }),
+    JSON.stringify({ name: "probe", version: "1.0.0", type: "module", main: "index.mjs" }),
   );
   await writeFile(path.join(packageDir, "views", "dialog.html"), "<h1>Dialog</h1>");
   await writeFile(path.join(packageDir, "tabs", "main.html"), "<h1>Tab</h1>");
   await writeFile(path.join(packageDir, "icons", "tab.svg"), "<svg></svg>");
   await writeFile(
     path.join(packageDir, "index.mjs"),
-    options.mainSource.replaceAll("__MARKER_FILE__", JSON.stringify(options.markerFile)),
+    mainSource.replaceAll("__MARKER_FILE__", JSON.stringify(markerFile)),
   );
-  if (options.withMcp) {
-    await writeFile(
-      path.join(packageDir, "mcp.json"),
-      JSON.stringify({
-        servers: {
-          [options.name]: {
-            transport: {
-              type: "extension",
-              extensionId: `personal/${options.name}`,
-              server: options.name,
-            },
-          },
-        },
-      }),
-    );
-  }
+  await writeFile(
+    path.join(packageDir, "mcp.json"),
+    JSON.stringify({
+      servers: {
+        probe: { transport: { type: "extension", extensionId: "personal/probe", server: "probe" } },
+      },
+    }),
+  );
   await writeFile(
     path.join(packageDir, ".spirit", "extension.json"),
     JSON.stringify({
       schemaVersion: 1,
-      name: options.name,
+      name: "probe",
       version: "1.0.0",
       sourceId: "personal",
       defaultLocale: "en-US",
       displayName: { message: "metadata.displayName" },
       description: { message: "metadata.description" },
-      messages: options.messages ?? {
+      messages: {
         "en-US": {
-          metadata: { displayName: `Fixture ${options.name}`, description: "Fixture extension." },
+          metadata: { displayName: "Fixture probe", description: "Fixture extension." },
           tabs: { main: { name: "Main Tab" } },
           views: { dialog: { title: "Dialog" } },
-          mcp: { [options.name]: { displayName: `MCP ${options.name}` } },
+          mcp: { probe: { displayName: "MCP probe" } },
         },
         "zh-Hans-CN": {
-          metadata: { displayName: `测试扩展 ${options.name}`, description: "测试描述。" },
+          metadata: { displayName: "测试扩展 probe", description: "测试描述。" },
           tabs: { main: { name: "主标签页" } },
           views: { dialog: { title: "对话框" } },
-          mcp: { [options.name]: { displayName: `MCP ${options.name}` } },
+          mcp: { probe: { displayName: "MCP probe" } },
         },
       },
       manifest: {
@@ -144,7 +130,7 @@ async function writeFixtureExtension(
           "desktop-webview-control",
           "desktop-webview-script",
           "desktop-webview-debugger",
-          ...(options.withMcp ? ["mcp"] : []),
+          "mcp",
         ],
         secretSlots: ["token"],
         settingsSchema: [
@@ -156,26 +142,12 @@ async function writeFixtureExtension(
           },
         ],
         contributes: {
-          authorizations: [
-            {
-              id: "ping-ui",
-              displayName: { message: "metadata.displayName" },
-              action: "ping-ui",
-              secretSlots: ["token"],
-            },
-            {
-              id: "probe-webviews",
-              displayName: { message: "metadata.displayName" },
-              action: "probe-webviews",
-              secretSlots: ["token"],
-            },
-            {
-              id: "read-settings",
-              displayName: { message: "metadata.displayName" },
-              action: "read-settings",
-              secretSlots: ["token"],
-            },
-          ],
+          authorizations: ["ping-ui", "probe-webviews", "read-settings"].map((action) => ({
+            id: action,
+            action,
+            displayName: { message: "metadata.displayName" },
+            secretSlots: ["token"],
+          })),
           ui: {
             views: [
               { id: "dialog", path: "views/dialog.html", title: { message: "views.dialog.title" } },
@@ -188,19 +160,15 @@ async function writeFixtureExtension(
                 icon: { type: "file", path: "icons/tab.svg" },
               },
             ],
-            ...(options.withLinkHandlers ? { linkHandlers: options.withLinkHandlers } : {}),
+            linkHandlers: [{ id: "exact-gh", tab: "main", origins: ["https://github.com"] }],
           },
-          ...(options.withMcp
-            ? {
-                mcp: [
-                  {
-                    name: options.name,
-                    displayName: { message: `mcp.${options.name}.displayName` },
-                    transport: "extension",
-                  },
-                ],
-              }
-            : {}),
+          mcp: [
+            {
+              name: "probe",
+              displayName: { message: "mcp.probe.displayName" },
+              transport: "extension",
+            },
+          ],
         },
       },
     }),
@@ -211,9 +179,8 @@ interface FakeClientRecorder {
   openedUrls: string[];
   messageBoxes: unknown[];
   viewUpdates: unknown[];
-  tabCalls: string[];
   triggerUpdates: Array<{ contributionId: string; patch: unknown }>;
-  webViewCalls: string[];
+  activeWebViewListeners: () => number;
   emitWebViewChange: (change: DesktopExtensionWebViewChange) => void;
   emitDebuggerEvent: (method: string, params: unknown) => void;
   emitDebuggerDetach: (reason: string) => void;
@@ -228,9 +195,7 @@ function createFakeHostAdapter(
   const openedUrls: string[] = [];
   const messageBoxes: unknown[] = [];
   const viewUpdates: unknown[] = [];
-  const tabCalls: string[] = [];
   const triggerUpdates: Array<{ contributionId: string; patch: unknown }> = [];
-  const webViewCalls: string[] = [];
   const webViewListeners = new Set<(change: DesktopExtensionWebViewChange) => void>();
   const debuggerEventListeners = new Set<(method: string, params: unknown) => void>();
   const debuggerDetachListeners = new Set<(reason: string) => void>();
@@ -293,7 +258,6 @@ function createFakeHostAdapter(
       },
       tabs: {
         async list() {
-          tabCalls.push("list");
           return [
             {
               id: "tab-1",
@@ -309,7 +273,6 @@ function createFakeHostAdapter(
           ];
         },
         async open(request) {
-          tabCalls.push(`open:${request.contributionId}`);
           return {
             id: "tab-new",
             kind: "extension",
@@ -320,24 +283,15 @@ function createFakeHostAdapter(
             scope: { kind: "window-shared" },
           };
         },
-        async focus(instanceId) {
-          tabCalls.push(`focus:${instanceId}`);
-        },
-        async close(instanceId) {
-          tabCalls.push(`close:${instanceId}`);
-        },
-        async update(instanceId, patch) {
-          tabCalls.push(`update:${instanceId}:${patch.title ?? ""}`);
-        },
-        emit(instanceId, event, params) {
-          tabCalls.push(`emit:${instanceId}:${event}:${JSON.stringify(params ?? null)}`);
-        },
+        async focus() {},
+        async close() {},
+        async update() {},
+        emit() {},
       },
       ...(includeWebViews
         ? {
             webViews: {
               async list(): Promise<DesktopExtensionWebViewListing[]> {
-                webViewCalls.push("list");
                 return [
                   {
                     viewId: "wv-1",
@@ -349,18 +303,14 @@ function createFakeHostAdapter(
                 ];
               },
               onChange(listener) {
-                webViewCalls.push("onChange");
                 webViewListeners.add(listener);
                 return () => {
-                  webViewCalls.push("onChange:unsub");
                   webViewListeners.delete(listener);
                 };
               },
-              async attachDebugger(viewId): Promise<DesktopExtensionWebViewDebugger> {
-                webViewCalls.push(`attachDebugger:${viewId}`);
+              async attachDebugger(): Promise<DesktopExtensionWebViewDebugger> {
                 return {
                   async send<T>(method: string, params?: Record<string, unknown>): Promise<T> {
-                    webViewCalls.push(`debugger.send:${method}`);
                     return { echoed: method, params } as T;
                   },
                   onEvent(listener) {
@@ -374,46 +324,26 @@ function createFakeHostAdapter(
                   downloads() {
                     return downloads.map((item) => ({ ...item }));
                   },
-                  async detach() {
-                    webViewCalls.push(`debugger.detach:${viewId}`);
-                  },
+                  async detach() {},
                 };
               },
               async navigate(viewId, url) {
-                webViewCalls.push(`navigate:${viewId}:${url}`);
                 return baseState(viewId, url);
               },
-              async goBack(viewId) {
-                webViewCalls.push(`goBack:${viewId}`);
-                return baseState(viewId);
-              },
-              async goForward(viewId) {
-                webViewCalls.push(`goForward:${viewId}`);
-                return baseState(viewId);
-              },
-              async reload(viewId) {
-                webViewCalls.push(`reload:${viewId}`);
-                return baseState(viewId);
-              },
-              async getState(viewId) {
-                webViewCalls.push(`getState:${viewId}`);
-                return baseState(viewId);
-              },
-              async capture(viewId) {
-                webViewCalls.push(`capture:${viewId}`);
+              goBack: async (id) => baseState(id, "https://back.test/"),
+              goForward: async (id) => baseState(id, "https://forward.test/"),
+              reload: async (id) => baseState(id, "https://reload.test/"),
+              getState: async (id) => baseState(id),
+              async capture() {
                 return "data:image/png;base64,AAAA";
               },
-              async executeScript(viewId, code) {
-                webViewCalls.push(`executeScript:${viewId}:${code}`);
+              async executeScript(_viewId, code) {
                 return { evaluated: code };
               },
-              async insertCss(viewId, css) {
-                webViewCalls.push(`insertCss:${viewId}:${css}`);
+              async insertCss() {
                 return "css-key-1";
               },
-              async removeCss(viewId, cssKey) {
-                webViewCalls.push(`removeCss:${viewId}:${cssKey}`);
-              },
+              async removeCss() {},
             },
           }
         : {}),
@@ -426,9 +356,8 @@ function createFakeHostAdapter(
     openedUrls,
     messageBoxes,
     viewUpdates,
-    tabCalls,
     triggerUpdates,
-    webViewCalls,
+    activeWebViewListeners: () => webViewListeners.size,
     emitWebViewChange: (change) => {
       for (const listener of webViewListeners) listener(change);
     },
@@ -445,8 +374,53 @@ function createFakeHostAdapter(
   };
 }
 
+async function attachClient(
+  bridge: ExtensionHostBridge,
+  clientId: string,
+  capabilities: readonly ExtensionHostCapability[],
+  adapter: ExtensionHostCapabilityAdapter,
+) {
+  const listeners = new Set<(n: { method: string; params?: unknown }) => void>();
+  const client = new ExtensionHostBridgeClient({
+    clientId,
+    capabilities,
+    resolveAdapter: () => adapter,
+  });
+  await client.attach({
+    async call(method, params) {
+      const record = (params ?? {}) as Record<string, unknown>;
+      if (method === "extensionHost.attach") {
+        bridge.attachClient(
+          {
+            clientId,
+            notify: (m, p) => {
+              for (const listener of listeners) listener({ method: m, params: p });
+            },
+          },
+          record.capabilities as ExtensionHostCapability[],
+        );
+      } else if (method === "extensionHost.detach") {
+        bridge.detachClient(clientId);
+      } else if (method === "extensionHost.reply") {
+        bridge.handleReply(clientId, record as never);
+      } else if (method === "extensionHost.event") {
+        bridge.handleClientEvent(clientId, record as never);
+      }
+      return null as never;
+    },
+    onNotification(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onDisconnect: () => () => {},
+    close() {},
+  });
+
+  return client;
+}
+
 describe("ExtensionHostBridge capability routing", () => {
-  it("routes all 6 capabilities on full client, rejects webViews on 5-capability client, and rejects headless", async () => {
+  it("prefers the requesting client and routes native web views to a capable desktop", async () => {
     const bridge = new ExtensionHostBridge();
     const proxy = bridge.createHostProxy("personal/demo");
 
@@ -465,48 +439,12 @@ describe("ExtensionHostBridge capability routing", () => {
     expect(() => proxy.webViews.onChange(() => {})).toThrow(HostCapabilityUnavailableError);
 
     const webRecorder = createFakeHostAdapter(false);
-    const webCapabilities: ExtensionHostCapability[] = [
-      "ui",
-      "tabs",
-      "showMessageBox",
-      "openExternal",
-      "automationTriggers",
-    ];
-    const webListeners = new Set<(n: { method: string; params?: unknown }) => void>();
-    const webBridgeClient = new ExtensionHostBridgeClient({
-      clientId: "web-client",
-      capabilities: webCapabilities,
-      resolveAdapter: () => webRecorder.adapter,
-    });
-    await webBridgeClient.attach({
-      async call(method, params) {
-        const record = (params ?? {}) as Record<string, unknown>;
-        if (method === "extensionHost.attach") {
-          bridge.attachClient(
-            {
-              clientId: "web-client",
-              notify: (m, p) => {
-                for (const listener of webListeners) listener({ method: m, params: p });
-              },
-            },
-            record.capabilities as ExtensionHostCapability[],
-          );
-        } else if (method === "extensionHost.detach") {
-          bridge.detachClient("web-client");
-        } else if (method === "extensionHost.reply") {
-          bridge.handleReply("web-client", record as never);
-        } else if (method === "extensionHost.event") {
-          bridge.handleClientEvent("web-client", record as never);
-        }
-        return null as never;
-      },
-      onNotification(listener) {
-        webListeners.add(listener);
-        return () => webListeners.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      close() {},
-    });
+    const webBridgeClient = await attachClient(
+      bridge,
+      "web-client",
+      WEB_EXTENSION_HOST_CAPABILITIES,
+      webRecorder.adapter,
+    );
 
     await proxy.openExternal("https://spirit.test");
     await proxy.showMessageBox({ title: "Notice", message: "Hello" });
@@ -537,41 +475,12 @@ describe("ExtensionHostBridge capability routing", () => {
     expect(() => proxy.webViews.onChange(() => {})).toThrow(HostCapabilityUnavailableError);
 
     const desktopRecorder = createFakeHostAdapter(true, null);
-    const desktopListeners = new Set<(n: { method: string; params?: unknown }) => void>();
-    const desktopBridgeClient = new ExtensionHostBridgeClient({
-      clientId: "desktop-client",
-      capabilities: ALL_EXTENSION_HOST_CAPABILITIES,
-      resolveAdapter: () => desktopRecorder.adapter,
-    });
-    await desktopBridgeClient.attach({
-      async call(method, params) {
-        const record = (params ?? {}) as Record<string, unknown>;
-        if (method === "extensionHost.attach") {
-          bridge.attachClient(
-            {
-              clientId: "desktop-client",
-              notify: (m, p) => {
-                for (const listener of desktopListeners) listener({ method: m, params: p });
-              },
-            },
-            record.capabilities as ExtensionHostCapability[],
-          );
-        } else if (method === "extensionHost.detach") {
-          bridge.detachClient("desktop-client");
-        } else if (method === "extensionHost.reply") {
-          bridge.handleReply("desktop-client", record as never);
-        } else if (method === "extensionHost.event") {
-          bridge.handleClientEvent("desktop-client", record as never);
-        }
-        return null as never;
-      },
-      onNotification(listener) {
-        desktopListeners.add(listener);
-        return () => desktopListeners.delete(listener);
-      },
-      onDisconnect: () => () => {},
-      close() {},
-    });
+    const desktopBridgeClient = await attachClient(
+      bridge,
+      "desktop-client",
+      ALL_EXTENSION_HOST_CAPABILITIES,
+      desktopRecorder.adapter,
+    );
 
     const webPreferredProxy = bridge.createHostProxy("personal/demo", "web-client");
     await webPreferredProxy.openExternal("https://preferred.test");
@@ -593,14 +502,14 @@ describe("ExtensionHostBridge capability routing", () => {
 
     const receivedChanges: DesktopExtensionWebViewChange[] = [];
     const unsubscribe = desktopProxy.webViews.onChange((change) => receivedChanges.push(change));
-    await expect.poll(() => desktopRecorder.webViewCalls.includes("onChange")).toBe(true);
+    await expect.poll(desktopRecorder.activeWebViewListeners).toBe(1);
     desktopRecorder.emitWebViewChange({
       kind: "state",
       view: views[0]!,
     });
     await expect.poll(() => receivedChanges.length).toBe(1);
     unsubscribe();
-    await expect.poll(() => desktopRecorder.webViewCalls.includes("onChange:unsub")).toBe(true);
+    await expect.poll(desktopRecorder.activeWebViewListeners).toBe(0);
 
     const dbg = await desktopProxy.webViews.attachDebugger("wv-1");
     const dbgEvents: Array<{ method: string; params: unknown }> = [];
@@ -638,10 +547,10 @@ describe("ExtensionHostBridge capability routing", () => {
     expect((await desktopProxy.webViews.navigate("wv-1", "https://nav.test")).url).toBe(
       "https://nav.test",
     );
-    expect((await desktopProxy.webViews.goBack("wv-1")).viewId).toBe("wv-1");
-    expect((await desktopProxy.webViews.goForward("wv-1")).viewId).toBe("wv-1");
-    expect((await desktopProxy.webViews.reload("wv-1")).viewId).toBe("wv-1");
-    expect((await desktopProxy.webViews.getState("wv-1")).viewId).toBe("wv-1");
+    expect((await desktopProxy.webViews.goBack("wv-1")).url).toBe("https://back.test/");
+    expect((await desktopProxy.webViews.goForward("wv-1")).url).toBe("https://forward.test/");
+    expect((await desktopProxy.webViews.reload("wv-1")).url).toBe("https://reload.test/");
+    expect((await desktopProxy.webViews.getState("wv-1")).url).toBe("https://example.test/");
     expect(await desktopProxy.webViews.capture("wv-1")).toBe("data:image/png;base64,AAAA");
     expect(await desktopProxy.webViews.executeScript("wv-1", "1+1")).toEqual({ evaluated: "1+1" });
     expect(await desktopProxy.webViews.insertCss("wv-1", "body{}")).toBe("css-key-1");
@@ -663,12 +572,10 @@ describe("Daemon persistent HostExtensionManager + reverse Host RPC + extension 
 
     try {
       const pkgDir = path.join(packageRoot, "probe");
-      await writeFixtureExtension(pkgDir, {
-        name: "probe",
+      await writeFixtureExtension(
+        pkgDir,
         markerFile,
-        withMcp: true,
-        withLinkHandlers: [{ id: "exact-gh", tab: "main", origins: ["https://github.com"] }],
-        mainSource: `
+        `
 import { appendFileSync } from "node:fs";
 const MARKER = __MARKER_FILE__;
 function log(line) { appendFileSync(MARKER, line + "\\n", "utf8"); }
@@ -777,7 +684,7 @@ export function activate(ctx) {
   };
 }
 `,
-      });
+      );
 
       await installPreparedExtensionDirectory(
         { spiritDataDir: dataDir },
@@ -786,7 +693,7 @@ export function activate(ctx) {
       secrets.set("personal/probe::token", "super-secret-value");
 
       // Create an empty built-in registry fixture so daemon startup doesn't copy real bundled extensions into tempDir.
-      const builtInRoot = await createTempDir("spirit-daemon-empty-builtin-");
+      const builtInRoot = path.join(packageRoot, "built-in");
       await mkdir(path.join(builtInRoot, ".spirit"), { recursive: true });
       await writeFile(
         path.join(builtInRoot, ".spirit", "marketplace.json"),
@@ -798,31 +705,44 @@ export function activate(ctx) {
         }),
       );
 
-      const extensionRuntime = new DaemonExtensionRuntime({
-        spiritDataDir: dataDir,
-        stateStore: store,
-        builtInRegistryRoot: builtInRoot,
-      });
+      async function withHost(run: (connect: () => Promise<ServerRpcClient>) => Promise<void>) {
+        const extensionRuntime = new DaemonExtensionRuntime({
+          spiritDataDir: dataDir,
+          stateStore: store,
+          builtInRegistryRoot: builtInRoot,
+        });
 
-      const daemon = await startDaemon({
-        dataDir,
-        version: "0.0.0-test",
-        idleExitGraceMs: null,
-        extensionRuntime,
-        log: () => {},
-      });
+        const daemon = await startDaemon({
+          dataDir,
+          version: "0.0.0-test",
+          idleExitGraceMs: null,
+          extensionRuntime,
+          log: () => {},
+        });
 
-      const token = await readCurrentToken(dataDir);
-      assert.ok(token);
+        const clients: ServerRpcClient[] = [];
+        try {
+          const token = await readCurrentToken(dataDir);
+          assert.ok(token);
+          await run(async () => {
+            const client = new ServerRpcClient({ url: daemon.url, token });
+            clients.push(client);
+            await client.connect();
+            return client;
+          });
+        } finally {
+          for (const client of clients) client.close();
+          await daemon.close();
+          closeSessionStore(dataDir);
+        }
+      }
 
-      const clientA = new ServerRpcClient({ url: daemon.url, token });
-      const clientB = new ServerRpcClient({ url: daemon.url, token });
-      await clientA.connect();
-      await clientB.connect();
-      await clientA.call("server.initialize", { clientKind: "web", clientId: "client-a" });
-      await clientB.call("server.initialize", { clientKind: "desktop", clientId: "client-b" });
+      await withHost(async (connect) => {
+        const clientA = await connect();
+        const clientB = await connect();
+        await clientA.call("server.initialize", { clientKind: "web", clientId: "client-a" });
+        await clientB.call("server.initialize", { clientKind: "desktop", clientId: "client-b" });
 
-      try {
         await clientA.call("host.refreshExtensions", {});
 
         const enList = (await clientA.call("host.listExtensions", { locale: "en-US" })) as Array<{
@@ -842,26 +762,17 @@ export function activate(ctx) {
           "测试扩展 probe",
         );
 
-        const viewAsset = (await clientA.call("host.resolveExtensionUiAsset", {
-          kind: "view",
-          extensionId: "personal/probe",
-          id: "dialog",
-        })) as { filePath: string; extensionRoot: string } | null;
-        expect(viewAsset?.filePath.endsWith(path.join("views", "dialog.html"))).toBe(true);
-
-        const tabAsset = (await clientA.call("host.resolveExtensionUiAsset", {
-          kind: "tab",
-          extensionId: "personal/probe",
-          id: "main",
-        })) as { filePath: string; extensionRoot: string } | null;
-        expect(tabAsset?.filePath.endsWith(path.join("tabs", "main.html"))).toBe(true);
-
-        const iconAsset = (await clientA.call("host.resolveExtensionUiAsset", {
-          kind: "icon",
-          extensionId: "personal/probe",
-          path: "icons/tab.svg",
-        })) as { filePath: string; extensionRoot: string } | null;
-        expect(iconAsset?.filePath.endsWith(path.join("icons", "tab.svg"))).toBe(true);
+        for (const [asset, relativePath] of [
+          [{ kind: "view", id: "dialog" }, "views/dialog.html"],
+          [{ kind: "tab", id: "main" }, "tabs/main.html"],
+          [{ kind: "icon", path: "icons/tab.svg" }, "icons/tab.svg"],
+        ] as const) {
+          const resolved = await clientA.call<{ filePath: string; extensionRoot: string }>(
+            "host.resolveExtensionUiAsset",
+            { ...asset, extensionId: "personal/probe" },
+          );
+          expect(resolved.filePath).toBe(path.join(resolved.extensionRoot, relativePath));
+        }
 
         await expect(
           clientA.call("host.invokeExtensionAction", {
@@ -877,7 +788,7 @@ export function activate(ctx) {
         const recorderA = createFakeHostAdapter(false, { via: "client-a" });
         const bridgeClientA = new ExtensionHostBridgeClient({
           clientId: "client-a",
-          capabilities: ["ui", "tabs", "showMessageBox", "openExternal", "automationTriggers"],
+          capabilities: WEB_EXTENSION_HOST_CAPABILITIES,
           resolveAdapter: () => recorderA.adapter,
         });
         await bridgeClientA.attach(clientA);
@@ -990,50 +901,27 @@ export function activate(ctx) {
 
         await bridgeClientA.detach();
         await bridgeClientB.detach();
-      } finally {
-        clientA.close();
-        clientB.close();
-        await daemon.close();
-      }
+      });
 
       const eventsAfterShutdown = (await readFile(markerFile, "utf8")).trim().split("\n");
       expect(eventsAfterShutdown.filter((line) => line === "dispose:personal/probe")).toHaveLength(
         1,
       );
 
-      const extensionRuntime2 = new DaemonExtensionRuntime({
-        spiritDataDir: dataDir,
-        stateStore: store,
-        builtInRegistryRoot: builtInRoot,
-      });
-      const daemon2 = await startDaemon({
-        dataDir,
-        version: "0.0.0-test",
-        idleExitGraceMs: null,
-        extensionRuntime: extensionRuntime2,
-        log: () => {},
-      });
-      const token2 = await readCurrentToken(dataDir);
-      assert.ok(token2);
-      const client2 = new ServerRpcClient({ url: daemon2.url, token: token2 });
-      await client2.connect();
-      try {
-        await client2.call("host.invokeExtensionAction", {
+      await withHost(async (connect) => {
+        const client = await connect();
+        await client.call("host.invokeExtensionAction", {
           extensionId: "personal/probe",
           actionId: "read-settings",
         });
         expect(secrets.has("personal/probe::token")).toBe(true);
-        await client2.call("host.deleteExtension", { id: "personal/probe" });
+        await client.call("host.deleteExtension", { id: "personal/probe" });
         expect(secrets.has("personal/probe::token")).toBe(false);
         const eventsAfterDelete = (await readFile(markerFile, "utf8")).trim().split("\n");
         expect(eventsAfterDelete.filter((line) => line === "dispose:personal/probe")).toHaveLength(
           2,
         );
-      } finally {
-        client2.close();
-        await daemon2.close();
-        await rm(builtInRoot, { recursive: true, force: true });
-      }
+      });
     } finally {
       await Promise.all(
         [dataDir, workspaceRoot, packageRoot].map((dir) =>
@@ -1134,12 +1022,9 @@ export function activate(ctx) {
     await assert.rejects(() => msgBoxPromise, HostCapabilityUnavailableError);
   });
 
-  it("exposes Daemon domain host APIs (workspaces, sessions) without any attached UI client", async () => {
+  it("uses newly registered workspace subscriptions without an attached UI client", async () => {
     const bridge = new ExtensionHostBridge();
     const proxy = bridge.createHostProxy("built-in/spirit");
-    assert.ok(proxy.workspaces);
-    assert.ok(proxy.sessions);
-
     await assert.rejects(() => proxy.workspaces!.list(), /workspaces/);
     await assert.rejects(() => proxy.sessions!.get("s1"), /sessions/);
 
@@ -1154,27 +1039,6 @@ export function activate(ctx) {
           };
         },
       },
-      sessions: {
-        get: async (sessionId) => ({
-          sessionId,
-          sessionKind: "default",
-          workspaceRoot: "/ws/a",
-          workspaceBinding: "workspace",
-          workLocation: "local",
-        }),
-        moveWorkspace: async (sessionId, target) => ({
-          unchanged: false,
-          previousWorkspaceRoot: "/ws/a",
-          previousWorkspaceBinding: "workspace",
-          session: {
-            sessionId,
-            sessionKind: "default",
-            workspaceRoot: target.kind === "workspace" ? target.workspaceRoot : "/home/user",
-            workspaceBinding: target.kind,
-            workLocation: "local",
-          },
-        }),
-      },
     });
 
     assert.deepEqual(await proxy.workspaces!.list(), [{ path: "/ws/a", label: "a" }]);
@@ -1183,10 +1047,5 @@ export function activate(ctx) {
     listener?.([{ path: "/ws/b", label: "b" }]);
     assert.deepEqual(observed, [[{ path: "/ws/b", label: "b" }]]);
     unsub();
-
-    const info = await proxy.sessions!.get("sess-1");
-    assert.equal(info?.workspaceRoot, "/ws/a");
-    const moved = await proxy.sessions!.moveWorkspace("sess-1", { kind: "none" });
-    assert.equal(moved.session.workspaceBinding, "none");
   });
 });

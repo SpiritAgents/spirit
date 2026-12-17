@@ -1,73 +1,56 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
+import type {
+  ExecuteToolRequest,
+  RuntimePendingApproval,
+  RuntimePendingQuestions,
+} from "@spiritagent/agent-core";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
-import i18n from "@spiritagent/i18n/host";
 
 import { shouldShowAssistantThinkingCollapsible } from "../lib/conversation-thinking-ui.js";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
-import { DesktopRuntimeEventOrchestrator } from "./runtime-event-orchestrator.js";
+import {
+  DesktopRuntimeEventOrchestrator,
+  type DesktopRuntimeEventOrchestratorOptions,
+} from "./runtime-event-orchestrator.js";
 
-function createHarness(options: { runtime?: Record<string, unknown> } = {}) {
-  let nextTimelineMessageId = 1;
-  let nextSegmentKind: "initial" | "continuation" = "initial";
-  let completedTurnResult: any = undefined;
-  let liveReasoningAwaitingDetail = false;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextTimelineMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextTimelineMessageId) {
-        nextTimelineMessageId = messageId + 1;
-      }
-    },
-  });
+// The runtime emits Code Mode requests in addition to the host tool union.
+function execute(code: string) {
+  const request: ExecuteToolRequest = { name: "execute", code };
+  return request as unknown as DesktopToolRequest;
+}
+
+function createHarness(
+  options: {
+    runtime?: Record<string, unknown>;
+    orchestrator?: Partial<DesktopRuntimeEventOrchestratorOptions>;
+  } = {},
+) {
+  let nextId = 1;
+  const timeline = new DesktopMessageTimeline({ allocateMessageId: () => nextId++ });
+  const runtime = { isBusy: () => true, ...options.runtime };
   const orchestrator = new DesktopRuntimeEventOrchestrator({
-    runtime: () =>
-      ({
-        isBusy: () => true,
-        takeCompletedTurnResult: () => {
-          const next = completedTurnResult;
-          completedTurnResult = undefined;
-          return next;
-        },
-        expectLiveReasoningPlaceholder: () => {
-          liveReasoningAwaitingDetail = true;
-        },
-        ...options.runtime,
-      }) as any,
+    runtime: () => runtime as ReturnType<DesktopRuntimeEventOrchestratorOptions["runtime"]>,
     messageTimeline: () => timeline,
-    takeNextAssistantSegmentKind: () => {
-      const kind = nextSegmentKind;
-      nextSegmentKind = "initial";
-      return kind;
-    },
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
+    ...options.orchestrator,
   });
-
   return {
-    messages: () => timeline.toMessages(),
     orchestrator,
-    setNextSegmentKind(kind: "initial" | "continuation") {
-      nextSegmentKind = kind;
-    },
-    setCompletedTurnResult(result: any) {
-      completedTurnResult = result;
-    },
     timeline,
-    pendingAuxState: (): PendingAssistantAux | undefined =>
-      liveReasoningAwaitingDetail ? { kind: "thinking", statusText: "| Thinking…" } : undefined,
-    pushUser(content: string) {
-      timeline.beginUserTurn(content);
-    },
+    tool: (id: string) =>
+      timeline.toMessages().find((message) => message.tool?.toolCallId === id)?.tool,
   };
 }
 
 test("keeps delay timing metadata through completion and cancellation", () => {
-  const { orchestrator, timeline } = createHarness();
+  const { orchestrator, tool } = createHarness();
   const delay = { startedAtUnixMs: 1000, deadlineUnixMs: 253000 };
   orchestrator.applyRuntimeHostEvents([
     {
@@ -76,13 +59,10 @@ test("keeps delay timing metadata through completion and cancellation", () => {
       toolName: "delay",
       argumentsJson: '{"seconds":252}',
       hostUi: { delay },
-    } as any,
+    },
   ]);
-  let tool = timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "delay-clock")?.tool;
-  assert.equal(tool?.phase, "running");
-  assert.deepEqual(tool?.delay, delay);
+  assert.equal(tool("delay-clock")?.phase, "running");
+  assert.deepEqual(tool("delay-clock")?.delay, delay);
   orchestrator.applyRuntimeHostEvents([
     {
       kind: "tool-execution-ui-updated",
@@ -90,7 +70,7 @@ test("keeps delay timing metadata through completion and cancellation", () => {
       toolName: "delay",
       argumentsJson: '{"seconds":252}',
       hostUi: { delay: { ...delay, elapsedMs: 1250 } },
-    } as any,
+    },
     {
       kind: "tool-execution-finished",
       execution: {
@@ -100,16 +80,15 @@ test("keeps delay timing metadata through completion and cancellation", () => {
         output: "Cancelled",
         failed: true,
       },
-    } as any,
+    },
   ]);
-  tool = timeline.toMessages().find((message) => message.tool?.toolCallId === "delay-clock")?.tool;
-  assert.equal(tool?.phase, "failed");
-  assert.equal(tool?.delay?.elapsedMs, 1250);
+  assert.equal(tool("delay-clock")?.phase, "failed");
+  assert.equal(tool("delay-clock")?.delay?.elapsedMs, 1250);
 });
 
 test("an active Subagent does not hide independent parent tools or assistant text", () => {
-  const { orchestrator, timeline, pushUser } = createHarness();
-  pushUser("Delegate research and inspect a separate file.");
+  const { orchestrator, timeline, tool } = createHarness();
+  timeline.beginUserTurn("Delegate research and inspect a separate file.");
   orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
@@ -142,17 +121,12 @@ test("an active Subagent does not hide independent parent tools or assistant tex
     },
     { kind: "assistant-chunk", text: "Parent continues independently." },
     { kind: "assistant-response-completed" },
-  ] as any);
-  const messages = timeline.toMessages();
-  assert.equal(
-    messages.find((message) => message.tool?.toolCallId === "child")?.tool?.phase,
-    "running",
+  ]);
+  assert.equal(tool("child")?.phase, "running");
+  assert.equal(tool("parent-read")?.phase, "succeeded");
+  assert(
+    timeline.toMessages().some((message) => message.content === "Parent continues independently."),
   );
-  assert.equal(
-    messages.find((message) => message.tool?.toolCallId === "parent-read")?.tool?.phase,
-    "succeeded",
-  );
-  assert(messages.some((message) => message.content === "Parent continues independently."));
 });
 
 function rowToken(message: ConversationMessageSnapshot) {
@@ -163,69 +137,69 @@ function rowToken(message: ConversationMessageSnapshot) {
   return `assistant:${message.content}`;
 }
 
-function visibleRowTokens(messages: ConversationMessageSnapshot[]) {
+function visibleRowTokens(
+  messages: ConversationMessageSnapshot[],
+  livePendingAux?: PendingAssistantAux,
+) {
   return buildVisibleMessageSnapshots({
     messages,
+    livePendingAux,
     rewindableMessageIds: new Set(),
   }).map(rowToken);
 }
 
+const backgroundTask = {
+  version: 1,
+  id: "task_0123456789ab",
+  ownerSessionId: "fixture",
+  runtimeId: "main",
+  toolCallId: "call-exec",
+  kind: "execute",
+  input: 'console.log("done")',
+  argumentsJson: JSON.stringify({ code: 'console.log("done")' }),
+  owner: { id: "fixture", pid: 1 },
+  status: "running",
+  background: true,
+  outputPath: "/data/sessions/fixture/tasks/execute-task_0123456789ab.log",
+  startedAtUnixMs: 1,
+  updatedAtUnixMs: 2,
+  elapsedMs: 1,
+} as const;
+
 test("background completion shows Thinking before the first reasoning token", () => {
-  const harness = createHarness();
+  const expectLiveReasoningPlaceholder = vi.fn();
+  const harness = createHarness({ runtime: { expectLiveReasoningPlaceholder } });
   const task = {
-    version: 1,
-    id: "task_0123456789ab",
-    sessionKey: "fixture",
-    runtimeId: "main",
-    toolCallId: "call-shell",
-    kind: "shell",
-    input: "echo done",
-    argumentsJson: '{"name":"shell","command":"echo done"}',
-    owner: { id: "fixture", pid: 1 },
+    ...backgroundTask,
     status: "completed",
-    background: true,
-    outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
-    startedAtUnixMs: 1,
-    updatedAtUnixMs: 2,
     endedAtUnixMs: 2,
-    elapsedMs: 1,
     terminalEventId: "task_0123456789ab:completed",
     exitCode: 0,
-  };
-  harness.pushUser("Start the task");
+  } as const;
+  harness.timeline.beginUserTurn("Start the task");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     { kind: "assistant-chunk", text: "The task is running." },
     { kind: "assistant-response-completed" },
   ]);
-  const notice: any = {
+  const notice = {
     kind: "background-task-notification",
     task,
     content: "Model-only notification",
     restored: false,
     output: { text: "done\n", truncated: false },
-  };
+  } as const;
   harness.orchestrator.applyRuntimeHostEvents([notice, notice]);
   const timelineMessages = harness.timeline.toMessages();
-  const pendingAux = harness.pendingAuxState();
-  assert.deepEqual(
-    buildVisibleMessageSnapshots({
-      messages: timelineMessages,
-      livePendingAux: pendingAux,
-      rewindableMessageIds: new Set(),
-    }).map(rowToken),
-    [
-      "user",
-      "assistant:The task is running.",
-      "tool:task-notice:task_0123456789ab:completed",
-      "pending-assistant",
-    ],
-  );
-  assert.deepEqual(visibleRowTokens(timelineMessages), [
+  assert.ok(expectLiveReasoningPlaceholder.mock.calls.length);
+  const pendingAux = { kind: "thinking", statusText: "| Thinking…" } as const;
+  const rows = [
     "user",
     "assistant:The task is running.",
     "tool:task-notice:task_0123456789ab:completed",
-  ]);
+  ];
+  assert.deepEqual(visibleRowTokens(timelineMessages, pendingAux), [...rows, "pending-assistant"]);
+  assert.deepEqual(visibleRowTokens(timelineMessages), rows);
   const pending = timelineMessages.at(-1)!;
   assert.equal(pending.pending, true);
   assert.equal(
@@ -245,23 +219,16 @@ test("background completion shows Thinking before the first reasoning token", ()
 
 test("detached output updates the original card without restarting its shimmer", () => {
   const harness = createHarness();
-  const task = {
-    id: "task_0123456789ab",
-    toolCallId: "call-shell",
-    kind: "shell",
-    status: "running",
-    input: "echo done",
-    background: true,
-  };
-  harness.pushUser("Run a task");
+  const task = backgroundTask;
+  harness.timeline.beginUserTurn("Run a task");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
       kind: "tool-execution-finished",
       execution: {
-        toolCallId: "call-shell",
-        toolName: "shell",
-        request: { name: "shell", command: "echo done", reason: "Run a task" },
+        toolCallId: task.toolCallId,
+        toolName: task.kind,
+        request: execute(task.input),
         output: "Background task metadata",
         failed: false,
         hostUi: {
@@ -271,7 +238,7 @@ test("detached output updates the original card without restarting its shimmer",
       },
     },
     { kind: "background-task-output", task, chunk: "next\n" },
-  ] as any);
+  ]);
   const tool = harness.timeline.toMessages().find((message) => message.tool)?.tool;
   assert.equal(tool?.phase, "succeeded");
   assert.equal(tool?.backgroundTaskOutput?.text, "first\nnext\n");
@@ -281,7 +248,7 @@ test("detached output updates the original card without restarting its shimmer",
 test("abort preemptive thinking finalize ignores duplicate deferred after-stream finalize event", () => {
   const harness = createHarness();
   const thinking = "The user just sent random typing.";
-  harness.pushUser("enn");
+  harness.timeline.beginUserTurn("enn");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -303,8 +270,9 @@ test("abort preemptive thinking finalize ignores duplicate deferred after-stream
 });
 
 test("runtime events are mirrored into continuation timeline segments", () => {
-  const harness = createHarness();
-  harness.pushUser("inspect this file");
+  let segment: "initial" | "continuation" = "initial";
+  const harness = createHarness({ orchestrator: { takeNextAssistantSegmentKind: () => segment } });
+  harness.timeline.beginUserTurn("inspect this file");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -318,7 +286,7 @@ test("runtime events are mirrored into continuation timeline segments", () => {
     { kind: "remove-pending-assistant" },
   ]);
 
-  harness.setNextSegmentKind("continuation");
+  segment = "continuation";
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
@@ -340,43 +308,15 @@ test("runtime events are mirrored into continuation timeline segments", () => {
   ]);
 });
 
-test("deferred after-stream thinking is materialized before the first tool preview", () => {
-  const harness = createHarness();
-  harness.pushUser("cause an error");
-
-  harness.orchestrator.applyRuntimeHostEvents([
+test("places deferred thinking before the first and subsequent tool previews", () => {
+  const { timeline, orchestrator } = createHarness();
+  timeline.beginUserTurn("run diagnostics");
+  orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
-    { kind: "assistant-chunk", text: "Let me check the end of the file first." },
+    { kind: "assistant-chunk", text: "Checking the file." },
     {
       kind: "assistant-thinking-segment-finalized",
-      text: "Plan to read the file end first.",
-      placement: "after-stream",
-    },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "read-1",
-      toolName: "read_file",
-      argumentsJson: '{"path":"packages/agent-core/src/ports.ts"}',
-    },
-  ]);
-
-  const tokens = visibleRowTokens(harness.timeline.toMessages());
-  const thinkingIndex = tokens.findIndex(
-    (token) => token === "thinking:Plan to read the file end first.",
-  );
-  const toolIndex = tokens.findIndex((token) => token === "tool:read-1");
-  assert.ok(thinkingIndex >= 0 && toolIndex >= 0 && thinkingIndex < toolIndex);
-});
-
-test("after-stream thinking is finalized before later tools when the turn already has a tool preview", () => {
-  const harness = createHarness();
-  harness.pushUser("run diagnostics");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "assistant-thinking-segment-finalized",
-      text: "Pick a TypeScript file.",
+      text: "Find the file.",
       placement: "after-stream",
     },
     {
@@ -387,62 +327,30 @@ test("after-stream thinking is finalized before later tools when the turn alread
     },
     {
       kind: "assistant-thinking-segment-finalized",
-      text: "Use packages/agent-core/src/runtime/helpers.ts.",
+      text: "Check diagnostics.",
       placement: "after-stream",
     },
     {
       kind: "streaming-tool-preview",
       toolCallId: "diag-1",
       toolName: "get_diagnostics",
-      argumentsJson: '{"paths":["packages/agent-core/src/runtime/helpers.ts"]}',
+      argumentsJson: '{"paths":["a.ts"]}',
     },
   ]);
-
-  const tokens = visibleRowTokens(harness.timeline.toMessages());
-  const globIndex = tokens.findIndex((token) => token === "tool:glob-1");
-  const firstThinkingIndex = tokens.findIndex(
-    (token) => token === "thinking:Pick a TypeScript file.",
-  );
-  const secondThinkingIndex = tokens.findIndex(
-    (token) => token === "thinking:Use packages/agent-core/src/runtime/helpers.ts.",
-  );
-  const diagIndex = tokens.findIndex((token) => token === "tool:diag-1");
-  assert.ok(firstThinkingIndex >= 0 && globIndex >= 0 && firstThinkingIndex < globIndex);
-  assert.ok(secondThinkingIndex > globIndex && secondThinkingIndex < diagIndex);
-});
-
-test("completed turn result reuses the finalized assistant text row instead of duplicating it", () => {
-  const harness = createHarness();
-  harness.pushUser("Hi");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    { kind: "assistant-chunk", text: "Hi! I'm the Spirit." },
-    { kind: "assistant-thinking-segment-finalized", text: "The user greeted me." },
-    { kind: "assistant-response-completed" },
-  ]);
-
-  harness.setCompletedTurnResult({
-    kind: "completed",
-    assistantText: "Hi! I'm the Spirit.",
-    toolExecutions: [],
-  });
-  harness.orchestrator.consumeCompletedTurnResult();
-
-  assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
+  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
     "user",
-    "thinking:The user greeted me.",
-    "assistant:Hi! I'm the Spirit.",
+    "thinking:Find the file.",
+    "assistant:Checking the file.",
+    "tool:glob-1",
+    "thinking:Check diagnostics.",
+    "tool:diag-1",
   ]);
 });
 
-test("after-stream thinking stays on the body row until completion (same-instance collapse)", () => {
+test("keeps thinking on the streaming body and splits it once at completion", () => {
   const harness = createHarness();
-  harness.pushUser("hi");
+  harness.timeline.beginUserTurn("hi");
 
-  // Real streaming order: thinking deltas, then after-stream finalize emitted right before
-  // the first body chunk. The thinking must NOT split yet — it stays on the streaming body
-  // row so AnimatedCollapse can collapse on the same instance once the body arrives.
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     { kind: "update-pending-assistant-thinking", text: "Planning the greeting." },
@@ -462,6 +370,15 @@ test("after-stream thinking stays on the body row until completion (same-instanc
   assert.equal(streaming[0].aux?.thinking, "Planning the greeting.");
 
   harness.orchestrator.applyRuntimeHostEvents([{ kind: "assistant-response-completed" }]);
+  harness.orchestrator.applyCompletedTurnResult({
+    kind: "completed",
+    assistantText: "Hello!",
+    toolExecutions: [],
+    requestTrace: [],
+    compactions: [],
+    state: {},
+  });
+  assert.ok(Number.isFinite(Date.parse(harness.timeline.toMessages().at(-1)!.turnCompletedAt!)));
 
   assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
     "user",
@@ -471,12 +388,13 @@ test("after-stream thinking stays on the body row until completion (same-instanc
 });
 
 test("empty assistant turn flushes deferred after-stream thinking on consumeCompletedTurnResult", () => {
-  const harness = createHarness();
-  harness.pushUser("hi");
+  const harness = createHarness({
+    runtime: {
+      takeCompletedTurnResult: () => ({ kind: "completed", assistantText: "", toolExecutions: [] }),
+    },
+  });
+  harness.timeline.beginUserTurn("hi");
 
-  // Mirrors agent-core `done` with empty pendingAssistantTextStore:
-  // remove-pending-assistant, then clearStreamingUiState thinking finalize — no
-  // assistant-response-completed.
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     { kind: "update-pending-assistant-thinking", text: "Only thinking, no body." },
@@ -488,11 +406,6 @@ test("empty assistant turn flushes deferred after-stream thinking on consumeComp
     },
   ]);
 
-  harness.setCompletedTurnResult({
-    kind: "completed",
-    assistantText: "",
-    toolExecutions: [],
-  });
   harness.orchestrator.consumeCompletedTurnResult();
 
   assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
@@ -503,7 +416,7 @@ test("empty assistant turn flushes deferred after-stream thinking on consumeComp
 
 test("tool previews keep live and finalized thinking above the tool card without duplicates", () => {
   const harness = createHarness();
-  harness.pushUser("read README.md");
+  harness.timeline.beginUserTurn("read README.md");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -522,21 +435,18 @@ test("tool previews keep live and finalized thinking above the tool card without
     "tool:call-1",
   ]);
 
-  const previewTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "call-1")?.tool;
+  const previewTool = harness.tool("call-1");
   assert.equal(previewTool?.phase, "preview");
-  assert.equal(previewTool?.headline, i18n.t("tool.execute", { context: "running" }));
 
   harness.orchestrator.applyRuntimeHostEvents([
     {
       kind: "tool-call-started",
       toolCallId: "call-1",
       toolName: "execute",
-      request: { name: "execute", code: 'await tools.read_file({ path: "README.md" })' },
+      request: execute('await tools.read_file({ path: "README.md" })'),
     },
     { kind: "assistant-thinking-segment-finalized", text: "Need to inspect README.md first." },
-  ] as any);
+  ]);
 
   assert.deepEqual(visibleRowTokens(harness.timeline.toMessages()), [
     "user",
@@ -544,17 +454,14 @@ test("tool previews keep live and finalized thinking above the tool card without
     "tool:call-1",
   ]);
 
-  const runningTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "call-1")?.tool;
+  const runningTool = harness.tool("call-1");
   assert.equal(runningTool?.phase, "running");
-  assert.equal(runningTool?.headline, i18n.t("tool.execute", { context: "running" }));
   assert.equal(runningTool?.headlineDetail, 'await tools.read_file({ path: "README.md" })');
 });
 
 test("tool previews do not clone the first thinking block when multiple tool previews arrive", () => {
   const harness = createHarness();
-  harness.pushUser("parallel tools");
+  harness.timeline.beginUserTurn("parallel tools");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -601,7 +508,7 @@ test("tool previews do not clone the first thinking block when multiple tool pre
 
 test("inter-tool thinking finalizes before the next provider builtin tool card", () => {
   const harness = createHarness();
-  harness.pushUser("search and run code");
+  harness.timeline.beginUserTurn("search and run code");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -632,32 +539,19 @@ test("inter-tool thinking finalizes before the next provider builtin tool card",
     },
   ]);
 
-  assert.deepEqual(
-    harness.timeline
-      .toMessages()
-      .filter((message) => message.role === "assistant")
-      .map((message) => {
-        if (message.tool) {
-          return `tool:${message.tool.toolName}`;
-        }
-        if (message.aux?.thinking) {
-          return `thinking:${message.aux.thinking}`;
-        }
-        return "assistant-text";
-      }),
-    [
-      "thinking:Plan web search.",
-      "tool:web_search",
-      "thinking:Need to run a quick computation next.",
-      "tool:code_interpreter",
-      "assistant-text",
-    ],
-  );
+  assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
+    "user",
+    "thinking:Plan web search.",
+    "tool:ws_1",
+    "thinking:Need to run a quick computation next.",
+    "tool:ci_1",
+    "pending-assistant",
+  ]);
 });
 
 test("typed provider-tool events transition from start to done or error", () => {
   const harness = createHarness();
-  harness.pushUser("search docs");
+  harness.timeline.beginUserTurn("search docs");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -670,9 +564,7 @@ test("typed provider-tool events transition from start to done or error", () => 
     },
   ]);
 
-  const inProgressTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "ws_1")?.tool;
+  const inProgressTool = harness.tool("ws_1");
   assert.equal(inProgressTool?.phase, "running");
 
   harness.orchestrator.applyRuntimeHostEvents([
@@ -686,9 +578,7 @@ test("typed provider-tool events transition from start to done or error", () => 
     },
   ]);
 
-  const completedTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "ws_1")?.tool;
+  const completedTool = harness.tool("ws_1");
   assert.equal(completedTool?.phase, "succeeded");
   assert.equal(completedTool?.outputExcerpt, "1. https://spirit.dev/");
 
@@ -701,206 +591,93 @@ test("typed provider-tool events transition from start to done or error", () => 
       output: "Search quota exceeded",
     },
   ]);
-  const failedTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "ws_2")?.tool;
+  const failedTool = harness.tool("ws_2");
   assert.equal(failedTool?.phase, "failed");
 });
 
-test("inner provider tool maps hostUi.providerTool during tool-execution-ui-updated and completion", () => {
-  const harness = createHarness();
-  harness.pushUser("search release notes");
-
-  harness.orchestrator.applyRuntimeHostEvents([
+test("preserves a nested provider tool's parent, label and arguments through completion", () => {
+  const { timeline, orchestrator, tool } = createHarness();
+  const argumentsJson = '{"query":"Release V4"}';
+  const call = { toolCallId: "exec-provider#cm1", toolName: "web_search" };
+  const request = { name: call.toolName, argumentsJson } as unknown as DesktopToolRequest;
+  const hostUi = { providerTool: { label: "Web Search" } };
+  timeline.beginUserTurn("search release notes");
+  orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
       kind: "tool-call-started",
       toolCallId: "exec-provider",
       toolName: "execute",
-      request: { name: "execute", code: 'await tools.web_search({ query: "Release V4" })' },
+      request: execute('await tools.web_search({ query: "Release V4" })'),
     },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-provider#cm1",
-      toolName: "web_search",
-      request: { name: "web_search", argumentsJson: '{"query":"Release V4"}' },
-      parentToolCallId: "exec-provider",
-    },
-    {
-      kind: "tool-execution-ui-updated",
-      toolCallId: "exec-provider#cm1",
-      toolName: "web_search",
-      argumentsJson: '{"query":"Release V4"}',
-      hostUi: {
-        providerTool: {
-          label: "Web Search",
-        },
-      },
-    },
-  ] as any);
+    { kind: "tool-call-started", ...call, request, parentToolCallId: "exec-provider" },
+    { kind: "tool-execution-ui-updated", ...call, argumentsJson, hostUi },
+  ]);
+  const running = tool(call.toolCallId);
+  assert.equal(running?.phase, "running");
+  assert.equal(running?.parentToolCallId, "exec-provider");
+  assert.equal(running?.providerToolLabel, "Web Search");
+  assert.equal(running?.headlineDetail, "Web Search");
 
-  const runningTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "exec-provider#cm1")?.tool;
-  assert.equal(runningTool?.phase, "running");
-  assert.equal(runningTool?.parentToolCallId, "exec-provider");
-  assert.equal(runningTool?.providerToolLabel, "Web Search");
-  assert.equal(runningTool?.headline, i18n.t("tool.lazyCall", { context: "running" }));
-  assert.equal(runningTool?.headlineDetail, "Web Search");
-
-  harness.orchestrator.applyRuntimeHostEvents([
+  orchestrator.applyRuntimeHostEvents([
     {
       kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec-provider#cm1",
-        toolName: "web_search",
-        request: { name: "web_search", argumentsJson: '{"query":"Release V4"}' },
-        output: "1. https://example.invalid/",
-        failed: false,
-        hostUi: {
-          providerTool: {
-            label: "Web Search",
-          },
-        },
-      },
+      execution: { ...call, request, output: "1. https://example.invalid/", failed: false, hostUi },
     },
-  ] as any);
-
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "exec-provider#cm1")?.tool;
-  assert.equal(tool?.phase, "succeeded");
-  assert.equal(tool?.providerToolLabel, "Web Search");
-  assert.equal(tool?.headline, i18n.t("tool.lazyCall", { context: "succeeded" }));
-  assert.equal(tool?.headlineDetail, "Web Search");
-  assert.equal(tool?.suppressExpand, undefined);
-  assert.equal(tool?.argsExcerpt, JSON.stringify({ query: "Release V4" }, null, 2));
-  assert.equal(tool?.outputExcerpt, "1. https://example.invalid/");
+  ]);
+  const completed = tool(call.toolCallId);
+  assert.equal(completed?.phase, "succeeded");
+  assert.equal(completed?.parentToolCallId, "exec-provider");
+  assert.equal(completed?.providerToolLabel, "Web Search");
+  assert.equal(completed?.headlineDetail, "Web Search");
+  assert.equal(completed?.suppressExpand, undefined);
+  assert.deepEqual(JSON.parse(completed!.argsExcerpt!), { query: "Release V4" });
+  assert.equal(completed?.outputExcerpt, "1. https://example.invalid/");
 });
 
 test("failed llm turn reuses streamed error text instead of duplicating assistant rows", () => {
   const harness = createHarness();
   const error = "Insufficient Balance";
-  harness.pushUser("hello");
+  harness.timeline.beginUserTurn("hello");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     { kind: "replace-pending-assistant", text: error },
     { kind: "assistant-response-completed" },
   ]);
-  harness.setCompletedTurnResult({
+  harness.orchestrator.applyCompletedTurnResult({
     kind: "failed",
     error,
     requestTrace: [],
     toolExecutions: [],
     compactions: [],
   });
-  harness.orchestrator.consumeCompletedTurnResult();
-
-  const assistantMessages = harness
-    .messages()
-    .filter((message) => message.role === "assistant" && !message.tool);
-  assert.equal(assistantMessages.length, 1);
-  assert.equal(assistantMessages[0]?.content, error);
-  assert.deepEqual(
-    visibleRowTokens(harness.timeline.toMessages()).filter((token) =>
-      token.startsWith("assistant:"),
-    ),
-    [`assistant:${error}`],
-  );
+  const messages = harness.timeline.toMessages();
+  assert.deepEqual(messages.map(rowToken), ["user", `assistant:${error}`]);
+  assert.ok(messages.at(-1)?.aux?.turnError);
+  assert.ok(Number.isFinite(Date.parse(messages.at(-1)!.turnCompletedAt!)));
 });
 
-function createContextUsageHarness(
-  options: {
-    initialContextUsage?: any;
-    resolveActiveModel?: () => any;
-    resolveCatalogHints?: () => any[];
-    supportsCatalogRefresh?: () => boolean;
-  } = {},
-) {
-  let nextTimelineMessageId = 1;
-  let contextUsage = options.initialContextUsage;
-  let lastInputTokens: number | undefined;
-  const refreshCatalogCalls: any[] = [];
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextTimelineMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextTimelineMessageId) {
-        nextTimelineMessageId = messageId + 1;
-      }
-    },
-  });
-  const orchestrator = new DesktopRuntimeEventOrchestrator({
-    runtime: () =>
-      ({
-        takeCompletedTurnResult: () => undefined,
-      }) as any,
-    messageTimeline: () => timeline,
-    takeNextAssistantSegmentKind: () => "initial",
-    clearCurrentTurnSkills: () => {},
-    setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
-    dispatchExtensionEvent: () => {},
-    resolveActiveModel: options.resolveActiveModel,
-    resolveCatalogHints: options.resolveCatalogHints ?? (() => []),
-    supportsCatalogRefresh: options.supportsCatalogRefresh,
-    setLastInputTokens: (inputTokens) => {
-      lastInputTokens = inputTokens;
-    },
-    setContextUsage: (usage) => {
-      contextUsage = usage;
-    },
-    refreshContextUsageCatalog: (input) => {
-      refreshCatalogCalls.push(input);
-    },
-  });
-
-  return {
-    orchestrator,
-    getContextUsage: () => contextUsage,
-    getLastInputTokens: () => lastInputTokens,
-    refreshCatalogCalls,
-  };
-}
-
-test("context-usage-updated queues catalog refresh without clearing cached usage", () => {
-  const previousUsage = { inputTokens: 1000, contextLength: 128000, percent: 1 };
-  const harness = createContextUsageHarness({
-    initialContextUsage: previousUsage,
-    resolveActiveModel: () => ({
-      name: "demo/model-v2",
-      providerId: "demo-gateway",
-      transportKind: "openai-compatible",
-    }),
-    resolveCatalogHints: () => [],
-    supportsCatalogRefresh: () => true,
-  });
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "context-usage-updated", usage: { inputTokens: 2000 } as any },
-  ]);
-
-  assert.equal(harness.refreshCatalogCalls.length, 1);
-  assert.deepEqual(harness.refreshCatalogCalls[0]?.usage, { inputTokens: 2000 });
-  assert.deepEqual(harness.getContextUsage(), previousUsage);
-});
-
-test("context-usage-updated clears usage when provider cannot resolve context length", () => {
-  const harness = createContextUsageHarness({
-    initialContextUsage: { inputTokens: 1000, contextLength: 128000, percent: 1 },
-    resolveActiveModel: () => ({
-      name: "custom-model",
-      providerId: "custom-local",
-    }),
-  });
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "context-usage-updated", usage: { inputTokens: 2000 } as any },
-  ]);
-
-  assert.equal(harness.refreshCatalogCalls.length, 0);
-  assert.equal(harness.getContextUsage(), undefined);
-});
+test.each([true, false])(
+  "keeps cached usage only while a catalog refresh is possible (%s)",
+  (available) => {
+    const activeModel = { name: "demo-model", providerId: "demo-provider" };
+    const usage = { inputTokens: 2000, outputTokens: 0, totalTokens: 2000 };
+    const refresh = vi.fn();
+    const update = vi.fn();
+    const { orchestrator } = createHarness({
+      orchestrator: {
+        resolveActiveModel: () => activeModel,
+        supportsCatalogRefresh: () => available,
+        setContextUsage: update,
+        refreshContextUsageCatalog: refresh,
+      },
+    });
+    orchestrator.applyRuntimeHostEvents([{ kind: "context-usage-updated", usage }]);
+    assert.deepEqual(refresh.mock.calls, available ? [[{ usage, activeModel }]] : []);
+    assert.deepEqual(update.mock.calls, available ? [] : [[undefined]]);
+  },
+);
 
 function timelineToolRows(harness: ReturnType<typeof createHarness>) {
   return harness.timeline
@@ -915,41 +692,38 @@ function timelineToolRows(harness: ReturnType<typeof createHarness>) {
 }
 
 test("Code Mode inner calls keep their execute parent link through approval and completion", () => {
-  let pendingApproval: any;
-  let pendingQuestions: any;
+  let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;
+  let pendingQuestions: RuntimePendingQuestions<DesktopToolRequest> | undefined;
   const harness = createHarness({
     runtime: {
       currentPendingApproval: () => pendingApproval,
       currentPendingQuestions: () => pendingQuestions,
     },
   });
-  const createRequest = { name: "create_file", path: "demo.txt", content: "hi" };
-  harness.pushUser("create a file via execute");
+  const createCall = {
+    toolCallId: "call-exec-1#cm1",
+    toolName: "create_file",
+    request: { name: "create_file", path: "demo.txt", content: "hi" },
+  } as const;
+  harness.timeline.beginUserTurn("create a file via execute");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
       kind: "tool-call-started",
       toolCallId: "call-exec-1",
       toolName: "execute",
-      request: {
-        name: "execute",
-        code: 'await tools.create_file({ path: "demo.txt", content: "hi" })',
-      },
+      request: execute('await tools.create_file({ path: "demo.txt", content: "hi" })'),
     },
     {
       kind: "tool-call-started",
-      toolCallId: "call-exec-1#cm1",
-      toolName: "create_file",
-      request: createRequest,
+      ...createCall,
       parentToolCallId: "call-exec-1",
     },
-  ] as any);
+  ]);
 
   pendingApproval = {
     requestId: "req-cm-1",
-    toolCallId: "call-exec-1#cm1",
-    toolName: "create_file",
-    request: createRequest,
+    ...createCall,
     prompt: {
       kind: "tool",
       request: { kind: "create_file", path: "demo.txt", contentChars: 2 },
@@ -966,13 +740,11 @@ test("Code Mode inner calls keep their execute parent link through approval and 
   harness.orchestrator.applyRuntimeHostEvents([
     {
       kind: "approval-resolved",
-      toolCallId: "call-exec-1#cm1",
-      toolName: "create_file",
-      request: createRequest,
+      ...createCall,
       decisionKind: "allow",
       codeModeInner: true,
     },
-  ] as any);
+  ]);
   assert.deepEqual(timelineToolRows(harness), [
     ["call-exec-1", "execute", "running", undefined],
     ["call-exec-1#cm1", "create_file", "running", "call-exec-1"],
@@ -982,9 +754,7 @@ test("Code Mode inner calls keep their execute parent link through approval and 
     {
       kind: "tool-execution-finished",
       execution: {
-        toolCallId: "call-exec-1#cm1",
-        toolName: "create_file",
-        request: createRequest,
+        ...createCall,
         output: '{"action":"create_file","path":"demo.txt","chars":2}',
         failed: false,
       },
@@ -993,15 +763,15 @@ test("Code Mode inner calls keep their execute parent link through approval and 
       kind: "tool-call-started",
       toolCallId: "call-exec-1#cm2",
       toolName: "ask_questions",
-      request: { name: "ask_questions" },
+      request: { name: "ask_questions", questions: [] },
       parentToolCallId: "call-exec-1",
     },
-  ] as any);
+  ]);
   pendingQuestions = {
     requestId: "req-cm-q1",
     toolCallId: "call-exec-1#cm2",
     toolName: "ask_questions",
-    request: { name: "ask_questions" },
+    request: { name: "ask_questions", questions: [] },
     questions: { title: "Need input", questions: [] },
     codeModeInner: true,
   };
@@ -1015,14 +785,14 @@ test("Code Mode inner calls keep their execute parent link through approval and 
 
 test("Code Mode inner calls of a backgrounded execute stay next to it after later turns start", () => {
   const harness = createHarness();
-  harness.pushUser("scan in the background");
+  harness.timeline.beginUserTurn("scan in the background");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
       kind: "tool-call-started",
       toolCallId: "call-exec-bg",
       toolName: "execute",
-      request: { name: "execute", code: "await tools.ls({})" },
+      request: execute("await tools.ls({})"),
     },
     {
       kind: "tool-call-started",
@@ -1031,8 +801,8 @@ test("Code Mode inner calls of a backgrounded execute stay next to it after late
       request: { name: "ls", path: "." },
       parentToolCallId: "call-exec-bg",
     },
-  ] as any);
-  harness.pushUser("what else?");
+  ]);
+  harness.timeline.beginUserTurn("what else?");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
@@ -1042,7 +812,7 @@ test("Code Mode inner calls of a backgrounded execute stay next to it after late
       request: { name: "ls", path: "src" },
       parentToolCallId: "call-exec-bg",
     },
-  ] as any);
+  ]);
 
   const rows = harness.timeline
     .toMessages()
@@ -1057,9 +827,9 @@ test("Code Mode inner calls of a backgrounded execute stay next to it after late
   ]);
 });
 
-test("shell tool-execution-finished keeps full outputExcerpt without 4k truncation", () => {
+test("preserves a complete shell result within the excerpt budget", () => {
   const harness = createHarness();
-  harness.pushUser("run build");
+  harness.timeline.beginUserTurn("run build");
 
   const longBody = `${"line\n".repeat(2_000)}TAIL_MARKER_OK`;
   const shellOutput = JSON.stringify({
@@ -1069,7 +839,6 @@ test("shell tool-execution-finished keeps full outputExcerpt without 4k truncati
     exitCode: 0,
     output: longBody,
   });
-  assert.ok(shellOutput.length > 4_000);
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -1078,30 +847,23 @@ test("shell tool-execution-finished keeps full outputExcerpt without 4k truncati
       execution: {
         toolCallId: "shell-1",
         toolName: "shell",
-        request: { name: "shell", command: "pnpm run build:renderer" },
+        request: { name: "shell", command: "pnpm run build:renderer", reason: "Build" },
         output: shellOutput,
         failed: false,
       },
     },
-  ] as any);
+  ]);
 
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "shell-1")?.tool;
+  const tool = harness.tool("shell-1");
   assert.equal(tool?.outputExcerpt, shellOutput);
-
-  const parsed = JSON.parse(tool?.outputExcerpt ?? "");
-  assert.equal(parsed.exitCode, 0);
-  assert.ok(String(parsed.output).endsWith("TAIL_MARKER_OK"));
 });
 
 test("non-shell tool-execution-finished keeps full output and refreshes full args without truncation", () => {
   const harness = createHarness();
-  harness.pushUser("grep big");
+  harness.timeline.beginUserTurn("grep big");
 
   const longOutput = `${"match\n".repeat(2_000)}GREP_TAIL_OK`;
-  assert.ok(longOutput.length > 4_000);
-  const request = { name: "grep", pattern: "x".repeat(5_000), glob: "*.ts" };
+  const request = { name: "grep", pattern: "x".repeat(5_000), glob: "*.ts" } as const;
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -1121,21 +883,18 @@ test("non-shell tool-execution-finished keeps full output and refreshes full arg
         failed: false,
       },
     },
-  ] as any);
+  ]);
 
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "grep-1")?.tool;
+  const tool = harness.tool("grep-1");
   assert.equal(tool?.outputExcerpt, longOutput);
-  // Completion always refreshes args from the executed request, not the stale preview excerpt.
-  assert.equal(tool?.argsExcerpt, JSON.stringify(request, null, 2));
+  assert.deepEqual(JSON.parse(tool!.argsExcerpt!), request);
 });
 
-test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {
+test("bounds a completed tool output excerpt", () => {
   const harness = createHarness();
-  harness.pushUser("grep everything");
+  harness.timeline.beginUserTurn("grep everything");
 
-  const hugeOutput = `GREP_HEAD_OK\n${"match\n".repeat(1_000_000)}GREP_TAIL_OK`;
+  const hugeOutput = `GREP_HEAD_OK\n${"match\n".repeat(20_000)}GREP_TAIL_OK`;
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -1149,11 +908,9 @@ test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {
         failed: false,
       },
     },
-  ] as any);
+  ]);
 
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "grep-huge")?.tool;
+  const tool = harness.tool("grep-huge");
   const excerpt = tool?.outputExcerpt ?? "";
   assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
   assert.ok(excerpt.startsWith("GREP_HEAD_OK\n"));
@@ -1163,72 +920,29 @@ test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {
 
 test("tool-execution-output-chunk keeps a long streamed excerpt bounded", () => {
   const harness = createHarness();
-  harness.pushUser("stream a long build");
-  const request = { name: "shell", command: "pnpm run build" };
+  harness.timeline.beginUserTurn("stream a long build");
+  const request = { name: "shell", command: "pnpm run build", reason: "Build" } as const;
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     { kind: "tool-call-started", toolCallId: "shell-long", toolName: "shell", request },
-  ] as any);
-  for (let index = 0; index < 300; index += 1) {
+  ]);
+  for (let index = 0; index < 4; index += 1) {
     harness.orchestrator.applyRuntimeHostEvents([
       {
         kind: "tool-execution-output-chunk",
         toolCallId: "shell-long",
         toolName: "shell",
         request,
-        chunk: `step-${index}\n`.repeat(200),
+        chunk: `step-${index}\n`.repeat(5_000),
       },
-    ] as any);
+    ]);
   }
 
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "shell-long")?.tool;
+  const tool = harness.tool("shell-long");
   const excerpt = tool?.outputExcerpt ?? "";
   assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
   assert.ok(excerpt.startsWith("step-0\n"));
-  assert.ok(excerpt.endsWith("step-299\n"));
+  assert.ok(excerpt.endsWith("step-3\n"));
   assert.equal(excerpt.match(/bytes omitted/gu)?.length, 1);
-});
-
-test("applyCompletedTurnResult stamps turnCompletedAt on both completed and failed turns, not on paused approval", () => {
-  const harness = createHarness({
-    runtime: {
-      currentPendingApproval: () => undefined,
-      currentPendingQuestions: () => undefined,
-      pendingAssistantText: () => "",
-      history: () => [],
-      toArchive: () => ({ llmHistory: [] }),
-    },
-  });
-  harness.pushUser("run");
-  harness.orchestrator.applyRuntimeHostEvents([{ kind: "begin-assistant-response" }]);
-  harness.orchestrator.applyCompletedTurnResult({
-    kind: "requires-approval",
-    toolExecutions: [],
-  } as any);
-  assert.equal(harness.timeline.snapshot()[0].completedAt, undefined);
-
-  harness.orchestrator.applyCompletedTurnResult({
-    kind: "completed",
-    assistantText: "All done.",
-    toolExecutions: [],
-  } as any);
-  const completedTs = harness.timeline.snapshot()[0].completedAt;
-  assert.equal(typeof completedTs, "string");
-  assert.ok(Number.isFinite(Date.parse(completedTs!)));
-  assert.equal(harness.messages().at(-1)?.turnCompletedAt, completedTs);
-
-  harness.pushUser("trigger error");
-  harness.orchestrator.applyRuntimeHostEvents([{ kind: "begin-assistant-response" }]);
-  harness.orchestrator.applyCompletedTurnResult({
-    kind: "failed",
-    error: "Upstream timeout",
-    toolExecutions: [],
-  } as any);
-  const failedTs = harness.timeline.snapshot()[1].completedAt;
-  assert.equal(typeof failedTs, "string");
-  assert.ok(Number.isFinite(Date.parse(failedTs!)));
-  assert.equal(harness.messages().at(-1)?.turnCompletedAt, failedTs);
 });

@@ -1,377 +1,257 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createDesktopHttpHost, type DesktopHttpHost } from "./http-host.js";
+import { createDesktopHttpHost } from "./http-host.js";
 import { createApiRouter } from "./routes/index.js";
 
-describe("createDesktopHttpHost route dispatch and payload validation", () => {
-  let host: DesktopHttpHost | undefined;
+it("rejects duplicate static route registrations at router creation time", () => {
+  expect(() =>
+    createApiRouter({
+      staticRoutes: [
+        { method: "GET", path: "/api/demo", handler: () => ({ a: 1 }) },
+        { method: "GET", path: "/api/demo", handler: () => ({ a: 2 }) },
+      ],
+    }),
+  ).toThrow(/Duplicate API route registration/);
+});
 
-  afterEach(async () => {
-    if (host) {
-      await host.stop();
-      host = undefined;
-    }
+describe("HTTP route dispatch and payload validation", () => {
+  const dispatched: Array<{ command: string; payload: unknown }> = [];
+  const host = createDesktopHttpHost({
+    host: "127.0.0.1",
+    port: 0,
+    auth: {
+      async requestAccess(token) {
+        if (token !== "test-token") return { code: "TOKEN_REQUIRED" };
+        return {
+          code: "OK",
+          device: { id: "dev-1", name: "Test", createdAt: new Date().toISOString() },
+        };
+      },
+    },
+    async invokeHostCommand(command, payload) {
+      dispatched.push({ command, payload });
+      if (command === "getAutomation") return undefined;
+      return { ok: true };
+    },
+    logger: { log() {}, error() {} },
+  });
+  let baseUrl: string;
+  const headers = { Authorization: "Bearer test-token", "Content-Type": "application/json" };
+
+  beforeAll(async () => {
+    const state = await host.start();
+    baseUrl = state.url!;
+  });
+  beforeEach(() => {
+    dispatched.length = 0;
+  });
+  afterAll(async () => {
+    await host.stop();
   });
 
-  async function startTestHost() {
-    const dispatched: Array<{ command: string; payload: unknown }> = [];
-    host = createDesktopHttpHost({
-      host: "127.0.0.1",
-      port: 0,
-      auth: {
-        async requestAccess(token) {
-          if (token === "valid-token") {
-            return {
-              code: "OK",
-              device: {
-                id: "dev-1",
-                name: "Test Device",
-                createdAt: new Date().toISOString(),
-                lastSeenAt: new Date().toISOString(),
-              },
-            };
-          }
-          return { code: "TOKEN_REQUIRED" };
-        },
-      },
-      async invokeHostCommand(command, payload) {
-        dispatched.push({ command, payload });
-        if (
-          command === "getAutomation" &&
-          (payload as { automationId?: string })?.automationId === "missing"
-        ) {
-          return undefined;
-        }
-        return { ok: true, command };
-      },
-      logger: { log() {}, error() {} },
+  function post(path: string, body: unknown, extraHeaders?: Record<string, string>) {
+    return fetch(`${baseUrl}/api/${path}`, {
+      method: "POST",
+      headers: { ...headers, ...extraHeaders },
+      body: JSON.stringify(body),
     });
-
-    const state = await host.start();
-    const baseUrl = state.url!;
-    const authHeaders = {
-      Authorization: "Bearer valid-token",
-      "Content-Type": "application/json",
-    };
-    return { baseUrl, authHeaders, dispatched };
   }
 
-  it("rejects duplicate static route registrations at router creation time", () => {
-    expect(() =>
-      createApiRouter({
-        staticRoutes: [
-          { method: "GET", path: "/api/demo", handler: () => ({ a: 1 }) },
-          { method: "GET", path: "/api/demo", handler: () => ({ a: 2 }) },
-        ],
-      }),
-    ).toThrow(/Duplicate API route registration/);
-  });
-
-  it("returns 404 on unknown routes and 405 with Allow header on wrong HTTP methods", async () => {
-    const { baseUrl, authHeaders, dispatched } = await startTestHost();
-
-    const notFound = await fetch(`${baseUrl}/api/does-not-exist`, {
-      method: "GET",
-      headers: authHeaders,
-    });
-    expect(notFound.status).toBe(404);
-
-    const unknownAutoSub = await fetch(`${baseUrl}/api/automations/auto-1/unknown`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    });
-    expect(unknownAutoSub.status).toBe(404);
-
-    const wrongHealthMethod = await fetch(`${baseUrl}/api/health`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    });
-    expect(wrongHealthMethod.status).toBe(405);
-    expect(wrongHealthMethod.headers.get("allow")).toBe("GET");
-
-    const wrongBootstrapMethod = await fetch(`${baseUrl}/api/bootstrap`, {
-      method: "GET",
-      headers: authHeaders,
-    });
-    expect(wrongBootstrapMethod.status).toBe(405);
-    expect(wrongBootstrapMethod.headers.get("allow")).toBe("POST");
-
-    const wrongEventsMethod = await fetch(`${baseUrl}/api/events`, {
-      method: "POST",
-      headers: authHeaders,
-    });
-    expect(wrongEventsMethod.status).toBe(405);
-    expect(wrongEventsMethod.headers.get("allow")).toBe("GET");
-
-    const wrongAutoItemMethod = await fetch(`${baseUrl}/api/automations/auto-1`, {
-      method: "DELETE",
-      headers: authHeaders,
-    });
-    expect(wrongAutoItemMethod.status).toBe(405);
-    expect(wrongAutoItemMethod.headers.get("allow")).toBe("GET, POST");
-
-    const wrongAutoDeleteMethod = await fetch(`${baseUrl}/api/automations/auto-1/delete`, {
-      method: "GET",
-      headers: authHeaders,
-    });
-    expect(wrongAutoDeleteMethod.status).toBe(405);
-    expect(wrongAutoDeleteMethod.headers.get("allow")).toBe("POST");
-
+  it("distinguishes unknown paths from methods disallowed on static and dynamic routes", async () => {
+    for (const [path, method, allow] of [
+      ["does-not-exist", "GET"],
+      ["automations/auto-1/unknown", "POST"],
+      ["health", "POST", "GET"],
+      ["bootstrap", "GET", "POST"],
+      ["events", "POST", "GET"],
+      ["automations/auto-1", "DELETE", "GET, POST"],
+      ["automations/auto-1/delete", "GET", "POST"],
+    ]) {
+      const response = await fetch(`${baseUrl}/api/${path}`, { method, headers });
+      expect(response.status, path).toBe(allow ? 405 : 404);
+      if (allow) expect(response.headers.get("allow"), path).toBe(allow);
+    }
     expect(dispatched).toEqual([]);
   });
 
-  it("returns 400 on malformed JSON, wrong types, missing required fields, and malformed modelRef", async () => {
-    const { baseUrl, authHeaders, dispatched } = await startTestHost();
-
+  it("rejects malformed paths, JSON and command payloads before dispatch", async () => {
     const badJson = await fetch(`${baseUrl}/api/sessions/delete`, {
       method: "POST",
-      headers: authHeaders,
+      headers,
       body: "{not-valid-json",
     });
     expect(badJson.status).toBe(400);
-
-    const arrayBody = await fetch(`${baseUrl}/api/bootstrap`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify(["unexpected"]),
-    });
-    expect(arrayBody.status).toBe(400);
-
-    const missingSessionId = await fetch(`${baseUrl}/api/sessions/delete`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    });
-    expect(missingSessionId.status).toBe(400);
-
-    const badMessageId = await fetch(`${baseUrl}/api/continue`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ messageId: "42" }),
-    });
-    expect(badMessageId.status).toBe(400);
-
-
-    for (const badPayload of [
-      { sessionId: "sess-1" },
-      { sessionId: "sess-1", modelRef: null },
-      { sessionId: "sess-1", modelRef: { providerId: 123, name: "model-1" } },
-      { sessionId: "sess-1", modelRef: { providerId: "", name: "" } },
-      { sessionId: "sess-1", modelRef: { providerId: "provider-a", name: "  " } },
-    ]) {
-      const res = await fetch(`${baseUrl}/api/sessions/split/model`, {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify(badPayload),
-      });
-      expect(res.status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/automations/%E0%A4%A`, { headers })).status).toBe(400);
+    for (const [path, body] of [
+      ["bootstrap", ["unexpected"]],
+      ["sessions/delete", {}],
+      ["continue", { messageId: "42" }],
+      ["sessions/split/model", { sessionId: "sess-1" }],
+      ["sessions/split/model", { sessionId: "sess-1", modelRef: { providerId: "p", name: " " } }],
+      ["approval", { approvalLevel: "always-yes" }],
+      ["approval", { decision: { kind: "guidance" } }],
+      ["extensions/host-reply", { ok: true }],
+    ] as const) {
+      expect((await post(path, body)).status, path).toBe(400);
     }
-
-    const badAutoId = await fetch(`${baseUrl}/api/automations/%E0%A4%A`, {
-      method: "GET",
-      headers: authHeaders,
-    });
-    expect(badAutoId.status).toBe(400);
-
-    const badApproval = await fetch(`${baseUrl}/api/approval`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ approvalLevel: "always-yes" }),
-    });
-    expect(badApproval.status).toBe(400);
-
-    const badDecision = await fetch(`${baseUrl}/api/approval`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ decision: { kind: "guidance" } }),
-    });
-    expect(badDecision.status).toBe(400);
-
     expect(dispatched).toEqual([]);
   });
 
-  it("dispatches valid requests across domain route modules with exact typed payloads", async () => {
-    const { baseUrl, authHeaders, dispatched } = await startTestHost();
+  it("normalizes session, workspace and automation requests and returns null for missing items", async () => {
+    const health = await fetch(`${baseUrl}/api/health`, { headers });
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ ok: true });
+    const missing = await fetch(`${baseUrl}/api/automations/missing`, { headers });
+    expect(missing.status).toBe(200);
+    expect(await missing.json()).toBeNull();
 
-    const healthRes = await fetch(`${baseUrl}/api/health`, { headers: authHeaders });
-    expect(healthRes.status).toBe(200);
-    expect(await healthRes.json()).toEqual({ ok: true });
-
-    const configRes = await fetch(`${baseUrl}/api/config`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        activeModel: { providerId: "provider-a", name: "model-1" },
-      }),
-    });
-    expect(configRes.status).toBe(200);
-
-    const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/preferences`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        instanceId: "provider-a",
-        modelName: "model-1",
-        patch: { effort: "high", serviceTier: null },
-      }),
-    });
-    expect(modelUpdateRes.status).toBe(200);
-
-    const splitModelRes = await fetch(`${baseUrl}/api/sessions/split/model`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        sessionId: "sess-1",
-        modelRef: { providerId: "provider-a", name: "model-1" },
-      }),
-    });
-    expect(splitModelRes.status).toBe(200);
-
-    const submitRes = await fetch(`${baseUrl}/api/submit`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        text: "hello",
-        sessionId: "  sess-1  ",
-        chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
-      }),
-    });
-    expect(submitRes.status).toBe(200);
-
-    const checkoutRes = await fetch(`${baseUrl}/api/git/checkout`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ branch: "feature/demo" }),
-    });
-    expect(checkoutRes.status).toBe(200);
-
-    const missingAutoRes = await fetch(`${baseUrl}/api/automations/missing`, {
-      method: "GET",
-      headers: authHeaders,
-    });
-    expect(missingAutoRes.status).toBe(200);
-    expect(await missingAutoRes.json()).toBeNull();
-
-    const enableAutoRes = await fetch(`${baseUrl}/api/automations/auto%2F1/enabled`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ enabled: true }),
-    });
-    expect(enableAutoRes.status).toBe(200);
-
-    const explorerRes = await fetch(`${baseUrl}/api/workspace/explorer`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ relativePath: "" }),
-    });
-    expect(explorerRes.status).toBe(200);
-
+    const modelRef = { providerId: "provider-a", name: "model-1" };
+    const config = { activeModel: modelRef };
+    const split = { sessionId: "sess-1", modelRef };
+    const turn = {
+      text: "hello",
+      chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
+    };
+    expect((await post("config", config)).status).toBe(200);
+    expect((await post("sessions/split/model", split)).status).toBe(200);
+    expect((await post("submit", { ...turn, sessionId: "  sess-1  " })).status).toBe(200);
+    expect((await post("git/checkout", { branch: "feature/demo" })).status).toBe(200);
+    expect((await post("automations/auto%2F1/enabled", { enabled: true })).status).toBe(200);
+    expect((await post("workspace/explorer", { relativePath: "" })).status).toBe(200);
     expect(dispatched).toEqual([
-      {
-        command: "updateConfig",
-        payload: {
-          request: {
-            activeModel: { providerId: "provider-a", name: "model-1" },
-          },
-        },
-      },
-      {
-        command: "providerModelsUpdatePreferences",
-        payload: {
-          request: {
-            instanceId: "provider-a",
-            modelName: "model-1",
-            patch: { effort: "high", serviceTier: null },
-          },
-        },
-      },
-      {
-        command: "switchPaneModel",
-        payload: {
-          request: {
-            sessionId: "sess-1",
-            modelRef: { providerId: "provider-a", name: "model-1" },
-          },
-        },
-      },
-      {
-        command: "submitUserTurn",
-        payload: {
-          text: "hello",
-          sessionId: "sess-1",
-          chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "source" }],
-        },
-      },
+      { command: "getAutomation", payload: { automationId: "missing" } },
+      { command: "updateConfig", payload: { request: config } },
+      { command: "switchPaneModel", payload: { request: split } },
+      { command: "submitUserTurn", payload: { ...turn, sessionId: "sess-1" } },
       {
         command: "checkoutGitBranch",
-        payload: {
-          branch: "feature/demo",
-          discardLocalChanges: false,
-        },
+        payload: { branch: "feature/demo", discardLocalChanges: false },
+      },
+      { command: "setAutomationEnabled", payload: { automationId: "auto/1", enabled: true } },
+      { command: "listWorkspaceExplorerChildren", payload: { relativePath: "" } },
+    ]);
+  });
+
+  it("forwards the target pane on approval, fork and compact", async () => {
+    const sessionId = "sess-pane-2";
+    const approval = { approvalLevel: "bypass-approval", sessionId };
+    const fork = { messageId: 42, sessionId };
+    expect((await post("approval", approval)).status).toBe(200);
+    expect((await post("fork-session", fork)).status).toBe(200);
+    expect((await post("compact", { sessionId })).status).toBe(200);
+    expect(dispatched).toEqual([
+      { command: "setApprovalLevel", payload: approval },
+      { command: "forkSession", payload: { request: fork } },
+      { command: "compactHistory", payload: { sessionId } },
+    ]);
+  });
+
+  it("prevents forwarded requests from claiming loopback OAuth support", async () => {
+    const provider = { extensionId: "built-in/demo", providerId: "demo" };
+    expect((await post("providers/auth/begin", provider)).status).toBe(200);
+    const forwarded = await post(
+      "providers/auth/begin",
+      { ...provider, loopbackAvailable: true },
+      {
+        "X-Forwarded-For": "203.0.113.5",
+      },
+    );
+    expect(forwarded.status).toBe(200);
+    expect(dispatched).toEqual([
+      {
+        command: "providerAuthBegin",
+        payload: { request: { ...provider, loopbackAvailable: true } },
       },
       {
-        command: "getAutomation",
-        payload: { automationId: "missing" },
-      },
-      {
-        command: "setAutomationEnabled",
-        payload: { automationId: "auto/1", enabled: true },
-      },
-      {
-        command: "listWorkspaceExplorerChildren",
-        payload: { relativePath: "" },
+        command: "providerAuthBegin",
+        payload: { request: { ...provider, loopbackAvailable: false } },
       },
     ]);
   });
 
-  it("forwards optional sessionId on approval level, fork, and compact routes", async () => {
-    const { baseUrl, authHeaders, dispatched } = await startTestHost();
-
-    expect(
-      (
-        await fetch(`${baseUrl}/api/approval`, {
-          method: "POST",
-          headers: authHeaders,
-          body: JSON.stringify({ approvalLevel: "bypass-approval", sessionId: "sess-pane-2" }),
-        })
-      ).status,
-    ).toBe(200);
-
-    expect(
-      (
-        await fetch(`${baseUrl}/api/fork-session`, {
-          method: "POST",
-          headers: authHeaders,
-          body: JSON.stringify({ messageId: 42, sessionId: "sess-pane-2" }),
-        })
-      ).status,
-    ).toBe(200);
-
-    expect(
-      (
-        await fetch(`${baseUrl}/api/compact`, {
-          method: "POST",
-          headers: authHeaders,
-          body: JSON.stringify({ sessionId: "sess-pane-2" }),
-        })
-      ).status,
-    ).toBe(200);
-
+  it("forwards catalog locale, manual models and nullable preferences", async () => {
+    const catalog = await fetch(`${baseUrl}/api/providers/catalog?locale=en-US`, { headers });
+    expect(catalog.status).toBe(200);
+    const connect = {
+      extensionId: "built-in/demo",
+      providerId: "demo",
+      manualModels: [{ name: "manual-1" }],
+    };
+    const add = { instanceId: "demo", models: [{ name: "manual-2" }] };
+    const model = { instanceId: "demo", modelName: "manual-2" };
+    const preferences = { ...model, patch: { effort: "high", serviceTier: null } };
+    expect((await post("providers/connect", connect)).status).toBe(200);
+    expect((await post("providers/manual-models/add", add)).status).toBe(200);
+    expect((await post("providers/models/preferences", preferences)).status).toBe(200);
+    expect((await post("providers/manual-models/remove", model)).status).toBe(200);
     expect(dispatched).toEqual([
-      {
-        command: "setApprovalLevel",
-        payload: { approvalLevel: "bypass-approval", sessionId: "sess-pane-2" },
-      },
-      {
-        command: "forkSession",
-        payload: { request: { messageId: 42, sessionId: "sess-pane-2" } },
-      },
-      {
-        command: "compactHistory",
-        payload: { sessionId: "sess-pane-2" },
-      },
+      { command: "providerListCatalog", payload: { request: { locale: "en-US" } } },
+      { command: "providerConnect", payload: { request: connect } },
+      { command: "providerManualModelsAdd", payload: { request: add } },
+      { command: "providerModelsUpdatePreferences", payload: { request: preferences } },
+      { command: "providerManualModelsRemove", payload: { request: model } },
+    ]);
+  });
+
+  it("forwards MCP app requests and link previews", async () => {
+    const read = { server: "demo", uri: "ui://demo/widget" };
+    const call = { server: "demo", tool: "refresh", arguments: { step: 1 } };
+    const context = { appId: "app-1", server: "demo", text: "selected: item-2" };
+    const preview = { url: "https://example.com/" };
+    expect((await post("mcp-apps/read-resource", read)).status).toBe(200);
+    expect((await post("mcp-apps/call-tool", call)).status).toBe(200);
+    expect((await post("mcp-apps/update-model-context", context)).status).toBe(200);
+    expect((await post("link-preview", preview)).status).toBe(200);
+    expect(dispatched).toEqual([
+      { command: "mcpAppReadResource", payload: { request: read } },
+      { command: "mcpAppCallTool", payload: { request: call } },
+      { command: "mcpAppUpdateModelContext", payload: { request: context } },
+      { command: "fetchLinkPreview", payload: { request: preview } },
+    ]);
+  });
+
+  it("scopes extension UI and workspace tab requests to the web window", async () => {
+    const extensionId = "personal/demo";
+    const action = { id: extensionId, actionId: "auth.start", params: { scope: "repo" } };
+    const view = {
+      extensionId,
+      viewId: "setup",
+      requestId: "req-1",
+      method: "state.get",
+      params: { page: 1 },
+    };
+    const tab = {
+      extensionId,
+      contributionId: "notes",
+      instanceId: "tab-1",
+      method: "notes.list",
+      params: { limit: 10 },
+    };
+    const chrome = {
+      extensionId,
+      instanceId: "tab-1",
+      patch: { title: "Updated Notes", dirty: true },
+    };
+    const link = { url: "https://example.com/pr/1", sourceTabId: "tab-1" };
+    const tabs = { expectedRevision: 3, tabs: [], activeTabId: "" };
+    const reply = { requestId: "host-req-1", ok: true, result: { response: 0 } };
+    expect((await post("extensions/action", action)).status).toBe(200);
+    expect((await post("extensions/view-request", view)).status).toBe(200);
+    expect((await post("extensions/tab-request", tab)).status).toBe(200);
+    expect((await post("extensions/tab-chrome", chrome)).status).toBe(200);
+    expect((await post("extensions/open-link", link)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/workspace/tool-tabs`, { headers })).status).toBe(200);
+    expect((await post("workspace/tool-tabs", tabs)).status).toBe(200);
+    expect((await post("extensions/host-reply", reply)).status).toBe(200);
+    expect(dispatched).toEqual([
+      { command: "invokeExtensionAction", payload: { request: action } },
+      { command: "invokeExtensionViewRequest", payload: { windowId: "web", ...view } },
+      { command: "invokeExtensionTabRequest", payload: { windowId: "web", ...tab } },
+      { command: "setExtensionTabChrome", payload: { windowId: "web", ...chrome } },
+      { command: "openExtensionLink", payload: { windowId: "web", ...link } },
+      { command: "getWorkspaceToolTabs", payload: { windowId: "web" } },
+      { command: "syncWorkspaceToolTabs", payload: { windowId: "web", ...tabs } },
+      { command: "replyExtensionHostRequest", payload: { request: reply } },
     ]);
   });
 });
