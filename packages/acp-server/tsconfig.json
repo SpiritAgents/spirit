@@ -2,8 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
-    "rootDir": ".",
-    "outDir": "dist",
+    "noEmit": true,
     "resolveJsonModule": true,
     "incremental": true,
     "tsBuildInfoFile": "./.tsbuildinfo"

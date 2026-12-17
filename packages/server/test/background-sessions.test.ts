@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
@@ -16,43 +15,10 @@ import {
 import { createBackgroundTaskOwner, isSessionId } from "@spiritagent/sessions";
 import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
-import { openSessionStore } from "@spiritagent/sessions/store/session-store";
-import { SessionManager } from "../src/session-manager.js";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  try {
-    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  } finally {
-    setLlmFetchTransportOverrideForTests(undefined);
-  }
-});
-
-async function fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), "bs-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
-  const dataDir = path.join(root, "d");
-  const workspaceRoot = path.join(root, "w");
-  await Promise.all([mkdir(dataDir), mkdir(workspaceRoot)]);
-  await writeFile(
-    path.join(dataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "fixture",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          manualModels: [{ name: "fixture-model" }, { name: "next-model" }],
-        },
-      ],
-      activeModel: { providerId: "fixture", name: "fixture-model" },
-    }),
-  );
-  return { root, dataDir, workspaceRoot };
-}
+import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
+import type { SessionManager } from "../src/session-manager.js";
+import { jsonSchemaResponse, response } from "./model-responses.js";
+import { sessionFixture, sessionManager } from "./session-fixture.js";
 
 function managerFor(dataDir: string) {
   const events: RuntimeEvent<JsonValue>[] = [];
@@ -61,7 +27,7 @@ function managerFor(dataDir: string) {
   const eventSessionIds: string[] = [];
   const finishedSessionIds: string[] = [];
   const snapshots: ReturnType<SessionManager["snapshot"]>[] = [];
-  const manager = new SessionManager(dataDir, {
+  const manager = sessionManager(dataDir, {
     broadcastRuntimeEvent: (id, event) => {
       events.push(event);
       eventSessionIds.push(id);
@@ -73,59 +39,8 @@ function managerFor(dataDir: string) {
       finishedSessionIds.push(id);
     },
     broadcastSnapshot: (_id, snapshot) => snapshots.push(snapshot),
-    broadcastTrustRequest: () => {},
-    broadcastFileChange: () => {},
   });
-  cleanups.push(() => manager.shutdown());
   return { manager, events, eventSessionIds, childEvents, finished, finishedSessionIds, snapshots };
-}
-
-function response(
-  text: string,
-  tool?: { name: string; arguments: object } | { name: string; arguments: object }[],
-): Response {
-  const tools = tool ? (Array.isArray(tool) ? tool : [tool]) : [];
-  const delta = tools.length
-    ? {
-        tool_calls: tools.map((entry, index) => ({
-          index,
-          id: `call-${entry.name}${tools.length > 1 ? `-${index}` : ""}`,
-          type: "function",
-          function: { name: entry.name, arguments: JSON.stringify(entry.arguments) },
-        })),
-      }
-    : { content: text };
-  const chunk = {
-    id: "fixture-completion",
-    object: "chat.completion.chunk",
-    created: 0,
-    model: "fixture-model",
-    choices: [{ index: 0, delta, finish_reason: tool ? "tool_calls" : "stop" }],
-    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-  };
-  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
-function jsonSchemaResponse(payload: Record<string, unknown>): Response {
-  return new Response(
-    JSON.stringify({
-      id: "fixture-json-schema",
-      object: "chat.completion",
-      created: 0,
-      model: "fixture-model",
-      choices: [
-        {
-          index: 0,
-          message: { role: "assistant", content: JSON.stringify(payload) },
-          finish_reason: "stop",
-        },
-      ],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    }),
-    { headers: { "Content-Type": "application/json" } },
-  );
 }
 
 function isWorktreeNamingRequest(request: Record<string, unknown>): boolean {
@@ -143,6 +58,9 @@ function scriptedModel(
   const requests: Record<string, unknown>[] = [];
   setLlmFetchTransportOverrideForTests((_url, init) => {
     const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (!request.stream && !isWorktreeNamingRequest(request)) {
+      return Promise.resolve(jsonSchemaResponse({ title: "" }));
+    }
     requests.push(request);
     return Promise.resolve(answer(request, requests.length - 1, init?.signal));
   });
@@ -208,7 +126,7 @@ async function waitUntil(predicate: () => boolean | Promise<boolean>) {
 }
 
 async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager, events, eventSessionIds } = managerFor(dataDir);
   let inputRequests = 0;
   scriptedModel((body) => {
@@ -298,7 +216,7 @@ it("settles all parallel and subsequent questions requests after the last client
 });
 
 it("starts two streamed default-delay execute tasks before either hands off", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   const requests = scriptedModel(() =>
     response(
@@ -331,7 +249,7 @@ it("starts two streamed default-delay execute tasks before either hands off", as
 });
 
 it("moves a foreground execute task to the background and resumes its caller", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   const requests = scriptedModel((_body, index) =>
     index === 0
@@ -364,7 +282,7 @@ it("moves a foreground execute task to the background and resumes its caller", a
 });
 
 it("restores offline background replies after the acknowledged UI checkpoint without running the model", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
@@ -425,7 +343,7 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
 });
 
 it("resolves streamed tool approvals while the foreground poll awaits their outcomes", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished, events } = managerFor(dataDir);
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
@@ -456,7 +374,7 @@ it("resolves streamed tool approvals while the foreground poll awaits their outc
 });
 
 it("keeps detached tasks and output paths across promotion and model changes, then wakes once", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished, events } = managerFor(dataDir);
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
@@ -493,7 +411,7 @@ it("keeps detached tasks and output paths across promotion and model changes, th
 });
 
 it("foreground cancellation leaves detached work alive and stop_task delivers one terminal notification", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished, events } = managerFor(dataDir);
   let taskId = "";
   const requests = scriptedModel((_body, index, signal) => {
@@ -530,7 +448,7 @@ it("foreground cancellation leaves detached work alive and stop_task delivers on
 });
 
 it("explicit close stops background work", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   scriptedModel((_body, index) =>
     index % 2 === 0
@@ -561,7 +479,7 @@ it("explicit close stops background work", async () => {
 });
 
 it("restores interrupted work and its UI timeline without invoking the model or duplicating notices", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const storageKey = randomUUID();
   const owner = await createBackgroundTaskOwner(dataDir);
   new RuntimeSessionStore(dataDir, storageKey).save({
@@ -621,7 +539,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
 });
 
 it("retains an imported UI baseline and offline replies before the first checkpoint", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   const requests = scriptedModel(() => response("New reply."));
   const input = {
@@ -663,7 +581,7 @@ it("retains an imported UI baseline and offline replies before the first checkpo
 });
 
 it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -780,7 +698,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
 });
 
 it("keeps target background work on its original model without waking the parent", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finishedSessionIds } = managerFor(dataDir);
   const gate = path.join(root, "release-child");
   const childRequests: Record<string, unknown>[] = [];
@@ -922,7 +840,7 @@ async function writeActiveModel(dataDir: string, modelRef: { providerId: string;
 }
 
 it("refreshes the subagent language-model catalog in live tool definitions", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   await writeModelSelectionConfig(dataDir);
   const { manager, finished } = managerFor(dataDir);
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -965,7 +883,7 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
 });
 
 it("selects and preserves exact provider models across native subagent continuations", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   await writeModelSelectionConfig(dataDir);
   const { manager } = managerFor(dataDir);
   const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -1068,7 +986,7 @@ it("selects and preserves exact provider models across native subagent continuat
 });
 
 it("creates and continues native subagent sessions by ID", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager, childEvents } = managerFor(dataDir);
   const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
   let replies = 0;
@@ -1122,7 +1040,7 @@ it("creates and continues native subagent sessions by ID", async () => {
 });
 
 it("rejects a second agent while a target turn is active and allows the next one", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager } = managerFor(dataDir);
   const firstParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
   const secondParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -1177,7 +1095,7 @@ it("rejects a second agent while a target turn is active and allows the next one
 });
 
 it("interrupts an ordinary target turn before continuing it", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finished } = managerFor(dataDir);
   const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
   const secondParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -1222,7 +1140,7 @@ it("interrupts an ordinary target turn before continuing it", async () => {
 });
 
 it("persists and reuses a continued session worktree across restart", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -1305,6 +1223,7 @@ it("persists and reuses a continued session worktree across restart", async () =
     worktreeBranch: created.worktreeBranch,
   });
   await manager.shutdown();
+  closeSessionStore(dataDir);
 
   const restarted = managerFor(dataDir).manager;
   const restartedParent = await restarted.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -1332,7 +1251,7 @@ it("persists and reuses a continued session worktree across restart", async () =
 });
 
 it("does not prompt or move a session when worktree creation fails", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager } = managerFor(dataDir);
   const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
   const target = await manager.createSession({
@@ -1387,7 +1306,7 @@ it("does not prompt or move a session when worktree creation fails", async () =>
 });
 
 it("keeps CLI target background work on its original checkout across a worktree switch", async () => {
-  const { root, dataDir, workspaceRoot } = await fixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -1500,7 +1419,7 @@ it("keeps CLI target background work on its original checkout across a worktree 
 });
 
 it("attributes multiple inner subagents to their own inner toolCallIds in server snapshots and across reload", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
+  const { dataDir, workspaceRoot } = await sessionFixture();
   const { manager } = managerFor(dataDir);
   const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
   let replies = 0;

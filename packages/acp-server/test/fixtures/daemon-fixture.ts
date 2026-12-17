@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { ServerRpcClient } from "@spiritagent/server/client";
 import { startDaemon, type RunningDaemon } from "@spiritagent/server/daemon";
 
+import { closeSessionStore, createDaemonData } from "../../../server/test/daemon-data.js";
 import { AcpDaemonConnection } from "../../src/daemon-client.js";
 import type { AcpServerConfig } from "../../src/types.js";
 
@@ -16,47 +16,16 @@ export interface DaemonTestFixture {
   dispose(): Promise<void>;
 }
 
-/**
- * Starts a real in-process Spirit Server daemon against a temp dataDir + workspace
- * and exposes `AcpDaemonConnection` factories wired to its loopback WebSocket port.
- */
 export async function createDaemonTestFixture(options?: {
   configJson?: Record<string, unknown> | null;
 }): Promise<DaemonTestFixture> {
-  // Short prefix keeps Unix domain socket paths for background task owners well under OS limits.
-  const root = await mkdtemp(path.join(tmpdir(), "ac-"));
-  const spiritDataDir = path.join(root, "d");
-  const workspaceRoot = path.join(root, "w");
-  await Promise.all([
-    mkdir(spiritDataDir, { recursive: true }),
-    mkdir(workspaceRoot, { recursive: true }),
-  ]);
-
-  const configJson =
-    options?.configJson === undefined
-      ? {
-          schemaVersion: 1,
-          providers: [
-            {
-              id: "fixture",
-              extensionId: "built-in/custom",
-              provider: "custom",
-              config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-              credentials: { apiKey: { value: "fixture-key" } },
-              manualModels: [{ name: "fixture-model" }],
-            },
-          ],
-          activeModel: { providerId: "fixture", name: "fixture-model" },
-        }
-      : options.configJson;
-
-  if (configJson !== null) {
-    await writeFile(
-      path.join(spiritDataDir, "config.json"),
-      JSON.stringify(configJson, null, 2),
-      "utf8",
-    );
-  }
+  const {
+    root,
+    dataDir: spiritDataDir,
+    workspaceRoot,
+  } = await createDaemonData(options?.configJson, {
+    fullCatalog: options?.configJson !== undefined,
+  });
 
   const daemon = await startDaemon({
     dataDir: spiritDataDir,
@@ -97,6 +66,7 @@ export async function createDaemonTestFixture(options?: {
       conn.close();
     }
     await daemon.close();
+    closeSessionStore(spiritDataDir);
     await rm(root, { recursive: true, force: true });
   };
 
