@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 const renderMock = vi.fn();
 
 vi.mock("./markdown-mermaid-theme.js", () => ({
@@ -19,26 +19,14 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       switch (key) {
-        case "app.diagramZoomIn":
-          return "Zoom In";
-        case "app.diagramZoomOut":
-          return "Zoom Out";
-        case "app.diagramZoomReset":
-          return "Reset Zoom and Pan";
         case "app.viewLargeDiagram":
           return "View Large Diagram";
-        case "app.closeDiagramPreview":
-          return "Close Diagram Preview";
         case "app.diagramPreviewTitle":
           return "Localized Diagram Preview";
         case "app.mermaidChartLabel":
           return "Localized Mermaid Diagram";
         case "app.mermaidRenderError":
           return `Localized Error: ${String(options?.error ?? "")}`;
-        case "app.mermaidRenderFailed":
-          return "Localized render failure";
-        case "common.retry":
-          return "Localized Retry";
         default:
           return typeof options?.defaultValue === "string" ? options.defaultValue : key;
       }
@@ -49,9 +37,6 @@ vi.mock("react-i18next", () => ({
 import { MarkdownMermaidBlock } from "./markdown-mermaid-block.js";
 import { SpiritMermaidChart } from "./spirit-mermaid-chart.js";
 
-let container: HTMLDivElement;
-let root: Root;
-
 async function flushMicrotasks() {
   await act(async () => {
     await Promise.resolve();
@@ -60,18 +45,9 @@ async function flushMicrotasks() {
 }
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   renderMock.mockReset();
   renderMock.mockResolvedValue({ svg: "<svg><text>Diagram</text></svg>" });
   document.body.style.userSelect = "";
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -80,32 +56,17 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
 afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
   document.body.style.userSelect = "";
-  vi.unstubAllGlobals();
 });
 
 describe("SpiritMermaidChart", () => {
   it("does not hijack plain wheel scrolling inline, while zooming on ctrl/meta wheel and fullscreen wheel", async () => {
-    act(() => {
-      root.render(
-        <SpiritMermaidChart
-          chart="graph TD; A-->B;"
-          mermaidConfig={{}}
-          resolvedDark={false}
-          eager
-        />,
-      );
-    });
+    const container = render(
+      <SpiritMermaidChart chart="graph TD; A-->B;" mermaidConfig={{}} resolvedDark={false} eager />,
+    );
     await flushMicrotasks();
 
     const host = container.querySelector<HTMLDivElement>(".spirit-mermaid-pan-zoom-host")!;
@@ -135,17 +96,15 @@ describe("SpiritMermaidChart", () => {
     expect(ctrlWheel.defaultPrevented).toBe(true);
     expect(content.style.transform).toBe("translate(0px, 0px) scale(1.1)");
 
-    act(() => {
-      root.render(
-        <SpiritMermaidChart
-          chart="graph TD; A-->B;"
-          mermaidConfig={{}}
-          resolvedDark={false}
-          fullscreen
-          eager
-        />,
-      );
-    });
+    render(
+      <SpiritMermaidChart
+        chart="graph TD; A-->B;"
+        mermaidConfig={{}}
+        resolvedDark={false}
+        fullscreen
+        eager
+      />,
+    );
     await flushMicrotasks();
 
     const fullscreenHost = container.querySelector<HTMLDivElement>(
@@ -167,16 +126,9 @@ describe("SpiritMermaidChart", () => {
   });
 
   it("guards pointer capture and restores text selection after fast clicks and pan drags", async () => {
-    act(() => {
-      root.render(
-        <SpiritMermaidChart
-          chart="graph LR; C-->D;"
-          mermaidConfig={{}}
-          resolvedDark={false}
-          eager
-        />,
-      );
-    });
+    const container = render(
+      <SpiritMermaidChart chart="graph LR; C-->D;" mermaidConfig={{}} resolvedDark={false} eager />,
+    );
     await flushMicrotasks();
 
     const content = container.querySelector<HTMLDivElement>(".spirit-mermaid-pan-zoom-content")!;
@@ -235,16 +187,9 @@ describe("SpiritMermaidChart", () => {
 
   it("retries a failed chart and exposes the accessible diagram name", async () => {
     renderMock.mockRejectedValueOnce(new Error("syntax error"));
-    act(() => {
-      root.render(
-        <SpiritMermaidChart
-          chart="graph TD; bad-->"
-          mermaidConfig={{}}
-          resolvedDark={false}
-          eager
-        />,
-      );
-    });
+    const container = render(
+      <SpiritMermaidChart chart="graph TD; bad-->" mermaidConfig={{}} resolvedDark={false} eager />,
+    );
     await flushMicrotasks();
 
     expect(container.textContent).toContain("Localized Error: syntax error");
@@ -263,16 +208,14 @@ describe("SpiritMermaidChart", () => {
 
 describe("MarkdownMermaidBlock", () => {
   it("renders a screen-reader DialogTitle inside MermaidPreviewDialog", async () => {
-    act(() => {
-      root.render(
-        <MarkdownMermaidBlock
-          code="graph TD; X-->Y;"
-          language="mermaid"
-          isIncomplete={false}
-          resolvedDark={false}
-        />,
-      );
-    });
+    const container = render(
+      <MarkdownMermaidBlock
+        code="graph TD; X-->Y;"
+        language="mermaid"
+        isIncomplete={false}
+        resolvedDark={false}
+      />,
+    );
     await flushMicrotasks();
 
     const expandButton = container.querySelector<HTMLButtonElement>(

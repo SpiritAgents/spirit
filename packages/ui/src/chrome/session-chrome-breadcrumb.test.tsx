@@ -1,42 +1,14 @@
 /** @vitest-environment jsdom */
 
-import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 import { SessionChromeBreadcrumb } from "./session-chrome-breadcrumb.js";
 
-beforeAll(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 describe("SessionChromeBreadcrumb", () => {
-  let host: HTMLDivElement | null = null;
-  let root: Root | null = null;
-
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    host?.remove();
-    host = null;
-  });
-
-  function renderTree(element: ReactElement): HTMLDivElement {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => {
-      root?.render(element);
-    });
-    return host;
-  }
-
   it("makes the title non-interactive when renaming is unavailable", () => {
-    const container = renderTree(<SessionChromeBreadcrumb sessionTitle="Release Checklist" />);
+    const container = render(<SessionChromeBreadcrumb sessionTitle="Release Checklist" />);
 
     expect(container.querySelector("button")).toBeNull();
     expect(container.textContent).toContain("Release Checklist");
@@ -44,7 +16,7 @@ describe("SessionChromeBreadcrumb", () => {
 
   it("triggers onRenameStart on Enter, F2, and double-click when interactive", () => {
     const onRenameStart = vi.fn();
-    const container = renderTree(
+    const container = render(
       <SessionChromeBreadcrumb sessionTitle="Release Checklist" onRenameStart={onRenameStart} />,
     );
 

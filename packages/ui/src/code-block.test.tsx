@@ -1,50 +1,18 @@
 /** @vitest-environment jsdom */
 
-import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { CodeBlock } from "./code-block.js";
 
-beforeAll(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 describe("CodeBlock", () => {
-  let host: HTMLDivElement | null = null;
-  let root: Root | null = null;
-
-  afterEach(() => {
-    vi.useRealTimers();
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    host?.remove();
-    host = null;
-  });
-
-  function renderCodeBlock(element: ReactElement): HTMLDivElement {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => {
-      root?.render(element);
-    });
-    return host;
-  }
-
   it("copies pre text excluding .nd-copy-ignore nodes and toggles copied state", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
 
-    const container = renderCodeBlock(
+    const container = render(
       <CodeBlock copyLabel="Copy code" copiedLabel="Copied">
         <code>
           <span>line one</span>
@@ -72,7 +40,7 @@ describe("CodeBlock", () => {
   });
 
   it("hides copy button when allowCopy is false", () => {
-    const container = renderCodeBlock(
+    const container = render(
       <CodeBlock title="readonly.txt" allowCopy={false}>
         <code>hello</code>
       </CodeBlock>,

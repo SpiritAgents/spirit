@@ -1,43 +1,15 @@
 /** @vitest-environment jsdom */
 
-import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { RovingFocusAction, RovingFocusGroup, RovingFocusItem } from "./roving-focus-group.js";
 
-beforeAll(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 describe("RovingFocusGroup action synchronization", () => {
-  let host: HTMLDivElement | null = null;
-  let root: Root | null = null;
-
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    host?.remove();
-    host = null;
-  });
-
-  function renderTree(element: ReactElement): HTMLDivElement {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => {
-      root?.render(element);
-    });
-    return host;
-  }
-
   it("syncs RovingFocusItem tabIndex with RovingFocusAction in an uncontrolled group", () => {
     const onTabStopChange = vi.fn();
-    const container = renderTree(
+    const container = render(
       <RovingFocusGroup defaultCurrentTabStopId="row-1" onCurrentTabStopIdChange={onTabStopChange}>
         <div>
           <RovingFocusItem asChild tabStopId="row-1">
@@ -89,7 +61,7 @@ describe("RovingFocusGroup action synchronization", () => {
   });
 
   it("preserves active-item entry focus when uncontrolled without defaultCurrentTabStopId", () => {
-    const container = renderTree(
+    const container = render(
       <RovingFocusGroup orientation="horizontal">
         <RovingFocusItem asChild tabStopId="alpha">
           <button id="alpha" type="button">
@@ -117,7 +89,7 @@ describe("RovingFocusGroup action synchronization", () => {
 
   it("fires onCurrentTabStopIdChange once per item focus and allows controlled rejection retries", () => {
     const onTabStopChange = vi.fn();
-    const container = renderTree(
+    const container = render(
       <RovingFocusGroup currentTabStopId="row-1" onCurrentTabStopIdChange={onTabStopChange}>
         <RovingFocusItem asChild tabStopId="row-1">
           <button id="c-item-1" type="button">

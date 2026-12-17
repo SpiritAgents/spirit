@@ -1,132 +1,24 @@
 /** @vitest-environment jsdom */
 
-import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
 
-import { ModelPickerLabelsProvider, type ModelPickerLabels } from "../model-picker/labels.js";
+import { render } from "../test/render.js";
+import { ModelPickerLabelsProvider, buildModelPickerLabels } from "../model-picker/labels.js";
 import { ModelPickerRuntimeProvider, type ModelPickerRuntime } from "../model-picker/runtime.js";
 import { TooltipProvider } from "../tooltip.js";
 import { ComposerAddContextMenu } from "./composer-add-context-menu.js";
 import { ComposerSurface } from "./composer-surface.js";
-import { ComposerLabelsProvider, type ComposerLabels } from "./labels.js";
+import { ComposerLabelsProvider, buildComposerLabels } from "./labels.js";
 
-const TEST_COMPOSER_LABELS: ComposerLabels = {
-  send: "Send",
-  abort: "Stop",
-  enqueueWhileBusy: "Queue",
-  sendEnterKeyAriaLabel: "Enter",
-  addContext: "Add Context",
-  files: "Files",
-  mentions: "Mentions",
-  commands: "Commands",
-  viewLargeImage: "View Large Image",
-  removeAttachment: (name) => `Remove ${name}`,
-  closeImagePreview: "Close Image Preview",
-  copyImage: "Copy Image",
-  imageCopied: "Image Copied",
-  downloadImage: "Download Image",
-};
-
-const TEST_MODEL_PICKER_LABELS: ModelPickerLabels = {
-  selectModel: "Select Model",
-  searchModels: "Search Models",
-  noMatches: "No matches",
-  noModelsAvailable: "No models available",
-  thinking: "Thinking",
-  thinkingRequiredForEffort: "Required",
-  effort: "Effort",
-  mode: "Mode",
-  modeValue: (mode) => mode,
-  serviceTier: "Service Tier",
-  serviceTierValue: (tier) => tier,
-  serviceTierInputLimit: ({ tierLabel, tokensLabel }) => `${tierLabel} ${tokensLabel}`,
-  knobOutOfRange: "Out of range",
-  unknownCapabilities: "Unknown Capabilities",
-  modelUnavailableHint: "Model unavailable",
-  capability: (cap) => cap,
-  detailContext: "Context",
-  detailMaxOutput: "Max Output",
-  detailBaseModel: "Base Model",
-  detailInputModalities: "Input Modalities",
-  detailOutputModalities: "Output Modalities",
-  detailSamplingParameters: "Sampling Parameters",
-  detailReasoningField: "Reasoning Field",
-  detailInput: "Input",
-  detailOutput: "Output",
-  detailCachedInput: "Cached Input",
-  detailImage: "Image",
-  detailRequest: "Request",
-  detailVideo: "Video",
-  detailArchitecture: "Architecture",
-  detailTokenizer: "Tokenizer",
-  detailInstructType: "Instruct Type",
-  detailQuantization: "Quantization",
-  detailRegions: "Regions",
-  detailTokenRate: "Token Rate",
-  detailRequestRate: "Request Rate",
-  detailBurstRatio: "Burst Ratio",
-  detailFeatures: "Features",
-  detailPerMinute: "Per Minute",
-  detailAdditionalPricing: "Additional Pricing",
-  detailDataPolicy: "Data Policy",
-  detailAudioSupport: "Audio Support",
-  detailDataPolicyStandard: "Standard",
-  detailDataPolicyContributor: "Contributor",
-  detailAudioSupportPartial: "Partial",
-  detailPricingInput: (v) => v,
-  detailPricingOutput: (v) => v,
-  detailPricingImage: (v) => v,
-  detailPricingRequest: (v) => v,
-  detailPricingImageMegapixel: (v) => v,
-  detailPricingExample: (v, d) => `${v} ${d}`,
-  detailVideoPerSecond: (v) => v,
-  detailVideoResolutionWithAudio: (r) => r,
-};
+const TEST_COMPOSER_LABELS = buildComposerLabels((key) => key);
+const TEST_MODEL_PICKER_LABELS = buildModelPickerLabels((key) => key);
 
 const TEST_MODEL_PICKER_RUNTIME: ModelPickerRuntime = {
   resolveModelDisplayTitle: ({ modelId, catalogDisplayName }) => catalogDisplayName ?? modelId,
 };
 
-beforeAll(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  if (typeof globalThis.PointerEvent === "undefined") {
-    globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
-  }
-});
-
 describe("Composer keyboard behavior", () => {
-  let host: HTMLDivElement | null = null;
-  let root: Root | null = null;
-
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    host?.remove();
-    host = null;
-  });
-
-  function renderTree(element: ReactElement): HTMLDivElement {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => {
-      root?.render(element);
-    });
-    return host;
-  }
-
   it("restores trigger focus on Escape in ComposerAddContextMenu, but skips restoring when an action moves focus", async () => {
     const focusTarget = document.createElement("button");
     focusTarget.type = "button";
@@ -136,7 +28,7 @@ describe("Composer keyboard behavior", () => {
       const onInsertMention = vi.fn(() => {
         focusTarget.focus();
       });
-      const container = renderTree(
+      const container = render(
         <TooltipProvider>
           <ComposerLabelsProvider value={TEST_COMPOSER_LABELS}>
             <ComposerAddContextMenu
@@ -150,7 +42,7 @@ describe("Composer keyboard behavior", () => {
       );
 
       const trigger = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Add Context"]',
+        `button[aria-label="${TEST_COMPOSER_LABELS.addContext}"]`,
       )!;
       act(() => {
         trigger.focus();
@@ -174,7 +66,7 @@ describe("Composer keyboard behavior", () => {
         trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
       const items = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-      const mentionsItem = items.find((item) => item.textContent?.includes("Mentions"));
+      const mentionsItem = items.find((item) => item.textContent === TEST_COMPOSER_LABELS.mentions);
       expect(mentionsItem).toBeDefined();
 
       act(() => {
@@ -192,7 +84,7 @@ describe("Composer keyboard behavior", () => {
 
   it("submits on Enter while protecting Alt+Enter and IME composition", () => {
     const onSubmit = vi.fn();
-    const container = renderTree(
+    const container = render(
       <TooltipProvider>
         <ModelPickerRuntimeProvider value={TEST_MODEL_PICKER_RUNTIME}>
           <ModelPickerLabelsProvider value={TEST_MODEL_PICKER_LABELS}>

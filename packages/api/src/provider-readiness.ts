@@ -31,16 +31,8 @@ export type ProviderModelReadinessResult =
       unavailableDetail?: string;
     };
 
-/**
- * Single canonical readiness rule shared by Workbench send gate, background preflight
- * (Automation/Dream), Daemon runtime binding, and ACP session auth.
- *
- * A model is ready iff:
- * 1. `modelRef` names a non-empty `providerId` and `name`.
- * 2. The target provider instance exists and declares that model.
- * 3. The instance is enabled and its inspected status is `"ready"`.
- * 4. Registry reports `credentialsConfigured === true` (which is `true` for providers with
- *    zero required credential slots).
+/** The send gate, background jobs, daemon and ACP share this policy.
+ * The registry counts providers without required credential slots as configured.
  */
 export function evaluateProviderModelReadiness(
   instances: readonly ProviderModelReadinessInput[],

@@ -2,11 +2,11 @@
 
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from "lexical";
-import { act, useEffect, useRef, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { ThreadSidebarShell } from "./chrome/thread-sidebar-shell.js";
 import { WorkspaceDisplayLabel } from "./chrome/workspace-display-label.js";
 import { ElementChip, FileSnippetChip, PrDiffChip } from "./composer/chips/attachment-chips.js";
@@ -26,56 +26,9 @@ import { junctionResizeCursor } from "./resize-cursor.js";
 import { ScrollArea } from "./scroll-area.js";
 import { Toaster } from "./sonner.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
-  window.matchMedia = (query: string) =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-}
-
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class ResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
-function render(element: ReactElement): HTMLDivElement {
-  if (!container) {
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  }
-  act(() => {
-    root?.render(element);
-  });
-  return container;
-}
-
 afterEach(() => {
   toast.dismiss();
   document.documentElement.removeAttribute("dir");
-  if (root) {
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  container?.remove();
-  container = null;
   for (const style of document.head.querySelectorAll("style")) {
     style.remove();
   }

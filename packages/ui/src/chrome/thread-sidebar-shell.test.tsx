@@ -1,43 +1,18 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 import { THREAD_SIDEBAR_MIN_WIDTH_PX } from "./chrome-tokens.js";
 import { ThreadSidebarShell } from "./thread-sidebar-shell.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
 afterEach(() => {
-  vi.unstubAllGlobals();
-  if (root) {
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  container?.remove();
-  container = null;
   for (const style of document.head.querySelectorAll("style")) {
     style.remove();
   }
 });
-
-function renderShell(element: React.ReactElement) {
-  if (!container) {
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  }
-  act(() => {
-    root?.render(element);
-  });
-}
 
 describe("ThreadSidebarShell SSR hydration parity", () => {
   it("keeps server and mobile markup identical before hydration", () => {
@@ -67,7 +42,7 @@ describe("ThreadSidebarShell resize handle", () => {
     const onWidthChange = vi.fn();
     const onWidthCommit = vi.fn();
 
-    renderShell(
+    const container = render(
       <ThreadSidebarShell
         open
         widthPx={260}
@@ -81,7 +56,7 @@ describe("ThreadSidebarShell resize handle", () => {
       </ThreadSidebarShell>,
     );
 
-    const separator = container?.querySelector<HTMLElement>('[role="separator"]');
+    const separator = container.querySelector<HTMLElement>('[role="separator"]');
     expect(separator).not.toBeNull();
     expect(separator?.getAttribute("tabindex")).toBe("0");
     expect(separator?.getAttribute("aria-orientation")).toBe("vertical");
@@ -120,7 +95,7 @@ describe("ThreadSidebarShell resize handle", () => {
     const onWidthChange = vi.fn();
     const onWidthCommit = vi.fn();
 
-    renderShell(
+    const container = render(
       <ThreadSidebarShell
         open
         widthPx={260}
@@ -134,7 +109,7 @@ describe("ThreadSidebarShell resize handle", () => {
       </ThreadSidebarShell>,
     );
 
-    const separator = container?.querySelector<HTMLElement>('[role="separator"]');
+    const separator = container.querySelector<HTMLElement>('[role="separator"]');
     expect(separator).not.toBeNull();
     if (separator) {
       separator.setPointerCapture = vi.fn();
@@ -146,7 +121,7 @@ describe("ThreadSidebarShell resize handle", () => {
     });
     expect(document.head.querySelector("style")?.textContent).toContain("col-resize");
 
-    renderShell(
+    render(
       <ThreadSidebarShell
         open={false}
         widthPx={260}

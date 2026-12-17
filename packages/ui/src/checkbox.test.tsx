@@ -1,48 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { Checkbox } from "./checkbox.js";
-
-let container: HTMLDivElement;
-let root: Root;
-
-function renderIntoContainer(element: React.ReactNode): void {
-  act(() => {
-    root.render(element);
-  });
-}
-
-beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-  vi.unstubAllGlobals();
-  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
-});
 
 describe("Checkbox", () => {
   it("advances an indeterminate checkbox to checked and unchecked on successive clicks", () => {
     const onCheckedChange = vi.fn();
-    renderIntoContainer(
+    const container = render(
       <Checkbox
         defaultChecked="indeterminate"
         onCheckedChange={onCheckedChange}
@@ -50,7 +17,7 @@ describe("Checkbox", () => {
       />,
     );
 
-    const checkbox = container.querySelector<HTMLButtonElement>('[data-slot="checkbox"]')!;
+    const checkbox = container.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
     expect(checkbox.getAttribute("aria-checked")).toBe("mixed");
 
     act(() => {

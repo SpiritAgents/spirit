@@ -1,28 +1,11 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 import { SessionChromeBreadcrumb } from "./session-chrome-breadcrumb.js";
 import { SessionListRow } from "./thread-sidebar-primitives.js";
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-});
 
 type RenderTarget = {
   name: string;
@@ -30,45 +13,41 @@ type RenderTarget = {
     renaming: boolean;
     onRenameCommit: () => void;
     onRenameCancel: () => void;
-  }): void;
+  }): HTMLDivElement;
 };
 
 const TARGETS: readonly RenderTarget[] = [
   {
     name: "SessionChromeBreadcrumb",
     render({ renaming, onRenameCommit, onRenameCancel }) {
-      act(() => {
-        root.render(
-          <SessionChromeBreadcrumb
-            sessionTitle="Thread Alpha"
-            renaming={renaming}
-            renameValue="Renamed Thread"
-            onRenameCommit={onRenameCommit}
-            onRenameCancel={onRenameCancel}
-          />,
-        );
-      });
+      return render(
+        <SessionChromeBreadcrumb
+          sessionTitle="Thread Alpha"
+          renaming={renaming}
+          renameValue="Renamed Thread"
+          onRenameCommit={onRenameCommit}
+          onRenameCancel={onRenameCancel}
+        />,
+      );
     },
   },
   {
     name: "SessionListRow",
     render({ renaming, onRenameCommit, onRenameCancel }) {
-      act(() => {
-        root.render(
-          <SessionListRow
-            sessionKey="session-1"
-            displayName="Thread Alpha"
-            nested={false}
-            selected={false}
-            labels={{ running: "Running", blocked: "Blocked", completed: "Completed" }}
-            onSelect={vi.fn()}
-            renaming={renaming}
-            renameValue="Renamed Thread"
-            onRenameCommit={onRenameCommit}
-            onRenameCancel={onRenameCancel}
-          />,
-        );
-      });
+      return render(
+        <SessionListRow
+          sessionKey="session-1"
+          displayName="Thread Alpha"
+          nested={false}
+          selected={false}
+          labels={{ running: "Running", blocked: "Blocked", completed: "Completed" }}
+          onSelect={vi.fn()}
+          renaming={renaming}
+          renameValue="Renamed Thread"
+          onRenameCommit={onRenameCommit}
+          onRenameCancel={onRenameCancel}
+        />,
+      );
     },
   },
 ];
@@ -95,7 +74,7 @@ describe.each(TARGETS)("$name rename input", (target) => {
   it("ignores Enter while IME composition is active (isComposing or keyCode 229)", () => {
     const onRenameCommit = vi.fn();
     const onRenameCancel = vi.fn();
-    target.render({ renaming: true, onRenameCommit, onRenameCancel });
+    const container = target.render({ renaming: true, onRenameCommit, onRenameCancel });
 
     const input = container.querySelector<HTMLInputElement>("input")!;
     expect(input).toBeTruthy();
@@ -125,7 +104,7 @@ describe.each(TARGETS)("$name rename input", (target) => {
   it("suppresses onBlur commit after Escape cancel and resets for subsequent rename sessions", () => {
     const onRenameCommit = vi.fn();
     const onRenameCancel = vi.fn();
-    target.render({ renaming: true, onRenameCommit, onRenameCancel });
+    const container = target.render({ renaming: true, onRenameCommit, onRenameCancel });
 
     const input = container.querySelector<HTMLInputElement>("input")!;
     const escapeEvent = dispatchKeyDown(input, { key: "Escape" });

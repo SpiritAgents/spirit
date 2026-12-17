@@ -1,40 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "./test/render.js";
 import { AlertDialog } from "./alert-dialog.js";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
-afterEach(() => {
-  if (root) {
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  container?.remove();
-  container = null;
-});
-
-function renderAlertDialog(element: React.ReactElement) {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root?.render(element);
-  });
-}
 
 describe("AlertDialog", () => {
   it("focuses the Cancel button by default for destructive dialogs and refuses bare Enter confirmation", () => {
     const onConfirm = vi.fn();
-    renderAlertDialog(
+    render(
       <AlertDialog
         open
         onOpenChange={() => {}}
@@ -73,7 +48,7 @@ describe("AlertDialog", () => {
 
   it("focuses the confirm button for non-destructive dialogs and guards content Enter against modifier keys", () => {
     const onConfirm = vi.fn();
-    renderAlertDialog(
+    render(
       <AlertDialog
         open
         onOpenChange={() => {}}

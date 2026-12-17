@@ -41,7 +41,6 @@ function createTestI18n() {
       "en-US": {
         translation: {
           seeMore: "See {{names}} and {{count}} more",
-          connect: "Connect {{provider}}",
         },
       },
     },
@@ -52,50 +51,40 @@ function createTestI18n() {
 test("cjkSpacingPlugin spaces only CJK/Latin-or-digit-or-path boundaries in zh-Hans-CN and ja", () => {
   const i18n = createTestI18n();
 
-  assert.equal(
-    i18n.t("seeMore", { names: "小米、智谱 AI、自定义", count: 29 }),
-    "查看小米、智谱 AI、自定义及另外 29 个",
-  );
-  assert.equal(
-    i18n.t("seeMore", { names: "OpenAI、Anthropic", count: 29 }),
-    "查看 OpenAI、Anthropic 及另外 29 个",
-  );
-  assert.equal(
-    i18n.t("seeMore", { names: "小米、智谱 AI", count: 29 }),
-    "查看小米、智谱 AI 及另外 29 个",
-  );
-  assert.equal(
-    i18n.t("seeMore", { names: "OpenAI、小米", count: 29 }),
-    "查看 OpenAI、小米及另外 29 个",
-  );
-  assert.equal(i18n.t("connect", { provider: "阿里云" }), "连接阿里云");
-  assert.equal(i18n.t("connect", { provider: "OpenAI" }), "连接 OpenAI");
+  for (const [names, expected] of [
+    ["本地、自定义", "查看本地、自定义及另外 29 个"],
+    ["Alpha、Beta", "查看 Alpha、Beta 及另外 29 个"],
+    ["本地、Alpha", "查看本地、Alpha 及另外 29 个"],
+    ["Alpha、本地", "查看 Alpha、本地及另外 29 个"],
+  ]) {
+    assert.equal(i18n.t("seeMore", { names, count: 29 }), expected);
+  }
   assert.equal(i18n.t("deleteFile", { path: "/etc/hosts" }), "是否允许 Spirit 删除 /etc/hosts？");
   assert.equal(i18n.t("deleteFile", { path: "说明.md" }), "是否允许 Spirit 删除说明.md？");
   assert.equal(i18n.t("shell", { reason: "列出目录" }), "是否允许 Spirit 列出目录？");
   assert.equal(i18n.t("shell", { reason: "list files" }), "是否允许 Spirit list files？");
   assert.equal(i18n.t("defaultRule"), "默认 .spirit/AGENTS.md");
-  assert.equal(i18n.t("quoted", { name: "OpenAI" }), "删除“OpenAI”？");
-  assert.equal(i18n.t("quoted", { name: "小米" }), "删除“小米”？");
+  assert.equal(i18n.t("quoted", { name: "Alpha" }), "删除“Alpha”？");
+  assert.equal(i18n.t("quoted", { name: "本地" }), "删除“本地”？");
 
   assert.equal(
-    i18n.t("seeMore", { lng: "ja", names: "小米、智譜 AI、カスタム", count: 29 }),
-    "小米、智譜 AI、カスタムと他 29 件を表示",
+    i18n.t("seeMore", { lng: "ja", names: "ローカル、カスタム", count: 29 }),
+    "ローカル、カスタムと他 29 件を表示",
   );
   assert.equal(
-    i18n.t("seeMore", { lng: "ja", names: "OpenAI、Anthropic", count: 29 }),
-    "OpenAI、Anthropic と他 29 件を表示",
+    i18n.t("seeMore", { lng: "ja", names: "Alpha、Beta", count: 29 }),
+    "Alpha、Beta と他 29 件を表示",
   );
-  assert.equal(i18n.t("connect", { lng: "ja", provider: "アリババ" }), "アリババに接続");
-  assert.equal(i18n.t("connect", { lng: "ja", provider: "OpenAI" }), "OpenAI に接続");
+  assert.equal(i18n.t("connect", { lng: "ja", provider: "ローカル" }), "ローカルに接続");
+  assert.equal(i18n.t("connect", { lng: "ja", provider: "Alpha" }), "Alpha に接続");
 });
 
 test("cjkSpacingPlugin preserves Korean particle attachments and Latin templates", () => {
   const i18n = createTestI18n();
 
   assert.equal(
-    i18n.t("seeMore", { lng: "ko", names: "샤오미, 지푸 AI, 사용자 지정", count: 29 }),
-    "샤오미, 지푸 AI, 사용자 지정 외 29개 보기",
+    i18n.t("seeMore", { lng: "ko", names: "로컬, 사용자 지정", count: 29 }),
+    "로컬, 사용자 지정 외 29개 보기",
   );
   assert.equal(i18n.t("particle", { lng: "ko" }), "시스템 트레이에 Spirit을 표시합니다.");
   assert.equal(
@@ -103,8 +92,8 @@ test("cjkSpacingPlugin preserves Korean particle attachments and Latin templates
     "브랜치 main에 열린 끌어오기 요청이 없습니다.",
   );
   assert.equal(
-    i18n.t("seeMore", { lng: "en-US", names: "Xiaomi, Zhipu AI, Custom", count: 29 }),
-    "See Xiaomi, Zhipu AI, Custom and 29 more",
+    i18n.t("seeMore", { lng: "en-US", names: "Local, Custom", count: 29 }),
+    "See Local, Custom and 29 more",
   );
 });
 
@@ -115,5 +104,5 @@ test("cjkSpacingPlugin keeps missing placeholders and literal brace values verba
   assert.equal(i18n.t("nested", { value: "{{product.name}}/$&" }), "结果：{{product.name}}/$&");
 
   installCjkInterpolationSpacing(i18n);
-  assert.equal(i18n.t("connect", { provider: "OpenAI" }), "连接 OpenAI");
+  assert.equal(i18n.t("connect", { provider: "Alpha" }), "连接 Alpha");
 });

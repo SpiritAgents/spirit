@@ -1,24 +1,12 @@
 /** @vitest-environment jsdom */
 
 import { act, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { render } from "./test/render.js";
 import { DropdownMenuCheckboxItem, DropdownMenuItem } from "./dropdown-menu.js";
 import { FilteredOverlayMenu, FilteredOverlayMenuTrigger } from "./filtered-overlay-menu.js";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-const originalMatchMedia = window.matchMedia;
-
-let container: HTMLDivElement;
-let root: Root;
-
-function renderIntoContainer(element: React.ReactNode): void {
-  act(() => {
-    root.render(element);
-  });
-}
 
 async function flushFocusScope(): Promise<void> {
   await act(async () => {
@@ -37,43 +25,6 @@ function dispatchKeyDown(target: EventTarget, key: string): KeyboardEvent {
   });
   return event;
 }
-
-beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  window.matchMedia = vi.fn().mockReturnValue({
-    matches: false,
-    media: "",
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  });
-});
-
-afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-  window.matchMedia = originalMatchMedia;
-  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
-});
 
 describe("FilteredOverlayMenu keyboard accessibility", () => {
   it("restores focus to the trigger on Escape and item selection, and honors explicit onCloseAutoFocus", async () => {
@@ -107,7 +58,7 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
       );
     }
 
-    renderIntoContainer(<ControlledMenu key="escape" />);
+    const container = render(<ControlledMenu key="escape" />);
     const trigger1 = container.querySelector("button") as HTMLButtonElement;
     const filterInput1 = document.querySelector<HTMLInputElement>(
       'input[placeholder="Filter items"]',
@@ -121,7 +72,7 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger1);
 
-    renderIntoContainer(<ControlledMenu key="select" />);
+    render(<ControlledMenu key="select" />);
     const trigger2 = container.querySelector("button") as HTMLButtonElement;
     const firstItem = document.querySelector<HTMLElement>('[role="menuitem"]')!;
     act(() => {
@@ -137,7 +88,7 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     document.body.appendChild(externalTarget);
 
     try {
-      renderIntoContainer(<ControlledMenu key="custom" customCloseFocus={externalTarget} />);
+      render(<ControlledMenu key="custom" customCloseFocus={externalTarget} />);
       const filterInput3 = document.querySelector<HTMLInputElement>(
         'input[placeholder="Filter items"]',
       )!;
@@ -153,7 +104,7 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
   });
 
   it("navigates menuitem, menuitemcheckbox, and menuitemradio entries and skips disabled items when filtered", () => {
-    renderIntoContainer(
+    render(
       <FilteredOverlayMenu
         open
         filterValue=""
@@ -207,7 +158,7 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
   });
 
   it("delegates ArrowUp and ArrowDown to Radix when filter is hidden, including checkbox and footer items", async () => {
-    renderIntoContainer(
+    render(
       <FilteredOverlayMenu
         open
         trigger={

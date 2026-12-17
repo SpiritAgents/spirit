@@ -1,9 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { render } from "../test/render.js";
 import { SessionListRow, type SessionListRowProps } from "./thread-sidebar-primitives.js";
 
 const TEST_LABELS = {
@@ -12,37 +11,18 @@ const TEST_LABELS = {
   completed: "Completed",
 };
 
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-});
-
 function renderRow(overrides: Partial<SessionListRowProps> = {}) {
-  act(() => {
-    root.render(
-      <SessionListRow
-        sessionKey="session-1"
-        displayName="Thread Alpha"
-        nested={false}
-        selected={false}
-        labels={TEST_LABELS}
-        onSelect={vi.fn()}
-        {...overrides}
-      />,
-    );
-  });
+  return render(
+    <SessionListRow
+      sessionKey="session-1"
+      displayName="Thread Alpha"
+      nested={false}
+      selected={false}
+      labels={TEST_LABELS}
+      onSelect={vi.fn()}
+      {...overrides}
+    />,
+  );
 }
 
 describe("SessionListRow status indicator accessibility", () => {
@@ -52,7 +32,7 @@ describe("SessionListRow status indicator accessibility", () => {
       [{ isBlocked: true }, TEST_LABELS.blocked],
       [{ showCompletedUnseen: true }, TEST_LABELS.completed],
     ] as const) {
-      renderRow(props);
+      const container = renderRow(props);
       const button = container.querySelector("button")!;
       expect(button.getAttribute("aria-label")).toBe(`Thread Alpha, ${label}`);
       const status = button.querySelector('[role="status"]');
@@ -60,7 +40,7 @@ describe("SessionListRow status indicator accessibility", () => {
       expect(status?.closest('[aria-hidden="true"]')).toBeNull();
     }
 
-    renderRow({ nested: true, selected: true, isBlocked: true });
+    const container = renderRow({ nested: true, selected: true, isBlocked: true });
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.querySelector("button")?.getAttribute("aria-label")).toBeNull();
   });
