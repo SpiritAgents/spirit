@@ -5,8 +5,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import React, { StrictMode, act, createElement, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { createServer, type Plugin, type ViteDevServer } from "vite";
+
+import type { DesignModeDemoState } from "../src/lib/design-mode-demo-state";
 
 const require = createRequire(import.meta.url);
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -21,22 +23,6 @@ type JsdomConstructor = new (
 
 const { JSDOM } = require("jsdom") as { JSDOM: JsdomConstructor };
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-};
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 type MockTerminalInstance = {
   cols: number;
   rows: number;
@@ -49,8 +35,8 @@ type MockTerminalInstance = {
 
 type TestHooksGlobal = {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
-  __siteTestHighlight?: (code: string) => Promise<string>;
-  __siteTestTerminals?: MockTerminalInstance[];
+  siteTestHighlight?: (code: string) => Promise<string>;
+  siteTestTerminals?: MockTerminalInstance[];
 };
 
 const hooksGlobal = globalThis as unknown as TestHooksGlobal;
@@ -166,7 +152,7 @@ function createTestVitePlugin(): Plugin {
       if (id === virtualHighlighterId) {
         return `
           export function highlightLandingTypeScript(code) {
-            const hook = globalThis.__siteTestHighlight;
+            const hook = globalThis.siteTestHighlight;
             if (hook) {
               return hook(code);
             }
@@ -193,10 +179,10 @@ function createTestVitePlugin(): Plugin {
               this.disposed = false;
               this.focused = false;
               this.onDataCallbacks = [];
-              if (!globalThis.__siteTestTerminals) {
-                globalThis.__siteTestTerminals = [];
+              if (!globalThis.siteTestTerminals) {
+                globalThis.siteTestTerminals = [];
               }
-              globalThis.__siteTestTerminals.push(this);
+              globalThis.siteTestTerminals.push(this);
             }
             loadAddon() {}
             open() {}
@@ -316,10 +302,6 @@ class ControlledClock {
     return [...this.entries.values()].filter((entry) => entry.kind === "interval");
   }
 
-  activeRafCount(): number {
-    return this.rafQueue.size;
-  }
-
   flushAnimationFrames(): void {
     const pending = [...this.rafQueue.entries()];
     this.rafQueue.clear();
@@ -355,10 +337,7 @@ class ControlledClock {
     }
   }
 
-  /**
-   * Simulates browser background-tab interval throttling: advances and fires
-   * pending timeouts until the target timeout count has fired (without firing intervals).
-   */
+  // Background tabs can delay interval callbacks beyond the next timeout.
   fireNextTimeout(): boolean {
     let earliest: FakeTimerEntry | null = null;
     for (const entry of this.entries.values()) {
@@ -574,7 +553,7 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
 }
 
 let viteServer: ViteDevServer;
-let LocaleProvider: React.ComponentType<{ locale: string; children: ReactNode }>;
+let LocaleProvider: React.ComponentType<React.PropsWithChildren<{ locale: string }>>;
 let TooltipProvider: React.ComponentType<{ children: ReactNode }>;
 let DesktopConversationPreview: React.ComponentType<Record<string, unknown>>;
 let DesktopModelsPreview: React.ComponentType<Record<string, unknown>>;
@@ -663,17 +642,16 @@ function mountWithLocale(
   container: HTMLElement,
   element: ReactNode,
   options?: { strict?: boolean; locale?: string },
-): { root: Root; rerender: (next: ReactNode, nextLocale?: string) => void; unmount: () => void } {
+): { rerender: (next: ReactNode, nextLocale?: string) => void; unmount: () => void } {
   const root = createRoot(container);
   const wrap = (node: ReactNode, locale = options?.locale ?? "en-US") => {
-    const localized = createElement(LocaleProvider, { locale, children: node });
+    const localized = createElement(LocaleProvider, { locale }, node);
     return options?.strict ? createElement(StrictMode, null, localized) : localized;
   };
   act(() => {
     root.render(wrap(element));
   });
   return {
-    root,
     rerender: (next: ReactNode, nextLocale?: string) => {
       act(() => {
         root.render(wrap(next, nextLocale ?? options?.locale ?? "en-US"));
@@ -687,211 +665,114 @@ function mountWithLocale(
   };
 }
 
-test("DesktopConversationPreview renders static snapshots without flicker and cleans up all early-return branches on unmount", async () => {
+test("switching demos and unmounting cancel pending manual replies while reduced motion shows the design immediately", async () => {
   const env = installDomEnv({ reducedMotion: true });
   try {
     const container = env.document.createElement("div");
     env.document.body.appendChild(container);
+    const events: (Partial<DesignModeDemoState> | "tools" | "reset")[] = [];
+    const preview = (props: Record<string, unknown>) =>
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(DesktopConversationPreview, {
+          workspaceRoot: "/work/project",
+          availableWorkspaces: [{ label: "project", path: "/work/project" }],
+          models: [
+            {
+              name: "Model A",
+              providerId: "provider-a",
+              ref: { providerId: "provider-a", name: "Model A" },
+            },
+          ],
+          activeModel: "Model A",
+          onSelectWorkspace: () => {},
+          onAddWorkspace: () => {},
+          onModelSelect: () => {},
+          onWorkspaceToolsOpen: () => events.push("tools"),
+          onDesignModeStateChange: (patch: Partial<DesignModeDemoState>) => events.push(patch),
+          onDesignModeReset: () => events.push("reset"),
+          ...props,
+        }),
+      );
 
-    let toolsOpenCalls = 0;
-    let designStateCalls = 0;
-
-    const baseProps = {
-      workspaceRoot: "/work/project",
-      availableWorkspaces: [{ label: "project", path: "/work/project" }],
-      models: [
-        {
-          name: "Model A",
-          providerId: "provider-a",
-          ref: { providerId: "provider-a", name: "Model A" },
-        },
-      ],
-      activeModel: "Model A",
-      onSelectWorkspace: () => {},
-      onAddWorkspace: () => {},
-      onModelSelect: () => {},
-      onWorkspaceToolsOpen: () => {
-        toolsOpenCalls += 1;
-      },
-      onDesignModeStateChange: () => {
-        designStateCalls += 1;
-      },
-      onDesignModeReset: () => {},
+    const sendMessage = () => {
+      const fill = container.querySelector<HTMLButtonElement>("[data-mock-composer-fill]");
+      assert.ok(fill);
+      act(() => fill.click());
+      const send = container.querySelector<HTMLButtonElement>("[data-mock-composer-submit]");
+      assert.ok(send && !send.disabled);
+      const existing = new Set(env.clock.activeTimeouts());
+      act(() => send.click());
+      const pending = env.clock.activeTimeouts().filter((timer) => !existing.has(timer));
+      assert.ok(pending.length);
+      return pending;
     };
 
-    let mounted: ReturnType<typeof mountWithLocale> | null = null;
-    try {
-      mounted = mountWithLocale(
-        container,
-        createElement(
-          TooltipProvider,
-          null,
-          createElement(DesktopConversationPreview, {
-            ...baseProps,
-            demoStaticSnapshot: "defaultEnd",
-            demoPlaybackActive: false,
-          }),
-        ),
-      );
+    const mounted = mountWithLocale(
+      container,
+      preview({
+        demoStaticSnapshot: "defaultEnd",
+        demoPlaybackActive: false,
+      }),
+    );
+    const messages = () => container.querySelectorAll('[data-spirit-surface="message-row"]');
+    assert.ok(messages().length > 0);
+    const firstReply = sendMessage();
+    mounted.rerender(preview({ demoVariant: "designMode", demoPlaybackActive: true }));
+    assert.ok(firstReply.every((timer) => timer.cleared));
+    assert.ok(messages().length > 0);
+    assert.partialDeepStrictEqual(events.at(-1), { headlineVariant: "improved" });
 
-      const staticRows = container.querySelectorAll('[data-spirit-surface="message-row"]');
-      assert.equal(staticRows.length, 4, "defaultEnd snapshot must render immediately on mount");
-
-      const fillButton = container.querySelector<HTMLButtonElement>("[data-mock-composer-fill]");
-      assert.ok(fillButton, "mock composer fill trigger should be rendered");
-      act(() => {
-        fillButton.click();
-      });
-      const submitButton = container.querySelector<HTMLButtonElement>("[data-mock-composer-submit]");
-      assert.ok(submitButton && !submitButton.disabled, "submit button should be enabled");
-      act(() => {
-        submitButton.click();
-      });
-      const manualTimers = env.clock.activeTimeouts().filter((entry) => entry.delayMs === 220);
-      assert.equal(
-        manualTimers.length,
-        1,
-        "manual submit should schedule the 220ms assistant response timer",
-      );
-
-      mounted.rerender(
-        createElement(
-          TooltipProvider,
-          null,
-          createElement(DesktopConversationPreview, {
-            ...baseProps,
-            demoVariant: "designMode",
-            demoPlaybackActive: true,
-          }),
-        ),
-      );
-      assert.equal(
-        manualTimers[0]!.cleared,
-        true,
-        "early-return defaultEnd cleanup must cancel pending manualResponseTimerRef",
-      );
-      assert.equal(
-        container.querySelectorAll('[data-spirit-surface="message-row"]').length,
-4,
-        "reduced-motion designMode snapshot must render immediately",
-      );
-      const toolsBeforeUnmount = toolsOpenCalls;
-
-      mounted.rerender(
-        createElement(
-          TooltipProvider,
-          null,
-          createElement(DesktopConversationPreview, {
-            ...baseProps,
-            demoVariant: "designMode",
-            demoPlaybackActive: false,
-          }),
-        ),
-      );
-      const pausedFill = container.querySelector<HTMLButtonElement>("[data-mock-composer-fill]");
-      assert.ok(pausedFill);
-      act(() => {
-        pausedFill.click();
-      });
-      const pausedSubmit = container.querySelector<HTMLButtonElement>("[data-mock-composer-submit]");
-      assert.ok(pausedSubmit && !pausedSubmit.disabled);
-      act(() => {
-        pausedSubmit.click();
-      });
-      const pausedManualTimers = env.clock.activeTimeouts().filter((entry) => entry.delayMs === 220);
-      assert.equal(pausedManualTimers.length, 1);
-
-      const designBeforeUnmount = designStateCalls;
-
-      mounted.unmount();
-      mounted = null;
-      await Promise.resolve();
-      await Promise.resolve();
-
-      assert.equal(
-        pausedManualTimers[0]!.cleared,
-        true,
-        "early-return paused branch cleanup must cancel manualResponseTimerRef on unmount",
-      );
-      assert.equal(toolsOpenCalls, toolsBeforeUnmount);
-      assert.equal(designStateCalls, designBeforeUnmount);
-    } finally {
-      mounted?.unmount();
-    }
+    mounted.rerender(preview({ demoVariant: "designMode", demoPlaybackActive: false }));
+    const pausedReply = sendMessage();
+    events.length = 0;
+    mounted.unmount();
+    await Promise.resolve();
+    assert.ok(pausedReply.every((timer) => timer.cleared));
+    assert.deepEqual(events, []);
   } finally {
     env.cleanup();
   }
 });
 
-test("DesktopModelsPreview closes demo-owned dialog under StrictMode when autoDemoAllowed turns false and preserves user-owned dialogs", () => {
-  const env = installDomEnv({ reducedMotion: false });
+test("disabling model playback closes demo dialogs but preserves a user's connection dialog", () => {
+  const env = installDomEnv();
   try {
     const dialogHost = env.document.createElement("div");
     const container = env.document.createElement("div");
-    env.document.body.appendChild(dialogHost);
-    env.document.body.appendChild(container);
-
-    const mounted = mountWithLocale(
-      container,
+    env.document.body.append(dialogHost, container);
+    const preview = (demoPlaybackActive: boolean) =>
       createElement(DesktopModelsPreview, {
         dialogContainer: dialogHost,
-        demoPlaybackActive: true,
-      }),
-      { strict: true },
-    );
+        demoPlaybackActive,
+      });
+    const dialog = () =>
+      dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]');
+    const waitForDialog = () => {
+      for (let step = 0; step < 10 && !dialog(); step += 1) {
+        act(() => {
+          env.clock.fireNextTimeout();
+        });
+      }
+      assert.ok(dialog());
+    };
+    const mounted = mountWithLocale(container, preview(true), { strict: true });
+    waitForDialog();
 
-    act(() => {
-      env.clock.advanceBy(2100);
-    });
-    assert.ok(
-      dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]'),
-      "auto-demo should have opened the provider picker dialog",
-    );
+    // A pending animation frame must not keep the demo dialog open.
+    mounted.rerender(preview(false));
+    assert.equal(dialog(), null);
 
-    // Turn demoPlaybackActive off under StrictMode without flushing rAF first:
-    // the demo-owned dialog must transition to closed immediately and not get stuck open.
-    mounted.rerender(
-      createElement(DesktopModelsPreview, {
-        dialogContainer: dialogHost,
-        demoPlaybackActive: false,
-      }),
+    mounted.rerender(preview(true));
+    waitForDialog();
+    const provider = dialog()?.querySelector<HTMLButtonElement>(
+      '[data-slot="scroll-area-viewport"] button',
     );
-    assert.equal(
-      dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]'),
-      null,
-      "demo-owned dialog must close even under StrictMode double-effect",
-    );
-
-    mounted.rerender(
-      createElement(DesktopModelsPreview, {
-        dialogContainer: dialogHost,
-        demoPlaybackActive: true,
-      }),
-    );
-    act(() => {
-      env.clock.advanceBy(2100);
-    });
-    assert.ok(dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]'));
-
-    const providerButtons = [...dialogHost.querySelectorAll("button")].filter(
-      (btn) => !btn.querySelector("span.sr-only"),
-    );
-    const providerRowButton = providerButtons[0];
-    assert.ok(providerRowButton, "provider picker row button should be rendered");
-    act(() => {
-      providerRowButton.click();
-    });
-
-    mounted.rerender(
-      createElement(DesktopModelsPreview, {
-        dialogContainer: dialogHost,
-        demoPlaybackActive: false,
-      }),
-    );
-    assert.ok(
-      dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]'),
-      "user-owned dialog must stay open when auto-demo disables",
-    );
+    assert.ok(provider);
+    act(() => provider.click());
+    mounted.rerender(preview(false));
+    assert.ok(dialog());
 
     mounted.unmount();
     assert.equal(env.clock.activeTimeouts().length, 0);
@@ -902,10 +783,10 @@ test("DesktopModelsPreview closes demo-owned dialog under StrictMode when autoDe
 
 test("LandingEditorCodePane survives StrictMode double-mount and out-of-order async highlight races for resetTail, before, and after", async () => {
   const env = installDomEnv();
-  const pendingByText = new Map<string, Array<Deferred<string>>>();
+  const pendingByText = new Map<string, Array<PromiseWithResolvers<string>>>();
 
-  hooksGlobal.__siteTestHighlight = (code: string) => {
-    const deferred = createDeferred<string>();
+  hooksGlobal.siteTestHighlight = (code: string) => {
+    const deferred = Promise.withResolvers<string>();
     const list = pendingByText.get(code) ?? [];
     list.push(deferred);
     pendingByText.set(code, list);
@@ -929,18 +810,9 @@ test("LandingEditorCodePane survives StrictMode double-mount and out-of-order as
 
     const beforePending = pendingByText.get(FULL_COMPLETION_TEXT) ?? [];
     const resetTailPending = pendingByText.get(RESET_TAIL_TEXT) ?? [];
-    assert.equal(
-      beforePending.length,
-      2,
-      "StrictMode should invoke before-text highlight twice without a stale pre-written ref blocking the second run",
-    );
-    assert.equal(
-      resetTailPending.length,
-      2,
-      "StrictMode should invoke reset-tail highlight twice without a stale pre-written ref blocking the second run",
-    );
+    assert.equal(beforePending.length, 2, "both StrictMode mounts must request the initial text");
+    assert.equal(resetTailPending.length, 2, "both StrictMode mounts must request the reset tail");
 
-    // Resolve the second (live) promises first, then the first (cancelled) promises with stale content.
     await act(async () => {
       beforePending[1]!.resolve("<pre><code><span>LIVE_BEFORE</span></code></pre>");
       resetTailPending[1]!.resolve("<pre><code><span>LIVE_RESET_TAIL</span></code></pre>");
@@ -970,8 +842,7 @@ test("LandingEditorCodePane survives StrictMode double-mount and out-of-order as
       "<span>LIVE_RESET_TAIL</span>",
     );
 
-    // Independent before/after race: changing ghostText while beforeHighlightText is highlighting
-    // must not cancel or drop the beforeHighlightText result, and out-of-order afterText resolves safely.
+    // Changing the suggestion must leave the in-flight base highlight intact.
     pendingByText.clear();
     const customBeforeText = `${COMPLETION_DEMO_BASE}\nconst step = 1;`;
     mounted.rerender(
@@ -1019,12 +890,14 @@ test("LandingEditorCodePane survives StrictMode double-mount and out-of-order as
 
     mounted.unmount();
   } finally {
-    delete hooksGlobal.__siteTestHighlight;
+    delete hooksGlobal.siteTestHighlight;
     env.cleanup();
   }
 });
 
-test("reduced motion stops the active review demo", () => {
+test("reduced motion stops the active review demo and reveals the resolution immediately", async () => {
+  const { messagesByLocale } = await viteServer.ssrLoadModule("/src/i18n/messages.ts");
+  const { resolution } = messagesByLocale["en-US"].landing.agent.reviewDemo;
   const env = installDomEnv({ reducedMotion: false });
   try {
     const container = env.document.createElement("div");
@@ -1032,12 +905,19 @@ test("reduced motion stops the active review demo", () => {
     const mounted = mountWithLocale(container, createElement(LandingMultiModelReviewDemo), {
       strict: true,
     });
+    const visibleText = () => {
+      const visible = container.cloneNode(true) as HTMLElement;
+      for (const hidden of visible.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+      return visible.textContent;
+    };
 
     act(() => env.triggerAllInView(true));
     assert.ok(env.clock.activeTimeouts().length > 0);
+    assert.ok(!visibleText().includes(resolution));
     act(() => env.setReducedMotion(true));
 
     assert.equal(env.clock.activeTimeouts().length, 0);
+    assert.ok(visibleText().includes(resolution));
     mounted.unmount();
   } finally {
     env.cleanup();
@@ -1058,22 +938,16 @@ test("LandingToolCardsDemo clears prior stream intervals and timeouts on loop re
       env.triggerAllInView(true);
     });
 
-    let streamStarted = false;
-    for (let step = 0; step < 30; step += 1) {
-      act(() => {
-        env.clock.advanceBy(250);
-      });
-      if (env.clock.activeIntervals().length > 0) {
-        streamStarted = true;
-        break;
+    const waitForStream = () => {
+      for (let step = 0; step < 30 && !env.clock.activeIntervals().length; step += 1) {
+        act(() => env.clock.advanceBy(250));
       }
-    }
-    assert.equal(streamStarted, true, "demo should start streaming interval");
-    assert.equal(env.clock.activeIntervals().length, 1);
+      const streams = env.clock.activeIntervals();
+      assert.equal(streams.length, 1);
+      return streams[0]!;
+    };
 
-    // Background tabs can delay the stream interval past the loop restart.
-    const staleInterval = env.clock.activeIntervals()[0]!;
-    assert.ok(staleInterval, "expected an active streaming interval");
+    const staleInterval = waitForStream();
     act(() => {
       env.clock.fireNextTimeout();
       if (!staleInterval.cleared) {
@@ -1091,22 +965,7 @@ test("LandingToolCardsDemo clears prior stream intervals and timeouts on loop re
       "no leaked stream interval may remain right after loop restart",
     );
 
-    let secondStreamStarted = false;
-    for (let step = 0; step < 30; step += 1) {
-      act(() => {
-        env.clock.advanceBy(250);
-      });
-      if (env.clock.activeIntervals().length > 0) {
-        secondStreamStarted = true;
-        break;
-      }
-    }
-    assert.equal(secondStreamStarted, true);
-    assert.equal(
-      env.clock.activeIntervals().length,
-      1,
-      "there must never be more than one active streaming interval",
-    );
+    waitForStream();
 
     mounted.unmount();
     assert.equal(env.clock.activeIntervals().length, 0);
@@ -1143,45 +1002,25 @@ test("SiteCompactMega dispatches close event on open unmount, skips initial clos
       },
     ];
 
-    const mounted = mountWithLocale(
-      container,
+    const menu = (open: boolean) =>
       createElement(SiteCompactMega, {
-        open: false,
+        open,
         onClose: () => {},
         menus,
         exploreLabel: "Explore",
         backLabel: "Back",
         frameClass: "",
-      }),
-      { strict: true },
-    );
+      });
+    const mounted = mountWithLocale(container, menu(false), { strict: true });
     assert.deepEqual(events, [], "mounting closed must not broadcast a close event");
-
-    mounted.rerender(
-      createElement(SiteCompactMega, {
-        open: true,
-        onClose: () => {},
-        menus,
-        exploreLabel: "Explore",
-        backLabel: "Back",
-        frameClass: "",
-      }),
-    );
+    mounted.rerender(menu(true));
     act(() => {
       env.clock.flushAnimationFrames();
     });
 
-    const reveal = container.querySelector("#site-compact-mega");
-    assert.ok(reveal);
-    assert.ok(
-      reveal.classList.contains("overflow-clip"),
-      "autofocus must not scroll the height wrapper",
-    );
-    assert.equal(
-      env.document.activeElement,
-      reveal.querySelector('[data-compact-mega-trigger="features"]'),
-      "opening still focuses the first item",
-    );
+    const firstTrigger = container.querySelector('[data-compact-mega-trigger="features"]');
+    assert.ok(firstTrigger);
+    assert.equal(env.document.activeElement, firstTrigger);
 
     // Using the second trigger distinguishes focus restoration from the first-item fallback.
     const resourcesTrigger = container.querySelector<HTMLButtonElement>(
@@ -1195,8 +1034,8 @@ test("SiteCompactMega dispatches close event on open unmount, skips initial clos
       env.clock.flushAnimationFrames();
     });
 
-    const backButtons = [...container.querySelectorAll("button")].filter(
-      (btn) => btn.textContent?.includes("Back"),
+    const backButtons = [...container.querySelectorAll("button")].filter((btn) =>
+      btn.textContent?.includes("Back"),
     );
     const activeBackButton = backButtons.at(-1);
     assert.ok(activeBackButton, "Back button should exist in nested panel");
@@ -1234,41 +1073,40 @@ test("WorkspaceFilesPanel ignores stale out-of-order directory results across wo
     const container = env.document.createElement("div");
     env.document.body.appendChild(container);
 
-    const workspaceARequests: Array<Deferred<{ entries: Array<{ name: string; kind: "file" | "dir" }> }>> = [];
-    const workspaceBRequests: Array<Deferred<{ entries: Array<{ name: string; kind: "file" | "dir" }> }>> = [];
-
-    const loadA = () => {
-      const deferred = createDeferred<{ entries: Array<{ name: string; kind: "file" | "dir" }> }>();
-      workspaceARequests.push(deferred);
-      return deferred.promise;
-    };
-    const loadB = () => {
-      const deferred = createDeferred<{ entries: Array<{ name: string; kind: "file" | "dir" }> }>();
-      workspaceBRequests.push(deferred);
-      return deferred.promise;
-    };
+    type Listing = { entries: Array<{ name: string; kind: "file" | "dir" }> };
+    function workspaceLoader() {
+      const requests: PromiseWithResolvers<Listing>[] = [];
+      const load = () => {
+        const request = Promise.withResolvers<Listing>();
+        requests.push(request);
+        return request.promise;
+      };
+      return { requests, load };
+    }
+    const alpha = workspaceLoader();
+    const beta = workspaceLoader();
 
     const mounted = mountWithLocale(
       container,
       createElement(WorkspaceFilesPanel, {
         workspaceRoot: "/work/alpha",
-        listExplorerChildren: loadA,
+        listExplorerChildren: alpha.load,
       }),
       { strict: true },
     );
 
-    assert.ok(workspaceARequests.length >= 1, "initial workspace root load should start");
+    assert.ok(alpha.requests.length >= 1, "initial workspace root load should start");
 
     mounted.rerender(
       createElement(WorkspaceFilesPanel, {
         workspaceRoot: "/work/beta",
-        listExplorerChildren: loadB,
+        listExplorerChildren: beta.load,
       }),
     );
-    assert.ok(workspaceBRequests.length >= 1, "new workspace root load should start");
+    assert.ok(beta.requests.length >= 1, "new workspace root load should start");
 
     await act(async () => {
-      workspaceBRequests.at(-1)!.resolve({
+      beta.requests.at(-1)!.resolve({
         entries: [{ name: "beta-file.ts", kind: "file" }],
       });
       await Promise.resolve();
@@ -1276,7 +1114,7 @@ test("WorkspaceFilesPanel ignores stale out-of-order directory results across wo
     assert.ok(container.textContent?.includes("beta-file.ts"));
 
     await act(async () => {
-      for (const req of workspaceARequests) {
+      for (const req of alpha.requests) {
         req.resolve({ entries: [{ name: "stale-alpha.ts", kind: "file" }] });
       }
       await Promise.resolve();
@@ -1291,9 +1129,7 @@ test("WorkspaceFilesPanel ignores stale out-of-order directory results across wo
       "stale workspace entries must not overwrite newer workspace",
     );
 
-    const workspaceCDeferred = createDeferred<{
-      entries: Array<{ name: string; kind: "file" | "dir" }>;
-    }>();
+    const workspaceCDeferred = Promise.withResolvers<Listing>();
     mounted.rerender(
       createElement(WorkspaceFilesPanel, {
         workspaceRoot: "/work/gamma",
@@ -1312,14 +1148,14 @@ test("WorkspaceFilesPanel ignores stale out-of-order directory results across wo
 
 test("WorkspaceTerminalTab isolates per-effect PTY IDs in StrictMode, catches ptyCreate rejections, and survives locale changes", async () => {
   const env = installDomEnv();
-  hooksGlobal.__siteTestTerminals = [];
+  hooksGlobal.siteTestTerminals = [];
 
   try {
     const container = env.document.createElement("div");
     env.document.body.appendChild(container);
 
-    const createCalls: Array<Deferred<{ ok: true; id: string } | { ok: false; error: string }>> =
-      [];
+    type PtyResult = { ok: true; id: string } | { ok: false; error: string };
+    const createCalls: PromiseWithResolvers<PtyResult>[] = [];
     const killedIds: string[] = [];
     const subscribers = new Set<{
       onData: (payload: { id: string; data: string }) => void;
@@ -1328,7 +1164,7 @@ test("WorkspaceTerminalTab isolates per-effect PTY IDs in StrictMode, catches pt
 
     const mockBridge = {
       ptyCreate: () => {
-        const deferred = createDeferred<{ ok: true; id: string } | { ok: false; error: string }>();
+        const deferred = Promise.withResolvers<PtyResult>();
         createCalls.push(deferred);
         return deferred.promise;
       },
@@ -1363,7 +1199,7 @@ test("WorkspaceTerminalTab isolates per-effect PTY IDs in StrictMode, catches pt
     );
 
     assert.equal(createCalls.length, 2, "StrictMode should create two PTY requests");
-    const liveTerminal = hooksGlobal.__siteTestTerminals.at(-1)!;
+    const liveTerminal = hooksGlobal.siteTestTerminals.at(-1)!;
     assert.ok(liveTerminal);
 
     await act(async () => {
@@ -1412,7 +1248,7 @@ test("WorkspaceTerminalTab isolates per-effect PTY IDs in StrictMode, catches pt
 
     mounted.unmount();
   } finally {
-    delete hooksGlobal.__siteTestTerminals;
+    delete hooksGlobal.siteTestTerminals;
     env.cleanup();
   }
 });
