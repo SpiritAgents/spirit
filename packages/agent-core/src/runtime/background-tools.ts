@@ -1,8 +1,4 @@
-import {
-  createToolExecutionTextOutput,
-  type LlmMessage,
-  type ToolExecutionHostUi,
-} from "../ports.js";
+import { createToolExecutionTextOutput, type LlmMessage } from "../ports.js";
 import { toolInputFromArgumentsJson } from "../hooks/integration.js";
 import { runPostToolUseSideEffects } from "../hooks/tool-hooks.js";
 import type { NestedAgentsNotification } from "../nested-agents.js";
@@ -21,7 +17,6 @@ import type {
   RuntimeCompletedManualToolCommandResult,
   RuntimeEvent,
   RuntimeTurnContext,
-  RuntimeTurnResult,
   ScheduleBackgroundToolExecutionOptions,
   StartBackgroundToolExecutionOptions,
   StartedBackgroundToolExecution,
@@ -62,16 +57,6 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
   };
   advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void;
   resolveTurnToolState(turn: RuntimeTurnContext<ToolRequest>, fallback: State): State;
-  completeTurn(
-    result: RuntimeTurnResult<State, ToolRequest>,
-    options?: { viaFinishTask?: boolean },
-  ): void;
-  consumeCodeModeFinishTaskResult(
-    outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-    state: State,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): RuntimeTurnResult<State, ToolRequest> | undefined;
   takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
   ): readonly NestedAgentsNotification[] | undefined;
@@ -343,7 +328,7 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     failed: pending.failed,
   });
 
-  let committed;
+  let continuationState: State;
   try {
     await runPostToolUseSideEffects(
       runtime,
@@ -358,36 +343,22 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       pending.failed,
     );
 
-    committed = await commitToolOutcome(
-      {
-        options: runtime.options,
-        historyStore: runtime.historyStore,
-        takeCodeModeNestedAgentsNotifications: (toolCallId) =>
-          runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
-        appendToolResultToState: (state, toolCallId, content) =>
-          runtime.options.appendToolResultMessage(state, toolCallId, content),
-        consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
-          runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+    continuationState = await commitToolOutcome(runtime, {
+      state: pending.state,
+      toolCallId: pending.toolCallId,
+      toolName: pending.toolName,
+      request: pending.request,
+      summaryText: pending.output.summaryText,
+      failed: pending.failed,
+      ...(pending.output.execution?.outputBudgetManaged === true
+        ? { outputBudgetManaged: true }
+        : {}),
+      buildNextState: () => {
+        const next = buildBackgroundToolContinuationState(runtime, pending.pendingUserInput);
+        runtime.advanceTurnToolState(pending.turn, next);
+        return next;
       },
-      {
-        state: pending.state,
-        toolCallId: pending.toolCallId,
-        toolName: pending.toolName,
-        request: pending.request,
-        summaryText: pending.output.summaryText,
-        failed: pending.failed,
-        ...(pending.output.execution?.outputBudgetManaged === true
-          ? { outputBudgetManaged: true }
-          : {}),
-        ...(pending.output.hostUi ? { hostUi: pending.output.hostUi } : {}),
-        turn: pending.turn,
-        buildNextState: () => {
-          const next = buildBackgroundToolContinuationState(runtime, pending.pendingUserInput);
-          runtime.advanceTurnToolState(pending.turn, next);
-          return next;
-        },
-      },
-    );
+    });
   } catch (error) {
     // On commit failure, release the slot so the finished execution is not re-committed on
     // the next poll; the result is lost either way, so surface the error unchanged.
@@ -395,14 +366,6 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       runtime.pendingBackgroundToolExecution = undefined;
     }
     throw error;
-  }
-
-  const continuationState = committed.state;
-  if (committed.kind === "finished-turn") {
-    runtime.pendingBackgroundToolExecution = undefined;
-    runtime.deferredBackgroundToolExecutions = [];
-    runtime.completeTurn(committed.result, { viaFinishTask: true });
-    return;
   }
 
   // Release the slot and hand off to the next deferred execution atomically (no await in

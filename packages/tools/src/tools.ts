@@ -46,7 +46,6 @@ import { executeCreateAutomation } from "./automation-tool.js";
 import {
   executeApplyPatch,
   executeCreateFile,
-  executeCreatePlan,
   executeDeleteFile,
   executeEditFile,
   executeReadFile,
@@ -58,7 +57,6 @@ import { executeGlob, executeLs, executeSearchFiles } from "./search-tools.js";
 import { ShellToolController } from "./shell-tool.js";
 import type { HostTodoToolStore, HostToolStorePorts } from "./stores.js";
 import {
-  createHostToolTextOutput,
   type HostAutomationCreateDefaults,
   type ToolServiceContext,
 } from "./tool-service-context.js";
@@ -240,8 +238,6 @@ export class NodeHostToolService<
 
   async execute(request: HostToolRequest<QuestionSpec>): Promise<HostToolExecutionOutput | string> {
     switch (request.name) {
-      case "finish_task":
-        return createHostToolTextOutput(request.summary?.trim() || "Task marked complete.");
       case "delay":
       case "stop_task":
         throw new Error(`${request.name} requires the session task runtime.`);
@@ -307,8 +303,6 @@ export class NodeHostToolService<
         );
       case "create_file":
         return executeCreateFile(this.serviceContext, request);
-      case "create_plan":
-        return executeCreatePlan(this.serviceContext, request);
       case CREATE_AUTOMATION_TOOL_NAME:
         return executeCreateAutomation(this.serviceContext, request);
       case "edit_file":

@@ -1003,49 +1003,6 @@ test("rememberApproval with config scope writes an exact allow rule into config.
   }
 });
 
-test("create_plan writes plans/{name}.md and rejects duplicate names", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-create-plan-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "create_plan",
-      JSON.stringify({ name: "demo-plan", content: "# Demo\n\n- [ ] ship it" }),
-    );
-
-    assert.deepEqual(request, {
-      name: "create_plan",
-      plan_name: "demo-plan",
-      content: "# Demo\n\n- [ ] ship it",
-    });
-
-    const output = await service.execute(request);
-    const parsedPlan = JSON.parse(String(output)) as {
-      action: string;
-      path: string;
-      chars: number;
-    };
-    assert.equal(parsedPlan.action, "create_plan");
-    assert.match(parsedPlan.path, /plans[\\/]+demo-plan\.md/);
-    assert.equal(parsedPlan.chars, "# Demo\n\n- [ ] ship it".length);
-
-    await assert.rejects(
-      () =>
-        service.execute({
-          name: "create_plan",
-          plan_name: "demo-plan",
-          content: "# Again",
-        }),
-      /Plan file already exists/u,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("create_automation writes automation file when defaults are provided", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-create-automation-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -1093,28 +1050,6 @@ test("create_automation writes automation file when defaults are provided", asyn
     assert.ok(createdId);
     const reloaded = await createHostAutomationStore(spiritDataDir).get(createdId);
     assert.equal(reloaded?.definition.effort, "high");
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("create_file is rejected for new files under plans/", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-plans-whitelist-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(join(spiritDataDir, "plans"), { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    await assert.rejects(
-      () =>
-        service.execute({
-          name: "create_file",
-          path: join(spiritDataDir, "plans", "blocked.md"),
-          content: "nope",
-        }),
-      /create_plan/,
-    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1487,10 +1422,6 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
     await writePermissionConfig(spiritDataDir, {
       shell: { "rm -rf *": "deny" },
     });
-    await mkdir(join(spiritDataDir, "plans"), { recursive: true });
-    const planPath = join(spiritDataDir, "plans", "roadmap.md");
-    await writeFile(planPath, "# Plan\n", "utf8");
-
     const cfgPath = configFilePath(spiritDataDir);
     const trustPath = join(spiritDataDir, "workspace-capability-trust.json");
     const hooksPath = join(spiritDataDir, "hooks.json");
@@ -1593,16 +1524,15 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
         "denied",
       );
     }
-
-    // Revising plans/ and writing normal workspace files remain allowed under bypass-approval.
-    assert.deepEqual(
-      await bypassService.authorize({
-        name: "edit_file",
-        path: planPath,
-        old_text: "# Plan",
-        new_text: "# Updated Plan",
-      }),
-      { kind: "allowed" },
+    assert.equal(
+      (
+        await bypassService.authorize({
+          name: "create_file",
+          path: join(spiritDataDir, "notes", "private.md"),
+          content: "hello",
+        })
+      ).kind,
+      "denied",
     );
     assert.deepEqual(
       await bypassService.authorize({

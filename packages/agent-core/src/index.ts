@@ -29,9 +29,7 @@ export {
   llmMessageImagePaths,
   llmMessageTextContent,
   llmMessageVideoPaths,
-  normalizeAgentMode,
   normalizeStoredLlmMessage,
-  type AgentMode,
   type AskQuestionsOption,
   type AskQuestionsQuestion,
   type AskQuestionsRequest,
@@ -157,19 +155,15 @@ export {
   APPLY_PATCH_HOST_TOOL_NAME,
   buildApplyPatchToolDefinition,
   filterStandardHostFileToolDefinitions,
-  shouldUseApplyPatchFileTools,
-  type ApplyPatchEligibilityInput,
 } from "./apply-patch-eligibility.js";
 export {
   appendToolResultMessage,
   appendUserMessage,
   assistantToolCallMessageFromState,
-  buildAgentModeSystemMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamsSystemMessage,
   buildExtensionsSystemMessage,
-  buildLoopModeSystemMessage,
   buildMcpCatalogSystemMessage,
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
@@ -191,7 +185,6 @@ export {
   type ToolAgentHostKind,
   type ToolAgentInstructionScope,
   type ToolAgentMcpAppContext,
-  type ToolAgentPlanMetadata,
   type ToolAgentState,
   type ToolAgentSystemInfo,
 } from "./tool-agent.js";
@@ -225,29 +218,15 @@ export {
   type ProviderRuntimeConfig,
 } from "./provider-transport.js";
 export {
-  applyHostToolDescriptionHints,
   applySubagentLanguageModelSelectors,
-  ASK_MODE_EXCLUDED_HOST_TOOL_NAMES,
-  assertAgentModeAllowsHostTool,
-  assertFinishTaskToolAllowed,
   buildBackgroundTaskToolDefinitions,
   buildBuiltinHostToolDefinitions,
   buildDreamCollectorSystemMessage,
   buildDreamHostToolDefinitions,
-  buildFinishTaskHostToolDefinitions,
-  buildPlanModeHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  filterContributedToolDefinitionsForAgentMode,
-  filterHostToolDefinitionsForAgentMode,
-  FINISH_TASK_TOOL_NAME,
-  isAskAgentMode,
-  isPlanAgentMode,
   type BuiltinHostToolDefinitionEnvironment,
-  type ContributedHostToolDefinition,
   type DreamHostToolName,
-  type HostToolDescriptionHint,
 } from "./host-tools.js";
-export { buildStartImplementingPrompt } from "./plan-user-turn.js";
 export { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
 export {
   buildShellToolResult,
@@ -268,7 +247,6 @@ export {
   unknownToolErrorMessage,
   type UnknownToolErrorOptions,
 } from "./unknown-tool-error.js";
-export { finishTaskNoticeFromSummary } from "./finish-task-preview.js";
 export { previewRequestFromStreamingArguments } from "./tool-streaming-preview-gate.js";
 export {
   DEFAULT_MCP_LOGGER,

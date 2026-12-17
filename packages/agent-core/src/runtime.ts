@@ -18,7 +18,6 @@ import type {
   JsonValue,
   LlmMessage,
   ToolDefinition,
-  ToolExecutionHostUi,
   ToolExecutionOutput,
 } from "./ports.js";
 import {
@@ -178,7 +177,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private readonly approvals = new ApprovalQueueController<State, ToolRequest>();
   private readonly streaming = new StreamingRoundState<State, ToolRequest>();
   private readonly backgroundTools = new BackgroundToolSlot<State, ToolRequest>();
-  private readonly codeMode = new CodeModeRuntimeState<ToolRequest>();
+  private readonly codeMode = new CodeModeRuntimeState();
   private pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   private pendingToolCallContinuation: PendingToolCallContinuation<State, ToolRequest> | undefined;
   private readonly turnToolStateByTurn = new WeakMap<RuntimeTurnContext<ToolRequest>, State>();
@@ -190,7 +189,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private completedManualHistoryCompactionResultStore:
     | RuntimeManualHistoryCompactionResult
     | undefined;
-  private loopEnabledStore: boolean;
   private readonly runtimeDepthStore: number;
   private childSessionCounterStore: number;
   private baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
@@ -221,7 +219,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.pendingMcpResourcesStore = [];
     this.pendingMcpAppContextsStore = new Map();
     this.childSessionsStore = [];
-    this.loopEnabledStore = false;
     this.runtimeDepthStore = runtimeDepth;
     this.childSessionCounterStore = 0;
     this.restoreLastUserInput();
@@ -246,7 +243,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...options,
       ...(backgroundTasks ? { backgroundTasks } : {}),
     });
-    this.options.toolExecutor.setLoopToolExposure?.(this.loopEnabledStore);
     if (previousNestedAgentsState && this.options.nestedAgentsTracker) {
       this.options.nestedAgentsTracker.restoreState(previousNestedAgentsState);
     }
@@ -501,35 +497,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return true;
   }
 
-  private consumeCodeModeFinishTaskResult(
-    outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-    state: State,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): RuntimeTurnResult<State, ToolRequest> | undefined {
-    const finishExecution = this.codeMode.takeFinishTask(outerToolCallId);
-    if (
-      !finishExecution ||
-      !this.loopEnabledStore ||
-      execution.failed ||
-      execution.hostUi?.backgroundTask?.background
-    ) {
-      return undefined;
-    }
-    if (!turn.toolExecutions.some((entry) => entry.toolCallId === finishExecution.toolCallId)) {
-      turn.toolExecutions.push(finishExecution);
-    }
-    this.pendingUserTurnStore = undefined;
-    return {
-      kind: "completed",
-      assistantText: finishExecution.output,
-      state,
-      requestTrace: [...turn.requestTrace],
-      toolExecutions: [...turn.toolExecutions],
-      compactions: [...turn.compactions],
-    };
-  }
-
   private hasOutstandingToolTurnWorkForResume(): boolean {
     const outstanding = this.readOutstandingToolTurnFlags();
     return (
@@ -583,15 +550,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   childSessions(): readonly RuntimeSubagentSessionSummary[] {
     return this.childSessionsStore.map((entry) => ({ ...entry.summary }));
-  }
-
-  loopEnabled(): boolean {
-    return this.loopEnabledStore;
-  }
-
-  setLoopEnabled(enabled: boolean): void {
-    this.loopEnabledStore = enabled;
-    this.options.toolExecutor.setLoopToolExposure?.(enabled);
   }
 
   childSessionArchives(): readonly RuntimeSubagentSessionArchiveEntry[] {
@@ -980,8 +938,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         archive.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
       ),
     );
-    this.loopEnabledStore = archive.loopEnabled === true;
-    this.options.toolExecutor.setLoopToolExposure?.(this.loopEnabledStore);
     this.requestTraceStore = [];
     this.approvals.clearEarlyWaiters();
     this.clearPendingStreamingState();
@@ -1125,7 +1081,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             : {}),
         })),
       })),
-      loopEnabled: this.loopEnabledStore,
       ...(() => {
         const seen = this.options.nestedAgentsTracker?.snapshotState();
         return seen && Object.keys(seen).length > 0 ? { nestedAgentsSeen: seen } : {};
@@ -1537,9 +1492,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.performToolExecution(request, toolName, toolCallId),
       takeCodeModeNestedAgentsNotifications: (toolCallId) =>
         runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
-      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
-        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
-      completeTurn: (result, options) => runtime.completeTurn(result, options),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
       startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
@@ -1660,9 +1612,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       appendTrace: (trace, turn) => runtime.appendTrace(trace, turn),
       clearStreamingUiState: () => runtime.clearStreamingUiState(),
-      completeTurn: (result, options) => runtime.completeTurn(result, options),
-      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
-        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+      completeTurn: (result) => runtime.completeTurn(result),
       drainRuntimeDeferredGuidances: () => runtime.drainRuntimeDeferredGuidances(),
       flushPendingHookContexts: () => runtime.flushPendingHookContexts(),
       takeCodeModeNestedAgentsNotifications: (toolCallId) =>
@@ -1683,7 +1633,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
       takeCompletedTurnResult: () => runtime.takeCompletedTurnResult(),
       compactHistoryImmediate: () => runtime.compactHistoryImmediate(),
-      loopEnabled: () => runtime.loopEnabled(),
       isBusy: () => runtime.isBusy(),
       poll: () => runtime.poll(),
     };
@@ -1741,9 +1690,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       readOutstandingToolTurnFlags: () => runtime.readOutstandingToolTurnFlags(),
       advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
       resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
-      completeTurn: (result, options) => runtime.completeTurn(result, options),
-      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
-        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
       takeCodeModeNestedAgentsNotifications: (toolCallId) =>
         runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
     };
@@ -1861,7 +1807,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ),
       performToolExecution: (request, toolName, toolCallId) =>
         runtime.performToolExecution(request, toolName, toolCallId),
-      loopEnabled: () => runtime.loopEnabled(),
     };
   }
 
@@ -2112,12 +2057,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return pollPendingHistoryCompactionInternal(this.createCompactionContext());
   }
 
-  private completeTurn(
-    result: RuntimeTurnResult<State, ToolRequest>,
-    options: { viaFinishTask?: boolean } = {},
-  ): void {
+  private completeTurn(result: RuntimeTurnResult<State, ToolRequest>): void {
     this.storeCompletedTurnResult(result);
-    this.emitSyncTurnResultEvents(result, options.viaFinishTask === true);
+    this.emitSyncTurnResultEvents(result);
   }
 
   private storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void {
@@ -2243,14 +2185,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return pollPendingStreamingRoundInternal(this.createStreamingContext());
   }
 
-  private emitSyncTurnResultEvents(
-    result: RuntimeTurnResult<State, ToolRequest>,
-    viaFinishTask = false,
-  ): void {
+  private emitSyncTurnResultEvents(result: RuntimeTurnResult<State, ToolRequest>): void {
     if (result.kind === "completed") {
-      if (viaFinishTask) {
-        return;
-      }
       this.emitEvent({ kind: "begin-assistant-response" });
       this.emitEvent({ kind: "assistant-chunk", text: result.assistantText });
       this.emitEvent({ kind: "assistant-response-completed" });
@@ -2488,9 +2424,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       codeMode: runtime.codeMode,
       get lastSubmittedUserInputStore() {
         return runtime.lastSubmittedUserInputStore;
-      },
-      get shuttingDown() {
-        return runtime.shuttingDown;
       },
       emitEvent: (event) => runtime.emitEvent(event),
       recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),

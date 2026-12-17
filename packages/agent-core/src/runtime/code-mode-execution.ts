@@ -42,15 +42,8 @@ import type { ApprovalQueueController } from "./state/approval-queue.js";
 import type { CodeModeRuntimeState } from "./state/code-mode-state.js";
 import { gateToolCall } from "./tool-gate.js";
 import { buildRuntimeToolExecution } from "./turn-machine.js";
-import type {
-  AgentRuntimeOptions,
-  RuntimeApprovalDecision,
-  RuntimeEvent,
-  RuntimeToolExecution,
-} from "./types.js";
+import type { AgentRuntimeOptions, RuntimeApprovalDecision, RuntimeEvent } from "./types.js";
 import { formatUserMessageContentForLlm } from "./user-turn-timestamp.js";
-
-const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
 
 const NESTED_AGENTS_INNER_TOOLS = new Set([
   "read_file",
@@ -114,7 +107,6 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   executeGenerateVideo?:
     | ((request: VideoGenerationRequest) => Promise<ToolExecutionOutput>)
     | undefined;
-  markFinishTaskCalled(outerToolCallId: string, execution: RuntimeToolExecution<ToolRequest>): void;
   formatAskQuestionsToolOutput(result: AskQuestionsResult): string;
   onTaskStateUpdateError?(status: "blocked" | "running", error: unknown): void;
 }
@@ -123,9 +115,8 @@ export interface CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
   readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
   readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
   readonly approvals: ApprovalQueueController<State, ToolRequest>;
-  readonly codeMode: CodeModeRuntimeState<ToolRequest>;
+  readonly codeMode: CodeModeRuntimeState;
   readonly lastSubmittedUserInputStore: string;
-  readonly shuttingDown: boolean;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
   recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
   recordNestedAgentsNotifications(
@@ -248,9 +239,6 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
     get executeGenerateVideo() {
       const fn = runtime.options.generateVideo;
       return fn ? (request: VideoGenerationRequest) => fn(request) : undefined;
-    },
-    markFinishTaskCalled: (outerToolCallId, execution) => {
-      runtime.codeMode.recordFinishTask(outerToolCallId, execution, runtime.shuttingDown);
     },
     formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
   };
@@ -418,9 +406,7 @@ async function invokeInnerTool<ToolRequest>(
       parentToolCallId: outerToolCallId,
     });
   };
-  const emitFinished = (
-    outcome: Omit<InnerToolOutcome<ToolRequest>, "result">,
-  ): RuntimeToolExecution<ToolRequest> => {
+  const emitFinished = (outcome: Omit<InnerToolOutcome<ToolRequest>, "result">): void => {
     const execution = buildRuntimeToolExecution({
       toolCallId: innerToolCallId,
       toolName,
@@ -432,7 +418,6 @@ async function invokeInnerTool<ToolRequest>(
       kind: "tool-execution-finished",
       execution,
     });
-    return execution;
   };
 
   let request: ToolRequest;
@@ -473,11 +458,7 @@ async function invokeInnerTool<ToolRequest>(
     });
     throw error;
   }
-  const finishedExecution = emitFinished(outcome);
-  const runtimeOwned = parseRuntimeOwnedToolRequest(outcome.request);
-  if (!outcome.failed && runtimeOwned?.kind === "finish_task") {
-    host.markFinishTaskCalled(outerToolCallId, finishedExecution);
-  }
+  emitFinished(outcome);
   return outcome.result;
 }
 
@@ -782,11 +763,6 @@ async function dispatchInnerExecution<ToolRequest>(
   setPaused: (paused: boolean) => void,
 ): Promise<ToolExecutionOutput> {
   const runtimeOwned = parseRuntimeOwnedToolRequest(request);
-  if (runtimeOwned?.kind === "finish_task") {
-    const output = runtimeOwned.summary.trim() || FINISH_TASK_DEFAULT_OUTPUT;
-    return createToolExecutionTextOutput(output);
-  }
-
   if (runtimeOwned?.kind === "generate_image") {
     if (!host.executeGenerateImage) {
       throw new Error("No image generation executor is configured.");

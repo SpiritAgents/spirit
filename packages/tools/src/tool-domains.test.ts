@@ -198,10 +198,6 @@ test("fs-tools preserves CRLF/CR line endings across multibyte UTF-8 offsets and
     "host-managed-immutable",
   );
   assert.equal(
-    classifyCanonicalSpiritDataWritePath(path.join(dataRoot, "plans", "plan.md"), dataRoot),
-    "plans",
-  );
-  assert.equal(
     classifyCanonicalSpiritDataWritePath(path.join(dataRoot, "custom.txt"), dataRoot),
     "spirit-data",
   );

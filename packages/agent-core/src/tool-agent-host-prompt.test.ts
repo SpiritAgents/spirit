@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { buildToolAgentMessages } from "./tool-agent.js";
+import { buildToolAgentHostPrompt, buildToolAgentMessages } from "./tool-agent.js";
 import { rebuildToolAgentStateAfterCompaction } from "./tool-agent-helpers.js";
 
-test("buildToolAgentMessages orders static sections before session-toggleable and volatile sections", () => {
+test("a bare session sends only the host prompt before conversation history", () => {
+  const historyMessages = [{ role: "user", content: "Hello" }];
+  const model = "test-model";
+  assert.deepEqual(buildToolAgentMessages({ model, historyMessages }), [
+    { role: "system", content: buildToolAgentHostPrompt(model) },
+    ...historyMessages,
+  ]);
+});
+
+test("buildToolAgentMessages orders static sections before volatile sections", () => {
   const [system] = buildToolAgentMessages({
     historyMessages: [],
     model: "test-model",
@@ -20,8 +29,6 @@ test("buildToolAgentMessages orders static sections before session-toggleable an
     extensionSystemPrompts: [
       { extensionId: "ext1", extensionName: "Ext 1", content: "Extension instructions" },
     ],
-    planMetadata: { path: "/repo/.spirit/plan.md", exists: false, agentMode: "agent" },
-    loopEnabled: true,
     basicInfo: {
       workspaceRoot: "/repo",
       gitBranch: "feat/cache",
@@ -57,8 +64,6 @@ test("buildToolAgentMessages orders static sections before session-toggleable an
     "<skills_catalog>",
     "<attribution>",
     "<extensions>",
-    "<agent_mode>",
-    "<loop_mode>",
     "<basic_info>",
     "<dreams>",
     "<mcp_catalog>",
@@ -109,6 +114,5 @@ test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dyn
   assert.ok(typeof content === "string");
   assert.ok(content.includes("HOST_UI_GUIDANCE_SECTION"));
   assert.equal(content.split("HOST_UI_GUIDANCE_SECTION").length - 1, 1);
-  assert.ok(content.indexOf("HOST_UI_GUIDANCE_SECTION") < content.indexOf("<agent_mode>"));
-  assert.ok(content.indexOf("<agent_mode>") < content.indexOf("<basic_info>"));
+  assert.ok(content.indexOf("HOST_UI_GUIDANCE_SECTION") < content.indexOf("<basic_info>"));
 });

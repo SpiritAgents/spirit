@@ -39,12 +39,10 @@ export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set
   "ask_questions",
   "web_fetch",
   "fetch_mcp_resource",
-  "create_plan",
   "todo_list",
   "todo_write",
   "delay",
   "stop_task",
-  "finish_task",
   "generate_image",
   "generate_video",
   "get_diagnostics",
@@ -313,15 +311,6 @@ const BUILTIN_TOOL_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
         },
       },
     ],
-  },
-  create_plan: {
-    type: "object",
-    required: ["action", "path", "chars"],
-    properties: {
-      action: { const: "create_plan" },
-      path: { type: "string" },
-      chars: { type: "number" },
-    },
   },
   web_fetch: {
     oneOf: [

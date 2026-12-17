@@ -41,27 +41,3 @@ test("webFetchEnabled=false hides web_fetch from Code Mode", async () => {
   const names = await codeModeToolNamesFor({ webFetchEnabled: false });
   assert.ok(!names.includes("web_fetch"));
 });
-
-test("Plan mode exposes create_plan with edit_file by default and apply_patch when profile.applyPatch is set", async () => {
-  const executor = createExecutor();
-  await executor.refreshCaches();
-  executor.setAgentModeToolExposure("plan");
-  const planDescriptor = executor
-    .codeModeToolDescriptors()
-    .find((descriptor) => descriptor.canonicalName === "create_plan");
-  assert.ok(planDescriptor);
-  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
-  executor.setModelProfile({
-    name: "fixture-model",
-    capabilities: ["languageModel"],
-    applyPatch: true,
-    source: "catalog",
-  });
-  assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
-  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "apply_patch"));
-  assert.ok(!executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
-  const applyPatchPlanDescriptor = executor
-    .codeModeToolDescriptors()
-    .find((descriptor) => descriptor.canonicalName === "create_plan");
-  assert.match(JSON.stringify(applyPatchPlanDescriptor?.inputSchema), /apply_patch/);
-});

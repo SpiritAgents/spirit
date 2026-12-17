@@ -10,52 +10,34 @@ Structured context sections use lowercase XML tags; they are **not** a second se
 
 ## When to Write System / When Not To
 
-| Scenario                                                | Where it goes                        | Repeat in system?                         |
-| ------------------------------------------------------- | ------------------------------------ | ----------------------------------------- |
-| Tool name, parameters, and usage                        | The tool's own description / schema  | No (unless it is a transport-wide policy) |
-| Provider-native or request-level built-in capabilities  | Request `tools` / request parameters | No                                        |
-| Global safety or host-wide policy                       | System message (stated once)         | —                                         |
-| Behavioral mode constraints (e.g. read-only / planning) | Mode section in system               | Yes, but **do not enumerate tools**       |
-| Single-turn or user-triggered context                   | Turn-level message metadata          | No (keep out of persistent system)        |
+| Scenario                                               | Where it goes                        | Repeat in system?                         |
+| ------------------------------------------------------ | ------------------------------------ | ----------------------------------------- |
+| Tool name, parameters, and usage                       | The tool's own description / schema  | No (unless it is a transport-wide policy) |
+| Provider-native or request-level built-in capabilities | Request `tools` / request parameters | No                                        |
+| Global safety or host-wide policy                      | System message (stated once)         | —                                         |
+| Single-turn or user-triggered context                  | Turn-level message metadata          | No (keep out of persistent system)        |
 
 ## Bad / Good Examples
 
-### 1. Mode constraints: listing tool capabilities in system
-
-**Bad** — the model already sees available tools; repeating them in system distracts:
-
-```text
-Help read-only: explain, read and search the repo, and fetch web pages.
-Do not edit files, run shell commands, or generate images.
-You may use subagent; delegated agents stay read-only.
-```
-
-**Good** — constrain only the mode and its boundary:
-
-```text
-Help read-only. Only call tools that are available in this request.
-If the user wants edits or execution, ask them to switch modes.
-```
-
-### 2. Request-level built-in tools: re-explaining them in system
+### 1. Request-level built-in tools: re-explaining them in system
 
 **Bad** — a built-in search or execution capability is already injected in request `tools`, yet system adds a dedicated paragraph explaining when and how to invoke it.
 
 **Good** — rely on the request `tools` declaration and the single host rule that only declared tools are available; do not append an extra system section for it.
 
-### 3. Enumerating tool names or repeating schema tutorials in system
+### 2. Enumerating tool names or repeating schema tutorials in system
 
 **Bad** — listing tool names (`You have read_file, write_file, grep, glob, shell…`) or retelling parameter formats already documented in the tool schema, or naming and banning undeclared tools.
 
 **Good** — keep tool names, argument rules, and examples in each tool's description; if a transport-specific constraint cannot fit in the schema, state it in a single short line.
 
-### 4. Repeating "do not use undeclared tools"
+### 3. Repeating "do not use undeclared tools"
 
 **Bad** — multiple tautological paragraphs across different prompt sections warning against inventing tools.
 
 **Good** — state it **once** in the base host prompt.
 
-### 5. Metadata catalogs written as user manuals
+### 4. Metadata catalogs written as user manuals
 
 **Bad** — multiple paragraphs of activation instructions and usage tutorials inside a catalog section.
 

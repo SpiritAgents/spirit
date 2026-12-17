@@ -1,7 +1,7 @@
 import {
   LAZY_BUILT_IN_SERVER_DESKTOP,
   type BuiltInLazyToolIndexEntry,
-  type ContributedHostToolDefinition,
+  type ToolDefinition,
   type JsonObject,
 } from "@spiritagent/agent-core";
 
@@ -122,7 +122,7 @@ export async function previewCreateAutomationFromArguments(
 }
 
 export function toBuiltInLazyToolIndexEntry(
-  definition: ContributedHostToolDefinition,
+  definition: ToolDefinition,
   server = LAZY_BUILT_IN_SERVER_DESKTOP,
 ): BuiltInLazyToolIndexEntry {
   return {
@@ -130,8 +130,6 @@ export function toBuiltInLazyToolIndexEntry(
     toolName: definition.name,
     description: definition.description,
     inputSchema: definition.inputSchema,
-    ...(definition.excludeFromAskMode ? { excludeFromAskMode: true } : {}),
-    ...(definition.agentModeExposure ? { agentModeExposure: definition.agentModeExposure } : {}),
   };
 }
 
@@ -157,11 +155,9 @@ const TIME_TRIGGER_SCHEMA: JsonObject = {
 
 export function createAutomationContributedTool(
   contributions: readonly AutomationTriggerToolContribution[] = [],
-): ContributedHostToolDefinition {
+): ToolDefinition {
   return {
     name: CREATE_AUTOMATION_TOOL_NAME,
-    excludeFromAskMode: true,
-    agentModeExposure: "agent",
     description:
       "Create a Desktop automation that runs an agent turn with your prompt on the current workspace. " +
       "Triggers may be time-based or provided by installed extensions. Use when the user asks to automate recurring work or react to trigger events.",

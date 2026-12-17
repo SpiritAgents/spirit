@@ -20,7 +20,6 @@ export const APPROVAL_FILE_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 export type ApprovalFileDiffPreviewSource =
   | { kind: "create_file"; path: string; content: string }
-  | { kind: "create_plan"; planName: string; content: string }
   | { kind: "edit_file"; path: string; oldText: string; newText: string }
   | { kind: "delete_file"; path: string }
   | {
@@ -31,12 +30,6 @@ export type ApprovalFileDiffPreviewSource =
         diff?: string;
       };
     };
-
-/** Same display convention as the conversation tool cards: plans render as `plans/{name}.md`. */
-function planPreviewPath(planName: string): string {
-  const trimmed = planName.trim();
-  return `plans/${trimmed.endsWith(".md") ? trimmed : `${trimmed}.md`}`;
-}
 
 function capped(preview: ToolApprovalFileDiffPreview): ToolApprovalFileDiffPreview | undefined {
   const encoder = new TextEncoder();
@@ -96,13 +89,6 @@ export async function buildApprovalFileDiffPreview(
     case "create_file":
       return capped({
         path: source.path,
-        original: "",
-        modified: source.content,
-        operation: "create",
-      });
-    case "create_plan":
-      return capped({
-        path: planPreviewPath(source.planName),
         original: "",
         modified: source.content,
         operation: "create",

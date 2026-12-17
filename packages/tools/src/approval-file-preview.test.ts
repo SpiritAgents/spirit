@@ -29,21 +29,6 @@ test("buildApprovalFileDiffPreview renders create_file as a pure create preview"
   });
 });
 
-test("buildApprovalFileDiffPreview renders create_plan under the plans/ display convention", async () => {
-  const preview = await buildApprovalFileDiffPreview(
-    { kind: "create_plan", planName: "ship-previews", content: "# Plan\n" },
-    workspaceResolver("/unused"),
-  );
-  assert.equal(preview?.path, "plans/ship-previews.md");
-  assert.equal(preview?.operation, "create");
-
-  const suffixed = await buildApprovalFileDiffPreview(
-    { kind: "create_plan", planName: "ship-previews.md", content: "# Plan\n" },
-    workspaceResolver("/unused"),
-  );
-  assert.equal(suffixed?.path, "plans/ship-previews.md");
-});
-
 test("buildApprovalFileDiffPreview renders edit_file as a snippet-level update pair", async () => {
   const preview = await buildApprovalFileDiffPreview(
     { kind: "edit_file", path: "src/a.ts", oldText: "const a = 1;", newText: "const a = 2;" },
@@ -172,18 +157,6 @@ test("authorize attaches diff previews to file-change approvals", async () => {
       modified: "# Notes\n",
       operation: "create",
     });
-
-    const createPlan = await service.authorize({
-      name: "create_plan",
-      plan_name: "ship-previews",
-      content: "# Plan\n",
-    });
-    assert.equal(createPlan.kind, "need-approval");
-    if (createPlan.kind !== "need-approval" || createPlan.approval.kind !== "create_plan") {
-      throw new Error("expected a create_plan approval");
-    }
-    assert.equal(createPlan.approval.fileDiffPreview?.path, "plans/ship-previews.md");
-    assert.equal(createPlan.approval.fileDiffPreview?.modified, "# Plan\n");
 
     const editFile = await service.authorize({
       name: "edit_file",

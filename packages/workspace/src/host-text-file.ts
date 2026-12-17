@@ -38,7 +38,6 @@ export class HostTextFileAccessDeniedError extends Error {
 }
 
 const READABLE_SPIRIT_DATA_SUBDIRS = [
-  "plans",
   "rules",
   "skills",
   "dreams",
@@ -47,7 +46,7 @@ const READABLE_SPIRIT_DATA_SUBDIRS = [
   "web-view-downloads",
 ] as const;
 
-const WRITABLE_SPIRIT_DATA_SUBDIRS = ["plans", "rules", "skills", "dreams", "hooks"] as const;
+const WRITABLE_SPIRIT_DATA_SUBDIRS = ["rules", "skills", "dreams", "hooks"] as const;
 
 const SENSITIVE_SPIRIT_DATA_ENTRIES = [
   "server",

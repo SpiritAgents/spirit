@@ -2,20 +2,6 @@ import type { ToolDefinition } from "./tool-definition.js";
 
 export type { ToolDefinition } from "./tool-definition.js";
 
-export type AgentMode = "agent" | "plan" | "ask" | "debug";
-
-export function normalizeAgentMode(input?: { agentMode?: unknown }): AgentMode {
-  if (
-    input?.agentMode === "agent" ||
-    input?.agentMode === "plan" ||
-    input?.agentMode === "ask" ||
-    input?.agentMode === "debug"
-  ) {
-    return input.agentMode;
-  }
-  return "agent";
-}
-
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 
@@ -438,7 +424,6 @@ export interface AssistantAuxArchiveEntry {
   messageIndex: number;
   thinking?: string;
   compaction?: string;
-  finishTaskNotice?: string;
 }
 
 export type SubagentSessionStatus =
@@ -475,7 +460,6 @@ export interface ChatArchive {
   assistantAux: AssistantAuxArchiveEntry[];
   llmHistory: StoredLlmMessageArchiveEntry[];
   subagentSessions?: SubagentSessionArchiveEntry[];
-  loopEnabled?: boolean;
   approvalLevel?: "default" | "bypass-approval";
   /** Canonical path -> SHA-256 map of nested AGENTS.md files already notified in this uncompacted context. */
   nestedAgentsSeen?: Record<string, string>;
@@ -623,7 +607,6 @@ export type PermissionMemoryTarget =
  * unreadable target, an over-sized file, …); hosts then fall back to the plain text prompt.
  */
 export interface ToolApprovalFileDiffPreview {
-  /** Display path: the tool path for workspace files, `plans/{name}.md` for create_plan. */
   path: string;
   /** Content before the change; "" when the file is being created. */
   original: string;
@@ -665,12 +648,6 @@ export type ToolApprovalRequest =
   | {
       kind: "create_file";
       path: string;
-      contentChars: number;
-      fileDiffPreview?: ToolApprovalFileDiffPreview;
-    }
-  | {
-      kind: "create_plan";
-      planName: string;
       contentChars: number;
       fileDiffPreview?: ToolApprovalFileDiffPreview;
     }
@@ -776,9 +753,6 @@ export interface ToolExecutor<
   codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
   /** Parse a Code Mode tool call made inside `execute`, including tools not exposed as direct tools in `tools[]`. */
   requestFromCodeModeInnerCall?(canonicalName: string, argumentsJson: string): Promise<ToolRequest>;
-  /** When Loop is off, omit finish_task from toolDefinitionsJson(). */
-  setLoopToolExposure?(loopEnabled: boolean): void;
-  setAgentModeToolExposure?(agentMode: AgentMode): void;
   parseCommand(message: string): Promise<ToolRequest>;
   requestFromFunctionCall(name: string, argumentsJson: string): Promise<ToolRequest>;
   authorize(request: ToolRequest): Promise<AuthorizationDecision>;

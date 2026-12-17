@@ -5,7 +5,6 @@ import path from "node:path";
 const MAX_SYMLINK_HOPS = 40;
 const AGENTS_DIR_NAME = ".agents";
 const RULE_FILE_NAME = "AGENTS.md";
-const PLANS_DIR_NAME = "plans";
 const SKILLS_DIR_NAME = "skills";
 
 export interface PathContainmentOptions {
@@ -184,14 +183,13 @@ export function isWithinRoot(
 }
 
 /**
- * Returns the Spirit-managed user area paths (user rules, plans, and user skills).
+ * Returns the Spirit-managed user area paths (user rules and skills).
  */
 export function resolveSpiritManagedUserAreaPaths(context: SpiritManagedUserAreaContext): string[] {
   const userAgentsDir = context.userAgentsDir ?? path.join(homedir(), AGENTS_DIR_NAME);
   return [
     path.join(context.spiritDataDir, RULE_FILE_NAME),
     path.join(userAgentsDir, RULE_FILE_NAME),
-    path.join(context.spiritDataDir, PLANS_DIR_NAME),
     path.join(context.spiritDataDir, SKILLS_DIR_NAME),
     path.join(userAgentsDir, SKILLS_DIR_NAME),
   ];
@@ -199,7 +197,7 @@ export function resolveSpiritManagedUserAreaPaths(context: SpiritManagedUserArea
 
 /**
  * Returns true if `candidatePath` is inside any Spirit-managed user area
- * (user AGENTS.md, plans, or user skills under `spiritDataDir` or `userAgentsDir`).
+ * (user AGENTS.md or skills under `spiritDataDir` or `userAgentsDir`).
  * Uses realpath-aware root checking so symlinked data directories are handled consistently.
  */
 export function isInsideSpiritManagedUserArea(

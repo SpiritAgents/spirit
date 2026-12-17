@@ -9,8 +9,6 @@ export interface BuiltInLazyToolIndexEntry {
   toolName: string;
   description: string;
   inputSchema: JsonValue;
-  excludeFromAskMode?: boolean;
-  agentModeExposure?: "all" | "agent";
 }
 
 export interface BuiltInLazyToolGatewayBackend {

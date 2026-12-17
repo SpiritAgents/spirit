@@ -172,8 +172,6 @@ test("background slot handoff during commit gap defers late schedules without lo
     advanceTurnToolState: () => {},
     resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
       fallback,
-    completeTurn: () => {},
-    consumeCodeModeFinishTaskResult: () => undefined,
     takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 

@@ -14,7 +14,6 @@ import type {
   LlmMessage,
   ToolAgentRoundCompletion,
   ToolCallRequest,
-  ToolExecutionHostUi,
   ToolExecutionOutput,
 } from "../ports.js";
 import {
@@ -25,7 +24,6 @@ import {
 import { prepareStateForContextRetryAsync } from "./compaction.js";
 import { emitContextUsageUpdated } from "./context-usage.js";
 import {
-  appendLoopContinuationGuidance,
   applyDeferredUserGuidance,
   buildToolContinuationStateFromHistory,
   enqueueDeferredToolOutputGuidance,
@@ -71,16 +69,7 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   appendTrace(trace: JsonValue[], turn: RuntimeTurnContext<ToolRequest>): void;
   clearStreamingUiState(): void;
-  completeTurn(
-    result: RuntimeTurnResult<State, ToolRequest>,
-    options?: { viaFinishTask?: boolean },
-  ): void;
-  consumeCodeModeFinishTaskResult(
-    outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-    state: State,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): RuntimeTurnResult<State, ToolRequest> | undefined;
+  completeTurn(result: RuntimeTurnResult<State, ToolRequest>): void;
   drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
   flushPendingHookContexts(): boolean;
   takeCodeModeNestedAgentsNotifications(
@@ -113,7 +102,6 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   ): void;
   takeCompletedTurnResult(): RuntimeTurnResult<State, ToolRequest> | undefined;
   compactHistoryImmediate(): Promise<RuntimeCompactionRecord>;
-  loopEnabled(): boolean;
   isBusy(): boolean;
   poll(): Promise<void>;
 }
@@ -132,25 +120,6 @@ function approvalCallbacks<Config, State, ToolRequest>(
   return {
     emitEvent: (event) => runtime.emitEvent(event),
     resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
-  };
-}
-
-function commitOutcomeAdapter<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-) {
-  return {
-    options: runtime.options,
-    historyStore: runtime.historyStore,
-    takeCodeModeNestedAgentsNotifications: (toolCallId: string) =>
-      runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
-    appendToolResultToState: (state: State, toolCallId: string, content: string) =>
-      runtime.options.appendToolResultMessage(state, toolCallId, content),
-    consumeCodeModeFinishTaskResult: (
-      outerToolCallId: string,
-      execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-      state: State,
-      turn: RuntimeTurnContext<ToolRequest>,
-    ) => runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
   };
 }
 
@@ -353,11 +322,6 @@ export async function runTurnLoop<Config, State, ToolRequest>(
     runtime.historyStore.push(
       resolveFinalAssistantHistoryMessage(runtime.options, currentState, assistantText),
     );
-    if (runtime.loopEnabled()) {
-      currentState = appendLoopContinuationGuidance(runtime, currentState, currentPendingUserInput);
-      emptyAssistantRetries = 0;
-      continue;
-    }
     runtime.pendingUserTurnStore = undefined;
 
     return {
@@ -524,7 +488,7 @@ export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
     execution.failed,
   );
 
-  const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+  const nextState = await commitToolOutcome(runtime, {
     state: input.state,
     toolCallId: input.toolCallId,
     toolName: input.toolName,
@@ -534,23 +498,18 @@ export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
     ...(execution.output.execution?.outputBudgetManaged === true
       ? { outputBudgetManaged: true }
       : {}),
-    ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-    turn: input.turn,
   });
-  if (committed.kind === "finished-turn") {
-    return committed.result;
-  }
   if (input.remainingCalls.length > 0) {
     return processToolCalls(
       runtime,
-      committed.state,
+      nextState,
       input.pendingUserInput,
       input.remainingCalls,
       input.turn,
     );
   }
 
-  return runTurnLoop(runtime, committed.state, input.pendingUserInput, input.turn);
+  return runTurnLoop(runtime, nextState, input.pendingUserInput, input.turn);
 }
 
 export function startToolAgentRoundAsync<Config, State, ToolRequest>(
@@ -685,15 +644,6 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
   runtime.historyStore.push(
     resolveFinalAssistantHistoryMessage(runtime.options, round.state, assistantText),
   );
-  if (runtime.loopEnabled()) {
-    const continuationState = appendLoopContinuationGuidance(
-      runtime,
-      round.state,
-      pending.pendingUserInput,
-    );
-    startToolAgentRoundAsync(runtime, continuationState, pending.pendingUserInput, pending.turn);
-    return;
-  }
   runtime.pendingUserTurnStore = undefined;
   runtime.completeTurn({
     kind: "completed",
@@ -778,7 +728,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
         });
         return;
       }
-      const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+      currentState = await commitToolOutcome(runtime, {
         state: currentState,
         toolCallId: call.id,
         toolName: call.name,
@@ -788,14 +738,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
         ...(earlyOutcome.output.execution?.outputBudgetManaged === true
           ? { outputBudgetManaged: true }
           : {}),
-        ...(earlyOutcome.output.hostUi ? { hostUi: earlyOutcome.output.hostUi } : {}),
-        turn,
       });
-      currentState = committed.state;
-      if (committed.kind === "finished-turn") {
-        runtime.completeTurn(committed.result, { viaFinishTask: true });
-        return;
-      }
       if (pauseIfMoreRemaining()) {
         return;
       }
@@ -942,7 +885,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       Date.now() - startedAt,
       execution.failed,
     );
-    const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+    currentState = await commitToolOutcome(runtime, {
       state: currentState,
       toolCallId: call.id,
       toolName: call.name,
@@ -952,14 +895,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       ...(execution.output.execution?.outputBudgetManaged === true
         ? { outputBudgetManaged: true }
         : {}),
-      ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-      turn,
     });
-    currentState = committed.state;
-    if (committed.kind === "finished-turn") {
-      runtime.completeTurn(committed.result, { viaFinishTask: true });
-      return;
-    }
     if (pauseIfMoreRemaining()) {
       return;
     }

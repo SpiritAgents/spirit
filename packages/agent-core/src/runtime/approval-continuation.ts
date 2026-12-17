@@ -1,5 +1,5 @@
 import type { NestedAgentsNotification } from "../nested-agents.js";
-import type { LlmMessage, ToolExecutionHostUi } from "../ports.js";
+import type { LlmMessage } from "../ports.js";
 import {
   enqueueDeferredToolOutputGuidance,
   enqueueDeferredUserGuidance,
@@ -15,7 +15,6 @@ import type {
   RuntimeApprovalDecision,
   RuntimeEvent,
   RuntimeTurnContext,
-  RuntimeTurnResult,
   ScheduleBackgroundToolExecutionOptions,
 } from "./types.js";
 
@@ -37,16 +36,6 @@ export interface ApprovalContinuationRuntime<Config, State, ToolRequest> {
     toolCallId?: string,
   ): Promise<ToolExecutionResult>;
   takeCodeModeNestedAgentsNotifications(toolCallId: string): readonly NestedAgentsNotification[];
-  consumeCodeModeFinishTaskResult(
-    outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
-    state: State,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): RuntimeTurnResult<State, ToolRequest> | undefined;
-  completeTurn(
-    result: RuntimeTurnResult<State, ToolRequest>,
-    options?: { viaFinishTask?: boolean },
-  ): void;
   startStreamingRound(
     state: State,
     pendingUserInput: string,
@@ -127,39 +116,21 @@ export async function continueAllowedFormalApproval<Config, State, ToolRequest>(
   runtime.emitEvent({ kind: "tool-execution-finished", execution: finished });
   enqueueDeferredToolOutputGuidance(pending.turn, pending.toolName, execution.output);
 
-  const committed = await commitToolOutcome(
-    {
-      options: runtime.options,
-      historyStore: runtime.historyStore,
-      takeCodeModeNestedAgentsNotifications: (id) =>
-        runtime.takeCodeModeNestedAgentsNotifications(id),
-      appendToolResultToState: (state, toolCallId, content) =>
-        runtime.options.appendToolResultMessage(state, toolCallId, content),
-      consumeCodeModeFinishTaskResult: (outerToolCallId, exec, state, turn) =>
-        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, exec, state, turn),
-    },
-    {
-      state: pending.state,
-      toolCallId: pending.toolCallId,
-      toolName: pending.toolName,
-      request: pending.request,
-      summaryText: execution.output.summaryText,
-      failed: execution.failed,
-      ...(execution.output.execution?.outputBudgetManaged === true
-        ? { outputBudgetManaged: true }
-        : {}),
-      ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-      turn: pending.turn,
-    },
-  );
-  if (committed.kind === "finished-turn") {
-    runtime.completeTurn(committed.result, { viaFinishTask: true });
-    return;
-  }
+  const nextState = await commitToolOutcome(runtime, {
+    state: pending.state,
+    toolCallId: pending.toolCallId,
+    toolName: pending.toolName,
+    request: pending.request,
+    summaryText: execution.output.summaryText,
+    failed: execution.failed,
+    ...(execution.output.execution?.outputBudgetManaged === true
+      ? { outputBudgetManaged: true }
+      : {}),
+  });
 
   if (pending.remainingCalls.length > 0) {
     runtime.queuePendingToolCallContinuation({
-      state: committed.state,
+      state: nextState,
       pendingUserInput: pending.pendingUserInput,
       calls: pending.remainingCalls,
       turn: pending.turn,
@@ -172,7 +143,7 @@ export async function continueAllowedFormalApproval<Config, State, ToolRequest>(
 
   if (pending.resumeAsStreaming) {
     await runtime.startStreamingRound(
-      committed.state,
+      nextState,
       pending.pendingUserInput,
       pending.turn,
       pending.streamingEmitBeginResponse,
@@ -180,7 +151,7 @@ export async function continueAllowedFormalApproval<Config, State, ToolRequest>(
     return;
   }
 
-  runtime.startToolAgentRoundAsync(committed.state, pending.pendingUserInput, pending.turn);
+  runtime.startToolAgentRoundAsync(nextState, pending.pendingUserInput, pending.turn);
 }
 
 export async function continueRejectedFormalApproval<Config, State, ToolRequest>(

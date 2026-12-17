@@ -2,8 +2,6 @@ export const LLM_CONTEXT_TAGS = {
   rules: "rules",
   skills_catalog: "skills_catalog",
   mcp_catalog: "mcp_catalog",
-  agent_mode: "agent_mode",
-  loop_mode: "loop_mode",
   attribution: "attribution",
   extensions: "extensions",
   dreams: "dreams",

@@ -13,7 +13,6 @@ import {
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamsSystemMessage,
-  buildLoopModeSystemMessage,
   buildToolAgentMessages,
   buildToolAgentSystemMessage,
   cloneJsonValue,
@@ -23,14 +22,12 @@ import {
   hasAttributionSystemMessage,
   hasBasicInfoSystemMessage,
   hasDreamsSystemMessage,
-  hasLoopModeSystemMessage,
   startToolAgentState,
   type ToolAgentAttributionFlags,
   type ToolAgentBasicInfo,
   type ToolAgentEnabledRule,
   type ToolAgentEnabledSkillCatalogEntry,
   type ToolAgentExtensionSystemPrompt,
-  type ToolAgentPlanMetadata,
   type ToolAgentState,
 } from "./tool-agent.js";
 import type { ToolAgentMcpToolCatalogSnapshot } from "./mcp/types.js";
@@ -41,12 +38,10 @@ export interface ToolAgentHistoryStateOptions {
   model: string;
   enabledRules?: ToolAgentEnabledRule[];
   enabledSkillCatalog?: ToolAgentEnabledSkillCatalogEntry[];
-  planMetadata?: ToolAgentPlanMetadata;
   extensionSystemPrompts?: ToolAgentExtensionSystemPrompt[];
   dreamsContextText?: string;
   basicInfo?: ToolAgentBasicInfo;
   hostUiPromptSection?: string;
-  loopEnabled?: boolean;
   mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot;
   attribution?: ToolAgentAttributionFlags;
   providerDisplayName?: string;
@@ -163,7 +158,6 @@ function buildHistoryToolAgentMessages(options: ToolAgentHistoryStateOptions): J
     ...(options.providerDisplayName === undefined
       ? {}
       : { providerId: options.providerDisplayName }),
-    ...(options.planMetadata === undefined ? {} : { planMetadata: options.planMetadata }),
     extensionSystemPrompts: options.extensionSystemPrompts ?? [],
     ...(options.dreamsContextText === undefined
       ? {}
@@ -172,7 +166,6 @@ function buildHistoryToolAgentMessages(options: ToolAgentHistoryStateOptions): J
     ...(options.hostUiPromptSection === undefined
       ? {}
       : { hostUiPromptSection: options.hostUiPromptSection }),
-    ...(options.loopEnabled === true ? { loopEnabled: true } : {}),
     ...(options.attribution === undefined ? {} : { attribution: options.attribution }),
     ...(options.webFetchEnabled === undefined ? {} : { webFetchEnabled: options.webFetchEnabled }),
   });
@@ -204,9 +197,6 @@ export function rebuildToolAgentStateAfterCompaction(
     enabledRules: preservedSpiritSystemMessage === undefined ? (options.enabledRules ?? []) : [],
     enabledSkillCatalog:
       preservedSpiritSystemMessage === undefined ? (options.enabledSkillCatalog ?? []) : [],
-    ...(preservedSpiritSystemMessage === undefined && options.planMetadata !== undefined
-      ? { planMetadata: options.planMetadata }
-      : {}),
     extensionSystemPrompts:
       preservedSpiritSystemMessage === undefined ? (options.extensionSystemPrompts ?? []) : [],
     ...(preservedSpiritSystemMessage === undefined && options.dreamsContextText !== undefined
@@ -216,7 +206,6 @@ export function rebuildToolAgentStateAfterCompaction(
     ...(options.hostUiPromptSection !== undefined
       ? { hostUiPromptSection: options.hostUiPromptSection }
       : {}),
-    ...(options.loopEnabled !== undefined ? { loopEnabled: options.loopEnabled } : {}),
     ...(preservedSpiritSystemMessage === undefined && options.mcpToolCatalog !== undefined
       ? { mcpToolCatalog: options.mcpToolCatalog }
       : {}),
@@ -234,7 +223,6 @@ export function rebuildToolAgentStateAfterCompaction(
       preservedSpiritSystemMessage.includes(trimmedHostUi);
     const preservedDreams = hasDreamsSystemMessage(preservedSpiritSystemMessage);
     const preservedBasicInfo = hasBasicInfoSystemMessage(preservedSpiritSystemMessage);
-    const preservedLoop = hasLoopModeSystemMessage(preservedSpiritSystemMessage);
     const preservedAttribution = hasAttributionSystemMessage(preservedSpiritSystemMessage);
     rebuilt.messages[0] = {
       role: "system",
@@ -245,7 +233,6 @@ export function rebuildToolAgentStateAfterCompaction(
         preservedHostUi ? undefined : options.hostUiPromptSection,
         preservedSpiritSystemMessage,
         preservedAttribution ? undefined : buildAttributionSystemMessage(options.attribution),
-        preservedLoop ? undefined : buildLoopModeSystemMessage(options.loopEnabled),
         preservedBasicInfo ? undefined : buildBasicInfoSystemMessage(options.basicInfo),
         preservedDreams ? undefined : buildDreamsSystemMessage(options.dreamsContextText),
       ),

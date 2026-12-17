@@ -7,21 +7,11 @@ import { detectSupportedImageFile, hasSupportedImageExtension } from "./image-fi
 
 import i18n from "@spiritagent/i18n/host";
 import type {
-  ReadWorkspaceTextFileOptions,
   WorkspaceExplorerEntry,
   WorkspaceExplorerListResult,
   WorkspaceReadTextFileResult,
   WriteWorkspaceTextFileRequest,
 } from "@spiritagent/api/types";
-
-function isENOENT(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as NodeJS.ErrnoException).code === "ENOENT"
-  );
-}
 
 /** Per-file size cap, to keep large files from overwhelming the renderer process. */
 export const WORKSPACE_TEXT_FILE_MAX_BYTES = 2 * 1024 * 1024;
@@ -187,7 +177,6 @@ export async function listWorkspaceExplorerChildren(
 export async function readWorkspaceTextFile(
   workspaceRoot: string,
   relativePath: string,
-  options?: ReadWorkspaceTextFileOptions,
 ): Promise<WorkspaceReadTextFileResult> {
   const posix = relativePath.replace(/\0/g, "").replace(/\\/g, "/").trim();
   if (!posix) {
@@ -198,9 +187,6 @@ export async function readWorkspaceTextFile(
   try {
     fileStat = await stat(filePath);
   } catch (statError) {
-    if (options?.optional && isENOENT(statError)) {
-      return { text: "" };
-    }
     throw new Error(i18n.t("error.fileNotAccessible"), { cause: statError });
   }
   if (!fileStat.isFile()) {

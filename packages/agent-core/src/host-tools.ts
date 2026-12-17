@@ -1,4 +1,3 @@
-import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
 import { product } from "@spiritagent/product";
 import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
@@ -7,10 +6,8 @@ import {
   DEFAULT_IMAGE_GENERATION_SIZE,
   DEFAULT_VIDEO_GENERATION_DURATION,
   type JsonObject,
-  type AgentMode,
 } from "./ports.js";
 import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
-import { throwUnknownToolError, toolNamesFromDefinitions } from "./unknown-tool-error.js";
 
 export { toolNamesFromDefinitions } from "./unknown-tool-error.js";
 
@@ -21,182 +18,12 @@ export interface BuiltinHostToolDefinitionEnvironment {
   subagentEnabled?: boolean;
 }
 
-export interface ContributedHostToolDefinition {
-  name: string;
-  description: string;
-  inputSchema: JsonObject;
-  /** When true, omitted from tools list in Ask mode. */
-  excludeFromAskMode?: boolean;
-  /**
-   * When `agent`, only exposed in Agent mode (hidden in Plan/Ask).
-   * Default: exposed in every mode that merges contributed tools.
-   */
-  agentModeExposure?: "all" | "agent";
-}
-
 export type DreamHostToolName =
   | "dream_list"
   | "dream_read"
   | "dream_record"
   | "dream_update"
   | "dream_delete";
-
-export const FINISH_TASK_TOOL_NAME = "finish_task";
-
-export const ASK_MODE_EXCLUDED_HOST_TOOL_NAMES = new Set<string>([
-  "shell",
-  "create_file",
-  "edit_file",
-  "delete_file",
-  APPLY_PATCH_HOST_TOOL_NAME,
-  "generate_image",
-  "generate_video",
-  "create_plan",
-]);
-
-export function isAskAgentMode(agentMode: AgentMode): boolean {
-  return agentMode === "ask";
-}
-
-export function isPlanAgentMode(agentMode: AgentMode): boolean {
-  return agentMode === "plan";
-}
-
-/**
- * Host-contributed, tool-targeted description hint (e.g. a host UI rendering
- * capability such as Desktop Mermaid). The host owns the fact; agent-core owns
- * the merge point and the surrounding tool contract.
- */
-export interface HostToolDescriptionHint {
-  /** Code Mode tool name the hint targets (e.g. "create_plan"). */
-  toolName: string;
-  /** When set, the hint extends this parameter's description instead of the tool's. */
-  parameterName?: string;
-  text: string;
-}
-
-/**
- * Appends host-contributed description hints to matching tool definitions.
- * Matched definitions are copied; unmatched ones pass through by reference.
- * Hints matching no tool (or no such parameter) are ignored.
- */
-export function applyHostToolDescriptionHints(
-  definitions: readonly ToolDefinition[],
-  hints: readonly HostToolDescriptionHint[],
-): ToolDefinition[] {
-  if (hints.length === 0) {
-    return [...definitions];
-  }
-  return definitions.map((definition) => {
-    let result = definition;
-    for (const hint of hints) {
-      result = applyHostToolDescriptionHint(result, hint);
-    }
-    return result;
-  });
-}
-
-function applyHostToolDescriptionHint(
-  definition: ToolDefinition,
-  hint: HostToolDescriptionHint,
-): ToolDefinition {
-  if (definition.name !== hint.toolName) {
-    return definition;
-  }
-  const text = hint.text.trim();
-  if (!text) {
-    return definition;
-  }
-  if (hint.parameterName) {
-    const properties = definition.inputSchema.properties;
-    if (!isJsonObject(properties)) {
-      return definition;
-    }
-    const property = properties[hint.parameterName];
-    if (!isJsonObject(property)) {
-      return definition;
-    }
-    const description = property.description;
-    if (typeof description !== "string" || !description.trim()) {
-      return definition;
-    }
-    return {
-      ...definition,
-      inputSchema: {
-        ...definition.inputSchema,
-        properties: {
-          ...properties,
-          [hint.parameterName]: {
-            ...property,
-            description: `${description}\n\n${text}`,
-          },
-        },
-      },
-    };
-  }
-  if (!definition.description.trim()) {
-    return definition;
-  }
-  return {
-    ...definition,
-    description: `${definition.description}\n\n${text}`,
-  };
-}
-
-export function filterHostToolDefinitionsForAgentMode(
-  definitions: readonly ToolDefinition[],
-  agentMode: AgentMode,
-): ToolDefinition[] {
-  if (!isAskAgentMode(agentMode)) {
-    return [...definitions];
-  }
-  return definitions.filter(
-    (definition) => !ASK_MODE_EXCLUDED_HOST_TOOL_NAMES.has(definition.name),
-  );
-}
-
-/** Reject edit-class host tools in Ask mode (model may still call them from prior turns). */
-export function assertAgentModeAllowsHostTool(
-  toolName: string,
-  agentMode: AgentMode,
-  availableToolDefinitions: readonly ToolDefinition[],
-): void {
-  const trimmed = toolName.trim();
-  if (isAskAgentMode(agentMode) && ASK_MODE_EXCLUDED_HOST_TOOL_NAMES.has(trimmed)) {
-    throwUnknownToolError(trimmed, toolNamesFromDefinitions(availableToolDefinitions));
-  }
-}
-
-/** Reject finish_task when Loop is off (model may still call it from prior turns). */
-export function assertFinishTaskToolAllowed(
-  toolName: string,
-  loopEnabled: boolean,
-  availableToolDefinitions: readonly ToolDefinition[],
-): void {
-  if (toolName.trim() === FINISH_TASK_TOOL_NAME && !loopEnabled) {
-    throwUnknownToolError(toolName, toolNamesFromDefinitions(availableToolDefinitions));
-  }
-}
-
-export function buildFinishTaskHostToolDefinitions(): ToolDefinition[] {
-  return [
-    functionTool(
-      "finish_task",
-      "Mark the current user task as fully complete. When Loop is enabled, ordinary assistant replies do not stop the loop; call this tool only when the task is done and no further work is needed.",
-      {
-        type: "object",
-        properties: {
-          summary: {
-            type: "string",
-            description:
-              'Optional terse completion reason (roughly 4–16 characters) shown as "Task completed: X." in the UI. Provide only the X phrase—no quotes, no full sentence, and do not include the "Task completed:" wrapper. Example X: "verified each message".',
-          },
-        },
-        additionalProperties: false,
-      },
-    ),
-  ];
-}
 
 export function buildBackgroundTaskToolDefinitions(): ToolDefinition[] {
   return [
@@ -590,7 +417,7 @@ export function buildBuiltinHostToolDefinitions(
     ),
     functionTool(
       "create_file",
-      `Create a new file inside the workspace or under ${product.name}-managed user rule/plan/skills paths. Fails if the file already exists.`,
+      `Create a new file inside the workspace or under ${product.name}-managed user rules or skills paths. Fails if the file already exists.`,
       {
         type: "object",
         properties: {
@@ -603,7 +430,7 @@ export function buildBuiltinHostToolDefinitions(
     ),
     functionTool(
       "edit_file",
-      `Edit an existing file inside the workspace or under ${product.name}-managed user rule/plan/skills paths by replacing one exact old_text snippet with new_text. This prevents accidental full-file overwrite.`,
+      `Edit an existing file inside the workspace or under ${product.name}-managed user rules or skills paths by replacing one exact old_text snippet with new_text. This prevents accidental full-file overwrite.`,
       {
         type: "object",
         properties: {
@@ -617,7 +444,7 @@ export function buildBuiltinHostToolDefinitions(
     ),
     functionTool(
       "delete_file",
-      `Delete an existing file inside the workspace or under ${product.name}-managed user rule/plan/skills paths.`,
+      `Delete an existing file inside the workspace or under ${product.name}-managed user rules or skills paths.`,
       {
         type: "object",
         properties: {
@@ -663,25 +490,6 @@ export function applySubagentLanguageModelSelectors(
         },
       },
     };
-  });
-}
-
-export function filterContributedToolDefinitionsForAgentMode(
-  definitions: readonly ContributedHostToolDefinition[],
-  agentMode: AgentMode,
-): ContributedHostToolDefinition[] {
-  return definitions.filter((definition) => {
-    if (
-      definition.agentModeExposure === "agent" &&
-      agentMode !== "agent" &&
-      agentMode !== "debug"
-    ) {
-      return false;
-    }
-    if (isAskAgentMode(agentMode) && definition.excludeFromAskMode === true) {
-      return false;
-    }
-    return true;
   });
 }
 
@@ -858,35 +666,6 @@ export function buildTodoHostToolDefinitions(): ToolDefinition[] {
           },
         },
         required: ["todos"],
-        additionalProperties: false,
-      },
-    ),
-  ];
-}
-
-export function buildPlanModeHostToolDefinitions(
-  editTool: "edit_file" | "apply_patch" = "edit_file",
-): ToolDefinition[] {
-  return [
-    functionTool(
-      "create_plan",
-      "Create a named implementation plan stored as plans/{name}.md for a later Agent turn to execute.",
-      {
-        type: "object",
-        properties: {
-          name: {
-            type: "string",
-            description:
-              "Short plan slug used as the file stem only: letters, digits, hyphens, underscores. No directories, no .md suffix, no spaces (example: desktop-plans-dir).",
-          },
-          content: {
-            type: "string",
-            description:
-              'Full markdown body of the implementation plan—the document a coding agent will follow in a later turn.\n\nUnless the user explicitly asks for another shape (one-pager, ADR-only, research notes), write an execution-ready plan, not a roadmap deck:\n\n- Start with a "# Title" and one short paragraph: goal, non-goals, and what "done" means.\n- Split work into ordered phases: "## Phase 1: <short title>", "## Phase 2: ...", and so on.\n- Under each phase use markdown task checkboxes only for actionable work: "- [ ] <imperative task>". Each task should be specific enough to implement or verify in one sitting; name files, modules, or APIs when known from the repo.\n- End each phase with a "**Verify**" bullet list: commands, tests, or observable checks that prove the phase is complete.\n- Phase 1 must state workspace assumptions that affect implementation (e.g. target git branch name, feature flags, or "no schema migrations") when relevant; do not invent repo facts—read the codebase first when unsure.\n- Prefer depth on the current user request over generic process filler; skip empty checklist boilerplate.\n\n' +
-              `After creation, revise this plan with ${editTool} on the same path${editTool === "edit_file" ? " (old_text/new_text)" : ""}, not another create_plan call.`,
-          },
-        },
-        required: ["name", "content"],
         additionalProperties: false,
       },
     ),

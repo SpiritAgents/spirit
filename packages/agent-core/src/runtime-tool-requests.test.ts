@@ -74,15 +74,7 @@ describe("parseRuntimeOwnedToolRequest", () => {
     assert.equal(dualShape, undefined);
   });
 
-  test("parses finish_task with optional summary and ignores unrelated tools", () => {
-    assert.deepEqual(parseRuntimeOwnedToolRequest({ name: "finish_task" }), {
-      kind: "finish_task",
-      summary: "",
-    });
-    assert.deepEqual(parseRuntimeOwnedToolRequest({ name: "finish_task", summary: " All done " }), {
-      kind: "finish_task",
-      summary: "All done",
-    });
+  test("ignores unrelated tools", () => {
     assert.equal(parseRuntimeOwnedToolRequest({ name: "shell", command: "ls" }), undefined);
     assert.equal(parseRuntimeOwnedToolRequest(null), undefined);
   });

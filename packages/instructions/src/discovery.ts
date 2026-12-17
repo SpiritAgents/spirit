@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 
-import { normalizeAgentMode, type AgentMode } from "@spiritagent/agent-core";
 import { loadToggleState, type HostToggleState } from "@spiritagent/config/toggle-state";
 import { product } from "@spiritagent/product";
 import { readdir, readFile } from "node:fs/promises";
@@ -112,22 +111,12 @@ export interface HostSkillDiscoveryResult {
   entries: readonly HostSkillEntry[];
 }
 
-export interface HostPlanMetadata {
-  path: string;
-  exists: boolean;
-  agentMode: AgentMode;
-}
-
 export interface HostInstructionMetadataSummary {
   rules: HostRuleDiscoveryResult;
   skills: HostSkillDiscoveryResult;
-  planMetadata: HostPlanMetadata;
 }
 
 export interface LoadHostInstructionMetadataOptions {
-  agentMode?: AgentMode;
-  useApplyPatchFileTools?: boolean;
-  activePlanPath?: string;
   log?: (message: string) => void;
 }
 
@@ -149,16 +138,6 @@ export async function loadHostInstructionMetadata(
   return {
     rules,
     skills,
-    planMetadata: planMetadataSnapshot(
-      context,
-      normalizeAgentMode({ agentMode: options.agentMode }),
-      {
-        useApplyPatchFileTools: options.useApplyPatchFileTools === true,
-        ...(options.activePlanPath?.trim()
-          ? { activePlanPath: options.activePlanPath.trim() }
-          : {}),
-      },
-    ),
   };
 }
 
@@ -341,24 +320,6 @@ export async function loadSkillDiscoveryResult(
     enabled: enabledSkillCatalogResult.length,
     enabledSkillCatalog: enabledSkillCatalogResult,
     entries,
-  };
-}
-
-export interface PlanMetadataSnapshotOptions {
-  useApplyPatchFileTools?: boolean;
-  activePlanPath?: string;
-}
-
-export function planMetadataSnapshot(
-  _context: InstructionDiscoveryContext,
-  agentMode: AgentMode,
-  options?: PlanMetadataSnapshotOptions,
-): HostPlanMetadata {
-  const activePath = options?.activePlanPath?.trim() ?? "";
-  return {
-    path: activePath,
-    exists: activePath.length > 0 && existsSync(activePath),
-    agentMode,
   };
 }
 
