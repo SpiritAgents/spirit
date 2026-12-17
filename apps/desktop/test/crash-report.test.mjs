@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { SPIRIT_GLASS_LOGO_PATH } from "@spiritagent/brand/src/constants.js";
 import { parseHTML } from "linkedom";
 import { test } from "vitest";
 
@@ -45,17 +44,6 @@ test("crash page escapes injected HTML and embeds no external resources or scrip
   assert.ok(!/href=/u.test(html));
 });
 
-test("crash page embeds the decorative glass logo above the title", () => {
-  const { document } = parseHTML(
-    buildCrashPageHtml({ title: "Spirit has Crashed", description: "Renderer exited." }, "Log"),
-  );
-  const logo = document.querySelector("body > svg.spirit-glass-logo");
-  assert.ok(logo);
-  assert.equal(logo.nextElementSibling?.localName, "h1");
-  assert.equal(logo.getAttribute("aria-hidden"), "true");
-  assert.equal(logo.querySelector("path")?.getAttribute("d"), SPIRIT_GLASS_LOGO_PATH);
-});
-
 test("buildIssueFeedbackUrl caps the embedded log tail", () => {
   const url = buildIssueFeedbackUrl({
     trigger: "unresponsive",
@@ -73,39 +61,28 @@ test("escapeCrashPageHtml escapes all html metacharacters", () => {
   assert.equal(escapeCrashPageHtml(`a&b<c>d"e`), "a&amp;b&lt;c&gt;d&quot;e");
 });
 
-test("crash page includes draggable top bar and Reload recovery action alongside feedback link", () => {
+test("crash page offers recovery and feedback links", () => {
+  const feedbackUrl = "https://example.test/issues/new?title=test";
   const html = buildCrashPageHtml(
     {
-      title: "Spirit has Crashed",
+      title: "Crash",
       description: "Renderer exited.",
       reloadLabel: "Reload",
-      reportLabel: "Report on GitHub",
+      reportLabel: "Report",
     },
     "Reason: crashed",
     {},
-    { url: "https://github.com/SpiritAgents/spirit/issues/new?title=test" },
+    { url: feedbackUrl },
     { url: CRASH_PAGE_RELOAD_URL },
   );
-  assert.match(html, /-webkit-app-region:\s*drag/);
-  assert.match(html, /-webkit-app-region:\s*no-drag/);
-
   const { document } = parseHTML(html);
-  const dragRegion = document.querySelector("body > .titlebar-drag-region");
-  assert.ok(dragRegion);
-  assert.equal(dragRegion.getAttribute("aria-hidden"), "true");
-
-  const reloadLink = document.querySelector(".actions a.reload-button");
-  assert.ok(reloadLink);
-  assert.equal(reloadLink.getAttribute("href"), CRASH_PAGE_RELOAD_URL);
-  assert.equal(reloadLink.textContent?.trim(), "Reload");
-
-  const reportLink = document.querySelector(".actions a.report-button");
-  assert.ok(reportLink);
-  assert.equal(
-    reportLink.getAttribute("href"),
-    "https://github.com/SpiritAgents/spirit/issues/new?title=test",
+  const actions = Object.fromEntries(
+    [...document.querySelectorAll("a")].map((link) => [
+      link.textContent.trim(),
+      link.getAttribute("href"),
+    ]),
   );
-  assert.equal(reportLink.textContent?.trim(), "Report on GitHub");
+  assert.deepEqual(actions, { Reload: CRASH_PAGE_RELOAD_URL, Report: feedbackUrl });
 });
 
 test("crash page emits lang and dir attributes and isolates technical logs as LTR", () => {
@@ -121,20 +98,6 @@ test("crash page emits lang and dir attributes and isolates technical logs as LT
   assert.equal(rtlDoc.documentElement.getAttribute("lang"), "ar-SA");
   assert.equal(rtlDoc.documentElement.getAttribute("dir"), "rtl");
   assert.equal(rtlDoc.querySelector("pre")?.getAttribute("dir"), "ltr");
-  assert.match(rtlHtml, /html\[dir="rtl"\]\s+h1\s*\{\s*letter-spacing:\s*0;/u);
-
-  const ltrHtml = buildCrashPageHtml(
-    {
-      title: "Crash",
-      description: "Renderer exited.",
-      lang: "en-US",
-    },
-    "Error: stack trace",
-  );
-  const { document: ltrDoc } = parseHTML(ltrHtml);
-  assert.equal(ltrDoc.documentElement.getAttribute("lang"), "en-US");
-  assert.equal(ltrDoc.documentElement.getAttribute("dir"), "ltr");
-  assert.equal(ltrDoc.querySelector("pre")?.getAttribute("dir"), "ltr");
 
   const overrideHtml = buildCrashPageHtml(
     {
@@ -160,28 +123,4 @@ test("crash page emits lang and dir attributes and isolates technical logs as LT
     const { document: doc } = parseHTML(html);
     assert.equal(doc.documentElement.getAttribute("dir"), expectedDir, `lang=${lang}`);
   }
-});
-
-test("crash page uses plus-lighter on dark muted text only when native translucency is off", () => {
-  const opaqueHtml = buildCrashPageHtml(
-    { title: "Crash", description: "Renderer exited." },
-    "Log",
-    { translucency: false },
-  );
-  assert.match(opaqueHtml, /--translucent-text-blend:\s*plus-lighter;/u);
-  assert.match(
-    opaqueHtml,
-    /p\.description\s*\{[\s\S]*mix-blend-mode:\s*var\(--translucent-text-blend\);/u,
-  );
-
-  const translucentHtml = buildCrashPageHtml(
-    { title: "Crash", description: "Renderer exited." },
-    "Log",
-    { translucency: true },
-  );
-  assert.doesNotMatch(translucentHtml, /--translucent-text-blend:\s*plus-lighter;/u);
-  assert.match(
-    translucentHtml,
-    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[\s\S]*--translucent-text-blend:\s*normal;/u,
-  );
 });

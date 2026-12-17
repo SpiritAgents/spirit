@@ -10,12 +10,7 @@ export interface TrayThemeSnapshot {
   shouldUseDarkColorsForSystemIntegratedUI?: boolean;
 }
 
-/**
- * Resolves whether the Windows taskbar uses a dark surface.
- * Prefers Electron's system-integrated UI flag (Windows' SystemUsesLightTheme setting)
- * so overriding the app's in-window theme via nativeTheme.themeSource does not pick
- * the wrong tray icon contrast for the OS taskbar.
- */
+// The app can override its theme independently of the Windows taskbar.
 export function shouldUseDarkWindowsTaskbar(theme: TrayThemeSnapshot): boolean {
   if (typeof theme.shouldUseDarkColorsForSystemIntegratedUI === "boolean") {
     return theme.shouldUseDarkColorsForSystemIntegratedUI;

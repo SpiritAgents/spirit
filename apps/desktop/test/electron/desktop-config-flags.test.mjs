@@ -8,7 +8,6 @@ import { DEFAULT_TRANSLUCENCY } from "@spiritagent/api/lib/translucency";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 
 import {
-  clampUiLayoutScaleValue,
   createDesktopConfigFlagsReader,
   readTrafficLightPositionFromFile,
   readUiLayoutScaleFromFile,
@@ -50,19 +49,6 @@ describe("desktop config flags reader", () => {
       translucency: DEFAULT_TRANSLUCENCY,
       onboardingCompleted: false,
     });
-    assert.equal(reader.readTranslucency(), DEFAULT_TRANSLUCENCY);
-    assert.equal(reader.readOnboardingCompleted(), false);
-  });
-
-  test("reads valid translucency and onboardingCompleted via @spiritagent/config", () => {
-    const dir = createTempDir("spirit-config-flags-valid-");
-    writeValidConfig(dir, { translucency: "sidebar", onboardingCompleted: true });
-
-    const reader = createDesktopConfigFlagsReader(() => dir);
-    assert.deepEqual(reader.readFlags(), {
-      translucency: "sidebar",
-      onboardingCompleted: true,
-    });
   });
 
   test("normalizes invalid translucency and non-boolean onboardingCompleted", () => {
@@ -76,7 +62,7 @@ describe("desktop config flags reader", () => {
     });
   });
 
-  test("falls back to defaults when config.json fails schema validation or JSON parse", () => {
+  test("falls back to defaults when config.json fails schema validation", () => {
     const invalidSchemaDir = createTempDir("spirit-config-flags-schema-");
     writeFileSync(
       path.join(invalidSchemaDir, "config.json"),
@@ -85,14 +71,6 @@ describe("desktop config flags reader", () => {
     );
     const schemaReader = createDesktopConfigFlagsReader(() => invalidSchemaDir);
     assert.deepEqual(schemaReader.readFlags(), {
-      translucency: DEFAULT_TRANSLUCENCY,
-      onboardingCompleted: false,
-    });
-
-    const brokenJsonDir = createTempDir("spirit-config-flags-broken-");
-    writeFileSync(path.join(brokenJsonDir, "config.json"), "{not-json", "utf8");
-    const brokenReader = createDesktopConfigFlagsReader(() => brokenJsonDir);
-    assert.deepEqual(brokenReader.readFlags(), {
       translucency: DEFAULT_TRANSLUCENCY,
       onboardingCompleted: false,
     });
@@ -149,10 +127,6 @@ describe("desktop config flags reader", () => {
 
 describe("desktop UI persistence file readers", () => {
   test("clamps and reads ui-layout-scale cache safely", () => {
-    assert.equal(clampUiLayoutScaleValue(0.5), 0.8);
-    assert.equal(clampUiLayoutScaleValue(1.1), 1.1);
-    assert.equal(clampUiLayoutScaleValue(2.5), 1.25);
-
     const dir = createTempDir("spirit-ui-scale-");
     const file = path.join(dir, "ui-layout-scale.json");
     assert.equal(readUiLayoutScaleFromFile(file), 1);

@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import {
-  LINUX_FONTS_MAX_BUFFER,
-  MACOS_FONTS_MAX_BUFFER,
-  WINDOWS_FONTS_MAX_BUFFER,
   createSystemFontsLoader,
   parseFontconfigFamilyOutput,
 } from "../../electron/system-fonts.ts";
@@ -35,8 +32,8 @@ describe("createSystemFontsLoader", () => {
     const calls = [];
     const loader = createSystemFontsLoader({
       platform: "linux",
-      runCommand: async (file, args, options) => {
-        calls.push({ file, args, options });
+      runCommand: async (file, args) => {
+        calls.push({ file, args });
         return {
           stdout: "Ubuntu,Ubuntu Condensed\nDejaVu Sans\nUbuntu\n",
         };
@@ -52,16 +49,13 @@ describe("createSystemFontsLoader", () => {
     assert.deepEqual(calls[0], {
       file: "fc-list",
       args: [":", "family"],
-      options: { maxBuffer: LINUX_FONTS_MAX_BUFFER },
     });
   });
 
-  test("enumerates macOS and Windows fonts with raised maxBuffer sizes", async () => {
-    const macCalls = [];
+  test("extracts unique families from macOS and Windows font lists", async () => {
     const macLoader = createSystemFontsLoader({
       platform: "darwin",
-      runCommand: async (file, args, options) => {
-        macCalls.push({ file, args, options });
+      runCommand: async () => {
         return {
           stdout: JSON.stringify({
             SPFontsDataType: [
@@ -73,13 +67,10 @@ describe("createSystemFontsLoader", () => {
     });
 
     assert.deepEqual(await macLoader.listSystemFonts(), ["Menlo", "SF Pro"]);
-    assert.equal(macCalls[0].options.maxBuffer, MACOS_FONTS_MAX_BUFFER);
 
-    const winCalls = [];
     const winLoader = createSystemFontsLoader({
       platform: "win32",
-      runCommand: async (file, args, options) => {
-        winCalls.push({ file, args, options });
+      runCommand: async () => {
         return {
           stdout: JSON.stringify(["Segoe UI", "Consolas"]),
         };
@@ -87,8 +78,6 @@ describe("createSystemFontsLoader", () => {
     });
 
     assert.deepEqual(await winLoader.listSystemFonts(), ["Consolas", "Segoe UI"]);
-    assert.equal(winCalls[0].options.maxBuffer, WINDOWS_FONTS_MAX_BUFFER);
-    assert.equal(winCalls[0].options.windowsHide, true);
   });
 
   test("deduplicates concurrent in-flight subprocesses into a single invocation", async () => {

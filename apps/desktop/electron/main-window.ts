@@ -636,9 +636,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
     deps.extensionWebViewManager.disposeAllForWebContents(webContents);
   });
-  // After a renderer crash or main-frame re-navigation (reload / loading a new page), the old
-  // renderer-side PTY sessions and their 500ms polling timers are orphaned and must be
-  // reclaimed here; same-document navigation (SPA routing) does not trigger this.
+  // A crash or full navigation orphans PTYs. Same-document navigation keeps their owner alive.
   window.webContents.on("render-process-gone", () => {
     deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
     deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);

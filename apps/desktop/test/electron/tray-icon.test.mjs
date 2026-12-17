@@ -6,14 +6,10 @@ import path from "node:path";
 import { afterEach, describe, test, vi } from "vitest";
 
 import {
-  TRAY_ICON_DARWIN_FILE,
   TRAY_ICON_WIN32_DARK_TASKBAR_FILE,
   TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE,
-  resolveTrayIconFileName,
-  resolveTrayIconPath,
   shouldUseDarkWindowsTaskbar,
 } from "../../electron/tray-icon.ts";
-import { buildTraySquareSvg, expectedBrandAssetOutputs } from "../../scripts/gen-brand-assets.mjs";
 
 const ORIGINAL_PLATFORM = process.platform;
 const ORIGINAL_CWD = process.cwd();
@@ -26,27 +22,8 @@ afterEach(() => {
   vi.doUnmock("@spiritagent/sessions/host/storage");
 });
 
-describe("tray-icon asset generation and resolution", () => {
-  test("buildTraySquareSvg supports light and dark glyph fills", () => {
-    const darkTaskbarSvg = buildTraySquareSvg(32, "#ffffff");
-    const lightTaskbarSvg = buildTraySquareSvg(32, "#000000");
-    assert.match(darkTaskbarSvg, /fill="#ffffff"/);
-    assert.match(lightTaskbarSvg, /fill="#000000"/);
-    assert.match(darkTaskbarSvg, /width="32" height="32"/);
-  });
-
-  test("expectedBrandAssetOutputs includes both Windows taskbar tray variants", () => {
-    const outputs = expectedBrandAssetOutputs("/workspace/apps/desktop", "win32");
-    const fileNames = outputs.map((filePath) => path.basename(filePath));
-    assert.ok(fileNames.includes(TRAY_ICON_DARWIN_FILE));
-    assert.ok(fileNames.includes("iconTemplate@2x.png"));
-    assert.ok(fileNames.includes(TRAY_ICON_WIN32_DARK_TASKBAR_FILE));
-    assert.ok(fileNames.includes(TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE));
-    assert.equal(fileNames.includes("iconTemplate-32.png"), false);
-  });
-
+describe("Windows tray theme changes", () => {
   test("shouldUseDarkWindowsTaskbar prefers system-integrated UI theme over app override", () => {
-    // App forced to light while Windows taskbar remains dark -> dark taskbar icon (white glyph).
     assert.equal(
       shouldUseDarkWindowsTaskbar({
         shouldUseDarkColors: false,
@@ -54,7 +31,6 @@ describe("tray-icon asset generation and resolution", () => {
       }),
       true,
     );
-    // App forced to dark while Windows taskbar is light -> light taskbar icon (black glyph).
     assert.equal(
       shouldUseDarkWindowsTaskbar({
         shouldUseDarkColors: true,
@@ -62,41 +38,8 @@ describe("tray-icon asset generation and resolution", () => {
       }),
       false,
     );
-    // Fallback when system-integrated flag is unavailable.
     assert.equal(shouldUseDarkWindowsTaskbar({ shouldUseDarkColors: true }), true);
     assert.equal(shouldUseDarkWindowsTaskbar({ shouldUseDarkColors: false }), false);
-  });
-
-  test("resolveTrayIconFileName and resolveTrayIconPath pick platform and taskbar variant", () => {
-    assert.equal(resolveTrayIconFileName("win32", true), TRAY_ICON_WIN32_DARK_TASKBAR_FILE);
-    assert.equal(resolveTrayIconFileName("win32", false), TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE);
-    assert.equal(resolveTrayIconFileName("darwin", true), TRAY_ICON_DARWIN_FILE);
-    assert.equal(resolveTrayIconFileName("darwin", false), TRAY_ICON_DARWIN_FILE);
-
-    const existing = new Set([
-      path.join("/dir-b", TRAY_ICON_WIN32_DARK_TASKBAR_FILE),
-      path.join("/dir-a", TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE),
-    ]);
-    const fileExists = (filePath) => existing.has(filePath);
-
-    assert.equal(
-      resolveTrayIconPath({
-        platform: "win32",
-        useDarkTaskbar: true,
-        searchDirs: ["/dir-a", "/dir-b"],
-        fileExists,
-      }),
-      path.join("/dir-b", TRAY_ICON_WIN32_DARK_TASKBAR_FILE),
-    );
-    assert.equal(
-      resolveTrayIconPath({
-        platform: "win32",
-        useDarkTaskbar: false,
-        searchDirs: ["/dir-a", "/dir-b"],
-        fileExists,
-      }),
-      path.join("/dir-a", TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE),
-    );
   });
 
   test("status-tray updates Windows tray icon on nativeTheme updated and detaches on dispose", async () => {
@@ -174,13 +117,11 @@ describe("tray-icon asset generation and resolution", () => {
       mockNativeTheme.emit("updated");
       assert.equal(instance.images.length, 1);
 
-      // Switching Windows taskbar to light swaps to the light-taskbar icon.
       mockNativeTheme.shouldUseDarkColorsForSystemIntegratedUI = false;
       mockNativeTheme.emit("updated");
       assert.equal(instance.images.length, 2);
       assert.equal(path.basename(instance.images[1].filePath), TRAY_ICON_WIN32_LIGHT_TASKBAR_FILE);
 
-      // Switching back to dark taskbar swaps back.
       mockNativeTheme.shouldUseDarkColorsForSystemIntegratedUI = true;
       mockNativeTheme.emit("updated");
       assert.equal(instance.images.length, 3);

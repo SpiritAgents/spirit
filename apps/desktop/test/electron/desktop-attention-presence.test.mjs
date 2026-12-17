@@ -126,28 +126,21 @@ function runAttentionAndPresenceProbe() {
     secondaryWin._focused = false;
     const allBlurredAway = presence.isAppAwayFromUser();
 
-    // Attention escalation checks while away:
     dockEvents.length = 0;
-    // 1. Task complete -> informational bounce.
     attention.setDesktopAttentionPending({ needsTaskComplete: true });
     attention.refreshDesktopAttention(true);
 
-    // 2. Blocking approval #1 arrives while STILL away -> escalates to critical bounce.
     attention.setDesktopAttentionPending({ needsApproval: true, attentionBlockKey: "approval-1" });
     attention.refreshDesktopAttention(true);
 
-    // 3. Re-sync same approval #1 -> no duplicate bounce.
     attention.refreshDesktopAttention(true);
 
-    // 4. New blocking approval #2 arrives while STILL away -> re-bounces critical!
     attention.setDesktopAttentionPending({ needsApproval: true, attentionBlockKey: "approval-2" });
     attention.refreshDesktopAttention(true);
 
-    // 5. User focuses undocked DevTools -> presence clears away and cancels bounce.
     mainWin.webContents._devToolsFocused = true;
     mainWin.webContents.emit("devtools-focused");
 
-    // 6. User leaves again with same approval-2 still pending -> stays suppressed.
     mainWin.webContents._devToolsFocused = false;
     attention.refreshDesktopAttention(true);
 

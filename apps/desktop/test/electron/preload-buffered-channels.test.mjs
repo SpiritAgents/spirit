@@ -333,17 +333,14 @@ function runSecondInstanceZeroWindowProbe() {
       await new Promise((resolve) => setTimeout(resolve, 80));
     };
 
-    // 1. Close window 1, trigger bare second-instance -> recreates window 2.
     createdWindows[0]._destroyed = true;
     await emitSecondInstance(["Spirit.exe"]);
     const afterBareCount = createdWindows.length;
 
-    // 2. Close window 2, trigger --new-session -> recreates window 3 and sends desktop:new-session.
     createdWindows[1]._destroyed = true;
     await emitSecondInstance(["Spirit.exe", "--new-session"]);
     const afterNewSessionCount = createdWindows.length;
 
-    // 3. Close window 3, trigger --session <uuid> -> recreates window 4, invokes openSession, sends desktop:notify-refresh.
     createdWindows[2]._destroyed = true;
     await emitSecondInstance(["Spirit.exe", "--session", ${JSON.stringify(sessionId)}]);
     const afterOpenSessionCount = createdWindows.length;

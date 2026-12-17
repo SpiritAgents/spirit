@@ -159,15 +159,12 @@ function runMainWindowCrashRecoveryProbe() {
 
     const baselineListeners = win.webContents.listenerCount("will-navigate");
 
-    // 1. First renderer crash shows crash page with one crash-page will-navigate listener.
     win.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
     const listenersAfterFirstCrash = win.webContents.listenerCount("will-navigate");
 
-    // 2. Repeated direct showRendererCrashPage calls must not stack will-navigate listeners.
     showRendererCrashPage(win, { trigger: "renderer-error", reason: "react-render-error" }, configFlags);
     const listenersAfterRepeatedCrash = win.webContents.listenerCount("will-navigate");
 
-    // 3. Clicking the crash page Reload link navigates via will-navigate, reloads real entry, and resets state.
     let reloadPrevented = false;
     win.webContents.emit(
       "will-navigate",
@@ -177,11 +174,9 @@ function runMainWindowCrashRecoveryProbe() {
     await new Promise((resolve) => setTimeout(resolve, 20));
     const listenersAfterReload = win.webContents.listenerCount("will-navigate");
 
-    // 4. A second crash after recovery must still trigger the crash page (not latched forever).
     win.webContents.emit("render-process-gone", {}, { reason: "oom", exitCode: 137 });
     const listenersAfterSecondCrash = win.webContents.listenerCount("will-navigate");
 
-    // 5. Menu reloadMainWindow while on crash page recovers via loadFile instead of wc.reload().
     reloadMainWindow(win);
     await new Promise((resolve) => setTimeout(resolve, 20));
 

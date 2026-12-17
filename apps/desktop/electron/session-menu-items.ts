@@ -26,9 +26,7 @@ export function buildSessionMenuItem(
   if (process.platform === "darwin") {
     const workspaceLabel = deriveWorkspaceLabel(session.workspaceRoot);
     if (workspaceLabel) {
-      // Known limitation: Tray menus display the sublabel (workspace name); the macOS Dock
-      // context menu does not support sublabel and ignores the field. It is still written to
-      // stay consistent with how menu-bar session items are constructed.
+      // macOS shows sublabels in the tray and ignores them in the Dock.
       return {
         label: title,
         sublabel: workspaceLabel,
@@ -46,7 +44,6 @@ export function buildSessionMenuItem(
   };
 }
 
-/** The 5 most recent sessions plus an optional "More" submenu for the next 10, shared by Tray / Dock. */
 export function buildRecentSessionMenuItems(
   sessions: readonly SessionListItem[],
   onOpen: (sessionId: string) => void,

@@ -233,24 +233,20 @@ function runActivateProbe() {
 
     const win1 = createdWindows[0];
 
-    // 1. Visible, non-minimized window with hasVisibleWindows=true -> no-op.
     actions.length = 0;
     await emitActivate(true);
     const visibleNoopActions = [...actions];
 
-    // 2. Minimized window -> restore, show, focus (no duplicate window).
     actions.length = 0;
     win1._minimized = true;
     await emitActivate(false);
     const minimizedActions = [...actions];
 
-    // 3. Hidden window -> show and focus.
     actions.length = 0;
     win1._visible = false;
     await emitActivate(false);
     const hiddenActions = [...actions];
 
-    // 4. All windows closed -> create a new window.
     actions.length = 0;
     win1._destroyed = true;
     await emitActivate(false);

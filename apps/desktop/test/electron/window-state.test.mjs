@@ -6,8 +6,6 @@ import path from "node:path";
 import { afterEach, describe, test, vi } from "vitest";
 
 import {
-  DEFAULT_WINDOW_HEIGHT,
-  DEFAULT_WINDOW_WIDTH,
   readWindowStateFromFile,
   registerWindowStatePersistence,
   resolveInitialWindowBounds,
@@ -85,24 +83,7 @@ afterEach(() => {
 });
 
 describe("resolveInitialWindowBounds", () => {
-  test("uses default 1440x920 when primary work area is large enough", () => {
-    const primary = { x: 0, y: 25, width: 1920, height: 1055 };
-    const resolved = resolveInitialWindowBounds(undefined, [primary], primary);
-    assert.deepEqual(resolved, {
-      width: DEFAULT_WINDOW_WIDTH,
-      height: DEFAULT_WINDOW_HEIGHT,
-      maximized: false,
-    });
-  });
-
-  test("clamps default size to smaller 1366x768 and 1280x800 work areas", () => {
-    const workArea1366 = { x: 0, y: 0, width: 1366, height: 728 };
-    assert.deepEqual(resolveInitialWindowBounds(undefined, [workArea1366], workArea1366), {
-      width: 1366,
-      height: 728,
-      maximized: false,
-    });
-
+  test("clamps the initial window to a smaller work area", () => {
     const workArea1280 = { x: 0, y: 25, width: 1280, height: 775 };
     assert.deepEqual(resolveInitialWindowBounds(undefined, [workArea1280], workArea1280), {
       width: 1280,

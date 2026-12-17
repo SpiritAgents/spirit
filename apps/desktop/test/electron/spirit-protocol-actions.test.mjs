@@ -240,7 +240,6 @@ function runMainDeepLinkProbe() {
 
     await import(${JSON.stringify(mainJsUrl)});
 
-    // 1. Emit open-url BEFORE app.whenReady() resolves (macOS cold launch).
     const openUrlHandlers = handlers.get("open-url") ?? [];
     let preReadyPrevented = false;
     for (const h of openUrlHandlers) {
@@ -248,18 +247,15 @@ function runMainDeepLinkProbe() {
     }
     const commandsBeforeReady = hostCommands.length;
 
-    // 2. Resolve app.whenReady() and let bootstrapPrimaryInstance + createMainWindow flush.
     resolveReady();
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    // 3. Emit second-instance with a spirit://new-session URL.
     const secondInstanceHandlers = handlers.get("second-instance") ?? [];
     for (const h of secondInstanceHandlers) {
       h({}, ["Spirit.exe", ${JSON.stringify(`${scheme}://new-session`)}]);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    // 4. Emit warm open-url with another session URL and settings URL.
     for (const h of openUrlHandlers) {
       h({ preventDefault() {} }, ${JSON.stringify(`${scheme}://session/${secondSessionId}`)});
       h({ preventDefault() {} }, ${JSON.stringify(`${scheme}://settings`)});
