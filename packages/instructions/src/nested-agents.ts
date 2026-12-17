@@ -102,10 +102,7 @@ async function readAgentsFileAt(
   };
 }
 
-/**
- * Walk upward from `startDir` all the way to the filesystem root, collecting every
- * readable `AGENTS.md` file in closest-first order.
- */
+// Ancestor rules outside the workspace also apply, closest first.
 async function walkAncestorsForAgentsFiles(
   startDir: string,
   visitedDirs: Set<string>,
@@ -137,9 +134,6 @@ async function walkAncestorsForAgentsFiles(
   return found;
 }
 
-/**
- * Scan only direct first-level child subdirectories of `dir` for `AGENTS.md` (non-recursive).
- */
 async function scanDirectChildSubdirsForAgentsFiles(
   dir: string,
   isDenied: (canonicalPath: string) => boolean,
@@ -201,7 +195,6 @@ export function extractStaticPrefixFromGlob(pattern: string): string | undefined
   return staticSegments.join("/");
 }
 
-/** Parse workspace-relative matched file paths from `glob` tool JSON output. */
 function parseGlobMatchedRelativePaths(rawOutput: string): string[] {
   const trimmedAll = rawOutput.trim();
   if (!trimmedAll.startsWith("{") || !trimmedAll.endsWith("}")) {
@@ -221,7 +214,6 @@ function parseGlobMatchedRelativePaths(rawOutput: string): string[] {
   return [];
 }
 
-/** Parse workspace-relative matched file paths from `grep` tool JSON output across all 3 modes. */
 function parseGrepMatchedRelativePaths(rawOutput: string): string[] {
   const trimmedAll = rawOutput.trim();
   if (!trimmedAll.startsWith("{") || !trimmedAll.endsWith("}")) {
@@ -310,9 +302,7 @@ async function resolveCandidateToDirectory(
     return existing.isDirectory() ? resolved : path.dirname(resolved);
   }
 
-  // For non-existent paths (e.g. `touch packages/a/new.ts` or `mkdir -p packages/a/b/c`),
-  // accept only explicit path-like tokens anchored under an existing directory so arbitrary
-  // slash-bearing strings like `application/json` or `origin/main` do not false-match.
+  // Require a filesystem anchor for missing paths to avoid matching MIME types and Git refs.
   if (!hasPathLikeSyntax(trimmed)) {
     return undefined;
   }
@@ -323,8 +313,6 @@ async function resolveCandidateToDirectory(
     return parentStat?.isDirectory() ? parent : undefined;
   }
 
-  // Relative non-existent path: require that its leading path segment exists in currentCwd,
-  // then walk up from dirname(resolved) to the nearest existing directory.
   const firstSegment = expanded.replace(/\\/gu, "/").split("/")[0];
   if (!firstSegment || firstSegment === "." || firstSegment === "..") {
     const parent = path.dirname(resolved);
@@ -351,10 +339,7 @@ async function resolveCandidateToDirectory(
   }
 }
 
-/**
- * Extract valid directories referenced by a shell command string (tracking `cd` / `pushd`
- * across chained segments and inspecting path-like command and argument tokens).
- */
+/** Follow directory changes across shell segments when resolving command paths. */
 export async function extractDirectoriesFromShellCommand(
   command: string,
   workspaceRoot: string,
@@ -379,8 +364,7 @@ export async function extractDirectoriesFromShellCommand(
   for (const segment of split.segments) {
     const tokenized = tokenizeSimpleCommand(segment);
     if (!tokenized.ok) {
-      // An unparseable segment may have changed working directory (e.g. `cd` with malformed syntax);
-      // drop tracked cwd so later relative paths are not resolved against a stale directory.
+      // The segment may have changed directories. Only absolute paths are reliable now.
       currentCwd = undefined;
       continue;
     }
@@ -436,9 +420,7 @@ export async function extractDirectoriesFromShellCommand(
       } else {
         if (hasPathLikeSyntax(cmd)) {
           const cmdDir = await resolveCandidateToDirectory(cmd, segmentCwd);
-          // Skip toolchain executable binaries invoked from `.../bin/<tool>` (e.g. `~/.nvm/.../bin/node`,
-          // `node_modules/.bin/tsc`) at command position so invoking a runtime binary does not pull in
-          // that toolchain's own repo AGENTS.md; explicit path arguments are still inspected below.
+          // Running a toolchain binary must not load rules from its installation tree.
           if (cmdDir && !TOOLCHAIN_BIN_DIR_NAMES.has(path.basename(cmdDir).toLowerCase())) {
             pushDir(cmdDir);
           }
@@ -466,8 +448,7 @@ export async function extractDirectoriesFromShellCommand(
       }
     }
 
-    // Shell redirections are opened before a same-segment `cd` / `pushd` / `set-location`
-    // changes the working directory, so resolve them against `segmentCwd`.
+    // Shells open redirections before executing a directory change.
     for (const target of tokenized.redirectionTargets) {
       const dir = await resolveCandidateToDirectory(target.value, segmentCwd);
       if (dir) {
@@ -544,7 +525,7 @@ export function createNestedAgentsTracker(
     return evaluation.verdict === "deny";
   };
 
-  /** Dynamic canonicalKey -> sha256 notified or directly read/written in the current uncompacted context. */
+  // Track the last content hash seen for each canonical path until compaction.
   const contextSeen = new Map<string, string>();
 
   async function computeSystemBaseline(): Promise<Map<string, string>> {
@@ -572,10 +553,7 @@ export function createNestedAgentsTracker(
     return disabled;
   }
 
-  /**
-   * When the model directly reads or writes an AGENTS.md file (or user attaches it via @file),
-   * record its current on-disk hash so we skip a redundant self-reminder while still walking parents.
-   */
+  // Direct access counts as seeing the file. Continue discovery from its parent.
   async function recordDirectAgentsFileAccess(filePath: string): Promise<string | undefined> {
     const file = await readAgentsFileAt(filePath, isDenied);
     if (file) {
@@ -625,8 +603,7 @@ export function createNestedAgentsTracker(
     directories: readonly string[],
     lsFirstLevelDirs: readonly string[] = [],
   ): Promise<NestedAgentsNotification[]> {
-    // Walk deepest directories first so closest-first precedence holds even when one tool call
-    // touches both a parent directory and a nested descendant (e.g. `cd pkg && cat sub/file.ts`).
+    // Visit descendants before their ancestors when one command touches both.
     const sortedDirs = [...directories]
       .map((dir, index) => ({
         dir: path.resolve(dir),
@@ -649,8 +626,7 @@ export function createNestedAgentsTracker(
       discovered.push(...childFiles);
     }
 
-    // Sort all discovered AGENTS.md files deepest-first (preserving discovery order on ties)
-    // so sibling directories always appear before shared ancestors.
+    // Siblings must precede shared ancestors. Preserve discovery order at equal depths.
     const closestFirst = discovered
       .map((file, index) => ({
         file,
