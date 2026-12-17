@@ -12,8 +12,6 @@ pub struct AssistantAuxArchiveEntry {
     pub message_index: usize,
     pub thinking: Option<String>,
     pub compaction: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finish_task_notice: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,8 +262,6 @@ pub struct ChatArchive {
     pub messages: Vec<(String, String)>,
     pub assistant_aux: Vec<AssistantAuxArchiveEntry>,
     pub llm_history: Vec<ArchivedLlmMessage>,
-    #[serde(default)]
-    pub loop_enabled: bool,
     #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
     pub approval_level: ApprovalLevel,
     #[serde(default)]

@@ -30,9 +30,6 @@ pub(crate) enum ActiveOverlay {
     TuiMode {
         index: usize,
     },
-    Mode {
-        index: usize,
-    },
     Thread {
         index: usize,
         sessions: Vec<ThreadSessionListItem>,
@@ -89,10 +86,6 @@ impl ActiveOverlay {
 
     pub(crate) fn is_tui_mode(&self) -> bool {
         matches!(self, Self::TuiMode { .. })
-    }
-
-    pub(crate) fn is_mode(&self) -> bool {
-        matches!(self, Self::Mode { .. })
     }
 
     pub(crate) fn is_thread(&self) -> bool {
@@ -203,13 +196,6 @@ impl ActiveOverlay {
     pub(crate) fn tui_mode_index(&self) -> usize {
         match self {
             Self::TuiMode { index } => *index,
-            _ => 0,
-        }
-    }
-
-    pub(crate) fn mode_index(&self) -> usize {
-        match self {
-            Self::Mode { index } => *index,
             _ => 0,
         }
     }
@@ -335,18 +321,6 @@ impl ActiveOverlay {
 
     pub(crate) fn step_tui_mode(&mut self, total: usize, forward: bool) {
         if let Self::TuiMode { index } = self
-            && total > 0
-        {
-            *index = if forward {
-                step_index_next(*index, total)
-            } else {
-                step_index_prev(*index, total)
-            };
-        }
-    }
-
-    pub(crate) fn step_mode(&mut self, total: usize, forward: bool) {
-        if let Self::Mode { index } = self
             && total > 0
         {
             *index = if forward {

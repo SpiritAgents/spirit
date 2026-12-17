@@ -14,8 +14,8 @@ use crate::{
     host_runtime::{
         RuntimeEvent, ToolUiRequest, approval_prompt_text, build_tool_preview_block,
         build_tool_result_block, build_tool_running_block, extract_provider_tool_host_ui,
-        finish_task_notice_from_execution, format_tool_failed_message, format_tool_ui_message,
-        tool_approval_block, tool_failed_block, tool_output_for_message,
+        format_tool_failed_message, format_tool_ui_message, tool_approval_block, tool_failed_block,
+        tool_output_for_message,
     },
     ports::SubagentSessionSummary,
     session::SessionModel,
@@ -381,17 +381,6 @@ impl RuntimeSyncState {
                         }
                         continue;
                     }
-                    if execution.tool_name == "finish_task" {
-                        if !execution.failed {
-                            let notice = finish_task_notice_from_execution(
-                                &execution.request,
-                                &execution.output,
-                            );
-                            self.events
-                                .push_back(RuntimeEvent::SetFinishTaskNotice(notice));
-                        }
-                        continue;
-                    }
                     if should_hide_tool_card(&execution.tool_name) {
                         continue;
                     }
@@ -563,7 +552,6 @@ impl RuntimeSyncState {
     pub(crate) fn apply_snapshot(&mut self, snapshot: BridgeRuntimeSnapshot) {
         self.session.clear_pending_images();
         self.session.clear_pending_mcp_resources();
-        self.session.set_loop_enabled(snapshot.loop_enabled);
         self.session.set_approval_level(snapshot.approval_level);
         for path in snapshot.pending_image_paths {
             self.session.add_pending_image(path);
@@ -770,7 +758,7 @@ fn streaming_tool_output_excerpt(output: &TaskOutput) -> Option<String> {
 }
 
 fn should_hide_tool_card(tool_name: &str) -> bool {
-    matches!(tool_name, "todo_write" | "finish_task")
+    tool_name == "todo_write"
 }
 
 #[cfg(test)]
@@ -783,14 +771,13 @@ mod tests {
         BridgePendingQuestions, BridgeToolApprovalPrompt, BridgeToolApprovalRequest,
         BridgeToolExecution,
     };
-    use crate::host_runtime::{apply_finish_task_notice, upsert_tool_message};
-    use crate::view::{AssistantAuxData, ToolUiPhase};
+    use crate::host_runtime::upsert_tool_message;
+    use crate::view::ToolUiPhase;
     use serde_json::json;
 
-    fn drain_into_state(
+    fn drain_into_messages(
         sync: &mut RuntimeSyncState,
         messages: &mut Vec<ThreadMessage>,
-        aux: &mut HashMap<usize, AssistantAuxData>,
     ) -> Vec<RuntimeEvent> {
         let mut other = Vec::new();
         for event in sync.events.drain(..) {
@@ -799,18 +786,10 @@ mod tests {
                 RuntimeEvent::UpsertToolMessage { message, insert } => {
                     upsert_tool_message(messages, message, insert);
                 }
-                RuntimeEvent::SetFinishTaskNotice(notice) => {
-                    apply_finish_task_notice(messages, aux, notice);
-                }
                 ev => other.push(ev),
             }
         }
         other
-    }
-
-    fn drain_into_messages(sync: &mut RuntimeSyncState, messages: &mut Vec<ThreadMessage>) {
-        let mut aux = HashMap::new();
-        drain_into_state(sync, messages, &mut aux);
     }
 
     #[test]
@@ -942,7 +921,6 @@ mod tests {
     fn inner_questions_open_ask_questions_form() {
         let mut sync = RuntimeSyncState::new();
         let mut messages = Vec::new();
-        let mut aux = HashMap::new();
         let questions = AskQuestionsRequest {
             title: Some("Choose target".to_string()),
             questions: vec![AskQuestionsQuestionSpec {
@@ -966,7 +944,7 @@ mod tests {
                 questions,
             },
         }]);
-        let other = drain_into_state(&mut sync, &mut messages, &mut aux);
+        let other = drain_into_messages(&mut sync, &mut messages);
         assert!(matches!(
             other.as_slice(),
             [RuntimeEvent::OpenAskQuestions {
@@ -976,81 +954,6 @@ mod tests {
                 ..
             }] if req_id == "qreq-1" && tool_call_id == "exec-1#cm1" && tool_name == "ask_questions"
         ));
-    }
-
-    #[test]
-    fn inner_finish_task_emits_finish_notice_and_no_tool_card() {
-        let mut sync = RuntimeSyncState::new();
-        let mut messages = Vec::new();
-        let mut aux = HashMap::new();
-        let finish_req = json!({ "name": "finish_task", "summary": "All checks passed" });
-
-        sync.apply_bridge_events(vec![
-            BridgeRuntimeEvent::ToolCallStarted {
-                tool_call_id: "exec-1#cm1".to_string(),
-                tool_name: "finish_task".to_string(),
-                request: finish_req.clone(),
-                parent_tool_call_id: Some("exec-1".to_string()),
-            },
-            BridgeRuntimeEvent::ToolExecutionFinished {
-                execution: BridgeToolExecution {
-                    host_ui: None,
-                    tool_call_id: "exec-1#cm1".to_string(),
-                    tool_name: "finish_task".to_string(),
-                    request: finish_req,
-                    output: "All checks passed".to_string(),
-                    failed: false,
-                },
-            },
-        ]);
-        drain_into_state(&mut sync, &mut messages, &mut aux);
-        assert_eq!(messages.len(), 1);
-        assert!(messages[0].tool_block.is_none());
-        assert_eq!(
-            aux.get(&0)
-                .and_then(|entry| entry.finish_task_notice.as_deref()),
-            Some("Task completed: All checks passed.")
-        );
-    }
-
-    #[test]
-    fn inner_finish_task_notice_follows_the_execute_group() {
-        let mut sync = RuntimeSyncState::new();
-        let mut messages = vec![ThreadMessage::new(MessageRole::Agent, String::new())];
-        let mut aux = HashMap::new();
-        let finish_req = json!({ "name": "finish_task", "summary": "Done" });
-
-        sync.apply_bridge_events(vec![
-            BridgeRuntimeEvent::ToolCallStarted {
-                tool_call_id: "exec-1".to_string(),
-                tool_name: "execute".to_string(),
-                request: json!({ "name": "execute", "code": "await tools.finish_task({})" }),
-                parent_tool_call_id: None,
-            },
-            BridgeRuntimeEvent::ToolExecutionFinished {
-                execution: BridgeToolExecution {
-                    host_ui: None,
-                    tool_call_id: "exec-1#cm1".to_string(),
-                    tool_name: "finish_task".to_string(),
-                    request: finish_req,
-                    output: "Done".to_string(),
-                    failed: false,
-                },
-            },
-        ]);
-        drain_into_state(&mut sync, &mut messages, &mut aux);
-
-        assert_eq!(messages.len(), 3);
-        assert!(messages[1].tool_block.is_some());
-        assert!(
-            !aux.contains_key(&0),
-            "placeholder above the tools stays clear"
-        );
-        assert_eq!(
-            aux.get(&2)
-                .and_then(|entry| entry.finish_task_notice.as_deref()),
-            Some("Task completed: Done.")
-        );
     }
 
     #[test]

@@ -24,7 +24,7 @@ mod text;
 mod theme;
 
 pub use conversation::PlainHistoryRows;
-pub(crate) use pickers::{approval_level_label, input_mode_label, tui_mode_label};
+pub(crate) use pickers::{approval_level_label, tui_mode_label};
 pub(crate) use theme::apply_no_color_if_enabled;
 
 use conversation::*;
@@ -50,7 +50,7 @@ use crate::{
     view::{
         AskQuestionsOptionView, AskQuestionsQuestionView, AssistantAuxKind,
         BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
-        CliUiHookSlot, ConversationPanelHit, InputSuggestion, InputSuggestionKind, MainInputMode,
+        CliUiHookSlot, ConversationPanelHit, InputSuggestion, InputSuggestionKind,
         MarketplaceViewModel, MessageRole, PendingAssistantAux, PendingSubagentApprovalView,
         SubagentApprovalInputView, SubagentSessionDetailView, ThreadMessage, ToolUiBlock,
         ToolUiPhase, TuiViewModel,
@@ -412,7 +412,6 @@ struct SurfaceFlags {
     show_language_picker: bool,
     show_approval_picker: bool,
     show_tui_picker: bool,
-    show_mode_picker: bool,
     show_thread_picker: bool,
     show_subagent_picker: bool,
     show_image_picker: bool,
@@ -431,7 +430,6 @@ impl SurfaceFlags {
         let show_language_picker = allow_picker && app.language_picker_active;
         let show_approval_picker = allow_picker && app.approval_picker_active;
         let show_tui_picker = allow_picker && app.tui_picker_active;
-        let show_mode_picker = allow_picker && app.mode_picker_active;
         let show_thread_picker = allow_picker && app.thread_picker_active;
         let show_subagent_picker = allow_picker && app.subagent_picker_active;
         let show_image_picker = allow_picker && app.image_picker_active;
@@ -439,7 +437,6 @@ impl SurfaceFlags {
             || show_language_picker
             || show_approval_picker
             || show_tui_picker
-            || show_mode_picker
             || show_thread_picker
             || show_subagent_picker
             || show_image_picker;
@@ -455,7 +452,6 @@ impl SurfaceFlags {
             show_language_picker,
             show_approval_picker,
             show_tui_picker,
-            show_mode_picker,
             show_thread_picker,
             show_subagent_picker,
             show_image_picker,
@@ -759,8 +755,7 @@ fn draw_input_block(
     let (input_cursor_row, input_cursor_col) = input_cursor_position(app, inner_width);
     let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
     maybe_log_input_cursor_diagnostics(app, inner_width, input_cursor_row, input_cursor_col);
-    let input_border_style =
-        input_block_border_style(app.shell_mode_active, app.input_mode, show_bottom_form);
+    let input_border_style = input_block_border_style(app.shell_mode_active, show_bottom_form);
     let input = Paragraph::new(build_input_lines(app, inner_width, show_bottom_form))
         .scroll((scroll_y, 0))
         .block(
@@ -832,9 +827,6 @@ fn draw_aux_overlay(
         draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_tui_picker {
         let picker_lines = build_tui_picker_lines(app, 5, picker_width);
-        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
-    } else if flags.show_mode_picker {
-        let picker_lines = build_mode_picker_lines(app, 5, picker_width);
         draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_language_picker {
         let picker_lines = build_language_picker_lines(app, 5, picker_width);

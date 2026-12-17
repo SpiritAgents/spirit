@@ -1,32 +1,14 @@
 //! TUI slash command helpers.
 
-use crate::{
-    locale,
-    mcp_types::McpDiscoveredPrompt,
-    tui::TuiShell,
-    view::{InputSuggestion, MainInputMode},
-};
+use crate::{locale, mcp_types::McpDiscoveredPrompt, tui::TuiShell, view::InputSuggestion};
 use rust_i18n::t;
 
 #[derive(Debug, Default)]
 pub(crate) struct SlashState {
-    pub(crate) commands: Vec<String>,
     pub(crate) prompt_commands: Vec<PromptSlashCommand>,
     pub(crate) suggestions: Vec<InputSuggestion>,
     pub(crate) selected_suggestion: usize,
     pub(crate) dismissed_input: Option<String>,
-}
-
-impl SlashState {
-    pub(crate) fn new() -> Self {
-        Self {
-            commands: default_commands(),
-            prompt_commands: Vec::new(),
-            suggestions: Vec::new(),
-            selected_suggestion: 0,
-            dismissed_input: None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,16 +18,13 @@ pub(crate) struct PromptSlashCommand {
     pub(crate) prompt: McpDiscoveredPrompt,
 }
 
-const START_IMPLEMENTING_SLASH: &str = "/start-implementing";
-
-const DEFAULT_SLASH_COMMANDS: &[&str] = &[
+const BUILTIN_SLASH_COMMANDS: &[&str] = &[
     "/help",
     "/clear",
     "/new",
     "/quit",
     "/exit",
     "/continue",
-    "/loop",
     "/model",
     "/compact",
     "/session",
@@ -66,65 +45,7 @@ const DEFAULT_SLASH_COMMANDS: &[&str] = &[
     "/approval",
     "/remote",
     "/tui",
-    "/mode",
-    "/agent",
-    "/plan",
-    "/ask",
-    "/debug",
 ];
-
-const RESERVED_SLASH_COMMANDS: &[&str] = &[
-    "/help",
-    "/clear",
-    "/new",
-    "/quit",
-    "/exit",
-    "/continue",
-    "/loop",
-    START_IMPLEMENTING_SLASH,
-    "/model",
-    "/compact",
-    "/session",
-    "/rewind",
-    "/fork",
-    "/subagent",
-    "/image",
-    "/mcp",
-    "/hook",
-    "/rule",
-    "/skill",
-    "/extension",
-    "/automation",
-    "/task",
-    "/git",
-    "/log",
-    "/language",
-    "/approval",
-    "/remote",
-    "/tui",
-    "/mode",
-    "/agent",
-    "/plan",
-    "/ask",
-    "/debug",
-];
-
-pub(crate) fn default_commands() -> Vec<String> {
-    DEFAULT_SLASH_COMMANDS
-        .iter()
-        .map(|command| (*command).to_string())
-        .collect()
-}
-
-pub(crate) fn slash_commands_for_shell(shell: &TuiShell) -> Vec<String> {
-    let mut commands = default_commands();
-    if shell.has_active_plan()
-        && let Some(index) = commands.iter().position(|command| command == "/compact")
-    {
-        commands.insert(index, START_IMPLEMENTING_SLASH.to_string());
-    }
-    commands
-}
 
 pub(crate) fn current_query(input: &str) -> Option<&str> {
     if input.contains('\n') {
@@ -149,16 +70,13 @@ fn matches_contextual_command(query: &str, command: &str) -> bool {
             && query[command.len()..].starts_with(' '))
 }
 
-pub(crate) fn compute_suggestions(
-    shell: &mut TuiShell,
-    query: &str,
-    slash_commands: &[String],
-) -> Vec<InputSuggestion> {
-    let mut suggestions = slash_commands
+pub(crate) fn compute_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggestion> {
+    let mut suggestions = BUILTIN_SLASH_COMMANDS
         .iter()
-        .filter(|cmd| command_visible(shell, cmd))
+        .copied()
+        .filter(|cmd| *cmd != "/continue" || shell.can_continue_last_turn())
         .filter(|cmd| starts_with_case_insensitive(cmd, query))
-        .map(|cmd| command_suggestion(cmd))
+        .map(command_suggestion)
         .collect::<Vec<_>>();
 
     suggestions.extend(prompt_alias_suggestions(shell, query));
@@ -184,7 +102,7 @@ fn command_replacement(command: &str) -> String {
     match command {
         "/model" | "/session" | "/rewind" | "/fork" | "/subagent" | "/image" | "/mcp" | "/hook"
         | "/automation" | "/task" | "/git" | "/log" | "/language" | "/approval" | "/remote"
-        | "/tui" | "/mode" | "/extension" => {
+        | "/tui" | "/extension" => {
             format!("{} ", command)
         }
         _ => command.to_string(),
@@ -192,7 +110,7 @@ fn command_replacement(command: &str) -> String {
 }
 
 /// When the user continues past the primary slash command (e.g. `/model add …`), top-level
-/// [`slash_commands`] no longer prefix-match, so we fall back here. We intentionally return a
+/// [`BUILTIN_SLASH_COMMANDS`] no longer prefix-match, so we fall back here. We intentionally return a
 /// **single** suggestion whose `label` is the primary command (e.g. `/model`) so the TUI can show
 /// the static usage block (`ui.rs` only renders it when there is exactly one slash suggestion).
 /// `replacement` preserves the full query so applying the suggestion does not erase typed args.
@@ -212,14 +130,6 @@ fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggest
 
     if shell.can_continue_last_turn() && matches_contextual_command(query, "/continue") {
         return vec![primary_help_suggestion("/continue", query)];
-    }
-
-    if matches_contextual_command(query, "/loop") {
-        return vec![primary_help_suggestion("/loop", query)];
-    }
-
-    if shell.has_active_plan() && matches_contextual_command(query, START_IMPLEMENTING_SLASH) {
-        return vec![primary_help_suggestion(START_IMPLEMENTING_SLASH, query)];
     }
 
     if matches_contextual_command(query, "/session") {
@@ -288,9 +198,6 @@ fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggest
     }
     if matches_contextual_command(query, "/tui") {
         return vec![primary_help_suggestion("/tui", query)];
-    }
-    if matches_contextual_command(query, "/mode") {
-        return vec![primary_help_suggestion("/mode", query)];
     }
 
     Vec::new()
@@ -373,7 +280,7 @@ pub(crate) fn skill_slash_alias(skill_name: &str) -> String {
 
 fn is_reserved_skill_alias(shell: &TuiShell, alias: &str) -> bool {
     let alias_lower = alias.to_lowercase();
-    RESERVED_SLASH_COMMANDS
+    BUILTIN_SLASH_COMMANDS
         .iter()
         .any(|reserved| reserved.to_lowercase() == alias_lower)
         || shell
@@ -443,19 +350,7 @@ fn prompt_suggestion(command: PromptSlashCommand) -> InputSuggestion {
     }
 }
 
-fn command_visible_in_mode(_command: &str, _input_mode: MainInputMode) -> bool {
-    true
-}
-
-fn command_visible(shell: &TuiShell, command: &str) -> bool {
-    match command {
-        "/continue" => shell.can_continue_last_turn(),
-        START_IMPLEMENTING_SLASH => shell.has_active_plan(),
-        _ => command_visible_in_mode(command, shell.input_mode()),
-    }
-}
-
-pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> String {
+pub(crate) fn help_text(can_continue_last_turn: bool) -> String {
     let mut lines = vec![
         t!("tui.help.available_commands").into_owned(),
         "- /help".to_string(),
@@ -468,16 +363,6 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
     if can_continue_last_turn {
         lines.push("- /continue".to_string());
     }
-
-    if has_active_plan {
-        lines.push(format!("- {START_IMPLEMENTING_SLASH}"));
-    }
-    lines.push("- /loop [on|off|status]".to_string());
-    lines.push("- /mode [agent|plan|ask|debug]".to_string());
-    lines.push("- /agent".to_string());
-    lines.push("- /plan".to_string());
-    lines.push("- /ask".to_string());
-    lines.push("- /debug".to_string());
 
     lines.extend([
         "- /model [list|use <name>|add|remove <name>|effort <token>|thinking <on|off>|tier <id|default|off>|mode <id|default|off>]".to_string(),
@@ -518,7 +403,6 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         t!("tui.session.help.open_selector").into_owned(),
         t!("tui.session.help.rewind").into_owned(),
         t!("tui.session.help.fork").into_owned(),
-        t!("tui.loop.help").into_owned(),
         t!("tui.help.subagents").into_owned(),
         t!("tui.help.image_pick").into_owned(),
         t!("tui.help.image_queue").into_owned(),
@@ -542,7 +426,6 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         t!("tui.help.approval").into_owned(),
         t!("tui.help.remote").into_owned(),
         t!("tui.tui.help").into_owned(),
-        t!("tui.mode.help").into_owned(),
         t!("tui.help.mouse").into_owned(),
         t!("tui.help.ctrl_o").into_owned(),
         "".to_string(),
@@ -567,14 +450,9 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
             shell.push_agent_message(crate::locale::product_text("tui.quit.message").into_owned());
             shell.request_quit();
         }
-        "/help" => shell.push_agent_message(help_text(
-            shell.has_active_plan(),
-            shell.can_continue_last_turn(),
-        )),
+        "/help" => shell.push_agent_message(help_text(shell.can_continue_last_turn())),
         "/clear" | "/new" => shell.start_new_session_for_slash(),
         "/continue" => shell.handle_continue_slash(),
-        "/loop" => shell.handle_loop_slash(&parts[1..]),
-        START_IMPLEMENTING_SLASH => shell.handle_start_implementing_slash(),
         "/model" => shell.handle_model_slash(&parts[1..]),
         "/compact" => shell.compact_history_for_slash(),
         "/session" => shell.handle_sessions_slash(message),
@@ -595,11 +473,6 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
         "/approval" => shell.handle_approval_slash(&parts[1..]),
         "/remote" => shell.handle_remote_slash(&parts[1..]),
         "/tui" => shell.handle_tui_slash(&parts[1..]),
-        "/mode" => shell.handle_mode_slash(&parts[1..]),
-        "/agent" => shell.handle_direct_mode_slash(MainInputMode::Agent, &parts[1..]),
-        "/plan" => shell.handle_direct_mode_slash(MainInputMode::Plan, &parts[1..]),
-        "/ask" => shell.handle_direct_mode_slash(MainInputMode::Ask, &parts[1..]),
-        "/debug" => shell.handle_direct_mode_slash(MainInputMode::Debug, &parts[1..]),
         _ => {
             if !shell.handle_skill_alias_slash(message) {
                 shell.push_agent_message(t!("tui.slash.unknown_command").into_owned());
@@ -658,14 +531,13 @@ mod tests {
 
     #[test]
     fn help_text_includes_every_default_slash_command() {
-        let text = help_text(true, true);
-        for cmd in default_commands() {
+        let text = help_text(true);
+        for &cmd in BUILTIN_SLASH_COMMANDS {
             assert!(
-                text.contains(&cmd),
+                text.contains(cmd),
                 "expected /help output to list {cmd}, got:\n{text}"
             );
         }
-        assert!(text.contains(START_IMPLEMENTING_SLASH));
     }
 
     #[test]
@@ -682,10 +554,7 @@ mod tests {
             .iter()
             .map(|item| item.label.clone())
             .collect();
-        assert!(
-            labels.contains(&"/model".to_string()),
-            "expected /model in suggestions for '  /Mod', got {labels:?}"
-        );
+        assert_eq!(labels, ["/model"]);
 
         // Tab completes to "/model " without executing.
         shell.complete_selected_suggestion();
@@ -801,10 +670,10 @@ mod tests {
                 id: "skill-1".to_string(),
                 scope: crate::skills::SkillScope::Workspace,
                 root_kind: crate::skills::SkillRootKind::Extension,
-                name: "MySkill".to_string(),
+                name: "Plan".to_string(),
                 description: "Demo skill".to_string(),
-                short_label: "skills/myskill/SKILL.md".to_string(),
-                path: std::path::PathBuf::from("skills/myskill/SKILL.md"),
+                short_label: "skills/plan/SKILL.md".to_string(),
+                path: std::path::PathBuf::from("skills/plan/SKILL.md"),
             },
             enabled: true,
             content: String::new(),
@@ -813,8 +682,8 @@ mod tests {
                 truncated: false,
             },
         }]);
-        let resolved_skill = resolve_skill_slash_command(&shell, "/myskill");
-        assert_eq!(resolved_skill.as_deref(), Some("MySkill"));
+        let resolved_skill = resolve_skill_slash_command(&shell, "/plan");
+        assert_eq!(resolved_skill.as_deref(), Some("Plan"));
 
         drop(shell);
         server.join().unwrap();

@@ -48,11 +48,9 @@ pub(crate) fn chat_archive_to_bridge_json(archive: &crate::ports::ChatArchive) -
                 "messageIndex": entry.message_index,
                 "thinking": entry.thinking,
                 "compaction": entry.compaction,
-                "finishTaskNotice": entry.finish_task_notice,
             })
         }).collect::<Vec<_>>(),
         "llmHistory": archive.llm_history.iter().map(archived_llm_message_to_json).collect::<Vec<_>>(),
-        "loopEnabled": archive.loop_enabled,
         "approvalLevel": archive.approval_level,
         "subagentSessions": archive.subagent_sessions.iter().map(|entry| {
             json!({

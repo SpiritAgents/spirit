@@ -28,7 +28,6 @@ pub enum RuntimeEvent {
         message: ThreadMessage,
         insert: bool,
     },
-    SetFinishTaskNotice(String),
     OpenAskQuestions {
         request_id: Option<String>,
         tool_call_id: String,
@@ -48,53 +47,6 @@ pub enum RuntimeEvent {
         instance_id: Option<String>,
     },
     ContextUsageUpdated(ContextUsageView),
-}
-
-const FINISH_TASK_DEFAULT_OUTPUT: &str = "Task marked complete.";
-
-pub(crate) fn finish_task_notice_from_execution(request: &Value, output: &str) -> String {
-    let summary = request
-        .as_object()
-        .filter(|obj| obj.get("name").and_then(Value::as_str) == Some("finish_task"))
-        .and_then(|obj| obj.get("summary").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            let trimmed = output.trim();
-            (!trimmed.is_empty() && trimmed != FINISH_TASK_DEFAULT_OUTPUT).then_some(trimmed)
-        });
-    match summary {
-        Some(summary) => format!("Task completed: {summary}."),
-        None => "Task completed.".to_string(),
-    }
-}
-
-/// The notice follows the turn's tool cards, matching the persisted `after-tools` section, so it
-/// never attaches to an assistant row that sits above the execute group.
-pub(crate) fn apply_finish_task_notice(
-    messages: &mut Vec<ThreadMessage>,
-    assistant_aux_by_message: &mut std::collections::HashMap<usize, crate::view::AssistantAuxData>,
-    notice: String,
-) {
-    let trimmed = notice.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    let target_index = messages
-        .last()
-        .filter(|msg| msg.role == crate::view::MessageRole::Agent && msg.tool_block.is_none())
-        .map(|_| messages.len() - 1)
-        .unwrap_or_else(|| {
-            messages.push(ThreadMessage::new(
-                crate::view::MessageRole::Agent,
-                String::new(),
-            ));
-            messages.len() - 1
-        });
-    assistant_aux_by_message
-        .entry(target_index)
-        .or_default()
-        .finish_task_notice = Some(trimmed.to_string());
 }
 
 /// Drops the removed message's aux and shifts later entries so they stay on their messages.
@@ -364,22 +316,6 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             let body = [
                 t!("tui.tool.approval.high_risk.create_file").into_owned(),
                 t!("tui.tool.approval.field.path", path = path).into_owned(),
-                t!(
-                    "tui.tool.approval.field.content_length",
-                    chars = content_chars
-                )
-                .into_owned(),
-            ]
-            .join("\n");
-            (None, body)
-        }
-        BridgeToolApprovalRequest::CreatePlan {
-            plan_name,
-            content_chars,
-        } => {
-            let body = [
-                t!("tui.tool.approval.high_risk.create_plan").into_owned(),
-                t!("tui.tool.approval.field.name", name = plan_name).into_owned(),
                 t!(
                     "tui.tool.approval.field.content_length",
                     chars = content_chars
@@ -1446,7 +1382,7 @@ mod tests {
             aux.insert(
                 index,
                 crate::view::AssistantAuxData {
-                    finish_task_notice: Some(notice.to_string()),
+                    thinking: Some(notice.to_string()),
                     ..Default::default()
                 },
             );
@@ -1454,10 +1390,7 @@ mod tests {
 
         super::remove_aux_for_removed_message(&mut aux, 1);
 
-        let notice = |index: usize| {
-            aux.get(&index)
-                .and_then(|a| a.finish_task_notice.as_deref())
-        };
+        let notice = |index: usize| aux.get(&index).and_then(|a| a.thinking.as_deref());
         assert_eq!(notice(0), Some("before"));
         assert_eq!(notice(2), Some("after"));
         assert_eq!(aux.len(), 2);

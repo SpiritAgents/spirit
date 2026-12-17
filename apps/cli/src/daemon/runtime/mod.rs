@@ -26,7 +26,6 @@ use crate::{
     host_protocol::{BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest},
     logging,
     model_registry::AppConfig,
-    plan::{self, PlanMetadata, bootstrap_plan_metadata},
     ports::{OpenSessionOutcome, StoredSessionDocument, ThreadSessionListItem, WorkspaceBinding},
     runtime_sync::RuntimeSyncState,
     thread_timeline::TimelinePushState,
@@ -66,8 +65,6 @@ pub(crate) struct DaemonRuntime {
     pub(crate) sync: RuntimeSyncState,
     /// Messages the daemon holds a rewind checkpoint for.
     rewindable_message_ids: HashSet<usize>,
-    pub(crate) plan_metadata: PlanMetadata,
-    pub(crate) active_plan_path: Option<PathBuf>,
     daemon_failed: bool,
     last_daemon_error: Option<String>,
     last_reconnect_attempt: Option<Instant>,
@@ -182,8 +179,6 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
-            plan_metadata: bootstrap_plan_metadata(),
-            active_plan_path: None,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,
@@ -656,21 +651,10 @@ impl DaemonRuntime {
         if self.daemon_failed {
             self.try_reconnect(true)?;
         }
-        let loop_enabled = self.sync.session.loop_enabled();
-        let agent_mode = self.plan_metadata.agent_mode().to_string();
-        let mut params = json!({
+        self.switch_session(json!({
             "workspaceRoot": self.workspace_root.to_string_lossy(),
             "approvalLevel": self.sync.session.approval_level(),
-        });
-        if agent_mode != "agent" {
-            params["agentMode"] = json!(agent_mode);
-        }
-        self.switch_session(params)?;
-        self.active_plan_path = None;
-        self.plan_metadata = plan::plan_metadata_snapshot(&agent_mode, None);
-        if loop_enabled {
-            self.set_loop_enabled(true)?;
-        }
+        }))?;
         Ok(())
     }
 
@@ -731,8 +715,6 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
-            plan_metadata: bootstrap_plan_metadata(),
-            active_plan_path: None,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,

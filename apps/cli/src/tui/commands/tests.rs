@@ -733,11 +733,6 @@ fn no_workspace_binding_skips_file_references_localizes_notice_and_resyncs_on_ne
             "ruleEntries": [],
             "skillEntries": [],
             "extensionSkillEntries": [],
-            "planMetadata": {
-                "agentMode": "agent",
-                "path": "",
-                "exists": false
-            }
         }),
         "session.create" => json!({
             "sessionId": "sess-fresh",
@@ -757,7 +752,6 @@ fn no_workspace_binding_skips_file_references_localizes_notice_and_resyncs_on_ne
                 "childSessions": [],
                 "currentPendingQuestions": null,
                 "isBusy": false,
-                "loopEnabled": false,
                 "approvalLevel": "default",
                 "backgroundToolStatus": null
             }
@@ -855,7 +849,6 @@ fn pending_no_workspace_change_skips_prime_localizes_notice_and_open_stored_resy
                         "childSessions": [],
                         "currentPendingQuestions": null,
                         "isBusy": false,
-                        "loopEnabled": false,
                         "approvalLevel": "default",
                         "backgroundToolStatus": null
                     }
@@ -864,11 +857,6 @@ fn pending_no_workspace_change_skips_prime_localizes_notice_and_open_stored_resy
                     "ruleEntries": [],
                     "skillEntries": [],
                     "extensionSkillEntries": [],
-                    "planMetadata": {
-                        "agentMode": "agent",
-                        "path": "",
-                        "exists": false
-                    }
                 }),
                 "session.loadStored" => json!({
                     "sessionId": "sess-proj",
@@ -878,7 +866,6 @@ fn pending_no_workspace_change_skips_prime_localizes_notice_and_open_stored_resy
                     "modifiedAtUnixMs": 1_700_000_000_000u64,
                     "transcriptPath": "/data/sessions/sess-proj/transcript.jsonl",
                     "sessionTitleSource": "seed",
-                    "loopEnabled": false,
                     "llmHistory": [],
                     "subagentSessions": [],
                     "desktopMessageTimeline": [],
@@ -904,7 +891,6 @@ fn pending_no_workspace_change_skips_prime_localizes_notice_and_open_stored_resy
                         "childSessions": [],
                         "currentPendingQuestions": null,
                         "isBusy": false,
-                        "loopEnabled": false,
                         "approvalLevel": "default",
                         "backgroundToolStatus": null
                     }

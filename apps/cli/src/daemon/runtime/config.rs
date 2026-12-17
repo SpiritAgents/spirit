@@ -6,8 +6,7 @@ use crate::{
     host_protocol::{BridgeWorkspaceFileReferenceSuggestions, CliHostMetadataSnapshot},
     host_runtime::RuntimeEvent,
     model_registry::AppConfig,
-    plan::{self, PlanMetadata},
-    ports::{ArchivedLlmMessage, WorkspaceBinding},
+    ports::WorkspaceBinding,
     session::SessionModel,
     skills::ActiveSkillPayload,
     view::ThreadMessage,
@@ -21,15 +20,6 @@ impl DaemonRuntime {
         let payload = config.serialize_non_provider_config()?;
         self.call_host_rpc("host.replaceConfig", json!({ "config": payload }))?;
         Ok(())
-    }
-
-    pub(super) fn apply_live_session_plan_metadata(&mut self, llm_history: &[ArchivedLlmMessage]) {
-        self.active_plan_path =
-            plan::extract_active_plan_path_from_archived_llm_history(llm_history);
-        self.plan_metadata = plan::plan_metadata_snapshot(
-            self.plan_metadata.agent_mode(),
-            self.active_plan_path.as_deref(),
-        );
     }
 
     pub fn config(&self) -> &AppConfig {
@@ -148,21 +138,6 @@ impl DaemonRuntime {
 
     // --------------------------------------------------------- metadata
 
-    pub fn replace_plan_metadata(&mut self, metadata: PlanMetadata) {
-        self.plan_metadata = metadata;
-        if !self.plan_metadata.path.as_os_str().is_empty() {
-            self.active_plan_path = Some(self.plan_metadata.path.clone());
-        }
-        if let Err(err) = self.call_daemon(
-            "session.reloadHostMetadata",
-            Some(json!({
-                "mode": self.plan_metadata.agent_mode(),
-            })),
-        ) {
-            self.handle_daemon_error(err);
-        }
-    }
-
     pub fn activate_skill(&mut self, skill: ActiveSkillPayload) -> Result<()> {
         self.call_daemon("session.activateSkill", Some(json!({ "skill": skill })))?;
         Ok(())
@@ -186,34 +161,12 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn has_active_plan(&self) -> bool {
-        self.active_plan_path
-            .as_ref()
-            .is_some_and(|path| !path.as_os_str().is_empty())
-    }
-
-    pub fn load_cli_host_metadata(&mut self, agent_mode: &str) -> Result<CliHostMetadataSnapshot> {
+    pub fn load_cli_host_metadata(&mut self) -> Result<CliHostMetadataSnapshot> {
         let value = self.call_rpc(
             RpcScope::Host,
             "host.loadCliMetadata",
             json!({
-                "agentMode": agent_mode,
-                "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
                 "workspaceBinding": self.session_workspace_binding.as_str(),
-            }),
-        )?;
-        let metadata: CliHostMetadataSnapshot = serde_json::from_value(value)?;
-        self.plan_metadata = metadata.plan_metadata.clone();
-        Ok(metadata)
-    }
-
-    pub fn load_plan_metadata(&mut self, agent_mode: &str) -> Result<PlanMetadata> {
-        let value = self.call_rpc(
-            RpcScope::Host,
-            "host.loadPlanMetadata",
-            json!({
-                "agentMode": agent_mode,
-                "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
             }),
         )?;
         Ok(serde_json::from_value(value)?)
@@ -285,11 +238,8 @@ impl DaemonRuntime {
         Ok(PathBuf::from(path))
     }
 
-    pub fn reload_host_metadata(&mut self, agent_mode: &str) -> Result<()> {
-        self.call_daemon(
-            "session.reloadHostMetadata",
-            Some(json!({ "mode": agent_mode })),
-        )?;
+    pub fn reload_host_metadata(&mut self) -> Result<()> {
+        self.call_daemon("session.reloadHostMetadata", None)?;
         self.sync_snapshot_remote()?;
         Ok(())
     }

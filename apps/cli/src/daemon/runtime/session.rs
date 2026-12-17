@@ -107,25 +107,15 @@ impl DaemonRuntime {
         explicit_images: Option<Vec<String>>,
         rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
+        logging::log_event(&format!(
+            "[daemon-runtime] session.submitUserTurn chars={} explicit_images={}",
+            text.chars().count(),
+            explicit_images.as_ref().map_or(0, Vec::len),
+        ));
         let mut params = json!({ "text": text });
         if let Some(images) = explicit_images {
             params["explicitImages"] = serde_json::to_value(images)?;
         }
-        self.submit_session_turn("session.submitUserTurn", params, rewind)
-    }
-
-    /// Approves the recorded plan and submits the implementation turn; `rewind`
-    /// works as for `submit_user_turn`.
-    pub fn start_implementing(&mut self, rewind: Option<TurnRewindTarget>) -> Result<()> {
-        self.submit_session_turn("session.startImplementing", json!({}), rewind)
-    }
-
-    fn submit_session_turn(
-        &mut self,
-        method: &str,
-        mut params: Value,
-        rewind: Option<TurnRewindTarget>,
-    ) -> Result<()> {
         if let Some(rewind) = rewind {
             params["rewind"] = serde_json::to_value(rewind)?;
         }
@@ -133,20 +123,7 @@ impl DaemonRuntime {
         self.pending_local_client_turn_ids
             .insert(client_turn_id.clone());
         params["clientTurnId"] = json!(client_turn_id);
-        logging::log_event(&format!(
-            "[daemon-runtime] {method} chars={} explicit_images={}",
-            params
-                .get("text")
-                .and_then(Value::as_str)
-                .map(|text| text.chars().count())
-                .unwrap_or(0),
-            params
-                .get("explicitImages")
-                .and_then(Value::as_array)
-                .map(|items| items.len())
-                .unwrap_or(0)
-        ));
-        if let Err(err) = self.call_daemon(method, Some(params)) {
+        if let Err(err) = self.call_daemon("session.submitUserTurn", Some(params)) {
             self.pending_local_client_turn_ids.remove(&client_turn_id);
             return Err(err);
         }
@@ -176,19 +153,6 @@ impl DaemonRuntime {
 
     pub fn is_busy(&self) -> bool {
         self.sync.is_busy_cache
-    }
-
-    pub fn loop_enabled(&self) -> bool {
-        self.sync.session.loop_enabled()
-    }
-
-    pub fn set_loop_enabled(&mut self, enabled: bool) -> Result<()> {
-        self.call_daemon(
-            "session.setLoopEnabled",
-            Some(json!({ "enabled": enabled })),
-        )?;
-        self.sync_snapshot_remote()?;
-        Ok(())
     }
 
     pub fn approval_level(&self) -> ApprovalLevel {
@@ -524,11 +488,9 @@ pub(super) fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchiv
                 message_index: entry.message_index,
                 thinking: entry.thinking,
                 compaction: entry.compaction,
-                finish_task_notice: entry.finish_task_notice,
             })
             .collect(),
         llm_history: archive.llm_history,
-        loop_enabled: archive.loop_enabled,
         approval_level: archive.approval_level,
         subagent_sessions: archive
             .subagent_sessions

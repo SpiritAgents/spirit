@@ -17,7 +17,6 @@ use crate::{
         McpServerInspection,
     },
     model_registry::AppConfig,
-    plan::PlanMetadata,
     ports::{
         AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
         StoredSessionDocument, SubagentSessionArchiveEntry, SubagentSessionSummary,
@@ -87,10 +86,6 @@ impl RuntimeHandle {
 
     pub fn take_remote_control_confirmation(&mut self) -> Option<Value> {
         self.backend.take_remote_control_confirmation()
-    }
-
-    pub fn replace_plan_metadata(&mut self, metadata: PlanMetadata) {
-        self.backend.replace_plan_metadata(metadata)
     }
 
     pub fn activate_skill(&mut self, skill: ActiveSkillPayload) -> Result<()> {
@@ -218,16 +213,8 @@ impl RuntimeHandle {
         self.backend.import_forked_session(title, archive)
     }
 
-    pub fn load_cli_host_metadata(&mut self, agent_mode: &str) -> Result<CliHostMetadataSnapshot> {
-        self.backend.load_cli_host_metadata(agent_mode)
-    }
-
-    pub fn load_plan_metadata(&mut self, agent_mode: &str) -> Result<PlanMetadata> {
-        self.backend.load_plan_metadata(agent_mode)
-    }
-
-    pub fn has_active_plan(&self) -> bool {
-        self.backend.has_active_plan()
+    pub fn load_cli_host_metadata(&mut self) -> Result<CliHostMetadataSnapshot> {
+        self.backend.load_cli_host_metadata()
     }
 
     pub fn list_workspace_file_reference_suggestions(
@@ -257,8 +244,8 @@ impl RuntimeHandle {
         self.backend.write_skill_state(enabled_overrides)
     }
 
-    pub fn reload_host_metadata(&mut self, agent_mode: &str) -> Result<()> {
-        self.backend.reload_host_metadata(agent_mode)
+    pub fn reload_host_metadata(&mut self) -> Result<()> {
+        self.backend.reload_host_metadata()
     }
 
     pub fn list_extensions(&mut self) -> Result<Vec<CliExtensionEntry>> {
@@ -360,14 +347,6 @@ impl RuntimeHandle {
         self.backend.is_busy()
     }
 
-    pub fn loop_enabled(&self) -> bool {
-        self.backend.loop_enabled()
-    }
-
-    pub fn set_loop_enabled(&mut self, enabled: bool) -> Result<()> {
-        self.backend.set_loop_enabled(enabled)
-    }
-
     pub fn approval_level(&self) -> crate::ports::ApprovalLevel {
         self.backend.approval_level()
     }
@@ -445,10 +424,6 @@ impl RuntimeHandle {
         rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
         self.backend.submit_user_turn(text, explicit_images, rewind)
-    }
-
-    pub fn start_implementing(&mut self, rewind: Option<TurnRewindTarget>) -> Result<()> {
-        self.backend.start_implementing(rewind)
     }
 
     pub fn list_mcp_servers(&mut self) -> Result<Vec<ManagedMcpServer>> {

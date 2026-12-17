@@ -237,7 +237,6 @@ impl TuiShell {
             || self.is_language_picker_active()
             || self.is_approval_picker_active()
             || self.is_tui_picker_active()
-            || self.is_mode_picker_active()
             || self.is_thread_picker_active()
             || self.is_rewind_picker_active()
             || self.is_fork_picker_active()
@@ -282,14 +281,6 @@ impl TuiShell {
                 self.select_prev_tui_mode();
             } else {
                 self.select_next_tui_mode();
-            }
-            return true;
-        }
-        if self.is_mode_picker_active() {
-            if up {
-                self.select_prev_mode();
-            } else {
-                self.select_next_mode();
             }
             return true;
         }
@@ -421,7 +412,7 @@ mod tests {
             model_registry::AppConfig,
             ports::ApprovalLevel,
             ui::{UiRenderFeedback, UiRuntimeState, draw_ui},
-            view::{MainInputMode, MessageRole, RewindPickerView, ThreadMessage, TuiViewModel},
+            view::{MessageRole, RewindPickerView, ThreadMessage, TuiViewModel},
         };
         use ratatui::{Terminal, backend::TestBackend};
         use std::{borrow::Cow, collections::HashMap};
@@ -457,11 +448,9 @@ mod tests {
             let app = TuiViewModel {
                 input: Cow::Borrowed(""),
                 input_cursor: 0,
-                input_mode: MainInputMode::Agent,
                 shell_mode_active: false,
                 pending_image_paths: Cow::Owned(vec![]),
                 pending_mcp_resources: Cow::Owned(vec![]),
-                loop_enabled: false,
                 approval_level: ApprovalLevel::Default,
                 history_truncated_before: 0,
                 messages: Cow::Borrowed(&messages),
@@ -486,8 +475,6 @@ mod tests {
                 approval_picker_index: 0,
                 tui_picker_active: false,
                 tui_picker_index: 0,
-                mode_picker_active: false,
-                mode_picker_index: 0,
                 thread_picker_active: false,
                 thread_picker_index: 0,
                 thread_picker_sessions: Cow::Owned(vec![]),

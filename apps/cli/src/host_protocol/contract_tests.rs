@@ -172,7 +172,6 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
         "childSessions": [],
         "currentPendingQuestions": null,
         "isBusy": true,
-        "loopEnabled": true,
         "approvalLevel": "bypass-approval",
         "backgroundToolStatus": null
     }))
@@ -186,7 +185,6 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
         "llmHistory": [
             { "role": "user", "content": [{ "type": "text", "text": "hi" }] }
         ],
-        "loopEnabled": false,
         "approvalLevel": "default",
         "projectedMessages": [
             { "id": 1, "role": "user", "content": "hi", "pending": false }
@@ -243,7 +241,6 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
         "workspaceRoot": "/workspace",
         "modifiedAtUnixMs": 1_700_000_000_000u64,
         "approvalLevel": "bypass-approval",
-        "loopEnabled": true,
         "llmHistory": [
             { "role": "user", "content": [{ "type": "text", "text": "ping" }] }
         ],

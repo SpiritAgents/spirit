@@ -763,17 +763,6 @@ fn handle_overlay_key(shell: &mut TuiShell, key: KeyEvent) -> bool {
         );
         return true;
     }
-    if shell.is_mode_picker_active() {
-        handle_simple_picker_key(
-            shell,
-            key,
-            TuiShell::cancel_mode_picker,
-            TuiShell::select_prev_mode,
-            TuiShell::select_next_mode,
-            TuiShell::confirm_mode_picker,
-        );
-        return true;
-    }
     if shell.is_thread_picker_active() {
         handle_simple_picker_key(
             shell,

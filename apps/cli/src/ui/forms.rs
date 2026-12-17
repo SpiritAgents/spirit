@@ -900,12 +900,12 @@ pub(in crate::ui) fn draw_ask_questions_option_row_with_dir(
     // Consistent with the Agent main input area: the border uses `input_block_border_style` (i.e. body gray), and filled/selected text uses white.
     // Only with keyboard focus and unchecked is the whole row (including glyphs) body gray, slightly dimmer than selected white.
     let border_style = if option.selected || is_selected_row {
-        input_block_border_style(false, MainInputMode::Agent, false)
+        input_block_border_style(false, false)
     } else {
         subtle_aux_text_style()
     };
     let label_style = if option.selected {
-        input_text_style(false, MainInputMode::Agent, false)
+        input_text_style(false, false)
     } else if is_selected_row {
         conversation_body_text_style()
     } else {
@@ -977,7 +977,7 @@ pub(in crate::ui) fn build_ask_questions_tab_line_with_dir(
     let submit_style = if submit_is_selected {
         conversation_body_text_style()
     } else if ask_questions_form::answered_question_count(form) == form.fields.len() {
-        input_text_style(false, MainInputMode::Agent, false)
+        input_text_style(false, false)
     } else {
         subtle_aux_text_style()
     };
@@ -1004,12 +1004,12 @@ pub(in crate::ui) fn build_ask_questions_tab_line_with_dir(
             let width = UnicodeWidthStr::width(text.as_str());
             let style = if !submit_is_selected && index == selected_question {
                 if answered {
-                    input_text_style(false, MainInputMode::Agent, false)
+                    input_text_style(false, false)
                 } else {
                     conversation_body_text_style()
                 }
             } else if answered {
-                input_text_style(false, MainInputMode::Agent, false)
+                input_text_style(false, false)
             } else {
                 subtle_aux_text_style()
             };

@@ -9,10 +9,8 @@ thread_local! {
     static INPUT_CURSOR_DEBUG_SIGNATURE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-/// Input box border; Agent mode is dimmed separately, Shell / Plan keep the original high-contrast outline.
 pub(in crate::ui) fn input_block_border_style(
     shell_mode_active: bool,
-    input_mode: MainInputMode,
     bottom_form_open: bool,
 ) -> Style {
     if let Some(color) = cli_ui_border_color(CliUiHookSlot::InputFrame) {
@@ -24,31 +22,17 @@ pub(in crate::ui) fn input_block_border_style(
     if shell_mode_active {
         return Style::default().fg(Color::Rgb(184, 134, 11));
     }
-    match input_mode {
-        MainInputMode::Agent => conversation_body_text_style(),
-        MainInputMode::Plan => Style::default().fg(Color::Yellow),
-        MainInputMode::Ask => Style::default().fg(Color::Cyan),
-        MainInputMode::Debug => Style::default().fg(Color::Magenta),
-    }
+    conversation_body_text_style()
 }
 
-pub(in crate::ui) fn input_text_style(
-    shell_mode_active: bool,
-    input_mode: MainInputMode,
-    bottom_form_open: bool,
-) -> Style {
+pub(in crate::ui) fn input_text_style(shell_mode_active: bool, bottom_form_open: bool) -> Style {
     if bottom_form_open {
         return subtle_aux_text_style().add_modifier(Modifier::DIM);
     }
     if shell_mode_active {
         return Style::default().fg(Color::Rgb(184, 134, 11));
     }
-    match input_mode {
-        MainInputMode::Agent => primary_text_style(),
-        MainInputMode::Plan => Style::default().fg(Color::Yellow),
-        MainInputMode::Ask => Style::default().fg(Color::Cyan),
-        MainInputMode::Debug => Style::default().fg(Color::Magenta),
-    }
+    primary_text_style()
 }
 
 pub(in crate::ui) fn deemphasize_pending_style(style: Style, bottom_form_open: bool) -> Style {
@@ -61,23 +45,10 @@ pub(in crate::ui) fn deemphasize_pending_style(style: Style, bottom_form_open: b
 
 pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> Line<'static> {
     let footer_style = subtle_aux_text_style();
-    let mode_label = match app.input_mode {
-        MainInputMode::Agent => t!("ui.footer.mode.agent"),
-        MainInputMode::Plan => t!("ui.footer.mode.plan"),
-        MainInputMode::Ask => t!("ui.footer.mode.ask"),
-        MainInputMode::Debug => t!("ui.footer.mode.debug"),
-    };
-    let loop_label = if app.loop_enabled {
-        t!("ui.footer.loop.on")
-    } else {
-        t!("ui.footer.loop.off")
-    };
     let approval_label = approval_level_label(app.approval_level);
     let approval_style = approval_level_accent_color(app.approval_level)
         .map(|color| Style::default().fg(color))
         .unwrap_or(footer_style);
-    let left_prefix = format!("{}  |  ", mode_label);
-    let left_after_approval = format!("  |  {}", loop_label);
     let left_suffix = if app.daemon_reconnecting {
         Some((
             "  |  Reconnecting…".to_string(),
@@ -111,11 +82,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     } else {
         None
     };
-    let mut left_segments: Vec<(String, Style)> = vec![
-        (left_prefix, footer_style),
-        (approval_label.to_string(), approval_style),
-        (left_after_approval, footer_style),
-    ];
+    let mut left_segments: Vec<(String, Style)> =
+        vec![(approval_label.to_string(), approval_style)];
     if let Some((suffix, style)) = left_suffix {
         left_segments.push((suffix, style));
     }
@@ -144,8 +112,7 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     }
 
     const MIN_TRUNCATED_RIGHT_WIDTH: usize = 8;
-    let core_left_width = UnicodeWidthStr::width(left_segments[0].0.as_str())
-        + UnicodeWidthStr::width(left_segments[1].0.as_str());
+    let core_left_width = UnicodeWidthStr::width(left_segments[0].0.as_str());
     let full_left_width: usize = left_segments
         .iter()
         .map(|(text, _)| UnicodeWidthStr::width(text.as_str()))
@@ -160,14 +127,18 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         // Keep full left status and truncate the right model name first.
         (full_left_width, content_width - full_left_width - 1)
     } else if core_left_width + 1 + right_width.min(MIN_TRUNCATED_RIGHT_WIDTH) <= content_width {
-        // Keep mode + approval intact alongside a short truncated model name.
+        // Keep approval intact alongside a short truncated model name.
         let right_b = right_width.min(MIN_TRUNCATED_RIGHT_WIDTH);
         (content_width - right_b - 1, right_b)
     } else {
-        // Narrow terminals prioritize left mode/approval status over the model name.
+        // Narrow terminals prioritize left approval status over the model name.
         (content_width, 0)
     };
 
+    // Drop the optional hint before its ellipsis would truncate the approval label.
+    if left_budget <= core_left_width {
+        left_segments.truncate(1);
+    }
     let (left_spans, left_width) =
         truncate_styled_segments_to_width(&left_segments, left_budget, footer_style);
     let right_text = if right_budget > 0 {
@@ -184,7 +155,7 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     }
     if app.direction.is_rtl() {
         // Mirror footer slots in RTL: secondary telemetry (ctx | model) anchors left,
-        // primary status (mode | approval | loop | hint) anchors right while keeping
+        // primary status (approval | hint) anchors right while keeping
         // the same narrow-terminal truncation priority.
         if !right_text.is_empty() {
             spans.push(Span::styled(right_text, footer_style));
@@ -209,8 +180,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     Line::from(spans)
 }
 
-/// Reverses `  |  `-delimited footer status items for RTL visual order so the mode badge anchors
-/// at the rightmost edge (e.g. `hint  |  loop  |  approval  |  mode`).
+/// Reverses `  |  `-delimited footer status items for RTL visual order so the approval label anchors
+/// at the rightmost edge (e.g. `hint  |  approval`).
 fn reorder_footer_primary_segments_for_rtl(spans: &[Span<'static>]) -> Vec<Span<'static>> {
     const SEP: &str = "  |  ";
     let mut groups: Vec<Vec<Span<'static>>> = vec![Vec::new()];
@@ -544,7 +515,7 @@ pub(in crate::ui) fn build_input_lines(
     }
 
     let dir_mode = main_input_direction_mode(app);
-    let editor_style = input_text_style(app.shell_mode_active, app.input_mode, bottom_form_open);
+    let editor_style = input_text_style(app.shell_mode_active, bottom_form_open);
     for (line, line_dir) in wrap_editor_text_lines_with_dir(&app.input, max_width, dir_mode) {
         lines.push(bidi::format_line_for_direction(
             Line::from(Span::styled(line, editor_style)),

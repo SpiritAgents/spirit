@@ -129,8 +129,6 @@ pub(crate) struct BridgeRuntimeSnapshot {
     pub(crate) child_sessions: Vec<BridgeSubagentSessionSummary>,
     pub(crate) current_pending_questions: Option<BridgePendingQuestions>,
     pub(crate) is_busy: bool,
-    #[serde(default)]
-    pub(crate) loop_enabled: bool,
     #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
     pub(crate) approval_level: ApprovalLevel,
     pub(crate) background_tool_status: Option<String>,
@@ -154,8 +152,6 @@ pub(crate) struct BridgeChatArchive {
     pub(crate) messages: Vec<BridgeChatMessage>,
     pub(crate) assistant_aux: Vec<BridgeAssistantAuxEntry>,
     pub(crate) llm_history: Vec<ArchivedLlmMessage>,
-    #[serde(default)]
-    pub(crate) loop_enabled: bool,
     #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
     pub(crate) approval_level: ApprovalLevel,
     #[serde(default)]
@@ -221,8 +217,6 @@ pub(crate) struct BridgeAssistantAuxEntry {
     pub(crate) message_index: usize,
     pub(crate) thinking: Option<String>,
     pub(crate) compaction: Option<String>,
-    #[serde(default)]
-    pub(crate) finish_task_notice: Option<String>,
 }
 
 /// Target the user can remember when approving a tool call (wire field
@@ -256,13 +250,6 @@ pub(crate) enum BridgeToolApprovalRequest {
     #[serde(rename = "create_file")]
     CreateFile {
         path: String,
-        #[serde(rename = "contentChars")]
-        content_chars: u64,
-    },
-    #[serde(rename = "create_plan")]
-    CreatePlan {
-        #[serde(rename = "planName")]
-        plan_name: String,
         #[serde(rename = "contentChars")]
         content_chars: u64,
     },

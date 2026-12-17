@@ -533,7 +533,6 @@ fn compute_message_block_key(
             true.hash(&mut h);
             aux.thinking.hash(&mut h);
             aux.compaction.hash(&mut h);
-            aux.finish_task_notice.hash(&mut h);
         } else {
             false.hash(&mut h);
         }
@@ -606,13 +605,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     let mut entry_keys: Vec<(usize, usize, u64, bool)> = Vec::with_capacity(visible_messages.len());
     for (idx, msg) in visible_messages.iter().enumerate() {
         let global_idx = start_index + idx;
-        if should_hide_pending_assistant_placeholder(
-            app,
-            msg,
-            idx,
-            global_idx,
-            visible_messages.len(),
-        ) {
+        if should_hide_pending_assistant_placeholder(app, msg, idx, visible_messages.len()) {
             continue;
         }
         let is_pending_assistant =
@@ -1076,20 +1069,14 @@ pub(in crate::ui) fn should_hide_pending_assistant_placeholder(
     app: &TuiViewModel<'_>,
     msg: &ThreadMessage,
     idx: usize,
-    global_idx: usize,
     total: usize,
 ) -> bool {
-    let has_finish_notice = app
-        .assistant_aux_for_message(global_idx)
-        .and_then(|aux| aux.finish_task_notice.as_deref())
-        .is_some_and(|value| !value.trim().is_empty());
     app.pending_response_active
         && idx + 1 == total
         && msg.role == MessageRole::Agent
         && msg.tool_block.is_none()
         && msg.content.trim().is_empty()
         && app.pending_aux_state().is_none()
-        && !has_finish_notice
 }
 
 pub(in crate::ui) fn user_message_prefix_text() -> &'static str {
@@ -1566,16 +1553,6 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
         );
     }
 
-    let finish_task_notice =
-        if synthetic_subagent_status_text.is_none() && msg.role == MessageRole::Agent {
-            app.assistant_aux_for_message(message_index)
-                .and_then(|aux| aux.finish_task_notice.as_deref())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-        } else {
-            None
-        };
-
     let mut iter = content_lines.into_iter();
     if let Some(first) = iter.next() {
         push_aligned_line(first.line.spans, first.line.alignment, first.meta);
@@ -1592,16 +1569,6 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
 
     for entry in iter {
         push_aligned_line(entry.line.spans, entry.line.alignment, entry.meta);
-    }
-
-    if let Some(notice) = finish_task_notice {
-        for segment in notice.lines() {
-            push_aligned_line(
-                vec![Span::styled(segment.to_string(), subtle_aux_text_style())],
-                None,
-                LogicalLineMeta::default(),
-            );
-        }
     }
 
     maybe_picker_deemphasize_history_lines(out, picker_deemphasized_message)

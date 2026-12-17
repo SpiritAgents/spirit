@@ -46,7 +46,6 @@ pub(crate) fn is_idempotent_config_rpc(method: &str) -> bool {
             "host.getConfig"
                 | "host.validateConfig"
                 | "host.loadCliMetadata"
-                | "host.loadPlanMetadata"
                 | "host.gitStatus"
                 | "host.gitWorktrees"
                 | "session.listStored"
@@ -286,7 +285,6 @@ mod tests {
             "host.getConfig",
             "host.validateConfig",
             "host.loadCliMetadata",
-            "host.loadPlanMetadata",
             "host.listAutomations",
             "host.listWorkspaceTasks",
             "host.listExtensions",

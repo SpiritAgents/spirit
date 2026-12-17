@@ -104,13 +104,6 @@ pub(crate) fn next_optional_cycle_value(
     }
 }
 
-pub(crate) fn mode_picker_index(current: MainInputMode) -> usize {
-    MainInputMode::ALL
-        .iter()
-        .position(|mode| *mode == current)
-        .unwrap_or(0)
-}
-
 impl TuiShell {
     pub fn cancel_model_picker(&mut self) {
         if self.overlay.is_model() {
@@ -136,12 +129,6 @@ impl TuiShell {
         }
     }
 
-    pub fn cancel_mode_picker(&mut self) {
-        if self.overlay.is_mode() {
-            self.close_active_overlay();
-        }
-    }
-
     pub fn select_next_model(&mut self) {
         self.overlay.step_model(true);
     }
@@ -159,10 +146,6 @@ impl TuiShell {
         self.overlay.step_tui_mode(TuiMode::ALL.len(), true);
     }
 
-    pub fn select_next_mode(&mut self) {
-        self.overlay.step_mode(MainInputMode::ALL.len(), true);
-    }
-
     pub fn select_prev_model(&mut self) {
         self.overlay.step_model(false);
     }
@@ -178,10 +161,6 @@ impl TuiShell {
 
     pub fn select_prev_tui_mode(&mut self) {
         self.overlay.step_tui_mode(TuiMode::ALL.len(), false);
-    }
-
-    pub fn select_prev_mode(&mut self) {
-        self.overlay.step_mode(MainInputMode::ALL.len(), false);
     }
 
     pub fn cycle_selected_model_effort(&mut self, forward: bool) {
@@ -383,16 +362,6 @@ impl TuiShell {
         self.cancel_tui_picker();
     }
 
-    pub fn confirm_mode_picker(&mut self) {
-        let Some(selected) = MainInputMode::ALL.get(self.overlay.mode_index()).copied() else {
-            self.cancel_mode_picker();
-            return;
-        };
-
-        self.switch_input_mode_with_feedback(selected);
-        self.cancel_mode_picker();
-    }
-
     pub fn cancel_thread_picker(&mut self) {
         if self.overlay.is_thread() {
             self.close_active_overlay();
@@ -585,12 +554,6 @@ impl TuiShell {
         let index = self.current_tui_mode().picker_index();
         self.reset_primary_picker_overlay();
         self.set_active_overlay(ActiveOverlay::TuiMode { index });
-    }
-
-    pub(super) fn open_mode_picker(&mut self) {
-        let index = mode_picker_index(self.input_mode());
-        self.reset_primary_picker_overlay();
-        self.set_active_overlay(ActiveOverlay::Mode { index });
     }
 
     pub(super) fn persist_tui_mode(&mut self, mode: TuiMode) {

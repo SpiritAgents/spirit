@@ -11,7 +11,7 @@ mod daemon {
         runtime_handle::RuntimeHandle,
         thread_timeline::build_persisted_timeline,
         tui::TuiShell,
-        view::{MainInputMode, MessageRole, ThreadMessage},
+        view::{MessageRole, ThreadMessage},
     };
     use std::{
         fs,
@@ -62,7 +62,6 @@ mod daemon {
                     )
                 })
                 .collect(),
-            loop_enabled: false,
             approval_level: spirit::ports::ApprovalLevel::Default,
             subagent_sessions: Vec::new(),
             desktop_messages: Some(conversation_snapshots(view, &Default::default(), None)),
@@ -364,54 +363,13 @@ mod daemon {
                 .contains("00000000-0000-4000-8000-000000000000")
         );
 
-        // Interactive TuiShell mode switching via /mode picker and /agent|/plan|/ask|/debug.
-        let type_and_submit = |shell: &mut TuiShell, text: &str| {
-            for ch in text.chars() {
-                shell.insert_char_at_cursor(ch);
-            }
-            shell.submit_input();
-        };
         let mut shell = TuiShell::new_with_mode(true).expect("start inline TuiShell");
-        assert_eq!(shell.input_mode(), MainInputMode::Agent);
-
-        type_and_submit(&mut shell, "/mode");
-        assert!(shell.is_mode_picker_active());
-        shell.select_next_mode();
-        shell.confirm_mode_picker();
-        assert!(!shell.is_mode_picker_active());
-        assert_eq!(shell.input_mode(), MainInputMode::Plan);
-
-        type_and_submit(&mut shell, "/mode");
-        assert!(shell.is_mode_picker_active());
-        shell.select_next_mode();
-        shell.cancel_mode_picker();
-        assert!(!shell.is_mode_picker_active());
-        assert_eq!(shell.input_mode(), MainInputMode::Plan);
-
-        type_and_submit(&mut shell, "/mode debug");
-        assert_eq!(shell.input_mode(), MainInputMode::Debug);
-
-        type_and_submit(&mut shell, "/ask");
-        assert_eq!(shell.input_mode(), MainInputMode::Ask);
-
-        type_and_submit(&mut shell, "/agent");
-        assert_eq!(shell.input_mode(), MainInputMode::Agent);
-
-        type_and_submit(&mut shell, "/plan");
-        assert_eq!(shell.input_mode(), MainInputMode::Plan);
-
-        type_and_submit(&mut shell, "/mode invalid");
-        assert_eq!(shell.input_mode(), MainInputMode::Plan);
-
-        type_and_submit(&mut shell, "/plan extra");
-        assert_eq!(shell.input_mode(), MainInputMode::Plan);
-
-        for ch in "/pl".chars() {
+        for ch in "/hel".chars() {
             shell.insert_char_at_cursor(ch);
         }
         shell.refresh_suggestions();
         assert!(shell.is_input_suggestion_active());
         shell.apply_selected_suggestion();
-        assert_eq!(shell.view_model().input, "/plan");
+        assert_eq!(shell.view_model().input, "/help");
     }
 }

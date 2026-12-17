@@ -1,5 +1,5 @@
 use super::*;
-use crate::{model_registry::AppConfig, view::MainInputMode};
+use crate::model_registry::AppConfig;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -19,11 +19,9 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
     TuiViewModel {
         input: Cow::Owned(String::new()),
         input_cursor: 0,
-        input_mode: MainInputMode::Agent,
         shell_mode_active: false,
         pending_image_paths: Cow::Owned(vec![]),
         pending_mcp_resources: Cow::Owned(vec![]),
-        loop_enabled: false,
         approval_level: crate::ports::ApprovalLevel::Default,
         history_truncated_before: 0,
         messages: Cow::Owned(vec![message]),
@@ -45,8 +43,6 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         approval_picker_index: 0,
         tui_picker_active: false,
         tui_picker_index: 0,
-        mode_picker_active: false,
-        mode_picker_index: 0,
         thread_picker_active: false,
         thread_picker_index: 0,
         thread_picker_sessions: Cow::Owned(vec![]),
@@ -673,10 +669,10 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
         .expect("draw inline marketplace");
 
     let rows = buffer_rows(terminal.backend().buffer());
-    let mode_label = rust_i18n::t!("ui.footer.mode.agent").into_owned();
+    let approval_label = approval_level_label(app.approval_level);
     assert!(
-        rows.iter().all(|row| !row.contains(&mode_label)),
-        "inline marketplace should not render footer mode label: {rows:#?}"
+        rows.iter().all(|row| !row.contains(&approval_label)),
+        "inline marketplace should not render footer approval label: {rows:#?}"
     );
     assert!(
         rows.iter().all(|row| !row.contains("/stale-inline")),
@@ -1091,10 +1087,7 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
 #[test]
 fn primary_and_body_styles_use_terminal_default_color_for_light_terminals() {
     assert_eq!(conversation_body_text_style().fg, Some(Color::Reset));
-    assert_eq!(
-        input_text_style(false, MainInputMode::Agent, false).fg,
-        Some(Color::Reset)
-    );
+    assert_eq!(input_text_style(false, false).fg, Some(Color::Reset));
     assert_eq!(inline_picker_text_style(true).fg, Some(Color::Reset));
     assert!(
         inline_picker_text_style(true)
@@ -1147,9 +1140,10 @@ fn no_color_strips_cell_colors_while_preserving_structural_modifiers() {
 }
 
 #[test]
-fn narrow_footer_prioritizes_mode_and_approval_with_accent_over_long_model_name() {
+fn narrow_footer_prioritizes_approval_with_accent_over_long_model_name() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.approval_level = crate::ports::ApprovalLevel::BypassApproval;
+    app.daemon_reconnecting = true;
     let long_model = "provider/extremely-long-custom-model-identifier-2026";
     app.config.to_mut().active_model = crate::model_registry::ModelRef {
         provider_id: "custom".to_string(),
@@ -1165,12 +1159,7 @@ fn narrow_footer_prioritizes_mode_and_approval_with_accent_over_long_model_name(
     // Width where full left + full right cannot both fit, but left + truncated model can.
     let mid_line = build_footer_line(&app, 48);
     let mid_text: String = mid_line.spans.iter().map(|s| s.content.as_ref()).collect();
-    let mode_label = rust_i18n::t!("ui.footer.mode.agent").into_owned();
     let approval_label = approval_level_label(app.approval_level);
-    assert!(
-        mid_text.contains(&mode_label),
-        "mode must remain visible at width 48: {mid_text:?}"
-    );
     assert!(
         mid_text.contains(&approval_label),
         "approval must remain visible at width 48: {mid_text:?}"
@@ -1187,7 +1176,7 @@ fn narrow_footer_prioritizes_mode_and_approval_with_accent_over_long_model_name(
         "footer exceeded width 48: {mid_text:?}"
     );
 
-    // Very narrow width where left itself truncates: mode/approval still shown and accented.
+    // Very narrow width where left itself truncates: approval still shown and accented.
     let narrow_line = build_footer_line(&app, 28);
     let narrow_text: String = narrow_line
         .spans
@@ -1195,8 +1184,8 @@ fn narrow_footer_prioritizes_mode_and_approval_with_accent_over_long_model_name(
         .map(|s| s.content.as_ref())
         .collect();
     assert!(
-        narrow_text.contains(&mode_label),
-        "mode must remain visible at width 28: {narrow_text:?}"
+        narrow_text.contains(&approval_label),
+        "approval must remain visible at width 28: {narrow_text:?}"
     );
     assert!(
         narrow_line
@@ -1636,18 +1625,18 @@ fn rtl_footer_mirrors_primary_and_secondary_slots_and_truncates_gracefully() {
     let row: String = (0..100).map(|x| buf[(x, 0)].symbol()).collect();
     let ctx_x = row.find("ctx 12.3k").expect("ctx in RTL footer");
     let model_x = row.find("demo-model").expect("model in RTL footer");
-    let loop_x = row.find("Loop Off").expect("loop in RTL footer");
-    let mode_x = row.find("Agent").expect("mode in RTL footer");
+    let approval = approval_level_label(app.approval_level);
+    let approval_x = row.find(&approval).expect("approval in RTL footer");
     assert!(
-        ctx_x < 10 && model_x < 30 && loop_x > 40 && mode_x > loop_x && mode_x > 80,
-        "RTL footer must place secondary (ctx | model) on physical left and reversed primary (Loop | Approval | Agent) on physical right: {row:?}"
+        ctx_x < 10 && model_x < 30 && approval_x > 70,
+        "RTL footer must place telemetry on the left and approval on the right: {row:?}"
     );
 
-    // Narrow width keeps primary mode intact without panicking.
+    // Narrow width keeps approval intact without panicking.
     let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
     assert!(
-        narrow[0].contains("Agent"),
-        "narrow RTL footer should prioritize primary mode badge: {:?}",
+        narrow[0].contains(&approval),
+        "narrow RTL footer should prioritize approval badge: {:?}",
         narrow[0]
     );
 }

@@ -11,8 +11,7 @@ use spirit::{
     view::{
         AskQuestionsInputFieldView, AskQuestionsOptionView, AskQuestionsQuestionView,
         BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
-        ContextUsageView, MainInputMode, MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase,
-        TuiViewModel,
+        ContextUsageView, MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase, TuiViewModel,
     },
 };
 
@@ -29,11 +28,9 @@ fn build_arabic_view_model(messages: Vec<ThreadMessage>) -> TuiViewModel<'static
     TuiViewModel {
         input: Cow::Borrowed(""),
         input_cursor: 0,
-        input_mode: MainInputMode::Agent,
         shell_mode_active: false,
         pending_image_paths: Cow::Owned(Vec::new()),
         pending_mcp_resources: Cow::Owned(Vec::new()),
-        loop_enabled: false,
         approval_level: ApprovalLevel::Default,
         history_truncated_before: 0,
         messages: Cow::Owned(messages),
@@ -55,8 +52,6 @@ fn build_arabic_view_model(messages: Vec<ThreadMessage>) -> TuiViewModel<'static
         approval_picker_index: 0,
         tui_picker_active: false,
         tui_picker_index: 0,
-        mode_picker_active: false,
-        mode_picker_index: 0,
         thread_picker_active: false,
         thread_picker_index: 0,
         thread_picker_sessions: Cow::Owned(Vec::new()),
@@ -169,26 +164,18 @@ let answer = 42;
     // with real ar.json strings and mirrors primary (right) vs secondary (left).
     let footer = &rows[rows.len() - 2];
     assert!(
-        footer.contains("الوكيل"),
-        "RTL footer must render Arabic Agent label: {footer:?}"
-    );
-    assert!(
         footer.contains("الموافقة الافتراضية"),
         "RTL footer must render Arabic Default Approval label: {footer:?}"
-    );
-    assert!(
-        footer.contains("الحلقة متوقفة"),
-        "RTL footer must render Arabic Loop Off label: {footer:?}"
     );
     assert!(
         footer.contains("demo-model"),
         "RTL footer must render active model name: {footer:?}"
     );
-    let mode_col = char_column(footer, "الوكيل").expect("mode column");
+    let approval_col = char_column(footer, "الموافقة الافتراضية").expect("approval column");
     let model_col = char_column(footer, "demo-model").expect("model column");
     assert!(
-        mode_col > model_col,
-        "RTL footer must place primary Arabic status right of secondary model/context (mode={mode_col}, model={model_col}, footer={footer:?})"
+        approval_col > model_col,
+        "RTL footer must place primary Arabic status right of secondary model/context (approval={approval_col}, model={model_col}, footer={footer:?})"
     );
 
     // User message renders right-aligned with mirrored RTL marker `❮` to the right of Arabic text.

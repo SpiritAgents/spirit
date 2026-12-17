@@ -1,7 +1,5 @@
 use super::*;
-use crate::host_runtime::{
-    apply_finish_task_notice, remove_aux_for_removed_message, upsert_tool_message,
-};
+use crate::host_runtime::{remove_aux_for_removed_message, upsert_tool_message};
 
 pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
     let events = shell.runtime.drain_events();
@@ -13,13 +11,6 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
             RuntimeEvent::PushMessage(msg) => shell.messages.push(msg),
             RuntimeEvent::UpsertToolMessage { message, insert } => {
                 upsert_tool_message(&mut shell.messages, message, insert);
-            }
-            RuntimeEvent::SetFinishTaskNotice(notice) => {
-                apply_finish_task_notice(
-                    &mut shell.messages,
-                    &mut shell.assistant_aux_by_message,
-                    notice,
-                );
             }
             RuntimeEvent::OpenAskQuestions {
                 request_id,
@@ -133,10 +124,6 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                                 .is_some_and(|value| !value.trim().is_empty())
                                 || aux
                                     .compaction
-                                    .as_ref()
-                                    .is_some_and(|value| !value.trim().is_empty())
-                                || aux
-                                    .finish_task_notice
                                     .as_ref()
                                     .is_some_and(|value| !value.trim().is_empty())
                         });

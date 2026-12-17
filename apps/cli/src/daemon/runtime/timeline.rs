@@ -1,13 +1,12 @@
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 use crate::{
     chat_archive::chat_archive_to_bridge_json,
     host_protocol::BridgeChatArchive,
-    logging, plan,
-    ports::{ArchivedLlmMessage, ChatArchive, ThreadSessionListItem},
+    logging,
+    ports::{ChatArchive, ThreadSessionListItem},
     rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome},
     thread_timeline::{self, PersistedTimelineTurn, TimelinePushState},
 };
@@ -19,7 +18,6 @@ use super::{DaemonRuntime, RpcScope, session::chat_archive_from_bridge};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionRewindResult {
-    archive: RewoundArchive,
     desktop_message_timeline: Vec<PersistedTimelineTurn>,
     desktop_message_timeline_revision: u64,
     #[serde(default)]
@@ -34,13 +32,6 @@ struct SessionRewindResult {
     warnings: Vec<rewind::HostFileRewindWarning>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RewoundArchive {
-    #[serde(default)]
-    llm_history: Vec<ArchivedLlmMessage>,
-}
-
 /// The stored timeline metadata a live archive export came with.
 pub(super) struct StoredTimeline {
     pub(super) turn_count: usize,
@@ -48,8 +39,7 @@ pub(super) struct StoredTimeline {
 }
 
 impl DaemonRuntime {
-    /// Export the daemon session's live archive (llm history, subagents, loop
-    /// state) and take its stored timeline as the baseline for later pushes.
+    /// Export the live archive and use its stored timeline as the baseline for later pushes.
     pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
         let (archive, stored) = self.export_live_archive(&[], &[])?;
         self.recovered_presentation_sequence = self.exported_presentation_sequence;
@@ -59,7 +49,6 @@ impl DaemonRuntime {
             archive.desktop_messages.as_deref().unwrap_or_default(),
             stored.revision,
         );
-        self.apply_live_session_plan_metadata(&archive.llm_history);
         self.session_has_turn |= !archive.llm_history.is_empty();
         Ok(archive)
     }
@@ -266,7 +255,6 @@ impl DaemonRuntime {
             &messages,
             result.desktop_message_timeline_revision,
         );
-        self.apply_live_session_plan_metadata(&result.archive.llm_history);
         self.sync_snapshot_remote()?;
         Ok(RewindRestoreOutcome {
             messages,
@@ -275,26 +263,6 @@ impl DaemonRuntime {
             skipped: result.skipped,
             warnings: result.warnings,
         })
-    }
-
-    /// `create_plan` writes the plan file the session implements next.
-    pub(super) fn track_plan_file_change(&mut self, change: &Value) {
-        let plan_exists = change
-            .get("after")
-            .and_then(|after| after.get("exists"))
-            .and_then(Value::as_bool)
-            == Some(true);
-        if change.get("toolName").and_then(Value::as_str) != Some("create_plan") || !plan_exists {
-            return;
-        }
-        let Some(path) = change.get("resolvedPath").and_then(Value::as_str) else {
-            return;
-        };
-        self.active_plan_path = Some(PathBuf::from(path));
-        self.plan_metadata = plan::plan_metadata_snapshot(
-            self.plan_metadata.agent_mode(),
-            self.active_plan_path.as_deref(),
-        );
     }
 
     /// Truncates an archive at an assistant message (stateless on the daemon).
