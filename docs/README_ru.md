@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### Runtime и режимы
 
 - **Turn machine** — потоковый вывод ассистента, раунды инструментов, компактирование и учёт использования контекста.
-- **Режимы Agent / Plan / Ask / Debug** — полный доступ к инструментам, только планирование, read-only Q&A без edit-инструментов на уровне контракта или структурированный отладочный анализ с гипотезами точек журналирования.
 - **Subagents** — `subagent` делегирует сфокусированную работу дочерним запускам со своей поверхностью инструментов.
-- **Управление циклом** — опциональный `finish_task` при включённом multitask-цикле.
 - **История с поддержкой rewind** — форматы архива для отката и повторной отправки на стороне хоста.
 
 ### Транспорты моделей
@@ -97,7 +95,7 @@ Agent Core маршрутизирует inference через несколько 
 - **Shell** — `shell` с одобрением, контролируемым хостом
 - **Web** — `web_fetch`; поиск через инструменты провайдера или настроенный host search
 - **Delegation** — `subagent`
-- **Planning** — `create_plan`, session TODO tools (`todo_list`, `todo_write`)
+- **Planning** — session TODO tools (`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` для сводок памяти workspace
 - **LSP** — диагностика language server после правок
@@ -109,7 +107,6 @@ Agent Core определяет, как модель видит контекст
 - **Rules** — `AGENTS.md`, `.spirit/AGENTS.md` и пользовательские rule-слоты в system-секциях.
 - **Skills** — каталог и инъекция активного skill; хосты находят файлы на диске.
 - **MCP** — клиент Model Context Protocol, реестр и мост tool/resource/prompt.
-- **Mode prompts** — границы Agent, Plan, Ask и Debug без повторного перечисления инструментов в system-тексте.
 
 ### Качество и оценка
 
@@ -134,7 +131,7 @@ Agent Core определяет, как модель видит контекст
 [`packages/acp-server`](../packages/acp-server) — тонкий адаптер, предоставляющий Spirit как [Agent Client Protocol](https://agentclientprotocol.com) (ACP) server через stdio / ndJSON. Любой ACP-совместимый редактор — например **Zed** или **JetBrains Junie** — может подключить Spirit как AI coding engine без кастомной интеграции.
 
 - **Terminal Auth** — `initialize` объявляет auth `type: "terminal"`; клиенты запускают `spirit-acp --setup` для интерактивной настройки provider, затем `authenticate` перед `session/new`.
-- **Поверхность протокола** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`, `session/set_mode`.
+- **Поверхность протокола** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`.
 - **Streaming & thinking** — realtime `agent_message_chunk` и `agent_thought_chunk` для reasoning модели.
 - **Permission bridge** — одобрение инструментов через ACP `request_permission` (allow-once / always-allow / reject).
 - **Slash-команды** — workspace и user Skills через `available_commands_update`; `/skill-name` активирует skill и инжектирует инструкции.

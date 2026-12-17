@@ -37,8 +37,6 @@
       "workspaceSearchPlaceholder": "Workspaces durchsuchen",
       "noMatches": "Keine Treffer",
       "addWorkspace": "Workspace hinzufügen",
-      "runModeAria": "Ausführmodus",
-      "plan": "Plan",
       "selectModelAria": "Modell auswählen",
       "modelFilterPlaceholder": "Modelle suchen",
       "noModels": "Keine Modelle verfügbar",
@@ -46,26 +44,10 @@
       "thought": "Nachgedacht",
       "emptyTitle": "Starte etwas.",
       "composerPlaceholder": "Nachricht eingeben",
-      "agentDemo": {
-        "previewUnavailable": "Vorschau nicht verfügbar",
-        "viewLargeImage": "Großes Bild anzeigen",
-        "closeImagePreview": "Bildvorschau schließen",
-        "demoUserPrompt": "Plane eine Auffrischung des Landing-Hero. Erstelle zuerst ein Mockup-Bild, dann schreibe den Implementierungsplan.",
-        "demoThinkingText": "Prüfe das aktuelle Hero-Layout und die Botschaften.\nPrüfe, wo ein visuelles Mockup dem Plan helfen würde.\nBereite die Bildgenerierung vor und erstelle dann den Plan.",
-        "imageGenRunningHeadline": "Bild wird generiert",
-        "imageGenSucceededHeadline": "Bildgenerierung abgeschlossen",
-        "createPlanHeadlineRunning": "Erstelle",
-        "createPlanHeadlineSucceeded": "Erstellt",
-        "demoAssistantResponse": "Der Plan ist im Arbeitsbereich-Panel bereit.\n\n- Das Mockup-Bild ist oben im Plan eingebettet.\n- Überprüfe die Ziele und Implementierungsschritte, wenn du bereit bist fortzufahren.",
-        "planMarkdown": "# Landing Hero Auffrischung\n\n![Hero-Mockup](/demo/hero-mockup.png)\n\n## Ziele\n- Schärfe die Produktivitätsgeschichte im Hero und im neuen Agent-Bereich.\n- Halte die Desktop-Vorschau unterbrechbar und visuell an die App angeglichen.\n\n## Implementierungsschritte\n1. Aktualisiere Hero-Überschrift und unterstützenden Text für Agent-Produktivität.\n2. Füge den Agent-Plan-Demo-Bereich mit generate_image- und create_plan-Abläufen hinzu.\n3. Öffne die Plan-Vorschau automatisch im Arbeitsbereich-Dock nach create_plan.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "Generiere Bild…"
-      },
       "manualAssistantResponse": "{{product.name}} herunterladen.",
       "demoUserPrompt": "Prüfe die aktuelle Landing Page und sag mir, was ich als Nächstes verbessern soll.",
       "demoThinkingText": "Prüfe die aktuelle Hero-Struktur.\nSuche nach den sichtbarsten Lücken in der Konversationsfläche.\nBereite eine kurze Implementierungsübersicht vor.",
       "demoAssistantResponse": "Hier ist der nächste Schritt, den ich machen würde.\n\n- Ersetze die leere Konversationsfläche durch eine echte Streaming-Demo.\n- Halte das Hero-Fenster unterbrechbar, damit Besucher sofort die Kontrolle übernehmen können.\n- Verwende die Desktop-Nachrichtenstile für Denken und Tool-Aufrufe, statt sie anzunähern.",
-      "agent": "Agent",
       "sendTitle": "Senden (Ctrl+Enter)",
       "compaction": "Kompaktierung",
       "runningToolHeadline": "Anzeigen",
@@ -133,13 +115,11 @@
     },
     "files": {
       "fileListAria": "Dateiliste",
-      "planNotCreated": "Plan wurde noch nicht erstellt.",
       "unsavedCloseConfirm": "Es gibt ungespeicherte Änderungen. Trotzdem schließen?",
       "saveAria": "Speichern",
       "closeAria": "Schließen",
       "noWorkspace": "Verbinde einen Arbeitsbereich, um Dateien zu durchsuchen",
-      "saveShortcutTitle": "Strg+S / Cmd+S",
-      "planPreviewBadge": "Vorschau"
+      "saveShortcutTitle": "Strg+S / Cmd+S"
     },
     "tools": {
       "filesTab": "Dateien",
@@ -181,7 +161,6 @@
       "generatedWorkspaceOverview": "Arbeitsbereichsroot: {{root}}\\n\\nDieser simulierte Arbeitsbereich hält die Dateiregisterkarte interaktiv, ohne die vollständige Desktop-Laufzeit zu mounten.",
       "heroSession": "Hero-Desktop-Nachbildung",
       "landingSession": "Landing-Shell-Politur",
-      "agentSession": "Hero-Auffrischungsplan",
       "designSession": "Hero-Text-Auffrischung",
       "desktopSession": "Electron-Laufzeitparität"
     }
@@ -230,7 +209,7 @@
     "copied": "Kopiert",
     "comingSoonJoke": "Demnächst™",
     "inReview": "In Prüfung",
-    "cliFooter": "Agent  |  Standardfreigabe  |  Schleife aus          gpt-5"
+    "cliFooter": "Standardfreigabe          gpt-5"
   },
   "landing": {
     "agent": {

@@ -2,10 +2,8 @@
   "title": "에이전트",
   "pages": [
     "tools",
-    "modes",
     "prompting",
     "approvals",
-    "loop",
     "sessions",
     "subagents",
     "ask-questions"

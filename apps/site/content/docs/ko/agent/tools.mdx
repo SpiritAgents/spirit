@@ -1,33 +1,29 @@
 ---
 title: 도구
-description: 에이전트가 호출할 수 있는 도구입니다. 일부 도구는 모델, 슬롯 또는 모드가 적격할 때만 표시됩니다.
+description: 에이전트가 호출할 수 있는 도구입니다.
 ---
-
-이 도구들은 사용자가 연 작업 공간에서 작동합니다. 질문 모드는 읽기 및 검색만 가능하며 `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video`, `create_plan`은 제외됩니다.
 
 | 도구              | 역할                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_file`       | 파일 내용(기본 약 200줄 청크), 지원되는 이미지 또는 생성된 미디어 참조 읽기                                                                           |
-| `create_file`     | 작업 공간 내부 또는 {{product.name|mdx}}이 관리하는 규칙/계획/스킬 경로에 새 파일 생성. 질문 모드는 호출할 수 없습니다                                |
-| `edit_file`       | 정확한 스니펫 하나(`old_text` → `new_text`)를 교체하여 기존 파일 편집. 질문 모드는 호출할 수 없습니다                                                 |
-| `delete_file`     | 기존 파일 삭제. 질문 모드는 호출할 수 없습니다                                                                                                        |
-| `apply_patch`     | 해석된 모델 프로필이 `applyPatch: true`를 선언할 때 노출됩니다(예: 지원되는 OpenAI 모델). 해당 경로에서 `create_file` / `edit_file` / `delete_file`을 대체합니다. 질문 모드는 호출할 수 없습니다 |
+| `create_file`     | 작업 공간 내부 또는 {{product.name|mdx}}이 관리하는 규칙/스킬 경로에 새 파일 생성. |
+| `edit_file`       | 정확한 스니펫 하나(`old_text` → `new_text`)를 교체하여 기존 파일 편집. |
+| `delete_file`     | 기존 파일 삭제. |
+| `apply_patch`     | 해석된 모델 프로필이 `applyPatch: true`를 선언할 때 노출됩니다(예: 지원되는 OpenAI 모델). 해당 경로에서 `create_file` / `edit_file` / `delete_file`을 대체합니다. |
 | `glob`            | glob으로 작업 공간 경로 찾기(`.gitignore` 존중)                                                                                                        |
 | `grep`            | ripgrep으로 작업 공간 파일 내용 검색(`include_ignored`가 설정되지 않는 한 `.gitignore` 존중)                                                          |
 | `ls`              | 디렉토리 하나를 나열하며, 재귀적이지 않습니다. 경로는 절대 경로여야 합니다                                                                            |
-| `shell`           | `reason` 및 `command`로 명령 실행(백그라운드 작업이 활성화된 경우 선택적 `background` 옵션 지원). 질문 모드는 호출할 수 없습니다                      |
+| `shell`           | `reason` 및 `command`로 명령 실행(백그라운드 작업이 활성화된 경우 선택적 `background` 옵션 지원). |
 | `web_fetch`       | `http` 또는 `https` URL을 가져와 읽기 쉬운 Markdown 또는 지원되는 이미지로 반환합니다. 호스트 도구이며 공급자 검색이 아닙니다                         |
 | `delay`           | 백그라운드 작업이 활성화된 경우 노출됩니다. 지정한 시간(`seconds`) 동안 또는 백그라운드 작업(`task_id`)이 끝날 때까지 대기합니다                      |
 | `stop_task`       | 백그라운드 작업이 활성화된 경우 노출됩니다. 실행 중인 백그라운드 작업(`task_id`)을 중지합니다                                                         |
-| `generate_image`  | **설정 → 모델**에서 이미지 모델을 지정한 후 노출됩니다. 1–10개의 이미지를 생성하거나 참조 이미지를 편집합니다. 질문 모드는 호출할 수 없습니다         |
-| `generate_video`  | **설정 → 모델**에서 비디오 모델을 지정한 후 노출됩니다. 짧은 비디오 하나를 생성합니다. 질문 모드는 호출할 수 없습니다                                 |
-| `get_diagnostics` | LSP가 활성화되고 언어 서버가 준비되면 노출됩니다. `paths`를 전달하고 오류 및 경고를 반환합니다. 질문 모드에서 사용할 수 있습니다                      |
+| `generate_image`  | **설정 → 모델**에서 이미지 모델을 지정한 후 노출됩니다. 1–10개의 이미지를 생성하거나 참조 이미지를 편집합니다. |
+| `generate_video`  | **설정 → 모델**에서 비디오 모델을 지정한 후 노출됩니다. 짧은 비디오 하나를 생성합니다. |
+| `get_diagnostics` | LSP가 활성화되고 언어 서버가 준비되면 노출됩니다. `paths`를 전달하고 오류 및 경고를 반환합니다. |
 | `ask_questions`   | 구조화된 질문; 턴은 사용자가 답변할 때까지 기다립니다. [질문하기](./ask-questions.mdx)를 참조하세요                                                   |
 | `subagent`        | 하위 에이전트에 작업을 위임하거나 기존 세션을 재개합니다. [하위 에이전트](./subagents.mdx)를 참조하세요                                               |
-| `create_plan`     | 계획 모드 전용. `plans/{name}.md`를 작성합니다. 질문 모드는 호출할 수 없습니다. [모드](./modes.mdx)를 참조하세요                                      |
 | `todo_list`       | 현재 스레드의 할 일 목록 표시                                                                                                                         |
 | `todo_write`      | 현재 세션의 전체 할 일 목록을 대체                                                                                                                    |
-| `finish_task`     | [루프](./loop.mdx)가 켜져 있을 때만 노출됩니다. 현재 작업을 완료로 표시합니다                                                                         |
 | `dream_list`      | [Dreams](../customize/dreams.mdx)를 데스크톱에서 사용할 수 있을 때, 현재 작업 공간 및 Git 분기에 대한 만료되지 않은 요약을 나열합니다                 |
 | `dream_read`      | ID로 전체 Dream 하나를 읽습니다. 쓰기 도구(`dream_record`, `dream_update`, `dream_delete`)는 대화가 아닌 백그라운드 수집기에 속합니다                 |
 

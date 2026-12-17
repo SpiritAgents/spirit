@@ -240,20 +240,8 @@ test("workspace preview panels isolate filenames and git branch names in LTR", (
   );
   const entryNameSpans =
     filesPanel.match(/<span\s+dir="ltr"[^>]*>\s*\{entry\.name\}\s*<\/span>/g) ?? [];
-  assert.equal(entryNameSpans.length, 3, 'all three entry.name spans should set dir="ltr"');
-  assert.match(
-    filesPanel,
-    /<span\s+dir="ltr"[^>]*>\s*\{plan\.path\.split\([^)]*\)\.pop\(\)\s*\?\?\s*plan\.path\}\s*<\/span>/,
-  );
+  assert.equal(entryNameSpans.length, 2, 'both entry.name spans should set dir="ltr"');
   assert.match(filesPanel, /<span\s+dir="ltr"[^>]*>\s*\{rootLabel\}\s*<\/span>/);
-
-  const planPreview = readFileSync(
-    new URL("../src/components/workspace-plan-preview-tab.tsx", import.meta.url),
-    "utf8",
-  );
-  const planFileNameSpans =
-    planPreview.match(/<span\s+dir="ltr"[^>]*>\s*\{planFileName\}\s*<\/span>/g) ?? [];
-  assert.equal(planFileNameSpans.length, 2, 'both planFileName spans should set dir="ltr"');
 
   const gitPreview = readFileSync(
     new URL("../src/components/workspace-git-preview-tab.tsx", import.meta.url),
@@ -361,7 +349,7 @@ test("renderOgImage renders valid 1200x630 PNGs for Arabic section and docs OG r
   const cases: Parameters<typeof renderOgImage>[0][] = [
     { kind: "section", locale: "ar", path: "download", title: "تنزيل" },
     { kind: "section", locale: "ar", path: "docs", title: "المستندات" },
-    { kind: "detail", locale: "ar", path: "docs/agent/modes", title: "الأوضاع", groups: ["الوكيل"] },
+    { kind: "detail", locale: "ar", path: "docs/agent/tools", title: "الأدوات", groups: ["الوكيل"] },
     { kind: "detail", locale: "ar", path: "docs/providers", title: "المزوّدون", groups: [] },
     {
       kind: "detail",

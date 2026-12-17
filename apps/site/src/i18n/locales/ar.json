@@ -43,7 +43,7 @@
     "copied": "تم النسخ",
     "comingSoonJoke": "قريبًا™",
     "inReview": "قيد المراجعة",
-    "cliFooter": "الوكيل  |  الموافقة الافتراضية  |  الحلقة متوقفة          gpt-5"
+    "cliFooter": "الموافقة الافتراضية          gpt-5"
   },
   "landing": {
     "agent": {
@@ -184,9 +184,6 @@
       "workspaceSearchPlaceholder": "البحث في مساحات العمل",
       "noMatches": "لا توجد نتائج مطابقة",
       "addWorkspace": "إضافة مساحة عمل",
-      "runModeAria": "وضع التشغيل",
-      "agent": "الوكيل",
-      "plan": "خطة",
       "selectModelAria": "اختيار النموذج",
       "modelFilterPlaceholder": "البحث في النماذج",
       "noModels": "لا توجد نماذج متاحة",
@@ -201,21 +198,6 @@
       "runningToolOutput": "تم العثور على قسم رئيسي واحد وغلاف سطح مكتب مُعاد استخدامه وحالة فارغة ثابتة للمحادثة.",
       "emptyTitle": "ابدأ شيئًا ما.",
       "composerPlaceholder": "اكتب رسالة",
-      "agentDemo": {
-        "demoUserPrompt": "ضع خطة لتحديث القسم الرئيسي لصفحة الهبوط. أنشئ صورة نموذج أولي أولًا، ثم اكتب خطة التنفيذ.",
-        "demoThinkingText": "أراجع تخطيط القسم الرئيسي ورسائله الحالية.\nأتحقّق من الموضع الذي يساعد فيه النموذج الأولي المرئي الخطة.\nأستعد لتوليد صورة، ثم صياغة مستند الخطة.",
-        "imageGenRunningHeadline": "جارٍ توليد الصورة",
-        "imageGenSucceededHeadline": "اكتمل توليد الصورة",
-        "createPlanHeadlineRunning": "جارٍ الإنشاء",
-        "createPlanHeadlineSucceeded": "تم الإنشاء",
-        "demoAssistantResponse": "الخطة جاهزة في لوحة مساحة العمل.\n\n- تم تضمين صورة النموذج الأولي أعلى الخطة.\n- راجع الأهداف وخطوات التنفيذ عندما تكون مستعدًا للمتابعة.",
-        "planMarkdown": "# تحديث القسم الرئيسي لصفحة الهبوط\n\n![نموذج أولي للقسم الرئيسي](/demo/hero-mockup.png)\n\n## الأهداف\n- إبراز قصة الإنتاجية في القسم الرئيسي وقسم الوكيل الجديد.\n- إبقاء معاينة سطح المكتب قابلة للمقاطعة ومتسقة بصريًا مع التطبيق.\n\n## خطوات التنفيذ\n1. تحديث العنوان الرئيسي والنص الداعم لإبراز إنتاجية الوكيل.\n2. إضافة قسم عرض خطة الوكيل بمسارات generate_image وcreate_plan.\n3. فتح معاينة الخطة تلقائيًا في رصيف مساحة العمل بعد create_plan.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "جارٍ توليد الصورة…",
-        "previewUnavailable": "المعاينة غير متاحة",
-        "viewLargeImage": "عرض الصورة بالحجم الكامل",
-        "closeImagePreview": "إغلاق معاينة الصورة"
-      },
       "designDemo": {
         "demoUserPrompt": "حسّن هذا العنوان — اجعله أكثر وضوحًا وإقناعًا.",
         "demoThinkingText": "أراجع العنوان الرئيسي المحدّد.\nأتحقّق من النبرة والوضوح مقارنة بقصة الإنتاجية.\nأُعدّ تحديثًا أقوى للعنوان في ملفات الرسائل.",
@@ -274,12 +256,10 @@
     "files": {
       "noWorkspace": "اربط مساحة عمل لتصفّح الملفات",
       "fileListAria": "قائمة الملفات",
-      "planNotCreated": "لم يتم إنشاء الخطة بعد.",
       "unsavedCloseConfirm": "توجد تغييرات غير محفوظة. هل تريد الإغلاق على أي حال؟",
       "saveAria": "حفظ",
       "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "closeAria": "إغلاق",
-      "planPreviewBadge": "معاينة"
+      "closeAria": "إغلاق"
     },
     "tools": {
       "filesTab": "الملفات",
@@ -321,7 +301,6 @@
       "generatedWorkspaceOverview": "جذر مساحة العمل: {{root}}\\n\\nتُبقي مساحة العمل التجريبية هذه تبويب الملفات تفاعليًا دون تحميل بيئة تشغيل سطح المكتب الكاملة.",
       "heroSession": "محاكاة سطح مكتب القسم الرئيسي",
       "landingSession": "تحسين غلاف صفحة الهبوط",
-      "agentSession": "خطة تحديث القسم الرئيسي",
       "designSession": "تحديث نص القسم الرئيسي",
       "desktopSession": "تطابق بيئة تشغيل Electron"
     }

@@ -37,8 +37,6 @@
       "workspaceSearchPlaceholder": "작업 공간 검색",
       "noMatches": "일치하는 항목 없음",
       "addWorkspace": "작업 공간 추가",
-      "runModeAria": "실행 모드",
-      "plan": "계획",
       "selectModelAria": "모델 선택",
       "modelFilterPlaceholder": "모델 검색",
       "noModels": "사용 가능한 모델이 없습니다",
@@ -46,26 +44,10 @@
       "thought": "생각 완료",
       "emptyTitle": "무언가 시작해 보세요.",
       "composerPlaceholder": "메시지를 입력하세요",
-      "agentDemo": {
-        "previewUnavailable": "미리보기를 사용할 수 없음",
-        "viewLargeImage": "큰 이미지 보기",
-        "closeImagePreview": "이미지 미리보기 닫기",
-        "demoUserPrompt": "랜딩 히어로 리프레시를 계획하세요. 먼저 목업 이미지를 생성한 다음 구현 계획을 작성하세요.",
-        "demoThinkingText": "현재 히어로 레이아웃과 메시지를 검토하는 중.\n시각적 목업이 계획에 도움이 될 위치를 확인하는 중.\n이미지 생성 후 계획 문서 초안을 준비하는 중.",
-        "imageGenRunningHeadline": "이미지 생성 중",
-        "imageGenSucceededHeadline": "이미지 생성 완료",
-        "createPlanHeadlineRunning": "만드는 중",
-        "createPlanHeadlineSucceeded": "만들어짐",
-        "demoAssistantResponse": "계획이 작업 공간 패널에 준비되었습니다.\n\n- 목업 이미지가 계획 상단에 포함되어 있습니다.\n- 진행할 준비가 되면 목표와 구현 단계를 검토하세요.",
-        "planMarkdown": "# 랜딩 히어로 리프레시\n\n![히어로 목업](/demo/hero-mockup.png)\n\n## 목표\n- 히어로 및 새 에이전트 섹션에서 생산성 스토리를 개선합니다.\n- 데스크톱 미리보기를 중단 가능하고 앱과 시각적으로 일치하게 유지합니다.\n\n## 구현 단계\n1. 히어로 헤드라인과 지원 문구를 에이전트 생산성에 맞게 업데이트합니다.\n2. generate_image 및 create_plan 흐름이 포함된 에이전트 계획 데모 섹션을 추가합니다.\n3. create_plan 후 작업 공간 독에서 계획 미리보기를 자동으로 엽니다.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "이미지 생성 중…"
-      },
       "manualAssistantResponse": "{{product.name}}를 다운로드하세요.",
       "demoUserPrompt": "현재 랜딩 페이지를 검토하고 다음에 개선할 점을 알려주세요.",
       "demoThinkingText": "현재 Hero 구조를 확인하는 중.\n대화 표면에서 가장 눈에 띄는 공백을 찾는 중.\n간단한 구현 요약을 준비하는 중.",
       "demoAssistantResponse": "다음 단계는 다음과 같습니다.\n\n- 빈 대화 영역을 실제 스트리밍 데모로 교체하세요.\n- Hero 창을 중단 가능하게 유지하여 방문자가 즉시 제어할 수 있게 하세요.\n- Desktop 메시지 스타일을 Thinking 및 도구 호출에 재사용하고 근사치로 대체하지 마세요.",
-      "agent": "Agent",
       "sendTitle": "보내기 (Ctrl+Enter)",
       "compaction": "압축",
       "runningToolHeadline": "보는 중",
@@ -130,13 +112,11 @@
     },
     "files": {
       "fileListAria": "파일 목록",
-      "planNotCreated": "계획이 아직 생성되지 않았습니다.",
       "unsavedCloseConfirm": "저장되지 않은 변경 사항이 있습니다. 그래도 닫으시겠습니까?",
       "saveAria": "저장",
       "closeAria": "닫기",
       "noWorkspace": "워크스페이스를 연결하여 파일을 탐색하세요.",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "planPreviewBadge": "미리보기"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S"
     },
     "tools": {
       "filesTab": "파일",
@@ -178,7 +158,6 @@
       "generatedWorkspaceOverview": "워크스페이스 루트: {{root}}\\n\\n이 모의 워크스페이스는 전체 데스크톱 런타임을 마운트하지 않고 파일 탭을 인터랙티브하게 유지합니다.",
       "heroSession": "Hero 데스크톱 재현",
       "landingSession": "랜딩 셸 다듬기",
-      "agentSession": "히어로 리프레시 계획",
       "designSession": "히어로 카피 리프레시",
       "desktopSession": "Electron 런타임 패리티"
     }
@@ -227,7 +206,7 @@
     "copied": "복사됨",
     "comingSoonJoke": "Coming soon™",
     "inReview": "검토 중",
-    "cliFooter": "Agent  |  기본 승인  |  루프 꺼짐          gpt-5"
+    "cliFooter": "기본 승인          gpt-5"
   },
   "landing": {
     "agent": {

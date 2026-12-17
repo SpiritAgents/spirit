@@ -37,8 +37,6 @@
       "workspaceSearchPlaceholder": "Rechercher des espaces de travail",
       "noMatches": "Aucun résultat",
       "addWorkspace": "Ajouter un espace de travail",
-      "runModeAria": "Mode exécution",
-      "plan": "Plan",
       "selectModelAria": "Sélectionner un modèle",
       "modelFilterPlaceholder": "Rechercher des modèles",
       "noModels": "Aucun modèle disponible",
@@ -46,26 +44,10 @@
       "thought": "Réflexion terminée",
       "emptyTitle": "Commencez quelque chose.",
       "composerPlaceholder": "Tapez un message",
-      "agentDemo": {
-        "previewUnavailable": "Aperçu non disponible",
-        "viewLargeImage": "Voir l'image en grand",
-        "closeImagePreview": "Fermer l'aperçu de l'image",
-        "demoUserPrompt": "Planifiez une refonte du hero de la page d'accueil. Générez d'abord une image maquette, puis rédigez le plan d'implémentation.",
-        "demoThinkingText": "Examen de la mise en page et du message du hero actuel.\nVérification où une maquette visuelle aiderait le plan.\nPréparation de la génération d'une image, puis rédaction du document de plan.",
-        "imageGenRunningHeadline": "Génération de l'image",
-        "imageGenSucceededHeadline": "Génération d'image terminée",
-        "createPlanHeadlineRunning": "Création",
-        "createPlanHeadlineSucceeded": "Créé",
-        "demoAssistantResponse": "Le plan est prêt dans le panneau de l'espace de travail.\n\n- L'image maquette est intégrée en haut du plan.\n- Examinez les objectifs et les étapes d'implémentation lorsque vous êtes prêt à continuer.",
-        "planMarkdown": "# Refonte du Hero de la page d'accueil\n\n![Maquette Hero](/demo/hero-mockup.png)\n\n## Objectifs\n- Renforcer le message de productivité dans le hero et la nouvelle section agent.\n- Garder l'aperçu Desktop interruptible et visuellement aligné avec l'application.\n\n## Étapes d'implémentation\n1. Mettre à jour le titre et le texte d'accompagnement du hero pour la productivité de l'agent.\n2. Ajouter la section de démo du plan agent avec les flux generate_image et create_plan.\n3. Ouvrir automatiquement l'aperçu du plan dans le dock de l'espace de travail après create_plan.",
-        "planPath": "plans/landing-hero-refresh.md",
-        "generatingImage": "Génération de l'image…"
-      },
       "manualAssistantResponse": "Télécharger {{product.name}}.",
       "demoUserPrompt": "Examinez la page d'accueil actuelle et dites-moi quoi améliorer ensuite.",
       "demoThinkingText": "Vérification de la structure du Hero actuel.\nRecherche des lacunes les plus visibles dans la surface de conversation.\nPréparation d'un résumé d'implémentation court.",
       "demoAssistantResponse": "Voici la prochaine étape que je prendrais.\n\n- Remplacer la zone de conversation vide par une vraie démo en streaming.\n- Garder la fenêtre Hero interruptible pour que les visiteurs puissent prendre le contrôle immédiatement.\n- Réutiliser les styles de messages Desktop pour la réflexion et les appels d'outils au lieu de les approximer.",
-      "agent": "Agent",
       "sendTitle": "Envoyer (Ctrl+Entrée)",
       "compaction": "Compaction",
       "runningToolHeadline": "Affichage",
@@ -133,13 +115,11 @@
     },
     "files": {
       "fileListAria": "Liste des fichiers",
-      "planNotCreated": "Le plan n'a pas encore été créé.",
       "unsavedCloseConfirm": "Des modifications non sauvegardées sont présentes. Fermer quand même ?",
       "saveAria": "Enregistrer",
       "closeAria": "Fermer",
       "noWorkspace": "Connectez un espace de travail pour parcourir les fichiers",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "planPreviewBadge": "Aperçu"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S"
     },
     "tools": {
       "filesTab": "Fichiers",
@@ -181,7 +161,6 @@
       "generatedWorkspaceOverview": "Racine de l'espace de travail : {{root}}\\n\\nCet espace de travail simulé garde l'onglet de fichier interactif sans monter le runtime de bureau complet.",
       "heroSession": "Recréation du bureau Hero",
       "landingSession": "Polish du shell d'accueil",
-      "agentSession": "Plan de rafraîchissement du héros",
       "designSession": "Rafraîchissement du texte du héros",
       "desktopSession": "Parité runtime Electron"
     }
@@ -230,7 +209,7 @@
     "copied": "Copié",
     "comingSoonJoke": "Bientôt™",
     "inReview": "En cours d'examen",
-    "cliFooter": "Agent  |  Approbation par défaut  |  Boucle désactivée          gpt-5"
+    "cliFooter": "Approbation par défaut          gpt-5"
   },
   "landing": {
     "agent": {

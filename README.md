@@ -72,9 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### Runtime and modes
 
 - **Turn machine** — streaming assistant output, tool rounds, compaction, and context usage tracking.
-- **Agent / Plan / Ask / Debug modes** — full tool access, planning-only workflows, read-only Q&A with edit tools stripped at the contract layer, or structured debugging with log-point hypotheses.
 - **Subagents** — `subagent` delegates focused work to child runs with their own tool surface.
-- **Loop control** — optional `finish_task` when multitask-style looping is enabled.
 - **Rewind-friendly history** — message archive formats designed for host-side rollback and resubmit.
 
 ### Model transports
@@ -97,7 +95,7 @@ Built-in tools are defined once in Agent Core (name, description, JSON Schema). 
 - **Shell** — `shell` with host-controlled approval
 - **Web** — `web_fetch`; search via provider tools or host search where configured
 - **Delegation** — `subagent`
-- **Planning** — `create_plan`, session TODO tools (`todo_list`, `todo_write`)
+- **Planning** — session TODO tools (`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` for workspace memory summaries
 - **LSP** — language-server diagnostics surfaced after edits
@@ -109,7 +107,6 @@ Agent Core owns how the model sees project context:
 - **Rules** — `AGENTS.md`, `.spirit/AGENTS.md`, and user rule slots merged into system sections.
 - **Skills** — catalog and active-skill injection; hosts discover files on disk.
 - **MCP** — Model Context Protocol client, registry, and tool/resource/prompt bridging.
-- **Mode prompts** — Agent, Plan, Ask, and Debug boundaries without re-listing tools in system text.
 
 ### Quality and evaluation
 
@@ -134,7 +131,7 @@ The **CLI and Desktop are daemon-only** for agent execution (see [Epic #274](htt
 [`packages/acp-server`](packages/acp-server) is a thin adapter that exposes Spirit as an [Agent Client Protocol](https://agentclientprotocol.com) (ACP) server over stdio / ndJSON. Any ACP-compatible editor — such as **Zed** or **JetBrains Junie** — can connect to Spirit as its AI coding engine without bespoke integration.
 
 - **Terminal Auth** — `initialize` advertises a `type: "terminal"` auth method; clients run `spirit-acp --setup` for interactive provider configuration, then call `authenticate` before `session/new`.
-- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`, `session/set_mode`.
+- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/prompt`, `session/cancel`, `session/close`.
 - **Streaming & thinking** — real-time `agent_message_chunk` streaming and `agent_thought_chunk` for model reasoning output.
 - **Permission bridge** — tool approval via ACP `request_permission` with allow-once / always-allow / reject options.
 - **Slash commands** — workspace and user Skills are advertised as `available_commands_update`; typing `/skill-name` activates the skill and injects its instructions into the system prompt.

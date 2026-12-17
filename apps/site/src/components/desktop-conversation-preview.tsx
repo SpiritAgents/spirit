@@ -37,27 +37,6 @@ import { EmptyStateWorkspaceSelector } from "@/components/empty-state-workspace-
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
-import {
-  AGENT_PLAN_CREATE_PLAN_START_DELAY_MS,
-  AGENT_PLAN_CREATE_PLAN_SUCCESS_DELAY_MS,
-  AGENT_PLAN_DEMO_RESTART_DELAY_MS,
-  AGENT_PLAN_DEMO_RESUME_AFTER_IDLE_MS,
-  AGENT_PLAN_DEMO_START_DELAY_MS,
-  AGENT_PLAN_IMAGE_TOOL_START_DELAY_MS,
-  AGENT_PLAN_IMAGE_TOOL_SUCCESS_DELAY_MS,
-  AGENT_PLAN_REVEAL_DELAY_MS,
-  AGENT_PLAN_SEND_DELAY_MS,
-  AGENT_PLAN_STREAM_CHAR_MS,
-  AGENT_PLAN_ASSISTANT_STREAM_START_DELAY_MS,
-  AGENT_PLAN_ASSISTANT_STREAM_SPEED_MS,
-  AGENT_PLAN_THINKING_START_DELAY_MS,
-  AGENT_PLAN_THINKING_STREAM_SPEED_MS,
-  AGENT_PLAN_TYPE_SPEED_MS,
-  buildAgentCreatePlanRunningTool,
-  buildAgentCreatePlanSucceededTool,
-  buildAgentImageRunningTool,
-  buildAgentImageSucceededTool,
-} from "@/lib/agent-plan-demo-script";
 import type { BrowserElementAttachment } from "@spiritagent/ui/composer";
 import {
   DESIGN_MODE_ASSISTANT_STREAM_SPEED_MS,
@@ -107,8 +86,7 @@ type DesktopConversationPreviewProps = {
   models: ModelPickerModelProfile[];
   catalogHints?: ModelCatalogHint[];
   activeModel: string;
-  planMode: boolean;
-  demoVariant?: "default" | "agentPlan" | "designMode";
+  demoVariant?: "default" | "designMode";
   demoPlaybackActive?: boolean;
   /** Seed a finished default-demo frame; skips playback timers. */
   demoStaticSnapshot?: DemoStaticSnapshot;
@@ -118,12 +96,7 @@ type DesktopConversationPreviewProps = {
   onAddWorkspace(): void;
   onModelSelect(name: string): void;
   onModelEffortSelect?(ref: ModelRef, effort: ModelEffortSelection): void;
-  onPlanModeChange(planMode: boolean): void;
-  onPlanReveal?: () => void;
-  onPlanContentUpdate?: (content: string) => void;
-  onPlanReset?: () => void;
   onWorkspaceToolsOpen?: () => void;
-  onWorkspaceToolsClose?: () => void;
   onDesignModeStateChange?: (patch: Partial<DesignModeDemoState>) => void;
   onDesignModeReset?: () => void;
   designModeUserInteractRef?: React.MutableRefObject<(() => void) | null>;
@@ -156,46 +129,6 @@ function buildDefaultEndSnapshot(
     },
     {
       id: 4,
-      role: "assistant",
-      content: copy.demoAssistantResponse,
-      pending: false,
-    },
-  ];
-}
-
-function buildAgentPlanEndSnapshot(
-  copy: Messages["desktop"]["conversation"]["agentDemo"],
-): ConversationMessageSnapshot[] {
-  return [
-    {
-      id: 1,
-      role: "user",
-      content: copy.demoUserPrompt,
-      pending: false,
-    },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      aux: { thinking: copy.demoThinkingText },
-      pending: false,
-    },
-    {
-      id: 3,
-      role: "assistant",
-      content: "",
-      tool: buildAgentImageSucceededTool("tool-static-agent-image", copy),
-      pending: false,
-    },
-    {
-      id: 4,
-      role: "assistant",
-      content: "",
-      tool: buildAgentCreatePlanSucceededTool("tool-static-agent-plan", copy),
-      pending: false,
-    },
-    {
-      id: 5,
       role: "assistant",
       content: copy.demoAssistantResponse,
       pending: false,
@@ -262,7 +195,6 @@ export function DesktopConversationPreview({
   models,
   catalogHints,
   activeModel,
-  planMode,
   demoVariant = "default",
   demoPlaybackActive = true,
   demoStaticSnapshot,
@@ -272,12 +204,7 @@ export function DesktopConversationPreview({
   onAddWorkspace,
   onModelSelect,
   onModelEffortSelect,
-  onPlanModeChange,
-  onPlanReveal,
-  onPlanContentUpdate,
-  onPlanReset,
   onWorkspaceToolsOpen,
-  onWorkspaceToolsClose,
   onDesignModeStateChange,
   onDesignModeReset,
   designModeUserInteractRef,
@@ -288,7 +215,6 @@ export function DesktopConversationPreview({
   const previewDensity = useDesktopPreviewDensity();
   const nestedPreview = isNestedDesktopPreview(previewDensity);
   const conversationCopy = i18nMessages.desktop.conversation;
-  const agentDemoCopy = conversationCopy.agentDemo;
   const designDemoCopy = conversationCopy.designDemo;
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const composerRichInputRef = useRef<ComposerRichInputHandle | null>(null);
@@ -327,23 +253,13 @@ export function DesktopConversationPreview({
       return buildDefaultEndSnapshot(conversationCopy);
     }
     if (isStaticReducedMotion) {
-      if (demoVariant === "agentPlan") {
-        return buildAgentPlanEndSnapshot(agentDemoCopy);
-      }
       if (demoVariant === "designMode") {
         return buildDesignModeEndSnapshot(designDemoCopy);
       }
       return buildDefaultEndSnapshot(conversationCopy);
     }
     return null;
-  }, [
-    agentDemoCopy,
-    conversationCopy,
-    demoVariant,
-    designDemoCopy,
-    isStaticDefaultEnd,
-    isStaticReducedMotion,
-  ]);
+  }, [conversationCopy, demoVariant, designDemoCopy, isStaticDefaultEnd, isStaticReducedMotion]);
 
   const modeKey = `${demoStaticSnapshot ?? ""}|${demoPlaybackActive ? "1" : "0"}|${prefersReducedMotion ? "1" : "0"}|${demoVariant}`;
   const [previousModeKey, setPreviousModeKey] = useState(modeKey);
@@ -360,11 +276,7 @@ export function DesktopConversationPreview({
     ? messages
     : (staticSnapshotMessages ?? (demoPlaybackActive ? messages : []));
 
-  const emitPlanReveal = useEffectEvent(() => onPlanReveal?.());
-  const emitPlanContentUpdate = useEffectEvent((content: string) => onPlanContentUpdate?.(content));
-  const emitPlanReset = useEffectEvent(() => onPlanReset?.());
   const emitWorkspaceToolsOpen = useEffectEvent(() => onWorkspaceToolsOpen?.());
-  const emitWorkspaceToolsClose = useEffectEvent(() => onWorkspaceToolsClose?.());
   const emitDesignModeStateChange = useEffectEvent((patch: Partial<DesignModeDemoState>) =>
     onDesignModeStateChange?.(patch),
   );
@@ -463,24 +375,15 @@ export function DesktopConversationPreview({
   }, [clearDemoTimers, clearResumeTimer]);
 
   const pauseAndScheduleResume = useCallback(() => {
-    if (
-      (demoVariant !== "agentPlan" && demoVariant !== "designMode") ||
-      !demoPlaybackActive ||
-      prefersReducedMotion
-    ) {
+    if (demoVariant !== "designMode" || !demoPlaybackActive || prefersReducedMotion) {
       return;
     }
     stopDemo();
     clearResumeTimer();
-    resumeTimeoutRef.current = window.setTimeout(
-      () => {
-        resumeTimeoutRef.current = null;
-        resumeDemoCycleRef.current?.();
-      },
-      demoVariant === "designMode"
-        ? DESIGN_MODE_DEMO_RESUME_AFTER_IDLE_MS
-        : AGENT_PLAN_DEMO_RESUME_AFTER_IDLE_MS,
-    );
+    resumeTimeoutRef.current = window.setTimeout(() => {
+      resumeTimeoutRef.current = null;
+      resumeDemoCycleRef.current?.();
+    }, DESIGN_MODE_DEMO_RESUME_AFTER_IDLE_MS);
   }, [clearResumeTimer, demoPlaybackActive, demoVariant, prefersReducedMotion, stopDemo]);
 
   const takeConversationControl = () => {
@@ -509,11 +412,6 @@ export function DesktopConversationPreview({
   const handleModelSelect = (name: string) => {
     takeConversationControl();
     onModelSelect(name);
-  };
-
-  const handlePlanModeSelect = (nextPlanMode: boolean) => {
-    takeConversationControl();
-    onPlanModeChange(nextPlanMode);
   };
 
   const handleManualSubmit = () => {
@@ -597,10 +495,6 @@ export function DesktopConversationPreview({
       setBrowserElementAttachments([]);
       setMessages([]);
       setBusy(false);
-      if (demoVariant === "agentPlan") {
-        emitPlanReset();
-        emitWorkspaceToolsClose();
-      }
       if (demoVariant === "designMode") {
         emitDesignModeReset();
       }
@@ -625,10 +519,6 @@ export function DesktopConversationPreview({
       clearResumeTimer();
       resumeDemoCycleRef.current = null;
       nextMessageIdRef.current = 1;
-      if (demoVariant === "agentPlan") {
-        emitPlanReset();
-        emitWorkspaceToolsClose();
-      }
       if (demoVariant === "designMode") {
         emitDesignModeReset();
       }
@@ -642,12 +532,8 @@ export function DesktopConversationPreview({
       clearManualResponseTimer();
       clearResumeTimer();
       resumeDemoCycleRef.current = null;
-      nextMessageIdRef.current = (demoVariant === "agentPlan" ? 5 : 4) + 1;
-      if (demoVariant === "agentPlan") {
-        emitPlanContentUpdate(agentDemoCopy.planMarkdown);
-        emitPlanReveal();
-        emitWorkspaceToolsOpen();
-      } else if (demoVariant === "designMode") {
+      nextMessageIdRef.current = 5;
+      if (demoVariant === "designMode") {
         emitDesignModeStateChange({
           pickerActive: false,
           hoverTarget: null,
@@ -813,233 +699,6 @@ export function DesktopConversationPreview({
           ),
         );
       }, completeAt);
-    };
-
-    const beginAgentPlanDemo = () => {
-      if (cancelled || interruptedRef.current) {
-        return;
-      }
-
-      demoActiveRef.current = true;
-      resetDemoState();
-
-      const userPrompt = agentDemoCopy.demoUserPrompt;
-      const planMarkdown = agentDemoCopy.planMarkdown;
-
-      for (let index = 0; index < userPrompt.length; index += 1) {
-        scheduleDemo(
-          () => {
-            if (interruptedRef.current) {
-              return;
-            }
-            setComposer(userPrompt.slice(0, index + 1));
-          },
-          AGENT_PLAN_TYPE_SPEED_MS * (index + 1),
-        );
-      }
-
-      const submitAt = AGENT_PLAN_TYPE_SPEED_MS * userPrompt.length + AGENT_PLAN_SEND_DELAY_MS;
-      const userMessageId = allocateMessageId();
-      const thinkingMessageId = allocateMessageId();
-      const imageToolCallId = `tool-${allocateMessageId()}`;
-      const createPlanToolCallId = `tool-${allocateMessageId()}`;
-      const assistantMessageId = allocateMessageId();
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setBusy(true);
-        setMessages((current) => [
-          ...current,
-          {
-            id: userMessageId,
-            role: "user",
-            content: userPrompt,
-            pending: false,
-          },
-        ]);
-        setComposer("");
-      }, submitAt);
-
-      const thinkingStartAt = submitAt + AGENT_PLAN_THINKING_START_DELAY_MS;
-      const thinkingCompleteAt = scheduleThinkingStream(
-        thinkingMessageId,
-        agentDemoCopy.demoThinkingText,
-        thinkingStartAt,
-        AGENT_PLAN_THINKING_STREAM_SPEED_MS,
-      );
-      const thinkingSettleAt = thinkingCompleteAt + 160;
-      const imageToolStartAt = thinkingSettleAt + 120;
-      const imageToolSuccessAt =
-        imageToolStartAt +
-        (AGENT_PLAN_IMAGE_TOOL_SUCCESS_DELAY_MS - AGENT_PLAN_IMAGE_TOOL_START_DELAY_MS);
-      const createPlanStartAt =
-        imageToolStartAt +
-        (AGENT_PLAN_CREATE_PLAN_START_DELAY_MS - AGENT_PLAN_IMAGE_TOOL_START_DELAY_MS);
-      const createPlanSuccessAt =
-        imageToolStartAt +
-        (AGENT_PLAN_CREATE_PLAN_SUCCESS_DELAY_MS - AGENT_PLAN_IMAGE_TOOL_START_DELAY_MS);
-      const planRevealAt =
-        imageToolStartAt + (AGENT_PLAN_REVEAL_DELAY_MS - AGENT_PLAN_IMAGE_TOOL_START_DELAY_MS);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === thinkingMessageId ? { ...message, pending: false } : message,
-          ),
-        );
-      }, thinkingSettleAt);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) => [
-          ...current,
-          {
-            id: allocateMessageId(),
-            role: "assistant",
-            content: "",
-            tool: buildAgentImageRunningTool(imageToolCallId, agentDemoCopy),
-            pending: false,
-          },
-        ]);
-      }, imageToolStartAt);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) =>
-          current.map((message) =>
-            message.tool?.toolCallId === imageToolCallId
-              ? { ...message, tool: buildAgentImageSucceededTool(imageToolCallId, agentDemoCopy) }
-              : message,
-          ),
-        );
-      }, imageToolSuccessAt);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) => [
-          ...current,
-          {
-            id: allocateMessageId(),
-            role: "assistant",
-            content: "",
-            tool: buildAgentCreatePlanRunningTool(createPlanToolCallId, agentDemoCopy),
-            pending: false,
-          },
-        ]);
-      }, createPlanStartAt);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) =>
-          current.map((message) =>
-            message.tool?.toolCallId === createPlanToolCallId
-              ? {
-                  ...message,
-                  tool: buildAgentCreatePlanSucceededTool(createPlanToolCallId, agentDemoCopy),
-                }
-              : message,
-          ),
-        );
-      }, createPlanSuccessAt);
-
-      scheduleDemo(() => {
-        if (cancelled || interruptedRef.current) {
-          return;
-        }
-        emitWorkspaceToolsOpen();
-        emitPlanReveal();
-      }, planRevealAt);
-
-      for (let index = 0; index < planMarkdown.length; index += 1) {
-        scheduleDemo(
-          () => {
-            if (cancelled || interruptedRef.current) {
-              return;
-            }
-            emitPlanContentUpdate(planMarkdown.slice(0, index + 1));
-          },
-          planRevealAt + AGENT_PLAN_STREAM_CHAR_MS * (index + 1),
-        );
-      }
-
-      const planStreamEndAt = planRevealAt + AGENT_PLAN_STREAM_CHAR_MS * planMarkdown.length;
-      const assistantStartAt = planStreamEndAt + AGENT_PLAN_ASSISTANT_STREAM_START_DELAY_MS;
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) => [
-          ...current,
-          {
-            id: assistantMessageId,
-            role: "assistant",
-            content: "",
-            pending: true,
-          },
-        ]);
-      }, assistantStartAt);
-
-      for (let index = 0; index < agentDemoCopy.demoAssistantResponse.length; index += 1) {
-        scheduleDemo(
-          () => {
-            if (interruptedRef.current) {
-              return;
-            }
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantMessageId
-                  ? {
-                      ...message,
-                      content: agentDemoCopy.demoAssistantResponse.slice(0, index + 1),
-                    }
-                  : message,
-              ),
-            );
-          },
-          assistantStartAt + AGENT_PLAN_ASSISTANT_STREAM_SPEED_MS * (index + 1),
-        );
-      }
-
-      const completeAt =
-        assistantStartAt +
-        AGENT_PLAN_ASSISTANT_STREAM_SPEED_MS * agentDemoCopy.demoAssistantResponse.length +
-        320;
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === assistantMessageId ? { ...message, pending: false } : message,
-          ),
-        );
-        setBusy(false);
-      }, completeAt);
-
-      scheduleDemo(() => {
-        if (interruptedRef.current) {
-          return;
-        }
-        demoActiveRef.current = false;
-        interruptedRef.current = false;
-        clearDemoTimers();
-        beginAgentPlanDemo();
-      }, completeAt + AGENT_PLAN_DEMO_RESTART_DELAY_MS);
     };
 
     const beginDesignModeDemo = () => {
@@ -1294,21 +953,12 @@ export function DesktopConversationPreview({
       }, completeAt + DESIGN_MODE_DEMO_RESTART_DELAY_MS);
     };
 
-    const beginDemo =
-      demoVariant === "agentPlan"
-        ? beginAgentPlanDemo
-        : demoVariant === "designMode"
-          ? beginDesignModeDemo
-          : beginDefaultDemo;
+    const beginDemo = demoVariant === "designMode" ? beginDesignModeDemo : beginDefaultDemo;
 
     const startDemoCycle = () => {
       clearDemoTimers();
       const startDelay =
-        demoVariant === "agentPlan"
-          ? AGENT_PLAN_DEMO_START_DELAY_MS
-          : demoVariant === "designMode"
-            ? DESIGN_MODE_DEMO_START_DELAY_MS
-            : DEMO_START_DELAY_MS;
+        demoVariant === "designMode" ? DESIGN_MODE_DEMO_START_DELAY_MS : DEMO_START_DELAY_MS;
       scheduleDemo(beginDemo, startDelay);
     };
 
@@ -1325,7 +975,6 @@ export function DesktopConversationPreview({
 
     return cleanup;
   }, [
-    agentDemoCopy,
     allocateMessageId,
     clearDemoTimers,
     clearManualResponseTimer,
@@ -1371,11 +1020,9 @@ export function DesktopConversationPreview({
   const doodleText = activeWorkspaceLabel
     ? t("app.doodle.doSomethingIn", { workspace: activeWorkspaceLabel })
     : t("app.doodle.letsBuild");
-  const composerPlaceholder = planMode
-    ? t("composer.placeholderWithPlanChip")
-    : isEmptySession
-      ? t("composer.placeholderEmptySession")
-      : t("composer.placeholderContinueSession");
+  const composerPlaceholder = isEmptySession
+    ? t("composer.placeholderEmptySession")
+    : t("composer.placeholderContinueSession");
 
   return (
     <div
@@ -1421,8 +1068,6 @@ export function DesktopConversationPreview({
                     key={conversationMessageDomId(message, index)}
                     listIndex={index}
                     message={message}
-                    conversationMessages={displayedMessages}
-                    thinkingPolicy={demoVariant === "agentPlan" ? "firstTurnOnly" : "always"}
                     compactAfterPrevious={shouldCompactAfterPreviousMessage(
                       displayedMessages[index - 1],
                       message,
@@ -1490,8 +1135,6 @@ export function DesktopConversationPreview({
                 models={models}
                 catalogHints={catalogHints}
                 activeModel={activeModelRef}
-                agentMode={planMode ? "plan" : "agent"}
-                loopEnabled={false}
                 canSend={
                   (composer.trim().length > 0 || browserElementAttachments.length > 0) && !busy
                 }
@@ -1502,7 +1145,6 @@ export function DesktopConversationPreview({
                 onInsertCommandTrigger={() => handleInsertContextTrigger("/")}
                 onModelSelect={(ref) => handleModelSelect(ref.name)}
                 onModelEffortSelect={(ref, effort) => onModelEffortSelect?.(ref, effort)}
-                onAgentModeChange={(mode) => handlePlanModeSelect(mode === "plan")}
                 browserElementAttachments={browserElementAttachments}
                 onElementAttachmentsChange={setBrowserElementAttachments}
               />

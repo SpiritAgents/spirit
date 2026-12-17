@@ -64,12 +64,6 @@ test("all site locales provide non-empty docs copy and preview badge strings", (
       );
     }
 
-    assert.ok(
-      typeof messages.desktop.files.planPreviewBadge === "string" &&
-        messages.desktop.files.planPreviewBadge.trim().length > 0,
-      `${locale}.desktop.files.planPreviewBadge must be a non-empty string`,
-    );
-
     for (const key of [
       "browserBack",
       "browserForward",

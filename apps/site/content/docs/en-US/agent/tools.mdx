@@ -1,33 +1,29 @@
 ---
 title: Tools
-description: Tools the agent can call. Some appear only when the model, slot, or mode qualifies.
+description: Tools the agent can call.
 ---
-
-These tools operate on the workspace you opened. Ask mode can read and search; it excludes `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video`, and `create_plan`.
 
 | Tool              | Role                                                                                                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_file`       | Read file contents (default ~200-line chunks), supported images, or generated media references                                                                  |
-| `create_file`     | Create a new file inside the workspace or {{product.name|mdx}}-managed rule/plan/skills paths. Ask mode cannot call it                                          |
-| `edit_file`       | Edit an existing file by replacing one exact snippet (`old_text` → `new_text`). Ask mode cannot call it                                                         |
-| `delete_file`     | Delete an existing file. Ask mode cannot call it                                                                                                                |
-| `apply_patch`     | Exposed when the model's resolved profile declares `applyPatch: true` (for example supported OpenAI models); replaces `create_file` / `edit_file` / `delete_file` on that path. Ask mode cannot call it |
+| `create_file`     | Create a new file inside the workspace or {{product.name|mdx}}-managed rule/skills paths. |
+| `edit_file`       | Edit an existing file by replacing one exact snippet (`old_text` → `new_text`). |
+| `delete_file`     | Delete an existing file. |
+| `apply_patch`     | Exposed when the model's resolved profile declares `applyPatch: true` (for example supported OpenAI models); replaces `create_file` / `edit_file` / `delete_file` on that path. |
 | `glob`            | Find workspace paths by glob (respects `.gitignore`)                                                                                                            |
 | `grep`            | Search workspace file contents with ripgrep (respects `.gitignore` unless `include_ignored` is set)                                                             |
 | `ls`              | List one directory, not recursive. Path must be absolute                                                                                                        |
-| `shell`           | Run a command with `reason` and `command` (supports optional `background` options when background tasks are enabled). Ask mode cannot call it                   |
+| `shell`           | Run a command with `reason` and `command` (supports optional `background` options when background tasks are enabled). |
 | `web_fetch`       | Fetch an `http` or `https` URL and return readable Markdown or a supported image. A host tool, not provider search                                              |
 | `delay`           | Exposed when background tasks are enabled. Wait for a duration (`seconds`) or until a background task (`task_id`) finishes                                      |
 | `stop_task`       | Exposed when background tasks are enabled. Stop a running background task (`task_id`)                                                                           |
-| `generate_image`  | Exposed after you assign an image model in **Settings → Models**. Generates 1–10 images or edits reference images. Ask mode cannot call it                      |
-| `generate_video`  | Exposed after you assign a video model in **Settings → Models**. Generates one short video. Ask mode cannot call it                                             |
-| `get_diagnostics` | Exposed when LSP is enabled and a language server is ready. Pass `paths`; returns errors and warnings. Ask mode can use it                                      |
+| `generate_image`  | Exposed after you assign an image model in **Settings → Models**. Generates 1–10 images or edits reference images. |
+| `generate_video`  | Exposed after you assign a video model in **Settings → Models**. Generates one short video. |
+| `get_diagnostics` | Exposed when LSP is enabled and a language server is ready. Pass `paths`; returns errors and warnings. |
 | `ask_questions`   | Structured questions; the turn waits until you answer. See [Ask questions](./ask-questions.mdx)                                                                 |
 | `subagent`        | Delegate work to a child agent or resume an existing session. See [Subagents](./subagents.mdx)                                                                  |
-| `create_plan`     | Plan mode only. Writes `plans/{name}.md`. Ask mode cannot call it. See [Modes](./modes.mdx)                                                                     |
 | `todo_list`       | List todos for the current thread                                                                                                                               |
 | `todo_write`      | Replace the full todo list for the current session                                                                                                              |
-| `finish_task`     | Exposed only when [Loop](./loop.mdx) is on. Marks the current task complete                                                                                     |
 | `dream_list`      | When [Dreams](../customize/dreams.mdx) is available on Desktop, list non-expired summaries for the current workspace and Git branch                             |
 | `dream_read`      | Read one full dream by id. Write tools (`dream_record`, `dream_update`, `dream_delete`) belong to the background collector, not the conversation                |
 
