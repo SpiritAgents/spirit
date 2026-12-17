@@ -50,38 +50,21 @@ test("runShell streams stdout chunks and returns combined output", async () => {
   }
 });
 
-test("runShell reports non-zero exit code", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-shell-exec-fail-"));
-
-  try {
-    const { result: resultPromise } = runShell({
-      workspaceRoot,
-      command: "exit 7",
-    });
-    const result = await resultPromise;
-
-    assert.equal(result.exitCode, 7);
-    assert.equal(combineShellToolOutput(result.stdout, result.stderr), "");
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("runShell merges stderr into streamed chunks", async () => {
+test("non-zero exits preserve both output streams", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-shell-exec-err-"));
   const chunks: string[] = [];
 
   try {
     const { result: resultPromise } = runShell({
       workspaceRoot,
-      command: 'printf "out\\n" 1>&2; printf "ok\\n"',
+      command: 'printf "out\\n" 1>&2; printf "ok\\n"; exit 7',
       onOutputChunk: (chunk) => {
         chunks.push(chunk);
       },
     });
     const result = await resultPromise;
 
-    assert.equal(result.exitCode, 0);
+    assert.equal(result.exitCode, 7);
     assert.equal(result.stderr, "out\n");
     assert.equal(result.stdout, "ok\n");
     assert.ok(chunks.join("").includes("out"));

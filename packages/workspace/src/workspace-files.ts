@@ -16,7 +16,7 @@ import type {
 /** Per-file size cap, to keep large files from overwhelming the renderer process. */
 export const WORKSPACE_TEXT_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
-/** Sidebar image preview cap, consistent with electron read-local-image-preview. */
+/** Image preview limit for the workspace sidebar. */
 export const WORKSPACE_IMAGE_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 const BINARY_SCAN_BYTES = 8192;
@@ -37,8 +37,7 @@ export function isBinaryTextFileBuffer(buffer: Buffer): boolean {
     return true;
   }
   try {
-    // A truncated prefix may cut through a multi-byte UTF-8 sequence; stream mode tolerates
-    // an incomplete trailing sequence, only requiring fully terminated decoding when the whole file is read.
+    // Only a truncated sample may end partway through a UTF-8 sequence.
     new TextDecoder("utf-8", { fatal: true }).decode(sample, {
       stream: sample.length < buffer.length,
     });

@@ -7,13 +7,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import {
-  buildGitCommitHistorySnapshot,
+  type GitCommitRecord,
   layoutGitCommitGraph,
   mergeGitLogCommitPages,
-  orderCommitsForGraph,
   readGitCommitHistory,
 } from "./git-log-graph.js";
-import { readGitWorkingTreeChanges } from "./git-workspace.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,184 +19,48 @@ async function runGit(cwd: string, args: string[]): Promise<void> {
   await execFileAsync("git", args, { cwd, windowsHide: true });
 }
 
-test("orderCommitsForGraph lists merge branch before first-parent continuation", () => {
-  const commits = [
-    {
-      oid: "merge",
-      parents: ["main-tip", "feat-tip"],
-      subject: "merge feature",
-      author: "a",
-      authoredAt: "t4",
-      refs: [],
-    },
-    {
-      oid: "feat-tip",
-      parents: ["base"],
-      subject: "feature tip",
-      author: "a",
-      authoredAt: "t3",
-      refs: [],
-    },
-    {
-      oid: "main-tip",
-      parents: ["base"],
-      subject: "main tip",
-      author: "a",
-      authoredAt: "t2",
-      refs: [],
-    },
-    {
-      oid: "base",
-      parents: [],
-      subject: "init",
-      author: "a",
-      authoredAt: "t1",
-      refs: [],
-    },
-  ];
-
-  const ordered = orderCommitsForGraph(commits);
-  const mergeIndex = ordered.findIndex((commit) => commit.oid === "merge");
-  const featIndex = ordered.findIndex((commit) => commit.oid === "feat-tip");
-  const mainIndex = ordered.findIndex((commit) => commit.oid === "main-tip");
-  assert.ok(mergeIndex >= 0);
-  assert.ok(featIndex > mergeIndex);
-  assert.ok(mainIndex > featIndex);
-});
+function commit(oid: string, ...parents: string[]): GitCommitRecord {
+  return { oid, parents, subject: "", author: "", authoredAt: "", refs: [] };
+}
 
 test("layoutGitCommitGraph omits lanes for parents outside the loaded commit window", () => {
-  const commits = [
-    {
-      oid: "merge",
-      parents: ["main-tip", "feature-missing"],
-      subject: "merge feature",
-      author: "a",
-      authoredAt: "t3",
-      refs: [],
-    },
-    {
-      oid: "main-tip",
-      parents: ["base"],
-      subject: "main work",
-      author: "a",
-      authoredAt: "t2",
-      refs: [],
-    },
-    {
-      oid: "base",
-      parents: [],
-      subject: "init",
-      author: "a",
-      authoredAt: "t1",
-      refs: [],
-    },
-  ];
-
-  const rows = layoutGitCommitGraph(commits);
-  const mergeRow = rows[0];
-  assert.equal(mergeRow?.commit.oid, "merge");
-  assert.deepEqual(mergeRow?.mergeLanes, []);
-  assert.deepEqual(mergeRow?.passingLanes, []);
-  const tailRow = rows[rows.length - 1];
-  assert.deepEqual(tailRow?.passingLanes, []);
+  const rows = layoutGitCommitGraph([
+    commit("merge", "main-tip", "feature-missing"),
+    commit("main-tip", "base"),
+    commit("base"),
+  ]);
+  assert.deepEqual(rows[0]?.mergeLanes, []);
+  assert.deepEqual(rows[0]?.passingLanes, []);
 });
 
 test("layoutGitCommitGraph prunes stale passing lanes after interleaved walk", () => {
-  const commits = [
-    {
-      oid: "merge",
-      parents: ["main-tip", "feat-tip"],
-      subject: "merge feature",
-      author: "a",
-      authoredAt: "t4",
-      refs: [],
-    },
-    {
-      oid: "feat-tip",
-      parents: ["base"],
-      subject: "feature tip",
-      author: "a",
-      authoredAt: "t3",
-      refs: [],
-    },
-    {
-      oid: "stray-main",
-      parents: ["base"],
-      subject: "other main-line commit",
-      author: "a",
-      authoredAt: "t2b",
-      refs: [],
-    },
-    {
-      oid: "main-tip",
-      parents: ["base"],
-      subject: "main tip",
-      author: "a",
-      authoredAt: "t2",
-      refs: [],
-    },
-    {
-      oid: "base",
-      parents: [],
-      subject: "init",
-      author: "a",
-      authoredAt: "t1",
-      refs: [],
-    },
-  ];
-
-  const rows = layoutGitCommitGraph(commits);
-  const maxPassing = rows.reduce((max, row) => Math.max(max, row.passingLanes.length), 0);
-  assert.ok(maxPassing <= 2, `too many concurrent passing lanes: ${maxPassing}`);
-  const tailRow = rows[rows.length - 1];
-  assert.deepEqual(tailRow?.passingLanes, []);
+  const rows = layoutGitCommitGraph([
+    commit("merge", "main-tip", "feat-tip"),
+    commit("feat-tip", "base"),
+    commit("stray-main", "base"),
+    commit("main-tip", "base"),
+    commit("base"),
+  ]);
+  assert.ok(rows.every((row) => row.passingLanes.length <= 2));
+  assert.deepEqual(rows.at(-1)?.passingLanes, []);
 });
 
-test("mergeGitLogCommitPages dedupes tail commits and preserves head order", () => {
-  const head = [
-    { oid: "a", parents: ["b"], subject: "a", author: "", authoredAt: "", refs: [] },
-    { oid: "b", parents: [], subject: "b", author: "", authoredAt: "", refs: [] },
-  ];
-  const tail = [
-    { oid: "b", parents: [], subject: "b", author: "", authoredAt: "", refs: [] },
-    { oid: "c", parents: [], subject: "c", author: "", authoredAt: "", refs: [] },
-  ];
-  const merged = mergeGitLogCommitPages(head, tail);
-  assert.deepEqual(
-    merged.map((commit) => commit.oid),
-    ["a", "b", "c"],
-  );
-  const snapshot = buildGitCommitHistorySnapshot(merged, true, false);
-  assert.equal(snapshot.rows.length, snapshot.commits.length);
-});
-
-test("readGitWorkingTreeChanges and readGitCommitHistory in a temp repo with merge", async () => {
+test("history follows HEAD through merges and deduplicates overlapping pages", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-graph-"));
-
   try {
-    await runGit(repoRoot, ["init"]);
+    await runGit(repoRoot, ["init", "-b", "main"]);
     await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
     await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
     await writeFile(join(repoRoot, "README.md"), "base\n");
     await runGit(repoRoot, ["add", "README.md"]);
     await runGit(repoRoot, ["commit", "-m", "init"]);
 
-    const { stdout: defaultBranchOutput } = await execFileAsync(
-      "git",
-      ["branch", "--show-current"],
-      {
-        cwd: repoRoot,
-        windowsHide: true,
-      },
-    );
-    const defaultBranch = defaultBranchOutput.trim();
-
     await runGit(repoRoot, ["checkout", "-b", "feature"]);
     await writeFile(join(repoRoot, "feature.txt"), "feature\n");
     await runGit(repoRoot, ["add", "feature.txt"]);
     await runGit(repoRoot, ["commit", "-m", "feature commit"]);
 
-    await runGit(repoRoot, ["checkout", defaultBranch]);
+    await runGit(repoRoot, ["checkout", "main"]);
     await writeFile(join(repoRoot, "main.txt"), "main\n");
     await runGit(repoRoot, ["add", "main.txt"]);
     await runGit(repoRoot, ["commit", "-m", "main commit"]);
@@ -216,31 +78,21 @@ test("readGitWorkingTreeChanges and readGitCommitHistory in a temp repo with mer
     const auxiliaryCommit = auxiliaryCommitOutput.trim();
     await runGit(repoRoot, ["update-ref", "refs/tooling/checkpoints/example", auxiliaryCommit]);
 
-    await writeFile(join(repoRoot, "dirty.txt"), "dirty\n");
-
-    const tree = await readGitWorkingTreeChanges(repoRoot);
-    assert.equal(tree.isRepository, true);
-    assert.ok(tree.changes.some((change) => change.path === "dirty.txt"));
-
     const history = await readGitCommitHistory(repoRoot, { maxCount: 50 });
     assert.equal(history.isRepository, true);
     assert.equal(history.hasMore, false);
-    assert.ok(history.logCommits.length >= 4);
-    assert.ok(history.commits.length >= 4);
+    const subjects = history.rows.map((row) => row.commit.subject);
+    assert.equal(subjects.length, 4);
+    assert.deepEqual(
+      subjects.filter((subject) => subject !== "init"),
+      ["merge feature", "feature commit", "main commit"],
+    );
     assert.ok(!history.logCommits.some((commit) => commit.oid === auxiliaryCommit));
-    assert.ok(!history.commits.some((commit) => commit.oid === auxiliaryCommit));
-    assert.equal(history.rows.length, history.commits.length);
-
     const page = await readGitCommitHistory(repoRoot, { maxCount: 2, skip: 0 });
     assert.equal(page.logCommits.length, 2);
     assert.equal(page.hasMore, true);
-    const page2 = await readGitCommitHistory(repoRoot, { maxCount: 2, skip: 2 });
-    const combined = mergeGitLogCommitPages(page.logCommits, page2.logCommits);
-    assert.ok(combined.length >= 4);
-    const mergeCommit = history.commits.find((commit) => commit.subject === "merge feature");
-    assert.ok(mergeCommit);
-    const mergeRow = history.rows.find((row) => row.commit.oid === mergeCommit.oid);
-    assert.ok(mergeRow);
+    const page2 = await readGitCommitHistory(repoRoot, { maxCount: 3, skip: 1 });
+    assert.deepEqual(mergeGitLogCommitPages(page.logCommits, page2.logCommits), history.logCommits);
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }

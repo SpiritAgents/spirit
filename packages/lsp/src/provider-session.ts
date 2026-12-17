@@ -109,8 +109,7 @@ export class LspProviderSession {
     }
     const uri = fileUriForResolvedPath(resolvedPath);
     const canonicalUri = normalizeLspFileUri(uri);
-    // Flush all pending debounced file edits first so cross-file dependency updates are visible
-    // to the language server before querying diagnostics for `resolvedPath`.
+    // Flush sibling files too, since their changes can invalidate this document.
     let flushedOwnChange = false;
     const pendingUris = Array.from(this.pendingSync.keys());
     for (const pendingUri of pendingUris) {
@@ -126,8 +125,7 @@ export class LspProviderSession {
       if (cached !== undefined && publishedGen === this.contentMutationGeneration) {
         return [...cached];
       }
-      // Another workspace file mutated since `canonicalUri`'s diagnostics were last published:
-      // discard the stale cached result and nudge the server to republish for this document.
+      // A dependency changed. Resend the unchanged text to trigger fresh diagnostics.
       if (cached !== undefined) {
         this.diagnosticsByUri.delete(canonicalUri);
         this.diagnosticsGenerationByUri.delete(canonicalUri);

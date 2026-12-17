@@ -67,7 +67,6 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
   const access = { allowedRoots: [workspaceDir], spiritDataDir: dataDir, homeDir };
 
   try {
-    // Out-of-workspace files and symlinks escaping the workspace are denied.
     for (const deniedPath of [
       outsideFile,
       path.join(outsideDir, "missing.txt"),
@@ -102,7 +101,6 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
       HostTextFileAccessDeniedError,
     );
 
-    // Safe Spirit content subdirectories remain readable/writable as intended.
     assert.equal((await readHostTextFile(ruleFile, access)).text, "# Rule");
     await writeHostTextFile(ruleFile, "# Updated Rule", access);
     assert.equal((await readHostTextFile(ruleFile, access)).text, "# Updated Rule");

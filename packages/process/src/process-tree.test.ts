@@ -5,16 +5,12 @@ import { describe, expect, test } from "vitest";
 
 import {
   resolveWindowsTaskkillPath,
-  sendPosixGroupSignal,
-  terminatePosixProcessGroup,
   terminateProcessTree,
-  terminateWindowsProcessTree,
-  type PosixChildProcessLike,
-  type WindowsChildProcessLike,
+  type ProcessTreeChildLike,
   type WindowsKillerProcessLike,
 } from "./process-tree.js";
 
-class FakePosixChild extends EventEmitter implements PosixChildProcessLike {
+class FakeChild extends EventEmitter implements ProcessTreeChildLike {
   readonly pid: number | undefined;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
@@ -32,46 +28,16 @@ class FakePosixChild extends EventEmitter implements PosixChildProcessLike {
 }
 
 class FakeKillerProcess extends EventEmitter implements WindowsKillerProcessLike {
-  killed = false;
-
   kill(): boolean {
-    this.killed = true;
     return true;
   }
 }
 
-describe("sendPosixGroupSignal", () => {
-  test("returns tri-state signaled, esrch, and error", () => {
-    const calls: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
-    expect(
-      sendPosixGroupSignal(4242, "SIGTERM", (pid, signal) => {
-        calls.push({ pid, signal });
-      }),
-    ).toBe("signaled");
-    expect(calls).toEqual([{ pid: -4242, signal: "SIGTERM" }]);
-
-    expect(
-      sendPosixGroupSignal(4242, "SIGTERM", () => {
-        const error = new Error("missing") as NodeJS.ErrnoException;
-        error.code = "ESRCH";
-        throw error;
-      }),
-    ).toBe("esrch");
-
-    expect(
-      sendPosixGroupSignal(4242, "SIGKILL", () => {
-        const error = new Error("denied") as NodeJS.ErrnoException;
-        error.code = "EPERM";
-        throw error;
-      }),
-    ).toBe("error");
-  });
-});
-
-describe("terminatePosixProcessGroup", () => {
+describe("terminateProcessTree on POSIX", () => {
   test("treats ESRCH on SIGTERM as already gone without fallback kill", async () => {
-    const child = new FakePosixChild(4242);
-    await terminatePosixProcessGroup(child, {
+    const child = new FakeChild(4242);
+    await terminateProcessTree(child, {
+      platform: "linux",
       killProcess: () => {
         const error = new Error("missing") as NodeJS.ErrnoException;
         error.code = "ESRCH";
@@ -83,9 +49,10 @@ describe("terminatePosixProcessGroup", () => {
   });
 
   test("falls back to direct child signals on EPERM and polls direct PID liveness", async () => {
-    const child = new FakePosixChild(4242);
+    const child = new FakeChild(4242);
     const signals: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
-    await terminatePosixProcessGroup(child, {
+    await terminateProcessTree(child, {
+      platform: "linux",
       graceMs: 5,
       reapPollMs: 5,
       reapMaxWaitMs: 50,
@@ -106,10 +73,11 @@ describe("terminatePosixProcessGroup", () => {
   });
 
   test("escalates from SIGTERM to SIGKILL after grace period", async () => {
-    const child = new FakePosixChild(5151);
+    const child = new FakeChild(5151);
     const signals: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
     let killed = false;
-    await terminatePosixProcessGroup(child, {
+    await terminateProcessTree(child, {
+      platform: "linux",
       graceMs: 5,
       reapPollMs: 5,
       reapMaxWaitMs: 50,
@@ -153,74 +121,23 @@ describe("resolveWindowsTaskkillPath", () => {
   });
 });
 
-describe("terminateWindowsProcessTree", () => {
-  test("skips fallback kill on exit 0 and falls back on non-zero exit", async () => {
-    const successKills: number[] = [];
-    const successChild: WindowsChildProcessLike = {
-      pid: 7001,
-      kill: () => {
-        successKills.push(1);
-        return true;
-      },
-    };
-    await terminateWindowsProcessTree(successChild, {
-      env: { SystemRoot: "C:\\Windows" },
-      fileExists: () => false,
-      spawnKiller: () => {
-        const killer = new FakeKillerProcess();
-        queueMicrotask(() => killer.emit("close", 0, null));
-        return killer;
-      },
-    });
-    expect(successKills).toEqual([]);
-
-    const failureKills: number[] = [];
-    const failureChild: WindowsChildProcessLike = {
-      pid: 7002,
-      kill: () => {
-        failureKills.push(1);
-        return true;
-      },
-    };
-    await terminateWindowsProcessTree(failureChild, {
-      env: { SystemRoot: "C:\\Windows" },
-      fileExists: () => false,
-      spawnKiller: () => {
-        const killer = new FakeKillerProcess();
-        queueMicrotask(() => killer.emit("close", 128, null));
-        return killer;
-      },
-    });
-    expect(failureKills).toEqual([1]);
-  });
-});
-
-describe("terminateProcessTree", () => {
-  test("routes to platform-specific strategy", async () => {
-    const child = new FakePosixChild(8888);
-    let spawnedWinKiller = false;
-    await terminateProcessTree(child, {
-      platform: "win32",
-      fileExists: () => false,
-      spawnKiller: () => {
-        spawnedWinKiller = true;
-        const killer = new FakeKillerProcess();
-        queueMicrotask(() => killer.emit("close", 0, null));
-        return killer;
-      },
-    });
-    expect(spawnedWinKiller).toBe(true);
-
-    let signaledPosix = false;
-    await terminateProcessTree(child, {
-      platform: "linux",
-      killProcess: () => {
-        signaledPosix = true;
-        const error = new Error("gone") as NodeJS.ErrnoException;
-        error.code = "ESRCH";
-        throw error;
-      },
-    });
-    expect(signaledPosix).toBe(true);
+describe("terminateProcessTree on Windows", () => {
+  test("kills the child directly only if taskkill fails", async () => {
+    for (const code of [0, 128]) {
+      const child = new FakeChild(7001);
+      const killer = new FakeKillerProcess();
+      let taskkillArgs: readonly string[] | undefined;
+      await terminateProcessTree(child, {
+        platform: "win32",
+        fileExists: () => false,
+        spawnKiller: (_, args) => {
+          taskkillArgs = args;
+          queueMicrotask(() => killer.emit("close", code, null));
+          return killer;
+        },
+      });
+      expect(taskkillArgs).toEqual(["/PID", "7001", "/T", "/F"]);
+      expect(child.kills).toHaveLength(code === 0 ? 0 : 1);
+    }
   });
 });

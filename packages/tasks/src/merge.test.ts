@@ -33,13 +33,9 @@ function mergeOne(json: unknown, platform: TaskPlatform, taskIndex = 0): MergedT
 
 function assertLayerPrecedence(platform: TaskPlatform, osKey: "windows" | "osx" | "linux"): void {
   const merged = mergeOne(layeredFileJson(osKey), platform);
-  // task beats file-OS and file-global
   assert.equal(merged.command, "cmd-task");
-  // task beats file-global (file-OS has no args)
   assert.deepEqual(merged.args, ["arg-task"]);
-  // task-OS beats file-OS and file-global
   assert.equal(merged.options?.cwd, "cwd-task-os");
-  // env merges across layers with higher layers winning per key
   assert.deepEqual(merged.options?.env, { SRC: "task-os", GLOBAL_ONLY: "g", OS_ONLY: "t" });
 }
 

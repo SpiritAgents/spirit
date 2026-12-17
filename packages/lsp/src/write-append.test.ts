@@ -22,8 +22,8 @@ function writeAppendLspMock(
   } as unknown as LspService;
 }
 
-test("appendLspDiagnosticsAfterWriteIfNeeded attaches hostUi for write tools", async () => {
-  const lsp = writeAppendLspMock({
+function diagnosticsService() {
+  return writeAppendLspMock({
     enabled: true,
     workspaceRoot: "D:\\Spirit",
     getDiagnosticsForPath: async () => ({
@@ -45,20 +45,7 @@ test("appendLspDiagnosticsAfterWriteIfNeeded attaches hostUi for write tools", a
       formatted: "ignored",
     }),
   });
-
-  const output = createToolExecutionTextOutput("[write]\naction: edit_file");
-  const result = await appendLspDiagnosticsAfterWriteIfNeeded(
-    lsp,
-    { name: "edit_file", path: "packages/agent-core/src/a.py" },
-    output,
-  );
-
-  assert.match(result.summaryText, /\[lsp\]/);
-  assert.equal(result.hostUi?.lspWriteDiagnostics?.relativePath, "packages/agent-core/src/a.py");
-  assert.equal(result.hostUi?.lspWriteDiagnostics?.items.length, 2);
-  assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.severity, "error");
-  assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.line, 1);
-});
+}
 
 test("appendLspDiagnosticsAfterWriteIfNeeded appends pending note only on timeout", async () => {
   const lsp = writeAppendLspMock({
@@ -94,25 +81,8 @@ test("appendLspDiagnosticsAfterWriteIfNeeded leaves output unchanged on disabled
   assert.equal(result.summaryText, "ok");
 });
 
-test("appendLspDiagnosticsAfterWriteIfNeeded merges into an existing hostUi payload", async () => {
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    getDiagnosticsForPath: async () => ({
-      relativePath: "packages/agent-core/src/a.py",
-      diagnostics: [
-        {
-          severity: 1,
-          message: "Type mismatch",
-          range: { start: { line: 0, character: 4 }, end: { line: 0, character: 8 } },
-          source: "pyright",
-          code: "reportAssignmentType",
-        },
-      ],
-      formatted: "ignored",
-    }),
-  });
-
+test("applying a patch preserves the file diff and adds normalized diagnostics", async () => {
+  const lsp = diagnosticsService();
   const fileChangeDiff = { path: "packages/agent-core/src/a.py", before: "a", after: "b" };
   const output = {
     ...createToolExecutionTextOutput("[write]\naction: apply_patch"),
@@ -127,30 +97,15 @@ test("appendLspDiagnosticsAfterWriteIfNeeded merges into an existing hostUi payl
     output,
   );
 
-  // The executor's fileChangeDiff survives; the diagnostics badge joins alongside.
   assert.deepEqual(result.hostUi?.fileChangeDiff, fileChangeDiff);
+  assert.equal(result.hostUi?.lspWriteDiagnostics?.items.length, 2);
+  assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.severity, "error");
+  assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.line, 1);
   assert.equal(result.hostUi?.lspWriteDiagnostics?.relativePath, "packages/agent-core/src/a.py");
 });
 
-test("appendLspDiagnosticsAfterWriteIfNeeded merges diagnostics into JSON write outputs", async () => {
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    getDiagnosticsForPath: async () => ({
-      relativePath: "packages/agent-core/src/a.py",
-      diagnostics: [
-        {
-          severity: 1,
-          message: "Type mismatch",
-          range: { start: { line: 0, character: 4 }, end: { line: 0, character: 8 } },
-          source: "pyright",
-          code: "reportAssignmentType",
-        },
-      ],
-      formatted: "ignored",
-    }),
-  });
-
+test("editing a file preserves the structured result when appending diagnostics", async () => {
+  const lsp = diagnosticsService();
   const output = createToolExecutionTextOutput(
     JSON.stringify({
       action: "edit_file",
@@ -172,6 +127,6 @@ test("appendLspDiagnosticsAfterWriteIfNeeded merges diagnostics into JSON write 
   };
   assert.equal(parsed.action, "edit_file");
   assert.equal(parsed.diagnostics?.path, "packages/agent-core/src/a.py");
-  assert.equal(parsed.diagnostics?.items.length, 1);
+  assert.equal(parsed.diagnostics?.items.length, 2);
   assert.match(parsed.diagnostics?.summary ?? "", /Type mismatch/u);
 });

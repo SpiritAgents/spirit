@@ -19,8 +19,6 @@ export class TaskInstanceRegistry {
     if (active.length >= limit) {
       return { status: "overLimit", active: active.map((entry) => ({ ...entry })) };
     }
-    // The first free slot wins: the base key for the first concurrent instance, the
-    // lowest free "|n" suffix (n >= 2) for parallel ones.
     let instanceKey = key;
     let instance = 1;
     while (active.some((entry) => entry.instanceKey === instanceKey)) {

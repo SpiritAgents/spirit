@@ -16,7 +16,6 @@ const DEFAULT_LSP_USER_CONFIG: LspUserConfig = {
   enabled: true,
 };
 
-/** Facade over {@link LspOrchestrator} for workspace-level LSP access. */
 export class LspService {
   private readonly orchestrator: LspOrchestrator;
 
@@ -93,7 +92,7 @@ export class LspService {
     return this.orchestrator.dispose();
   }
 
-  /** @internal Exposed for orchestrator-level tests and future multi-provider wiring. */
+  /** @internal */
   getOrchestrator(): LspOrchestrator {
     return this.orchestrator;
   }

@@ -128,16 +128,13 @@ describe("canonicalizePath and isWithinRoot", () => {
     const danglingEscape = path.join(realRoot, "dangling-escape.txt");
     symlinkSync(path.join(outsideDir, "future-secret.txt"), danglingEscape);
 
-    // Same root accessed through a symlink matches realpath root.
     expect(isWithinRoot(insideFile, linkedRoot)).toBe(true);
     expect(isWithinRoot(path.join(linkedRoot, "inside.txt"), realRoot)).toBe(true);
     expect(isWithinRoot(path.join(linkedRoot, "new-dir", "new-file.txt"), realRoot)).toBe(true);
 
-    // Symlinks pointing outside the root are rejected even when inside the workspace directory.
     expect(isWithinRoot(escapeLink, realRoot)).toBe(false);
     expect(isWithinRoot(danglingEscape, realRoot)).toBe(false);
 
-    // Lexical-only mode ignores symlinks when explicitly requested.
     expect(isWithinRoot(escapeLink, realRoot, { canonicalize: false })).toBe(true);
     expect(canonicalPathOrResolved(danglingEscape)).toBe(
       path.join(canonicalizePath(outsideDir), "future-secret.txt"),

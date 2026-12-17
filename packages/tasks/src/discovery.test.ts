@@ -60,44 +60,20 @@ test("loadTaskFiles loads all three sources in priority order", async () => {
   });
 });
 
-test("loadTaskFiles requires schemaVersion 1 in Spirit files", async () => {
-  await withTempDirs(async ({ workspaceRoot, spiritDataDir }) => {
-    const filePath = workspaceTasksFilePath(workspaceRoot);
-
-    await writeJson(filePath, JSON.stringify({ tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    await writeJson(filePath, JSON.stringify({ schemaVersion: 2, tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    await writeJson(filePath, JSON.stringify({ schemaVersion: "1", tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    // A VS Code style version field is not accepted in Spirit files.
-    await writeJson(filePath, JSON.stringify({ version: "2.0.0", tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    await writeJson(filePath, JSON.stringify({ schemaVersion: 1, tasks: [] }));
-    assert.equal((await loadTaskFiles({ workspaceRoot, spiritDataDir })).length, 1);
-  });
-});
-
-test("loadTaskFiles requires version 2.0.0 in .vscode files", async () => {
-  await withTempDirs(async ({ workspaceRoot, spiritDataDir }) => {
-    const filePath = vscodeTasksFilePath(workspaceRoot);
-
-    await writeJson(filePath, JSON.stringify({ tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    await writeJson(filePath, JSON.stringify({ version: "1.0.0", tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    // A Spirit style schemaVersion is not accepted in .vscode files.
-    await writeJson(filePath, JSON.stringify({ schemaVersion: 1, tasks: [] }));
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    await writeJson(filePath, JSON.stringify({ version: "2.0.0", tasks: [] }));
-    assert.equal((await loadTaskFiles({ workspaceRoot, spiritDataDir })).length, 1);
+test("loadTaskFiles validates each file against its source format", async () => {
+  await withTempDirs(async (dirs) => {
+    const workspace = workspaceTasksFilePath(dirs.workspaceRoot);
+    const vscode = vscodeTasksFilePath(dirs.workspaceRoot);
+    for (const [spiritHeader, vscodeHeader] of [
+      [{}, {}],
+      [{ schemaVersion: 2 }, { version: "1.0.0" }],
+      [{ schemaVersion: "1" }, { schemaVersion: 1 }],
+      [{ version: "2.0.0" }, { version: 2 }],
+    ]) {
+      await writeJson(workspace, JSON.stringify({ ...spiritHeader, tasks: [] }));
+      await writeJson(vscode, JSON.stringify({ ...vscodeHeader, tasks: [] }));
+      assert.deepEqual(await loadTaskFiles(dirs), []);
+    }
   });
 });
 
@@ -134,7 +110,6 @@ test("loadTaskFiles parses JSONC .vscode files with comments and trailing commas
     };
     assert.equal(json.version, "2.0.0");
     assert.equal(json.tasks.length, 2);
-    // Comment-shaped text inside string values is preserved verbatim.
     assert.equal(json.tasks[0]!.command, "echo // not a comment");
     assert.deepEqual(json.tasks[0]!.args, ["a", "b"]);
     assert.equal(json.tasks[1]!.command, 'echo "quoted /* still string */" tail');
@@ -142,43 +117,26 @@ test("loadTaskFiles parses JSONC .vscode files with comments and trailing commas
   });
 });
 
-test("loadTaskFiles keeps Spirit files strict and rejects comments in them", async () => {
-  await withTempDirs(async ({ workspaceRoot, spiritDataDir }) => {
+test("only VS Code files accept comments and trailing commas", async () => {
+  await withTempDirs(async (dirs) => {
     await writeJson(
-      workspaceTasksFilePath(workspaceRoot),
-      `{
-  // comments are not allowed in Spirit's own format
-  "schemaVersion": 1,
-  "tasks": [],
-}
-`,
+      workspaceTasksFilePath(dirs.workspaceRoot),
+      '{"schemaVersion": 1, /* note */ "tasks": []}',
     );
-    await writeJson(
-      userTasksFilePath(spiritDataDir),
-      `{
-  "schemaVersion": 1,
-  "tasks": [], // trailing commas are not allowed either
-}
-`,
-    );
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
+    await writeJson(userTasksFilePath(dirs.spiritDataDir), '{"schemaVersion": 1, "tasks": [],}');
+    assert.deepEqual(await loadTaskFiles(dirs), []);
   });
 });
 
-test("loadTaskFiles yields nothing for malformed JSONC and never throws", async () => {
-  await withTempDirs(async ({ workspaceRoot, spiritDataDir }) => {
-    const filePath = vscodeTasksFilePath(workspaceRoot);
-
-    // Unterminated string.
-    await writeJson(filePath, `{ "version": "2.0.0", "tasks": [{ "label": "x, "command": "e" }] }`);
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    // Unterminated block comment swallows the rest of the document.
-    await writeJson(filePath, `{ "version": "2.0.0", "tasks": [] /* unterminated`);
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
-
-    // Trailing junk after the closing brace.
-    await writeJson(filePath, `{ "version": "2.0.0", "tasks": [] } junk`);
-    assert.deepEqual(await loadTaskFiles({ workspaceRoot, spiritDataDir }), []);
+test("loadTaskFiles ignores malformed JSONC", async () => {
+  await withTempDirs(async (dirs) => {
+    for (const input of [
+      '{"version": "2.0.0", "tasks": [{"label": "x',
+      '{"version": "2.0.0", "tasks": [] /* unterminated',
+      '{"version": "2.0.0", "tasks": []} junk',
+    ]) {
+      await writeJson(vscodeTasksFilePath(dirs.workspaceRoot), input);
+      assert.deepEqual(await loadTaskFiles(dirs), [], input);
+    }
   });
 });

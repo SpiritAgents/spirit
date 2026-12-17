@@ -85,14 +85,11 @@ export class TaskRunCoordinator {
       return;
     }
     await this.options.host.terminate(entry.handle);
-    // The host kills the process, waitForExit resolves, and the exit path releases the
-    // instance and settles the entry; awaiting it keeps the bookkeeping serialized.
+    // Wait for exit to release the instance before a replacement can claim it.
     await entry.exitPromise;
   }
 
-  // The desktop layer must call this whenever a task tab closes. The host kills the pty
-  // itself; the coordinator only stops tracking: the instance is released immediately and
-  // the still-pending exit path skips the idle-pool offer, so nothing leaks.
+  // Hosts close the PTY and must call this immediately to prevent reuse while exit is pending.
   onTerminalClosed(terminalId: string): void {
     this.pool.remove(terminalId);
     for (const entry of this.runningByInstanceKey.values()) {
@@ -127,8 +124,7 @@ export class TaskRunCoordinator {
       if (choice.kind === "cancel") {
         return { outcome: { status: "cancelled" } };
       }
-      // The selected instance may have exited meanwhile; terminating is then a no-op and
-      // the next acquire simply takes the freed slot.
+      // The selected instance may have exited while the prompt was open.
       if (
         this.instances
           .activeInstances(task.key)
@@ -166,10 +162,8 @@ export class TaskRunCoordinator {
   private async runDependency(label: string): Promise<DependencyResult> {
     const dependency = this.options.resolveByLabel(label);
     if (dependency === undefined) {
-      // Phase 1 hides tasks with unresolved dependencies, so this indicates a host bug.
       return { status: "error", message: `Task dependency "${label}" is not defined.` };
     }
-    // An already-active dependency is not restarted; its in-flight exit is awaited instead.
     if (this.instances.activeCount(dependency.key) > 0) {
       const exitCode = await this.awaitActiveInstances(dependency.key);
       return { status: "finished", exitCode, taskKey: dependency.key };

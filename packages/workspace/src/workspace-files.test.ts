@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { detectPreviewableImageFile, detectSupportedImageFile } from "./image-file-support.js";
 import { isBinaryTextFileBuffer, workspaceTextFileResultFromBuffer } from "./workspace-files.js";
 
 const GIF_HEADER = Buffer.from("GIF89a", "ascii");
@@ -31,12 +32,15 @@ test("workspaceTextFileResultFromBuffer returns binary when image extension mism
   assert.equal(result.text, "");
 });
 
-test("workspaceTextFileResultFromBuffer does not treat svg as image", () => {
-  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>', "utf8");
+test("SVG files are editable text and must have an SVG root to preview", () => {
+  const svg = Buffer.from('<?xml version="1.0"?>\n<!-- asset -->\n<svg viewBox="0 0 1 1"></svg>');
   const result = workspaceTextFileResultFromBuffer(svg, "vector.svg");
+  assert.equal(result.text, svg.toString("utf8"));
   assert.equal(result.image, undefined);
-  assert.equal(result.binary, undefined);
-  assert.equal(result.text.includes("<svg"), true);
+  assert.equal(detectPreviewableImageFile("vector.svg", svg)?.mimeType, "image/svg+xml");
+  assert.equal(detectPreviewableImageFile("vector.svg", Buffer.from("<html></html>")), undefined);
+  assert.equal(detectPreviewableImageFile("vector.SVG", GIF_HEADER), undefined);
+  assert.equal(detectSupportedImageFile("notes.txt", GIF_HEADER), undefined);
 });
 
 test("isBinaryTextFileBuffer tolerates multi-byte UTF-8 cut at the 8192-byte scan boundary", () => {
@@ -52,10 +56,9 @@ test("isBinaryTextFileBuffer tolerates multi-byte UTF-8 cut at the 8192-byte sca
   assert.equal(result.text, text);
 });
 
-test("isBinaryTextFileBuffer still flags invalid UTF-8 and truncated whole files", () => {
-  // Invalid bytes in the middle of the file are still treated as binary.
+test("isBinaryTextFileBuffer flags invalid UTF-8 and truncated whole files", () => {
   assert.equal(isBinaryTextFileBuffer(Buffer.from([0x61, 0xff, 0xfe, 0x62])), true);
-  // The whole file is truncated in the middle of a multi-byte sequence (below the scan window): decoding must fail completely, treated as binary.
+  // A complete file ending in a partial UTF-8 sequence is invalid.
   const truncated = Buffer.from("中", "utf8").subarray(0, 2);
   assert.equal(isBinaryTextFileBuffer(truncated), true);
 });

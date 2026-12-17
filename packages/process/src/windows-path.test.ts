@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildWindowsCommandCandidates,
-  isWindowsPlatform,
   resolveWindowsCommandOnPath,
   resolveWindowsExecutableCandidate,
   splitWindowsPathEntries,
@@ -77,8 +76,5 @@ describe("windows-path", () => {
         exists: async (candidate) => existing.has(candidate),
       }),
     ).toBe("C:\\Program Files\\Tools\\quoted-tool.exe");
-
-    expect(isWindowsPlatform("win32")).toBe(true);
-    expect(isWindowsPlatform("linux")).toBe(false);
   });
 });

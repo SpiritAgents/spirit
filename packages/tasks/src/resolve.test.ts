@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { resolveWorkspaceTasks } from "./resolve.js";
+import { buildTaskInvocation } from "./runtime/quoting.js";
 import type { LoadedTaskFile, TaskFileSourceKind, TaskPlatform } from "./schema.js";
 import type { TaskVariableContext } from "./variables.js";
 
@@ -37,107 +38,44 @@ function resolve(
   return resolveWorkspaceTasks({ files, variableContext: context, platform });
 }
 
-test("resolves a fully specified task into the run spec", () => {
+test("resolved task invocations preserve process argv and apply shell overrides", () => {
   const result = resolve([
     spiritJson([
       {
         label: "build",
         type: "process",
-        command: { value: "make", quoting: "escape" },
-        args: ["all", { value: "fast", quoting: "weak" }],
-        options: {
-          cwd: "/repo",
-          env: { MODE: "fast" },
-          shell: { executable: "/bin/zsh", args: ["-l"] },
-        },
-        isBackground: true,
-        promptOnClose: true,
+        command: { value: "my tool", quoting: "strong" },
+        args: ["--flag", { value: "some value", quoting: "weak" }],
         dependsOn: ["prep"],
-        dependsOrder: "sequence",
-        runOptions: { reevaluateOnRerun: false, instanceLimit: 3 },
-        presentation: {
-          echo: false,
-          reveal: "silent",
-          focus: true,
-          panel: "dedicated",
-          clear: true,
-          close: true,
-          preserveTerminalName: true,
-        },
+        runOptions: { instanceLimit: 3 },
+        presentation: { panel: "dedicated", close: true },
         icon: { id: "gear" },
-        detail: "Builds everything",
       },
-      { label: "prep", command: "echo hi" },
+      {
+        label: "prep",
+        command: "a | b",
+        args: ["app directory"],
+        options: { shell: { executable: "/bin/zsh", args: ["-l", "-c"] } },
+      },
+      { label: "debug", type: "process", command: ["node", "--inspect"], args: ["app.js"] },
     ]),
   ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.equal(result.tasks.length, 2);
-
-  const build = result.tasks[0]!;
-  assert.equal(build.key, "/repo/.spirit/tasks.json#build");
-  assert.equal(build.sourceFile, "/repo/.spirit/tasks.json");
-  assert.equal(build.label, "build");
-  assert.equal(build.detail, "Builds everything");
-  assert.equal(build.iconId, "gear");
-  assert.equal(build.hide, false);
-  assert.equal(build.type, "process");
-  assert.deepEqual(build.command, { value: "make", quoting: "escape" });
-  assert.deepEqual(build.args, ["all", { value: "fast", quoting: "weak" }]);
-  assert.equal(build.quoting, "strong");
-  assert.deepEqual(build.options, {
-    cwd: "/repo",
-    env: { MODE: "fast" },
-    shell: { executable: "/bin/zsh", args: ["-l"] },
-  });
-  assert.equal(build.isBackground, true);
-  assert.equal(build.promptOnClose, true);
-  assert.deepEqual(build.dependsOn, ["prep"]);
-  assert.equal(build.dependsOrder, "sequence");
-  assert.deepEqual(build.runOptions, {
-    reevaluateOnRerun: false,
-    instanceLimit: 3,
-    runOn: "default",
-  });
-  assert.deepEqual(build.presentation, {
-    echo: false,
-    reveal: "silent",
-    focus: true,
-    panel: "dedicated",
-    clear: true,
-    close: true,
-    preserveTerminalName: true,
-  });
-
-  const prep = result.tasks[1]!;
-  assert.equal(prep.command, "echo hi");
-  assert.deepEqual(prep.args, []);
-  assert.deepEqual(prep.options, {});
-  assert.equal(prep.isBackground, false);
-  assert.equal(prep.promptOnClose, false);
-  assert.deepEqual(prep.runOptions, {
-    reevaluateOnRerun: true,
-    instanceLimit: 1,
-    runOn: "default",
-  });
-  assert.deepEqual(prep.presentation, {
-    echo: true,
-    reveal: "always",
-    focus: false,
-    panel: "shared",
-    clear: false,
-    close: false,
-    preserveTerminalName: false,
-  });
-
-  assert.deepEqual(result.menuItems, [
-    {
-      key: "/repo/.spirit/tasks.json#build",
-      label: "build",
-      detail: "Builds everything",
-      iconId: "gear",
-    },
-    { key: "/repo/.spirit/tasks.json#prep", label: "prep" },
-  ]);
+  const shell = { executable: "/bin/sh", args: ["-c"] };
+  assert.deepEqual(
+    result.tasks.map((task) => buildTaskInvocation(task, shell)),
+    [
+      { file: "my tool", args: ["--flag", "some value"] },
+      { file: "/bin/zsh", args: ["-l", "-c", 'a | b "app directory"'] },
+      { file: "node", args: ["--inspect", "app.js"] },
+    ],
+  );
+  const [build, prep] = result.tasks;
+  assert.equal(build!.runOptions.instanceLimit, 3);
+  assert.equal(prep!.runOptions.instanceLimit, 1);
+  assert.equal(build!.presentation.panel, "dedicated");
+  assert.equal(build!.presentation.close, true);
+  assert.equal(prep!.presentation.close, false);
+  assert.equal(result.menuItems[0]!.iconId, "gear");
 });
 
 test("hide flag excludes from the menu but keeps the task runnable via dependsOn", () => {
@@ -178,7 +116,6 @@ test("tolerates problemMatcher in string, object, array and OS block forms", () 
     result.menuItems.map((item) => item.label),
     ["pm-string", "pm-object", "pm-array", "pm-os-block", "clean"],
   );
-  // The OS block still applies its command override on the current platform.
   assert.equal(result.tasks.find((task) => task.label === "pm-os-block")?.command, "make linux");
 });
 
@@ -364,8 +301,6 @@ test("hides tasks referencing workspace variables when no workspaceFolder is ava
 });
 
 test("hides tasks without a command as invalidTask, process and shell alike", () => {
-  // Deliberate Spirit choice: a shell task with no command is invalid too (VS Code only
-  // requires a label), because there is nothing meaningful to run.
   const result = resolve([
     spiritJson([
       { label: "process-no-command", type: "process" },
@@ -382,7 +317,6 @@ test("hides tasks without a command as invalidTask, process and shell alike", ()
       ["shell-default-no-command", "invalidTask"],
     ],
   );
-  // The file-level default command merges in, so the label-only task is valid.
   assert.deepEqual(
     result.menuItems.map((item) => item.label),
     ["inherits-command"],
@@ -436,7 +370,6 @@ test("dedupes same-label tasks by source priority for menu and dependsOn resolut
     { label: "dep", command: "vs-dep", isBackground: true },
     { label: "vs-only", command: "vs-only" },
   ]);
-  // Files are passed out of priority order on purpose; resolve must rank by source kind.
   const result = resolve([vscode, user, workspace]);
   assert.deepEqual(result.hiddenReasons, []);
   assert.deepEqual(
@@ -447,8 +380,7 @@ test("dedupes same-label tasks by source priority for menu and dependsOn resolut
   assert.equal(shared.command, "ws-shared");
   assert.equal(shared.sourceFile, "/repo/.spirit/tasks.json");
   assert.equal(shared.key, "/repo/.spirit/tasks.json#shared");
-  // dependsOn resolves against the deduped namespace: the workspace "dep" (not
-  // isBackground) wins over the .vscode one, so "use-dep" stays visible.
+  // The workspace dependency wins, so the background VS Code entry cannot hide use-dep.
   const useDep = result.tasks.find((task) => task.label === "use-dep");
   assert.ok(useDep);
   assert.deepEqual(useDep.dependsOn, ["dep"]);

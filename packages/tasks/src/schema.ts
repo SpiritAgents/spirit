@@ -43,8 +43,7 @@ export function normalizeTaskEntry(value: unknown): NormalizedTask | undefined {
   if (typeof record.label !== "string" || !record.label.trim()) {
     return undefined;
   }
-  // A non-shell/process type marks an extension-customized entry (npm, grunt, …): drop it
-  // silently rather than hiding it, so it neither runs nor displaces same-label tasks.
+  // Skip extension-defined tasks before deduplication so they cannot shadow runnable tasks.
   if (typeof record.type === "string" && record.type !== "shell" && record.type !== "process") {
     return undefined;
   }
@@ -324,8 +323,7 @@ export function normalizeTaskRunOptions(value: unknown): TaskRunOptions {
   };
 }
 
-// Unknown strings stay distinguishable (they hide the task); absent or non-string values
-// mean the default.
+// Unknown strings hide the task. Other invalid values use the default.
 function normalizeTaskRunOn(value: unknown): TaskRunOn | "unknown" {
   if (value === "folderOpen" || value === "worktreeCreated") {
     return value;

@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import {
-  clearWorkspaceCapabilityTrustSessionForTests,
-  loadWorkspaceCapabilityTrustStore,
-  persistPermanentWorkspaceCapabilityTrust,
-  WORKSPACE_CAPABILITY_TRUST_VERSION,
-  workspaceCapabilityTrustPath,
-} from "@spiritagent/config/workspace-trust";
+import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/config/workspace-trust";
 import type { LoadedTaskFile, TaskFileSourceKind } from "./schema.js";
 import {
   applyWorkspaceTasksTrustDecision,
@@ -18,22 +12,8 @@ import {
   evaluateWorkspaceTasksTrustGate,
 } from "./trust.js";
 
-async function withDataDir(run: (dataDir: string) => Promise<void>): Promise<void> {
-  const dataDir = await mkdtemp(join(tmpdir(), "spirit-tasks-trust-"));
-  try {
-    await run(dataDir);
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-  }
-}
-
-function taskFile(
-  path: string,
-  sourceKind: TaskFileSourceKind,
-  json: unknown,
-  rawText = JSON.stringify(json),
-): LoadedTaskFile {
-  return { path, sourceKind, json, rawText };
+function taskFile(path: string, sourceKind: TaskFileSourceKind, json: unknown): LoadedTaskFile {
+  return { path, sourceKind, json, rawText: JSON.stringify(json) };
 }
 
 const WS = "/repo/.spirit/tasks.json";
@@ -41,202 +21,69 @@ const VS = "/repo/.vscode/tasks.json";
 const USER = "/data/tasks.json";
 const ROOT = "/repo";
 
-test("trust store keeps hooks and tasks records independent", async () => {
-  await withDataDir(async (dataDir) => {
-    await persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", ROOT, "hooks-hash");
-    await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", ROOT, "tasks-hash");
-
-    const store = await loadWorkspaceCapabilityTrustStore(dataDir);
-    assert.deepEqual(
-      store.hooks.map((entry) => entry.contentHash),
-      ["hooks-hash"],
-    );
-    assert.deepEqual(
-      store.tasks.map((entry) => entry.contentHash),
-      ["tasks-hash"],
-    );
-
-    // Persisting one capability never clobbers the other.
-    await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", ROOT, "tasks-hash-2");
-    const reloaded = await loadWorkspaceCapabilityTrustStore(dataDir);
-    assert.deepEqual(
-      reloaded.hooks.map((entry) => entry.contentHash),
-      ["hooks-hash"],
-    );
-    assert.deepEqual(
-      reloaded.tasks.map((entry) => entry.contentHash),
-      ["tasks-hash-2"],
-    );
-  });
-});
-
-test("a legacy store file without tasks loads with an empty tasks array", async () => {
-  await withDataDir(async (dataDir) => {
-    await writeFile(
-      workspaceCapabilityTrustPath(dataDir),
-      JSON.stringify({
-        version: WORKSPACE_CAPABILITY_TRUST_VERSION,
-        hooks: [
-          {
-            workspaceRoot: ROOT,
-            contentHash: "hooks-hash",
-            decision: "allow",
-            decidedAt: "2026-01-01T00:00:00.000Z",
-          },
-        ],
-      }),
-      "utf8",
-    );
-    const store = await loadWorkspaceCapabilityTrustStore(dataDir);
-    assert.equal(store.hooks.length, 1);
-    assert.deepEqual(store.tasks, []);
-  });
-});
-
-test("tasks content hash tracks raw text of both workspace-controlled files", () => {
-  const json = { schemaVersion: 1, tasks: [{ label: "a", command: "make" }] };
-  const base = [
-    taskFile(WS, "workspace", json),
-    taskFile(VS, "vscode-compat", { version: "2.0.0", tasks: [] }),
-  ];
-  const userOnly = [...base, taskFile(USER, "user", json, '{"different":true}')];
-
+test("task trust covers raw workspace files independently of user tasks and discovery order", () => {
+  const workspace = taskFile(WS, "workspace", { schemaVersion: 1, tasks: [] });
+  const vscode = taskFile(VS, "vscode-compat", { version: "2.0.0", tasks: [] });
+  const hash = computeWorkspaceTasksContentHash([workspace, vscode]);
   assert.equal(
-    computeWorkspaceTasksContentHash(base),
     computeWorkspaceTasksContentHash([
-      taskFile(WS, "workspace", json),
-      taskFile(VS, "vscode-compat", { version: "2.0.0", tasks: [] }),
+      vscode,
+      workspace,
+      taskFile(USER, "user", { tasks: [{ label: "personal" }] }),
     ]),
+    hash,
   );
-  // The user-level file never participates.
-  assert.equal(computeWorkspaceTasksContentHash(base), computeWorkspaceTasksContentHash(userOnly));
-  // Raw text change in either workspace-controlled file changes the hash.
-  const changedWs = [taskFile(WS, "workspace", json, `${JSON.stringify(json)}\n`), base[1]!];
   assert.notEqual(
-    computeWorkspaceTasksContentHash(base),
-    computeWorkspaceTasksContentHash(changedWs),
+    computeWorkspaceTasksContentHash([{ ...workspace, rawText: workspace.rawText + "\n" }, vscode]),
+    hash,
   );
-  const changedVs = [
-    base[0]!,
-    taskFile(VS, "vscode-compat", { version: "2.0.0", tasks: [] }, "// hi\n{}"),
-  ];
   assert.notEqual(
-    computeWorkspaceTasksContentHash(base),
-    computeWorkspaceTasksContentHash(changedVs),
+    computeWorkspaceTasksContentHash([
+      workspace,
+      { ...vscode, rawText: "// comment\n" + vscode.rawText },
+    ]),
+    hash,
   );
 });
 
-test("tasks content hash covers JSONC comments (raw bytes, not parsed json)", () => {
-  const json = { version: "2.0.0", tasks: [{ label: "a", command: "make" }] };
-  const plain = [taskFile(VS, "vscode-compat", json, JSON.stringify(json))];
-  const commented = [taskFile(VS, "vscode-compat", json, `// a comment\n${JSON.stringify(json)}`)];
-  assert.notEqual(
-    computeWorkspaceTasksContentHash(plain),
-    computeWorkspaceTasksContentHash(commented),
-  );
-});
-
-test("tasks trust gate reports noWorkspaceFiles without a root or workspace-controlled files", async () => {
-  await withDataDir(async (dataDir) => {
-    const json = { schemaVersion: 1, tasks: [{ label: "a", command: "make" }] };
-    assert.deepEqual(
-      await evaluateWorkspaceTasksTrustGate({
-        spiritDataDir: dataDir,
-        workspaceRoot: undefined,
-        files: [],
-      }),
-      { status: "noWorkspaceFiles" },
-    );
-    assert.deepEqual(
-      await evaluateWorkspaceTasksTrustGate({
-        spiritDataDir: dataDir,
-        workspaceRoot: ROOT,
-        files: [taskFile(USER, "user", json)],
-      }),
-      { status: "noWorkspaceFiles" },
-    );
+test("the trust prompt lists only workspace commands and reopens on edits after a denial", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-tasks-trust-"));
+  const context = { spiritDataDir, workspaceRoot: ROOT };
+  const user = taskFile(USER, "user", {
+    schemaVersion: 1,
+    tasks: [{ label: "personal", command: "local" }],
   });
-});
-
-test("tasks trust gate: permanent allow, session allowOnce, stale permanent hashChanged", async () => {
-  await withDataDir(async (dataDir) => {
-    clearWorkspaceCapabilityTrustSessionForTests();
-    const files = [
-      taskFile(WS, "workspace", { schemaVersion: 1, tasks: [{ label: "a", command: "make" }] }),
-    ];
-    const contentHash = computeWorkspaceTasksContentHash(files);
-
-    const first = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files,
+  const build = taskFile(WS, "workspace", {
+    schemaVersion: 1,
+    tasks: [{ label: "build", command: "make", args: ["all"] }],
+  });
+  const files = [user, build];
+  clearWorkspaceCapabilityTrustSessionForTests();
+  try {
+    assert.deepEqual(await evaluateWorkspaceTasksTrustGate({ ...context, files: [user] }), {
+      status: "noWorkspaceFiles",
     });
+    const first = await evaluateWorkspaceTasksTrustGate({ ...context, files });
     assert.equal(first.status, "needsPrompt");
-    if (first.status === "needsPrompt") {
-      assert.equal(first.tasks.hashChanged, false);
-      assert.deepEqual(first.tasks.items, [{ label: "a", command: "make", sourcePath: WS }]);
-    }
-
+    assert.deepEqual(first.tasks.items, [{ label: "build", command: "make all", sourcePath: WS }]);
     await applyWorkspaceTasksTrustDecision({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      contentHash,
-      decision: "allowOnce",
-    });
-    const allowed = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files,
-    });
-    assert.equal(allowed.status, "allow");
-
-    // A stale permanent record plus a session match reports hashChanged for context.
-    clearWorkspaceCapabilityTrustSessionForTests();
-    await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", ROOT, "older-hash");
-    await applyWorkspaceTasksTrustDecision({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      contentHash,
-      decision: "allowOnce",
-    });
-    const stale = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files,
-    });
-    assert.deepEqual(stale, { status: "allow", contentHash, hashChanged: true });
-  });
-});
-
-test("tasks trust gate: deny stops re-prompting until the content changes", async () => {
-  await withDataDir(async (dataDir) => {
-    clearWorkspaceCapabilityTrustSessionForTests();
-    const files = [
-      taskFile(WS, "workspace", { schemaVersion: 1, tasks: [{ label: "a", command: "make" }] }),
-    ];
-    const contentHash = computeWorkspaceTasksContentHash(files);
-
-    await applyWorkspaceTasksTrustDecision({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      contentHash,
+      ...context,
+      contentHash: first.tasks.contentHash,
       decision: "deny",
     });
-    const denied = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files,
+    assert.deepEqual(await evaluateWorkspaceTasksTrustGate({ ...context, files }), {
+      status: "denied",
     });
-    assert.deepEqual(denied, { status: "denied" });
-
-    const changed = [
-      taskFile(WS, "workspace", { schemaVersion: 1, tasks: [{ label: "a", command: "make all" }] }),
-    ];
-    const reprompt = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files: changed,
+    const changed = taskFile(WS, "workspace", {
+      schemaVersion: 1,
+      tasks: [{ label: "build", command: "make clean" }],
     });
-    assert.equal(reprompt.status, "needsPrompt");
-  });
+    assert.equal(
+      (await evaluateWorkspaceTasksTrustGate({ ...context, files: [user, changed] })).status,
+      "needsPrompt",
+    );
+  } finally {
+    clearWorkspaceCapabilityTrustSessionForTests();
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
 });

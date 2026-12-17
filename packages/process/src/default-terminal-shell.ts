@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-/** Appended to every shell `command` parameter description. */
 export const SHELL_COMMAND_HIGH_RISK_CONFIRM_HINT =
   "Confirm with the user before running high-risk commands.";
 
@@ -19,7 +18,6 @@ function firstExistingFile(candidates: string[]): string | undefined {
   return undefined;
 }
 
-/** POSIX / interactive login-capable shells that accept `-l` on macOS GUI launches. */
 const MACOS_LOGIN_SHELL_NAMES = new Set([
   "ash",
   "bash",
@@ -41,8 +39,7 @@ export function defaultInteractiveShellArgs(
     return [];
   }
   const base = path.basename(shellFile).toLowerCase();
-  // Packaged macOS GUI launches inherit launchd's minimal PATH; starting an interactive
-  // login shell ensures ~/.zprofile, /etc/zprofile, ~/.bash_profile, etc. are sourced.
+  // Login shells restore the user PATH after a launchd GUI start.
   return MACOS_LOGIN_SHELL_NAMES.has(base) ? ["-l"] : [];
 }
 
