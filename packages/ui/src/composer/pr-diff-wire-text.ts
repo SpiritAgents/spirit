@@ -22,7 +22,6 @@ function formatPrDiffInfoLine(
   return `diff:${attachment.prUrl}\t${filename}\t${lineSuffix}\t${attachment.status}`;
 }
 
-/** Wire-format PR diff block (shared by attachment + composer segment model). */
 export function prDiffContextText(
   attachment: Pick<
     PrDiffAttachment,

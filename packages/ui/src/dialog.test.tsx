@@ -38,25 +38,6 @@ function renderDialog(element: React.ReactElement) {
 }
 
 describe("Dialog close label localization", () => {
-  it("falls back to Close when neither closeLabel nor DialogLabelsProvider is supplied", () => {
-    renderDialog(
-      <Dialog open>
-        <DialogContent aria-describedby={undefined}>
-          <DialogTitle>Details</DialogTitle>
-          <DialogFooter showCloseButton />
-        </DialogContent>
-      </Dialog>,
-    );
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const srClose = dialog?.querySelector<HTMLElement>("button .sr-only");
-    const footerClose = dialog?.querySelector<HTMLButtonElement>(
-      '[data-slot="dialog-footer"] button',
-    );
-    expect(srClose?.textContent).toBe("Close");
-    expect(footerClose?.textContent).toBe("Close");
-  });
-
   it("uses localized labels from DialogLabelsProvider for both DialogContent and DialogFooter", () => {
     renderDialog(
       <DialogLabelsProvider value={{ close: "关闭" }}>

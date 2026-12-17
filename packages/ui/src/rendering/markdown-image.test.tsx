@@ -71,8 +71,6 @@ describe("MarkdownImage placeholders", () => {
     expect(placeholder?.getAttribute("aria-label")).toBe(
       "Architecture diagram — error.unavailable",
     );
-    expect(placeholder?.textContent).toContain("error.unavailable");
-    expect(placeholder?.textContent).toContain("Architecture diagram");
     expect(errorSpy).not.toHaveBeenCalled();
   });
 

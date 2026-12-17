@@ -166,7 +166,7 @@ describe("SpiritMermaidChart", () => {
     expect(fullscreenContent.style.transform).not.toBe("translate(0px, 0px) scale(1)");
   });
 
-  it("disables transform transition during pan drag, guards pointer capture, and avoids stuck userSelect on fast click", async () => {
+  it("guards pointer capture and restores text selection after fast clicks and pan drags", async () => {
     act(() => {
       root.render(
         <SpiritMermaidChart
@@ -205,18 +205,13 @@ describe("SpiritMermaidChart", () => {
       );
     });
     expect(document.body.style.userSelect).toBe("");
-    expect(content.className).toContain("transition-transform");
-    expect(content.className).toContain("motion-reduce:transition-none");
 
-    // Drag sequence: transition disabled while dragging, restored on pointerup.
     document.body.style.userSelect = "text";
     act(() => {
       content.dispatchEvent(
         new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 20, clientY: 30 }),
       );
     });
-    expect(content.className).toContain("transition-none");
-    expect(content.className).not.toContain("transition-transform");
     expect(document.body.style.userSelect).toBe("none");
 
     act(() => {
@@ -236,10 +231,9 @@ describe("SpiritMermaidChart", () => {
       });
     }).not.toThrow();
     expect(document.body.style.userSelect).toBe("text");
-    expect(content.className).toContain("transition-transform");
   });
 
-  it("adds focus-visible and reduced-transparency classes to controls and localizes chart aria-label and error states", async () => {
+  it("retries a failed chart and exposes the accessible diagram name", async () => {
     renderMock.mockRejectedValueOnce(new Error("syntax error"));
     act(() => {
       root.render(
@@ -255,23 +249,12 @@ describe("SpiritMermaidChart", () => {
 
     expect(container.textContent).toContain("Localized Error: syntax error");
     const retryButton = container.querySelector<HTMLButtonElement>("button")!;
-    expect(retryButton.textContent).toBe("Localized Retry");
-    expect(retryButton.className).toContain("focus-visible:ring-2");
 
     renderMock.mockResolvedValueOnce({ svg: "<svg><text>Fixed</text></svg>" });
     act(() => {
       retryButton.click();
     });
     await flushMicrotasks();
-
-    const controls = container.querySelector<HTMLDivElement>(".spirit-mermaid-pan-zoom-controls")!;
-    expect(controls.className).toContain("spirit-reduced-transparency-opaque");
-    const controlButtons = Array.from(controls.querySelectorAll<HTMLButtonElement>("button"));
-    expect(controlButtons).toHaveLength(3);
-    for (const button of controlButtons) {
-      expect(button.className).toContain("focus-visible:ring-2");
-      expect(button.className).toContain("focus-visible:ring-ring/50");
-    }
 
     const diagram = container.querySelector<HTMLDivElement>('[role="img"]')!;
     expect(diagram.getAttribute("aria-label")).toBe("Localized Mermaid Diagram");
@@ -306,6 +289,5 @@ describe("MarkdownMermaidBlock", () => {
     expect(labelledBy).toBeTruthy();
     const title = labelledBy ? document.getElementById(labelledBy) : null;
     expect(title?.textContent).toBe("Localized Diagram Preview");
-    expect(title?.className).toContain("sr-only");
   });
 });

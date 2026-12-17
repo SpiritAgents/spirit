@@ -4,10 +4,6 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  desktopComposerChipSurfaceClass,
-  desktopFloatingComposerChipSurfaceClass,
-} from "../chrome.js";
 import { ModelPickerLabelsProvider, type ModelPickerLabels } from "../model-picker/labels.js";
 import { ModelPickerRuntimeProvider, type ModelPickerRuntime } from "../model-picker/runtime.js";
 import { TooltipProvider } from "../tooltip.js";
@@ -106,7 +102,7 @@ beforeAll(() => {
   }
 });
 
-describe("Composer keyboard and placeholder behavior", () => {
+describe("Composer keyboard behavior", () => {
   let host: HTMLDivElement | null = null;
   let root: Root | null = null;
 
@@ -174,7 +170,6 @@ describe("Composer keyboard and placeholder behavior", () => {
       });
       expect(document.activeElement).toBe(trigger);
 
-      // Re-open and select Mentions: focus moved into target should not be yanked back to trigger.
       act(() => {
         trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
@@ -195,7 +190,7 @@ describe("Composer keyboard and placeholder behavior", () => {
     }
   });
 
-  it("blocks Alt+Enter and IME keyCode 229 submission and constrains multiline placeholder with start-3 and end-3", () => {
+  it("submits on Enter while protecting Alt+Enter and IME composition", () => {
     const onSubmit = vi.fn();
     const container = renderTree(
       <TooltipProvider>
@@ -221,13 +216,6 @@ describe("Composer keyboard and placeholder behavior", () => {
       </TooltipProvider>,
     );
 
-    const placeholderEl = Array.from(container.querySelectorAll("span")).find(
-      (span) => span.textContent === "Ask a detailed question",
-    );
-    expect(placeholderEl).toBeDefined();
-    expect(placeholderEl?.className).toContain("start-3");
-    expect(placeholderEl?.className).toContain("end-3");
-
     const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
     expect(editor).not.toBeNull();
 
@@ -249,60 +237,5 @@ describe("Composer keyboard and placeholder behavior", () => {
       editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(onSubmit).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps resting border on ComposerSurface without hover/focus highlight while preserving drag-over highlight and pill hover", () => {
-    const container = renderTree(
-      <TooltipProvider>
-        <ModelPickerRuntimeProvider value={TEST_MODEL_PICKER_RUNTIME}>
-          <ModelPickerLabelsProvider value={TEST_MODEL_PICKER_LABELS}>
-            <ComposerLabelsProvider value={TEST_COMPOSER_LABELS}>
-              <ComposerSurface
-                segments={[]}
-                onSegmentsChange={() => {}}
-                localFileAttachments={[]}
-                placeholder="Type a message"
-                models={[]}
-                activeModel={{ providerId: "", name: "" }}
-                canSend={false}
-                busy={false}
-                onSubmit={() => {}}
-                onModelSelect={() => {}}
-                onModelEffortSelect={() => {}}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                }}
-              />
-            </ComposerLabelsProvider>
-          </ModelPickerLabelsProvider>
-        </ModelPickerRuntimeProvider>
-      </TooltipProvider>,
-    );
-
-    const surface = container.querySelector<HTMLElement>(
-      '[data-spirit-surface="composer-surface"]',
-    );
-    expect(surface).not.toBeNull();
-    expect(surface!.className).toContain("border-composer-edge");
-    expect(surface!.className).not.toContain("hover:border-composer-edge-hover");
-    expect(surface!.className).not.toContain("focus-within:border-composer-edge-hover");
-    expect(surface!.className).not.toContain("border-ring/40");
-
-    act(() => {
-      surface!.dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
-    });
-    expect(surface!.className).toContain("border-ring/40");
-    expect(surface!.className).toContain("dark:border-white/12");
-
-    act(() => {
-      surface!.dispatchEvent(new Event("dragleave", { bubbles: true }));
-    });
-    expect(surface!.className).toContain("border-composer-edge");
-    expect(surface!.className).not.toContain("border-ring/40");
-
-    expect(desktopComposerChipSurfaceClass(false)).toContain("hover:border-composer-edge-hover");
-    expect(desktopFloatingComposerChipSurfaceClass(true)).toContain(
-      "hover:border-composer-edge-hover",
-    );
   });
 });

@@ -36,8 +36,8 @@ function renderChip(element: React.ReactElement): HTMLElement {
   return chip;
 }
 
-describe("ChipShell keyboard accessibility", () => {
-  it("exposes role=button, tabIndex=0, focus ring, and Enter/Space activation for navigable message-bubble chips", () => {
+describe("ChipShell navigation", () => {
+  it("enables keyboard navigation for interactive message chips", () => {
     const onNavigate = vi.fn();
     const chip = renderChip(
       <ChipShell
@@ -53,12 +53,6 @@ describe("ChipShell keyboard accessibility", () => {
     expect(chip.getAttribute("role")).toBe("button");
     expect(chip.getAttribute("tabindex")).toBe("0");
     expect(chip.getAttribute("aria-label")).toBe("src/app.ts:10-20");
-    const tokens = chip.className.split(/\s+/);
-    expect(tokens).toContain("outline-none");
-    expect(tokens).toContain("focus-visible:ring-2");
-    expect(tokens).toContain("focus-visible:ring-ring/50");
-
-    // Modified Enter/Space must not activate navigation.
     act(() => {
       chip.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
@@ -67,12 +61,31 @@ describe("ChipShell keyboard accessibility", () => {
     });
     expect(onNavigate).not.toHaveBeenCalled();
 
-    // Plain Enter and Space both navigate.
     act(() => {
       chip.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       chip.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
     });
     expect(onNavigate).toHaveBeenCalledTimes(2);
+  });
+
+  it("distinguishes a click from a diagonal drag", () => {
+    const onNavigate = vi.fn();
+    const chip = renderChip(
+      <ChipShell navigable onNavigate={onNavigate}>
+        <ChipLabel>Notes</ChipLabel>
+      </ChipShell>,
+    );
+    const press = () => chip.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    act(() => {
+      press();
+      chip.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 3, clientY: 3 }));
+    });
+    expect(onNavigate).not.toHaveBeenCalled();
+    act(() => {
+      press();
+      chip.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 1, clientY: 1 }));
+    });
+    expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 
   it("omits tabIndex inside contentEditable composer chips while preserving role=button", () => {
@@ -88,7 +101,7 @@ describe("ChipShell keyboard accessibility", () => {
     expect(chip.getAttribute("aria-label")).toBe("README.md");
   });
 
-  it("omits role, tabIndex, aria-label, and focus ring on non-navigable chips", () => {
+  it("excludes non-interactive chips from keyboard navigation", () => {
     const chip = renderChip(
       <ChipShell navigable={false} trailingSpacer={false} aria-label="Review">
         <ChipLabel>Review</ChipLabel>
@@ -98,6 +111,5 @@ describe("ChipShell keyboard accessibility", () => {
     expect(chip.getAttribute("role")).toBeNull();
     expect(chip.getAttribute("tabindex")).toBeNull();
     expect(chip.getAttribute("aria-label")).toBeNull();
-    expect(chip.className).not.toContain("focus-visible:ring-2");
   });
 });

@@ -1,7 +1,6 @@
 import type { MessageQuoteAttachment } from "./message-quote-attachment.js";
 import { formatChipWireBlock, scanChipWireBlocks } from "./chip-wire-block.js";
 
-/** Wire-format message quote block (shared by attachment + composer segment model). */
 export function messageQuoteContextText(
   attachment: Pick<MessageQuoteAttachment, "selectedText">,
 ): string {

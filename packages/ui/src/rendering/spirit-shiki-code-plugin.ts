@@ -201,7 +201,6 @@ const DEFAULT_THEMES: [BundledTheme, BundledTheme] = [
   SPIRIT_SHIKI_PLUS_THEMES[1],
 ];
 
-/** Fine-grained Shiki highlighting plugin shared by Streamdown and tool card UIs. */
 export const spiritShikiCodePlugin: CodeHighlighterPlugin = {
   name: "shiki",
   type: "code-highlighter",

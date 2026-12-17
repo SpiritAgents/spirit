@@ -145,7 +145,6 @@ export function buildModelCatalogDetailMap(
   return detailByModelName;
 }
 
-/** Gateway/OpenRouter/Moonshot/Kimi Code: catalog display names and details; anything else or a miss falls back to model.name (id) or a formatted id. */
 export function buildModelCatalogDisplayTitleMap(
   runtime: ModelPickerRuntime,
   models: readonly ModelPickerModelProfile[],

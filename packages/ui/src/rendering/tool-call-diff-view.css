@@ -1,4 +1,3 @@
-/* unified diff: scoped to tool card / PR review containers, aligned with Spirit Desktop's background and subtle diff styling */
 .tool-call-diff {
   direction: ltr;
   --diff-text-color: var(--foreground);
@@ -74,7 +73,6 @@
   white-space: pre;
 }
 
-/* PR review file thread: diff sits flush in a bg-muted card */
 .tool-call-diff--card-surface {
   --diff-background-color: var(--muted);
   background-color: var(--muted);

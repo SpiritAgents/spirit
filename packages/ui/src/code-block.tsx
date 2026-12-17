@@ -27,11 +27,6 @@ export type CodeBlockProps = Omit<ComponentProps<"figure">, "children"> & {
   children?: ReactNode;
 };
 
-/**
- * Minimal borderless secondary code block shared across Docs, Blog, and web surfaces.
- * Preserves Shiki syntax-highlight token spans (`--shiki-light` / `--shiki-dark`), omits
- * language icons, and uses `@spiritagent/icons` Copy / Check controls.
- */
 export function CodeBlock({
   title,
   copyText,

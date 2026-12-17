@@ -6,7 +6,6 @@ import {
   splitInfoPayloadAndLineRange,
 } from "./chip-wire-block.js";
 
-/** Wire-format file snippet block (shared by attachment + composer segment model). */
 export function fileSnippetContextText(
   attachment: Pick<FileSnippetAttachment, "filePath" | "lineStart" | "lineEnd" | "selectedText">,
 ): string {

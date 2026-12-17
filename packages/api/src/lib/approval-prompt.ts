@@ -11,10 +11,6 @@ export type ApprovalPromptView = {
   body: string;
 };
 
-/**
- * Host-side display strings for a pending tool approval. Pure string building with the translator
- * injected, so the host process (i18n-host) and the renderer can both use it.
- */
 export function buildApprovalPromptView(
   prompt: ToolApprovalPrompt,
   toolName: string,
@@ -66,8 +62,6 @@ function approvalViewTitle(
     case "delete_file":
       return t("approval.title.deleteFile");
     case "apply_patch":
-      // Titled by the operation, matching the single-purpose file tool forms; the generic
-      // "Apply Patch" key remains the fallback for unknown operations.
       if (request.operation === "create_file") {
         return t("approval.title.createFile");
       }
@@ -83,8 +77,6 @@ function approvalViewTitle(
     case "mcp_access":
       return request.title;
     case "lazy_tool_call":
-      // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
-      // (well-known overrides keep `ai` → `AI`); non-MCP lazy tool calls use the generic title.
       if (request.provider === "mcp") {
         return formatLazyToolCallDetail("mcp", request.server, request.tool, request);
       }
@@ -101,7 +93,6 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
     case "shell":
       return request.command;
     case "web_fetch":
-      // The URL lives in the title; the body stays empty (the card skips an empty body).
       return "";
     case "read_path":
       return t("approval.field.path", { path: request.path });
@@ -126,14 +117,10 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           : []),
       ].join("\n");
     case "create_automation":
-      // The overview is the card's body; the schedule lives in the structured title and the run
-      // approval level in its own note line, so the body carries the overview verbatim.
       return request.overview;
     case "mcp_access":
       return request.body ?? "";
     case "lazy_tool_call": {
-      // MCP cards render the arguments as a Shiki JSON block; the body is that same pretty JSON
-      // for the timeline detail lines and notifications (empty when there are no arguments).
       if (request.provider === "mcp") {
         return request.arguments === undefined ? "" : JSON.stringify(request.arguments, null, 2);
       }
@@ -142,7 +129,6 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           ? t("approval.field.noArguments")
           : JSON.stringify(request.arguments, null, 2);
       return [
-        // Non-MCP lazy tool calls emit provider, server, tool, and arguments lines since the generic title does not carry them.
         t("approval.field.provider", { provider: request.provider }),
         t("approval.field.server", { server: request.server }),
         t("approval.field.tool", { tool: request.tool }),
@@ -156,7 +142,6 @@ function desktopTriggerFromJson(value: JsonValue): DesktopAutomationTrigger | un
   return isValidDesktopAutomationTrigger(value) ? value : undefined;
 }
 
-/** "Create {title} to run {schedule}" titles, composed from the trigger's structured fields. */
 function automationStructuredTitle(
   request: Extract<ToolApprovalRequest, { kind: "create_automation" }>,
   t: ApprovalPromptTranslate,

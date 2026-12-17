@@ -46,8 +46,6 @@ export {
 } from "./composer-segment-model.js";
 export type { ComposerRichInputHandle, InsertSkillChipOptions };
 
-/* Placeholder uses the hint-level `--foreground-subtle`, one step below the functional
-   ghost controls (model / workspace / branch) at full `--muted-foreground`. */
 const COMPOSER_PLACEHOLDER_BASE_CLASS =
   "pointer-events-none absolute text-sm leading-relaxed text-foreground-subtle select-none";
 const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5 end-3`;

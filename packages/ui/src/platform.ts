@@ -1,5 +1,3 @@
-/** Platform detection for keyboard shortcut presentation; renderer-safe, no host imports. */
-
 function isIosOrIpadOsNavigator(): boolean {
   if (typeof navigator === "undefined") {
     return false;
@@ -21,13 +19,11 @@ export function isMacNavigatorPlatform(): boolean {
   return /Macintosh|Mac OS X/i.test(navigator.userAgent);
 }
 
-/** Physical Ctrl + letter shortcut keys for tooltip Kbd chips (not Cmd on macOS). */
 export function ctrlLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacNavigatorPlatform() ? ["⌃", letter] : ["Ctrl", letter];
 }
 
-/** Cmd/Ctrl + / shortcut keys for tooltip Kbd chips. */
 export function modSlashShortcutKbdKeys(): readonly string[] {
   return isMacNavigatorPlatform() ? ["⌘", "/"] : ["Ctrl", "/"];
 }

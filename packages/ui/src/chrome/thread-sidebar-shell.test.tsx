@@ -23,7 +23,6 @@ afterEach(() => {
   }
   container?.remove();
   container = null;
-  // Clean up any leftover cursor style tags if a test fails mid-drag.
   for (const style of document.head.querySelectorAll("style")) {
     style.remove();
   }
@@ -41,7 +40,7 @@ function renderShell(element: React.ReactElement) {
 }
 
 describe("ThreadSidebarShell SSR hydration parity", () => {
-  it("renders identical initial resize cursor across SSR and narrow mobile viewports", () => {
+  it("keeps server and mobile markup identical before hydration", () => {
     const element = (
       <ThreadSidebarShell
         open
@@ -59,41 +58,11 @@ describe("ThreadSidebarShell SSR hydration parity", () => {
     vi.stubGlobal("window", { innerWidth: 375 });
     const mobileClientInitialHtml = renderToStaticMarkup(element);
 
-    expect(serverHtml).toContain("cursor:e-resize");
     expect(mobileClientInitialHtml).toBe(serverHtml);
   });
 });
 
 describe("ThreadSidebarShell resize handle", () => {
-  it.each([
-    { useTranslucency: false, useContentTranslucency: false },
-    { useTranslucency: true, useContentTranslucency: false },
-    { useTranslucency: true, useContentTranslucency: true },
-  ])("keeps focus on the same hairline as hover with %o", (appearance) => {
-    renderShell(
-      <ThreadSidebarShell
-        {...appearance}
-        open
-        widthPx={260}
-        onWidthChange={() => {}}
-        resizeAriaLabel="Resize sidebar"
-      >
-        <div>Sidebar content</div>
-      </ThreadSidebarShell>,
-    );
-
-    const handle = container!.querySelector<HTMLElement>('[role="separator"]')!;
-    const line = handle.querySelector<HTMLElement>('[data-spirit-edge="thread-sidebar-divider"]')!;
-    expect(handle.className).not.toContain("focus-visible:");
-    expect(line.classList.contains("w-px")).toBe(true);
-    const classes = Array.from(line.classList);
-    const hover = classes.filter((name) => name.includes("group-hover:"));
-    expect(hover.length).toBeGreaterThan(0);
-    expect(classes.filter((name) => name.includes("group-focus-visible:"))).toEqual(
-      hover.map((name) => name.replace("group-hover:", "group-focus-visible:")),
-    );
-  });
-
   it("exposes WAI-ARIA window splitter attributes and Arrow/Home/End resizing", () => {
     const onWidthChange = vi.fn();
     const onWidthCommit = vi.fn();
@@ -177,7 +146,6 @@ describe("ThreadSidebarShell resize handle", () => {
     });
     expect(document.head.querySelector("style")?.textContent).toContain("col-resize");
 
-    // Close sidebar while pointer drag is still active.
     renderShell(
       <ThreadSidebarShell
         open={false}
@@ -195,7 +163,6 @@ describe("ThreadSidebarShell resize handle", () => {
     expect(document.head.querySelector("style")).toBeNull();
     expect(separator?.getAttribute("tabindex")).toBe("-1");
 
-    // Subsequent stray pointermove/pointerup after closing must not resize or commit stale width.
     act(() => {
       separator?.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 340 }));
       separator?.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 340 }));

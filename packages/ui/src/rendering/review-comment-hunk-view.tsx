@@ -11,7 +11,6 @@ export type ReviewCommentHunkViewProps = {
   path: string;
   diffHunk: string;
   className?: string;
-  /** Match parent card (`bg-muted`) instead of page background. */
   surface?: "default" | "card";
   /** Highlight the review comment target line in the new file. */
   highlightLine?: number | null;

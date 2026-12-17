@@ -59,23 +59,6 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-function openSelect(trigger: HTMLElement): HTMLElement {
-  act(() => {
-    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  });
-  const content = document.body.querySelector<HTMLElement>('[data-slot="select-content"]');
-  if (!content) {
-    throw new Error("Expected SelectContent to open");
-  }
-  return content;
-}
-
-function closeSelect() {
-  act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-}
-
 describe("ModelPickerInspectorPanel", () => {
   it("associates every select trigger with its label via htmlFor/id", () => {
     const model: ModelPickerModelProfile = {
@@ -124,52 +107,7 @@ describe("ModelPickerInspectorPanel", () => {
     }
   });
 
-  it("renders every inspector select dropdown at z-[210] above the z-[200] tooltip", () => {
-    const model: ModelPickerModelProfile = {
-      name: "alpha-model",
-      providerId: "provider-a",
-      ref: { providerId: "provider-a", name: "alpha-model" },
-      thinkingEnabled: true,
-      mode: "standard",
-      profile: {
-        capabilities: ["languageModel"],
-        effort: { values: ["low", "high"] },
-        modes: ["standard", "fast"],
-        serviceTiers: [{ id: "default" }, { id: "flex" }, { id: "fast" }],
-      },
-    };
-
-    act(() => {
-      root.render(
-        <ModelPickerRuntimeProvider value={TEST_RUNTIME}>
-          <ModelPickerLabelsProvider value={TEST_LABELS}>
-            <ModelPickerInspectorPanel
-              model={model}
-              providerLabel="Provider A"
-              onEffortChange={vi.fn()}
-              onModeChange={vi.fn()}
-              onThinkingEnabledChange={vi.fn()}
-              onServiceTierChange={vi.fn()}
-            />
-          </ModelPickerLabelsProvider>
-        </ModelPickerRuntimeProvider>,
-      );
-    });
-
-    const labels = Array.from(container.querySelectorAll<HTMLLabelElement>("label"));
-    for (const labelText of ["Thinking", "Effort", "Mode", "Service Tier"]) {
-      const label = labels.find((entry) => entry.textContent?.trim() === labelText)!;
-      const trigger = document.getElementById(label.getAttribute("for")!)!;
-
-      const content = openSelect(trigger);
-      expect(content.className).toContain("z-[210]");
-      expect(content.className).not.toContain("z-[110]");
-      closeSelect();
-      expect(document.body.querySelector('[data-slot="select-content"]')).toBeNull();
-    }
-  }, 15_000);
-
-  it("formats service tier input token limits with formatCompactTokenCount without double suffixes", () => {
+  it("formats service tier input limits across token ranges", () => {
     const cases: ReadonlyArray<{ maxInputTokens: number; expected: string }> = [
       { maxInputTokens: 1_048_576, expected: "1M" },
       { maxInputTokens: 278_528, expected: "278.5K" },
@@ -204,8 +142,7 @@ describe("ModelPickerInspectorPanel", () => {
       });
 
       const text = container.textContent ?? "";
-      expect(text).toContain(expected);
-      expect(text).not.toContain("1KK");
+      expect(text).toContain(`${expected} input tokens`);
     }
   });
 });

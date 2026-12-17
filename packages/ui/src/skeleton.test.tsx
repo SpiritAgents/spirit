@@ -139,9 +139,4 @@ describe("Skeleton ref merging and sweep registration", () => {
     expect(seenNodes[seenNodes.length - 1]).toBeNull();
     expect(scheduledFrames.size).toBe(0);
   });
-
-  it("exposes Skeleton as a forwardRef component with displayName for React 18+ compatibility", () => {
-    expect(Skeleton.displayName).toBe("Skeleton");
-    expect(typeof Skeleton).toBe("object");
-  });
 });

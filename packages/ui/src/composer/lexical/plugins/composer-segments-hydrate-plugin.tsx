@@ -16,7 +16,6 @@ type ComposerSegmentsHydratePluginProps = {
   mountHydratedRef: RefObject<boolean>;
 };
 
-/** One-shot mount hydrate: push current segment state into Lexical. */
 export function ComposerSegmentsHydratePlugin({
   editorRef,
   segmentsRef,
@@ -37,9 +36,8 @@ export function ComposerSegmentsHydratePlugin({
       return;
     }
     mountHydratedRef.current = true;
-    // Defer out of the layout-effect window: with chip decorators present, the mount push makes
-    // @lexical/react flushSync synchronously, which React dev-mode flags when it happens inside
-    // a layout effect. The microtask still lands before first paint, so nothing flashes.
+    // Chip decorators call flushSync. A microtask defers it past the layout
+    // effect while keeping the editor hydrated before first paint.
     queueMicrotask(() => {
       const segments = segmentsRef.current;
       skipEditorSyncRef.current = true;

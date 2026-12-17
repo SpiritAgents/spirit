@@ -1,4 +1,3 @@
-/** Same-document markdown anchor href such as `#desktop`. */
 export function isMarkdownFragmentHref(href: string): boolean {
   const trimmed = href.trim();
   return trimmed.startsWith("#") && trimmed.length > 1;

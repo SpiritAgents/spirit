@@ -1,5 +1,3 @@
-/** Renderer-safe compact token counts for UI (e.g. 50K, 1M). */
-
 export function formatCompactTokenCount(value: number): string {
   const count = Math.max(0, Math.trunc(value));
   if (count >= 1_000_000) {

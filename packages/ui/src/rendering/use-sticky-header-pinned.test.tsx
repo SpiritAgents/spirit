@@ -151,7 +151,6 @@ describe("useStickyHeaderPinned", () => {
     });
     expect(status()).toBe("false");
 
-    // Swapping the scroll root disconnects the prior observer and attaches to the new viewport.
     act(() => {
       root?.render(
         <StrictMode>
@@ -195,7 +194,6 @@ describe("useStickyHeaderPinned", () => {
     expect(status()).toBe("false");
     expect(firstActive.disconnected).toBe(true);
 
-    // Re-enabling starts unpinned until the newly attached observer reports otherwise.
     act(() => {
       root?.render(<Harness enabled />);
     });

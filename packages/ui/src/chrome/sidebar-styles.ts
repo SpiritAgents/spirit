@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 
 import { cn } from "../cn.js";
 
-/** Shared fade length for thread-sidebar scroll edges. */
 export const SIDEBAR_SCROLL_EDGE_FADE_PX = 32;
 
 export const sidebarSectionHeaderTriggerClass =
@@ -16,15 +15,12 @@ export const sidebarItemShortcutClass =
 
 export const sidebarInteractionMotionClass = "!transition-[opacity,transform] duration-150";
 
-/** Default text and icon color for interactive sidebar items; hover and selection switch to emphasis. */
 export const sidebarItemDefaultTextClass = "text-chrome-label";
 
 export const sidebarItemActiveTextClass = "!text-chrome-emphasis";
 
-/** Unified semi-transparent hover wash for sidebar menu and session rows. */
 export const sidebarMenuHoverClass = cn("hover:!bg-canvas-hover hover:!text-chrome-emphasis");
 
-/** Selected wash for sidebar menu and session rows, matching the hover surface. */
 export const sidebarMenuSelectedClass = cn(
   "!bg-canvas-hover hover:!bg-canvas-hover",
   sidebarItemActiveTextClass,
@@ -78,7 +74,6 @@ export function sessionRowHoverClass(_translucency?: boolean): string {
   return sidebarMenuHoverClass;
 }
 
-/** Persistent hover-matching wash while inline renaming a session row. */
 export function sessionRowRenamingClass(_translucency?: boolean): string {
   return "!bg-canvas-hover";
 }

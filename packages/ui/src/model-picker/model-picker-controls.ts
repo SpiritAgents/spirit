@@ -266,7 +266,6 @@ export function thinkingSwitchForcedOn(
   return preferredOff && effectiveThinkingEnabled(model, catalogEntry);
 }
 
-/** Declared profile modes (generic replacement for reasoningMode). */
 export function declaredModeOptions(
   model: DeclaredControlModel,
   catalogEntry?: NeutralCatalogProfile,
@@ -318,7 +317,6 @@ export function selectedModelMode(
   return declaredModeOptions(model, catalogEntry)[0];
 }
 
-/** Neutral declared service tier entries (`ModelServiceTierProfile[]`). */
 export function declaredServiceTierProfiles(
   model: DeclaredControlModel,
   catalogEntry?: NeutralCatalogProfile,

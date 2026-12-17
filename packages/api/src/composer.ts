@@ -1,5 +1,3 @@
-/** Runtime-neutral composer domain types and pure wire-block helpers. */
-
 export type QuoteChipOrigin = "session" | "side-chat";
 
 export interface MessageQuoteAttachment {

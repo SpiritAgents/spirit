@@ -33,7 +33,6 @@ function parseGitCommitInfoLine(infoLine: string): {
   return { oid, author, authoredAt };
 }
 
-/** Wire-format git commit block (shared by attachment + composer segment model). */
 export function gitCommitContextText(
   attachment: Pick<
     GitCommitAttachment,

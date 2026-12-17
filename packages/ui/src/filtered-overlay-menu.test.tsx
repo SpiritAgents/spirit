@@ -107,7 +107,6 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
       );
     }
 
-    // 1. Escape restores focus to trigger.
     renderIntoContainer(<ControlledMenu key="escape" />);
     const trigger1 = container.querySelector("button") as HTMLButtonElement;
     const filterInput1 = document.querySelector<HTMLInputElement>(
@@ -122,7 +121,6 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger1);
 
-    // 2. Selecting a menu item restores focus to trigger.
     renderIntoContainer(<ControlledMenu key="select" />);
     const trigger2 = container.querySelector("button") as HTMLButtonElement;
     const firstItem = document.querySelector<HTMLElement>('[role="menuitem"]')!;
@@ -134,7 +132,6 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger2);
 
-    // 3. Explicit caller onCloseAutoFocus override can redirect focus elsewhere.
     const externalTarget = document.createElement("button");
     externalTarget.type = "button";
     document.body.appendChild(externalTarget);
@@ -236,7 +233,6 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     act(() => {
       alphaItem.focus();
     });
-    // ArrowDown flows through Radix from Alpha -> Beta Checkbox -> Footer Action.
     dispatchKeyDown(alphaItem, "ArrowDown");
     await flushFocusScope();
     expect(document.activeElement).toBe(betaCheckbox);
@@ -245,7 +241,6 @@ describe("FilteredOverlayMenu keyboard accessibility", () => {
     await flushFocusScope();
     expect(document.activeElement).toBe(footerAction);
 
-    // ArrowUp flows back through Radix without dead-ending.
     dispatchKeyDown(footerAction, "ArrowUp");
     await flushFocusScope();
     expect(document.activeElement).toBe(betaCheckbox);

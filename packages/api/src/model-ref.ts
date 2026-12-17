@@ -1,5 +1,3 @@
-/** Runtime-neutral ModelRef helpers and model context-length parsing. */
-
 export interface ModelRef {
   providerId: string;
   name: string;

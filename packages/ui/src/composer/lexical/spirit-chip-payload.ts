@@ -5,7 +5,6 @@ import { formatPrDiffChipLabel } from "../github-pr-diff-chip-styles.js";
 import { formatMessageQuoteChipLabel } from "../message-quote-chip-styles.js";
 import { formatTerminalChipLabel } from "../terminal-chip-styles.js";
 
-/** Non-text composer segment stored inside a Lexical SpiritChipNode. */
 export type SpiritChipPayload = Exclude<RichSegment, { kind: "text" }>;
 
 export function isSpiritChipPayload(value: RichSegment): value is SpiritChipPayload {

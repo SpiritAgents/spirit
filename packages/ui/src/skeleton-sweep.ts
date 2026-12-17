@@ -3,7 +3,6 @@
 
 const SKELETON_SHIMMER_BAND_RATIO = 0.55;
 const SKELETON_SHIMMER_CYCLE_SEC = 1.2;
-/** Same curve as the launch logo shimmer: `cubic-bezier(0.45, 0.05, 0.55, 0.95)`. */
 const SKELETON_SHIMMER_EASE = [0.45, 0.05, 0.55, 0.95] as const;
 const LOCAL_X_VAR = "--skeleton-shimmer-local-x";
 const BAND_VAR = "--skeleton-shimmer-band";

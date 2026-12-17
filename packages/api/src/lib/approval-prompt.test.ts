@@ -115,7 +115,7 @@ describe("buildApprovalPromptView", () => {
     });
   });
 
-  it("formats file, shell, web_fetch, apply_patch, and automation approvals", () => {
+  it("distinguishes workspace access and describes destructive and scheduled actions", () => {
     const readInternal = buildApprovalPromptView(
       {
         kind: "tool",

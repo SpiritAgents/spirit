@@ -137,7 +137,6 @@ describe("skeleton-sweep", () => {
 
     flushAnimationFrame(16);
 
-    // Exactly one read per target, all reads strictly preceding all writes.
     expect(events).toEqual([
       "read:a",
       "read:b",
@@ -159,10 +158,8 @@ describe("skeleton-sweep", () => {
     const el = createTarget({ left: 0, right: 200, width: 200, height: 16 });
     cleanups.push(registerSkeletonSweepTarget(el));
 
-    // Must not start rAF while html.spirit-reduce-motion is active.
     expect(scheduledFrames.size).toBe(0);
 
-    // Removing the class restarts the rAF loop via MutationObserver.
     document.documentElement.classList.remove("spirit-reduce-motion");
     await Promise.resolve();
     expect(scheduledFrames.size).toBe(1);
@@ -173,7 +170,6 @@ describe("skeleton-sweep", () => {
     );
     expect(scheduledFrames.size).toBe(1);
 
-    // Re-adding the class cancels rAF and clears shimmer CSS variables.
     document.documentElement.classList.add("spirit-reduce-motion");
     await Promise.resolve();
     expect(scheduledFrames.size).toBe(0);
@@ -195,19 +191,16 @@ describe("skeleton-sweep", () => {
     await Promise.resolve();
     expect(scheduledFrames.size).toBe(1);
 
-    // Clearing the explicit override falls back to the OS media query (reduce -> stop).
     document.documentElement.removeAttribute("data-spirit-reduce-motion");
     await Promise.resolve();
     expect(scheduledFrames.size).toBe(0);
 
-    // OS media query change to no-preference restarts the loop.
     mediaMatches = false;
     for (const listener of mediaListeners) {
       listener();
     }
     expect(scheduledFrames.size).toBe(1);
 
-    // Unregistering the last target detaches listeners and stops rAF.
     unregister();
     cleanups.pop();
     expect(scheduledFrames.size).toBe(0);

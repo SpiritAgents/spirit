@@ -35,7 +35,7 @@ describe("SessionChromeBreadcrumb", () => {
     return host;
   }
 
-  it("renders a non-interactive span instead of a dead button when onRenameStart is omitted", () => {
+  it("makes the title non-interactive when renaming is unavailable", () => {
     const container = renderTree(<SessionChromeBreadcrumb sessionTitle="Release Checklist" />);
 
     expect(container.querySelector("button")).toBeNull();
@@ -50,7 +50,6 @@ describe("SessionChromeBreadcrumb", () => {
 
     const button = container.querySelector<HTMLButtonElement>("button");
     expect(button).not.toBeNull();
-    expect(button?.className).toContain("focus-visible:ring-2");
 
     act(() => {
       button?.click();

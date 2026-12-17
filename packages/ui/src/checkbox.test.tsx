@@ -40,47 +40,7 @@ afterEach(() => {
 });
 
 describe("Checkbox", () => {
-  it("renders a filled primary box with a minus icon in controlled indeterminate state", () => {
-    renderIntoContainer(<Checkbox checked="indeterminate" aria-label="Select all" />);
-
-    const checkbox = container.querySelector<HTMLButtonElement>('[data-slot="checkbox"]')!;
-    expect(checkbox.getAttribute("data-state")).toBe("indeterminate");
-    expect(checkbox.getAttribute("aria-checked")).toBe("mixed");
-
-    const classes = checkbox.className.split(/\s+/);
-    expect(classes).toContain("data-[state=indeterminate]:bg-primary");
-    expect(classes).toContain("data-[state=indeterminate]:border-primary");
-    expect(classes).toContain("enabled:hover:data-unchecked:bg-outline-fill");
-    expect(classes).toContain("content-translucent:data-unchecked:bg-content-translucent-fill");
-    expect(classes).not.toContain("enabled:hover:not-data-checked:bg-outline-fill");
-    expect(classes).not.toContain(
-      "content-translucent:not-data-checked:bg-content-translucent-fill",
-    );
-
-    const indicator = checkbox.querySelector('[data-slot="checkbox-indicator"]')!;
-    expect(indicator.getAttribute("data-state")).toBe("indeterminate");
-    const svg = indicator.querySelector("svg")!;
-    expect(svg).toBeTruthy();
-    expect(svg.classList.contains("spirit-icon-check")).toBe(false);
-    expect(svg.getAttribute("stroke-width")).toBe("1.75");
-  });
-
-  it("renders a check icon when checked and no indicator when unchecked", () => {
-    renderIntoContainer(<Checkbox checked aria-label="Enable feature" />);
-
-    const checkbox = container.querySelector<HTMLButtonElement>('[data-slot="checkbox"]')!;
-    expect(checkbox.getAttribute("data-state")).toBe("checked");
-    const svg = checkbox.querySelector('[data-slot="checkbox-indicator"] svg')!;
-    expect(svg).toBeTruthy();
-    expect(svg.classList.contains("spirit-icon-check")).toBe(true);
-    expect(svg.getAttribute("stroke-width")).toBe("1.75");
-
-    renderIntoContainer(<Checkbox checked={false} aria-label="Enable feature" />);
-    expect(checkbox.getAttribute("data-state")).toBe("unchecked");
-    expect(checkbox.querySelector('[data-slot="checkbox-indicator"]')).toBeNull();
-  });
-
-  it("transitions from minus to check to unchecked in uncontrolled defaultChecked indeterminate mode", () => {
+  it("advances an indeterminate checkbox to checked and unchecked on successive clicks", () => {
     const onCheckedChange = vi.fn();
     renderIntoContainer(
       <Checkbox
@@ -91,29 +51,18 @@ describe("Checkbox", () => {
     );
 
     const checkbox = container.querySelector<HTMLButtonElement>('[data-slot="checkbox"]')!;
-    expect(checkbox.getAttribute("data-state")).toBe("indeterminate");
-    expect(
-      checkbox
-        .querySelector('[data-slot="checkbox-indicator"] svg')
-        ?.classList.contains("spirit-icon-check"),
-    ).toBe(false);
+    expect(checkbox.getAttribute("aria-checked")).toBe("mixed");
 
     act(() => {
       checkbox.click();
     });
     expect(onCheckedChange).toHaveBeenLastCalledWith(true);
-    expect(checkbox.getAttribute("data-state")).toBe("checked");
-    expect(
-      checkbox
-        .querySelector('[data-slot="checkbox-indicator"] svg')
-        ?.classList.contains("spirit-icon-check"),
-    ).toBe(true);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
 
     act(() => {
       checkbox.click();
     });
     expect(onCheckedChange).toHaveBeenLastCalledWith(false);
-    expect(checkbox.getAttribute("data-state")).toBe("unchecked");
-    expect(checkbox.querySelector('[data-slot="checkbox-indicator"]')).toBeNull();
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
   });
 });

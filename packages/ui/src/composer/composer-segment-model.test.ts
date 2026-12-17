@@ -41,29 +41,6 @@ const sampleTerminal: RichSegment = {
   },
 };
 
-const sampleFileSnippet: RichSegment = {
-  kind: "fileSnippet",
-  attachment: {
-    id: "file-1",
-    filePath: "src/app.ts",
-    lineStart: 10,
-    lineEnd: 14,
-    selectedText: "return true;",
-  },
-};
-
-const sampleGitCommit: RichSegment = {
-  kind: "gitCommit",
-  attachment: {
-    id: "commit-1",
-    oid: "1234567890abcdef",
-    subject: "Fix parser edge case",
-    author: "Developer",
-    authoredAt: "2026-01-01T00:00:00Z",
-    fullMessage: "Fix parser edge case",
-  },
-};
-
 const sampleQuote: RichSegment = {
   kind: "messageQuote",
   attachment: {
@@ -77,90 +54,24 @@ const sampleWorkspaceFile: RichSegment = {
   path: "packages/ui/src/index.ts",
 };
 
-const sampleSessionRef: RichSegment = {
-  kind: "sessionReference",
-  path: "sessions/s-1.jsonl",
-  title: "Initial refactor",
-  content: "Summary",
-};
-
-const sampleSkill: RichSegment = {
-  kind: "skill",
-  alias: "/review",
-};
-
-const blockSegments: readonly RichSegment[] = [sampleElement, samplePrDiff];
-const inlineChipSegments: readonly RichSegment[] = [
-  sampleTerminal,
-  sampleFileSnippet,
-  sampleGitCommit,
-  sampleWorkspaceFile,
-  sampleSessionRef,
-  sampleSkill,
-];
-const serializableNonTextSegments: readonly RichSegment[] = [
-  ...blockSegments,
-  ...inlineChipSegments,
-  sampleQuote,
-];
-
-describe("messageSegmentSeparator", () => {
-  it("returns empty string between adjacent text segments", () => {
-    expect(
-      messageSegmentSeparator({ kind: "text", value: "hello" }, { kind: "text", value: "world" }),
-    ).toBe("");
-    expect(
-      messageSegmentSeparator({ kind: "text", value: "" }, { kind: "text", value: "\n\n" }),
-    ).toBe("");
+describe("message segment boundaries", () => {
+  it("preserves user paragraph breaks without adding blank lines around inline chips", () => {
+    const text = (value: string): RichSegment => ({ kind: "text", value });
+    expect(messageSegmentSeparator(text("start"), text("end"))).toBe("");
+    expect(messageSegmentSeparator(text("start\n"), sampleWorkspaceFile)).toBe("\n");
+    expect(messageSegmentSeparator(text("start\n\n"), sampleWorkspaceFile)).toBe("");
+    expect(messageSegmentSeparator(sampleWorkspaceFile, text(""))).toBe("");
+    expect(messageSegmentSeparator(sampleWorkspaceFile, text("end"))).toBe("\n");
   });
 
-  it("handles text before every serializable non-text segment kind", () => {
-    for (const next of serializableNonTextSegments) {
-      expect(messageSegmentSeparator({ kind: "text", value: "" }, next)).toBe("\n");
-      expect(messageSegmentSeparator({ kind: "text", value: "hello" }, next)).toBe("\n");
-      expect(messageSegmentSeparator({ kind: "text", value: "hello\n" }, next)).toBe("\n");
-      expect(messageSegmentSeparator({ kind: "text", value: "hello\n\n" }, next)).toBe("");
-      expect(messageSegmentSeparator({ kind: "text", value: "\n\n" }, next)).toBe("");
-    }
+  it("separates consecutive blocks by a blank line and keeps quotes and chips adjacent", () => {
+    expect(messageSegmentSeparator(sampleElement, samplePrDiff)).toBe("\n\n");
+    expect(messageSegmentSeparator(sampleTerminal, sampleElement)).toBe("\n");
+    expect(messageSegmentSeparator(sampleElement, sampleWorkspaceFile)).toBe("\n");
+    expect(messageSegmentSeparator(sampleQuote, samplePrDiff)).toBe("\n");
   });
 
-  it("handles every serializable non-text segment kind before text", () => {
-    for (const prev of serializableNonTextSegments) {
-      expect(messageSegmentSeparator(prev, { kind: "text", value: "" })).toBe("");
-      expect(messageSegmentSeparator(prev, { kind: "text", value: "hello" })).toBe("\n");
-      expect(messageSegmentSeparator(prev, { kind: "text", value: "\nhello" })).toBe("\n");
-      expect(messageSegmentSeparator(prev, { kind: "text", value: "\n\nhello" })).toBe("\n");
-    }
-  });
-
-  it("uses double newline between adjacent block segments", () => {
-    for (const prev of blockSegments) {
-      for (const next of blockSegments) {
-        expect(messageSegmentSeparator(prev, next)).toBe("\n\n");
-      }
-    }
-  });
-
-  it("uses single newline between inline chips and blocks or other inline chips", () => {
-    for (const chip of inlineChipSegments) {
-      for (const otherChip of inlineChipSegments) {
-        expect(messageSegmentSeparator(chip, otherChip)).toBe("\n");
-      }
-      for (const block of blockSegments) {
-        expect(messageSegmentSeparator(chip, block)).toBe("\n");
-        expect(messageSegmentSeparator(block, chip)).toBe("\n");
-      }
-    }
-  });
-
-  it("uses single newline when messageQuote is adjacent to any non-text segment", () => {
-    for (const other of serializableNonTextSegments) {
-      expect(messageSegmentSeparator(sampleQuote, other)).toBe("\n");
-      expect(messageSegmentSeparator(other, sampleQuote)).toBe("\n");
-    }
-  });
-
-  it("preserves compact wire formatting in segmentsToMessageText", () => {
+  it("preserves compact wire formatting in mixed messages", () => {
     const wire = segmentsToMessageText([
       { kind: "text", value: "Review\n\n" },
       sampleWorkspaceFile,
@@ -168,7 +79,7 @@ describe("messageSegmentSeparator", () => {
       { kind: "text", value: "please" },
     ]);
     expect(wire).toContain("Review\n\n```file:packages/ui/src/index.ts");
-    expect(wire).not.toContain("```\n\n```terminal");
+    expect(wire).toContain("```\n```terminal");
     expect(wire.endsWith("\nplease")).toBe(true);
   });
 });

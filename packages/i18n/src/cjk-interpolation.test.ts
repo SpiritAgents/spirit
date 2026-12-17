@@ -114,7 +114,6 @@ test("cjkSpacingPlugin keeps missing placeholders and literal brace values verba
   assert.equal(i18n.t("connect"), "连接{{provider}}");
   assert.equal(i18n.t("nested", { value: "{{product.name}}/$&" }), "结果：{{product.name}}/$&");
 
-  // Re-installing on the same instance is idempotent.
   installCjkInterpolationSpacing(i18n);
   assert.equal(i18n.t("connect", { provider: "OpenAI" }), "连接 OpenAI");
 });

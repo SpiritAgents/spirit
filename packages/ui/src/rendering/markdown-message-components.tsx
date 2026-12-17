@@ -43,7 +43,6 @@ export type MarkdownLinkComponent = ComponentType<MarkdownLinkComponentProps>;
  */
 export const MarkdownStreamingContext = createContext<boolean | undefined>(undefined);
 
-/** Shared element overrides for Streamdown message rendering. */
 export function createMarkdownMessageComponents(
   readManagedImagePreviewDataUrl?: ReadManagedImagePreviewDataUrl,
   tone: MarkdownTone = "default",

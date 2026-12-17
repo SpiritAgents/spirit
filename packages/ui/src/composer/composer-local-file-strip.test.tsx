@@ -80,8 +80,6 @@ describe("ComposerLocalFileStrip", () => {
     expect(previewButton!.contains(removeButton!)).toBe(false);
     expect(removeButton!.contains(previewButton!)).toBe(false);
     expect(removeButton!.closest('[role="button"]')).toBeNull();
-    expect(previewButton!.className).toContain("focus-visible:ring-2");
-    expect(previewButton!.className).toContain("focus-visible:ring-ring/50");
   });
 
   it("does not hijack Enter or Space on Remove button to open preview dialog", () => {

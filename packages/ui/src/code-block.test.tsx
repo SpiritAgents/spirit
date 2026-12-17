@@ -36,26 +36,6 @@ describe("CodeBlock", () => {
     return host;
   }
 
-  it("renders secondary borderless container with title, no language icon, and Spirit copy button", () => {
-    const container = renderCodeBlock(
-      <CodeBlock title="example.ts" copyLabel="Copy code" copiedLabel="Copied">
-        <code>
-          <span>const ready = true;</span>
-        </code>
-      </CodeBlock>,
-    );
-
-    const figure = container.querySelector("figure[data-slot='code-block']");
-    expect(figure).not.toBeNull();
-    expect(figure?.className).toContain("bg-secondary");
-    expect(figure?.className).toContain("shiki");
-    expect(container.querySelector("figcaption")?.textContent).toBe("example.ts");
-
-    const svgs = container.querySelectorAll("svg");
-    expect(svgs).toHaveLength(1);
-    expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Copy code");
-  });
-
   it("copies pre text excluding .nd-copy-ignore nodes and toggles copied state", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);

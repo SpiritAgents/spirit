@@ -52,10 +52,6 @@ export function installCjkInterpolationSpacing(instance: I18nInstance): void {
   };
 }
 
-/**
- * i18next 3rd-party plugin that enables automatic CJK-aware interpolation spacing on every
- * `t()` and `<Trans>` call of the instance.
- */
 export const cjkSpacingPlugin: ThirdPartyModule = {
   type: "3rdParty",
   init(instance) {

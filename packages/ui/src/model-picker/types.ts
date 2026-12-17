@@ -5,7 +5,6 @@ import type { ModelRef } from "@spiritagent/api/model-ref";
 
 export type { ModelRef };
 
-/** Canonical unified effort tokens (merges legacy reasoningEffort and output effort). */
 export const EFFORT_TOKENS = [
   "default",
   "none",
@@ -25,7 +24,6 @@ export type ModelServiceTier = string;
 
 export type ModelCapability = string;
 
-/** Neutral thinking control metadata declared in a model profile. */
 export type ModelThinkingProfile =
   | {
       switchable: true;
@@ -47,7 +45,6 @@ export type ModelServiceTierProfile = {
   maxInputTokens?: number;
 };
 
-/** Neutral effort declaration in a model profile. */
 export type ModelEffortProfile = {
   values: readonly EffortToken[];
   /** Display hint only; `"default"` or omitted never transmits an effort value automatically. */
@@ -95,7 +92,6 @@ export type ModelPickerProfile = {
   pricing?: ModelCatalogPricing;
 };
 
-/** Catalog-listing entry subset the picker reads (display + neutral profile + detail fields). */
 export type ModelCatalogEntry = {
   id: string;
   baseModelId?: string;
@@ -138,7 +134,6 @@ export type ModelCatalogHint = {
   fetchedAtUnixMs?: number;
 };
 
-/** Provider instance metadata the picker grouping reads. */
 export type ProviderEntryMeta = {
   id: string;
   label?: string;
@@ -148,7 +143,6 @@ export type ProviderEntryMeta = {
   status?: "ready" | "unavailable";
 };
 
-/** Provider catalog row metadata (display name + icon + ordering). */
 export type ProviderPickerCatalogRow = {
   id: string;
   label: string;
@@ -170,7 +164,6 @@ export type ModelPickerModelProfile = {
   isManual?: boolean;
   knobsError?: string;
   knobsErrorField?: ModelKnobValidationField;
-  /** User-selected unified semantic knobs. */
   effort?: EffortToken;
   thinkingEnabled?: boolean;
   serviceTier?: string;

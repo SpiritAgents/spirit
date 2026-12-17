@@ -98,7 +98,6 @@ describe("SpiritMessageCodeBlock streaming throttle", () => {
     expect(pending).toHaveLength(1);
     const initialPending = pending[0]!;
 
-    // Stream rapid deltas while the initial async highlight has not resolved yet.
     let code = "const a = 1;";
     for (let i = 2; i <= 5; i += 1) {
       act(() => {
@@ -112,11 +111,9 @@ describe("SpiritMessageCodeBlock streaming throttle", () => {
       });
     }
 
-    // Must not dispatch unthrottled highlights per chunk while inside the 120ms window.
     expect(getHighlightCalls()).toBe(1);
     expect(pending).toHaveLength(1);
 
-    // Advancing past the 120ms throttle window dispatches one trailing highlight with latest code.
     act(() => {
       vi.advanceTimersByTime(120);
     });
@@ -124,7 +121,6 @@ describe("SpiritMessageCodeBlock streaming throttle", () => {
     expect(pending).toHaveLength(2);
     expect(pending[1]!.code).toBe(code);
 
-    // Stale initial callback resolving late must be ignored.
     act(() => {
       initialPending.resolve();
     });
@@ -134,14 +130,12 @@ describe("SpiritMessageCodeBlock streaming throttle", () => {
       );
     expect(firstTokenColor()).not.toBe("#0000ff");
 
-    // Resolving the latest highlight applies its tokens.
     act(() => {
       pending[1]!.resolve();
     });
     expect(firstTokenColor()).toBe("#0000ff");
     expect(host!.querySelector("code")?.textContent).toBe(code);
 
-    // Completing the fence triggers an immediate final highlight without waiting for throttle.
     const finalCode = `${code}\nconst done = true;`;
     act(() => {
       root?.render(

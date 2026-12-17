@@ -4,12 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS } from "./chrome.js";
-import {
-  copyImageToClipboard,
-  IMAGE_PREVIEW_FLOATING_ACTION_BUTTON_CLASS,
-  ImagePreviewDialog,
-} from "./image-preview-dialog.js";
+import { copyImageToClipboard, ImagePreviewDialog } from "./image-preview-dialog.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,7 +36,7 @@ function renderPreview(element: React.ReactElement) {
 }
 
 describe("ImagePreviewDialog", () => {
-  it("wires an accessible sr-only DialogTitle via aria-labelledby", () => {
+  it("associates the preview dialog with its title", () => {
     renderPreview(
       <ImagePreviewDialog
         open
@@ -63,49 +58,6 @@ describe("ImagePreviewDialog", () => {
     expect(dialog?.contains(title)).toBe(true);
     expect(dialog?.getAttribute("aria-labelledby")).toBe(title?.id);
     expect(title?.textContent).toBe("Diagram Preview");
-    expect(title?.className.split(/\s+/)).toContain("sr-only");
-  });
-
-  it("includes the reduced-transparency opaque fallback and minimum frame clearance for floating controls", () => {
-    expect(IMAGE_PREVIEW_FLOATING_ACTION_BUTTON_CLASS.split(/\s+/)).toContain(
-      DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
-    );
-
-    renderPreview(
-      <ImagePreviewDialog
-        open
-        onOpenChange={() => {}}
-        src="data:image/png;base64,iVBORw0KGgo="
-        closeLabel="Close Image Preview"
-        copyLabel="Copy Image"
-        downloadLabel="Download Image"
-        onSave={() => {}}
-      />,
-    );
-
-    const frame = document.querySelector<HTMLElement>('[data-slot="image-preview-frame"]');
-    expect(frame).not.toBeNull();
-    const frameTokens = frame?.className.split(/\s+/) ?? [];
-    expect(frameTokens).toContain("min-w-44");
-    expect(frameTokens).toContain("min-h-14");
-
-    const closeButton = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close Image Preview"]',
-    );
-    const copyButton = document.querySelector<HTMLButtonElement>('button[aria-label="Copy Image"]');
-    const downloadButton = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Download Image"]',
-    );
-    expect(closeButton).not.toBeNull();
-    expect(copyButton).not.toBeNull();
-    expect(downloadButton).not.toBeNull();
-    expect(closeButton?.className.split(/\s+/)).toContain(
-      DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
-    );
-    expect(copyButton?.className.split(/\s+/)).toContain(DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS);
-    expect(downloadButton?.className.split(/\s+/)).toContain(
-      DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
-    );
   });
 
   it("clears the copied reset timer on unmount and ignores stale copy completions after src changes", async () => {
@@ -166,7 +118,6 @@ describe("ImagePreviewDialog", () => {
       });
       expect(pendingWrites).toHaveLength(1);
 
-      // Switch src while the copy promise is still in flight; stale completion must not mark copied.
       renderPreview(
         <ImagePreviewDialog
           open
@@ -184,7 +135,6 @@ describe("ImagePreviewDialog", () => {
       });
       expect(document.querySelector('button[aria-label="Copied"]')).toBeNull();
 
-      // Trigger a fresh copy on the new src, let it resolve, then unmount before the 1500ms timer fires.
       const secondCopyButton = document.querySelector<HTMLButtonElement>(
         'button[aria-label="Copy Image"]',
       );

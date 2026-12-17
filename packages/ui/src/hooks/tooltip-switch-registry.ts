@@ -32,7 +32,6 @@ export function deriveTooltipSwitchAnchorSlot(
   return activeSlot ?? lingerAnchorSlot;
 }
 
-/** Pure cross-registration state transitions for tests and the global switch hook. */
 export class GlobalTooltipSwitchStateModel {
   activeSlot: TooltipSwitchSlotKey | null = null;
   activeItem: unknown | null = null;

@@ -14,7 +14,6 @@ import type { HostAutomationTrigger } from "@spiritagent/automations";
 export type GrepToolOutputMode = "content" | "files_with_matches" | "count_matches";
 
 export interface HostTodoScope {
-  /** ID of the session the todos belong to. */
   sessionId: string;
 }
 

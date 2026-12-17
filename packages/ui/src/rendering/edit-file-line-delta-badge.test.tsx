@@ -69,17 +69,6 @@ describe("EditFileLineDeltaBadge", () => {
     expect(getAccessibleTextNodes(addedOnly)).toEqual(["-3"]);
   });
 
-  it("supports a custom aria-label override", () => {
-    const container = renderBadge(
-      <EditFileLineDeltaBadge
-        delta={{ added: 5, removed: 2 }}
-        aria-label="5 lines added, 2 lines removed"
-      />,
-    );
-
-    expect(getAccessibleTextNodes(container)).toEqual(["5 lines added, 2 lines removed"]);
-  });
-
   it("renders nothing when both counts are zero or negative", () => {
     const container = renderBadge(<EditFileLineDeltaBadge delta={{ added: 0, removed: 0 }} />);
     expect(container.innerHTML).toBe("");

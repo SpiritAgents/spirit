@@ -13,7 +13,6 @@ export type ComposerLabels = {
   send: string;
   abort: string;
   enqueueWhileBusy: string;
-  /** aria-label of the send shortcut kbd hint */
   sendEnterKeyAriaLabel: string;
   addContext: string;
   files: string;

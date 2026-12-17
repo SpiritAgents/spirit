@@ -185,9 +185,7 @@ export function useComposerSegmentSync(
     if (segmentsEqual(merged, segmentsRef.current)) {
       return;
     }
-    // Defer out of the React effect window: with chip decorators, the editor update makes
-    // @lexical/react flushSync synchronously, and React dev-mode warns about flushSync inside
-    // an effect ("1 Issue" badge in dev overlays). A microtask keeps the same paint frame.
+    // Defer the decorators' flushSync until the effect ends, before the next paint.
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {

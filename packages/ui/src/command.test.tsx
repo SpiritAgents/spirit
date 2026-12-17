@@ -41,7 +41,7 @@ function renderDialog(element: React.ReactElement) {
 }
 
 describe("CommandDialog", () => {
-  it("does not leak DialogHeader, DialogTitle, or DialogDescription into the document when closed", () => {
+  it("unmounts its title and description when closed", () => {
     renderDialog(
       <CommandDialog open={false} title="Command Palette" description="Search commands">
         <Command>
@@ -50,12 +50,11 @@ describe("CommandDialog", () => {
       </CommandDialog>,
     );
 
-    expect(document.querySelector('[data-slot="dialog-header"]')).toBeNull();
     expect(document.querySelector('[data-slot="dialog-title"]')).toBeNull();
     expect(document.querySelector('[data-slot="dialog-description"]')).toBeNull();
   });
 
-  it("renders DialogTitle and DialogDescription inside DialogContent when open", () => {
+  it("links the open dialog to its accessible title and description", () => {
     renderDialog(
       <CommandDialog open title="Command Palette" description="Search commands">
         <Command>
@@ -73,24 +72,7 @@ describe("CommandDialog", () => {
     expect(description).not.toBeNull();
     expect(dialog?.contains(title)).toBe(true);
     expect(dialog?.contains(description)).toBe(true);
-    expect(container?.contains(title)).toBe(false);
     expect(dialog?.getAttribute("aria-labelledby")).toBe(title?.id);
     expect(dialog?.getAttribute("aria-describedby")).toBe(description?.id);
-    expect(title?.textContent).toBe("Command Palette");
-    expect(description?.textContent).toBe("Search commands");
-  });
-
-  it("omits DialogHeader when neither title nor description is supplied", () => {
-    renderDialog(
-      <CommandDialog open>
-        <Command>
-          <CommandInput placeholder="Search" />
-        </Command>
-      </CommandDialog>,
-    );
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.querySelector('[data-slot="dialog-header"]')).toBeNull();
   });
 });

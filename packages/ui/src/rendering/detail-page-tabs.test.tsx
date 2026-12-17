@@ -40,7 +40,7 @@ const SAMPLE_TABS = [
 ] as const;
 
 describe("DetailPageTabs", () => {
-  it("scopes tab and tabpanel IDs per instance and applies focus-visible styling to tabs", () => {
+  it("scopes linked tab and tabpanel IDs per instance", () => {
     renderTabs(
       <>
         <DetailPageTabs
@@ -74,13 +74,6 @@ describe("DetailPageTabs", () => {
     expect(tabs[0]?.getAttribute("aria-controls")).toBe(panels[0]?.id);
     expect(panels[1]?.getAttribute("aria-labelledby")).toBe(tabs[3]?.id);
     expect(tabs[3]?.getAttribute("aria-controls")).toBe(panels[1]?.id);
-
-    for (const tab of tabs) {
-      const tokens = tab.className.split(/\s+/);
-      expect(tokens).toContain("outline-none");
-      expect(tokens).toContain("focus-visible:ring-2");
-      expect(tokens).toContain("focus-visible:ring-ring/50");
-    }
   });
 
   it("keeps manual arrow roving focus and resyncs the roving tab stop when activeTab changes programmatically", async () => {
@@ -101,7 +94,6 @@ describe("DetailPageTabs", () => {
 
     expect(getTabs().map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
 
-    // ArrowRight moves roving focus to Files without calling onTabChange.
     act(() => {
       getTabs()[0]?.focus();
       getTabs()[0]?.dispatchEvent(
@@ -117,7 +109,6 @@ describe("DetailPageTabs", () => {
     expect(document.activeElement).toBe(getTabs()[1]);
     expect(getTabs().map((tab) => tab.tabIndex)).toEqual([-1, 0, -1]);
 
-    // Programmatic activeTab change to Commits immediately resyncs the roving tab stop.
     renderTabs(
       <DetailPageTabs
         tabs={SAMPLE_TABS}

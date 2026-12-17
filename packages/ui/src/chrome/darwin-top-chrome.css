@@ -1,8 +1,3 @@
-/* Shared macOS windowed top-chrome geometry and pinned sidebar/history-nav transitions.
- * Consumed by both Electron Darwin (`html.spirit-desktop-darwin`) and Site's Darwin preview
- * (`[data-spirit-preview-shell="darwin"]`).
- */
-
 html.spirit-desktop-darwin,
 [data-spirit-preview-shell="darwin"] {
   --spirit-chrome-controls-padding: 0.625rem;
@@ -17,7 +12,6 @@ html.spirit-desktop-darwin,
   --spirit-layout-chrome-height: var(--spirit-macos-titlebar-inset);
   /* Width occupied by the hiddenInset traffic lights (about 16px margin + three buttons + spacing) */
   --spirit-macos-traffic-lights-inset-left: 4.875rem;
-  /* Sidebar toggle: right edge of the traffic lights + small gap */
   --spirit-macos-sidebar-toggle-inset-left: calc(
     var(--spirit-macos-traffic-lights-inset-left) + 0.125rem
   );

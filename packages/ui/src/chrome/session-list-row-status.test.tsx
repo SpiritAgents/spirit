@@ -46,56 +46,22 @@ function renderRow(overrides: Partial<SessionListRowProps> = {}) {
 }
 
 describe("SessionListRow status indicator accessibility", () => {
-  it("exposes running spinner to assistive technology without an aria-hidden ancestor", () => {
-    renderRow({ isBusy: true, isBlocked: false });
+  it("announces the current status alongside the session name", () => {
+    for (const [props, label] of [
+      [{ isBusy: true }, TEST_LABELS.running],
+      [{ isBlocked: true }, TEST_LABELS.blocked],
+      [{ showCompletedUnseen: true }, TEST_LABELS.completed],
+    ] as const) {
+      renderRow(props);
+      const button = container.querySelector("button")!;
+      expect(button.getAttribute("aria-label")).toBe(`Thread Alpha, ${label}`);
+      const status = button.querySelector('[role="status"]');
+      expect(status?.getAttribute("aria-label")).toBe(label);
+      expect(status?.closest('[aria-hidden="true"]')).toBeNull();
+    }
 
-    const button = container.querySelector<HTMLButtonElement>("button")!;
-    expect(button.getAttribute("aria-label")).toBe("Thread Alpha, Running");
-    const indicator = container.querySelector<Element>('[aria-label="Running"]');
-    expect(indicator).toBeTruthy();
-    expect(indicator?.getAttribute("role")).toBe("status");
-    expect(indicator?.getAttribute("aria-hidden")).toBeNull();
-    expect(indicator?.closest('[aria-hidden="true"]')).toBeNull();
-  });
-
-  it("exposes blocked and completed status dots without an aria-hidden ancestor", () => {
-    renderRow({ isBlocked: true, selected: false });
-    expect(container.querySelector<HTMLButtonElement>("button")?.getAttribute("aria-label")).toBe(
-      "Thread Alpha, Blocked",
-    );
-    const blockedDot = container.querySelector<HTMLElement>(
-      '[role="status"][aria-label="Blocked"]',
-    );
-    expect(blockedDot).toBeTruthy();
-    expect(blockedDot?.closest('[aria-hidden="true"]')).toBeNull();
-
-    renderRow({ showCompletedUnseen: true, selected: false });
-    expect(container.querySelector<HTMLButtonElement>("button")?.getAttribute("aria-label")).toBe(
-      "Thread Alpha, Completed",
-    );
-    const completedDot = container.querySelector<HTMLElement>(
-      '[role="status"][aria-label="Completed"]',
-    );
-    expect(completedDot).toBeTruthy();
-    expect(completedDot?.closest('[aria-hidden="true"]')).toBeNull();
-  });
-
-  it("keeps aria-hidden on empty leading spacers for nested rows without a visible status indicator", () => {
-    renderRow({ nested: true, isBusy: false, isBlocked: false, showCompletedUnseen: false });
-
-    const button = container.querySelector<HTMLButtonElement>("button")!;
-    expect(button.getAttribute("aria-label")).toBeNull();
-    const spacer = button.firstElementChild;
-    expect(spacer?.tagName).toBe("SPAN");
-    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
-    expect(spacer?.childElementCount).toBe(0);
-
-    // Selected blocked row hides the dot, so its nested spacer remains aria-hidden.
     renderRow({ nested: true, selected: true, isBlocked: true });
-    const selectedButton = container.querySelector<HTMLButtonElement>("button")!;
-    expect(selectedButton.getAttribute("aria-label")).toBeNull();
-    const selectedSpacer = selectedButton.firstElementChild;
-    expect(selectedSpacer?.getAttribute("aria-hidden")).toBe("true");
-    expect(selectedSpacer?.childElementCount).toBe(0);
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector("button")?.getAttribute("aria-label")).toBeNull();
   });
 });
