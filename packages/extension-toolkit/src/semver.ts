@@ -250,7 +250,6 @@ function expandComparator(
     return [{ operator: "<=", version: { major, minor, patch } }];
   }
 
-  // operator === "<"
   if (major === null) {
     return [{ operator: "<", version: ZERO_VERSION }];
   }

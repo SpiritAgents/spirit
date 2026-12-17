@@ -146,7 +146,6 @@ test("WorkspacePrListView ignores stale tab counts when repository switches or m
   expect(pendingCounts).toHaveLength(2);
   expect(pendingCounts[1]?.request).toEqual({ owner: "org-b", repo: "repo-b" });
 
-  // Resolve repo-b first, then resolve stale repo-a late.
   await act(async () => {
     pendingCounts[1]?.resolve({ open: 7, closed: 12 });
     await Promise.resolve();
@@ -220,7 +219,7 @@ test("WorkspacePrListView preserves in-flight background refresh when repository
   expect(rendered.getByText("Initial PR")).toBeTruthy();
   expect(onInitialLoadSettled).toHaveBeenCalledTimes(1);
 
-  // Simulate 30s polling: refreshInBackground() starts AND parent re-renders with a new repository object for the same owner/repo.
+  // Polling can recreate the repository object without switching repositories.
   act(() => {
     listRef.current?.refreshInBackground();
   });
@@ -423,7 +422,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   expect(pendingRequests[1]?.request).toMatchObject({ state: "open", page: 2 });
   expect(rendered.queryByRole("button", { name: /load more/i })).toBeNull();
 
-  // Switch to closed tab while open page 2 is still in flight.
   act(() => {
     fireEvent.click(rendered.getByRole("tab", { name: /closed/i }));
   });
@@ -460,7 +458,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   expect(rendered.queryByText("Closed page 2 failed")).toBeNull();
   const loadMoreOpenButton = rendered.getByRole("button", { name: /load more/i });
 
-  // Resolve the cancelled open page 2 late: must not overwrite state.
   await act(async () => {
     pendingRequests[1]?.resolve({
       items: [makePullRequestItem(99, "Stale Open PR 2")],
@@ -471,7 +468,6 @@ test("WorkspacePrListView resets load-more lock, loadingMore state, and errors w
   });
   expect(rendered.queryByText("Stale Open PR 2")).toBeNull();
 
-  // Start another page 2 append on open tab, then cancel it via refreshInBackground().
   act(() => {
     fireEvent.click(loadMoreOpenButton);
   });
@@ -620,8 +616,7 @@ test("WorkspacePrListView snapshots cached tab counts before invalidateCacheAndR
   expect(rendered.getByRole("tab", { name: /10/ })).toBeTruthy();
   expect(rendered.getByRole("tab", { name: /5/ })).toBeTruthy();
 
-  // Invalidate cache while the background tab-counts refresh is still pending:
-  // counts must stay at 10 / 5 instead of reverting to stale search count 2.
+  // The pending counts request must not restore a stale search total.
   act(() => {
     listRef.current?.invalidateCacheAndRefreshInBackground();
   });

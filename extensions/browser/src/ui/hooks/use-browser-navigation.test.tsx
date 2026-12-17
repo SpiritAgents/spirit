@@ -2,55 +2,12 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
+import { createWebViewMock } from "../../test-fixtures/web-view.js";
 import { useBrowserNavigation } from "./use-browser-navigation.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function createWebViewMock(): SpiritDesktopWebViewPageApi {
-  return {
-    viewId: "wv-1",
-    navigate: vi.fn(),
-    goBack: vi.fn(async () => ({
-      viewId: "wv-1",
-      url: "http://127.0.0.1:3000/prev",
-      title: "Prev",
-      isLoading: false,
-      canGoBack: false,
-      canGoForward: true,
-    })),
-    goForward: vi.fn(async () => ({
-      viewId: "wv-1",
-      url: "http://127.0.0.1:3000/next",
-      title: "Next",
-      isLoading: false,
-      canGoBack: true,
-      canGoForward: false,
-    })),
-    reload: vi.fn(async () => ({
-      viewId: "wv-1",
-      url: "http://127.0.0.1:3000/",
-      title: "Home",
-      isLoading: false,
-      canGoBack: false,
-      canGoForward: false,
-    })),
-    getState: vi.fn(),
-    capture: vi.fn(),
-    executeScript: vi.fn(),
-    insertCss: vi.fn(),
-    removeCss: vi.fn(),
-    openDevTools: vi.fn(),
-    closeDevTools: vi.fn(),
-    setInteractive: vi.fn(),
-    destroy: vi.fn(),
-    onEvent: vi.fn(() => () => undefined),
-    onNewWindow: vi.fn(() => () => undefined),
-    onDevToolsToggle: vi.fn(() => () => undefined),
-  };
-}
 
 test("useBrowserNavigation syncs navigationRevision updates and address submission", () => {
   const page = { setChrome: vi.fn() };

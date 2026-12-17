@@ -7,6 +7,7 @@ import type {
   SpiritDesktopWebViewState,
   SpiritDesktopWebViewsPageApi,
 } from "@spiritagent/extension-sdk";
+import { createWebViewMock } from "../../test-fixtures/web-view.js";
 import { useWebViewLifecycle } from "./use-webview-lifecycle.js";
 
 afterEach(() => {
@@ -15,38 +16,13 @@ afterEach(() => {
 
 function createWebViewHarness() {
   let onNewWindow: ((url: string) => void) | undefined;
-  const state: SpiritDesktopWebViewState = {
-    viewId: "wv-1",
-    url: "http://127.0.0.1:3000/",
-    title: "Home",
-    isLoading: false,
-    canGoBack: false,
-    canGoForward: false,
-  };
-  const webView: SpiritDesktopWebViewPageApi = {
-    viewId: "wv-1",
-    navigate: vi.fn(async (url: string) => ({ ...state, url })),
-    goBack: vi.fn(async () => state),
-    goForward: vi.fn(async () => state),
-    reload: vi.fn(async () => state),
-    getState: vi.fn(async () => state),
-    capture: vi.fn(async () => ""),
-    executeScript: vi.fn(async () => undefined),
-    insertCss: vi.fn(async () => "css-1"),
-    removeCss: vi.fn(async () => undefined),
-    openDevTools: vi.fn(async () => undefined),
-    closeDevTools: vi.fn(async () => undefined),
-    setInteractive: vi.fn(),
-    destroy: vi.fn(async () => undefined),
-    onEvent: vi.fn(() => () => undefined),
-    onNewWindow: vi.fn((listener) => {
-      onNewWindow = listener;
-      return () => {
-        onNewWindow = undefined;
-      };
-    }),
-    onDevToolsToggle: vi.fn(() => () => undefined),
-  };
+  const webView = createWebViewMock();
+  webView.onNewWindow = vi.fn((listener) => {
+    onNewWindow = listener;
+    return () => {
+      onNewWindow = undefined;
+    };
+  });
 
   return {
     webView,

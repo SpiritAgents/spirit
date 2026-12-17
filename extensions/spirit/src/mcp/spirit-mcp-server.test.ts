@@ -12,7 +12,7 @@ import {
   type SpiritWorkspaceEntry,
   type SpiritWorkspaceTarget,
 } from "@spiritagent/extension-sdk";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { resolveSpiritLocale } from "../locales.js";
 import {
@@ -146,6 +146,12 @@ async function connectHarness(options: HarnessOptions = {}) {
   };
 }
 
+function approvalTitle(result: unknown): string {
+  const { title, skip = false } = result as { title: string; skip?: boolean };
+  assert.equal(skip, false);
+  return title;
+}
+
 test("move_workspace exposes dynamic workspace enum plus none and emits notifications/tools/list_changed", async () => {
   const wsA = path.resolve("/repos/alpha");
   const wsB = path.resolve("/repos/beta");
@@ -253,7 +259,8 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.match((toBetaEn.result as { title: string }).title, /Spirit Dev.*beta/);
+    const betaTitleEn = approvalTitle(toBetaEn.result);
+    assert.match(betaTitleEn, /Spirit Dev.*beta/);
 
     const toBetaZh = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
@@ -261,8 +268,9 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "zh-Hans-CN",
       _meta: sessionMeta,
     });
-    assert.match((toBetaZh.result as { title: string }).title, /Spirit Dev.*beta/);
-    assert.notDeepEqual(toBetaZh.result, toBetaEn.result);
+    const betaTitleZh = approvalTitle(toBetaZh.result);
+    assert.match(betaTitleZh, /Spirit Dev.*beta/);
+    assert.notEqual(betaTitleZh, betaTitleEn);
 
     const toNoneZh = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
@@ -270,7 +278,7 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "zh-Hans-CN",
       _meta: sessionMeta,
     });
-    assert.match((toNoneZh.result as { title: string }).title, /Spirit Dev.*无工作区/);
+    assert.match(approvalTitle(toNoneZh.result), /Spirit Dev.*无工作区/);
 
     harness.setSession({
       sessionId: "sess-1",
@@ -303,7 +311,7 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.match((fromWorktree.result as { title: string }).title, /Spirit Dev.*alpha/);
+    assert.match(approvalTitle(fromWorktree.result), /Spirit Dev.*alpha/);
 
     const unknown = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
@@ -442,7 +450,6 @@ test("spirit/access/resolve enforces exact schema parity and syncs workspaces fr
       /Unexpected argument/,
     );
 
-    // Non-exact strings (padded, trailing slash, relative, padded none) rejected to match schema enum.
     for (const badWorkspace of [
       ` ${wsA} `,
       `${wsA}${path.sep}`,
@@ -462,8 +469,7 @@ test("spirit/access/resolve enforces exact schema parity and syncs workspaces fr
       );
     }
 
-    // A workspace added to host.workspaces.list() without an onChange event is synced into the
-    // tool schema during spirit/access/resolve so a subsequent tools/call succeeds.
+    // Access resolution must refresh the schema even if the change event was missed.
     harness.setWorkspacesSilently([
       { path: wsA, label: "alpha" },
       { path: wsB, label: "beta" },
@@ -474,9 +480,7 @@ test("spirit/access/resolve enforces exact schema parity and syncs workspaces fr
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.deepEqual(resolved.result, {
-      title: "Allow Spirit to move this session to beta?",
-    });
+    assert.match(approvalTitle(resolved.result), /beta/);
 
     const called = (await harness.request("tools/call", {
       name: MOVE_WORKSPACE_TOOL_NAME,
@@ -533,112 +537,53 @@ test("spirit/access/resolve fails fast when session context is missing or sessio
   }
 });
 
-test("server.connect guards against pre-aborted signals, close during list(), and list() failures without leaking listeners", async () => {
-  // Pre-aborted signal fails before subscribing or listing.
-  {
-    let onChangeCalled = 0;
-    let listCalled = 0;
-    const controller = new AbortController();
-    controller.abort();
-    const server = createSpiritMcpServer({
-      host: {
-        workspaces: {
-          list: async () => {
-            listCalled += 1;
-            return [];
-          },
-          onChange: () => {
-            onChangeCalled += 1;
-            return () => {};
-          },
-        },
-        sessions: {},
-      } as unknown as SpiritDesktopActionHost,
-      product: { name: "Spirit" },
-      locale: "en-US",
-      signal: controller.signal,
-    });
-    const [, serverSide] = InMemoryTransport.createLinkedPair();
-    await assert.rejects(() => server.connect(serverSide), /closed or aborted/);
-    assert.equal(onChangeCalled, 0);
-    assert.equal(listCalled, 0);
-  }
+function setupConnection(list: () => Promise<SpiritWorkspaceEntry[]>) {
+  const unsubscribe = vi.fn();
+  const workspaces = { list: vi.fn(list), onChange: vi.fn(() => unsubscribe) };
+  const controller = new AbortController();
+  const server = createSpiritMcpServer({
+    host: { workspaces, sessions: {} } as unknown as SpiritDesktopActionHost,
+    product: { name: "Spirit" },
+    locale: "en-US",
+    signal: controller.signal,
+  });
+  const [, transport] = InMemoryTransport.createLinkedPair();
+  return { server, controller, transport, workspaces, unsubscribe };
+}
 
-  // Error during host.workspaces.list() cleans up workspace listener.
-  {
-    const listeners = new Set<() => void>();
-    const controller = new AbortController();
-    const server = createSpiritMcpServer({
-      host: {
-        workspaces: {
-          list: async () => {
-            throw new Error("list failed");
-          },
-          onChange: () => {
-            const unsub = () => {
-              listeners.delete(unsub);
-            };
-            listeners.add(unsub);
-            return unsub;
-          },
-        },
-        sessions: {},
-      } as unknown as SpiritDesktopActionHost,
-      product: { name: "Spirit" },
-      locale: "en-US",
-      signal: controller.signal,
-    });
-    const [, serverSide] = InMemoryTransport.createLinkedPair();
-    await assert.rejects(() => server.connect(serverSide), /list failed/);
-    assert.equal(listeners.size, 0);
-  }
+test("an aborted connection never subscribes to workspace changes", async () => {
+  const { server, controller, transport, workspaces } = setupConnection(async () => []);
+  controller.abort();
+  await assert.rejects(server.connect(transport), /closed or aborted/);
+  assert.equal(workspaces.onChange.mock.calls.length, 0);
+  assert.equal(workspaces.list.mock.calls.length, 0);
+});
 
-  // Closing while host.workspaces.list() is pending prevents connect() and cleans up listeners.
-  {
-    const listeners = new Set<() => void>();
-    const controller = new AbortController();
-    let resolveList!: (entries: SpiritWorkspaceEntry[]) => void;
-    const server = createSpiritMcpServer({
-      host: {
-        workspaces: {
-          list: () =>
-            new Promise<SpiritWorkspaceEntry[]>((resolve) => {
-              resolveList = resolve;
-            }),
-          onChange: () => {
-            const unsub = () => {
-              listeners.delete(unsub);
-            };
-            listeners.add(unsub);
-            return unsub;
-          },
-        },
-        sessions: {},
-      } as unknown as SpiritDesktopActionHost,
-      product: { name: "Spirit" },
-      locale: "en-US",
-      signal: controller.signal,
-    });
-    const [, serverSide] = InMemoryTransport.createLinkedPair();
-    let transportStarted = false;
-    const origStart = serverSide.start.bind(serverSide);
-    serverSide.start = async () => {
-      transportStarted = true;
-      await origStart();
-    };
+test("a failed initial workspace listing releases its subscription", async () => {
+  const { server, transport, unsubscribe } = setupConnection(async () => {
+    throw new Error("list failed");
+  });
+  await assert.rejects(server.connect(transport), /list failed/);
+  assert.equal(unsubscribe.mock.calls.length, 1);
+});
 
-    const connectPromise = server.connect(serverSide);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(listeners.size, 1);
+test("closing during the initial workspace listing prevents transport startup", async () => {
+  let resolveList!: (entries: SpiritWorkspaceEntry[]) => void;
+  const listing = new Promise<SpiritWorkspaceEntry[]>((resolve) => {
+    resolveList = resolve;
+  });
+  const { server, transport, workspaces, unsubscribe } = setupConnection(() => listing);
+  const start = vi.spyOn(transport, "start");
+  const connecting = server.connect(transport);
+  await vi.waitFor(() => assert.equal(workspaces.list.mock.calls.length, 1));
+  assert.equal(workspaces.onChange.mock.calls.length, 1);
 
-    await server.close();
-    assert.equal(listeners.size, 0);
-
-    resolveList([{ path: path.resolve("/repos/alpha"), label: "alpha" }]);
-    await assert.rejects(() => connectPromise, /closed or aborted/);
-    assert.equal(transportStarted, false);
-    assert.equal(listeners.size, 0);
-  }
+  await server.close();
+  assert.equal(unsubscribe.mock.calls.length, 1);
+  resolveList([{ path: path.resolve("/repos/alpha"), label: "alpha" }]);
+  await assert.rejects(connecting, /closed or aborted/);
+  assert.equal(start.mock.calls.length, 0);
+  assert.equal(unsubscribe.mock.calls.length, 1);
 });
 
 test("locales safely preserve $-patterns and ignore Object.prototype keys", async () => {
@@ -668,7 +613,7 @@ test("locales safely preserve $-patterns and ignore Object.prototype keys", asyn
       locale: "en-US",
       _meta: sessionMeta,
     });
-    const title = (dollarPrompt.result as { title: string }).title;
+    const title = approvalTitle(dollarPrompt.result);
     assert.ok(title.includes(dollarProduct) && title.includes(dollarWorkspaceName));
 
     for (const protoLocale of ["constructor", "toString", "valueOf", "hasOwnProperty-xx"]) {

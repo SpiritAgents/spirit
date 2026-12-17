@@ -2,34 +2,12 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
+import { createWebViewMock } from "../../test-fixtures/web-view.js";
 import { useElementPicker } from "./use-element-picker.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function createWebViewMock(): SpiritDesktopWebViewPageApi {
-  return {
-    viewId: "wv-1",
-    navigate: vi.fn(),
-    goBack: vi.fn(),
-    goForward: vi.fn(),
-    reload: vi.fn(),
-    getState: vi.fn(),
-    capture: vi.fn(async () => "data:image/png;base64,PICK"),
-    executeScript: vi.fn(async () => false),
-    insertCss: vi.fn(async () => "css-key-1"),
-    removeCss: vi.fn(async () => undefined),
-    openDevTools: vi.fn(),
-    closeDevTools: vi.fn(),
-    setInteractive: vi.fn(),
-    destroy: vi.fn(),
-    onEvent: vi.fn(() => () => undefined),
-    onNewWindow: vi.fn(() => () => undefined),
-    onDevToolsToggle: vi.fn(() => () => undefined),
-  };
-}
 
 test("useElementPicker exits on Escape even when cleanup fails", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);

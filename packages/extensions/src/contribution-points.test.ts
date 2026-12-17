@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, test } from "vitest";
+import { test } from "vitest";
+
+import {
+  createExtensionWorkspace,
+  writePreparedExtension,
+} from "./test-fixtures/prepared-extension.js";
 
 import {
   collectManifestContributionPointFileIcons,
@@ -12,19 +15,7 @@ import {
   type HostExtensionContributionPointEntry,
 } from "./index.js";
 
-const tempDirs: string[] = [];
-
-async function makeTempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-async function writePreparedExtension(
+async function writeContributionPackage(
   rootDir: string,
   options: {
     name: string;
@@ -38,59 +29,30 @@ async function writePreparedExtension(
     files?: Record<string, string>;
   },
 ): Promise<string> {
-  const dir = path.join(rootDir, options.name);
-  await mkdir(path.join(dir, ".spirit"), { recursive: true });
-  await writeFile(
-    path.join(dir, "package.json"),
-    `${JSON.stringify(
-      {
-        name: options.name,
-        version: options.version ?? "1.0.0",
-        type: "module",
-        ...(options.mainSource ? { main: "index.mjs" } : {}),
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
-  if (options.mainSource) {
-    await writeFile(path.join(dir, "index.mjs"), options.mainSource, "utf8");
-  }
-  for (const [relativePath, content] of Object.entries(options.files ?? {})) {
-    const target = path.join(dir, ...relativePath.split("/"));
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, content, "utf8");
-  }
-  const dump = {
-    schemaVersion: 1,
-    name: options.name,
-    version: options.version ?? "1.0.0",
-    sourceId: options.sourceId ?? "test",
-    defaultLocale: "en-US",
-    messages: options.messages,
-    displayName: { message: "metadata.displayName" },
-    description: { message: "metadata.description" },
-    manifest: {
-      supportedHosts: ["desktop", "cli"],
-      ...(options.activationEvents ? { activationEvents: options.activationEvents } : {}),
-      ...(options.contributionPoints ? { contributionPoints: options.contributionPoints } : {}),
-      ...(options.contributes ? { contributes: options.contributes } : {}),
-    },
-  };
-  await writeFile(
-    path.join(dir, ".spirit", "extension.json"),
-    `${JSON.stringify(dump, null, 2)}\n`,
-    "utf8",
-  );
-  return dir;
+  const {
+    name,
+    sourceId = "test",
+    version = "1.0.0",
+    messages,
+    mainSource,
+    files = {},
+    ...manifest
+  } = options;
+  return writePreparedExtension(path.join(rootDir, name), {
+    name,
+    sourceId,
+    version,
+    messages,
+    files,
+    ...(mainSource ? { mainCode: mainSource } : {}),
+    manifest: { supportedHosts: ["desktop", "cli"], ...manifest },
+  });
 }
 
 test("host parses, localizes, and re-localizes custom contribution points in isolation without declaring owner", async () => {
-  const spiritDataDir = await makeTempDir("spirit-cp-data-");
-  const pkgRoot = await makeTempDir("spirit-cp-pkg-");
+  const { spiritDataDir, preparedRoot: pkgRoot } = await createExtensionWorkspace();
 
-  const contributorDir = await writePreparedExtension(pkgRoot, {
+  const contributorDir = await writeContributionPackage(pkgRoot, {
     name: "alpha-contributor",
     messages: {
       "en-US": {
@@ -135,7 +97,6 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
     locale: () => activeLocale,
   });
 
-  // Declaring extension "workflow" is NOT installed; parsing still succeeds cleanly.
   await manager.installPreparedDirectory({ preparedDirectoryPath: contributorDir });
 
   const enListed = await manager.list();
@@ -173,11 +134,10 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
 });
 
 test("registry handles deterministic point collisions, shape mismatches, and live onDidChange notifications", async () => {
-  const spiritDataDir = await makeTempDir("spirit-cp-reg-");
-  const pkgRoot = await makeTempDir("spirit-cp-reg-pkg-");
+  const { spiritDataDir, preparedRoot: pkgRoot } = await createExtensionWorkspace();
   const warnings: string[] = [];
 
-  const ownerADir = await writePreparedExtension(pkgRoot, {
+  const ownerADir = await writeContributionPackage(pkgRoot, {
     name: "owner-a",
     messages: {
       "en-US": {
@@ -200,7 +160,7 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
     ],
   });
 
-  const ownerBDir = await writePreparedExtension(pkgRoot, {
+  const ownerBDir = await writeContributionPackage(pkgRoot, {
     name: "owner-b",
     messages: {
       "en-US": {
@@ -217,7 +177,7 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
     ],
   });
 
-  const contribDir = await writePreparedExtension(pkgRoot, {
+  const contribDir = await writeContributionPackage(pkgRoot, {
     name: "contrib-one",
     messages: {
       "en-US": {
@@ -254,7 +214,6 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
   await manager.installPreparedDirectory({ preparedDirectoryPath: ownerBDir });
   await manager.installPreparedDirectory({ preparedDirectoryPath: ownerADir });
 
-  // Deterministic winner: "test/owner-a" < "test/owner-b"
   const def = manager.contributionPoints.getDefinition("shared.triggers");
   assert.equal(def?.ownerExtensionId, "test/owner-a");
   assert.equal(def?.displayName, "A Triggers");
@@ -284,8 +243,7 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
   assert.equal(snapshots.length, 3);
   assert.equal(snapshots[2]?.length, 2);
 
-  // External install outside manager + refreshContributionPoints() -> fires onDidChange
-  const contribTwoDir = await writePreparedExtension(pkgRoot, {
+  const contribTwoDir = await writeContributionPackage(pkgRoot, {
     name: "contrib-two",
     messages: {
       "en-US": {
@@ -321,10 +279,9 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
 });
 
 test("runtime SpiritExtensionContext.contributionPoints exposes live registry and auto-cleans subscriptions on disable", async () => {
-  const spiritDataDir = await makeTempDir("spirit-cp-runtime-");
-  const pkgRoot = await makeTempDir("spirit-cp-runtime-pkg-");
+  const { spiritDataDir, preparedRoot: pkgRoot } = await createExtensionWorkspace();
 
-  const hostExtDir = await writePreparedExtension(pkgRoot, {
+  const hostExtDir = await writeContributionPackage(pkgRoot, {
     name: "host-ext",
     messages: {
       "en-US": {
@@ -351,7 +308,7 @@ test("runtime SpiritExtensionContext.contributionPoints exposes live registry an
     `,
   });
 
-  const peerExtDir = await writePreparedExtension(pkgRoot, {
+  const peerExtDir = await writeContributionPackage(pkgRoot, {
     name: "peer-ext",
     messages: {
       "en-US": {
@@ -504,10 +461,9 @@ test("parse rejects __proto__/constructor/prototype in custom payloads and colle
 });
 
 test("replacing or externally updating an activated extension aborts its lifecycle and stops leaked onDidChange listeners", async () => {
-  const spiritDataDir = await makeTempDir("spirit-cp-replace-");
-  const pkgRoot = await makeTempDir("spirit-cp-replace-pkg-");
+  const { spiritDataDir, preparedRoot: pkgRoot } = await createExtensionWorkspace();
 
-  const hostExtV1 = await writePreparedExtension(pkgRoot, {
+  const hostExtV1 = await writeContributionPackage(pkgRoot, {
     name: "host-ext",
     version: "1.0.0",
     messages: {
@@ -528,7 +484,7 @@ test("replacing or externally updating an activated extension aborts its lifecyc
     `,
   });
 
-  const peerExtDir = await writePreparedExtension(pkgRoot, {
+  const peerExtDir = await writeContributionPackage(pkgRoot, {
     name: "peer-ext",
     messages: {
       "en-US": {
@@ -561,7 +517,6 @@ test("replacing or externally updating an activated extension aborts its lifecyc
   await manager.installPreparedDirectory({ preparedDirectoryPath: peerExtDir });
   assert.equal(recorded.length, 0);
 
-  // Re-activate host-ext, then simulate an external update on disk followed by refreshContributionPoints().
   await manager.run({
     id: "test/host-ext",
     host: {

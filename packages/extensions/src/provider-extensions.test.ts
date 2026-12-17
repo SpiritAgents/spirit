@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 
-import { localizedTestFields } from "@spiritagent/extension-toolkit/test-localization";
+import {
+  createExtensionWorkspace,
+  writePreparedExtension,
+} from "./test-fixtures/prepared-extension.js";
 
 import { collectEnabledExtensionInstructionContributions } from "./extension-contributions.js";
 import {
@@ -13,104 +15,48 @@ import {
   installPreparedExtensionDirectory,
 } from "./extensions.js";
 
-async function writePreparedExtension(
-  dir: string,
-  options: {
-    sourceId?: string;
-    name: string;
-    version?: string;
-    displayName?: string;
-    messages?: Record<string, Record<string, unknown>>;
-    main?: string;
-    manifest: Record<string, unknown>;
-    files?: Record<string, string>;
-  },
-): Promise<void> {
-  await mkdir(path.join(dir, ".spirit"), { recursive: true });
-  await writeFile(
-    path.join(dir, "package.json"),
-    `${JSON.stringify(
-      {
-        name: options.name,
-        version: options.version ?? "1.0.0",
-        ...(options.main ? { main: options.main } : {}),
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
-  const baseLoc = localizedTestFields(options.displayName ?? options.name, "Test extension.");
-  const dump = {
-    schemaVersion: 1,
-    sourceId: options.sourceId ?? "personal",
-    name: options.name,
-    version: options.version ?? "1.0.0",
-    ...baseLoc,
-    ...(options.messages ? { messages: options.messages } : {}),
-    manifest: options.manifest,
-  };
-  await writeFile(
-    path.join(dir, ".spirit", "extension.json"),
-    `${JSON.stringify(dump, null, 2)}\n`,
-    "utf8",
-  );
-  for (const [relativePath, content] of Object.entries(options.files ?? {})) {
-    const target = path.join(dir, ...relativePath.split("/"));
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, content, "utf8");
-  }
-}
-
 test("listing extensions honors locale overrides and leaves the registry untouched", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-cache-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-cache-src-"));
-  try {
-    const pkgDir = path.join(preparedRoot, "locale-demo");
-    await writePreparedExtension(pkgDir, {
-      name: "locale-demo",
-      messages: {
-        "en-US": {
-          metadata: { displayName: "Demo EN", description: "English desc", keyword: "demo" },
-        },
-        "zh-Hans-CN": {
-          metadata: { displayName: "演示中文", description: "中文描述", keyword: "演示" },
-        },
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const pkgDir = path.join(preparedRoot, "locale-demo");
+  await writePreparedExtension(pkgDir, {
+    name: "locale-demo",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Demo EN", description: "English desc", keyword: "demo" },
       },
-      manifest: { supportedHosts: ["cli", "desktop"] },
-    });
+      "zh-Hans-CN": {
+        metadata: { displayName: "演示中文", description: "中文描述", keyword: "演示" },
+      },
+    },
+    manifest: { supportedHosts: ["cli", "desktop"] },
+  });
 
-    const manager = createHostExtensionManager({ spiritDataDir, locale: "en-US" });
-    await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
+  const manager = createHostExtensionManager({ spiritDataDir, locale: "en-US" });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
 
-    const paths = manager.getPaths();
-    const indexStatBefore = await stat(paths.extensionsIndexFile);
-    const indexContentBefore = await readFile(paths.extensionsIndexFile, "utf8");
+  const paths = manager.getPaths();
+  const indexStatBefore = await stat(paths.extensionsIndexFile);
+  const indexContentBefore = await readFile(paths.extensionsIndexFile, "utf8");
 
-    await manager.list();
-    const indexStatAfter = await stat(paths.extensionsIndexFile);
-    assert.equal(indexStatAfter.mtimeMs, indexStatBefore.mtimeMs);
-    assert.equal(await readFile(paths.extensionsIndexFile, "utf8"), indexContentBefore);
+  await manager.list();
+  const indexStatAfter = await stat(paths.extensionsIndexFile);
+  assert.equal(indexStatAfter.mtimeMs, indexStatBefore.mtimeMs);
+  assert.equal(await readFile(paths.extensionsIndexFile, "utf8"), indexContentBefore);
 
-    const zhList = await manager.list({ locale: "zh-Hans-CN" });
-    assert.equal(zhList[0]?.manifest.displayName, "演示中文");
-    const enItem = await manager.get("personal/locale-demo", { locale: "en-US" });
-    const zhItem = await manager.get("personal/locale-demo", { locale: "zh-Hans-CN" });
-    assert.equal(enItem?.manifest.displayName, "Demo EN");
-    assert.equal(zhItem?.manifest.displayName, "演示中文");
+  const zhList = await manager.list({ locale: "zh-Hans-CN" });
+  assert.equal(zhList[0]?.manifest.displayName, "演示中文");
+  const enItem = await manager.get("personal/locale-demo", { locale: "en-US" });
+  const zhItem = await manager.get("personal/locale-demo", { locale: "zh-Hans-CN" });
+  assert.equal(enItem?.manifest.displayName, "Demo EN");
+  assert.equal(zhItem?.manifest.displayName, "演示中文");
 
-    await manager.setEnabled("personal/locale-demo", false);
-    const afterToggle = await manager.list();
-    assert.equal(afterToggle[0]?.enabled, false);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
-  }
+  await manager.setEnabled("personal/locale-demo", false);
+  const afterToggle = await manager.list();
+  assert.equal(afterToggle[0]?.enabled, false);
 });
 
 test("dispatchExtensionEvent isolates per-extension errors and continues dispatching", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-event-iso-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-event-iso-src-"));
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
   const markerKey = "__spiritEventIsolationReceived";
   try {
     (globalThis as Record<string, unknown>)[markerKey] = [];
@@ -120,38 +66,32 @@ test("dispatchExtensionEvent isolates per-extension errors and continues dispatc
     await writePreparedExtension(brokenDir, {
       name: "a-broken",
       displayName: "A Broken",
-      main: "index.mjs",
       manifest: {
         supportedHosts: ["cli", "desktop"],
         activationEvents: ["onSessionOpened"],
       },
-      files: {
-        "index.mjs": `export function activate() {
+      mainCode: `export function activate() {
           return {
             onEvent() {
               throw new Error("boom from broken extension");
             },
           };
         }\n`,
-      },
     });
     await writePreparedExtension(healthyDir, {
       name: "b-healthy",
       displayName: "B Healthy",
-      main: "index.mjs",
       manifest: {
         supportedHosts: ["cli", "desktop"],
         activationEvents: ["onSessionOpened"],
       },
-      files: {
-        "index.mjs": `export function activate() {
+      mainCode: `export function activate() {
           return {
             onEvent(event) {
               globalThis.${markerKey}.push(event.type);
             },
           };
         }\n`,
-      },
     });
 
     const manager = createHostExtensionManager({ spiritDataDir });
@@ -175,227 +115,217 @@ test("dispatchExtensionEvent isolates per-extension errors and continues dispatc
     assert.deepEqual((globalThis as Record<string, unknown>)[markerKey], ["onSessionOpened"]);
   } finally {
     delete (globalThis as Record<string, unknown>)[markerKey];
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
   }
 });
 
 test("contributes.providers parses provider declarations, validates constraints, and supports provider-instance auth", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-provider-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-provider-src-"));
-  try {
-    const providerMessages = {
-      "en-US": {
-        metadata: {
-          displayName: "Demo Provider",
-          description: "Provider ext.",
-          keyword: "provider",
-        },
-        provider: {
-          displayName: "Demo AI",
-          apiKeyLabel: "API Key",
-          apiKeyDesc: "Enter your API key.",
-          apiKeyPlaceholder: "sk-...",
-          regionLabel: "Region",
-          regionUs: "US",
-          regionEu: "EU",
-        },
-        auth: { oauth: { displayName: "OAuth Sign In" } },
-        views: { setup: { title: "Provider Setup" } },
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const providerMessages = {
+    "en-US": {
+      metadata: {
+        displayName: "Demo Provider",
+        description: "Provider ext.",
+        keyword: "provider",
       },
-    };
+      provider: {
+        displayName: "Demo AI",
+        apiKeyLabel: "API Key",
+        apiKeyDesc: "Enter your API key.",
+        apiKeyPlaceholder: "sk-...",
+        regionLabel: "Region",
+        regionUs: "US",
+        regionEu: "EU",
+      },
+      auth: { oauth: { displayName: "OAuth Sign In" } },
+      views: { setup: { title: "Provider Setup" } },
+    },
+  };
 
-    const validManifest = {
-      supportedHosts: ["cli", "desktop"],
-      requestedCapabilities: ["provider", "ui"],
-      contributes: {
-        authorizations: [
-          {
-            id: "oauth",
-            displayName: { message: "auth.oauth.displayName" },
-            action: "authorize",
-            scope: "provider-instance",
-            secretSlots: [],
+  const validManifest = {
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["provider", "ui"],
+    contributes: {
+      authorizations: [
+        {
+          id: "oauth",
+          displayName: { message: "auth.oauth.displayName" },
+          action: "authorize",
+          scope: "provider-instance",
+          secretSlots: [],
+        },
+      ],
+      ui: {
+        views: [{ id: "setup", path: "ui/setup.html", title: { message: "views.setup.title" } }],
+      },
+      providers: [
+        {
+          id: "demo-ai",
+          displayName: { message: "provider.displayName" },
+          icon: { type: "file", path: "icon.svg", monochrome: true },
+          featured: true,
+          capabilities: ["chat", "jsonSchema", "catalog"],
+          models: { catalog: true, manual: true },
+          credentialSlots: [{ key: "apiKey", envHint: "DEMO_API_KEY", required: true }],
+          configSchema: {
+            type: "object",
+            properties: { region: { type: "string", enum: ["us", "eu"] } },
+            additionalProperties: false,
           },
-        ],
-        ui: {
-          views: [{ id: "setup", path: "ui/setup.html", title: { message: "views.setup.title" } }],
-        },
-        providers: [
-          {
-            id: "demo-ai",
-            displayName: { message: "provider.displayName" },
-            icon: { type: "file", path: "icon.svg", monochrome: true },
-            featured: true,
-            capabilities: ["chat", "jsonSchema", "catalog"],
-            models: { catalog: true, manual: true },
-            credentialSlots: [{ key: "apiKey", envHint: "DEMO_API_KEY", required: true }],
-            configSchema: {
-              type: "object",
-              properties: { region: { type: "string", enum: ["us", "eu"] } },
-              additionalProperties: false,
-            },
-            connectForm: {
-              fields: [
-                {
-                  key: "apiKey",
-                  kind: "secret",
-                  target: "credential",
-                  label: { message: "provider.apiKeyLabel" },
-                  description: { message: "provider.apiKeyDesc" },
-                  placeholder: { message: "provider.apiKeyPlaceholder" },
-                  required: true,
-                  envHint: "DEMO_API_KEY",
-                },
-                {
-                  key: "region",
-                  kind: "select",
-                  target: "config",
-                  label: { message: "provider.regionLabel" },
-                  default: "us",
-                  options: [
-                    { value: "us", label: { message: "provider.regionUs" } },
-                    { value: "eu", label: { message: "provider.regionEu" } },
-                  ],
-                },
-              ],
-            },
-            authorization: "oauth",
-            setupView: "setup",
-            catalogTtl: 3600,
+          connectForm: {
+            fields: [
+              {
+                key: "apiKey",
+                kind: "secret",
+                target: "credential",
+                label: { message: "provider.apiKeyLabel" },
+                description: { message: "provider.apiKeyDesc" },
+                placeholder: { message: "provider.apiKeyPlaceholder" },
+                required: true,
+                envHint: "DEMO_API_KEY",
+              },
+              {
+                key: "region",
+                kind: "select",
+                target: "config",
+                label: { message: "provider.regionLabel" },
+                default: "us",
+                options: [
+                  { value: "us", label: { message: "provider.regionUs" } },
+                  { value: "eu", label: { message: "provider.regionEu" } },
+                ],
+              },
+            ],
           },
-        ],
-      },
-    };
+          authorization: "oauth",
+          setupView: "setup",
+          catalogTtl: 3600,
+        },
+      ],
+    },
+  };
 
-    const validDir = path.join(preparedRoot, "valid-provider");
-    await writePreparedExtension(validDir, {
-      name: "valid-provider",
-      messages: providerMessages,
-      manifest: validManifest,
-      files: {
-        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-        "ui/setup.html": "<!doctype html><html></html>",
-      },
-    });
+  const validDir = path.join(preparedRoot, "valid-provider");
+  await writePreparedExtension(validDir, {
+    name: "valid-provider",
+    messages: providerMessages,
+    manifest: validManifest,
+    files: {
+      "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      "ui/setup.html": "<!doctype html><html></html>",
+    },
+  });
 
-    const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir },
-      { preparedDirectoryPath: validDir },
-    );
-    const provider = installed.manifest.contributes?.providers?.[0];
-    assert.ok(provider);
-    assert.equal(provider.id, "demo-ai");
-    assert.equal(provider.displayName, "Demo AI");
-    assert.equal(provider.featured, true);
-    assert.deepEqual(provider.capabilities, ["chat", "jsonSchema", "catalog"]);
-    assert.deepEqual(provider.models, { catalog: true, manual: true });
-    assert.equal(provider.connectForm.fields[0]?.label, "API Key");
-    assert.equal(provider.connectForm.fields[1]?.options?.[0]?.label, "US");
-    assert.equal(provider.authorization, "oauth");
-    assert.equal(provider.setupView, "setup");
-    assert.equal(provider.catalogTtl, 3600);
+  const installed = await installPreparedExtensionDirectory(
+    { spiritDataDir },
+    { preparedDirectoryPath: validDir },
+  );
+  const provider = installed.manifest.contributes?.providers?.[0];
+  assert.ok(provider);
+  assert.equal(provider.id, "demo-ai");
+  assert.equal(provider.displayName, "Demo AI");
+  assert.equal(provider.featured, true);
+  assert.deepEqual(provider.capabilities, ["chat", "jsonSchema", "catalog"]);
+  assert.deepEqual(provider.models, { catalog: true, manual: true });
+  assert.equal(provider.connectForm.fields[0]?.label, "API Key");
+  assert.equal(provider.connectForm.fields[1]?.options?.[0]?.label, "US");
+  assert.equal(provider.authorization, "oauth");
+  assert.equal(provider.setupView, "setup");
+  assert.equal(provider.catalogTtl, 3600);
 
-    const startupDir = path.join(preparedRoot, "startup-provider");
-    await writePreparedExtension(startupDir, {
-      name: "startup-provider",
-      messages: providerMessages,
-      manifest: { ...validManifest, activationEvents: ["onStartup"] },
-    });
-    await assert.rejects(
-      () =>
-        installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: startupDir }),
-      /Provider extensions must not declare "onStartup"/,
-    );
+  const startupDir = path.join(preparedRoot, "startup-provider");
+  await writePreparedExtension(startupDir, {
+    name: "startup-provider",
+    messages: providerMessages,
+    manifest: { ...validManifest, activationEvents: ["onStartup"] },
+  });
+  await assert.rejects(
+    () =>
+      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: startupDir }),
+    /Provider extensions must not declare "onStartup"/,
+  );
 
-    const badViewDir = path.join(preparedRoot, "bad-view-provider");
-    const badViewManifest = structuredClone(validManifest);
-    badViewManifest.contributes.providers[0]!.setupView = "missing-view";
-    await writePreparedExtension(badViewDir, {
-      name: "bad-view-provider",
-      messages: providerMessages,
-      manifest: badViewManifest,
-    });
-    await assert.rejects(
-      () =>
-        installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badViewDir }),
-      /setupView references an undeclared view/,
-    );
+  const badViewDir = path.join(preparedRoot, "bad-view-provider");
+  const badViewManifest = structuredClone(validManifest);
+  badViewManifest.contributes.providers[0]!.setupView = "missing-view";
+  await writePreparedExtension(badViewDir, {
+    name: "bad-view-provider",
+    messages: providerMessages,
+    manifest: badViewManifest,
+  });
+  await assert.rejects(
+    () =>
+      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badViewDir }),
+    /setupView references an undeclared view/,
+  );
 
-    const badAuthScopeDir = path.join(preparedRoot, "bad-auth-scope");
-    const badAuthManifest = structuredClone(validManifest);
-    badAuthManifest.requestedCapabilities.push("secret-storage");
-    (badAuthManifest as Record<string, unknown>).secretSlots = ["token"];
-    badAuthManifest.contributes.authorizations[0] = {
-      id: "oauth",
-      displayName: { message: "auth.oauth.displayName" },
-      action: "authorize",
-      scope: "extension" as "provider-instance",
-      secretSlots: ["token"] as never[],
-    };
-    await writePreparedExtension(badAuthScopeDir, {
-      name: "bad-auth-scope",
-      messages: providerMessages,
-      manifest: badAuthManifest,
-    });
-    await assert.rejects(
-      () =>
-        installPreparedExtensionDirectory(
-          { spiritDataDir },
-          { preparedDirectoryPath: badAuthScopeDir },
-        ),
-      /must declare scope "provider-instance"/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
-  }
+  const badAuthScopeDir = path.join(preparedRoot, "bad-auth-scope");
+  const badAuthManifest = structuredClone(validManifest);
+  badAuthManifest.requestedCapabilities.push("secret-storage");
+  (badAuthManifest as Record<string, unknown>).secretSlots = ["token"];
+  badAuthManifest.contributes.authorizations[0] = {
+    id: "oauth",
+    displayName: { message: "auth.oauth.displayName" },
+    action: "authorize",
+    scope: "extension" as "provider-instance",
+    secretSlots: ["token"] as never[],
+  };
+  await writePreparedExtension(badAuthScopeDir, {
+    name: "bad-auth-scope",
+    messages: providerMessages,
+    manifest: badAuthManifest,
+  });
+  await assert.rejects(
+    () =>
+      installPreparedExtensionDirectory(
+        { spiritDataDir },
+        { preparedDirectoryPath: badAuthScopeDir },
+      ),
+    /must declare scope "provider-instance"/,
+  );
 });
 
 test("requiresProviderInstance gates both hosted MCP targets and instruction contributions, and forwards providerInstances", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-mcp-gate-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-mcp-gate-src-"));
-  try {
-    const pkgDir = path.join(preparedRoot, "provider-mcp");
-    await writePreparedExtension(pkgDir, {
-      name: "provider-mcp",
-      main: "index.mjs",
-      messages: {
-        "en-US": {
-          metadata: { displayName: "Provider MCP", description: "Gated MCP.", keyword: "mcp" },
-          mcp: {
-            search: { displayName: "Provider Search" },
-            open: { displayName: "Always On" },
-          },
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const pkgDir = path.join(preparedRoot, "provider-mcp");
+  await writePreparedExtension(pkgDir, {
+    name: "provider-mcp",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Provider MCP", description: "Gated MCP.", keyword: "mcp" },
+        mcp: {
+          search: { displayName: "Provider Search" },
+          open: { displayName: "Always On" },
         },
       },
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        requestedCapabilities: ["mcp"],
-        contributes: {
-          mcp: [
-            {
-              name: "search",
-              displayName: { message: "mcp.search.displayName" },
-              transport: "extension",
-              requiresProviderInstance: "demo-ai",
-            },
-            {
-              name: "open",
-              displayName: { message: "mcp.open.displayName" },
-              transport: "extension",
-            },
-          ],
-        },
-      },
-      files: {
-        "mcp.json": JSON.stringify({
-          servers: {
-            search: { transport: { type: "extension" } },
-            open: { transport: { type: "extension" } },
+    },
+    manifest: {
+      supportedHosts: ["cli", "desktop"],
+      requestedCapabilities: ["mcp"],
+      contributes: {
+        mcp: [
+          {
+            name: "search",
+            displayName: { message: "mcp.search.displayName" },
+            transport: "extension",
+            requiresProviderInstance: "demo-ai",
           },
-        }),
-        "index.mjs": `export function activate() {
+          {
+            name: "open",
+            displayName: { message: "mcp.open.displayName" },
+            transport: "extension",
+          },
+        ],
+      },
+    },
+    files: {
+      "mcp.json": JSON.stringify({
+        servers: {
+          search: { transport: { type: "extension" } },
+          open: { transport: { type: "extension" } },
+        },
+      }),
+    },
+    mainCode: `export function activate() {
           return {
             mcpServers: {
               search: ({ providerInstances }) => ({
@@ -410,138 +340,99 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
             },
           };
         }\n`,
-      },
-    });
+  });
 
-    const manager = createHostExtensionManager({ spiritDataDir });
-    const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
-    const list = await manager.list();
+  const manager = createHostExtensionManager({ spiritDataDir });
+  const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
+  const list = await manager.list();
 
-    assert.deepEqual(collectHostedMcpServerTargets(list), [
+  assert.deepEqual(collectHostedMcpServerTargets(list), [
+    { extensionId: installed.id, server: "open" },
+  ]);
+  const contribUnconfigured = await collectEnabledExtensionInstructionContributions(list);
+  assert.deepEqual(Object.keys(contribUnconfigured.mcp.servers), ["open"]);
+
+  const predicate = (extId: string, providerId: string) =>
+    extId === installed.id && providerId === "demo-ai";
+  assert.deepEqual(
+    collectHostedMcpServerTargets(list, { isProviderInstanceConfigured: predicate }),
+    [
+      { extensionId: installed.id, server: "search" },
       { extensionId: installed.id, server: "open" },
-    ]);
-    const contribUnconfigured = await collectEnabledExtensionInstructionContributions(list);
-    assert.deepEqual(Object.keys(contribUnconfigured.mcp.servers), ["open"]);
+    ],
+  );
+  const contribConfigured = await collectEnabledExtensionInstructionContributions(list, undefined, {
+    isProviderInstanceConfigured: predicate,
+  });
+  assert.deepEqual(Object.keys(contribConfigured.mcp.servers).sort(), ["open", "search"]);
 
-    const predicate = (extId: string, providerId: string) =>
-      extId === installed.id && providerId === "demo-ai";
-    assert.deepEqual(
-      collectHostedMcpServerTargets(list, { isProviderInstanceConfigured: predicate }),
-      [
-        { extensionId: installed.id, server: "search" },
-        { extensionId: installed.id, server: "open" },
-      ],
-    );
-    const contribConfigured = await collectEnabledExtensionInstructionContributions(
-      list,
-      undefined,
-      { isProviderInstanceConfigured: predicate },
-    );
-    assert.deepEqual(Object.keys(contribConfigured.mcp.servers).sort(), ["open", "search"]);
-
-    const accessor = {
-      async listInstances() {
-        return [{ instanceId: "inst-1", provider: "demo-provider", config: {} }];
-      },
-      async getInstanceConfig() {
-        return {};
-      },
-      async getCredential() {
-        return undefined;
-      },
-    };
-    const created = (await manager.createMcpServer({
-      extensionId: installed.id,
-      server: "search",
-      host: {},
-      providerInstances: accessor,
-    })) as unknown as { providerInstances: unknown };
-    assert.equal(created.providerInstances, accessor);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
-  }
+  const accessor = {
+    async listInstances() {
+      return [{ instanceId: "inst-1", provider: "demo-provider", config: {} }];
+    },
+    async getInstanceConfig() {
+      return {};
+    },
+    async getCredential() {
+      return undefined;
+    },
+  };
+  const created = (await manager.createMcpServer({
+    extensionId: installed.id,
+    server: "search",
+    host: {},
+    providerInstances: accessor,
+  })) as unknown as { providerInstances: unknown };
+  assert.equal(created.providerInstances, accessor);
 });
 
 test("contributes.providers rejects malformed configSchema properties and required arrays", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-schema-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-schema-src-"));
-  try {
-    const messages = {
-      "en-US": {
-        metadata: { displayName: "Demo", description: "Demo.", keyword: "demo" },
-        provider: { displayName: "Demo AI" },
-      },
-    };
-    const makeManifest = (configSchema: unknown) => ({
-      supportedHosts: ["cli", "desktop"],
-      requestedCapabilities: ["provider"],
-      contributes: {
-        providers: [
-          {
-            id: "demo-ai",
-            displayName: { message: "provider.displayName" },
-            icon: { type: "file", path: "icon.svg" },
-            capabilities: ["chat"],
-            models: { catalog: false, manual: true },
-            credentialSlots: [],
-            configSchema,
-            connectForm: { fields: [] },
-          },
-        ],
-      },
-    });
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const messages = {
+    "en-US": {
+      metadata: { displayName: "Demo", description: "Demo.", keyword: "demo" },
+      provider: { displayName: "Demo AI" },
+    },
+  };
+  const makeManifest = (configSchema: unknown) => ({
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["provider"],
+    contributes: {
+      providers: [
+        {
+          id: "demo-ai",
+          displayName: { message: "provider.displayName" },
+          icon: { type: "file", path: "icon.svg" },
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [],
+          configSchema,
+          connectForm: { fields: [] },
+        },
+      ],
+    },
+  });
 
-    const badPropsDir = path.join(preparedRoot, "bad-props");
-    await writePreparedExtension(badPropsDir, {
-      name: "bad-props",
-      messages,
-      manifest: makeManifest({
-        type: "object",
-        properties: { baseUrl: { type: "not-a-type" } },
-      }),
-      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
-    });
-    await assert.rejects(
-      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badPropsDir }),
+  for (const [schema, error] of [
+    [
+      { properties: { baseUrl: { type: "not-a-type" } } },
       /configSchema\.properties\.baseUrl\.type/,
-    );
-
-    const badReqDir = path.join(preparedRoot, "bad-req");
-    await writePreparedExtension(badReqDir, {
-      name: "bad-req",
-      messages,
-      manifest: makeManifest({
-        type: "object",
-        properties: { baseUrl: { type: "string", format: "url" } },
-        required: [123],
-      }),
-      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
-    });
-    await assert.rejects(
-      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badReqDir }),
+    ],
+    [
+      { properties: { baseUrl: { type: "string", format: "url" } }, required: [123] },
       /configSchema\.required\[0\]/,
-    );
-
-    const protoPropsDir = path.join(preparedRoot, "proto-props");
-    await writePreparedExtension(protoPropsDir, {
-      name: "proto-props",
+    ],
+    [{ properties: { ["__proto__"]: { type: "string" } } }, /forbidden key/],
+  ] as const) {
+    await writePreparedExtension(preparedRoot, {
+      name: "bad-schema",
       messages,
-      manifest: makeManifest({
-        type: "object",
-        properties: JSON.parse('{"__proto__":{"type":"string"}}') as unknown,
-      }),
+      manifest: makeManifest({ type: "object", ...schema }),
       files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
     });
     await assert.rejects(
-      installPreparedExtensionDirectory(
-        { spiritDataDir },
-        { preparedDirectoryPath: protoPropsDir },
-      ),
-      /forbidden key/,
+      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: preparedRoot }),
+      error,
     );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
   }
 });

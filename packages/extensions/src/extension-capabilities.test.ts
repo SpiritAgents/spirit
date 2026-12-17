@@ -1,26 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, test } from "vitest";
+import { test } from "vitest";
+
+import {
+  createExtensionWorkspace,
+  writePreparedExtension,
+} from "./test-fixtures/prepared-extension.js";
 
 import { product } from "@spiritagent/product";
 import { collectEnabledExtensionInstructionContributions } from "./extension-contributions.js";
 import { createHostExtensionManager } from "./extensions.js";
-
-const tempDirs: string[] = [];
-
-function createTempDir(prefix: string): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
-});
 
 async function installTestExtension(
   manager: ReturnType<typeof createHostExtensionManager>,
@@ -31,26 +19,20 @@ async function installTestExtension(
     mainCode: string;
   },
 ) {
-  const stageDir = createTempDir(`spirit-ext-${options.name}-`);
-  mkdirSync(path.join(stageDir, ".spirit"), { recursive: true });
-  writeFileSync(
-    path.join(stageDir, "package.json"),
-    JSON.stringify({
-      name: `@test/${options.name}`,
-      version: "1.0.0",
-      type: "module",
-      main: "index.mjs",
-    }),
-    "utf8",
-  );
-  writeFileSync(path.join(stageDir, "index.mjs"), options.mainCode, "utf8");
-  const transport = options.mcpTransport ?? "extension";
-  if (options.requestedCapabilities.includes("mcp")) {
-    writeFileSync(
-      path.join(stageDir, "mcp.json"),
-      JSON.stringify({
+  const { preparedRoot: stageDir } = await createExtensionWorkspace();
+  const { name, requestedCapabilities, mainCode, mcpTransport: transport = "extension" } = options;
+  await writePreparedExtension(stageDir, {
+    name,
+    mainCode,
+    manifest: {
+      supportedHosts: ["desktop", "cli"],
+      requestedCapabilities,
+      contributes: { mcp: [{ name, displayName: name, transport }] },
+    },
+    files: {
+      "mcp.json": JSON.stringify({
         servers: {
-          [options.name]: {
+          [name]: {
             transport:
               transport === "extension"
                 ? { type: "extension" }
@@ -58,51 +40,13 @@ async function installTestExtension(
           },
         },
       }),
-      "utf8",
-    );
-  }
-  writeFileSync(
-    path.join(stageDir, ".spirit", "extension.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      sourceId: "personal",
-      name: options.name,
-      version: "1.0.0",
-      defaultLocale: "en-US",
-      messages: {
-        "en-US": {
-          displayName: options.name,
-          description: "Test extension.",
-          mcpDisplayName: options.name,
-        },
-      },
-      displayName: { message: "displayName" },
-      description: { message: "description" },
-      manifest: {
-        supportedHosts: ["desktop", "cli"],
-        requestedCapabilities: options.requestedCapabilities,
-        ...(options.requestedCapabilities.includes("mcp")
-          ? {
-              contributes: {
-                mcp: [
-                  {
-                    name: options.name,
-                    displayName: { message: "mcpDisplayName" },
-                    transport,
-                  },
-                ],
-              },
-            }
-          : {}),
-      },
-    }),
-    "utf8",
-  );
+    },
+  });
   return manager.installPreparedDirectory({ preparedDirectoryPath: stageDir });
 }
 
 test("gates host.workspaces and host.sessions by requestedCapabilities and injects product + live locale", async () => {
-  const spiritDataDir = createTempDir("spirit-ext-cap-data-");
+  const { spiritDataDir } = await createExtensionWorkspace();
   let currentLocale = "en-US";
   const manager = createHostExtensionManager({
     spiritDataDir,
@@ -228,7 +172,7 @@ test("gates host.workspaces and host.sessions by requestedCapabilities and injec
 });
 
 test("strips forExtension from extension-facing host objects so undeclared extensions cannot bypass capability guards", async () => {
-  const spiritDataDir = createTempDir("spirit-ext-strip-for-ext-");
+  const { spiritDataDir } = await createExtensionWorkspace();
   const manager = createHostExtensionManager({ spiritDataDir });
 
   const unauthorized = await installTestExtension(manager, {

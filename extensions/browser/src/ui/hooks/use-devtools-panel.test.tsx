@@ -3,7 +3,7 @@
 import { StrictMode, type PointerEvent, type ReactNode } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
+import { createWebViewMock } from "../../test-fixtures/web-view.js";
 import { useDevtoolsPanel } from "./use-devtools-panel.js";
 
 let resizeObserverInstances = 0;
@@ -28,28 +28,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-
-function createWebViewMock(): SpiritDesktopWebViewPageApi {
-  return {
-    viewId: "wv-1",
-    navigate: vi.fn(),
-    goBack: vi.fn(),
-    goForward: vi.fn(),
-    reload: vi.fn(),
-    getState: vi.fn(),
-    capture: vi.fn(),
-    executeScript: vi.fn(),
-    insertCss: vi.fn(),
-    removeCss: vi.fn(),
-    openDevTools: vi.fn(async () => undefined),
-    closeDevTools: vi.fn(async () => undefined),
-    setInteractive: vi.fn(),
-    destroy: vi.fn(),
-    onEvent: vi.fn(() => () => undefined),
-    onNewWindow: vi.fn(() => () => undefined),
-    onDevToolsToggle: vi.fn(() => () => undefined),
-  };
-}
 
 test("useDevtoolsPanel resets open state if opening DevTools fails", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
