@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, ALIBABA_PROVIDER_ID } from "./extension.js";
 import {
@@ -12,66 +12,18 @@ import {
   resolveAlibabaBaseUrl,
 } from "./endpoints.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-dashscope-test" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "alibaba",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("alibaba provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/compatible-mode/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "alibaba",
+    "/compatible-mode/v1",
+    "sk-dashscope-test",
+  );
 
   it("injects enable_search and enable_code_interpreter on agent turns via @ai-sdk/alibaba", async () => {
     let seenBody: Record<string, unknown> | undefined;
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/compatible-mode/v1/chat/completions" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        seenBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        seenBody = (await readJson(req)) as Record<string, unknown>;
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `data: ${JSON.stringify({
@@ -129,11 +81,7 @@ describe("alibaba provider extension", () => {
   it("applies DashScope cache_control breakpoints on multi-turn chat and skips them on code-completion", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      capturedBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      capturedBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `data: ${JSON.stringify({

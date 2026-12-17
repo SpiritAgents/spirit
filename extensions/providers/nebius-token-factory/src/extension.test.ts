@@ -1,64 +1,18 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
+import type { ProviderInstance } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, NEBIUS_PROVIDER_ID } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "nebius-test-key" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "nebius-token-factory",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("nebius-token-factory provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "nebius-token-factory",
+    "/v1",
+    "nebius-test-key",
+  );
 
   it("queries /models?verbose=true, filters non-chat roles, and streams chat and responses", async () => {
     const { baseUrl } = await startServer((req, res) => {
@@ -191,12 +145,8 @@ describe("nebius-token-factory provider extension", () => {
   it("forces reasoning on Responses for non-bare-OpenAI model IDs when effort is requested", async () => {
     const responsesBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
       if (req.url === "/v1/responses" && req.method === "POST") {
-        responsesBodies.push(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-        );
+        responsesBodies.push((await readJson(req)) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `event: response.completed\ndata: ${JSON.stringify({

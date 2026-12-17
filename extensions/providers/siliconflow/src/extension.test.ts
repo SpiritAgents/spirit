@@ -1,76 +1,13 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderAssetRef,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { createSiliconFlowInstance } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-sf-test" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "siliconflow",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("siliconflow provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("siliconflow", "/v1", "sk-sf-test");
 
   it("merges 3-query catalog, streams chat, and runs siliconflow image & video generation", async () => {
     let statusCalls = 0;
@@ -79,8 +16,6 @@ describe("siliconflow provider extension", () => {
     let serverBaseUrl = "";
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
       if (url.pathname === "/v1/models" && req.method === "GET") {
@@ -172,12 +107,12 @@ describe("siliconflow provider extension", () => {
     });
     serverBaseUrl = baseUrl;
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const instance = createSiliconFlowInstance(
       createTestContext(
         { site: "intl", protocol: "chat-completions", baseUrl },
         { apiKey: "sk-sf" },
-        savedAssets,
+        { savedAssets },
       ),
       { videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 } },
     );

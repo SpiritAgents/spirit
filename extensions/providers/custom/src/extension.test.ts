@@ -1,64 +1,13 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, CUSTOM_PROVIDER_ID, parseCustomHeadersJson } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "custom-test",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("custom provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(async () => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("custom-test", "/v1");
 
   it("streams chat over chat-completions with custom headers and provides model-knowledge hints", async () => {
     const seenHeaders: Record<string, string | string[] | undefined>[] = [];

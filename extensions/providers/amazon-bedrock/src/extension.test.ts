@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
+import { text as readBody } from "node:stream/consumers";
 import { BedrockClient } from "@aws-sdk/client-bedrock";
 import { afterEach, describe, it, vi } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import {
   applyBedrockPromptCacheMarkers,
   bedrockSupportsPromptCaching,
@@ -77,68 +73,19 @@ function encodeAwsEventStreamFrame(eventType: string, payloadObj: Record<string,
   return Buffer.concat([withoutMessageCrc, messageCrc]);
 }
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "amazon-bedrock",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("amazon-bedrock provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
+  const { startServer, createTestContext } = providerFixture("amazon-bedrock", "");
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.restoreAllMocks();
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
   });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}` };
-  }
 
   it("streams Bedrock Converse with cachePoint and AI SDK v7 incremental tool-input previews", async () => {
     let seenBody: Record<string, unknown> | undefined;
     let seenAuthHeader: string | undefined;
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const raw = Buffer.concat(chunks).toString("utf8");
+      const raw = await readBody(req);
 
       if (req.url?.includes("/converse-stream") && req.method === "POST") {
         seenAuthHeader = req.headers.authorization;

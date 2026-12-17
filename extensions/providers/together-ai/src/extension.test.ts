@@ -1,76 +1,14 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderAssetRef,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { createTogetherInstance } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "tgp_v1_test" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "together-ai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("together-ai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("together-ai", "/v1", "tgp_v1_test");
 
   it("streams chat, generates images & v2 videos, and parses Together catalog", async () => {
     const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
@@ -80,9 +18,7 @@ describe("together-ai provider extension", () => {
     let origin = "";
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
 
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -175,9 +111,9 @@ describe("together-ai provider extension", () => {
     });
     origin = new URL(baseUrl).origin;
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const instance = createTogetherInstance(
-      createTestContext({ baseUrl }, { apiKey: "tgp_v1_live" }, savedAssets),
+      createTestContext({ baseUrl }, { apiKey: "tgp_v1_live" }, { savedAssets }),
       { videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 } },
     );
 

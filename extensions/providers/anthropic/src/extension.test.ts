@@ -1,73 +1,21 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson, text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, ANTHROPIC_PROVIDER_ID, parseAnthropicCatalogPayload } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-ant-test" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "anthropic",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("anthropic provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("anthropic", "/v1", "sk-ant-test");
 
   it("streams Messages with optional web_search tool and lists paginated models", async () => {
     const messageBodies: Array<Record<string, unknown>> = [];
     const seenHeaders: Array<Record<string, string | string[] | undefined>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const rawBody = await readBody(req);
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
       if (url.pathname === "/v1/models" && req.method === "GET") {
@@ -214,11 +162,7 @@ describe("anthropic provider extension", () => {
   it("omits web_search when disabled and parses catalog payload", async () => {
     const messageBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      messageBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      messageBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `event: message_start\ndata: ${JSON.stringify({
@@ -274,11 +218,7 @@ describe("anthropic provider extension", () => {
     const capturedBetas: Array<string | string[] | undefined> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      capturedBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      capturedBodies.push((await readJson(req)) as Record<string, unknown>);
       capturedBetas.push(req.headers["anthropic-beta"]);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(

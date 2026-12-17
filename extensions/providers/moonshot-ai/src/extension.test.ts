@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson, text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 import { uploadMoonshotAsset } from "@spiritagent/provider/presets/moonshot-files";
 
 import {
@@ -18,63 +19,12 @@ import {
   MOONSHOT_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-moonshot-test" },
-  assetBytes: Record<string, { bytes: Uint8Array; mimeType: string; filename?: string }> = {},
-): ProviderInstanceContext {
-  return {
-    instanceId: "moonshot-ai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read(ref) {
-        const found = assetBytes[ref.id];
-        if (!found) {
-          throw new Error(`Missing asset ${ref.id}`);
-        }
-        return found;
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("moonshot-ai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "moonshot-ai",
+    "/v1",
+    "sk-moonshot-test",
+  );
 
   it("parses Moonshot catalog with modalities, context length, and model-knowledge rules", async () => {
     const profiles = parseMoonshotCatalogPayload({
@@ -115,9 +65,7 @@ describe("moonshot-ai provider extension", () => {
   it("clears invalid reasoningEffort on code-completion/medium effort and preserves video mimeType", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+      const body = await readBody(req);
 
       if (req.url === "/v1/files" && req.method === "POST") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -155,10 +103,12 @@ describe("moonshot-ai provider extension", () => {
       { site: "intl", baseUrl },
       { apiKey: "sk-ms-key" },
       {
-        "vid-no-part-mime": {
-          bytes: new Uint8Array([1, 2, 3, 4]),
-          mimeType: "video/mp4",
-          filename: "clip.mp4",
+        assets: {
+          "vid-no-part-mime": {
+            bytes: new Uint8Array([1, 2, 3, 4]),
+            mimeType: "video/mp4",
+            filename: "clip.mp4",
+          },
         },
       },
     );
@@ -242,9 +192,7 @@ describe("moonshot-ai provider extension", () => {
     let uploadedBody = "";
     let uploadedAuth = "";
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+      const body = await readBody(req);
 
       if (req.url === "/v1/files" && req.method === "POST") {
         uploadedAuth = String(req.headers.authorization ?? "");
@@ -283,10 +231,12 @@ describe("moonshot-ai provider extension", () => {
       { site: "intl", baseUrl },
       { apiKey: "sk-ms-key" },
       {
-        "vid-1": {
-          bytes: new Uint8Array([1, 2, 3, 4]),
-          mimeType: "video/mp4",
-          filename: "clip.mp4",
+        assets: {
+          "vid-1": {
+            bytes: new Uint8Array([1, 2, 3, 4]),
+            mimeType: "video/mp4",
+            filename: "clip.mp4",
+          },
         },
       },
     );
@@ -332,9 +282,7 @@ describe("moonshot-ai provider extension", () => {
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/v1/tools/search_pro" && req.method === "POST") {
         seenAuth = req.headers.authorization;
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        seenBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        seenBody = (await readJson(req)) as Record<string, unknown>;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({

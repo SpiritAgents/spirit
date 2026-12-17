@@ -1,68 +1,14 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstance,
-  type ProviderInstanceContext,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderInstance } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, FIREWORKS_PROVIDER_ID, parseFireworksCatalogPayload } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "fw-test-key" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "fireworks-ai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("fireworks-ai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ origin: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { origin: `http://127.0.0.1:${port}` };
-  }
+  const { startServer, createTestContext } = providerFixture("fireworks-ai", "", "fw-test-key");
 
   it("paginates serverless models and streams chat-completions, responses, and messages protocols", async () => {
     const { origin } = await startServer((req, res) => {
@@ -253,11 +199,7 @@ describe("fireworks-ai provider extension", () => {
   it("preserves raw minimal/xhigh/max reasoning_effort in chat-completions without @ai-sdk/fireworks clamping", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { origin } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      capturedBodies.push(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-      );
+      capturedBodies.push((await readJson(req)) as Record<string, unknown>);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(
         `data: ${JSON.stringify({

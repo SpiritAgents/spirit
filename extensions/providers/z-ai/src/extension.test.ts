@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, Z_AI_PROVIDER_ID } from "./extension.js";
 import {
   createZAiSearchMcpServer,
@@ -12,58 +12,12 @@ import {
   Z_AI_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "zai-test-key" },
-): ProviderInstanceContext {
-  return {
-    instanceId: "z-ai",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("z-ai provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/api/paas/v4` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    "z-ai",
+    "/api/paas/v4",
+    "zai-test-key",
+  );
 
   it("streams chat completions and exposes z-ai-search MCP with search-prime", async () => {
     let seenBody: Record<string, unknown> | undefined;
@@ -89,9 +43,7 @@ describe("z-ai provider extension", () => {
         return;
       }
       if (req.url === "/api/paas/v4/web_search" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        seenBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        seenBody = (await readJson(req)) as Record<string, unknown>;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -173,12 +125,8 @@ describe("z-ai provider extension", () => {
   it("injects thinking enabled/disabled and disables on code-completion for switchable GLM models", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
       if (req.url === "/api/paas/v4/chat/completions" && req.method === "POST") {
-        capturedBodies.push(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
-        );
+        capturedBodies.push((await readJson(req)) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `data: ${JSON.stringify({

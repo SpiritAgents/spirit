@@ -1,69 +1,17 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, BASETEN_PROVIDER_ID, parseBasetenCatalogPayload } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "baseten-test-key" },
-  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
-): ProviderInstanceContext {
-  return {
-    instanceId: BASETEN_PROVIDER_ID,
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: fetchImpl,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save() {
-        throw new Error("Unexpected asset save");
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("baseten provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture(
+    BASETEN_PROVIDER_ID,
+    "/v1",
+    "baseten-test-key",
+  );
 
   describe("parseBasetenCatalogPayload", () => {
     it("parses { data } payloads, filters non-chat models, deduplicates, and sorts by id", () => {
@@ -214,19 +162,17 @@ describe("baseten provider extension", () => {
         if (req.url === "/v1/models" && req.method === "GET") {
           res.writeHead(200, { "content-type": "application/json" });
           res.end(
-            JSON.stringify({
-              data: [
-                {
-                  id: "org/test-chat",
-                  object: "model",
-                  type: "chat",
-                  name: "Test Chat",
-                  context_length: 32768,
-                  supported_features: ["reasoning"],
-                  pricing: { prompt: 1, completion: 2 },
-                },
-              ],
-            }),
+            JSON.stringify([
+              {
+                id: "org/test-chat",
+                object: "MODEL",
+                type: "CHAT",
+                name: "Test Chat",
+                context_length: 32768,
+                supported_features: ["reasoning"],
+                pricing: { prompt: 1, completion: 2 },
+              },
+            ]),
           );
           return;
         }
@@ -326,7 +272,7 @@ describe("baseten provider extension", () => {
         throw new TypeError("socket hang up");
       };
       const networkInstance = await activate().providers[BASETEN_PROVIDER_ID].createInstance(
-        createTestContext({ baseUrl }, { apiKey: "secret-bt" }, failingFetch),
+        createTestContext({ baseUrl }, { apiKey: "secret-bt" }, { fetch: failingFetch }),
       );
 
       await assert.rejects(

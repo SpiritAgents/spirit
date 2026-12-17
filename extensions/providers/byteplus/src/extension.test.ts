@@ -1,82 +1,16 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
-} from "@spiritagent/provider";
+import type { ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { createArkVideoCapability } from "@spiritagent/provider/presets/ark";
 
 import { activate, BYTEPLUS_PROVIDER_ID } from "./extension.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "bp-test-key" },
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "byteplus",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read() {
-        throw new Error("Unexpected asset read");
-      },
-      async save(data, mimeType) {
-        const ref: ProviderAssetRef = {
-          id: `asset-${savedAssets.length + 1}`,
-          mimeType,
-          byteLength: data.byteLength,
-        };
-        savedAssets.push({ bytes: data, mimeType, ref });
-        return ref;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("byteplus provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(
-    handler: RequestListener,
-  ): Promise<{ baseUrl: string; rootUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return {
-      rootUrl: `http://127.0.0.1:${port}`,
-      baseUrl: `http://127.0.0.1:${port}/api/v3`,
-    };
-  }
+  const { startServer, createTestContext } = providerFixture("byteplus", "/api/v3", "bp-test-key");
 
   it("streams stateless Responses with input item status, lists Ark models, and generates Ark videos", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
@@ -84,10 +18,8 @@ describe("byteplus provider extension", () => {
     const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
 
     let rootUrlRef = "";
-    const { baseUrl, rootUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const rawBody = Buffer.concat(chunks).toString("utf8");
+    const { baseUrl, origin } = await startServer(async (req, res) => {
+      const rawBody = await readBody(req);
 
       if (req.url === "/api/v3/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -185,13 +117,13 @@ describe("byteplus provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-    rootUrlRef = rootUrl;
+    rootUrlRef = origin;
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const savedAssets: SavedAsset[] = [];
     const ctx = createTestContext(
       { protocol: "responses", baseUrl },
       { apiKey: "bp-live-key" },
-      savedAssets,
+      { savedAssets },
     );
     const instance = await activate().providers[BYTEPLUS_PROVIDER_ID].createInstance(ctx);
 

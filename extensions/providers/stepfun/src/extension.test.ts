@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson, text as readBody } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderStreamEvent,
-} from "@spiritagent/provider";
+import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { activate, STEPFUN_PROVIDER_ID } from "./extension.js";
 import { STEPFUN_FILE_UPLOAD_MAX_BYTES, uploadStepFunAsset } from "./file-upload.js";
 import {
@@ -17,73 +13,14 @@ import {
   STEPFUN_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
 
-function createTestContext(
-  config: ProviderInstanceContext["config"],
-  secrets: Record<string, string> = { apiKey: "sk-step-test" },
-  assetBytes: Record<string, { bytes: Uint8Array; mimeType: string; filename?: string }> = {},
-  savedAssets: Array<{ bytes: Uint8Array; mimeType: string }> = [],
-): ProviderInstanceContext {
-  return {
-    instanceId: "stepfun",
-    config,
-    credentials: {
-      async get(slot) {
-        return secrets[slot];
-      },
-      async update(slot, updater) {
-        const next = await updater(secrets[slot]);
-        if (next === undefined) {
-          delete secrets[slot];
-        } else {
-          secrets[slot] = next;
-        }
-        return next;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read(ref) {
-        const found = assetBytes[ref.id];
-        if (!found) {
-          throw new Error(`Missing asset ${ref.id}`);
-        }
-        return found;
-      },
-      async save(bytes, mimeType) {
-        savedAssets.push({ bytes, mimeType });
-        return { id: `saved-${savedAssets.length}`, mimeType, byteLength: bytes.byteLength };
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-}
-
 describe("stepfun provider extension", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
-
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
-  }
+  const { startServer, createTestContext } = providerFixture("stepfun", "/v1", "sk-step-test");
 
   it("uploads video assets with purpose storage and generates images via ctx.assets.save", async () => {
     let uploadedBody = "";
     let seenImageBody: Record<string, unknown> | undefined;
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+      const body = await readBody(req);
 
       if (req.url === "/v1/files" && req.method === "POST") {
         uploadedBody = body;
@@ -128,23 +65,25 @@ describe("stepfun provider extension", () => {
       res.end();
     });
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string }> = [];
+    const savedAssets: SavedAsset[] = [];
     const ctx = createTestContext(
       { baseUrl },
       { apiKey: "sk-step-live" },
       {
-        "vid-1": {
-          bytes: new Uint8Array([1, 2, 3]),
-          mimeType: "video/mp4",
-          filename: "clip.mp4",
+        assets: {
+          "vid-1": {
+            bytes: new Uint8Array([1, 2, 3]),
+            mimeType: "video/mp4",
+            filename: "clip.mp4",
+          },
+          "too-big": {
+            bytes: new Uint8Array(STEPFUN_FILE_UPLOAD_MAX_BYTES + 1),
+            mimeType: "video/mp4",
+            filename: "huge.mp4",
+          },
         },
-        "too-big": {
-          bytes: new Uint8Array(STEPFUN_FILE_UPLOAD_MAX_BYTES + 1),
-          mimeType: "video/mp4",
-          filename: "huge.mp4",
-        },
+        savedAssets,
       },
-      savedAssets,
     );
 
     const uri = await uploadStepFunAsset({ id: "vid-1", mimeType: "video/mp4" }, "storage", {
@@ -204,9 +143,7 @@ describe("stepfun provider extension", () => {
   it("streams uploaded video assets without part.mimeType and passes stepfile:// URLs through", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = Buffer.concat(chunks).toString("utf8");
+      const body = await readBody(req);
 
       if (req.url === "/v1/files" && req.method === "POST") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -244,10 +181,12 @@ describe("stepfun provider extension", () => {
       { baseUrl },
       { apiKey: "sk-step-live" },
       {
-        "vid-asset-only": {
-          bytes: new Uint8Array([1, 2, 3]),
-          mimeType: "video/mp4",
-          filename: "clip.mp4",
+        assets: {
+          "vid-asset-only": {
+            bytes: new Uint8Array([1, 2, 3]),
+            mimeType: "video/mp4",
+            filename: "clip.mp4",
+          },
         },
       },
     );
@@ -296,9 +235,7 @@ describe("stepfun provider extension", () => {
     let seenBody: Record<string, unknown> | undefined;
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/v1/search" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        seenBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        seenBody = (await readJson(req)) as Record<string, unknown>;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({

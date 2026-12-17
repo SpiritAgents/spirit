@@ -1,88 +1,25 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "vitest";
+import { json as readJson } from "node:stream/consumers";
+import { describe, it } from "vitest";
 
-import {
-  isProviderContractError,
-  type ProviderAssetRef,
-  type ProviderInstanceContext,
-} from "@spiritagent/provider";
+import { isProviderContractError } from "@spiritagent/provider";
 
+import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { createXaiImageGeneration, resolveXaiImageAspectRatio } from "./image-generation.js";
 
-// Valid minimal 1x1 PNG bytes so AI SDK media-type detection recognizes `image/png`.
-const TINY_PNG_BYTES = new Uint8Array(
-  Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
-    "base64",
-  ),
-);
-const TINY_PNG_BASE64 = Buffer.from(TINY_PNG_BYTES).toString("base64");
-
-// Minimal valid JPEG SOI + EOI bytes.
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+const TINY_PNG_BYTES = new Uint8Array(Buffer.from(TINY_PNG_BASE64, "base64"));
 const TINY_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
-function createImageTestContext(options: {
-  assetsById?: Record<string, { bytes: Uint8Array; mimeType: string }>;
-  apiKey?: string;
-}): {
-  ctx: ProviderInstanceContext;
-  saved: Array<{ bytes: Uint8Array; mimeType: string; asset: ProviderAssetRef }>;
-} {
-  const saved: Array<{ bytes: Uint8Array; mimeType: string; asset: ProviderAssetRef }> = [];
-  const assetsById = options.assetsById ?? {};
-  const ctx: ProviderInstanceContext = {
-    instanceId: "xai",
-    config: {},
-    credentials: {
-      async get(slot) {
-        return slot === "apiKey" ? (options.apiKey ?? "xai-test") : undefined;
-      },
-      async update() {
-        return undefined;
-      },
-    },
-    fetch: globalThis.fetch,
-    assets: {
-      async read(ref) {
-        const hit = assetsById[ref.id];
-        if (!hit) {
-          throw new Error(`Missing test asset: ${ref.id}`);
-        }
-        return hit;
-      },
-      async save(bytes, mimeType) {
-        const asset: ProviderAssetRef = {
-          id: `asset_${saved.length + 1}`,
-          mimeType,
-        };
-        saved.push({ bytes, mimeType, asset });
-        return asset;
-      },
-    },
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    signal: new AbortController().signal,
-  };
-  return { ctx, saved };
-}
-
 describe("SpaceXSI image generation via AI SDK", () => {
-  const servers: Array<ReturnType<typeof createServer>> = [];
+  const { startServer, createTestContext } = providerFixture("xai", "/v1", "xai-test");
 
-  afterEach(() => {
-    for (const server of servers.splice(0)) {
-      server.close();
-      server.closeIdleConnections();
-    }
-  });
-
-  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
-    const server = createServer(handler);
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    return { baseUrl: `http://127.0.0.1:${port}/v1` };
+  function createImageTestContext(
+    assets?: Record<string, { bytes: Uint8Array; mimeType: string }>,
+  ) {
+    const saved: SavedAsset[] = [];
+    return { ctx: createTestContext({}, undefined, { assets, savedAssets: saved }), saved };
   }
 
   it("maps explicit aspectRatio and WxH pixel sizes to SpaceXSI aspect ratios", () => {
@@ -113,9 +50,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     }> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      const body = (await readJson(req)) as Record<string, unknown>;
       requests.push({ url: req.url ?? "", auth: req.headers.authorization, body });
 
       if (req.url === "/v1/images/generations" && req.method === "POST") {
@@ -142,7 +77,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
       res.end();
     });
 
-    const { ctx, saved } = createImageTestContext({});
+    const { ctx, saved } = createImageTestContext();
     const capability = createXaiImageGeneration(ctx, {
       baseUrl,
       apiKey: async () => "xai-key-gen",
@@ -170,9 +105,11 @@ describe("SpaceXSI image generation via AI SDK", () => {
     });
 
     assert.equal(result.images.length, 2);
-    assert.equal(result.images[0]?.asset.id, "asset_1");
+    assert.deepEqual(
+      result.images.map(({ asset }) => asset),
+      saved.map(({ ref }) => ref),
+    );
     assert.equal(result.images[0]?.revisedPrompt, "A bright studio render of a red cube");
-    assert.equal(result.images[1]?.asset.id, "asset_2");
     assert.equal(result.images[1]?.revisedPrompt, undefined);
     assert.equal(saved[0]?.mimeType, "image/png");
     assert.deepEqual(saved[0]?.bytes, TINY_PNG_BYTES);
@@ -183,9 +120,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     let batchNumber = 0;
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { n?: number };
+      const body = (await readJson(req)) as { n?: number };
 
       if (req.url === "/v1/images/generations" && req.method === "POST") {
         const n = body.n ?? 1;
@@ -208,7 +143,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
       res.end();
     });
 
-    const { ctx } = createImageTestContext({});
+    const { ctx } = createImageTestContext();
     const capability = createXaiImageGeneration(ctx, {
       baseUrl,
       apiKey: async () => "xai-key-batch",
@@ -235,9 +170,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      const body = (await readJson(req)) as Record<string, unknown>;
       requests.push({ url: req.url ?? "", body });
 
       if (req.url === "/v1/images/edits" && req.method === "POST") {
@@ -255,9 +188,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     });
 
     const { ctx } = createImageTestContext({
-      assetsById: {
-        ref_1: { bytes: TINY_PNG_BYTES, mimeType: "image/png" },
-      },
+      ref_1: { bytes: TINY_PNG_BYTES, mimeType: "image/png" },
     });
     const capability = createXaiImageGeneration(ctx, {
       baseUrl,
@@ -287,9 +218,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      const body = (await readJson(req)) as Record<string, unknown>;
       requests.push({ url: req.url ?? "", body });
 
       if (req.url === "/v1/images/edits" && req.method === "POST") {
@@ -307,10 +236,8 @@ describe("SpaceXSI image generation via AI SDK", () => {
     });
 
     const { ctx } = createImageTestContext({
-      assetsById: {
-        ref_1: { bytes: TINY_PNG_BYTES, mimeType: "image/png" },
-        ref_2: { bytes: TINY_JPEG_BYTES, mimeType: "image/jpeg" },
-      },
+      ref_1: { bytes: TINY_PNG_BYTES, mimeType: "image/png" },
+      ref_2: { bytes: TINY_JPEG_BYTES, mimeType: "image/jpeg" },
     });
     const capability = createXaiImageGeneration(ctx, {
       baseUrl,
@@ -361,7 +288,7 @@ describe("SpaceXSI image generation via AI SDK", () => {
     });
     baseUrl = started.baseUrl;
 
-    const { ctx, saved } = createImageTestContext({});
+    const { ctx, saved } = createImageTestContext();
     const capability = createXaiImageGeneration(ctx, {
       baseUrl,
       apiKey: async () => "xai-key-url",
