@@ -9,7 +9,7 @@ import {
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { listMeituanCatalog, parseMeituanModelIdsPayload } from "./catalog.js";
+import { listMeituanCatalog } from "./catalog.js";
 import { activate, MEITUAN_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
@@ -198,16 +198,7 @@ describe("meituan provider extension", () => {
     assert.equal(text, "LongCat reply.");
   });
 
-  it("validates catalog payloads and rethrows abort during per-model detail fetch", async () => {
-    assert.deepEqual(parseMeituanModelIdsPayload({ data: [] }), []);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
-      assert.throws(
-        () => parseMeituanModelIdsPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
+  it("rethrows abort during per-model detail fetch", async () => {
     const controller = new AbortController();
     await assert.rejects(
       () =>

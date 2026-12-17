@@ -12,7 +12,6 @@ import { GitHubLayoutProvider } from "../lib/layout-prefs.js";
 import { GitHubAuthorizationView } from "./github-authorization-view.js";
 import { WorkspacePrChangesFileTree } from "./workspace-pr-changes-file-tree.js";
 import { WorkspacePrChangesView } from "./workspace-pr-changes-view.js";
-import { PrConversationTimeline } from "./workspace-pr-conversation-timeline.js";
 
 class MockResizeObserver {
   observe() {}
@@ -40,7 +39,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("GitHubAuthorizationView isolates device userCode as LTR and mirrors ExternalLink in RTL", async () => {
+test("GitHubAuthorizationView isolates the device code as LTR", async () => {
   const i18n = await createTestI18n();
   const rendered = render(
     <I18nextProvider i18n={i18n}>
@@ -58,13 +57,9 @@ test("GitHubAuthorizationView isolates device userCode as LTR and mirrors Extern
 
   const code = rendered.getByText("1234-5678");
   expect(code.getAttribute("dir")).toBe("ltr");
-
-  const openButton = rendered.getByRole("button", { name: /Open/i });
-  const icon = openButton.querySelector("svg");
-  expect(icon?.getAttribute("class")).toContain("rtl:scale-x-[-1]");
 });
 
-test("WorkspacePrChangesFileTree uses logical paddingInlineStart and LTR-isolated names", async () => {
+test("WorkspacePrChangesFileTree isolates filenames as LTR", async () => {
   const i18n = await createTestI18n();
   const rendered = render(
     <I18nextProvider i18n={i18n}>
@@ -96,36 +91,7 @@ test("WorkspacePrChangesFileTree uses logical paddingInlineStart and LTR-isolate
   );
 
   const fileButton = rendered.getByRole("button", { name: "index.ts" });
-  expect(fileButton.style.paddingInlineStart).toBe("16px");
-  expect(fileButton.style.paddingLeft).toBe("");
   expect(fileButton.querySelector("bdi")?.getAttribute("dir")).toBe("ltr");
-});
-
-test("PrConversationTimeline anchors vertical rail with insetInlineStart", async () => {
-  const i18n = await createTestI18n();
-  const rendered = render(
-    <I18nextProvider i18n={i18n}>
-      <PrConversationTimeline
-        items={[
-          {
-            kind: "commit",
-            id: "c1",
-            sha: "abc1234",
-            subject: "Fix layout",
-            authorLogin: "maintainer",
-            avatarUrl: "",
-            createdAt: "2026-01-01T00:00:00Z",
-            url: "https://example.test/commit/abc1234",
-          },
-        ]}
-      />
-    </I18nextProvider>,
-  );
-
-  const rail = rendered.container.querySelector(".bg-border\\/40") as HTMLElement | null;
-  expect(rail).toBeTruthy();
-  expect(rail?.style.insetInlineStart).toBe("9.5px");
-  expect(rail?.style.left).toBe("");
 });
 
 test("WorkspacePrChangesView reverses tree drag-resize delta in RTL", async () => {

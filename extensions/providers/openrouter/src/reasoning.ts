@@ -48,10 +48,6 @@ export function buildOpenRouterAnthropicReasoningBody(
   return undefined;
 }
 
-/**
- * Fetch middleware that replaces `reasoning` / `reasoning_effort` / `thinking` in outgoing JSON
- * bodies with OpenRouter's unified `reasoning` object for `anthropic/claude-*` routes.
- */
 export function createOpenRouterAnthropicReasoningFetch(
   reasoning: JsonObject | "omit",
   baseFetch: typeof globalThis.fetch,

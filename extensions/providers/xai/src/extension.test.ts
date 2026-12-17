@@ -420,7 +420,6 @@ describe("xai provider extension", () => {
       "0.06",
     );
 
-    // 1. Agent turn with effort: "xhigh"
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: grok46.name, profile: { ...grok46, source: "catalog" } },
@@ -434,7 +433,6 @@ describe("xai provider extension", () => {
     }
     assert.deepEqual(responseBodies[0]?.reasoning, { effort: "xhigh" });
 
-    // 2. code-completion on grok-4.3 (supports "none") -> sends effort: "none"
     for await (const event of instance.chat!.streamTurn({
       purpose: "code-completion",
       model: { name: grok43.name, profile: { ...grok43, source: "catalog" } },
@@ -448,7 +446,6 @@ describe("xai provider extension", () => {
     }
     assert.deepEqual(responseBodies[1]?.reasoning, { effort: "none" });
 
-    // 3. code-completion on grok-4.6 (does not support "none") -> omits reasoning effort
     for await (const event of instance.chat!.streamTurn({
       purpose: "code-completion",
       model: { name: grok46.name, profile: { ...grok46, source: "catalog" } },

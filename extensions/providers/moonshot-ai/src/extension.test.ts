@@ -211,7 +211,6 @@ describe("moonshot-ai provider extension", () => {
     });
     assert.equal(capturedBodies[1]?.reasoning_effort, undefined);
 
-    // Valid effort ("high") + video asset without part.mimeType must succeed cleanly
     await runTurn({
       purpose: "agent",
       model: { name: "kimi-k3", profile: undefined },

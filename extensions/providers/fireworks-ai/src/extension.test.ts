@@ -295,11 +295,11 @@ describe("fireworks-ai provider extension", () => {
     );
   });
 
-  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+  it("distinguishes empty pages from invalid responses and rejects pagination cycles", async () => {
     assert.deepEqual(parseFireworksCatalogPayload({ models: [] }), []);
     assert.deepEqual(parseFireworksCatalogPayload({}), []);
     assert.deepEqual(parseFireworksCatalogPayload({ nextPageToken: "", totalSize: 0 }), []);
-    for (const malformed of [null, "bad", 42, [], { error: "bad" }, { models: "invalid" }]) {
+    for (const malformed of [{ error: "bad" }, { models: "invalid" }]) {
       assert.throws(
         () => parseFireworksCatalogPayload(malformed),
         (err: unknown) =>

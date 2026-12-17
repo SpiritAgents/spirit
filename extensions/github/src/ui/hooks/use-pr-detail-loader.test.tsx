@@ -387,7 +387,6 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
     await result.current.loadPullRequestBundle(req1);
   });
 
-  // Start pagination on PR #1 and leave both requests pending.
   let staleChecksPromise!: Promise<void>;
   let staleConversationPromise!: Promise<void>;
   act(() => {
@@ -397,14 +396,12 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // A background refresh bumps generation and must immediately clear pagination guards/spinners.
   await act(async () => {
     await result.current.loadPullRequestBundle(req2, { background: true });
   });
   assert.equal(result.current.loadingMoreChecks, false);
   assert.equal(result.current.loadingMoreConversation, false);
 
-  // Start pagination on the new generation while PR #1's pagination promises are still pending.
   let freshChecksPromise!: Promise<void>;
   let freshConversationPromise!: Promise<void>;
   act(() => {
@@ -414,7 +411,7 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // Settling the stale PR #1 pagination must NOT clear the active PR #2 pagination guards/spinners.
+  // Settling the stale PR #1 pagination must not clear the active PR #2 pagination guards/spinners.
   await act(async () => {
     staleChecksPage.resolve(makeChecks({ hasMore: false, checks: [] }));
     staleConversationPage.resolve(makeConversation({ hasMore: false, items: [] }));
@@ -424,7 +421,6 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   assert.equal(result.current.loadingMoreChecks, true);
   assert.equal(result.current.loadingMoreConversation, true);
 
-  // Settling the active PR #2 pagination appends cleanly and clears the spinners.
   await act(async () => {
     freshChecksPage.resolve(
       makeChecks({

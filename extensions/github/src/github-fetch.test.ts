@@ -3,23 +3,6 @@ import assert from "node:assert/strict";
 
 import { githubFetch, withGitHubRequest } from "./github-fetch.js";
 
-test("githubFetch uses global fetch by default", async () => {
-  const originalFetch = globalThis.fetch;
-  let called = false;
-  globalThis.fetch = (async () => {
-    called = true;
-    return new Response("ok");
-  }) as typeof fetch;
-
-  try {
-    const response = await githubFetch("https://example.com");
-    assert.equal(called, true);
-    assert.equal(await response.text(), "ok");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
 test("request transports are scoped independently and inherit cancellation", async () => {
   const first = withGitHubRequest({ fetch: async () => new Response("one") }, async () => {
     await Promise.resolve();

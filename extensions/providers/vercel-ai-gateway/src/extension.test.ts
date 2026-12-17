@@ -285,7 +285,6 @@ describe("vercel-ai-gateway provider extension", () => {
       createTestContext({ baseUrl, perplexitySearchEnabled: false }),
     );
 
-    // 1. Adaptive Claude route: no openai leak, adaptive thinking, gateway.serviceTier only.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "anthropic/claude-opus-4.7", profile: undefined },
@@ -307,7 +306,6 @@ describe("vercel-ai-gateway provider extension", () => {
     );
     assert.deepEqual(claudeOpts?.gateway, { serviceTier: "priority" });
 
-    // 2. jsonSchema.generate on Anthropic route: no openai leak.
     await instance.jsonSchema!.generate({
       purpose: "utility",
       model: { name: "anthropic/claude-sonnet-4.5", profile: undefined },
@@ -319,7 +317,6 @@ describe("vercel-ai-gateway provider extension", () => {
     const schemaOpts = gatewayBodies[1]?.providerOptions as Record<string, Record<string, unknown>>;
     assert.equal(schemaOpts?.openai, undefined);
 
-    // 3. OpenAI route with serviceTier="default" must not leak openai.serviceTier.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "openai/gpt-5.4", profile: undefined },
@@ -338,7 +335,6 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(openaiDefaultOpts?.openai?.serviceTier, undefined);
     assert.equal(openaiDefaultOpts?.gateway, undefined);
 
-    // 4. OpenAI route with serviceTier="flex" sends gateway.serviceTier without duplicating openai.serviceTier.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "openai/gpt-5.4", profile: undefined },
@@ -480,7 +476,6 @@ describe("vercel-ai-gateway provider extension", () => {
       signal: new AbortController().signal,
     };
 
-    // Turn 1: unavailable `grep` tool call must not fabricate a Perplexity Search provider-tool event.
     const turn1Events: ProviderStreamEvent[] = [];
     for await (const ev of instance.chat!.streamTurn(request)) {
       turn1Events.push(ev);
@@ -505,7 +500,6 @@ describe("vercel-ai-gateway provider extension", () => {
       },
     ]);
 
-    // Turn 2: real provider-executed tools get "Perplexity Search" only for Perplexity Search names.
     const turn2Events: ProviderStreamEvent[] = [];
     for await (const ev of instance.chat!.streamTurn(request)) {
       turn2Events.push(ev);

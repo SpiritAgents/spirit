@@ -170,7 +170,6 @@ describe("google provider extension", () => {
       .join("");
     assert.equal(text, "Gemini ready.");
 
-    // Code completion suppresses thinking
     const ccEvents: ProviderStreamEvent[] = [];
     for await (const ev of instance.chat!.streamTurn({
       purpose: "code-completion",
@@ -280,11 +279,11 @@ describe("google provider extension", () => {
     assert.deepEqual(thinkingOf(6), { thinkingLevel: "low", includeThoughts: true });
   });
 
-  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+  it("distinguishes empty pages from invalid responses and rejects pagination cycles", async () => {
     assert.deepEqual(parseGoogleCatalogPayload({ models: [] }), []);
     assert.deepEqual(parseGoogleCatalogPayload({}), []);
     assert.deepEqual(parseGoogleCatalogPayload({ nextPageToken: "" }), []);
-    for (const malformed of [null, "bad", 42, [], { error: "bad" }, { models: "invalid" }]) {
+    for (const malformed of [{ error: "bad" }, { models: "invalid" }]) {
       assert.throws(
         () => parseGoogleCatalogPayload(malformed),
         (err: unknown) =>

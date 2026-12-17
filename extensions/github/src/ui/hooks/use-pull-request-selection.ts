@@ -18,7 +18,6 @@ import {
   resolveGitBranch,
 } from "./workspace-pr-utils.js";
 
-/** Unified refresh cadence while the PR tab stays active. */
 export const GITHUB_PR_REFRESH_INTERVAL_MS = 30_000;
 
 export type UsePullRequestSelectionOptions = {

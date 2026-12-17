@@ -362,7 +362,6 @@ describe("openrouter provider extension", () => {
     assert.equal(messagesBodies[1]?.service_tier, "fast");
     assert.equal(messagesBodies[1]?.speed, undefined);
 
-    // Chat Completions protocol: emits snake_case service_tier and prompt_cache_key.
     const chatInstance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
       createTestContext({ protocol: "chat-completions", baseUrl }),
     );

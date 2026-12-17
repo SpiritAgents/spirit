@@ -113,7 +113,6 @@ export function useDevtoolsPanel({
     }
   }, [devtoolsOpen]);
 
-  // Manage embedded DevTools lifecycle.
   useEffect(() => {
     const wv = webViewRef.current;
     const devtoolsEl = devtoolsRegionRef.current;
@@ -164,7 +163,6 @@ export function useDevtoolsPanel({
     }
   });
 
-  // Clamp DevTools width when container resizes.
   useEffect(() => {
     const slot = pageSlotRef.current;
     if (!slot || !devtoolsOpen) {

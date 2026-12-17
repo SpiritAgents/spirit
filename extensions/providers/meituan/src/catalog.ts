@@ -64,7 +64,6 @@ export function parseMeituanModelIdsPayload(payload: unknown): string[] {
   return ids;
 }
 
-/** Parses a Meituan LongCat `GET /models/{id}` detail payload and enriches with model knowledge. */
 export function parseMeituanModelDetailPayload(body: unknown): ModelProfile | undefined {
   const record = asRecord(body);
   if (!record) {

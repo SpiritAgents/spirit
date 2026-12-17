@@ -409,11 +409,6 @@ export async function buildBedrockModelMessages(input: {
   return input.enablePromptCaching ? applyBedrockPromptCacheMarkers(converted) : converted;
 }
 
-/**
- * Streams a Bedrock Converse turn via the shared AI SDK stream bridge, applying Bedrock
- * `cachePoint` prompt caching, reasoning signature state extraction, and mid-conversation system
- * projection.
- */
 export async function* streamBedrockTurn(options: {
   ctx: ProviderInstanceContext;
   request: ProviderTurnRequest;

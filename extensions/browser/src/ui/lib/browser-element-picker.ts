@@ -15,12 +15,7 @@ export type PickerMarqueeResult = MarqueeRect & {
 
 const PICKER_OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
 
-/**
- * Guest-page script: hover/click element pick + drag marquee pick.
- * - Hover: highlight element bounding box (in-page overlay; native webview covers renderer DOM).
- * - Click (no drag): capture element box.
- * - Drag (>= MIN_MARQUEE_PX): capture user marquee; element from center point.
- */
+/** The native WebView covers renderer DOM, so the picker overlay runs inside the page. */
 export function buildPickerInjectScript(): string {
   return `
 (function() {

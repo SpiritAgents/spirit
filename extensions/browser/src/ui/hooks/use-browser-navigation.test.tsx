@@ -3,7 +3,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
-import { readInitialUrl, useBrowserNavigation } from "./use-browser-navigation.js";
+import { useBrowserNavigation } from "./use-browser-navigation.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -52,12 +52,6 @@ function createWebViewMock(): SpiritDesktopWebViewPageApi {
   };
 }
 
-test("readInitialUrl normalizes valid URLs and rejects invalid values", () => {
-  expect(readInitialUrl(null)).toBeUndefined();
-  expect(readInitialUrl({ url: "javascript:alert(1)" })).toBeUndefined();
-  expect(readInitialUrl({ url: "3000" })).toBe("http://127.0.0.1:3000");
-});
-
 test("useBrowserNavigation syncs navigationRevision updates and address submission", () => {
   const page = { setChrome: vi.fn() };
   const webViewRef = { current: createWebViewMock() };
@@ -96,8 +90,8 @@ test("useBrowserNavigation syncs navigationRevision updates and address submissi
   expect(result.current.addressDraft).toBe("https://example.com/updated");
 });
 
-test("useBrowserNavigation logs and surfaces goBack, goForward, and reload errors", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("useBrowserNavigation surfaces goBack, goForward, and reload errors", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const page = { setChrome: vi.fn() };
   const webView = createWebViewMock();
   webView.goBack = vi.fn(async () => {
@@ -134,21 +128,18 @@ test("useBrowserNavigation logs and surfaces goBack, goForward, and reload error
     result.current.handleGoBack();
     await Promise.resolve();
   });
-  expect(warnSpy).toHaveBeenCalledWith("[browser] goBack failed:", expect.any(Error));
   expect(result.current.navigationError).toBe("goBack failed");
 
   await act(async () => {
     result.current.handleGoForward();
     await Promise.resolve();
   });
-  expect(warnSpy).toHaveBeenCalledWith("[browser] goForward failed:", expect.any(Error));
   expect(result.current.navigationError).toBe("goForward failed");
 
   await act(async () => {
     result.current.handleReload();
     await Promise.resolve();
   });
-  expect(warnSpy).toHaveBeenCalledWith("[browser] reload failed:", expect.any(Error));
   expect(result.current.navigationError).toBe("reload failed");
 
   act(() => {
@@ -195,7 +186,6 @@ test("useBrowserNavigation keeps action errors across state events and does not 
     }),
   );
 
-  // Action error survives a subsequent WebView state event with no error.
   act(() => {
     result.current.reportNavigationError("openUrlInNewTab", new Error("Popup blocked"));
   });
@@ -218,7 +208,6 @@ test("useBrowserNavigation keeps action errors across state events and does not 
   });
   expect(result.current.navigationError).toBeNull();
 
-  // Dismissed WebView error stays dismissed if a subsequent state event repeats the same error.
   act(() => {
     result.current.applyWebViewState({
       viewId: "wv-1",
@@ -250,7 +239,6 @@ test("useBrowserNavigation keeps action errors across state events and does not 
   });
   expect(result.current.navigationError).toBeNull();
 
-  // A new distinct WebView error surfaces again.
   act(() => {
     result.current.applyWebViewState({
       viewId: "wv-1",

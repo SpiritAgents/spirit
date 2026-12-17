@@ -72,10 +72,6 @@ export function parseMiniMaxCatalogPayload(payload: unknown): ModelProfile[] {
   return profiles;
 }
 
-/**
- * Wraps `fetch` to inject MiniMax's in-band `web_search_20250305` tool declaration into model
- * request bodies during agent turns.
- */
 export function createMiniMaxWebSearchFetch(
   baseFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {

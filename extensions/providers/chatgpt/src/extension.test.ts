@@ -287,7 +287,6 @@ describe("chatgpt provider extension", () => {
         lastNonce = parsed.searchParams.get("nonce") ?? "";
         const redirectUri = parsed.searchParams.get("redirect_uri")!;
         const state = parsed.searchParams.get("state")!;
-        // Simulate browser callback hitting loopback server.
         const cbRes = await fetch(
           `${redirectUri}?code=auth-code-99&state=${encodeURIComponent(state)}&client_id=issued-client-1`,
         );
@@ -318,7 +317,6 @@ describe("chatgpt provider extension", () => {
     };
     const instance = await impl.createInstance(instanceCtx);
 
-    // First /models request gets 401 on at-initial-1, refreshes via credentials.update, and succeeds!
     assert.equal(instance.describeModel, undefined);
     const models = await instance.catalog!.list(new AbortController().signal);
     assert.equal(issuedTokenCount, 2);
@@ -333,7 +331,6 @@ describe("chatgpt provider extension", () => {
     assert.ok(models[0]?.capabilities.includes("image"));
     assert.equal(JSON.parse(credStore.store.oauth!).accessToken, "at-refreshed-2");
 
-    // Stream a Responses turn with refreshed token.
     const streamEvents: ProviderStreamEvent[] = [];
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
@@ -354,7 +351,6 @@ describe("chatgpt provider extension", () => {
       .join("");
     assert.equal(text, "ChatGPT OAuth ok!");
 
-    // Expire token and trigger terminal refresh_token_reused -> wipes stored oauth slot!
     const storedObj = JSON.parse(credStore.store.oauth!) as Record<string, unknown>;
     storedObj.accessTokenExpiresAt = Date.now() - 1000;
     credStore.store.oauth = JSON.stringify(storedObj);
@@ -442,7 +438,6 @@ describe("chatgpt provider extension", () => {
       signal,
     });
 
-    // 1. Missing plan usage scope normalizes chatpass_v2_scope_not_authorized -> scope_not_authorized.
     const scopeSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
       scopeSteps.push(step);
@@ -464,7 +459,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(scopeFailed.code, "scope_not_authorized");
     }
 
-    // 2. Callback access_denied yields code: "access_denied".
     const deniedSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
       deniedSteps.push(step);
@@ -484,7 +478,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(deniedFailed.code, "access_denied");
     }
 
-    // 3. Timeout yields code: "timeout".
     const timeoutSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal), {
       timeoutMs: 25,
@@ -497,7 +490,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(timeoutFailed.code, "timeout");
     }
 
-    // 4. Caller abort yields code: "cancelled".
     const abortController = new AbortController();
     const cancelSteps: AuthorizationStep[] = [];
     for await (const step of runChatGptAuthorization(makeCtx(abortController.signal))) {
@@ -698,7 +690,6 @@ describe("chatgpt provider extension", () => {
 
     assert.deepEqual(schemaResult.value, { title: "Fixed" });
 
-    // Both chat and jsonSchema must stream, set store=false, omit max_output_tokens, and use developer role
     for (const body of capturedBodies) {
       assert.equal(body.stream, true);
       assert.equal(body.store, false);
@@ -1061,7 +1052,7 @@ describe("chatgpt provider extension", () => {
       signal: new AbortController().signal,
     });
 
-    // 1. Dynamic non-enum serviceTier must not throw InvalidArgumentError in @ai-sdk/openai.
+    // Dynamic non-enum serviceTier must not throw InvalidArgumentError in @ai-sdk/openai.
     for await (const _ of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "gpt-5.4", profile: undefined },
@@ -1074,7 +1065,7 @@ describe("chatgpt provider extension", () => {
       // drain
     }
 
-    // 2. gpt-5.4-nano + priority must not have service_tier stripped by @ai-sdk/openai.
+    // gpt-5.4-nano + priority must not have service_tier stripped by @ai-sdk/openai.
     for await (const _ of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "gpt-5.4-nano", profile: undefined },
@@ -1087,7 +1078,6 @@ describe("chatgpt provider extension", () => {
       // drain
     }
 
-    // 3. Non-code-completion jsonSchema with effort + custom serviceTier omits reasoning.summary.
     const schemaResult = await instance.jsonSchema!.generate({
       purpose: "agent",
       model: { name: "gpt-5.4", profile: undefined },
@@ -1447,7 +1437,6 @@ describe("chatgpt provider extension", () => {
       assert.equal(recoveredBody.tools, undefined);
       assert.equal(recoveredBody.reasoning?.summary, undefined);
 
-      // Subsequent turns stay primed and do not re-fetch /v1/models.
       nowMs += 120_000;
       await runTurn();
       assert.equal(modelsRequestCount, 2);

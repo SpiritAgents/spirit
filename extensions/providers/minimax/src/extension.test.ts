@@ -204,7 +204,6 @@ describe("minimax provider extension", () => {
         ),
     );
 
-    // Verify video asset upload + raw Anthropic video block rewrite + M3 adaptive thinking.
     const videoEvents: ProviderStreamEvent[] = [];
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
@@ -239,7 +238,6 @@ describe("minimax provider extension", () => {
       { type: "video", source: { type: "url", url: "mm_file://987654" } },
     ]);
 
-    // Verify thinking: false sends disabled on MiniMax-M3.
     for await (const event of instance.chat!.streamTurn({
       purpose: "agent",
       model: { name: "MiniMax-M3", profile: undefined },

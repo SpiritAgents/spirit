@@ -299,7 +299,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
     },
   );
 
-  // First poll started immediately; advancing 60s while it is still pending must NOT start an overlapping poll.
   assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
   await act(async () => {
     vi.advanceTimersByTime(60_000);
@@ -307,7 +306,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   });
   assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
 
-  // Deactivate the tab while the first poll is in flight; late resolution must NOT write stale auth status.
   rerender({
     isActive: false,
     gitSnapshot: { isRepository: true, branch: "main" },
@@ -351,7 +349,6 @@ test("usePullRequestSelection serializes polling without overlap, skips stale wr
   });
   assert.equal(result.current.viewMode, "list");
   assert.equal(refreshRepositoryInfo.mock.calls.length, 0);
-  // Same-branch snapshot updates must not spuriously trigger refreshRepositoryInfo.
   rerender({
     isActive: true,
     gitSnapshot: { isRepository: true, branch: "feature/hidden-switch" },
@@ -431,11 +428,9 @@ test("usePullRequestSelection resets loadingBranch on polling cleanup when cance
   assert.equal(branchResolvers.length, 1);
   assert.deepEqual(setLoadingBranch.mock.calls, [[true]]);
 
-  // Deactivating the tab mid-flight must immediately clear loadingBranch via effect cleanup.
   rerender({ isActive: false });
   assert.deepEqual(setLoadingBranch.mock.calls, [[true], [false]]);
 
-  // Late resolution of the cancelled request must not write loadingBranch again.
   await act(async () => {
     branchResolvers[0]?.(branchResult);
     await Promise.resolve();
@@ -501,7 +496,6 @@ test("usePullRequestSelection preserves pinned PR when branch change and prRevea
     },
   );
 
-  // Select an initial PR so the previous branch had a pinned request.
   await act(async () => {
     await result.current.handleSelectPullRequest(makeListItem(10));
   });
@@ -511,7 +505,7 @@ test("usePullRequestSelection preserves pinned PR when branch change and prRevea
     number: 10,
   });
 
-  // Commit a branch switch AND a new prReveal in the same render.
+  // Commit a branch switch and a new prReveal in the same render.
   rerender({
     gitSnapshot: { isRepository: true, branch: "feature/reveal-on-switch" },
     prRevealEnabled: true,

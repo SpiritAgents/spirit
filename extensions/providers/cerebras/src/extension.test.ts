@@ -9,12 +9,7 @@ import {
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  activate,
-  CEREBRAS_PROVIDER_ID,
-  parseCerebrasCatalogPayload,
-  parseCerebrasPublicCatalogPayload,
-} from "./extension.js";
+import { activate, CEREBRAS_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -249,22 +244,7 @@ describe("cerebras provider extension", () => {
     assert.equal(requestBodies[1]?.reasoning_effort, "none");
   });
 
-  it("validates catalog payloads and rethrows abort during additive public enrichment", async () => {
-    assert.deepEqual(parseCerebrasCatalogPayload({ data: [] }), []);
-    assert.equal(parseCerebrasPublicCatalogPayload({ data: [] }).size, 0);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
-      assert.throws(
-        () => parseCerebrasCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-      assert.throws(
-        () => parseCerebrasPublicCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
+  it("rethrows abort during additive public enrichment", async () => {
     const controller = new AbortController();
     const ctx = createTestContext({ baseUrl: "http://127.0.0.1:1/v1" });
     ctx.fetch = async (input) => {

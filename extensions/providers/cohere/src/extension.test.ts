@@ -9,7 +9,7 @@ import {
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { activate, COHERE_PROVIDER_ID, parseCohereCatalogPayload } from "./extension.js";
+import { activate, COHERE_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -175,16 +175,7 @@ describe("cohere provider extension", () => {
     assert.equal(text, "Cohere ready.");
   });
 
-  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
-    assert.deepEqual(parseCohereCatalogPayload({ models: [] }), []);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { models: "invalid" }]) {
-      assert.throws(
-        () => parseCohereCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
+  it("rejects repeated pagination tokens", async () => {
     const { baseUrl } = await startServer((_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(

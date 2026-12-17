@@ -184,11 +184,7 @@ function PrChangesSelectionMenu({
   );
 }
 
-/**
- * Height of a file header row: the button's `py-3` plus one `text-xs leading-relaxed` line.
- * Declared from those tokens rather than measured, so the dock clip beneath an expanded
- * file's sticky header can dock at exactly this line.
- */
+// Match the sticky header so the dock clip starts directly below it.
 const PR_CHANGED_FILE_HEADER_HEIGHT =
   "calc(var(--spacing) * 6 + var(--text-xs) * var(--leading-relaxed))";
 
@@ -240,12 +236,7 @@ function PrChangedFileHeaderButton({
   );
 }
 
-/**
- * One changed file. Expanded, its header is ordinary in-flow sticky content: it travels with
- * the list, docks at the top edge, leaves with its own section and rubber-bands natively. It
- * paints no background on any surface; the diff sliding beneath it is clipped by the
- * compositor-driven dock clip instead, which needs no pin state.
- */
+// Clip the diff beneath the transparent sticky header without tracking its scroll position.
 function PrChangedFileCard({
   file,
   open,
@@ -493,10 +484,7 @@ export function WorkspacePrChangesView({
       return next;
     });
 
-    // The file's header can only reach the top of the list once the list is long enough
-    // below it, and the diff that makes it so is still animating open. `scrollIntoView` aims
-    // at what is reachable when it is called, so wait for that room first: at most for the
-    // length of the expand, after which the list is as long as it is going to get.
+    // scrollIntoView clamps to the current scroll range, which grows as the diff expands.
     cancelAnimationFrame(revealFrameRef.current);
     const deadline = performance.now() + COLLAPSIBLE_OPEN_ANIMATION_MS;
     const reveal = () => {

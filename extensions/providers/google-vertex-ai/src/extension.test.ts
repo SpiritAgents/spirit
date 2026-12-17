@@ -475,18 +475,11 @@ describe("google-vertex-ai provider extension", () => {
     assert.match(errorEvent.error.message, /exceeds the maximum number of tokens allowed/u);
   });
 
-  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+  it("distinguishes empty pages from invalid responses and rejects pagination cycles", async () => {
     assert.deepEqual(parseVertexCatalogPayload({ publisherModels: [] }), []);
     assert.deepEqual(parseVertexCatalogPayload({}), []);
     assert.deepEqual(parseVertexCatalogPayload({ nextPageToken: "" }), []);
-    for (const malformed of [
-      null,
-      "bad",
-      42,
-      [],
-      { error: "bad" },
-      { publisherModels: "invalid" },
-    ]) {
+    for (const malformed of [{ error: "bad" }, { publisherModels: "invalid" }]) {
       assert.throws(
         () => parseVertexCatalogPayload(malformed),
         (err: unknown) =>

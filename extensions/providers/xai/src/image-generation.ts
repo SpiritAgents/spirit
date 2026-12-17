@@ -144,11 +144,6 @@ function toImageGenerationError(error: unknown, signal: AbortSignal): ProviderCo
   );
 }
 
-/**
- * Creates the SpaceXSI `imageGeneration` capability backed by AI SDK `generateImage` and
- * `@ai-sdk/xai` `client.image()`. Supports both text-to-image generation and single/multi-image
- * reference editing (`/images/edits`).
- */
 export function createXaiImageGeneration(
   ctx: ProviderInstanceContext,
   options: {

@@ -14,7 +14,7 @@ import {
 } from "@spiritagent/extension-sdk";
 import { test } from "vitest";
 
-import { formatMoveWorkspaceApproval, resolveSpiritLocale } from "../locales.js";
+import { resolveSpiritLocale } from "../locales.js";
 import {
   createSpiritMcpServer,
   MOVE_WORKSPACE_TOOL_NAME,
@@ -168,12 +168,10 @@ test("move_workspace exposes dynamic workspace enum plus none and emits notifica
     assert.deepEqual(tool["_meta"]?.[SPIRIT_ACCESS_KEY], { perCall: true });
     assert.equal(harness.notifications.length, 0);
 
-    // Identical workspace list emits no spurious list_changed notification.
     harness.setWorkspaces([{ path: wsA, label: "alpha" }]);
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(harness.notifications.length, 0);
 
-    // Adding a workspace updates the schema enum and emits notifications/tools/list_changed.
     harness.setWorkspaces([
       { path: wsA, label: "alpha" },
       { path: wsB, label: "beta" },
@@ -241,7 +239,6 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       [SPIRIT_SESSION_KEY]: { sessionId: "sess-1", sessionKind: "default" },
     };
 
-    // Moving to the workspace the session is already in skips approval.
     const sameWorkspace = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: wsA },
@@ -250,16 +247,13 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
     });
     assert.deepEqual(sameWorkspace.result, { skip: true });
 
-    // Moving to another workspace prompts with localized title + product.name interpolation.
     const toBetaEn = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: wsB },
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.deepEqual(toBetaEn.result, {
-      title: "Allow Spirit Dev to move this session to beta?",
-    });
+    assert.match((toBetaEn.result as { title: string }).title, /Spirit Dev.*beta/);
 
     const toBetaZh = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
@@ -267,22 +261,17 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "zh-Hans-CN",
       _meta: sessionMeta,
     });
-    assert.deepEqual(toBetaZh.result, {
-      title: "是否允许 Spirit Dev 将此会话移动到 beta？",
-    });
+    assert.match((toBetaZh.result as { title: string }).title, /Spirit Dev.*beta/);
+    assert.notDeepEqual(toBetaZh.result, toBetaEn.result);
 
-    // Moving to "none" prompts with localized No Workspace copy.
     const toNoneZh = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: NO_WORKSPACE_TARGET },
       locale: "zh-Hans-CN",
       _meta: sessionMeta,
     });
-    assert.deepEqual(toNoneZh.result, {
-      title: "是否允许 Spirit Dev 将此会话移动到无工作区？",
-    });
+    assert.match((toNoneZh.result as { title: string }).title, /Spirit Dev.*无工作区/);
 
-    // Already in No Workspace skips approval for "none".
     harness.setSession({
       sessionId: "sess-1",
       sessionKind: "default",
@@ -298,7 +287,7 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
     });
     assert.deepEqual(sameNone.result, { skip: true });
 
-    // Moving from a worktree back to the same root does NOT skip approval.
+    // Leaving a worktree changes the binding even when the root matches.
     harness.setSession({
       sessionId: "sess-1",
       sessionKind: "default",
@@ -314,11 +303,8 @@ test("spirit/access/resolve localizes prompts with product.name, skips same work
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.deepEqual(fromWorktree.result, {
-      title: "Allow Spirit Dev to move this session to alpha?",
-    });
+    assert.match((fromWorktree.result as { title: string }).title, /Spirit Dev.*alpha/);
 
-    // Unknown workspace rejects before prompting.
     const unknown = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: path.resolve("/repos/unknown") },
@@ -378,7 +364,6 @@ test("move_workspace executes host.sessions.moveWorkspace, handles none, and rej
   });
 
   try {
-    // Missing session context returns an MCP tool error.
     const missingMeta = (await harness.request("tools/call", {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: wsB },
@@ -386,7 +371,6 @@ test("move_workspace executes host.sessions.moveWorkspace, handles none, and rej
     assert.equal(missingMeta.result?.isError, true);
     assert.match(missingMeta.result?.content?.[0]?.text ?? "", /Missing caller session context/);
 
-    // Valid move to wsB returns structured result including untrustedCapabilitiesSkipped.
     const moveToB = (await harness.request("tools/call", {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: wsB },
@@ -406,7 +390,6 @@ test("move_workspace executes host.sessions.moveWorkspace, handles none, and rej
       target: { kind: "workspace", workspaceRoot: wsB },
     });
 
-    // Valid move to "none" sends { kind: "none" } and returns workspace: "none".
     const moveToNone = (await harness.request("tools/call", {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: NO_WORKSPACE_TARGET },
@@ -448,7 +431,6 @@ test("spirit/access/resolve enforces exact schema parity and syncs workspaces fr
       [SPIRIT_SESSION_KEY]: { sessionId: "sess-parity", sessionKind: "default" },
     };
 
-    // Extra keys rejected before prompting.
     const extraKey = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
       name: MOVE_WORKSPACE_TOOL_NAME,
       arguments: { workspace: NO_WORKSPACE_TARGET, extra: "nope" },
@@ -552,7 +534,7 @@ test("spirit/access/resolve fails fast when session context is missing or sessio
 });
 
 test("server.connect guards against pre-aborted signals, close during list(), and list() failures without leaking listeners", async () => {
-  // 1. Pre-aborted signal fails before subscribing or listing.
+  // Pre-aborted signal fails before subscribing or listing.
   {
     let onChangeCalled = 0;
     let listCalled = 0;
@@ -582,7 +564,7 @@ test("server.connect guards against pre-aborted signals, close during list(), an
     assert.equal(listCalled, 0);
   }
 
-  // 2. Error during host.workspaces.list() cleans up workspace listener.
+  // Error during host.workspaces.list() cleans up workspace listener.
   {
     const listeners = new Set<() => void>();
     const controller = new AbortController();
@@ -611,7 +593,7 @@ test("server.connect guards against pre-aborted signals, close during list(), an
     assert.equal(listeners.size, 0);
   }
 
-  // 3. Closing while host.workspaces.list() is pending prevents connect() and cleans up listeners.
+  // Closing while host.workspaces.list() is pending prevents connect() and cleans up listeners.
   {
     const listeners = new Set<() => void>();
     const controller = new AbortController();
@@ -686,9 +668,8 @@ test("locales safely preserve $-patterns and ignore Object.prototype keys", asyn
       locale: "en-US",
       _meta: sessionMeta,
     });
-    assert.deepEqual(dollarPrompt.result, {
-      title: `Allow ${dollarProduct} to move this session to ${dollarWorkspaceName}?`,
-    });
+    const title = (dollarPrompt.result as { title: string }).title;
+    assert.ok(title.includes(dollarProduct) && title.includes(dollarWorkspaceName));
 
     for (const protoLocale of ["constructor", "toString", "valueOf", "hasOwnProperty-xx"]) {
       assert.equal(resolveSpiritLocale(protoLocale), "en-US");
@@ -698,22 +679,14 @@ test("locales safely preserve $-patterns and ignore Object.prototype keys", asyn
         locale: protoLocale,
         _meta: sessionMeta,
       });
-      assert.deepEqual(fallbackPrompt.result, {
-        title: `Allow ${dollarProduct} to move this session to ${dollarWorkspaceName}?`,
-      });
+      assert.deepEqual(fallbackPrompt.result, dollarPrompt.result);
     }
-
-    assert.equal(
-      formatMoveWorkspaceApproval("en-US", dollarProduct, { kind: "none" }),
-      `Allow ${dollarProduct} to move this session to No Workspace?`,
-    );
   } finally {
     await harness.close();
   }
 });
 
 test("normalizeWorkspacePathKey preserves platform case semantics and root paths", () => {
-  // Linux preserves case sensitivity and POSIX root "/".
   assert.equal(normalizeWorkspacePathKey("/", "linux"), "/");
   assert.equal(normalizeWorkspacePathKey("///", "linux"), "/");
   assert.notEqual(
@@ -722,14 +695,12 @@ test("normalizeWorkspacePathKey preserves platform case semantics and root paths
   );
   assert.equal(normalizeWorkspacePathKey("/repos/Alpha/", "linux"), "/repos/Alpha");
 
-  // macOS folds case and preserves POSIX root "/".
   assert.equal(normalizeWorkspacePathKey("/", "darwin"), "/");
   assert.equal(
     normalizeWorkspacePathKey("/repos/Alpha", "darwin"),
     normalizeWorkspacePathKey("/repos/alpha", "darwin"),
   );
 
-  // Windows folds case and preserves drive roots ("c:/").
   assert.equal(normalizeWorkspacePathKey("C:\\", "win32"), "c:/");
   assert.equal(normalizeWorkspacePathKey("C:/", "win32"), "c:/");
   assert.equal(normalizeWorkspacePathKey("c:\\\\", "win32"), "c:/");

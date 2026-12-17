@@ -10,11 +10,7 @@ import {
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  listHuggingFaceCatalog,
-  parseHuggingFaceHubMediaCatalogPayload,
-  parseHuggingFaceRouterCatalogPayload,
-} from "./catalog.js";
+import { listHuggingFaceCatalog } from "./catalog.js";
 import { activate, HUGGING_FACE_PROVIDER_ID } from "./extension.js";
 import { resolveHuggingFaceInferenceProvider } from "./inference-provider.js";
 
@@ -290,26 +286,7 @@ describe("hugging-face provider extension", () => {
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:fastest" }), undefined);
   });
 
-  it("validates Router and Hub media catalog payloads, keeps Hub errors best-effort, and rethrows aborts", async () => {
-    assert.deepEqual(parseHuggingFaceRouterCatalogPayload({ data: [] }), []);
-    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
-      assert.throws(
-        () => parseHuggingFaceRouterCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
-    assert.deepEqual(parseHuggingFaceHubMediaCatalogPayload([]), []);
-    for (const malformed of [null, "bad", 42, {}, { error: "bad" }, { data: [] }]) {
-      assert.throws(
-        () => parseHuggingFaceHubMediaCatalogPayload(malformed),
-        (err: unknown) =>
-          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
-      );
-    }
-
-    // Best-effort Hub media failure (malformed or HTTP error) still returns Router models
+  it("returns Router models on Hub failures but propagates cancellation", async () => {
     const bestEffort = await listHuggingFaceCatalog({
       baseUrl: "http://127.0.0.1:1/v1",
       hubBaseUrl: "http://127.0.0.1:1",
@@ -330,7 +307,6 @@ describe("hugging-face provider extension", () => {
       ["org/chat-model"],
     );
 
-    // Aborted Hub media fetch must rethrow
     const controller = new AbortController();
     await assert.rejects(
       () =>

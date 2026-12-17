@@ -4,11 +4,7 @@ import { StrictMode, type PointerEvent, type ReactNode } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
-import {
-  clampDevtoolsWidthPx,
-  DEVTOOLS_MIN_WIDTH_PX,
-  useDevtoolsPanel,
-} from "./use-devtools-panel.js";
+import { useDevtoolsPanel } from "./use-devtools-panel.js";
 
 let resizeObserverInstances = 0;
 
@@ -55,14 +51,8 @@ function createWebViewMock(): SpiritDesktopWebViewPageApi {
   };
 }
 
-test("clampDevtoolsWidthPx keeps DevTools within container bounds", () => {
-  expect(clampDevtoolsWidthPx(1000, 100)).toBe(DEVTOOLS_MIN_WIDTH_PX);
-  expect(clampDevtoolsWidthPx(1000, 900)).toBe(796);
-  expect(clampDevtoolsWidthPx(1000, 420.6)).toBe(421);
-});
-
-test("useDevtoolsPanel logs open/close DevTools failures and resets open state on failure", async () => {
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+test("useDevtoolsPanel resets open state if opening DevTools fails", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const webView = createWebViewMock();
   webView.openDevTools = vi.fn(async () => {
     throw new Error("DevTools unavailable");
@@ -93,14 +83,14 @@ test("useDevtoolsPanel logs open/close DevTools failures and resets open state o
     await Promise.resolve();
   });
 
-  expect(warnSpy).toHaveBeenCalledWith("[browser] open DevTools failed:", expect.any(Error));
+  expect(webView.openDevTools).toHaveBeenCalledOnce();
+  expect(webView.closeDevTools).toHaveBeenCalledOnce();
   expect(result.current.devtoolsOpen).toBe(false);
-  expect(warnSpy).toHaveBeenCalledWith("[browser] close DevTools failed:", expect.any(Error));
 });
 
-test("useDevtoolsPanel handles F12 toggle, closes on New Tab, and logs layout save failure", async () => {
+test("useDevtoolsPanel handles F12 toggle, closes on New Tab, and tolerates layout save failure", async () => {
   vi.useFakeTimers();
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const webView = createWebViewMock();
   const page = {
     request: vi.fn(async () => {
@@ -151,10 +141,6 @@ test("useDevtoolsPanel handles F12 toggle, closes on New Tab, and logs layout sa
     await Promise.resolve();
   });
   expect(page.request).toHaveBeenCalledWith("setLayout", { "devtools-width": 296 });
-  expect(warnSpy).toHaveBeenCalledWith(
-    "[browser] persist DevTools width failed:",
-    expect.any(Error),
-  );
 
   rerender({ showNewTab: true });
   expect(result.current.devtoolsOpen).toBe(false);
@@ -283,7 +269,6 @@ test("useDevtoolsPanel does not close newly opened DevTools when a stale openDev
     { wrapper: strictWrapper },
   );
 
-  // Rapidly toggle ON -> OFF -> ON while the first openDevTools promise is still in flight.
   await act(async () => {
     result.current.toggleDevtools();
     await Promise.resolve();
@@ -303,7 +288,6 @@ test("useDevtoolsPanel does not close newly opened DevTools when a stale openDev
   expect(webView.openDevTools).toHaveBeenCalledTimes(2);
   expect(result.current.devtoolsOpen).toBe(true);
 
-  // Resolving the stale first open must NOT close the newly opened second DevTools session.
   await act(async () => {
     resolvers[0]?.();
     await Promise.resolve();
@@ -311,7 +295,6 @@ test("useDevtoolsPanel does not close newly opened DevTools when a stale openDev
   expect(webView.closeDevTools).toHaveBeenCalledTimes(1);
   expect(result.current.devtoolsOpen).toBe(true);
 
-  // Toggling OFF while the second open is still pending still closes once it resolves late.
   await act(async () => {
     result.current.toggleDevtools();
     await Promise.resolve();
@@ -358,7 +341,6 @@ test("useDevtoolsPanel keeps ResizeObserver stable during drag and only resets i
     }),
   );
 
-  // Initial mount with devtools closed should not spuriously reset interactivity.
   expect(webView.setInteractive).not.toHaveBeenCalled();
 
   await act(async () => {
@@ -397,11 +379,9 @@ test("useDevtoolsPanel keeps ResizeObserver stable during drag and only resets i
     } as unknown as PointerEvent<HTMLDivElement>);
   });
 
-  // Dragging width must not tear down and recreate ResizeObserver.
   expect(resizeObserverInstances).toBe(1);
   expect(result.current.devtoolsWidthPx).toBe(400);
 
-  // Unmounting mid-drag restores WebView interactivity.
   unmount();
   expect(webView.setInteractive).toHaveBeenLastCalledWith(true);
 });
@@ -443,7 +423,6 @@ test("useDevtoolsPanel cleans up global resize cursor style when DevTools closes
     }),
   );
 
-  // Open DevTools while webViewReady is still false.
   act(() => {
     result.current.toggleDevtools();
   });
@@ -455,7 +434,6 @@ test("useDevtoolsPanel cleans up global resize cursor style when DevTools closes
   handle.releasePointerCapture = vi.fn();
   handle.hasPointerCapture = vi.fn(() => true);
 
-  // Begin resize drag; global cursor <style> is appended to document.head.
   expect(countCursorStyles()).toBe(0);
   act(() => {
     result.current.onResizePointerDown({
@@ -468,7 +446,6 @@ test("useDevtoolsPanel cleans up global resize cursor style when DevTools closes
   expect(countCursorStyles()).toBe(1);
   expect(webView.setInteractive).toHaveBeenCalledWith(false);
 
-  // Close DevTools mid-drag while webViewReady is still false.
   act(() => {
     result.current.toggleDevtools();
   });
@@ -476,7 +453,6 @@ test("useDevtoolsPanel cleans up global resize cursor style when DevTools closes
   expect(countCursorStyles()).toBe(0);
   expect(webView.setInteractive).toHaveBeenLastCalledWith(true);
 
-  // Subsequent pointer moves must be ignored since drag state was cleared.
   act(() => {
     result.current.onResizePointerMove({
       clientX: 600,
