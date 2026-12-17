@@ -159,10 +159,18 @@
       "desktopReadmeDescription": "Cáscara de Electron y renderizador web para el producto de escritorio.",
       "generatedWorkspaceDescription": "Espacio de trabajo simulado generado para la vista previa de la página de aterrizaje {{label}}.",
       "generatedWorkspaceOverview": "Raíz del espacio de trabajo: {{root}}\\n\\nEste espacio de trabajo simulado mantiene la pestaña de archivo interactiva sin montar el runtime completo de escritorio.",
-      "heroSession": "Recreación de escritorio Hero",
-      "landingSession": "Pulido del shell de inicio",
-      "designSession": "Renovación del texto del héroe",
-      "desktopSession": "Paridad de runtime de Electron"
+      "sessions": {
+        "streamToolOutputs": "Stream de salidas",
+        "fixOauthRefresh": "Corregir refresco OAuth",
+        "sessionSearchFilters": "Añadir búsqueda",
+        "providerRetryBackoff": "Refactorizar reintentos",
+        "auditSandboxPermissions": "Auditar permisos sandbox",
+        "trimColdStartBundle": "Reducir bundle inicial",
+        "fixMacosDragRegion": "Corregir arrastre macOS",
+        "syncNativeShortcuts": "Sincronizar atajos",
+        "persistSplitPanes": "Guardar ancho de paneles",
+        "reduceIdleMemory": "Reducir memoria inactiva"
+      }
     }
   },
   "meta": {

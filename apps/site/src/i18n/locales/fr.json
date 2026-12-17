@@ -159,10 +159,18 @@
       "desktopReadmeDescription": "Coque Electron et rendu web pour le produit de bureau.",
       "generatedWorkspaceDescription": "Espace de travail simulé généré pour l'aperçu de la page de destination {{label}}.",
       "generatedWorkspaceOverview": "Racine de l'espace de travail : {{root}}\\n\\nCet espace de travail simulé garde l'onglet de fichier interactif sans monter le runtime de bureau complet.",
-      "heroSession": "Recréation du bureau Hero",
-      "landingSession": "Polish du shell d'accueil",
-      "designSession": "Rafraîchissement du texte du héros",
-      "desktopSession": "Parité runtime Electron"
+      "sessions": {
+        "streamToolOutputs": "Flux des sorties d’outils",
+        "fixOauthRefresh": "Corriger le refresh OAuth",
+        "sessionSearchFilters": "Ajouter la recherche",
+        "providerRetryBackoff": "Nettoyer le backoff",
+        "auditSandboxPermissions": "Auditer le bac à sable",
+        "trimColdStartBundle": "Alléger le bundle initial",
+        "fixMacosDragRegion": "Zone de glisser macOS",
+        "syncNativeShortcuts": "Synchroniser les raccourcis",
+        "persistSplitPanes": "Largeur des volets",
+        "reduceIdleMemory": "Réduire la mémoire"
+      }
     }
   },
   "meta": {

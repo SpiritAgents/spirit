@@ -72,7 +72,7 @@ import type {
 type SurfaceMode = "conversation" | "settings" | "marketplace";
 type NonSettingsSurface = "conversation" | "marketplace";
 type DemoVariant = "default" | "designMode";
-type InitialSessionKey = "new" | "hero" | "landing" | "design";
+type InitialSessionKey = "new" | "first";
 
 export type SpiritDesktopWindowProps = {
   demoVariant?: DemoVariant;
@@ -317,29 +317,66 @@ ${copy.desktopReadmeDescription}
 }
 
 function createInitialSessions(copy: Messages["desktop"]["previews"]): SessionListItem[] {
+  const { sessions } = copy;
   return [
     {
-      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\hero-preview.json`,
-      displayName: copy.heroSession,
-      modifiedAtUnixMs: 1_775_499_100_000,
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\stream-tool-outputs.json`,
+      displayName: sessions.streamToolOutputs,
+      modifiedAtUnixMs: 1_775_499_900_000,
       workspaceRoot: SITE_WORKSPACE_ROOT,
     },
     {
-      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\landing-polish.json`,
-      displayName: copy.landingSession,
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\fix-oauth-refresh.json`,
+      displayName: sessions.fixOauthRefresh,
+      modifiedAtUnixMs: 1_775_499_600_000,
+      workspaceRoot: SITE_WORKSPACE_ROOT,
+    },
+    {
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\session-search-filters.json`,
+      displayName: sessions.sessionSearchFilters,
+      modifiedAtUnixMs: 1_775_499_300_000,
+      workspaceRoot: SITE_WORKSPACE_ROOT,
+    },
+    {
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\provider-retry-backoff.json`,
+      displayName: sessions.providerRetryBackoff,
+      modifiedAtUnixMs: 1_775_499_000_000,
+      workspaceRoot: SITE_WORKSPACE_ROOT,
+    },
+    {
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\audit-sandbox-permissions.json`,
+      displayName: sessions.auditSandboxPermissions,
       modifiedAtUnixMs: 1_775_498_700_000,
       workspaceRoot: SITE_WORKSPACE_ROOT,
     },
     {
-      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\design-copy.json`,
-      displayName: copy.designSession,
-      modifiedAtUnixMs: 1_775_499_550_000,
+      path: `${SITE_WORKSPACE_ROOT}\\.spirit\\sessions\\trim-cold-start-bundle.json`,
+      displayName: sessions.trimColdStartBundle,
+      modifiedAtUnixMs: 1_775_498_400_000,
       workspaceRoot: SITE_WORKSPACE_ROOT,
     },
     {
-      path: `${DESKTOP_WORKSPACE_ROOT}\\.spirit\\sessions\\desktop-runtime.json`,
-      displayName: copy.desktopSession,
+      path: `${DESKTOP_WORKSPACE_ROOT}\\.spirit\\sessions\\fix-macos-drag-region.json`,
+      displayName: sessions.fixMacosDragRegion,
       modifiedAtUnixMs: 1_775_498_100_000,
+      workspaceRoot: DESKTOP_WORKSPACE_ROOT,
+    },
+    {
+      path: `${DESKTOP_WORKSPACE_ROOT}\\.spirit\\sessions\\sync-native-shortcuts.json`,
+      displayName: sessions.syncNativeShortcuts,
+      modifiedAtUnixMs: 1_775_497_800_000,
+      workspaceRoot: DESKTOP_WORKSPACE_ROOT,
+    },
+    {
+      path: `${DESKTOP_WORKSPACE_ROOT}\\.spirit\\sessions\\persist-split-panes.json`,
+      displayName: sessions.persistSplitPanes,
+      modifiedAtUnixMs: 1_775_497_500_000,
+      workspaceRoot: DESKTOP_WORKSPACE_ROOT,
+    },
+    {
+      path: `${DESKTOP_WORKSPACE_ROOT}\\.spirit\\sessions\\reduce-idle-memory.json`,
+      displayName: sessions.reduceIdleMemory,
+      modifiedAtUnixMs: 1_775_497_200_000,
       workspaceRoot: DESKTOP_WORKSPACE_ROOT,
     },
   ];
@@ -351,20 +388,6 @@ function resolveInitialSessionPath(
 ): string | null {
   if (sessionKey === "new" || !sessions.length) {
     return null;
-  }
-  if (sessionKey === "design") {
-    return (
-      sessions.find((session) => session.path.includes("design-copy"))?.path ??
-      sessions[0]?.path ??
-      null
-    );
-  }
-  if (sessionKey === "landing") {
-    return (
-      sessions.find((session) => session.path.includes("landing-polish"))?.path ??
-      sessions[0]?.path ??
-      null
-    );
   }
   return sessions[0]?.path ?? null;
 }
@@ -507,7 +530,7 @@ export function SpiritDesktopWindow({
     sortSessionsNewestFirst(initialSessions),
   );
   const [activeSessionPath, setActiveSessionPath] = useState<string | null>(() =>
-    resolveInitialSessionPath(initialSessions, initialSessionKey ?? "hero"),
+    resolveInitialSessionPath(initialSessions, initialSessionKey ?? "first"),
   );
   const [activeSurface, setActiveSurface] = useState<SurfaceMode>("conversation");
   const [lastNonSettingsSurface, setLastNonSettingsSurface] =
@@ -931,6 +954,7 @@ function SpiritDesktopWindowBody({
                   setActiveSurface("conversation");
                   setLastNonSettingsSurface("conversation");
                 }}
+                onOpenAutomations={() => {}}
                 onOpenMarketplace={() => {
                   openSidebar();
                   setLastNonSettingsSurface("marketplace");

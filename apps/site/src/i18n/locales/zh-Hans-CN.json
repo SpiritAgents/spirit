@@ -299,10 +299,18 @@
       "desktopReadmeDescription": "桌面产品的 Electron 外壳与 Web 渲染器。",
       "generatedWorkspaceDescription": "为落地页{{label}}预览生成的模拟工作区。",
       "generatedWorkspaceOverview": "工作区根路径：{{root}}\\n\\n这个模拟工作区让文件标签页可交互，同时不需要挂载完整桌面端运行时。",
-      "heroSession": "Hero 桌面复刻",
-      "landingSession": "Landing 细节打磨",
-      "designSession": "Hero 文案优化",
-      "desktopSession": "Electron 运行时对齐"
+      "sessions": {
+        "streamToolOutputs": "并行流式输出工具结果",
+        "fixOauthRefresh": "修复 OAuth 令牌刷新",
+        "sessionSearchFilters": "添加会话搜索与筛选",
+        "providerRetryBackoff": "重构重试退避策略",
+        "auditSandboxPermissions": "审查沙箱文件权限",
+        "trimColdStartBundle": "缩减冷启动包体积",
+        "fixMacosDragRegion": "修复 macOS 拖拽区域",
+        "syncNativeShortcuts": "同步原生菜单快捷键",
+        "persistSplitPanes": "持久化分屏宽度",
+        "reduceIdleMemory": "降低空闲进程内存"
+      }
     }
   },
   "docs": {

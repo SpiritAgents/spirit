@@ -156,10 +156,18 @@
       "desktopReadmeDescription": "데스크톱 제품의 Electron 셸 및 웹 렌더러.",
       "generatedWorkspaceDescription": "랜딩 페이지 {{label}} 미리보기를 위해 생성된 모의 워크스페이스.",
       "generatedWorkspaceOverview": "워크스페이스 루트: {{root}}\\n\\n이 모의 워크스페이스는 전체 데스크톱 런타임을 마운트하지 않고 파일 탭을 인터랙티브하게 유지합니다.",
-      "heroSession": "Hero 데스크톱 재현",
-      "landingSession": "랜딩 셸 다듬기",
-      "designSession": "히어로 카피 리프레시",
-      "desktopSession": "Electron 런타임 패리티"
+      "sessions": {
+        "streamToolOutputs": "도구 출력 병렬 스트리밍",
+        "fixOauthRefresh": "OAuth 토큰 갱신 수정",
+        "sessionSearchFilters": "세션 검색 추가",
+        "providerRetryBackoff": "재시도 백오프 정리",
+        "auditSandboxPermissions": "샌드박스 권한 감사",
+        "trimColdStartBundle": "초기 번들 크기 축소",
+        "fixMacosDragRegion": "macOS 드래그 영역 수정",
+        "syncNativeShortcuts": "네이티브 단축키 동기화",
+        "persistSplitPanes": "분할 패널 너비 유지",
+        "reduceIdleMemory": "유휴 메모리 절감"
+      }
     }
   },
   "meta": {

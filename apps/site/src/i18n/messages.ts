@@ -179,10 +179,18 @@ type DesktopPreviewCopy = {
   desktopReadmeDescription: string;
   generatedWorkspaceDescription(label: string): string;
   generatedWorkspaceOverview(root: string): string;
-  heroSession: string;
-  landingSession: string;
-  designSession: string;
-  desktopSession: string;
+  sessions: {
+    streamToolOutputs: string;
+    fixOauthRefresh: string;
+    sessionSearchFilters: string;
+    providerRetryBackoff: string;
+    auditSandboxPermissions: string;
+    trimColdStartBundle: string;
+    fixMacosDragRegion: string;
+    syncNativeShortcuts: string;
+    persistSplitPanes: string;
+    reduceIdleMemory: string;
+  };
 };
 
 export type Messages = {

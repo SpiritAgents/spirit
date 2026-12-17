@@ -156,10 +156,18 @@
       "desktopReadmeDescription": "Оболочка Electron и веб-рендерер для настольного продукта.",
       "generatedWorkspaceDescription": "Имитация рабочей области, созданная для предпросмотра целевой страницы {{label}}.",
       "generatedWorkspaceOverview": "Корень рабочей области: {{root}}\\n\\nЭта имитация рабочей области сохраняет интерактивность вкладки файлов без подключения полной среды выполнения Desktop.",
-      "heroSession": "Воссоздание рабочего стола Hero",
-      "landingSession": "Полировка оболочки целевой страницы",
-      "designSession": "Обновление текста Hero",
-      "desktopSession": "Паритет среды выполнения Electron"
+      "sessions": {
+        "streamToolOutputs": "Стрим вывода инструментов",
+        "fixOauthRefresh": "Фикс обновления OAuth",
+        "sessionSearchFilters": "Поиск по сессиям",
+        "providerRetryBackoff": "Рефакторинг ретраев",
+        "auditSandboxPermissions": "Аудит прав песочницы",
+        "trimColdStartBundle": "Сжать стартовый бандл",
+        "fixMacosDragRegion": "Область перетаскивания macOS",
+        "syncNativeShortcuts": "Синхронизация шорткатов",
+        "persistSplitPanes": "Сохранять ширину панелей",
+        "reduceIdleMemory": "Снизить память в простое"
+      }
     }
   },
   "meta": {

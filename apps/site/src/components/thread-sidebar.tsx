@@ -42,7 +42,7 @@ import { resolveWorkspaceGroupingRoot } from "@spiritagent/ui/workspace-grouping
 import {
   ArrowLeft,
   Blocks,
-  Bot,
+  Clock,
   Layers,
   MoonStar,
   Palette,
@@ -730,6 +730,29 @@ function ThreadSidebarInner({
               </span>
             )}
           </Button>
+          {onOpenAutomations ? (
+            <Button
+              type="button"
+              variant={sidebarNavButtonVariant(translucency, automationsActive)}
+              size={narrow ? "icon" : "sm"}
+              title={narrow ? t("threadSidebar.automations") : undefined}
+              aria-current={automationsActive ? "page" : undefined}
+              className={cn(
+                "text-xs",
+                sidebarItemDefaultTextClass,
+                sidebarInteractionMotionClass,
+                automationsActive
+                  ? sidebarItemSelectedClass(translucency)
+                  : sidebarItemHoverClass(translucency),
+                narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+              )}
+              disabled={disabled}
+              onClick={onOpenAutomations}
+            >
+              <Clock className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <span className={cn(narrow && "sr-only")}>{t("threadSidebar.automations")}</span>
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant={sidebarNavButtonVariant(translucency, marketplaceActive)}
@@ -751,29 +774,6 @@ function ThreadSidebarInner({
             <Blocks className="size-3.5" aria-hidden strokeWidth={1.75} />
             <span className={cn(narrow && "sr-only")}>{t("threadSidebar.extensions")}</span>
           </Button>
-          {onOpenAutomations ? (
-            <Button
-              type="button"
-              variant={sidebarNavButtonVariant(translucency, automationsActive)}
-              size={narrow ? "icon" : "sm"}
-              title={narrow ? t("threadSidebar.automations") : undefined}
-              aria-current={automationsActive ? "page" : undefined}
-              className={cn(
-                "text-xs",
-                sidebarItemDefaultTextClass,
-                sidebarInteractionMotionClass,
-                automationsActive
-                  ? sidebarItemSelectedClass(translucency)
-                  : sidebarItemHoverClass(translucency),
-                narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
-              )}
-              disabled={disabled}
-              onClick={onOpenAutomations}
-            >
-              <Bot className="size-3.5" aria-hidden strokeWidth={1.75} />
-              <span className={cn(narrow && "sr-only")}>{t("threadSidebar.automations")}</span>
-            </Button>
-          ) : null}
         </div>
       )}
 

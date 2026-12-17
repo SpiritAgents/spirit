@@ -159,10 +159,18 @@
       "desktopReadmeDescription": "Electron-Shell und Web-Renderer für das Desktop-Produkt.",
       "generatedWorkspaceDescription": "Simulierter Arbeitsbereich, generiert für die Vorschau der Landingpage {{label}}.",
       "generatedWorkspaceOverview": "Arbeitsbereichsroot: {{root}}\\n\\nDieser simulierte Arbeitsbereich hält die Dateiregisterkarte interaktiv, ohne die vollständige Desktop-Laufzeit zu mounten.",
-      "heroSession": "Hero-Desktop-Nachbildung",
-      "landingSession": "Landing-Shell-Politur",
-      "designSession": "Hero-Text-Auffrischung",
-      "desktopSession": "Electron-Laufzeitparität"
+      "sessions": {
+        "streamToolOutputs": "Tool-Ausgaben streamen",
+        "fixOauthRefresh": "OAuth-Refresh korrigieren",
+        "sessionSearchFilters": "Sitzungssuche ergänzen",
+        "providerRetryBackoff": "Retry-Backoff bereinigen",
+        "auditSandboxPermissions": "Sandbox-Rechte prüfen",
+        "trimColdStartBundle": "Start-Bundle verkleinern",
+        "fixMacosDragRegion": "macOS-Ziehbereich fixen",
+        "syncNativeShortcuts": "Menükürzel abgleichen",
+        "persistSplitPanes": "Split-Breiten speichern",
+        "reduceIdleMemory": "Leerlauf-RAM senken"
+      }
     }
   },
   "meta": {

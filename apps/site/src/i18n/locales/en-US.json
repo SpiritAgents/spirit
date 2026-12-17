@@ -302,10 +302,18 @@
       "desktopReadmeDescription": "Electron shell and web renderer for the desktop product.",
       "generatedWorkspaceDescription": "Mock workspace generated for the landing page {{label}} preview.",
       "generatedWorkspaceOverview": "Workspace root: {{root}}\\n\\nThis mock workspace keeps the file tab interactive without mounting the full desktop runtime.",
-      "heroSession": "Hero desktop recreation",
-      "landingSession": "Landing shell polish",
-      "designSession": "Hero copy refresh",
-      "desktopSession": "Electron runtime parity"
+      "sessions": {
+        "streamToolOutputs": "Stream tool outputs",
+        "fixOauthRefresh": "Fix OAuth token refresh",
+        "sessionSearchFilters": "Add session search",
+        "providerRetryBackoff": "Refactor retry backoff",
+        "auditSandboxPermissions": "Audit sandbox permissions",
+        "trimColdStartBundle": "Trim cold-start bundle",
+        "fixMacosDragRegion": "Fix macOS drag region",
+        "syncNativeShortcuts": "Sync native shortcuts",
+        "persistSplitPanes": "Persist split pane widths",
+        "reduceIdleMemory": "Reduce idle memory"
+      }
     }
   },
   "docs": {

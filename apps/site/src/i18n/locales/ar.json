@@ -299,10 +299,18 @@
       "desktopReadmeDescription": "غلاف Electron ومُصيّر الويب لمنتج سطح المكتب.",
       "generatedWorkspaceDescription": "مساحة عمل تجريبية أُنشئت لمعاينة {{label}} في صفحة الهبوط.",
       "generatedWorkspaceOverview": "جذر مساحة العمل: {{root}}\\n\\nتُبقي مساحة العمل التجريبية هذه تبويب الملفات تفاعليًا دون تحميل بيئة تشغيل سطح المكتب الكاملة.",
-      "heroSession": "محاكاة سطح مكتب القسم الرئيسي",
-      "landingSession": "تحسين غلاف صفحة الهبوط",
-      "designSession": "تحديث نص القسم الرئيسي",
-      "desktopSession": "تطابق بيئة تشغيل Electron"
+      "sessions": {
+        "streamToolOutputs": "بث مخرجات الأدوات",
+        "fixOauthRefresh": "إصلاح تحديث OAuth",
+        "sessionSearchFilters": "إضافة بحث الجلسات",
+        "providerRetryBackoff": "تنظيم إعادة المحاولة",
+        "auditSandboxPermissions": "تدقيق صلاحيات البيئة",
+        "trimColdStartBundle": "تقليص حزمة البدء",
+        "fixMacosDragRegion": "إصلاح السحب على macOS",
+        "syncNativeShortcuts": "مزامنة الاختصارات",
+        "persistSplitPanes": "حفظ عرض الألواح",
+        "reduceIdleMemory": "تقليل الذاكرة الخاملة"
+      }
     }
   },
   "docs": {

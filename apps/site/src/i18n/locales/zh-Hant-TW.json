@@ -156,10 +156,18 @@
       "desktopReadmeDescription": "桌面產品的 Electron shell 與網頁渲染器。",
       "generatedWorkspaceDescription": "為登陸頁面{{label}}預覽所產生的模擬工作區。",
       "generatedWorkspaceOverview": "工作區根目錄：{{root}}\\n\\n此模擬工作區讓檔案頁籤保持互動，而不掛載完整的桌面執行環境。",
-      "heroSession": "Hero 桌面重現",
-      "landingSession": "登陸外殼打磨",
-      "designSession": "主圖文案刷新",
-      "desktopSession": "Electron 執行環境一致性"
+      "sessions": {
+        "streamToolOutputs": "並行串流輸出工具結果",
+        "fixOauthRefresh": "修復 OAuth 權杖更新",
+        "sessionSearchFilters": "新增工作階段搜尋",
+        "providerRetryBackoff": "重構重試退避策略",
+        "auditSandboxPermissions": "審查沙盒檔案權限",
+        "trimColdStartBundle": "縮減冷啟動封裝體積",
+        "fixMacosDragRegion": "修復 macOS 拖曳區域",
+        "syncNativeShortcuts": "同步原生選單快速鍵",
+        "persistSplitPanes": "持久化分割窗格寬度",
+        "reduceIdleMemory": "降低閒置處理程序記憶體"
+      }
     }
   },
   "meta": {

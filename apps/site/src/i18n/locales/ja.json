@@ -159,10 +159,18 @@
       "desktopReadmeDescription": "デスクトップ製品用の Electron シェルと Web レンダラー。",
       "generatedWorkspaceDescription": "ランディングページ{{label}}プレビュー用に生成されたモックワークスペース。",
       "generatedWorkspaceOverview": "ワークスペースルート: {{root}}\\n\\nこのモックワークスペースは、完全なデスクトップランタイムをマウントせずにファイルタブをインタラクティブに保ちます。",
-      "heroSession": "Hero デスクトップ再現",
-      "landingSession": "ランディングシェルの仕上げ",
-      "designSession": "ヒーローコピー刷新",
-      "desktopSession": "Electron ランタイムの同等性"
+      "sessions": {
+        "streamToolOutputs": "ツール出力を並列配信",
+        "fixOauthRefresh": "OAuth 更新の競合を修正",
+        "sessionSearchFilters": "セッション検索を追加",
+        "providerRetryBackoff": "再試行バックオフを整理",
+        "auditSandboxPermissions": "サンドボックス権限を監査",
+        "trimColdStartBundle": "初期バンドルを削減",
+        "fixMacosDragRegion": "macOS ドラッグ領域を修正",
+        "syncNativeShortcuts": "メニューショートカット同期",
+        "persistSplitPanes": "分割ペイン幅を保持",
+        "reduceIdleMemory": "待機時メモリを削減"
+      }
     }
   },
   "meta": {
