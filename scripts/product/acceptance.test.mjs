@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,13 +12,67 @@ import {
   repoRoot,
 } from "../../packages/product/scripts/generate.mjs";
 
-function worker(artifact, fixture) {
+async function writeSettings(directory, name) {
+  const skill = "fixture-" + name;
+  const skillsDir = path.join(directory, "skills", skill);
+  await mkdir(skillsDir, { recursive: true });
+  await writeFile(
+    path.join(skillsDir, "SKILL.md"),
+    `---\nname: ${skill}\ndescription: Controlled fixture\n---\nFixture instructions\n`,
+  );
+  await writeFile(path.join(directory, "AGENTS.md"), name);
+  if (name === "generic") return;
+  const server = name === "shared" ? "shared" : "user";
+  await writeFile(
+    path.join(directory, "mcp.json"),
+    JSON.stringify({
+      servers: { [server]: { transport: { type: "stdio", command: name } } },
+    }),
+  );
+  await writeFile(
+    path.join(directory, "hooks.json"),
+    JSON.stringify({
+      version: 1,
+      hooks: { preToolUse: [{ command: name }] },
+    }),
+  );
+  await writeFile(
+    path.join(directory, "tasks.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      tasks: [{ label: name, type: "shell", command: name }],
+    }),
+  );
+}
+
+function worker(artifact, fixture, sessionId, dataDir) {
+  const home = path.join(fixture, "home");
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: path.join(fixture, "appdata"),
+    XDG_DATA_HOME: path.join(fixture, "xdg"),
+    TMPDIR: fixture,
+    TEMP: fixture,
+    TMP: fixture,
+    NODE_OPTIONS: "",
+    SPIRIT_PRODUCT_QUALITY: "not-a-runtime-setting",
+  };
+  for (const name of [
+    "SPIRIT_DATA_DIR",
+    "SPIRIT_SERVER_DATA_DIR",
+    "SPIRIT_SERVER_URL",
+    "SPIRIT_SERVER_TOKEN",
+  ])
+    delete env[name];
   const child = fork(
     fileURLToPath(new URL("./acceptance-worker.mjs", import.meta.url)),
-    [artifact, fixture],
+    [artifact, fixture, sessionId, dataDir],
     {
       stdio: ["ignore", "pipe", "pipe", "ipc"],
-      env: { ...process.env, NODE_OPTIONS: "", SPIRIT_PRODUCT_QUALITY: "not-a-runtime-setting" },
+      env,
+      cwd: path.join(fixture, "workspace"),
     },
   );
   let output = "";
@@ -66,10 +121,9 @@ for (const changedManifest of [false, true]) {
     `${changedManifest ? "changed" : "repository"} manifest drives isolated users and shared workspace consumers`,
     { timeout: 30000 },
     async () => {
-      const fixture = await mkdtemp(
-        path.join(tmpdir(), `spirit-product-acceptance-${Date.now()}-`),
-      );
+      const fixture = await mkdtemp(path.join(tmpdir(), "product-"));
       const workers = [];
+      let exits;
       try {
         for (const input of productInputs) {
           const destination = path.join(fixture, input);
@@ -90,50 +144,56 @@ for (const changedManifest of [false, true]) {
           });
         await writeFile(path.join(fixture, "product.json"), JSON.stringify(manifest));
         await writeFile(path.join(fixture, "package.json"), '{"type":"module"}');
+        const qualities = ["stable", "dev"];
+        for (const quality of qualities) {
+          await generateProduct({ root: fixture, quality, outDir: path.join(fixture, quality) });
+        }
+        const builtInIndexDir = path.join(fixture, "built-in", manifest.workspaceDataFolderName);
+        await mkdir(builtInIndexDir, { recursive: true });
+        await writeFile(
+          path.join(builtInIndexDir, "marketplace.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            name: "built-in",
+            displayName: "Built-in",
+            extensions: [],
+          }),
+        );
+        const home = path.join(fixture, "home");
+        await writeSettings(path.join(home, ".agents"), "generic");
+        await writeSettings(
+          path.join(fixture, "workspace", manifest.workspaceDataFolderName),
+          "shared",
+        );
+        // Reuse the same session ID so that sharing either the database or files causes a collision.
+        const sessionId = randomUUID();
         const ready = [];
-        for (const quality of ["stable", "dev"]) {
-          const outDir = path.join(fixture, quality);
-          await generateProduct({ root: fixture, quality, outDir });
-          const process = worker(path.join(outDir, "index.js"), fixture);
-          workers.push(process);
-          ready.push(await process.next());
+        for (const quality of qualities) {
+          const dataDir = path.join(home, manifest.qualities[quality].userDataFolderName);
+          await writeSettings(dataDir, quality);
+          const instance = worker(
+            path.join(fixture, quality, "index.js"),
+            fixture,
+            sessionId,
+            dataDir,
+          );
+          workers.push(instance);
+          const status = await instance.next();
+          assert.equal(status.quality, quality);
+          ready.push(status);
         }
         const [stable, dev] = ready;
-        assert.equal(stable.type, "ready");
-        assert.equal(dev.type, "ready");
-        assert.equal(stable.product.quality, "stable");
-        assert.equal(dev.product.quality, "dev");
         assert.notEqual(stable.buildId, dev.buildId);
-        assert.notEqual(stable.dataDir, dev.dataDir);
-        assert.equal(stable.workspaceConfig, dev.workspaceConfig);
-        assert.deepEqual(stable.sharedConsumers, ["rules", "skills", "mcp", "hooks", "tasks"]);
-        assert.deepEqual(dev.sharedConsumers, stable.sharedConsumers);
-        assert.deepEqual(stable.persistence, [
-          "config",
-          "sessions.db",
-          "sessions",
-          "extensions",
-          "marketplaces",
-          "automations",
-          "dreams",
-        ]);
-        assert.deepEqual(dev.persistence, stable.persistence);
         workers[0].child.send({ type: "peer", peer: dev });
         workers[1].child.send({ type: "peer", peer: stable });
-        for (const report of await Promise.all(workers.map((process) => process.next()))) {
-          assert.deepEqual(report, {
-            type: "verified",
-            crossTokenRejected: true,
-            mixedProductRejected: true,
-            legacyAccesses: 0,
-          });
+        for (const result of await Promise.all(workers.map((instance) => instance.next()))) {
+          assert.equal(result, "verified");
         }
-        for (const process of workers)
-          assert.deepEqual(await process.close(), { code: 0, signal: null });
       } finally {
-        await Promise.all(workers.map((process) => process.close()));
+        exits = await Promise.all(workers.map((instance) => instance.close()));
         await rm(fixture, { recursive: true, force: true });
       }
+      for (const exit of exits) assert.deepEqual(exit, { code: 0, signal: null });
     },
   );
 }
