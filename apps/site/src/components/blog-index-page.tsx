@@ -107,8 +107,8 @@ export function BlogIndexPage({ posts }: BlogIndexPageProps) {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex w-full items-center sm:w-60">
+            <div className="flex items-center gap-2">
+              <div className="relative flex w-full min-w-0 items-center sm:w-60">
                 <Search
                   strokeWidth={1.75}
                   aria-hidden
