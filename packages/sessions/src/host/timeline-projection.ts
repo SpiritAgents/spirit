@@ -1,7 +1,8 @@
-import type {
-  BackgroundTaskNotification,
-  BackgroundTaskRecord,
-  ChatArchive,
+import {
+  bodyAfterUserMessageMeta,
+  type BackgroundTaskNotification,
+  type BackgroundTaskRecord,
+  type ChatArchive,
 } from "@spiritagent/agent-core";
 
 type ArchivedLlmEntry = ChatArchive["llmHistory"][number];
@@ -492,11 +493,12 @@ function projectFromLlmHistory(
           continue;
         }
       }
-      if (text.trim().length > 0) {
+      const content = bodyAfterUserMessageMeta(text) ?? text;
+      if (content.trim().length > 0) {
         messages.push({
           id: nextId++,
           role: "user",
-          content: text,
+          content,
           pending: false,
         });
       }

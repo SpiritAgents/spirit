@@ -81,7 +81,7 @@ function stripLeadingMetaBlock(
   return after.startsWith("\n") ? after.slice(1) : after;
 }
 
-function bodyAfterUserMessageMeta(content: string): string | undefined {
+export function bodyAfterUserMessageMeta(content: string): string | undefined {
   const afterSkill = stripLeadingMetaBlock(content, ACTIVE_SKILL_OPEN, ACTIVE_SKILL_CLOSE);
   if (afterSkill === undefined) {
     return undefined;

@@ -90,6 +90,21 @@ describe("timeline-projection", () => {
     ]);
   });
 
+  it("keeps model-only metadata out of a user message projected from history", () => {
+    const text = [
+      "<active_skill>Instructions</active_skill>",
+      "<mcp_app_context>Context</mcp_app_context>",
+      "<user_message_at>2026-12-17T10:00:00Z</user_message_at>",
+      "First line",
+      "Second line",
+    ].join("\n");
+    const projected = projectConversationMessagesFromSession({
+      timeline: [],
+      llmHistory: [{ role: "user", content: createLlmMessageContentFromText(text) }],
+    });
+    expect(projected[0]?.content).toBe("First line\nSecond line");
+  });
+
   it("falls back to llmHistory including shell tool cards when timeline is empty", () => {
     const projected = projectConversationMessagesFromSession({
       timeline: [],
