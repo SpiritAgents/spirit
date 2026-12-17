@@ -13,3 +13,5 @@ export const DISPLAY_HEADING_RHYTHM =
   "leading-(--display-heading-leading) tracking-(--display-heading-tracking)";
 export const SUBDISPLAY_HEADING_RHYTHM =
   "leading-(--subdisplay-heading-leading) tracking-(--subdisplay-heading-tracking)";
+
+export const PAGE_TITLE_CLASS = `text-[1.75rem] ${HERO_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[2.15rem]`;

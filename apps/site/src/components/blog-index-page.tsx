@@ -15,11 +15,7 @@ import { useI18n } from "@/i18n/provider";
 import { BLOG_CATEGORIES, type BlogCategoryId } from "@/lib/blog-schema";
 import { filterBlogPosts, formatBlogDate, type BlogPostSummary } from "@/lib/blog-utils";
 import { MAIN_CONTENT_ID, SITE_FRAME_CLASS } from "@/lib/site-layout";
-import {
-  FONT_WEIGHT_MEDIUM,
-  HERO_HEADING_RHYTHM,
-  SUBDISPLAY_HEADING_RHYTHM,
-} from "@/lib/typography";
+import { FONT_WEIGHT_MEDIUM, PAGE_TITLE_CLASS, SUBDISPLAY_HEADING_RHYTHM } from "@/lib/typography";
 
 type BlogIndexPageProps = {
   posts: readonly BlogPostSummary[];
@@ -53,11 +49,7 @@ export function BlogIndexPage({ posts }: BlogIndexPageProps) {
           aria-label={copy.sectionAria}
         >
           <header className="text-start">
-            <h1
-              className={`text-[1.75rem] ${HERO_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[2.15rem]`}
-            >
-              {copy.title}
-            </h1>
+            <h1 className={PAGE_TITLE_CLASS}>{copy.title}</h1>
           </header>
 
           {/* Minimal borderless filter + search + icon-only RSS feed link */}

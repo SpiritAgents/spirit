@@ -10,8 +10,20 @@ import {
   LANDING_DESKTOP_WINDOW_VIEWPORT_CLASS,
   SITE_FRAME_CLASS,
 } from "@/lib/site-layout";
+import { PAGE_TITLE_CLASS } from "@/lib/typography";
 import { SpiritDesktopWindow } from "./spirit-desktop-window";
-import { FONT_WEIGHT_MEDIUM, HERO_HEADING_RHYTHM } from "@/lib/typography";
+
+function renderHeadlineLine(line: string) {
+  const phrase = "任意模型。";
+  if (!line.endsWith(phrase)) return line;
+
+  return (
+    <>
+      {line.slice(0, -phrase.length)}
+      <span className="whitespace-nowrap">{phrase}</span>
+    </>
+  );
+}
 
 export function Hero() {
   const { messages } = useI18n();
@@ -25,10 +37,7 @@ export function Hero() {
       <div className="relative z-10 flex justify-center pt-28 sm:pt-36 lg:pt-48">
         <div className={`${SITE_FRAME_CLASS} @container flex flex-col gap-10 sm:gap-14 lg:gap-18`}>
           <div className="w-full space-y-6 text-start sm:space-y-7">
-            <h1
-              id="site-hero-title"
-              className={`text-[2.5rem] ${HERO_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[3.25rem]`}
-            >
+            <h1 id="site-hero-title" className={PAGE_TITLE_CLASS}>
               {messages.hero.headline.split("\n").map((line, index) => (
                 <Fragment key={index}>
                   {index > 0 ? (
@@ -37,7 +46,7 @@ export function Hero() {
                       <br />
                     </>
                   ) : null}
-                  {line}
+                  {renderHeadlineLine(line)}
                 </Fragment>
               ))}
             </h1>
