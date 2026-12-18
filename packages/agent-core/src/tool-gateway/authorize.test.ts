@@ -43,8 +43,8 @@ test("authorizeLazyToolGatewayRequest requires approval for built-in tool_call u
   const decision = authorizeLazyToolGatewayRequest(
     lazyRequest(TOOL_CALL_TOOL_NAME, {
       provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
+      server: "tasks",
+      tool: "create_task",
       arguments: { overview: "Daily summary." },
     }),
     "default",
@@ -54,8 +54,8 @@ test("authorizeLazyToolGatewayRequest requires approval for built-in tool_call u
     assert.deepEqual(decision.approval, {
       kind: "lazy_tool_call",
       provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
+      server: "tasks",
+      tool: "create_task",
       arguments: { overview: "Daily summary." },
     });
     assert.equal(decision.rememberTarget, undefined);
@@ -109,8 +109,8 @@ test("authorizeLazyToolGatewayRequest ignores MCP annotations on built-in tool_c
   const decision = authorizeLazyToolGatewayRequest(
     lazyRequest(TOOL_CALL_TOOL_NAME, {
       provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
+      server: "tasks",
+      tool: "create_task",
       arguments: { overview: "Daily summary." },
     }),
     "default",
@@ -142,8 +142,8 @@ test("resolveMcpToolCallApprovalAnnotations looks up MCP tool_call only", () => 
     resolveMcpToolCallApprovalAnnotations(
       lazyRequest(TOOL_CALL_TOOL_NAME, {
         provider: "built-in",
-        server: "desktop",
-        tool: "create_automation",
+        server: "tasks",
+        tool: "create_task",
       }),
       lookup,
     ),

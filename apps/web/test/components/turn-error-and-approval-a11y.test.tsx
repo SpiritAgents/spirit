@@ -35,7 +35,44 @@ describe("TurnErrorMessageCard live region semantics", () => {
   });
 });
 
-describe("PendingApprovalCard guidance textarea accessibility and busy state", () => {
+describe("PendingApprovalCard", () => {
+  test.each([undefined, "default", "bypass-approval"] as const)(
+    "shows a hook reason and the original request once with approval level %s",
+    (requestedApprovalLevel) => {
+      const pendingApproval = {
+        toolName: "Schedule a daily review?",
+        prompt: "Summarize recent changes.",
+        hookMessage: "Check the schedule.",
+        ...(requestedApprovalLevel ? { requestedApprovalLevel } : {}),
+      };
+      render(
+        <UiTestProviders>
+          <TooltipProvider>
+            <PendingApprovalCard
+              pendingApproval={pendingApproval}
+              approvalGuidance=""
+              onApprovalGuidanceChange={vi.fn()}
+              onSubmitApproval={vi.fn()}
+              approveBusy={false}
+            />
+          </TooltipProvider>
+        </UiTestProviders>,
+      );
+      screen.getByText(pendingApproval.toolName);
+      screen.getByText(pendingApproval.prompt);
+      screen.getByText(pendingApproval.hookMessage);
+      if (requestedApprovalLevel) {
+        screen.getByText(
+          i18n.t(
+            requestedApprovalLevel === "bypass-approval"
+              ? "composer.approvalBypass"
+              : "composer.approvalDefault",
+          ),
+        );
+      }
+    },
+  );
+
   test("exposes an accessible name and disables the guidance textarea while approveBusy is true", () => {
     const { rerender } = render(
       <UiTestProviders>

@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 
 import { isJsonObject, isRecord } from "../json-guards.js";
 import type { JsonValue } from "../ports.js";
-import type { McpAccessCallContext, McpToolAccess } from "./access.js";
+import {
+  grantedAccessKeysFromResult,
+  type McpAccessCallContext,
+  type McpToolAccess,
+} from "./access.js";
 import type { SdkMcpConnection } from "./client.js";
 import { McpConfigError } from "./errors.js";
 import type { ExtensionMcpServerOwnership } from "./spirit-ui.js";
@@ -36,33 +40,45 @@ export function mcpConfigDigest(config: McpConfigFile): string {
   return createHash("sha1").update(JSON.stringify(config)).digest("hex");
 }
 
-/**
- * Reaching execution means the call was authorized (granted, approved, or bypassed), so an
- * argument-keyed resource becomes granted; path arguments take their authorized canonical form.
- */
-export function applyAccessBeforeCall(
+export function prepareAccessCall(
   serverName: string,
   access: McpToolAccess,
   args: Record<string, unknown>,
   context: McpAccessCallContext,
-): Record<string, unknown> {
-  if (access.grant?.kind === "resource") {
-    const key = args[access.grant.argument];
-    if (typeof key === "string" && key) {
-      context.grants.add(serverName, access.grant.scope, key);
+): { args: Record<string, unknown>; onSuccess?: (result: unknown) => void } {
+  const { grant } = access;
+  // Authorization looks up the original key, even if it doubles as a path argument.
+  const key = grant?.kind === "resource" ? args[grant.argument] : undefined;
+  if (context.resolvedPaths) {
+    args = { ...args };
+    for (const { argument } of access.paths) {
+      const resolved = context.resolvedPaths[argument];
+      if (resolved !== undefined) {
+        args[argument] = resolved;
+      }
     }
   }
-  if (!context.resolvedPaths) {
-    return args;
+  if (grant?.kind === "create") {
+    return {
+      args,
+      onSuccess(result) {
+        for (const created of grantedAccessKeysFromResult(result)) {
+          context.grants.add(serverName, grant.scope, created);
+        }
+      },
+    };
   }
-  const next = { ...args };
-  for (const { argument } of access.paths) {
-    const resolved = context.resolvedPaths[argument];
-    if (resolved !== undefined) {
-      next[argument] = resolved;
+  if (grant?.kind === "resource" && typeof key === "string" && key) {
+    const grantResource = () => context.grants.add(serverName, grant.scope, key);
+    const { resolution } = context;
+    if (resolution && !resolution.skip && resolution.approvalToken) {
+      // The server validates the preview token during tools/call. Until then a
+      // concurrent caller sharing this session's grants still needs approval.
+      return { args, onSuccess: grantResource };
     }
+    grantResource();
   }
-  return next;
+  return { args };
 }
 
 export function assertToolCapability(

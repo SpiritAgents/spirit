@@ -3,11 +3,11 @@ use serde_json::{Value, json};
 
 use crate::host_runtime::ToolUiRequest;
 
-pub(crate) fn approval_decision_from_input(message: &str) -> Value {
+pub(crate) fn approval_decision_from_input(message: &str, supports_remember: bool) -> Value {
     let decision = message.trim().to_lowercase();
     match decision.as_str() {
         "y" => json!({ "kind": "allow" }),
-        "a" => json!({ "kind": "allow", "remember": "config" }),
+        "a" if supports_remember => json!({ "kind": "allow", "remember": "config" }),
         "n" => json!({ "kind": "deny" }),
         _ => json!({
             "kind": "guidance",
@@ -112,16 +112,23 @@ mod tests {
     #[test]
     fn approval_decision_from_input_maps_remember_keys() {
         assert_eq!(
-            approval_decision_from_input("y"),
+            approval_decision_from_input("y", false),
             json!({ "kind": "allow" })
         );
         assert_eq!(
-            approval_decision_from_input("a"),
+            approval_decision_from_input("a", true),
             json!({ "kind": "allow", "remember": "config" })
         );
-        assert_eq!(approval_decision_from_input("n"), json!({ "kind": "deny" }));
         assert_eq!(
-            approval_decision_from_input("try a smaller diff"),
+            approval_decision_from_input("a", false),
+            json!({ "kind": "guidance", "userMessage": "a" })
+        );
+        assert_eq!(
+            approval_decision_from_input("n", false),
+            json!({ "kind": "deny" })
+        );
+        assert_eq!(
+            approval_decision_from_input("try a smaller diff", true),
             json!({ "kind": "guidance", "userMessage": "try a smaller diff" })
         );
     }

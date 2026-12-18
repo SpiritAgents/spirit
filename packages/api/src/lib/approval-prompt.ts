@@ -1,7 +1,5 @@
-import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
-import type { DesktopAutomationTrigger } from "./automation-trigger.js";
-import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
+import type { ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
+import type { ApprovalLevel } from "../approval-level.js";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
@@ -9,6 +7,8 @@ export type ApprovalPromptTranslate = (key: string, options?: Record<string, unk
 export type ApprovalPromptView = {
   title: string;
   body: string;
+  hookMessage?: string;
+  requestedApprovalLevel?: ApprovalLevel;
 };
 
 export function buildApprovalPromptView(
@@ -16,18 +16,16 @@ export function buildApprovalPromptView(
   toolName: string,
   t: ApprovalPromptTranslate,
 ): ApprovalPromptView {
-  if (prompt.kind === "hook") {
-    return {
-      // A hook ask that carries the host's structured request renders with the same localized
-      // title as a direct tool approval; the hook message stays the body.
-      title: prompt.request ? approvalViewTitle(prompt.request, toolName, t) : toolName,
-      body: prompt.message ?? t("approval.hookFallback", { tool: toolName }),
-    };
-  }
   const request = prompt.request;
   return {
-    title: approvalViewTitle(request, toolName, t),
-    body: approvalViewBody(request, t),
+    title: request ? approvalViewTitle(request, toolName, t) : toolName,
+    body: request ? approvalViewBody(request, t) : "",
+    ...(prompt.kind === "hook"
+      ? { hookMessage: prompt.message?.trim() || t("approval.hookFallback", { tool: toolName }) }
+      : {}),
+    ...(request?.kind === "mcp_access" && request.requestedApprovalLevel
+      ? { requestedApprovalLevel: request.requestedApprovalLevel }
+      : {}),
   };
 }
 
@@ -72,8 +70,6 @@ function approvalViewTitle(
         return t("approval.title.deleteFile");
       }
       return t("approval.title.applyPatch");
-    case "create_automation":
-      return automationStructuredTitle(request, t);
     case "mcp_access":
       return request.title;
     case "lazy_tool_call":
@@ -116,8 +112,6 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           ? [t("approval.field.diffLines", { lines: request.diffLines })]
           : []),
       ].join("\n");
-    case "create_automation":
-      return request.overview;
     case "mcp_access":
       return request.body ?? "";
     case "lazy_tool_call": {
@@ -136,32 +130,4 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
       ].join("\n");
     }
   }
-}
-
-function desktopTriggerFromJson(value: JsonValue): DesktopAutomationTrigger | undefined {
-  return isValidDesktopAutomationTrigger(value) ? value : undefined;
-}
-
-function automationStructuredTitle(
-  request: Extract<ToolApprovalRequest, { kind: "create_automation" }>,
-  t: ApprovalPromptTranslate,
-): string {
-  const trigger = desktopTriggerFromJson(request.trigger);
-  if (!trigger) {
-    return t("approval.title.createAutomation");
-  }
-  const title = request.title;
-  if (trigger.kind === "time") {
-    const schedule = trigger.schedule;
-    if (schedule.kind === "hourly") {
-      return t("approval.title.createAutomationHourly", { title });
-    }
-    const time = formatDesktopAutomationTimeOfDay(schedule.hour, schedule.minute);
-    if (schedule.kind === "daily") {
-      return t("approval.title.createAutomationDaily", { title, time });
-    }
-    const weekday = t(`automations.schedule.weekday${schedule.weekday}`);
-    return t("approval.title.createAutomationWeekly", { title, weekday, time });
-  }
-  return t("approval.title.createAutomationWithTrigger", { title, trigger: trigger.label });
 }

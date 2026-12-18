@@ -101,7 +101,8 @@ describe("buildApprovalPromptView", () => {
     );
     expect(withRequest).toEqual({
       title: "Clean build output",
-      body: "Policy requires confirmation.",
+      body: "rm -rf build",
+      hookMessage: "Policy requires confirmation.",
     });
 
     const withoutRequest = buildApprovalPromptView(
@@ -111,8 +112,31 @@ describe("buildApprovalPromptView", () => {
     );
     expect(withoutRequest).toEqual({
       title: "custom_tool",
-      body: "approval.hookFallback(tool=custom_tool)",
+      body: "",
+      hookMessage: "approval.hookFallback(tool=custom_tool)",
     });
+  });
+
+  it("keeps the MCP preview and requested approval level when a hook has no explanation", () => {
+    const request = {
+      kind: "mcp_access",
+      server: "tasks",
+      title: "Schedule a daily review?",
+      body: "Summarize recent changes.",
+      requestedApprovalLevel: "bypass-approval",
+    } as const;
+    const direct = buildApprovalPromptView({ kind: "tool", request }, "schedule", mockT);
+    const hook = buildApprovalPromptView(
+      { kind: "hook", message: "  ", request },
+      "schedule",
+      mockT,
+    );
+    expect(hook).toEqual({
+      ...direct,
+      hookMessage: "approval.hookFallback(tool=schedule)",
+    });
+    expect(hook.requestedApprovalLevel).toBe("bypass-approval");
+    expect(hook.body).toBe(request.body);
   });
 
   it("distinguishes workspace access and describes destructive and scheduled actions", () => {
@@ -165,29 +189,6 @@ describe("buildApprovalPromptView", () => {
     expect(patchDelete).toEqual({
       title: "approval.title.deleteFile",
       body: "approval.field.path(path=old.ts)\napproval.field.diffLines(lines=12)",
-    });
-
-    const dailyAutomation = buildApprovalPromptView(
-      {
-        kind: "tool",
-        request: {
-          kind: "create_automation",
-          title: "Daily Lint",
-          overview: "Run lint checks every morning",
-          overviewChars: 29,
-          approvalLevel: "default",
-          trigger: {
-            kind: "time",
-            schedule: { kind: "daily", hour: 9, minute: 30 },
-          },
-        },
-      },
-      "create_automation",
-      mockT,
-    );
-    expect(dailyAutomation).toEqual({
-      title: "approval.title.createAutomationDaily(title=Daily Lint,time=09:30)",
-      body: "Run lint checks every morning",
     });
 
     const mcpAccessTitleOnly = buildApprovalPromptView(

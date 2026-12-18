@@ -13,18 +13,11 @@ import {
   authorizeLazyToolGatewayRequest,
   lookupMcpToolCallTarget,
   resolveMcpToolCallApprovalAnnotations,
-  createBuiltInLazyToolGatewayBackendWithCall,
   createCompositeLazyToolGatewayBackend,
   createMcpLazyToolGatewayBackend,
   executeLazyToolGatewayCall,
-  LAZY_BUILT_IN_SERVER_DESKTOP,
-  LAZY_TOOL_PROVIDER_BUILT_IN,
-  mergeLazyToolCatalogSnapshots,
-  parseBuiltInLazyToolCallArguments,
-  parseLazyToolGatewayArguments,
   type LazyToolGatewayToolRequest,
   type LspDiagnosticsToolRequest,
-  type BuiltInLazyToolIndexEntry,
   type McpToolRequest,
   type PermissionMemoryTarget,
   type ToolAgentMcpToolCatalogSnapshot,
@@ -35,19 +28,7 @@ import {
   GET_DIAGNOSTICS_TOOL_NAME,
 } from "@spiritagent/agent-core";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
-import {
-  CREATE_AUTOMATION_TOOL_NAME,
-  toBuiltInLazyToolIndexEntry,
-} from "@spiritagent/automations/automation-host-tool";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
-import {
-  createAutomationContributedTool,
-  previewCreateAutomationFromArguments,
-  type AutomationTriggerToolContribution,
-  type AutomationTriggerValidator,
-  type HostAutomationDefinition,
-} from "@spiritagent/automations";
-import { type HostAutomationCreateDefaults } from "@spiritagent/tools/tools";
 import {
   type HostDreamScope,
   type HostDreamSourceSessionRef,
@@ -152,13 +133,8 @@ export class DesktopToolExecutor {
   private readonly lsp: LspService | undefined;
   private readonly dreamScope: HostDreamScope | undefined;
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
-  private readonly hostContributedToolsEnabled: boolean;
   private approvalLevel: ApprovalLevel = "default";
   private readonly mcpUiOpener: McpUiOpener | undefined;
-  private readonly automationTriggerContributions:
-    | (() => readonly AutomationTriggerToolContribution[])
-    | undefined;
-  private readonly validateAutomationTrigger: AutomationTriggerValidator | undefined;
 
   constructor(
     workspaceRoot: string,
@@ -171,22 +147,14 @@ export class DesktopToolExecutor {
       dreamSourceSession?: HostDreamSourceSessionRef;
       /** Declare the todo tools; the daemon runs them against the session store. */
       todoToolsEnabled?: boolean;
-      hostContributedToolsEnabled?: boolean;
       /** User opt-out (agents.webFetch.enabled=false); defaults to exposed. */
       webFetchEnabled?: boolean;
-      getAutomationCreateDefaults?: () => HostAutomationCreateDefaults;
-      onAutomationCreated?: (definition: HostAutomationDefinition) => void;
-      automationTriggerContributions?: () => readonly AutomationTriggerToolContribution[];
-      validateAutomationTrigger?: AutomationTriggerValidator;
       mcpUiOpener?: McpUiOpener;
     } = {},
   ) {
     this.mcp = options.mcp ?? createHostMcpService(workspaceRoot, spiritDataDir());
     this.mcpUiOpener = options.mcpUiOpener;
-    this.automationTriggerContributions = options.automationTriggerContributions;
-    this.validateAutomationTrigger = options.validateAutomationTrigger;
     this.lsp = options.lsp;
-    this.hostContributedToolsEnabled = options.hostContributedToolsEnabled === true;
     this.dreamScope = options.dreamScope;
     this.dreamToolMode = options.dreamScope ? (options.dreamToolMode ?? "collector") : undefined;
     this.tools = new NodeHostToolService<AskQuestionsQuestionSpec>(
@@ -200,15 +168,6 @@ export class DesktopToolExecutor {
         ...(options.fileChangeObserver ? { fileChangeObserver: options.fileChangeObserver } : {}),
         ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
         ...(options.dreamSourceSession ? { dreamSourceSession: options.dreamSourceSession } : {}),
-        ...(options.getAutomationCreateDefaults
-          ? { getAutomationCreateDefaults: options.getAutomationCreateDefaults }
-          : {}),
-        ...(options.onAutomationCreated
-          ? { onAutomationCreated: options.onAutomationCreated }
-          : {}),
-        ...(options.validateAutomationTrigger
-          ? { validateAutomationTrigger: options.validateAutomationTrigger }
-          : {}),
       },
     );
   }
@@ -432,7 +391,7 @@ export class DesktopToolExecutor {
   }
 
   mcpToolCatalogSnapshot(): ToolAgentMcpToolCatalogSnapshot {
-    return mergeLazyToolCatalogSnapshots(this.mcp.catalogSnapshot(), this.builtInLazyToolIndex());
+    return this.mcp.catalogSnapshot();
   }
 
   mcpCatalogRevision(): number {
@@ -459,43 +418,11 @@ export class DesktopToolExecutor {
     return this.mcp.listResources(name);
   }
 
-  private builtInLazyToolIndex(): BuiltInLazyToolIndexEntry[] {
-    if (!this.hostContributedToolsEnabled) {
-      return [];
-    }
-
-    return [
-      toBuiltInLazyToolIndexEntry(
-        createAutomationContributedTool(this.automationTriggerContributions?.() ?? []),
-      ),
-    ];
-  }
-
   private lazyToolGatewayBackend() {
     return createCompositeLazyToolGatewayBackend({
       mcp: createMcpLazyToolGatewayBackend(
         this.mcp,
         this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : undefined,
-      ),
-      builtIn: createBuiltInLazyToolGatewayBackendWithCall(
-        this.builtInLazyToolIndex(),
-        async (callRequest) => {
-          if (
-            callRequest.provider !== LAZY_TOOL_PROVIDER_BUILT_IN ||
-            callRequest.server !== LAZY_BUILT_IN_SERVER_DESKTOP ||
-            callRequest.tool !== CREATE_AUTOMATION_TOOL_NAME
-          ) {
-            throw new Error(`Unknown built-in tool: ${callRequest.server}/${callRequest.tool}`);
-          }
-
-          const args = parseBuiltInLazyToolCallArguments(callRequest);
-          const hostRequest = await this.tools.requestFromFunctionCall(
-            CREATE_AUTOMATION_TOOL_NAME,
-            JSON.stringify(args),
-          );
-          const output = await this.tools.execute(hostRequest);
-          return typeof output === "string" ? output : output.summaryText;
-        },
       ),
     });
   }
@@ -503,36 +430,6 @@ export class DesktopToolExecutor {
   private async authorizeLazyToolGateway(
     request: LazyToolGatewayToolRequest,
   ): Promise<AuthorizationDecision> {
-    if (request.name === TOOL_CALL_TOOL_NAME && this.approvalLevel !== "bypass-approval") {
-      const parsed = parseLazyToolGatewayArguments(request.name, request.argumentsJson);
-      if (
-        parsed.provider === LAZY_TOOL_PROVIDER_BUILT_IN &&
-        parsed.server === LAZY_BUILT_IN_SERVER_DESKTOP &&
-        parsed.tool === CREATE_AUTOMATION_TOOL_NAME &&
-        "arguments" in parsed
-      ) {
-        try {
-          const preview = await previewCreateAutomationFromArguments(
-            parseBuiltInLazyToolCallArguments(parsed),
-            this.validateAutomationTrigger,
-          );
-          return {
-            kind: "need-approval",
-            approval: {
-              kind: "create_automation",
-              title: preview.title,
-              trigger: preview.trigger as JsonValue,
-              approvalLevel: preview.approval_level,
-              overview: preview.overview,
-              overviewChars: [...preview.overview].length,
-            },
-          };
-        } catch {
-          // Fall through to generic lazy gateway authorization.
-        }
-      }
-    }
-
     return authorizeLazyToolGatewayRequest(
       request,
       this.approvalLevel,

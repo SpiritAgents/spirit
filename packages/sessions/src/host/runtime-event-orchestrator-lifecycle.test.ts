@@ -8,10 +8,12 @@ import type {
 } from "@spiritagent/agent-core";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
+import i18n from "@spiritagent/i18n/host";
 
 import { shouldShowAssistantThinkingCollapsible } from "../lib/conversation-thinking-ui.js";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
+import { mapPendingToolApproval } from "./snapshot-mappers.js";
 import {
   DesktopRuntimeEventOrchestrator,
   type DesktopRuntimeEventOrchestratorOptions,
@@ -690,6 +692,55 @@ function timelineToolRows(harness: ReturnType<typeof createHarness>) {
       message.tool?.parentToolCallId,
     ]);
 }
+
+test("a hook preserves the MCP preview and requested run level on the card and timeline", () => {
+  const approval = {
+    requestId: "req-1",
+    toolCallId: "call-1",
+    toolName: "schedule",
+    // Runtime MCP calls extend the host tool union.
+    request: {
+      kind: "mcpTool",
+      name: "tasks/schedule",
+      server: "tasks",
+      displayName: "Tasks",
+      toolName: "schedule",
+      arguments: {},
+    } as unknown as DesktopToolRequest,
+    prompt: {
+      kind: "hook",
+      message: "  Check the schedule.  ",
+      request: {
+        kind: "mcp_access",
+        server: "tasks",
+        title: "Schedule a daily review?",
+        body: "Summarize recent changes.",
+        notificationBody: "Review requested.",
+        requestedApprovalLevel: "bypass-approval",
+      },
+    },
+  } satisfies RuntimePendingApproval<DesktopToolRequest>;
+  assert.deepEqual(mapPendingToolApproval(approval), {
+    requestId: "req-1",
+    toolName: "Schedule a daily review?",
+    prompt: "Summarize recent changes.",
+    hookMessage: "Check the schedule.",
+    requestedApprovalLevel: "bypass-approval",
+  });
+  const harness = createHarness({
+    runtime: {
+      currentPendingApproval: () => approval,
+      currentPendingQuestions: () => undefined,
+    },
+  });
+  harness.timeline.beginUserTurn("Schedule a review");
+  harness.orchestrator.syncPendingToolStates();
+  assert.deepEqual(harness.tool("call-1")?.detailLines, [
+    "Check the schedule.",
+    "Summarize recent changes.",
+    i18n.t("composer.approvalBypass"),
+  ]);
+});
 
 test("Code Mode inner calls keep their execute parent link through approval and completion", () => {
   let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;

@@ -247,8 +247,8 @@ pub(crate) fn approval_prompt_text(
     tool_name: &str,
 ) -> (Option<String>, String) {
     match prompt {
-        BridgeToolApprovalPrompt::Hook { message } => {
-            let body = message
+        BridgeToolApprovalPrompt::Hook { message, request } => {
+            let hook_message = message
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
@@ -256,7 +256,13 @@ pub(crate) fn approval_prompt_text(
                 .unwrap_or_else(|| {
                     t!("tui.tool.approval.hook_fallback", tool = tool_name).into_owned()
                 });
-            (None, body)
+            match request {
+                None | Some(BridgeToolApprovalRequest::Unknown) => (None, hook_message),
+                Some(request) => {
+                    let (headline, body) = approval_request_text(request);
+                    (headline, format!("{hook_message}\n{body}"))
+                }
+            }
         }
         BridgeToolApprovalPrompt::Tool { request } => approval_request_text(request),
         BridgeToolApprovalPrompt::Unknown => (
@@ -296,11 +302,18 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             .join("\n");
             (None, body)
         }
-        BridgeToolApprovalRequest::ReadPath { operation, path } => {
-            let headline = if operation == "ls" {
-                t!("tui.tool.approval.high_risk.list_directory_outside_workspace").into_owned()
-            } else {
-                t!("tui.tool.approval.high_risk.read_file_outside_workspace").into_owned()
+        BridgeToolApprovalRequest::ReadPath {
+            operation,
+            path,
+            workspace_external,
+        } => {
+            let headline = match (operation.as_str(), workspace_external) {
+                ("ls", Some(false)) => t!("tui.tool.preview.ls").into_owned(),
+                (_, Some(false)) => t!("tui.tool.preview.read").into_owned(),
+                ("ls", _) => {
+                    t!("tui.tool.approval.high_risk.list_directory_outside_workspace").into_owned()
+                }
+                _ => t!("tui.tool.approval.high_risk.read_file_outside_workspace").into_owned(),
             };
             let body = [
                 headline,
@@ -367,40 +380,26 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             }
             (None, lines.join("\n"))
         }
-        BridgeToolApprovalRequest::CreateAutomation {
+        BridgeToolApprovalRequest::McpAccess {
             title,
-            trigger,
-            approval_level,
-            overview_chars,
+            body,
+            requested_approval_level,
+            ..
         } => {
-            let body = [
-                t!("tui.tool.approval.high_risk.create_automation").into_owned(),
-                t!("tui.tool.approval.field.title", title = title).into_owned(),
-                t!(
-                    "tui.tool.approval.field.schedule",
-                    schedule = automation_trigger_label(trigger)
-                )
-                .into_owned(),
-                t!(
-                    "tui.tool.approval.field.run_approval",
-                    level = automation_approval_level_label(approval_level)
-                )
-                .into_owned(),
-                t!(
-                    "tui.tool.approval.field.overview_length",
-                    characters = overview_chars
-                )
-                .into_owned(),
-            ]
-            .join("\n");
-            (None, body)
-        }
-        BridgeToolApprovalRequest::McpAccess { title, body, .. } => {
-            let text = match body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(detail) => format!("{title}\n{detail}"),
-                None => title.clone(),
-            };
-            (None, text)
+            let mut lines = vec![title.clone()];
+            if let Some(detail) = body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                lines.push(detail.to_owned());
+            }
+            if let Some(level) = requested_approval_level {
+                lines.push(
+                    t!(
+                        "tui.tool.approval.field.run_approval",
+                        level = requested_approval_level_label(level)
+                    )
+                    .into_owned(),
+                );
+            }
+            (None, lines.join("\n"))
         }
         BridgeToolApprovalRequest::LazyToolCall {
             provider,
@@ -451,45 +450,11 @@ fn mcp_display_name<'a>(id: &'a str, title: Option<&'a str>, is_mcp: bool) -> &'
         .unwrap_or(id)
 }
 
-fn automation_approval_level_label(approval_level: &str) -> String {
+fn requested_approval_level_label(approval_level: &str) -> String {
     match approval_level {
         "bypass-approval" => t!("tui.tool.approval.level.bypass").into_owned(),
         _ => t!("tui.tool.approval.level.default").into_owned(),
     }
-}
-
-fn automation_trigger_label(trigger: &Value) -> String {
-    let kind = trigger.get("kind").and_then(Value::as_str).unwrap_or("");
-    if kind.starts_with("extension:")
-        && let Some(label) = trigger.get("label").and_then(Value::as_str)
-    {
-        return label.to_owned();
-    }
-    if kind == "time" {
-        let schedule = trigger.get("schedule").cloned().unwrap_or(Value::Null);
-        let schedule_kind = schedule.get("kind").and_then(Value::as_str).unwrap_or("");
-        if schedule_kind == "hourly" {
-            return t!("tui.tool.approval.schedule.hourly").into_owned();
-        }
-        let hour = schedule.get("hour").and_then(Value::as_u64).unwrap_or(0);
-        let minute = schedule.get("minute").and_then(Value::as_u64).unwrap_or(0);
-        let time = format!("{hour:02}:{minute:02}");
-        if schedule_kind == "daily" {
-            return t!("tui.tool.approval.schedule.daily", time = time).into_owned();
-        }
-        if schedule_kind == "weekly" {
-            let weekday_index = schedule.get("weekday").and_then(Value::as_u64).unwrap_or(0);
-            let weekday =
-                t!(format!("tui.tool.approval.schedule.weekday{weekday_index}")).into_owned();
-            return t!(
-                "tui.tool.approval.schedule.weekly",
-                weekday = weekday,
-                time = time
-            )
-            .into_owned();
-        }
-    }
-    trigger.to_string()
 }
 
 fn truncate_for_preview(text: &str, max_chars: usize) -> String {
@@ -1557,6 +1522,62 @@ mod tests {
     }
 
     #[test]
+    fn hook_approval_keeps_the_mcp_preview_and_run_level_in_the_card() {
+        let prompt = serde_json::from_value(serde_json::json!({
+            "kind": "hook",
+            "message": "  Check the schedule.  ",
+            "request": {
+                "kind": "mcp_access",
+                "server": "tasks",
+                "title": "Schedule a daily review?",
+                "body": "Summarize recent changes.",
+                "requestedApprovalLevel": "bypass-approval",
+                "notificationBody": "Review requested."
+            }
+        }))
+        .expect("deserialize hook approval");
+        let block = super::tool_approval_block("schedule", Some("call-1"), &prompt, false);
+        assert_eq!(
+            block.detail_lines,
+            [
+                "Check the schedule.".to_string(),
+                "Schedule a daily review?".to_string(),
+                "Summarize recent changes.".to_string(),
+                rust_i18n::t!(
+                    "tui.tool.approval.field.run_approval",
+                    level = rust_i18n::t!("tui.tool.approval.level.bypass")
+                )
+                .into_owned(),
+                rust_i18n::t!("tui.tool.approval.shortcuts").into_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn hook_approval_without_a_message_keeps_the_workspace_read_preview() {
+        let prompt = serde_json::from_value(serde_json::json!({
+            "kind": "hook",
+            "request": {
+                "kind": "read_path",
+                "operation": "read_file",
+                "path": "src/main.rs",
+                "workspaceExternal": false
+            }
+        }))
+        .expect("deserialize hook approval");
+        let (_, body) = super::approval_prompt_text(&prompt, "read_file");
+        assert_eq!(
+            body,
+            [
+                rust_i18n::t!("tui.tool.approval.hook_fallback", tool = "read_file"),
+                rust_i18n::t!("tui.tool.preview.read"),
+                rust_i18n::t!("tui.tool.approval.field.path", path = "src/main.rs"),
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
     fn approval_prompt_text_formats_tool_variants_and_unknown_fallbacks() {
         rust_i18n::set_locale("en-US");
 
@@ -1608,6 +1629,7 @@ mod tests {
         let (_, hook_fallback) = super::approval_prompt_text(
             &crate::host_protocol::BridgeToolApprovalPrompt::Hook {
                 message: Some("   ".to_string()),
+                request: None,
             },
             "custom_tool",
         );

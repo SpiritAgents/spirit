@@ -144,15 +144,8 @@ function ApprovalPreviewDemoCard({
     entry.approval.arguments !== undefined
       ? { mcpToolCallArgumentsJson: JSON.stringify(entry.approval.arguments, null, 2) }
       : {}),
-    ...(entry.approval.kind === "create_automation"
-      ? {
-          automationApprovalLevel:
-            entry.approval.approvalLevel === "bypass-approval"
-              ? entry.approval.approvalLevel
-              : ("default" as const),
-        }
-      : {}),
-    ...(entry.hookMessage !== undefined ? { hookMessage: entry.hookMessage } : {}),
+    ...(view.requestedApprovalLevel ? { requestedApprovalLevel: view.requestedApprovalLevel } : {}),
+    ...(view.hookMessage ? { hookMessage: view.hookMessage } : {}),
     ...(entry.approval.kind === "shell" ? { shellCommand: entry.approval.command } : {}),
     ...(fileDiffPreviews !== undefined ? { fileDiffPreviews } : {}),
     ...(fileContentPreview !== undefined ? { fileContentPreview } : {}),

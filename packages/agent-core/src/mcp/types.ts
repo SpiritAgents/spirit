@@ -134,6 +134,8 @@ export interface McpToolIndexEntry {
   ui?: import("./apps.js").McpToolUiMeta;
   /** `spirit/access` declaration; see ./access.ts. */
   access?: import("./access.js").McpToolAccess;
+  /** Native progress display declared by an extension-hosted tool. */
+  card?: import("./tool-card.js").McpToolCard;
   /** `spirit/provider` visibility scope; see ./provider.ts. */
   providerScope?: import("./provider.js").McpProviderScope;
 }

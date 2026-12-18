@@ -43,7 +43,7 @@ const EXPLORE_TOOLS = new Set([
   "todo_list",
 ]);
 
-const CREATE_TOOLS = new Set(["create_file", "create_automation"]);
+const CREATE_TOOLS = new Set(["create_file"]);
 
 const EDIT_TOOLS = new Set(["edit_file", "todo_write", "dream_update", "dream_record"]);
 
@@ -141,9 +141,10 @@ function classifyProcessToolCategory(toolName: string, headline?: string): Proce
   return "other";
 }
 
-function classifyProcessToolCategoryFromSnapshot(
-  tool: Pick<ToolBlockSnapshot, "toolName" | "headline">,
-): ProcessToolCategory {
+type ProcessTool = Pick<ToolBlockSnapshot, "toolName" | "headline" | "mcpToolAction">;
+
+function classifyProcessToolCategoryFromSnapshot(tool: ProcessTool): ProcessToolCategory {
+  if (tool.toolName === "tool_call" && tool.mcpToolAction) return tool.mcpToolAction;
   return classifyProcessToolCategory(tool.toolName, tool.headline);
 }
 
@@ -157,18 +158,14 @@ function incrementProcessToolCounts(
   };
 }
 
-export function aggregateProcessToolCounts(
-  tools: ReadonlyArray<Pick<ToolBlockSnapshot, "toolName" | "headline">>,
-): ProcessToolCounts {
+export function aggregateProcessToolCounts(tools: readonly ProcessTool[]): ProcessToolCounts {
   return tools.reduce((counts, tool) => {
     const category = classifyProcessToolCategoryFromSnapshot(tool);
     return incrementProcessToolCounts(counts, category);
   }, emptyProcessToolCounts());
 }
 
-export function collectProcessCategoryOrder(
-  tools: ReadonlyArray<Pick<ToolBlockSnapshot, "toolName" | "headline">>,
-): ProcessToolCategory[] {
+export function collectProcessCategoryOrder(tools: readonly ProcessTool[]): ProcessToolCategory[] {
   const seen = new Set<ProcessToolCategory>();
   const order: ProcessToolCategory[] = [];
   for (const tool of tools) {

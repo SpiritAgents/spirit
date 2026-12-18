@@ -27,6 +27,7 @@ import {
 } from "./extension-transport.js";
 import { SPIRIT_PROVIDER_KEY } from "./provider.js";
 import { SPIRIT_SESSION_KEY } from "./session.js";
+import { SPIRIT_TOOL_CARD_KEY } from "./tool-card.js";
 import {
   parseSpiritUiOpenParams,
   resolveSpiritUiOpen,
@@ -51,6 +52,12 @@ const SPIRIT_ACCESS_RESOLVE_RESULT = z.union([
     skip: z.literal(false).optional(),
     title: z.string().trim().min(1),
     body: z.string().optional(),
+    requestedApprovalLevel: z.enum(["default", "bypass-approval"]).optional(),
+    notificationBody: z.string().trim().optional(),
+    approvalToken: z
+      .string()
+      .refine((token) => token.trim().length > 0)
+      .optional(),
   }),
 ]);
 
@@ -81,6 +88,7 @@ export function createMcpSdkClient(
       [SPIRIT_ACCESS_KEY]: {},
       [SPIRIT_PROVIDER_KEY]: {},
       [SPIRIT_SESSION_KEY]: {},
+      [SPIRIT_TOOL_CARD_KEY]: {},
     },
     ...(options?.mcpAppsUi
       ? {
@@ -341,6 +349,11 @@ export class SdkMcpConnection {
       skip: false,
       title: result.title.trim(),
       ...(body ? { body } : {}),
+      ...(result.requestedApprovalLevel
+        ? { requestedApprovalLevel: result.requestedApprovalLevel }
+        : {}),
+      ...(result.notificationBody ? { notificationBody: result.notificationBody } : {}),
+      ...(result.approvalToken ? { approvalToken: result.approvalToken } : {}),
     };
   }
 

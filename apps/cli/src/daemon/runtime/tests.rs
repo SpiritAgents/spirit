@@ -894,6 +894,7 @@ fn continue_pending_manual_tool_approval_clears_pending_and_emits_result() {
         request_id: Some("req-manual-1".to_string()),
         prompt: crate::host_protocol::BridgeToolApprovalPrompt::Hook {
             message: Some("Run echo hi?".to_string()),
+            request: None,
         },
         request: json!({ "command": "echo hi" }),
         remember_target: None,

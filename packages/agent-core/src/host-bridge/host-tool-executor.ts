@@ -41,7 +41,7 @@ import {
 } from "../lsp/tool-request.js";
 import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
-import { McpAccessGrants } from "../mcp/access.js";
+import { McpAccessGrants, type McpAccessCallContext } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import type { ActiveMcpSessionContext } from "../mcp/session.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
@@ -96,7 +96,7 @@ export interface LocalHostToolService {
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private mcpAccessGrants = new McpAccessGrants();
-  private readonly mcpAccessPaths = new WeakMap<object, Record<string, string | string[]>>();
+  private readonly mcpAccess = new WeakMap<object, Omit<McpAccessCallContext, "grants">>();
   private hostToolDefinitionsCache: ToolDefinition[] = [];
   private todoToolDefinitionsCache: ToolDefinition[] = [];
   private dreamToolDefinitionsCache: ToolDefinition[] = [];
@@ -150,7 +150,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     this.activeSession = session;
   }
 
-  /** Sets a reactive locale resolver passed to `spirit/access/resolve`. */
+  /** Supplies the current locale for extension approvals and progress cards. */
   setLocaleResolver(resolver: (() => string) | undefined): void {
     this.localeResolver = resolver;
   }
@@ -420,7 +420,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return { kind: "allowed" };
     }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
-      await this.mcp.ensureToolingCache();
+      await this.mcp.ensureToolingCache(request.server);
       if (
         !this.mcp.isResourceAllowedForProvider(request.server, request.uri, this.activeProvider)
       ) {
@@ -432,8 +432,8 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return { kind: "allowed" };
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
-      await this.mcp.ensureToolingCache();
       const target = lookupMcpToolCallTarget(request, (server, tool) => ({ server, tool }));
+      await this.mcp.ensureToolingCache(target?.server);
       if (
         target &&
         !this.mcp.isToolAllowedForProvider(target.server, target.tool, this.activeProvider)
@@ -459,7 +459,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       );
     }
     if (this.mcp.isToolRequest(request)) {
-      await this.mcp.ensureToolingCache();
+      await this.mcp.ensureToolingCache(request.server);
       if (
         !this.mcp.isToolAllowedForProvider(request.server, request.toolName, this.activeProvider)
       ) {
@@ -485,7 +485,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     });
   }
 
-  /** Only local built-ins support previews. The peer bridge has no describe RPC. */
+  /** A hook can require a preview even when normal authorization was bypassed. */
   async describeApproval(request: JsonValue): Promise<ToolApprovalRequest | undefined> {
     if (isExecuteToolRequest(request)) {
       return undefined;
@@ -494,7 +494,9 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return undefined;
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
-      return undefined;
+      const decision = await this.authorizeMcpAccess(request, true);
+      if (decision?.kind === "denied") throw new Error(decision.reason);
+      return decision?.kind === "need-approval" ? decision.approval : undefined;
     }
     if (this.mcp.isToolRequest(request)) {
       return undefined;
@@ -529,10 +531,11 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       );
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
-      const resolvedPaths = this.mcpAccessPaths.get(request);
+      const access = this.mcpAccess.get(request);
+      this.mcpAccess.delete(request);
       return this.mcp.executeLazyToolGatewayToolRequestWithUi(request, {
         ...this.mcpCallToolOptions(),
-        access: { grants: this.mcpAccessGrants, ...(resolvedPaths ? { resolvedPaths } : {}) },
+        access: { grants: this.mcpAccessGrants, ...access },
       });
     }
     if (this.mcp.isToolRequest(request)) {
@@ -580,6 +583,12 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
     if (!isJsonObject(target)) {
       return target;
+    }
+
+    const access = this.mcpAccess.get(request);
+    if (access && target !== request) {
+      this.mcpAccess.set(target, access);
+      this.mcpAccess.delete(request);
     }
 
     const existing = this.requestMetadata.get(target) ?? this.requestMetadata.get(request) ?? {};
@@ -830,10 +839,15 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
    * Granted resources and workspace paths need no approval; a call that would need more than one
    * approval is refused so no approval is skipped.
    */
-  private async authorizeMcpAccess(request: JsonValue): Promise<AuthorizationDecision | undefined> {
+  private async authorizeMcpAccess(
+    request: JsonValue,
+    previewOnly = false,
+  ): Promise<AuthorizationDecision | undefined> {
     if (!this.mcp.isLazyToolGatewayToolRequest(request)) {
       return undefined;
     }
+    if (!previewOnly) this.mcpAccess.delete(request);
+    const pending = this.mcpAccess.get(request) ?? {};
     const target = lookupMcpToolCallTarget(request, (server, tool) => ({ server, tool }));
     const access = target ? this.mcp.lookupToolAccess(target.server, target.tool) : undefined;
     if (!target || !access) {
@@ -860,11 +874,14 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         }
         alreadyGranted = this.mcpAccessGrants.has(target.server, access.grant.scope, key);
       }
-      if (!alreadyGranted && this.approvalLevel !== "bypass-approval") {
-        const resolved = await this.mcp.resolveAccess(target.server, target.tool, args, {
-          locale: this.resolveLocale(),
-          ...(this.activeSession ? { activeSession: this.activeSession } : {}),
-        });
+      if (previewOnly || (!alreadyGranted && this.approvalLevel !== "bypass-approval")) {
+        const resolved =
+          pending.resolution ??
+          (await this.mcp.resolveAccess(target.server, target.tool, args, {
+            locale: this.resolveLocale(),
+            ...(this.activeSession ? { activeSession: this.activeSession } : {}),
+          }));
+        pending.resolution = resolved;
         if (!resolved.skip) {
           const titles = this.mcp.lookupToolDisplayTitles(target.server, target.tool);
           approvals.push({
@@ -874,6 +891,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
               server: target.server,
               title: resolved.title,
               ...(resolved.body ? { body: resolved.body } : {}),
+              ...(resolved.requestedApprovalLevel
+                ? { requestedApprovalLevel: resolved.requestedApprovalLevel }
+                : {}),
+              ...(resolved.notificationBody ? { notificationBody: resolved.notificationBody } : {}),
               ...(titles?.serverTitle ? { serverTitle: titles.serverTitle } : {}),
             },
           });
@@ -881,7 +902,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       }
     }
 
-    if (access.paths.length > 0) {
+    if (!previewOnly && access.paths.length > 0) {
       if (!this.localHostService?.resolveReadFilePath) {
         return { kind: "denied", reason: "Local file paths are unavailable in this host." };
       }
@@ -902,7 +923,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         }
         resolvedPaths[argument] = Array.isArray(value) ? canonical : canonical[0]!;
       }
-      this.mcpAccessPaths.set(request, resolvedPaths);
+      pending.resolvedPaths = resolvedPaths;
     }
 
     if (approvals.length > 1) {
@@ -912,6 +933,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
           "This call needs several separate approvals (resource access and files outside the workspace). Use the resource in a call without outside files first, then pass one outside file per call.",
       };
     }
+    this.mcpAccess.set(request, pending);
     return approvals[0] ?? { kind: "allowed" };
   }
 

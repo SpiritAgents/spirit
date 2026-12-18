@@ -847,6 +847,51 @@ mod tests {
     }
 
     #[test]
+    fn mcp_access_approval_shows_run_level_and_one_time_choices() {
+        let event: BridgeRuntimeEvent = serde_json::from_value(json!({
+            "kind": "approval-requested",
+            "approval": {
+                "toolCallId": "exec-1#cm1",
+                "toolName": "schedule",
+                "request": {},
+                "prompt": {
+                    "kind": "tool",
+                    "request": {
+                        "kind": "mcp_access",
+                        "server": "tasks",
+                        "title": "Schedule a daily review?",
+                        "body": "Summarize recent changes.",
+                        "notificationBody": "Review requested.",
+                        "requestedApprovalLevel": "bypass-approval"
+                    }
+                }
+            }
+        }))
+        .expect("per-call approval");
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        sync.apply_bridge_events(vec![event]);
+        drain_into_messages(&mut sync, &mut messages);
+
+        let block = messages[0].tool_block.as_ref().expect("approval card");
+        assert_eq!(block.phase, ToolUiPhase::PendingApproval);
+        assert_eq!(block.tool_call_id.as_deref(), Some("exec-1#cm1"));
+        assert_eq!(
+            block.detail_lines,
+            [
+                "Schedule a daily review?".to_string(),
+                "Summarize recent changes.".to_string(),
+                t!(
+                    "tui.tool.approval.field.run_approval",
+                    level = t!("tui.tool.approval.level.bypass")
+                )
+                .into_owned(),
+                t!("tui.tool.approval.shortcuts").into_owned()
+            ]
+        );
+    }
+
+    #[test]
     fn approval_flow_updates_inner_card_in_place_and_keeps_parent_link() {
         let mut sync = RuntimeSyncState::new();
         let mut messages = Vec::new();

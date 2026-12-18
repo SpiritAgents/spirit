@@ -6,16 +6,16 @@ import { expect, test } from "vitest";
 import { executeResponse, scriptedRuntime } from "./runtime-fixture.js";
 import { sessionFixture } from "./session-fixture.js";
 
-test("Code Mode exposes lazy tool docs, reads files and archives detached executions", async () => {
+test("Code Mode exposes tool docs, reads files and archives detached executions", async () => {
   const fixture = await sessionFixture();
   await writeFile(path.join(fixture.workspaceRoot, "hello.txt"), "alpha\nbeta\ngamma\n");
   const { runtime, requests } = await scriptedRuntime(fixture, [
     executeResponse(
       "inspect",
       `
-      const autoDoc = describe("desktop.create_automation");
+      const readDoc = describe("read_file");
       const file = await tools.read_file({ path: "hello.txt" });
-      return { hasAutoDoc: autoDoc.includes("tools.desktop.create_automation"), hasBeta: file.content.includes("beta") };
+      return { hasReadDoc: readDoc.includes("tools.read_file"), hasBeta: file.content.includes("beta") };
     `,
     ),
     executeResponse(
@@ -40,7 +40,7 @@ test("Code Mode exposes lazy tool docs, reads files and archives detached execut
   const firstExec = turn.toolExecutions.find((e) => e.toolCallId === "inspect");
   assert.ok(firstExec);
   assert.equal(firstExec.failed, false);
-  assert.match(firstExec.output, /"hasAutoDoc": true/);
+  assert.match(firstExec.output, /"hasReadDoc": true/);
   assert.match(firstExec.output, /"hasBeta": true/);
 
   const bgExec = turn.toolExecutions.find((e) => e.toolCallId === "detached");

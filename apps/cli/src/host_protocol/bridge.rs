@@ -246,7 +246,16 @@ pub(crate) enum BridgeToolApprovalRequest {
     #[serde(rename = "web_fetch")]
     WebFetch { url: String },
     #[serde(rename = "read_path")]
-    ReadPath { operation: String, path: String },
+    ReadPath {
+        operation: String,
+        path: String,
+        #[serde(
+            rename = "workspaceExternal",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        workspace_external: Option<bool>,
+    },
     #[serde(rename = "create_file")]
     CreateFile {
         path: String,
@@ -270,15 +279,6 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "diffLines", default)]
         diff_lines: Option<u64>,
     },
-    #[serde(rename = "create_automation")]
-    CreateAutomation {
-        title: String,
-        trigger: Value,
-        #[serde(rename = "approvalLevel")]
-        approval_level: String,
-        #[serde(rename = "overviewChars")]
-        overview_chars: u64,
-    },
     /// Approval for a `spirit/access` MCP tool call with server-provided localized copy.
     #[serde(rename = "mcp_access")]
     McpAccess {
@@ -286,6 +286,12 @@ pub(crate) enum BridgeToolApprovalRequest {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<String>,
+        #[serde(
+            rename = "requestedApprovalLevel",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        requested_approval_level: Option<String>,
         #[serde(
             rename = "serverTitle",
             default,
@@ -315,8 +321,7 @@ pub(crate) enum BridgeToolApprovalRequest {
     Unknown,
 }
 
-/// Approval prompt surfaced to the TUI: a structured tool request, or free-form
-/// hook text. Tagged union mirroring the daemon's `ToolApprovalPrompt`.
+/// A hook can carry the same approval preview as a direct tool request.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum BridgeToolApprovalPrompt {
@@ -326,6 +331,8 @@ pub(crate) enum BridgeToolApprovalPrompt {
     Hook {
         #[serde(default)]
         message: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<BridgeToolApprovalRequest>,
     },
     #[serde(other)]
     Unknown,
@@ -567,6 +574,7 @@ mod tests {
                 title,
                 body,
                 server_title,
+                ..
             } => {
                 assert_eq!(server, "browser");
                 assert_eq!(title, "Allow Spirit to use https://example.invalid?");
@@ -581,6 +589,7 @@ mod tests {
                 title,
                 body,
                 server_title,
+                ..
             } => {
                 assert_eq!(server, "spirit");
                 assert_eq!(

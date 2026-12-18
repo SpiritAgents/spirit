@@ -174,7 +174,6 @@ impl DaemonRuntime {
         if self.daemon_failed {
             return;
         }
-        let decision = approval_decision_from_input(message);
         let approval_kind = self.sync.pending_approval_kind;
         let method = match approval_kind {
             Some(crate::runtime_sync::PendingApprovalKind::Manual) => {
@@ -183,11 +182,12 @@ impl DaemonRuntime {
             Some(crate::runtime_sync::PendingApprovalKind::Tool) => "session.replyPendingApproval",
             None => return,
         };
-        let request_id = self
-            .sync
-            .current_pending_approval
-            .as_ref()
-            .and_then(|pending| pending.request_id.clone());
+        let pending = self.sync.current_pending_approval.as_ref();
+        let decision = approval_decision_from_input(
+            message,
+            pending.is_some_and(|approval| approval.remember_target.is_some()),
+        );
+        let request_id = pending.and_then(|approval| approval.request_id.clone());
         match self.call_daemon(
             method,
             Some(json!({ "decision": decision, "requestId": request_id })),

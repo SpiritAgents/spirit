@@ -1,7 +1,6 @@
 import {
   buildDreamHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  LAZY_BUILT_IN_SERVER_DESKTOP,
   SET_THREAD_TITLE_TOOL,
   type ActiveMcpProviderContext,
   type JsonObject,
@@ -14,8 +13,6 @@ import type {
 } from "@spiritagent/agent-core/host-bridge";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostToolRequest } from "@spiritagent/api/tools";
-import { createAutomationContributedTool } from "@spiritagent/automations";
-import { toBuiltInLazyToolIndexEntry } from "@spiritagent/automations/automation-host-tool";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { appendLspDiagnosticsAfterWriteIfNeeded, LspService } from "@spiritagent/lsp";
 import type { ResolvedModelProfile } from "@spiritagent/provider";
@@ -215,13 +212,7 @@ export async function setupRuntimeToolExecutor(
     toolExecutor.setTodoToolDefinitions([]);
   } else {
     toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
-    toolExecutor.setBuiltInLazyTools([
-      ...(input.setThreadTitle ? [SET_THREAD_TITLE_TOOL] : []),
-      toBuiltInLazyToolIndexEntry(
-        createAutomationContributedTool([]),
-        LAZY_BUILT_IN_SERVER_DESKTOP,
-      ),
-    ]);
+    toolExecutor.setBuiltInLazyTools(input.setThreadTitle ? [SET_THREAD_TITLE_TOOL] : []);
     toolExecutor.setLspHostBindings({
       LspService,
       appendLspDiagnosticsAfterWriteIfNeeded,

@@ -29,7 +29,11 @@ async function fixture() {
   return f;
 }
 
-function connect(f: DaemonTestFixture, clientId?: string) {
+function connect(
+  f: DaemonTestFixture,
+  clientId?: string,
+  permission: "allow" | "reject" = "allow",
+) {
   let agentInbox: ReadableStreamDefaultController<Uint8Array>;
   let clientInbox: ReadableStreamDefaultController<Uint8Array>;
   const agentInput = new ReadableStream<Uint8Array>({
@@ -67,7 +71,7 @@ function connect(f: DaemonTestFixture, clientId?: string) {
       },
       async requestPermission(request) {
         permissionRequests.push(request);
-        return { outcome: { outcome: "selected", optionId: "allow" } };
+        return { outcome: { outcome: "selected", optionId: permission } };
       },
     }),
     acp.ndJsonStream(
@@ -141,6 +145,46 @@ function waitForAbort(signal?: AbortSignal | null): Promise<Response> {
     signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
 }
+
+it("asks once per automation request and honors rejection before scheduling a bypass run", async () => {
+  const f = await fixture();
+  const { client, daemon, permissionRequests } = connect(f, "schedule", "reject");
+  const args = {
+    title: "Review Work",
+    overview: "Review open work items.",
+    trigger: { kind: "time", schedule: { kind: "hourly" } },
+    approval_level: "bypass-approval",
+  };
+  scriptedModel((count) =>
+    count === 1
+      ? response("", {
+          name: "execute",
+          arguments: {
+            code: `return await tools.automation.create_automation(${JSON.stringify(args)});`,
+          },
+        })
+      : response("Skipped."),
+  );
+  await daemon.call("host.installBuiltInExtension", { id: "built-in/automation" });
+  const { sessionId } = await createClientSession(client, f);
+  expect(await client.prompt(prompt(sessionId, "Schedule hourly reviews."))).toEqual({
+    stopReason: "end_turn",
+  });
+  expect(permissionRequests).toHaveLength(1);
+  const { options, toolCall } = permissionRequests[0]!;
+  expect(options.map((option) => option.kind)).toEqual(["allow_once", "reject_once"]);
+  expect(toolCall.title).toContain(args.title);
+  expect(toolCall.content).toMatchObject([
+    {
+      type: "content",
+      content: {
+        type: "text",
+        text: expect.stringContaining(`${args.overview}\nRun approval: Bypass approval`),
+      },
+    },
+  ]);
+  expect(await daemon.call("host.listAutomations", {})).toMatchObject({ items: [] });
+});
 
 it("reports output and completion after the prompt response using stable task IDs", async () => {
   const f = await fixture();

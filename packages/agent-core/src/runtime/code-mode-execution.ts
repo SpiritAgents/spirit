@@ -519,9 +519,9 @@ async function runInnerTool<ToolRequest>(
     recordContextMessage: (role, content) => host.recordContextMessage(role, content),
   };
   const hookCall = { id: innerToolCallId, name: toolName, argumentsJson };
-
+  const authorizingExecutor = host.toolExecutor;
   const gate = await gateToolCall({
-    toolExecutor: host.toolExecutor,
+    toolExecutor: authorizingExecutor,
     hookRuntime,
     call: hookCall,
     preParsedRequest: request,
@@ -612,6 +612,15 @@ async function runInnerTool<ToolRequest>(
   let failed = false;
   let threw = false;
   try {
+    // Moving a session to another workspace can replace the entire executor
+    // while the approval dialog is open, including its per-request MCP state.
+    if (
+      gate.kind === "needs-approval" &&
+      call.canonicalName.startsWith("mcp:") &&
+      authorizingExecutor !== host.toolExecutor
+    ) {
+      throw new Error("The MCP tool host changed. Request approval again.");
+    }
     output = await dispatchInnerExecution(
       host,
       call,
@@ -627,6 +636,18 @@ async function runInnerTool<ToolRequest>(
     threw = true;
     output = createToolExecutionTextOutput(describeError(error));
   }
+
+  const images: CodeModeImageAttachment[] = [];
+  for (const part of output.content) {
+    if (part.type === "image" && part.path) {
+      images.push({ kind: "local-path", path: part.path });
+    }
+  }
+  const mcpResult =
+    !threw && call.canonicalName.startsWith("mcp:")
+      ? unwrapMcpToolResultForCodeMode(output.summaryText, images)
+      : undefined;
+  if (mcpResult?.ok === false) failed = true;
 
   if (call.canonicalName !== "shell") {
     await discoverNestedAgentsForInnerCall(
@@ -662,19 +683,11 @@ async function runInnerTool<ToolRequest>(
     failed,
   };
 
+  if (mcpResult && (!failed || !mcpResult.ok)) {
+    return { ...card, result: mcpResult };
+  }
   if (failed && shellResult === undefined) {
     return { ...card, result: { ok: false, error: output.summaryText } };
-  }
-
-  const images: CodeModeImageAttachment[] = [];
-  for (const part of output.content) {
-    if (part.type === "image" && part.path) {
-      images.push({ kind: "local-path", path: part.path });
-    }
-  }
-
-  if (call.canonicalName.startsWith("mcp:")) {
-    return { ...card, result: unwrapMcpToolResultForCodeMode(output.summaryText, images) };
   }
 
   return {

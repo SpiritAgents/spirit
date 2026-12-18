@@ -35,6 +35,7 @@ export async function handleApprovalRequest(
     const kind = mapToolNameToKind(approval.toolName);
 
     const { title, body } = buildApprovalPromptText(approval.prompt, approval.toolName);
+    const options = buildPermissionOptions(approval);
 
     const response = await connection.requestPermission({
       sessionId,
@@ -53,10 +54,10 @@ export async function handleApprovalRequest(
           },
         ],
       },
-      options: buildPermissionOptions(approval),
+      options,
     });
 
-    return mapPermissionResponse(response);
+    return mapPermissionResponse(response, options);
   } catch (error) {
     console.error("[acp-server] Permission request failed:", error);
     return { kind: "deny", resultText: "Permission request failed." };
@@ -208,6 +209,7 @@ function buildPermissionOptions(
 
 function mapPermissionResponse(
   response: schema.RequestPermissionResponse,
+  options: schema.PermissionOption[],
 ): RuntimeApprovalDecision {
   const outcome = response.outcome;
 
@@ -215,13 +217,13 @@ function mapPermissionResponse(
     return { kind: "deny", resultText: "Operation cancelled." };
   }
 
-  switch (outcome.optionId) {
-    case "allow":
+  switch (options.find((option) => option.optionId === outcome.optionId)?.kind) {
+    case "allow_once":
       return { kind: "allow" };
-    case "allow-always":
+    case "allow_always":
       // ACP offers one remembered approval option. Limit its effect to this session.
       return { kind: "allow", remember: "session" };
-    case "reject":
+    case "reject_once":
       return { kind: "deny", resultText: "User rejected this operation." };
     default:
       return { kind: "deny", resultText: `Unknown permission option: ${outcome.optionId}` };

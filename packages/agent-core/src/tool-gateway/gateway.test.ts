@@ -28,15 +28,15 @@ test("parseLazyToolGatewayArguments parses MCP and built-in call requests", () =
       TOOL_CALL_TOOL_NAME,
       JSON.stringify({
         provider: "built-in",
-        server: "desktop",
-        tool: "create_automation",
+        server: "tasks",
+        tool: "create_task",
         arguments: { overview: "Daily summary." },
       }),
     ),
     {
       provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
+      server: "tasks",
+      tool: "create_task",
       arguments: { overview: "Daily summary." },
     },
   );

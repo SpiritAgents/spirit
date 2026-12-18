@@ -36,7 +36,6 @@ import {
 import { JsonRpcPeer } from "./host-bridge/framing.js";
 import { AgentRuntime } from "./runtime.js";
 import { SessionTaskManager } from "./runtime/session-tasks.js";
-import { LAZY_BUILT_IN_SERVER_DESKTOP } from "./tool-gateway/types.js";
 import { FETCH_MCP_RESOURCE_TOOL_NAME } from "./tool-gateway/fetch-mcp-resource.js";
 import { buildLspHostToolDefinitions } from "./lsp/tool-definitions.js";
 import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
@@ -161,9 +160,9 @@ describe("Pure Code Mode surface and runtime integration", () => {
     proxy.setBackgroundTaskExposure(true);
     proxy.setBuiltInLazyTools([
       {
-        server: LAZY_BUILT_IN_SERVER_DESKTOP,
-        toolName: "create_automation",
-        description: "Create a scheduled automation.",
+        server: "tasks",
+        toolName: "create_task",
+        description: "Create a task.",
         inputSchema: {
           type: "object",
           required: ["name"],
@@ -189,11 +188,11 @@ describe("Pure Code Mode surface and runtime integration", () => {
     const cmExecDesc = cmDefs[0]!.description;
     assert.match(cmExecDesc, /tools\.read_file/);
     assert.match(cmExecDesc, /tools\.apply_patch/);
-    assert.doesNotMatch(cmExecDesc, /desktop\.create_automation/);
+    assert.doesNotMatch(cmExecDesc, /tasks\.create_task/);
 
     const lazyTool = proxy
       .codeModeToolDescriptors()
-      .find((tool) => tool.jsPath === "desktop.create_automation");
+      .find((tool) => tool.jsPath === "tasks.create_task");
     assert.equal(lazyTool?.lazy, true);
   });
 
@@ -315,9 +314,9 @@ describe("Pure Code Mode surface and runtime integration", () => {
       servers,
       builtInServers: [
         {
-          name: "desktop",
-          displayName: "Desktop",
-          tools: [{ name: "create_automation", description: "Create automation" }],
+          name: "tasks",
+          displayName: "Tasks",
+          tools: [{ name: "create_task", description: "Create a task" }],
         },
       ],
       totalToolCount: mcpToolIndex.length,
@@ -327,7 +326,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.ok(catalog);
     for (const tool of descriptors)
       assert.ok(catalog.includes(`path="${tool.jsPath}"`), tool.jsPath);
-    assert.ok(catalog.includes('path="desktop.create_automation"'));
+    assert.ok(catalog.includes('path="tasks.create_task"'));
   });
 
   test("concurrent scripts require separate approvals and keep their own results", async ({
@@ -386,9 +385,9 @@ describe("Pure Code Mode surface and runtime integration", () => {
     proxy.setLocalHostService(localHostService);
     proxy.setBuiltInLazyTools([
       {
-        server: LAZY_BUILT_IN_SERVER_DESKTOP,
-        toolName: "create_automation",
-        description: "Create automation",
+        server: "tasks",
+        toolName: "create_task",
+        description: "Create a task",
         inputSchema: { type: "object", properties: {} },
       },
     ]);
@@ -403,8 +402,8 @@ describe("Pure Code Mode surface and runtime integration", () => {
       /execute.*tools\.read_file/u,
     );
     await assert.rejects(
-      proxy.requestFromFunctionCall("create_automation", "{}"),
-      /tools\.desktop\.create_automation.*describe\("desktop\.create_automation"\)/u,
+      proxy.requestFromFunctionCall("create_task", "{}"),
+      /tools\.tasks\.create_task.*describe\("tasks\.create_task"\)/u,
     );
     await assert.rejects(
       proxy.requestFromFunctionCall("unknown", "{}"),
@@ -653,9 +652,9 @@ describe("Pure Code Mode surface and runtime integration", () => {
     proxy.setLocalHostService(makeStubLocalService());
     proxy.setBuiltInLazyTools([
       {
-        server: LAZY_BUILT_IN_SERVER_DESKTOP,
-        toolName: "create_automation",
-        description: "Create automation.",
+        server: "tasks",
+        toolName: "create_task",
+        description: "Create a task.",
         inputSchema: { type: "object", properties: {} },
       },
     ]);
