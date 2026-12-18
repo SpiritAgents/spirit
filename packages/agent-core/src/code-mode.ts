@@ -466,6 +466,7 @@ export function buildCodeModeToolDescriptors(input: {
       inputSchema: isRecord(entry.inputSchema)
         ? entry.inputSchema
         : { type: "object", properties: {} },
+      ...(entry.outputSchema ? { outputSchema: entry.outputSchema } : {}),
       lazy: true,
       ...(annotations ? { annotations } : {}),
     });

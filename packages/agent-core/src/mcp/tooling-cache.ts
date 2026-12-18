@@ -152,6 +152,7 @@ export async function discoverConnectedServerTooling(
       ...(title ? { title } : {}),
       description,
       inputSchema,
+      ...(isJsonObject(tool.outputSchema) ? { outputSchema: tool.outputSchema } : {}),
       ...(annotations ? { annotations } : {}),
       ...(ui ? { ui } : {}),
       ...(access ? { access } : {}),

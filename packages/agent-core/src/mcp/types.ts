@@ -128,6 +128,8 @@ export interface McpToolIndexEntry {
   title?: string;
   description: string;
   inputSchema: import("../ports.js").JsonValue;
+  /** Schema for the tool's structuredContent, when advertised by tools/list. */
+  outputSchema?: import("../ports.js").JsonObject;
   annotations?: McpToolApprovalAnnotations;
   ui?: import("./apps.js").McpToolUiMeta;
   /** `spirit/access` declaration; see ./access.ts. */

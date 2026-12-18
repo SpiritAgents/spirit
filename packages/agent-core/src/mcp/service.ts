@@ -1100,6 +1100,7 @@ export class McpService {
           ...(tool.description === undefined ? {} : { description: tool.description }),
           // @modelcontextprotocol/client declares Tool.inputSchema without an index signature compatible with JsonValue.
           inputSchema: tool.inputSchema as unknown as JsonValue,
+          ...(isJsonObject(tool.outputSchema) ? { outputSchema: tool.outputSchema } : {}),
         }));
         this.statusStore.setServerState(server.name, "ready", { cachedTools: tools.length });
         return tools;

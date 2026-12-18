@@ -42,6 +42,21 @@ function handle(message) {
               properties: { project: { type: "string" } },
               required: ["project"],
             },
+            outputSchema: {
+              type: "object",
+              properties: {
+                project: { type: "string" },
+                metrics: {
+                  type: "object",
+                  properties: {
+                    openIssues: { type: "integer" },
+                    passingChecks: { type: "integer" },
+                  },
+                  required: ["openIssues", "passingChecks"],
+                },
+              },
+              required: ["project", "metrics"],
+            },
             _meta: {
               ui: {
                 resourceUri: "ui://demo/dashboard",
