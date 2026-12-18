@@ -39,7 +39,6 @@ export interface ChatCompletionsPresetOptions {
   ) => Record<string, Record<string, unknown>> | undefined;
   /** Optional extra tools (e.g. in-band tools) merged alongside host tools. */
   buildExtraTools?: (request: ProviderTurnRequest) => ToolSet | undefined;
-  providerBuiltinToolLabel?: (toolName: string) => string;
   extractProviderState?: (input: {
     response: unknown;
     providerMetadata: unknown;
@@ -188,9 +187,6 @@ export function createChatCompletionsPreset(
         ...(providerOptions ? { providerOptions } : {}),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-        ...(options.providerBuiltinToolLabel
-          ? { providerBuiltinToolLabel: options.providerBuiltinToolLabel }
-          : {}),
         ...(options.extractProviderState
           ? { extractProviderState: options.extractProviderState }
           : {}),

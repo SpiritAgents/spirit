@@ -871,7 +871,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
           type: "provider-tool" as const,
           id: "ws_1",
           name: "web_search",
-          label: "Web Search",
           status: "done" as const,
           output: {
             action: {

@@ -16,6 +16,13 @@
         "description": "مفتاح Vercel AI Gateway API الخاص بك.",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "بحث",
+        "running": "جارٍ البحث",
+        "succeeded": "تم البحث"
+      }
     }
   }
 }

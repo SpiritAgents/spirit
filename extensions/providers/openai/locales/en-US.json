@@ -16,6 +16,18 @@
         "description": "Your OpenAI API key.",
         "placeholder": "sk-proj-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Search",
+        "running": "Searching",
+        "succeeded": "Searched"
+      },
+      "codeInterpreter": {
+        "default": "Code interpreter",
+        "running": "Interpreting",
+        "succeeded": "Interpreted"
+      }
     }
   }
 }

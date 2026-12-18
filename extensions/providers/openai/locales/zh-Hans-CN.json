@@ -16,6 +16,18 @@
         "description": "你的 OpenAI API 密钥。",
         "placeholder": "sk-proj-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "搜索",
+        "running": "搜索",
+        "succeeded": "搜索"
+      },
+      "codeInterpreter": {
+        "default": "代码解释",
+        "running": "代码解释",
+        "succeeded": "代码解释"
+      }
     }
   }
 }

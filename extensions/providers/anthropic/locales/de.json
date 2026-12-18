@@ -16,6 +16,13 @@
         "description": "Ihr Anthropic-API-Schlüssel.",
         "placeholder": "sk-ant-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      }
     }
   }
 }

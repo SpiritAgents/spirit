@@ -24,6 +24,13 @@
         "description": "Your MiniMax API key.",
         "placeholder": "Enter your MiniMax API key"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Search",
+        "running": "Searching",
+        "succeeded": "Searched"
+      }
     }
   }
 }

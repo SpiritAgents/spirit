@@ -16,6 +16,13 @@
         "description": "Your Meta AI API key.",
         "placeholder": "Enter your Meta AI API key"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Search",
+        "running": "Searching",
+        "succeeded": "Searched"
+      }
     }
   }
 }

@@ -16,6 +16,18 @@
         "description": "SpaceXSI API 키를 입력하세요.",
         "placeholder": "xai-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "검색",
+        "running": "검색 중",
+        "succeeded": "검색됨"
+      },
+      "codeInterpreter": {
+        "default": "코드 실행",
+        "running": "코드 실행 중",
+        "succeeded": "코드 실행됨"
+      }
     }
   }
 }

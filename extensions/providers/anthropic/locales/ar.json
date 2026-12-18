@@ -16,6 +16,13 @@
         "description": "مفتاح API الخاص بك لـ Anthropic.",
         "placeholder": "sk-ant-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "بحث",
+        "running": "جارٍ البحث",
+        "succeeded": "تم البحث"
+      }
     }
   }
 }

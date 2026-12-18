@@ -16,6 +16,13 @@
         "description": "Meta AI の API キーを入力します。",
         "placeholder": "Meta AI の API キーを入力"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "検索",
+        "running": "検索中",
+        "succeeded": "検索完了"
+      }
     }
   }
 }

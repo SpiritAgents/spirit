@@ -66,7 +66,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
           type: "provider-tool",
           id: "pt-1",
           name: "builtin_lookup",
-          label: "Lookup",
           phase: "start",
           input: { query: "test" },
         };
@@ -74,7 +73,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
           type: "provider-tool",
           id: "pt-1",
           name: "builtin_lookup",
-          label: "Lookup",
           phase: "done",
           output: { hits: 2 },
           expandable: true,
@@ -308,7 +306,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
                     type: "provider-tool",
                     id: "ws_1",
                     name: "web_search",
-                    label: "Web Search",
                     status: "done",
                     input: {},
                     output: {
@@ -403,7 +400,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         type: "provider-tool",
         id: "ws_1",
         name: "web_search",
-        label: "Web Search",
         status: "done",
         output: {
           action: { type: "search", query: "workspace spec" },
@@ -433,7 +429,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         type: "provider-tool",
         id: "ws_1",
         name: "web_search",
-        label: "Web Search",
         status: "done",
         output: {
           action: { type: "search", query: "workspace spec" },

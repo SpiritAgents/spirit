@@ -14,6 +14,18 @@
     }
   },
   "provider": {
-    "displayName": "ChatGPT"
+    "displayName": "ChatGPT",
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      },
+      "codeInterpreter": {
+        "default": "Code-Interpreter",
+        "running": "Interpretiere",
+        "succeeded": "Interpretiert"
+      }
+    }
   }
 }

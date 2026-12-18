@@ -305,7 +305,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       ctx,
       model: unknownToolModel,
       request: requestBase,
-      providerBuiltinToolLabel: () => "Builtin Search",
     })) {
       unknownEvents.push(ev);
     }
@@ -373,7 +372,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       model: activeSearchClientCallsModel,
       request: requestBase,
       extraTools: activeSearchExtraTools,
-      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
     })) {
       activeSearchClientEvents.push(ev);
     }
@@ -431,7 +429,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       model: deferredFlagProviderModel,
       request: requestBase,
       extraTools: activeSearchExtraTools,
-      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
     })) {
       deferredFlagEvents.push(ev);
     }
@@ -444,7 +441,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       type: "provider-tool",
       id: "call-ws-done",
       name: "web_search",
-      label: "Builtin Search",
       phase: "done",
       input: { query: "guide" },
       output: { hits: 1 },
@@ -493,7 +489,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       ctx,
       model: providerErrorModel,
       request: requestBase,
-      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
     })) {
       providerErrEvents.push(ev);
     }
@@ -506,7 +501,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       type: "provider-tool",
       id: "call-ws-err",
       name: "web_search",
-      label: "Builtin Search",
       phase: "error",
       input: { query: "status" },
       output: { message: "Upstream search failed" },
@@ -520,7 +514,6 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
         type: "provider-tool",
         id: "call-ws-err",
         name: "web_search",
-        label: "Builtin Search",
         status: "error",
         input: { query: "status" },
         output: { message: "Upstream search failed" },

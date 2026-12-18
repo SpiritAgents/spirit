@@ -51,7 +51,6 @@ export interface LlmProviderToolContentPart extends JsonObject {
   type: "provider-tool";
   id: string;
   name: string;
-  label?: string;
   status: "done" | "error";
   input?: JsonValue;
   output?: JsonValue;
@@ -353,9 +352,6 @@ export function extractStoredProviderToolParts(value: unknown): LlmProviderToolC
       id: record.id,
       name: record.name,
       status: record.status,
-      ...(typeof record.label === "string" && record.label.length > 0
-        ? { label: record.label }
-        : {}),
       ...(record.input !== undefined ? { input: cloneJsonValue(record.input as JsonValue) } : {}),
       ...(record.output !== undefined
         ? { output: cloneJsonValue(record.output as JsonValue) }
@@ -526,7 +522,6 @@ export type LlmStreamEvent =
       kind: "provider-tool";
       id: string;
       name: string;
-      label?: string;
       headlines?: import("@spiritagent/provider").LocalizedToolCardHeadlines;
       detail?: string;
       argumentsJson?: string;

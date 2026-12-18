@@ -447,15 +447,15 @@ describe("vercel-ai-gateway provider extension", () => {
     for await (const ev of instance.chat!.streamTurn(request)) {
       turn2Events.push(ev);
     }
-    const doneLabelFor = (id: string) =>
+    const doneNameFor = (id: string) =>
       turn2Events.find(
         (ev): ev is Extract<ProviderStreamEvent, { type: "provider-tool" }> =>
           ev.type === "provider-tool" && ev.id === id && ev.phase === "done",
-      )?.label;
-    assert.equal(doneLabelFor("tc_other"), "gateway.other_tool");
-    assert.equal(doneLabelFor("tc_pplx"), "Perplexity Search");
-    assert.equal(doneLabelFor("tc_pplx_alias"), "Perplexity Search");
-    assert.equal(doneLabelFor("tc_pplx_gateway"), "Perplexity Search");
+      )?.name;
+    assert.equal(doneNameFor("tc_other"), "gateway.other_tool");
+    assert.equal(doneNameFor("tc_pplx"), "web_search");
+    assert.equal(doneNameFor("tc_pplx_alias"), "perplexity_search");
+    assert.equal(doneNameFor("tc_pplx_gateway"), "gateway.perplexity_search");
   });
 
   it("maps unversioned google/gemini-helium efforts to thinkingLevel", () => {

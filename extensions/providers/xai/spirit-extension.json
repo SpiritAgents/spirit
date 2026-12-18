@@ -93,6 +93,64 @@
                 "helpUrl": "https://console.x.ai/team/default/api-keys"
               }
             ]
+          },
+          "builtinTools": {
+            "web_search": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.search.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.search.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.search.succeeded"
+                }
+              },
+              "detailArguments": [
+                "query",
+                "queries.0",
+                "search_query",
+                "action.query",
+                "q",
+                "keywords"
+              ]
+            },
+            "x_search": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.search.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.search.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.search.succeeded"
+                }
+              },
+              "detailArguments": [
+                "query",
+                "queries.0",
+                "search_query",
+                "action.query",
+                "q",
+                "keywords"
+              ]
+            },
+            "code_execution": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.codeInterpreter.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.codeInterpreter.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.codeInterpreter.succeeded"
+                }
+              },
+              "detailArguments": ["code"]
+            }
           }
         }
       ]

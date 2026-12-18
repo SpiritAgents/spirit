@@ -16,6 +16,13 @@
         "description": "Vercel AI Gateway API 키를 입력하세요.",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "검색",
+        "running": "검색 중",
+        "succeeded": "검색됨"
+      }
     }
   }
 }

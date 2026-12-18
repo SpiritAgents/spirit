@@ -120,14 +120,6 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: toolClient.tools.webSearch(),
       };
     },
-    providerBuiltinToolLabel: (name) =>
-      name === "web_search"
-        ? "Web Search"
-        : name === "x_search"
-          ? "X Search"
-          : name === "code_execution"
-            ? "Code Execution"
-            : name,
   });
 
   const imageGeneration = createXaiImageGeneration(ctx, {

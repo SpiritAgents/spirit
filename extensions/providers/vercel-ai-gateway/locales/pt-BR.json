@@ -16,6 +16,13 @@
         "description": "Sua chave de API do Vercel AI Gateway.",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Pesquisar",
+        "running": "Pesquisando",
+        "succeeded": "Pesquisado"
+      }
     }
   }
 }

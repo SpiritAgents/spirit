@@ -24,6 +24,13 @@
         "description": "Ihr MiniMax API-Schlüssel.",
         "placeholder": "MiniMax API-Schlüssel eingeben"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      }
     }
   }
 }

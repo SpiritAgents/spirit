@@ -16,6 +16,13 @@
         "description": "Tu clave API de Meta AI.",
         "placeholder": "Ingresa tu clave API de Meta AI"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Buscar",
+        "running": "Buscando",
+        "succeeded": "Buscado"
+      }
     }
   }
 }

@@ -24,6 +24,13 @@
         "description": "你的 MiniMax API 密钥。",
         "placeholder": "输入你的 MiniMax API 密钥"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "搜索",
+        "running": "搜索",
+        "succeeded": "搜索"
+      }
     }
   }
 }

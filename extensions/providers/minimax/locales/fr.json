@@ -24,6 +24,13 @@
         "description": "Votre clé API MiniMax.",
         "placeholder": "Saisissez votre clé API MiniMax"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Rechercher",
+        "running": "Recherche",
+        "succeeded": "Recherché"
+      }
     }
   }
 }

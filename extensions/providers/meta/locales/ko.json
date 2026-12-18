@@ -16,6 +16,13 @@
         "description": "Meta AI API 키를 입력하세요.",
         "placeholder": "Meta AI API 키 입력"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "검색",
+        "running": "검색 중",
+        "succeeded": "검색됨"
+      }
     }
   }
 }

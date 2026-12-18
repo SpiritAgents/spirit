@@ -16,6 +16,13 @@
         "description": "Ваш API-ключ Vercel AI Gateway.",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Поиск",
+        "running": "Поиск",
+        "succeeded": "Поиск завершён"
+      }
     }
   }
 }

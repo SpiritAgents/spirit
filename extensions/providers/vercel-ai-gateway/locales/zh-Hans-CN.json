@@ -16,6 +16,13 @@
         "description": "你的 Vercel AI Gateway API 密钥。",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "搜索",
+        "running": "搜索",
+        "succeeded": "搜索"
+      }
     }
   }
 }

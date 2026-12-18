@@ -16,6 +16,18 @@
         "description": "Ihr SpaceXSI-API-Schlüssel.",
         "placeholder": "xai-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      },
+      "codeInterpreter": {
+        "default": "Code-Interpreter",
+        "running": "Interpretiere",
+        "succeeded": "Interpretiert"
+      }
     }
   }
 }

@@ -16,6 +16,13 @@
         "description": "Ваш API-ключ Meta AI.",
         "placeholder": "Введите API-ключ Meta AI"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Поиск",
+        "running": "Поиск",
+        "succeeded": "Поиск завершён"
+      }
     }
   }
 }

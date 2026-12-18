@@ -16,6 +16,13 @@
         "description": "Ihr Vercel-AI-Gateway-API-Schlüssel.",
         "placeholder": "vck_"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      }
     }
   }
 }

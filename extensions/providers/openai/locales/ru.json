@@ -16,6 +16,18 @@
         "description": "Ваш API-ключ OpenAI.",
         "placeholder": "sk-proj-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Поиск",
+        "running": "Поиск",
+        "succeeded": "Поиск завершён"
+      },
+      "codeInterpreter": {
+        "default": "Интерпретатор кода",
+        "running": "Интерпретация",
+        "succeeded": "Интерпретировано"
+      }
     }
   }
 }

@@ -16,6 +16,13 @@
         "description": "Votre clé API Meta AI.",
         "placeholder": "Saisissez votre clé API Meta AI"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Rechercher",
+        "running": "Recherche",
+        "succeeded": "Recherché"
+      }
     }
   }
 }

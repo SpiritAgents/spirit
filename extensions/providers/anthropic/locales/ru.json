@@ -16,6 +16,13 @@
         "description": "Ваш API-ключ Anthropic.",
         "placeholder": "sk-ant-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Поиск",
+        "running": "Поиск",
+        "succeeded": "Поиск завершён"
+      }
     }
   }
 }

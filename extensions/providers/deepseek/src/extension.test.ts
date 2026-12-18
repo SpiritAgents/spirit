@@ -204,7 +204,13 @@ describe("deepseek provider extension", () => {
 
       const listed = await rpc(2, "tools/list");
       const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      assert.deepEqual(tools[0]?.["_meta"], { "spirit/provider": { provider: "deepseek" } });
+      const meta = tools[0]?.["_meta"] as Record<string, unknown> | undefined;
+      assert.deepEqual(meta?.["spirit/provider"], { provider: "deepseek" });
+      assert.equal(
+        (meta?.["spirit/toolCard"] as { headline?: { default?: string } } | undefined)?.headline
+          ?.default,
+        "Search",
+      );
 
       await rpc(3, "tools/call", {
         name: "web_search",

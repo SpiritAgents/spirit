@@ -91,12 +91,6 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: toolClient.tools.webSearch(),
       };
     },
-    providerBuiltinToolLabel: (name) =>
-      name === "web_search"
-        ? "Web Search"
-        : name === "code_interpreter"
-          ? "Code Interpreter"
-          : name,
   });
 
   const imageGeneration = createOpenAiImagesPreset(ctx, {

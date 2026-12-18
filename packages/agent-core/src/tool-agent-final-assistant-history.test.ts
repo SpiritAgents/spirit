@@ -17,7 +17,6 @@ const lookup = {
   type: "provider-tool",
   id: "lookup",
   name: "web_search",
-  label: "Web Search",
   status: "done",
   input: { query: "local protocol" },
 };

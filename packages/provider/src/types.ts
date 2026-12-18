@@ -71,7 +71,6 @@ export interface ProviderToolPart {
   type: "provider-tool";
   id: string;
   name: string;
-  label?: string;
   headlines?: LocalizedToolCardHeadlines;
   detail?: string;
   status: "done" | "error";
@@ -177,7 +176,6 @@ export interface ProviderBuiltinToolEvent {
   type: "provider-tool";
   id: string;
   name: string;
-  label?: string;
   headlines?: LocalizedToolCardHeadlines;
   detail?: string;
   argumentsJson?: string;

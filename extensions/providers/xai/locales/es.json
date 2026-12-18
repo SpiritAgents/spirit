@@ -16,6 +16,18 @@
         "description": "Tu clave API de SpaceXSI.",
         "placeholder": "xai-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Buscar",
+        "running": "Buscando",
+        "succeeded": "Buscado"
+      },
+      "codeInterpreter": {
+        "default": "Intérprete de código",
+        "running": "Interpretando",
+        "succeeded": "Interpretado"
+      }
     }
   }
 }

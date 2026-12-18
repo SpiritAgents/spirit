@@ -140,7 +140,6 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: openaiToolClient.tools.webSearch(),
       };
     },
-    providerBuiltinToolLabel: (name) => (name === "web_search" ? "Web Search" : name),
   });
 
   const imageGeneration = createMetaImageGeneration(ctx, {

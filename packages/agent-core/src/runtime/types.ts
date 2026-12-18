@@ -236,7 +236,6 @@ export type RuntimeEvent<ToolRequest> =
       kind: "provider-tool";
       id: string;
       name: string;
-      label?: string;
       headlines?: import("@spiritagent/provider").LocalizedToolCardHeadlines;
       detail?: string;
       argumentsJson?: string;

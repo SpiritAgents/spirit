@@ -16,6 +16,18 @@
         "description": "مفتاح OpenAI API الخاص بك.",
         "placeholder": "sk-proj-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "بحث",
+        "running": "جارٍ البحث",
+        "succeeded": "تم البحث"
+      },
+      "codeInterpreter": {
+        "default": "مفسّر الشيفرة",
+        "running": "جارٍ تفسير الشيفرة",
+        "succeeded": "تم تفسير الشيفرة"
+      }
     }
   }
 }

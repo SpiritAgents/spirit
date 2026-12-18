@@ -166,6 +166,10 @@ describe("@spiritagent/provider/mcp", () => {
     });
     expect(fakeServer.registration.toolConfig["_meta"]).toEqual({
       "spirit/provider": { provider: "demo-prov" },
+      "spirit/toolCard": expect.objectContaining({
+        headline: { default: "Search", running: "Searching", succeeded: "Searched" },
+        titleArguments: ["query"],
+      }),
     });
 
     await capturedRegistration!.handler(

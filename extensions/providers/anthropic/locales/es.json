@@ -16,6 +16,13 @@
         "description": "Tu clave API de Anthropic.",
         "placeholder": "sk-ant-"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Buscar",
+        "running": "Buscando",
+        "succeeded": "Buscado"
+      }
     }
   }
 }

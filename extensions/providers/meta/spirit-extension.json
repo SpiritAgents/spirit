@@ -92,6 +92,29 @@
                 "helpUrl": "https://api.meta.ai"
               }
             ]
+          },
+          "builtinTools": {
+            "web_search": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.search.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.search.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.search.succeeded"
+                }
+              },
+              "detailArguments": [
+                "query",
+                "queries.0",
+                "search_query",
+                "action.query",
+                "q",
+                "keywords"
+              ]
+            }
           }
         }
       ]

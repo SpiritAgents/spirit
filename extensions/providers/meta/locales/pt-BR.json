@@ -16,6 +16,13 @@
         "description": "Sua chave de API da Meta AI.",
         "placeholder": "Digite sua chave de API da Meta AI"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Pesquisar",
+        "running": "Pesquisando",
+        "succeeded": "Pesquisado"
+      }
     }
   }
 }

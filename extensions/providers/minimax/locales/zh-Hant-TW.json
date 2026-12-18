@@ -24,6 +24,13 @@
         "description": "你的 MiniMax API 金鑰。",
         "placeholder": "輸入你的 MiniMax API 金鑰"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "搜尋",
+        "running": "搜尋",
+        "succeeded": "搜尋"
+      }
     }
   }
 }

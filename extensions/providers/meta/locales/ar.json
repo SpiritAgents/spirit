@@ -16,6 +16,13 @@
         "description": "مفتاح Meta AI API الخاص بك.",
         "placeholder": "أدخل مفتاح Meta AI API الخاص بك"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "بحث",
+        "running": "جارٍ البحث",
+        "succeeded": "تم البحث"
+      }
     }
   }
 }

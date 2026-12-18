@@ -321,12 +321,6 @@ export function parseVercelGatewayCatalogPayload(payload: unknown): ModelProfile
   return profiles;
 }
 
-function isPerplexitySearchToolName(name: string): boolean {
-  return (
-    name === "web_search" || name === "perplexity_search" || name === "gateway.perplexity_search"
-  );
-}
-
 function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readVercelGatewayProviderConfig(ctx.config);
   const sdkBaseUrl = resolveGatewaySdkBaseUrl(parsed.baseUrl);
@@ -362,8 +356,6 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
         web_search: toolClient.tools.perplexitySearch(),
       };
     },
-    providerBuiltinToolLabel: (name) =>
-      isPerplexitySearchToolName(name) ? "Perplexity Search" : name,
   });
 
   const imageGeneration = createVercelGatewayImageCapability(ctx, {

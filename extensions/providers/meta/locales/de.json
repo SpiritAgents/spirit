@@ -16,6 +16,13 @@
         "description": "Ihr Meta AI API-Schlüssel.",
         "placeholder": "Meta AI API-Schlüssel eingeben"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      }
     }
   }
 }

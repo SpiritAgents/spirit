@@ -370,12 +370,6 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: toolClient.tools.webSearch(),
       };
     },
-    providerBuiltinToolLabel: (name) =>
-      name === "web_search"
-        ? "Web Search"
-        : name === "code_interpreter"
-          ? "Code Interpreter"
-          : name,
   });
 
   // Structured output must stream because this endpoint rejects non-streaming requests.

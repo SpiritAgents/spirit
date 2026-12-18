@@ -24,6 +24,13 @@
         "description": "Tu clave API de MiniMax.",
         "placeholder": "Ingresa tu clave API de MiniMax"
       }
+    },
+    "builtinTools": {
+      "search": {
+        "default": "Buscar",
+        "running": "Buscando",
+        "succeeded": "Buscado"
+      }
     }
   }
 }

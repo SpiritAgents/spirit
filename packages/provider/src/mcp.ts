@@ -7,7 +7,34 @@ import {
   type ProviderInstanceSummary,
   type ProviderScopeMeta,
 } from "./mcp-contract.js";
+import type { LocalizedToolCardHeadlines, ToolCardHeadlineCopy } from "./tool-card.js";
 import type { JsonObject } from "./types.js";
+
+const SPIRIT_TOOL_CARD_KEY = "spirit/toolCard" as const;
+
+export interface ProviderWebSearchToolCardMeta {
+  readonly headline: ToolCardHeadlineCopy;
+  readonly localizedHeadlines?: Readonly<LocalizedToolCardHeadlines>;
+  readonly titleArguments?: readonly string[];
+}
+
+export const DEFAULT_WEB_SEARCH_TOOL_CARD: ProviderWebSearchToolCardMeta = {
+  headline: { default: "Search", running: "Searching", succeeded: "Searched" },
+  localizedHeadlines: {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+    "zh-Hans-CN": { default: "搜索" },
+    "zh-Hant-TW": { default: "搜尋" },
+    ja: { default: "検索", running: "検索中", succeeded: "検索完了" },
+    ko: { default: "검색", running: "검색 중", succeeded: "검색됨" },
+    de: { default: "Suchen", running: "Suche", succeeded: "Durchsucht" },
+    fr: { default: "Rechercher", running: "Recherche", succeeded: "Recherché" },
+    es: { default: "Buscar", running: "Buscando", succeeded: "Buscado" },
+    "pt-BR": { default: "Pesquisar", running: "Pesquisando", succeeded: "Pesquisado" },
+    ru: { default: "Поиск", running: "Поиск", succeeded: "Поиск завершён" },
+    ar: { default: "بحث", running: "جارٍ البحث", succeeded: "تم البحث" },
+  },
+  titleArguments: ["query"],
+};
 
 export {
   providerScope,
@@ -184,7 +211,9 @@ export interface ProviderWebSearchServerRegistration {
       readonly readOnlyHint: true;
       readonly openWorldHint: true;
     };
-    readonly _meta: ProviderScopeMeta;
+    readonly _meta: ProviderScopeMeta & {
+      readonly [SPIRIT_TOOL_CARD_KEY]: ProviderWebSearchToolCardMeta;
+    };
   };
   readonly handler: (
     args: Record<string, unknown>,
@@ -199,6 +228,8 @@ export interface CreateProviderWebSearchMcpServerOptions<TServer>
   toolName?: string;
   description: string;
   inputSchema: JsonObject;
+  /** Optional `spirit/toolCard` metadata override; defaults to localized native Search headlines. */
+  toolCard?: ProviderWebSearchToolCardMeta;
   /**
    * Optional override for executing the search; defaults to `executeProviderWebSearch`.
    */
@@ -241,7 +272,10 @@ export function createProviderWebSearchMcpServer<TServer>(
         readOnlyHint: true,
         openWorldHint: true,
       },
-      _meta: scope,
+      _meta: {
+        ...scope,
+        [SPIRIT_TOOL_CARD_KEY]: options.toolCard ?? DEFAULT_WEB_SEARCH_TOOL_CARD,
+      },
     },
     handler: async (args, ctx) => {
       const instanceId = readProviderCallInstanceId(ctx?.mcpReq?.["_meta"]) ?? options.instanceId;
