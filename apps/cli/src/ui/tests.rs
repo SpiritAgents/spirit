@@ -164,7 +164,7 @@ fn render_cached_history_lines(app: &TuiViewModel<'_>, width: u16) -> Vec<String
 fn late_inner_tool_card_appends_but_renders_under_its_execute() {
     let tool_block = |tool_call_id: &str, parent: Option<&str>, tool_name: &str| ToolUiBlock {
         parent_tool_call_id: parent.map(str::to_string),
-        provider_tool_label: None,
+        tool_card_headlines: None,
         tool_call_id: Some(tool_call_id.to_string()),
         tool_name: tool_name.to_string(),
         phase: ToolUiPhase::Succeeded,
@@ -1314,7 +1314,7 @@ fn running_tool_card_renders_streaming_output_even_when_aux_details_collapsed() 
         tool_call_id: Some("shell-stream-1".to_string()),
         parent_tool_call_id: None,
         tool_name: "shell".to_string(),
-        provider_tool_label: None,
+        tool_card_headlines: None,
         phase: ToolUiPhase::Running,
         headline: "Running shell".to_string(),
         detail_lines: vec!["cargo test".to_string()],

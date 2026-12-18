@@ -46,7 +46,6 @@ import {
 import {
   genericExpandableDetailLines,
   getToolCallSummaryParts,
-  isResponsesBuiltInToolCard,
   shellToolExpandableDetailLines,
   toolCallPhaseShowsShimmer,
   toolHasExpandableContent,
@@ -785,8 +784,7 @@ export function MinimalToolCallCard({
   const canOpenFileDiffNav = Boolean(!shimmerActive && fileDiffEditorTarget && onOpenReadFile);
   const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
   const isFileDiff = isFileDiffTool(tool.toolName);
-  const isProviderToolCard =
-    isResponsesBuiltInToolCard(tool.toolName) || Boolean(tool.providerToolLabel?.trim());
+  const isProviderToolCard = Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call";
   const shellCommand = useMemo(
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],

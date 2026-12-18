@@ -141,7 +141,7 @@ pub(crate) fn task_tool_message(
             tool_call_id: Some(tool_call_id),
             parent_tool_call_id: None,
             tool_name: record.kind,
-            provider_tool_label: None,
+            tool_card_headlines: None,
             phase,
             headline,
             detail_lines: details,

@@ -101,7 +101,7 @@ describe("timeline-projection", () => {
           toolCallId: "call-1",
           parentToolCallId: "exec-1",
           toolName: "read_file",
-          providerToolLabel: "Custom Reader",
+          toolCardHeadlines: { "en-US": { default: "Custom Reader" } },
           phase: "succeeded",
           headline: "src/app.ts",
           detailLines: ["lines 1..20"],
@@ -129,7 +129,9 @@ describe("timeline-projection", () => {
     expect(projected.map((m) => m.id)).toEqual([4, 7, 9]);
     expect(projected[0]?.content).toBe("Inspect file");
     expect(projected[1]?.tool?.parentToolCallId).toBe("exec-1");
-    expect(projected[1]?.tool?.providerToolLabel).toBe("Custom Reader");
+    expect(projected[1]?.tool?.toolCardHeadlines).toEqual({
+      "en-US": { default: "Custom Reader" },
+    });
     expect(projected[2]?.content).toBe("Looks healthy.");
   });
 
@@ -404,7 +406,10 @@ describe("timeline-projection", () => {
               output: "export const ok = true;",
               failed: false,
               hostUi: {
-                providerTool: { label: "Provider Reader", suppressExpand: true },
+                providerTool: {
+                  headlines: { "en-US": { default: "Provider Reader" } },
+                  suppressExpand: true,
+                },
               },
             },
           },
@@ -421,7 +426,10 @@ describe("timeline-projection", () => {
               output: "ENOENT",
               failed: true,
               hostUi: {
-                providerTool: { label: "Provider Reader", suppressExpand: true },
+                providerTool: {
+                  headlines: { "en-US": { default: "Provider Reader" } },
+                  suppressExpand: true,
+                },
               },
             },
           },
@@ -431,7 +439,9 @@ describe("timeline-projection", () => {
 
     expect(projected).toHaveLength(2);
     expect(projected[0]?.tool?.parentToolCallId).toBe("outer-exec-1");
-    expect(projected[0]?.tool?.providerToolLabel).toBe("Provider Reader");
+    expect(projected[0]?.tool?.toolCardHeadlines).toEqual({
+      "en-US": { default: "Provider Reader" },
+    });
     expect(projected[0]?.tool?.suppressExpand).toBe(true);
     expect(projected[1]?.tool?.phase).toBe("failed");
     expect(projected[1]?.tool?.suppressExpand).toBeUndefined();

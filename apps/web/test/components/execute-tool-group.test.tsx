@@ -188,15 +188,18 @@ test("expanding subagent output and opening its viewer are separate actions", ()
   expect(openViewer).toHaveBeenCalledExactlyOnceWith(subagent.toolCallId);
 });
 
-test("inner provider-tool cards render label, expand Input/Output, and honor suppressExpand", () => {
+test("inner provider-tool cards render localized headlines, expand Input/Output, and honor suppressExpand", () => {
+  const searchHeadlines = {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+  };
   const expandableProviderTool: ToolBlockSnapshot = {
     toolCallId: "exec-1#cm1",
     parentToolCallId: "exec-1",
     toolName: "web_search",
     phase: "succeeded",
-    headline: "Called",
-    headlineDetail: "Web Search",
-    providerToolLabel: "Web Search",
+    headline: "Searched",
+    headlineDetail: "spirit code mode",
+    toolCardHeadlines: searchHeadlines,
     argsExcerpt: '{"query":"spirit code mode"}',
     outputExcerpt: "1. https://example.invalid/spirit",
     detailLines: [],
@@ -206,9 +209,9 @@ test("inner provider-tool cards render label, expand Input/Output, and honor sup
     parentToolCallId: "exec-1",
     toolName: "web_search",
     phase: "succeeded",
-    headline: "Called",
-    headlineDetail: "Compact Search",
-    providerToolLabel: "Compact Search",
+    headline: "Searched",
+    headlineDetail: "compact query",
+    toolCardHeadlines: searchHeadlines,
     suppressExpand: true,
     argsExcerpt: '{"query":"compact"}',
     outputExcerpt: "hidden output",
@@ -220,17 +223,17 @@ test("inner provider-tool cards render label, expand Input/Output, and honor sup
   expect(screen.getByText("2 Explored")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.getByText("Web Search")).toBeTruthy();
-  expect(screen.getByText("Compact Search")).toBeTruthy();
+  expect(screen.getByText("spirit code mode")).toBeTruthy();
+  expect(screen.getByText("compact query")).toBeTruthy();
 
   const childExpandButtons = screen
     .getAllByRole("button", { expanded: false })
-    .filter((button) => button.textContent?.includes("Web Search"));
+    .filter((button) => button.textContent?.includes("spirit code mode"));
   expect(childExpandButtons).toHaveLength(1);
   expect(
     screen
       .getAllByRole("button", { expanded: false })
-      .some((button) => button.textContent?.includes("Compact Search")),
+      .some((button) => button.textContent?.includes("compact query")),
   ).toBe(false);
 
   fireEvent.click(childExpandButtons[0]!);

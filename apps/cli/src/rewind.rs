@@ -4,7 +4,10 @@ use std::collections::HashMap;
 
 use crate::{
     ports::AssistantAuxArchiveEntry,
-    view::{AssistantAuxData, MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase},
+    view::{
+        AssistantAuxData, LocalizedToolCardHeadlines, MessageRole, ThreadMessage, ToolUiBlock,
+        ToolUiPhase,
+    },
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,7 +89,7 @@ pub struct ToolBlockSnapshot {
     pub parent_tool_call_id: Option<String>,
     pub tool_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_tool_label: Option<String>,
+    pub tool_card_headlines: Option<LocalizedToolCardHeadlines>,
     pub phase: ToolBlockSnapshotPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,
@@ -385,7 +388,7 @@ fn tool_snapshot_from_block(block: &ToolUiBlock) -> ToolBlockSnapshot {
         tool_call_id: block.tool_call_id.clone(),
         parent_tool_call_id: block.parent_tool_call_id.clone(),
         tool_name: block.tool_name.clone(),
-        provider_tool_label: block.provider_tool_label.clone(),
+        tool_card_headlines: block.tool_card_headlines.clone(),
         phase: match block.phase {
             ToolUiPhase::Preview => ToolBlockSnapshotPhase::Preview,
             ToolUiPhase::PendingApproval => ToolBlockSnapshotPhase::PendingApproval,
@@ -409,7 +412,7 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
         tool_call_id: snapshot.tool_call_id.clone(),
         parent_tool_call_id: snapshot.parent_tool_call_id.clone(),
         tool_name: snapshot.tool_name.clone(),
-        provider_tool_label: snapshot.provider_tool_label.clone(),
+        tool_card_headlines: snapshot.tool_card_headlines.clone(),
         phase: match snapshot.phase {
             ToolBlockSnapshotPhase::Preview => ToolUiPhase::Preview,
             ToolBlockSnapshotPhase::PendingApproval => ToolUiPhase::PendingApproval,

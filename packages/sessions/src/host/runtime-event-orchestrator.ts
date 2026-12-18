@@ -28,6 +28,10 @@ import {
 import i18n from "@spiritagent/i18n/host";
 import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
 import {
+  normalizeLocalizedToolCardHeadlines,
+  type LocalizedToolCardHeadlines,
+} from "@spiritagent/api/lib/tool-card-headlines";
+import {
   diagnosticsPathsHeadlineDetail,
   parseDiagnosticsPathsFromRequest,
 } from "../lib/diagnostics-path-display.js";
@@ -54,7 +58,7 @@ import {
   assistantTurnHasPlainPrefixMessage,
   applyToolCallSummaryCopy,
   isSubagentStatusSurfaceText,
-  providerToolCallSummaryCopy,
+  toolCardSummaryCopy,
   toolCallSummaryForPhase,
   toolCallSummaryForStreamingPreview,
   type ToolCallSummaryCopy,
@@ -101,7 +105,7 @@ export interface DesktopRuntimeEventOrchestratorOptions {
 }
 
 type ProviderToolHostUi = {
-  label: string;
+  headlines?: LocalizedToolCardHeadlines;
   suppressExpand?: boolean;
 };
 
@@ -111,12 +115,17 @@ function providerToolFromHostUi(
   const providerTool = (
     hostUi as (ToolExecutionHostUi & { providerTool?: ProviderToolHostUi }) | undefined
   )?.providerTool;
-  if (!providerTool || typeof providerTool.label !== "string" || !providerTool.label.trim()) {
+  if (!providerTool || typeof providerTool !== "object") {
+    return undefined;
+  }
+  const headlines = normalizeLocalizedToolCardHeadlines(providerTool.headlines);
+  const suppressExpand = providerTool.suppressExpand === true ? true : undefined;
+  if (!headlines && suppressExpand === undefined) {
     return undefined;
   }
   return {
-    label: providerTool.label.trim(),
-    ...(providerTool.suppressExpand === true ? { suppressExpand: true } : {}),
+    ...(headlines ? { headlines } : {}),
+    ...(suppressExpand ? { suppressExpand } : {}),
   };
 }
 
@@ -302,12 +311,17 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind === "tool-execution-ui-updated") {
         const existing = this.findExistingToolSnapshot(event.toolCallId);
         const providerTool = providerToolFromHostUi(event.hostUi);
-        const providerToolLabel = providerTool?.label ?? existing?.providerToolLabel;
+        const toolCardHeadlines = providerTool?.headlines ?? existing?.toolCardHeadlines;
         const suppressExpand = providerTool?.suppressExpand ?? existing?.suppressExpand;
         const phase = existing && existing.phase !== "preview" ? existing.phase : "running";
         const providerSummary =
-          providerToolLabel !== undefined
-            ? providerToolCallSummaryCopy(providerToolLabel, phase)
+          toolCardHeadlines !== undefined
+            ? toolCardSummaryCopy(
+                toolCardHeadlines,
+                event.toolName,
+                phase,
+                existing?.headlineDetail,
+              )
             : undefined;
         const tool: ToolBlockSnapshot = applyToolCallSummaryCopy(
           {
@@ -319,7 +333,7 @@ export class DesktopRuntimeEventOrchestrator {
             detailLines: existing?.detailLines ?? [],
             argsExcerpt: event.argumentsJson,
             ...(event.hostUi.delay ? { delay: event.hostUi.delay } : {}),
-            ...(providerToolLabel !== undefined ? { providerToolLabel } : {}),
+            ...(toolCardHeadlines ? { toolCardHeadlines } : {}),
             ...(suppressExpand ? { suppressExpand: true } : {}),
           },
           providerSummary ?? {
@@ -571,15 +585,19 @@ export class DesktopRuntimeEventOrchestrator {
         this.flushDeferredAfterStreamThinking("before-next-tool");
         const toolPhase: ToolBlockSnapshot["phase"] =
           event.phase === "start" ? "running" : event.phase === "done" ? "succeeded" : "failed";
-        const providerToolLabel = event.label?.trim() || event.name;
-        const summaryCopy = providerToolCallSummaryCopy(providerToolLabel, toolPhase);
         const existing = timeline.findToolSnapshot(event.id);
+        const toolCardHeadlines =
+          normalizeLocalizedToolCardHeadlines(event.headlines) ?? existing?.toolCardHeadlines;
+        const detail = event.detail?.trim() || existing?.headlineDetail;
+        const summaryCopy = toolCardSummaryCopy(toolCardHeadlines, event.name, toolPhase, detail);
         const argsExcerpt =
           event.input !== undefined
             ? typeof event.input === "string"
               ? event.input
               : JSON.stringify(event.input, null, 2)
-            : (existing?.argsExcerpt ?? "");
+            : event.argumentsJson && event.argumentsJson.length > 0
+              ? event.argumentsJson
+              : (existing?.argsExcerpt ?? "");
         const outputExcerpt =
           event.output !== undefined
             ? boundToolOutputExcerpt(
@@ -599,7 +617,7 @@ export class DesktopRuntimeEventOrchestrator {
             argsExcerpt,
             ...(outputExcerpt !== undefined ? { outputExcerpt } : {}),
             ...(suppressExpand ? { suppressExpand: true } : {}),
-            providerToolLabel,
+            ...(toolCardHeadlines ? { toolCardHeadlines } : {}),
           },
           summaryCopy,
         );
@@ -821,13 +839,16 @@ export class DesktopRuntimeEventOrchestrator {
       const todosBeforeWrite =
         execution.toolName === "todo_write" ? this.todoWriteBeforeSnapshot(callId) : undefined;
       const hostUiProviderTool = providerToolFromHostUi(execution.hostUi);
-      const providerToolLabel = hostUiProviderTool?.label ?? existingSnapshot?.providerToolLabel;
+      const toolCardHeadlines =
+        hostUiProviderTool?.headlines ?? existingSnapshot?.toolCardHeadlines;
       const suppressExpand = hostUiProviderTool?.suppressExpand ?? existingSnapshot?.suppressExpand;
       const executionSummary =
-        providerToolLabel !== undefined
-          ? providerToolCallSummaryCopy(
-              providerToolLabel,
+        toolCardHeadlines !== undefined
+          ? toolCardSummaryCopy(
+              toolCardHeadlines,
+              execution.toolName,
               execution.failed ? "failed" : "succeeded",
+              existingSnapshot?.headlineDetail,
             )
           : execution.toolName === "generate_image"
             ? {
@@ -860,7 +881,7 @@ export class DesktopRuntimeEventOrchestrator {
                 );
       // Execution provides the complete request. Streaming previews and approval excerpts may differ.
       const providerToolInputJson =
-        providerToolLabel !== undefined
+        toolCardHeadlines !== undefined
           ? providerToolInputJsonFromRequest(execution.request)
           : undefined;
       const argsExcerpt = providerToolInputJson || JSON.stringify(execution.request, null, 2);
@@ -888,7 +909,7 @@ export class DesktopRuntimeEventOrchestrator {
               ? { backgroundTaskOutput: execution.hostUi.backgroundTaskOutput }
               : {}),
             ...(suppressExpand ? { suppressExpand: true } : {}),
-            ...(providerToolLabel !== undefined ? { providerToolLabel } : {}),
+            ...(toolCardHeadlines ? { toolCardHeadlines } : {}),
             ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
             ...(imagePaths.length > 0 ? { imagePaths } : {}),
             ...(videoPaths.length > 0 ? { videoPaths } : {}),
@@ -938,7 +959,7 @@ export class DesktopRuntimeEventOrchestrator {
     const timeline = this.options.messageTimeline();
     for (const message of messages) {
       const tool = message.tool;
-      if (!tool || !tool.providerToolLabel) {
+      if (!tool || !tool.toolCardHeadlines) {
         continue;
       }
       if (!toolCallPhaseShowsShimmer(tool.phase)) {
@@ -948,10 +969,19 @@ export class DesktopRuntimeEventOrchestrator {
       if (!toolCallId) {
         continue;
       }
-      const succeededTool: ToolBlockSnapshot = {
-        ...tool,
-        phase: "succeeded",
-      };
+      const summary = toolCardSummaryCopy(
+        tool.toolCardHeadlines,
+        tool.toolName,
+        "succeeded",
+        tool.headlineDetail,
+      );
+      const succeededTool: ToolBlockSnapshot = applyToolCallSummaryCopy(
+        {
+          ...tool,
+          phase: "succeeded",
+        },
+        summary,
+      );
       timeline.upsertToolMessage(toolCallId, succeededTool);
     }
   }

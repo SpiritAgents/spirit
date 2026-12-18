@@ -551,9 +551,13 @@ test("inter-tool thinking finalizes before the next provider builtin tool card",
   ]);
 });
 
-test("typed provider-tool events transition from start to done or error", () => {
+test("typed provider-tool events stream live detail and transition cleanly across phases", () => {
   const harness = createHarness();
   harness.timeline.beginUserTurn("search docs");
+  const searchHeadlines = {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+    "zh-Hans-CN": { default: "搜索" },
+  };
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -561,27 +565,50 @@ test("typed provider-tool events transition from start to done or error", () => 
       kind: "provider-tool",
       id: "ws_1",
       name: "web_search",
+      headlines: searchHeadlines,
       phase: "start",
-      input: { query: "spirit docs" },
+      argumentsJson: '{"query":"spir',
+      detail: "spir",
     },
   ]);
 
-  const inProgressTool = harness.tool("ws_1");
-  assert.equal(inProgressTool?.phase, "running");
+  const partialTool = harness.tool("ws_1");
+  assert.equal(partialTool?.phase, "running");
+  assert.deepEqual(partialTool?.toolCardHeadlines, searchHeadlines);
+  assert.equal(partialTool?.headlineDetail, "spir");
 
   harness.orchestrator.applyRuntimeHostEvents([
     {
       kind: "provider-tool",
       id: "ws_1",
       name: "web_search",
+      headlines: searchHeadlines,
+      phase: "start",
+      input: { query: "spirit docs" },
+      detail: "spirit docs",
+    },
+  ]);
+
+  const inProgressTool = harness.tool("ws_1");
+  assert.equal(inProgressTool?.phase, "running");
+  assert.equal(inProgressTool?.headlineDetail, "spirit docs");
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "provider-tool",
+      id: "ws_1",
+      name: "web_search",
+      headlines: searchHeadlines,
       phase: "done",
       input: { query: "spirit docs" },
       output: "1. https://spirit.dev/",
+      detail: "spirit docs",
     },
   ]);
 
   const completedTool = harness.tool("ws_1");
   assert.equal(completedTool?.phase, "succeeded");
+  assert.equal(completedTool?.headlineDetail, "spirit docs");
   assert.equal(completedTool?.outputExcerpt, "1. https://spirit.dev/");
 
   harness.orchestrator.applyRuntimeHostEvents([
@@ -589,20 +616,27 @@ test("typed provider-tool events transition from start to done or error", () => 
       kind: "provider-tool",
       id: "ws_2",
       name: "web_search",
+      headlines: searchHeadlines,
       phase: "error",
+      detail: "status",
       output: "Search quota exceeded",
     },
   ]);
   const failedTool = harness.tool("ws_2");
   assert.equal(failedTool?.phase, "failed");
+  assert.equal(failedTool?.headlineDetail, "status");
+  assert.deepEqual(failedTool?.toolCardHeadlines, searchHeadlines);
 });
 
-test("preserves a nested provider tool's parent, label and arguments through completion", () => {
+test("preserves a nested provider tool's parent, headlines and arguments through completion", () => {
   const { timeline, orchestrator, tool } = createHarness();
   const argumentsJson = '{"query":"Release V4"}';
   const call = { toolCallId: "exec-provider#cm1", toolName: "web_search" };
   const request = { name: call.toolName, argumentsJson } as unknown as DesktopToolRequest;
-  const hostUi = { providerTool: { label: "Web Search" } };
+  const headlines = {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+  };
+  const hostUi = { providerTool: { headlines } };
   timeline.beginUserTurn("search release notes");
   orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -618,8 +652,7 @@ test("preserves a nested provider tool's parent, label and arguments through com
   const running = tool(call.toolCallId);
   assert.equal(running?.phase, "running");
   assert.equal(running?.parentToolCallId, "exec-provider");
-  assert.equal(running?.providerToolLabel, "Web Search");
-  assert.equal(running?.headlineDetail, "Web Search");
+  assert.deepEqual(running?.toolCardHeadlines, headlines);
 
   orchestrator.applyRuntimeHostEvents([
     {
@@ -630,8 +663,7 @@ test("preserves a nested provider tool's parent, label and arguments through com
   const completed = tool(call.toolCallId);
   assert.equal(completed?.phase, "succeeded");
   assert.equal(completed?.parentToolCallId, "exec-provider");
-  assert.equal(completed?.providerToolLabel, "Web Search");
-  assert.equal(completed?.headlineDetail, "Web Search");
+  assert.deepEqual(completed?.toolCardHeadlines, headlines);
   assert.equal(completed?.suppressExpand, undefined);
   assert.deepEqual(JSON.parse(completed!.argsExcerpt!), { query: "Release V4" });
   assert.equal(completed?.outputExcerpt, "1. https://example.invalid/");

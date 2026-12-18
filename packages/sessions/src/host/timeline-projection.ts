@@ -17,6 +17,10 @@ import type {
   ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import {
+  normalizeLocalizedToolCardHeadlines,
+  type LocalizedToolCardHeadlines,
+} from "@spiritagent/api/lib/tool-card-headlines";
+import {
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "./chat-schema.js";
@@ -276,7 +280,7 @@ function buildToolSnapshotFromCall(input: {
   mcpToolResultDetail?: string;
   outputText?: string;
   failed?: boolean;
-  providerToolLabel?: string;
+  toolCardHeadlines?: LocalizedToolCardHeadlines;
   suppressExpand?: boolean;
 }): ToolBlockSnapshot {
   const argsExcerpt = input.argumentsJson.trim() || undefined;
@@ -293,7 +297,7 @@ function buildToolSnapshotFromCall(input: {
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
     ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
     toolName: input.toolName,
-    ...(input.providerToolLabel ? { providerToolLabel: input.providerToolLabel } : {}),
+    ...(input.toolCardHeadlines ? { toolCardHeadlines: input.toolCardHeadlines } : {}),
     phase: preview ? "preview" : failed ? "failed" : "succeeded",
     headline: formatToolHeadline(input.toolName, input.argumentsJson),
     detailLines: [],
@@ -309,7 +313,7 @@ function buildToolSnapshotFromCall(input: {
       input.toolName,
       input.request,
     );
-    if (summary.mcpToolAction)
+    if (summary.mcpToolAction || summary.toolCardHeadlines)
       return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
   }
   return snapshot;
@@ -755,7 +759,7 @@ function replayPresentationEntries(
             mcpToolResultDetail: readNonEmptyString(hostUi?.["mcpToolResultDetail"]),
             outputText,
             failed,
-            providerToolLabel: readNonEmptyString(providerTool?.["label"]),
+            toolCardHeadlines: normalizeLocalizedToolCardHeadlines(providerTool?.["headlines"]),
             suppressExpand: !failed && providerTool?.["suppressExpand"] === true ? true : undefined,
           }),
         );

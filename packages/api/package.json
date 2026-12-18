@@ -110,6 +110,10 @@
     "./lib/lazy-tool-call-display": {
       "types": "./dist/lib/lazy-tool-call-display.d.ts",
       "default": "./dist/lib/lazy-tool-call-display.js"
+    },
+    "./lib/tool-card-headlines": {
+      "types": "./dist/lib/tool-card-headlines.d.ts",
+      "default": "./dist/lib/tool-card-headlines.js"
     }
   },
   "scripts": {

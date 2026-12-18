@@ -471,7 +471,7 @@ mod tests {
                     tool_call_id: Some("sh-1".to_string()),
                     parent_tool_call_id: None,
                     tool_name: "shell".to_string(),
-                    provider_tool_label: None,
+                    tool_card_headlines: None,
                     phase: ToolBlockSnapshotPhase::Succeeded,
                     headline: "echo hi".to_string(),
                     detail_lines: Vec::new(),
@@ -508,7 +508,14 @@ mod tests {
                     tool_call_id: Some("call-1".to_string()),
                     parent_tool_call_id: Some("exec-1".to_string()),
                     tool_name: "read_file".to_string(),
-                    provider_tool_label: Some("Reader".to_string()),
+                    tool_card_headlines: Some(std::collections::BTreeMap::from([(
+                        "en-US".to_string(),
+                        crate::view::ToolCardHeadlineCopy {
+                            default: "Reader".to_string(),
+                            running: None,
+                            succeeded: None,
+                        },
+                    )])),
                     phase: ToolBlockSnapshotPhase::Succeeded,
                     headline: "Read".to_string(),
                     detail_lines: Vec::new(),
@@ -547,7 +554,13 @@ mod tests {
         assert_eq!(rows.len(), 2);
         let tool = rows[0].tool.as_ref().expect("tool");
         assert_eq!(tool.parent_tool_call_id.as_deref(), Some("exec-1"));
-        assert_eq!(tool.provider_tool_label.as_deref(), Some("Reader"));
+        assert_eq!(
+            tool.tool_card_headlines
+                .as_ref()
+                .and_then(|map| map.get("en-US"))
+                .map(|copy| copy.default.as_str()),
+            Some("Reader")
+        );
         assert_eq!(
             rows[1].aux.as_ref().and_then(|a| a.thinking.as_deref()),
             Some("Done")

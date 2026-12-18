@@ -221,8 +221,11 @@ test("inner tool-call-started announces tool_call with _meta.parentToolCallId be
   assert.deepEqual(innerStart["_meta"], { parentToolCallId: "exec_1" });
 });
 
-test("inner provider tool finish applies providerTool label and suppressExpand", () => {
+test("inner provider tool finish applies providerTool headlines and suppressExpand", () => {
   const state = createEventMapperState();
+  const headlines = {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+  };
   map(
     {
       kind: "tool-call-started",
@@ -243,7 +246,7 @@ test("inner provider tool finish applies providerTool label and suppressExpand",
         output: "raw search payload",
         failed: false,
         hostUi: {
-          providerTool: { label: "Web Search", suppressExpand: true },
+          providerTool: { headlines, suppressExpand: true },
         } as any,
       },
     },
@@ -252,7 +255,7 @@ test("inner provider tool finish applies providerTool label and suppressExpand",
   assert.ok(finished);
   const update = (finished as any).update;
   assert.equal(update.sessionUpdate, "tool_call_update");
-  assert.equal(update.title, "Web Search");
+  assert.equal(update.title, "Searched");
   assert.equal(update.content, undefined);
 
   const failed = map(
@@ -265,13 +268,14 @@ test("inner provider tool finish applies providerTool label and suppressExpand",
         output: "search quota exceeded",
         failed: true,
         hostUi: {
-          providerTool: { label: "Web Search", suppressExpand: true },
+          providerTool: { headlines, suppressExpand: true },
         } as any,
       },
     },
     state,
   );
   assert.equal((failed as any).update.status, "failed");
+  assert.equal((failed as any).update.title, "Search");
   assert.equal((failed as any).update.content[0].content.text, "search quota exceeded");
 });
 

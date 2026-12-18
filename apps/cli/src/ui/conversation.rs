@@ -515,7 +515,7 @@ fn compute_message_block_key(
         tool.tool_call_id.hash(&mut h);
         tool.parent_tool_call_id.hash(&mut h);
         tool.tool_name.hash(&mut h);
-        tool.provider_tool_label.hash(&mut h);
+        tool.tool_card_headlines.hash(&mut h);
         (tool.phase as u8).hash(&mut h);
         tool.headline.hash(&mut h);
         tool.detail_lines.hash(&mut h);
@@ -1721,9 +1721,13 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
         None
     };
 
+    let locale = rust_i18n::locale();
     let display_name = tool
-        .provider_tool_label
-        .as_deref()
+        .tool_card_headlines
+        .as_ref()
+        .and_then(|headlines| {
+            crate::view::resolve_tool_card_headline(headlines, locale.as_ref(), tool.phase)
+        })
         .map(str::trim)
         .filter(|label| !label.is_empty())
         .unwrap_or(&tool.tool_name);

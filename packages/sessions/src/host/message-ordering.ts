@@ -28,6 +28,12 @@ import {
   formatLazyToolCallDetail,
   type McpToolDisplayTitles,
 } from "@spiritagent/api/lib/lazy-tool-call-display";
+import {
+  normalizeLocalizedToolCardHeadlines,
+  resolveLocalizedToolCardHeadline,
+  type LocalizedToolCardHeadlines,
+  type ToolCardVerbPhase,
+} from "@spiritagent/api/lib/tool-card-headlines";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
 import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import {
@@ -175,6 +181,7 @@ export interface ToolCallSummaryCopy {
   headline: string;
   headlineDetail?: string;
   resultDetail?: string;
+  toolCardHeadlines?: LocalizedToolCardHeadlines;
   mcpToolAction?: NonNullable<ToolBlockSnapshot["mcpToolAction"]>;
   mcpToolDetails?: Record<string, string>;
   argsExcerpt?: string;
@@ -321,25 +328,6 @@ export function toolCallSummaryCopyForRequest(
         ...(detail ? { headlineDetail: truncateSummaryDetail(detail) } : {}),
       };
     }
-    case "web_search": {
-      const query = webSearchQueryFromArguments(record);
-      return {
-        headline: i18n.t("tool.webSearch", tOpts),
-        ...(query ? { headlineDetail: truncateSummaryDetail(query) } : {}),
-      };
-    }
-    case "code_interpreter": {
-      const code = typeof record.code === "string" ? record.code.trim() : "";
-      const firstLine =
-        code
-          .split(/\r?\n/u)
-          .find((line) => line.trim().length > 0)
-          ?.trim() ?? "";
-      return {
-        headline: i18n.t("tool.codeInterpreter", tOpts),
-        ...(firstLine ? { headlineDetail: truncateSummaryDetail(firstLine) } : {}),
-      };
-    }
     case "ls": {
       const rawPath = typeof record.path === "string" ? record.path.trim() : "";
       return {
@@ -466,6 +454,19 @@ function normalizeMcpToolDetails(value: unknown): Record<string, string> | undef
   return Object.keys(details).length ? details : undefined;
 }
 
+function phaseToToolCardVerbPhase(phase: ToolBlockSnapshot["phase"]): ToolCardVerbPhase {
+  if (phase === "running" || phase === "preview") {
+    return "running";
+  }
+  if (phase === "succeeded") {
+    return "succeeded";
+  }
+  if (phase === "failed") {
+    return "failed";
+  }
+  return "default";
+}
+
 /** Only the gateway envelope carries trusted presentation fields. */
 function mcpCardSummary(
   request: unknown,
@@ -485,16 +486,40 @@ function mcpCardSummary(
     return undefined;
   const card = gateway.mcpToolCard;
   if (!card || typeof card !== "object") return undefined;
-  const { action, title, detail, localizedDetails } = card as Record<string, unknown>;
-  if (!isMcpToolAction(action)) return undefined;
-  if (typeof title !== "string" || !title.trim()) return undefined;
-  const context = phaseToVerbContext(phase);
+  const {
+    action,
+    headlines: rawHeadlines,
+    title,
+    detail,
+    localizedDetails,
+  } = card as Record<string, unknown>;
+  const toolCardHeadlines = normalizeLocalizedToolCardHeadlines(rawHeadlines);
+  const trimmedTitle = typeof title === "string" && title.trim() ? title.trim() : undefined;
   const mcpToolDetails = normalizeMcpToolDetails(localizedDetails);
+  if (toolCardHeadlines) {
+    const resolvedHeadline =
+      resolveLocalizedToolCardHeadline(
+        toolCardHeadlines,
+        i18n.language,
+        phaseToToolCardVerbPhase(phase),
+      ) ?? defaultToolHeadline(phase, "tool_call");
+    return {
+      toolCardHeadlines,
+      ...(mcpToolDetails ? { mcpToolDetails } : {}),
+      headline: resolvedHeadline,
+      ...(trimmedTitle ? { headlineDetail: truncateSummaryDetail(trimmedTitle) } : {}),
+      ...(typeof detail === "string" && detail.trim() ? { resultDetail: detail.trim() } : {}),
+      argsExcerpt: JSON.stringify(resolved, null, 2),
+    };
+  }
+  if (!isMcpToolAction(action)) return undefined;
+  if (!trimmedTitle) return undefined;
+  const context = phaseToVerbContext(phase);
   return {
     mcpToolAction: action,
     ...(mcpToolDetails ? { mcpToolDetails } : {}),
     headline: i18n.t(`tool.${action}`, context ? { context } : {}),
-    headlineDetail: truncateSummaryDetail(title),
+    headlineDetail: truncateSummaryDetail(trimmedTitle),
     ...(typeof detail === "string" && detail.trim() ? { resultDetail: detail.trim() } : {}),
     argsExcerpt: JSON.stringify(resolved, null, 2),
   };
@@ -531,13 +556,16 @@ export function applyToolCallSummaryCopy(
   const headlineDetail = summary.headlineDetail?.trim();
   const resultDetail =
     summary.resultDetail ??
-    (summary.mcpToolAction && tool.phase === "succeeded" ? mcpToolResultDetail?.trim() : undefined);
+    ((summary.mcpToolAction || summary.toolCardHeadlines) && tool.phase === "succeeded"
+      ? mcpToolResultDetail?.trim()
+      : undefined);
   const { headlineDetail: _previousDetail, ...rest } = tool;
   return {
     ...rest,
     headline: summary.headline,
     ...(headlineDetail ? { headlineDetail } : {}),
     ...(resultDetail ? { resultDetail } : {}),
+    ...(summary.toolCardHeadlines ? { toolCardHeadlines: summary.toolCardHeadlines } : {}),
     ...(summary.mcpToolAction ? { mcpToolAction: summary.mcpToolAction } : {}),
     ...(summary.mcpToolDetails ? { mcpToolDetails: summary.mcpToolDetails } : {}),
     ...(summary.argsExcerpt ? { argsExcerpt: summary.argsExcerpt } : {}),
@@ -713,7 +741,7 @@ export function normalizeToolBlockSnapshot(
   const outputExcerpt = tool.outputExcerpt?.trim()
     ? boundToolOutputExcerpt(tool.outputExcerpt)
     : undefined;
-  const providerToolLabel = tool.providerToolLabel?.trim() || undefined;
+  const toolCardHeadlines = normalizeLocalizedToolCardHeadlines(tool.toolCardHeadlines);
   const imagePaths = tool.imagePaths?.map((entry) => entry.trim()).filter(Boolean);
   const videoPaths = tool.videoPaths?.map((entry) => entry.trim()).filter(Boolean);
   const lspWriteDiagnostics = normalizeLspWriteDiagnosticsSnapshot(tool.lspWriteDiagnostics);
@@ -723,10 +751,11 @@ export function normalizeToolBlockSnapshot(
     mcpApp: _discardMcpApp,
     mcpToolAction,
     mcpToolDetails: storedDetails,
+    toolCardHeadlines: _discardHeadlines,
     ...restTool
   } = tool;
   const mcpToolDetails =
-    toolName === "tool_call" && isMcpToolAction(mcpToolAction)
+    toolName === "tool_call" && (isMcpToolAction(mcpToolAction) || Boolean(toolCardHeadlines))
       ? normalizeMcpToolDetails(storedDetails)
       : undefined;
 
@@ -738,7 +767,7 @@ export function normalizeToolBlockSnapshot(
     ...(headlineDetail ? { headlineDetail } : {}),
     ...(argsExcerpt ? { argsExcerpt } : {}),
     ...(outputExcerpt ? { outputExcerpt } : {}),
-    ...(providerToolLabel ? { providerToolLabel } : {}),
+    ...(toolCardHeadlines ? { toolCardHeadlines } : {}),
     ...(imagePaths && imagePaths.length > 0 ? { imagePaths } : {}),
     ...(videoPaths && videoPaths.length > 0 ? { videoPaths } : {}),
     ...(lspWriteDiagnostics ? { lspWriteDiagnostics } : {}),
@@ -1028,18 +1057,29 @@ function hasBlockingToolAheadOfSameTurnPreview(
 }
 
 /**
- * Declaration-driven provider tool calls render like MCP tool calls: the outer line is the
- * phase-aware Call verb with the declared entry label as the detail (`Calling Web Search`).
+ * Builds summary copy from localized phase-aware tool card headlines (declared on a provider
+ * built-in tool or MCP `spirit/toolCard`), falling back to `fallbackName` when absent.
  */
-export function providerToolCallSummaryCopy(
-  label: string,
+export function toolCardSummaryCopy(
+  headlines: LocalizedToolCardHeadlines | undefined,
+  fallbackName: string,
   phase: ToolBlockSnapshot["phase"],
+  detail?: string,
 ): ToolCallSummaryCopy {
-  const ctx = phaseToVerbContext(phase);
-  const tOpts = ctx ? { context: ctx } : {};
+  const normalizedHeadlines = normalizeLocalizedToolCardHeadlines(headlines);
+  const headline =
+    resolveLocalizedToolCardHeadline(
+      normalizedHeadlines,
+      i18n.language,
+      phaseToToolCardVerbPhase(phase),
+    ) ??
+    fallbackName.trim() ??
+    defaultToolHeadline(phase, fallbackName);
+  const trimmedDetail = detail?.trim();
   return {
-    headline: i18n.t("tool.lazyCall", tOpts),
-    headlineDetail: truncateSummaryDetail(label),
+    headline,
+    ...(normalizedHeadlines ? { toolCardHeadlines: normalizedHeadlines } : {}),
+    ...(trimmedDetail ? { headlineDetail: truncateSummaryDetail(trimmedDetail) } : {}),
   };
 }
 
@@ -1105,37 +1145,6 @@ function readFileSummaryCopy(
     headline: i18n.t(readFileVerbKey(rawPath), tOpts),
     ...(detail ? { headlineDetail: truncateSummaryDetail(detail) } : {}),
   };
-}
-
-function webSearchQueryFromArguments(record: Record<string, unknown>): string {
-  for (const key of ["query", "search_query", "q", "keywords"]) {
-    const value = record[key];
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (trimmed.length > 0 && trimmed.toLowerCase() !== "web search") {
-        return trimmed;
-      }
-    }
-  }
-
-  const argumentsJson = record.argumentsJson;
-  if (typeof argumentsJson === "string" && argumentsJson.trim()) {
-    try {
-      const parsed = JSON.parse(argumentsJson) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return webSearchQueryFromArguments(parsed as Record<string, unknown>);
-      }
-    } catch (error) {
-      // Built-in web search arguments come from the provider and are complete JSON.
-      if (!(error instanceof SyntaxError)) throw error;
-    }
-  }
-
-  const action = record.action;
-  if (action && typeof action === "object" && !Array.isArray(action)) {
-    return webSearchQueryFromArguments(action as Record<string, unknown>);
-  }
-  return "";
 }
 
 function truncateSummaryDetail(value: string, max = SUMMARY_DETAIL_MAX): string {

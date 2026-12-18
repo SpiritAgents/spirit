@@ -21,6 +21,10 @@ import { phaseToVerbContext } from "@/lib/tool-verb-context";
 import { grepToolHeadlineDetail, parseGrepRequestFromArgsExcerpt } from "@/lib/grep-tool-display";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
+import {
+  resolveLocalizedToolCardHeadline,
+  type ToolCardVerbPhase,
+} from "@spiritagent/api/lib/tool-card-headlines";
 
 export type ShellToolSummaryParts = {
   verb: string;
@@ -37,8 +41,6 @@ export type ToolCallSummaryParts = {
 
 export { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
 
-const RESPONSES_BUILT_IN_TOOL_NAMES = new Set(["web_search", "code_interpreter"]);
-
 /**
  * Direct mapping from toolName to i18n verb key.
  * Used by the renderer to re-translate headlines at render time so that
@@ -51,8 +53,6 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   grep: "tool.search",
   glob: "tool.match",
   web_fetch: "tool.fetch",
-  web_search: "tool.webSearch",
-  code_interpreter: "tool.codeInterpreter",
   ls: "tool.ls",
   ask_questions: "tool.askQuestions",
   subagent: "tool.subagent",
@@ -113,8 +113,17 @@ function shellToolSummaryFromReason(
   };
 }
 
-export function isResponsesBuiltInToolCard(toolName: string): boolean {
-  return RESPONSES_BUILT_IN_TOOL_NAMES.has(toolName);
+function phaseToToolCardVerbPhase(phase: ToolBlockSnapshot["phase"]): ToolCardVerbPhase {
+  if (phase === "running" || phase === "preview") {
+    return "running";
+  }
+  if (phase === "succeeded") {
+    return "succeeded";
+  }
+  if (phase === "failed") {
+    return "failed";
+  }
+  return "default";
 }
 
 function countDiagnosticsIssues(outputExcerpt: string | undefined): number {
@@ -231,6 +240,24 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     };
   }
 
+  if (tool.toolCardHeadlines) {
+    const locale = i18n.resolvedLanguage ?? i18n.language;
+    const resolvedHeadline =
+      resolveLocalizedToolCardHeadline(
+        tool.toolCardHeadlines,
+        locale,
+        phaseToToolCardVerbPhase(tool.phase),
+      ) ?? headline;
+    const resultDetail =
+      tool.mcpToolDetails?.[locale] ?? tool.mcpToolDetails?.[i18n.language] ?? tool.resultDetail;
+    return {
+      headline: resolvedHeadline,
+      ...(snapshotDetail ? { detail: snapshotDetail } : {}),
+      ...(resultDetail ? { resultDetail } : {}),
+      ...(resultDetail && tool.resultDetailTone ? { resultDetailTone: tool.resultDetailTone } : {}),
+    };
+  }
+
   if (tool.toolName === "read_file") {
     return readFileToolSummaryParts(tool);
   }
@@ -292,25 +319,6 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
         ...(snapshotDetail ? { detail: snapshotDetail } : {}),
       };
     }
-  }
-
-  // Declaration-driven provider tool calls (the preview event carried the entry label): the
-  // MCP-style Call verb re-translates by phase at render time; the label is declared config copy.
-  if (tool.providerToolLabel?.trim()) {
-    const ctx = phaseToVerbContext(tool.phase);
-    const tOpts = ctx ? { context: ctx } : {};
-    return {
-      headline: i18n.t("tool.lazyCall", tOpts),
-      detail: tool.providerToolLabel.trim(),
-    };
-  }
-
-  // Provider built-in web_search compact cards (in-band internal actions): orchestrator sets headline.
-  if (tool.toolName === "web_search" && tool.suppressExpand) {
-    return {
-      headline,
-      ...(snapshotDetail ? { detail: snapshotDetail } : {}),
-    };
   }
 
   const verbKey = TOOL_VERB_KEY_MAP[tool.toolName];
@@ -431,7 +439,7 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
     return fileDiffToolHasExpandableContent(tool);
   }
 
-  if (isResponsesBuiltInToolCard(tool.toolName) || tool.providerToolLabel?.trim()) {
+  if (tool.toolCardHeadlines && tool.toolName !== "tool_call") {
     return providerToolCardHasExpandableContent(tool);
   }
 

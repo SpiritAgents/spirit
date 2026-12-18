@@ -111,7 +111,11 @@ fn session_timeline_rewind_and_archive_contract() {
         Some("call-exec-0")
     );
     assert_eq!(
-        shell_tool.provider_tool_label.as_deref(),
+        shell_tool
+            .tool_card_headlines
+            .as_ref()
+            .and_then(|map| map.get("en-US"))
+            .map(|copy| copy.default.as_str()),
         Some("Workspace Shell")
     );
     assert_eq!(shell_tool.phase, ToolBlockSnapshotPhase::Succeeded);

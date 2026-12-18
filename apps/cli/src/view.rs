@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -224,6 +224,58 @@ pub enum ToolUiPhase {
     Failed,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCardHeadlineCopy {
+    pub default: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub succeeded: Option<String>,
+}
+
+pub type LocalizedToolCardHeadlines = BTreeMap<String, ToolCardHeadlineCopy>;
+
+pub fn resolve_tool_card_headline<'a>(
+    headlines: &'a LocalizedToolCardHeadlines,
+    locale: &str,
+    phase: ToolUiPhase,
+) -> Option<&'a str> {
+    let pick_locale = || -> Option<&'a ToolCardHeadlineCopy> {
+        if let Some(exact) = headlines.get(locale) {
+            return Some(exact);
+        }
+        let lower = locale.to_ascii_lowercase();
+        if let Some((_, copy)) = headlines
+            .iter()
+            .find(|(key, _)| key.to_ascii_lowercase() == lower)
+        {
+            return Some(copy);
+        }
+        let lang = lower.split('-').next().unwrap_or("");
+        if !lang.is_empty()
+            && let Some((_, copy)) = headlines.iter().find(|(key, _)| {
+                let k = key.to_ascii_lowercase();
+                k == lang || k.starts_with(&format!("{lang}-"))
+            })
+        {
+            return Some(copy);
+        }
+        headlines
+            .get("en-US")
+            .or_else(|| headlines.get("en"))
+            .or_else(|| headlines.values().next())
+    };
+    let copy = pick_locale()?;
+    match phase {
+        ToolUiPhase::Preview | ToolUiPhase::Running => {
+            copy.running.as_deref().or(Some(copy.default.as_str()))
+        }
+        ToolUiPhase::Succeeded => copy.succeeded.as_deref().or(Some(copy.default.as_str())),
+        ToolUiPhase::PendingApproval | ToolUiPhase::Failed => Some(copy.default.as_str()),
+    }
+}
+
 /// Structured tool call display block; `content` still keeps a plain-text copy for archiving and export.
 #[derive(Clone, Debug)]
 pub struct ToolUiBlock {
@@ -232,8 +284,8 @@ pub struct ToolUiBlock {
     /// Outer `execute` tool call that issued this call from its Code Mode script.
     pub parent_tool_call_id: Option<String>,
     pub tool_name: String,
-    /// Display label for declared provider tools (shown instead of raw `tool_name`).
-    pub provider_tool_label: Option<String>,
+    /// Localized phase-aware headlines declared by a provider built-in tool or MCP `spirit/toolCard`.
+    pub tool_card_headlines: Option<LocalizedToolCardHeadlines>,
     pub phase: ToolUiPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,

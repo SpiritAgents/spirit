@@ -1828,8 +1828,8 @@ export interface ToolBlockSnapshot {
   lspWriteDiagnostics?: LspWriteDiagnosticsUi;
   /** Declared provider tool UI restriction: forbid expanding the call details. */
   suppressExpand?: boolean;
-  /** Declared provider tool entry label carried via `hostUi.providerTool`; the card renders the MCP-style Calling/Called line with it. */
-  providerToolLabel?: string;
+  /** Localized phase-aware tool card headlines supplied by a provider built-in tool or MCP `spirit/toolCard`. */
+  toolCardHeadlines?: import("@spiritagent/provider/tool-card").LocalizedToolCardHeadlines;
   /** Semantic progress verb of an extension-hosted MCP tool. The call remains a tool_call. */
   mcpToolAction?: NonNullable<LazyToolGatewayToolRequest["mcpToolCard"]>["action"];
   /** Resolved input details by UI locale, available even when replaying offline. */

@@ -118,7 +118,13 @@ const canonicalFixtures = {
           toolCallId: "call-shell-1",
           parentToolCallId: "call-exec-0",
           toolName: "shell",
-          providerToolLabel: "Workspace Shell",
+          toolCardHeadlines: {
+            "en-US": {
+              default: "Workspace Shell",
+              running: "Running Workspace Shell",
+              succeeded: "Ran Workspace Shell",
+            },
+          },
           phase: "succeeded",
           headline: "Ran shell command",
           headlineDetail: "pnpm --filter @spiritagent/api run test",

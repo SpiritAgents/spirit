@@ -28,6 +28,10 @@
       "types": "./dist/mcp.d.ts",
       "default": "./dist/mcp.js"
     },
+    "./tool-card": {
+      "types": "./dist/tool-card.d.ts",
+      "default": "./dist/tool-card.js"
+    },
     "./model-knowledge": {
       "types": "./dist/model-knowledge/index.d.ts",
       "default": "./dist/model-knowledge/index.js"

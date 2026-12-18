@@ -64,7 +64,7 @@ mod tests {
                 tool_call_id: Some(tool_call_id.to_string()),
                 parent_tool_call_id: None,
                 tool_name: tool_name.to_string(),
-                provider_tool_label: None,
+                tool_card_headlines: None,
                 phase,
                 headline: String::new(),
                 detail_lines: Vec::new(),

@@ -153,11 +153,11 @@ export interface ToolExecutionHostUi {
   /** Plain-text detail from an extension MCP tool's successful structured result. */
   mcpToolResultDetail?: string;
   /**
-   * Host-executed provider tool display metadata (e.g. "Web Search"), carried from the
-   * providerTools declaration so hosts can render the entry's label and expand policy.
+   * Host-executed provider tool display metadata carried from the extension's `builtinTools`
+   * declaration so hosts can render localized phase-aware headlines and expand policy.
    */
   providerTool?: {
-    label: string;
+    headlines?: import("@spiritagent/provider").LocalizedToolCardHeadlines;
     suppressExpand?: boolean;
   };
 }

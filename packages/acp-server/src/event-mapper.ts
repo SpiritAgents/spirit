@@ -6,6 +6,11 @@ import {
 } from "@spiritagent/agent-core";
 import type * as schema from "@agentclientprotocol/sdk";
 import {
+  normalizeLocalizedToolCardHeadlines,
+  resolveLocalizedToolCardHeadline,
+  type LocalizedToolCardHeadlines,
+} from "@spiritagent/provider/tool-card";
+import {
   mapToolNameToKind,
   buildToolCallTitle,
   extractToolCallLocations,
@@ -155,13 +160,20 @@ export function mapRuntimeEventToUpdate(
         providerTool?.suppressExpand && !ex.failed
           ? undefined
           : formatToolExecutionOutput(ex.output);
+      const title = providerTool?.headlines
+        ? resolveLocalizedToolCardHeadline(
+            providerTool.headlines,
+            "en-US",
+            ex.failed ? "failed" : "succeeded",
+          )
+        : undefined;
       return {
         sessionId,
         update: {
           sessionUpdate: "tool_call_update",
           toolCallId: ex.toolCallId,
           status: ex.failed ? "failed" : "completed",
-          ...(providerTool?.label ? { title: providerTool.label } : {}),
+          ...(title ? { title } : {}),
           ...(content !== undefined ? { content } : {}),
         },
       } as schema.SessionNotification;
@@ -313,7 +325,7 @@ function truncateOutput(text: string, maxLen = 4000): string {
 
 function readProviderToolHostUi(
   hostUi: unknown,
-): { label?: string; suppressExpand?: boolean } | undefined {
+): { headlines?: LocalizedToolCardHeadlines; suppressExpand?: boolean } | undefined {
   if (typeof hostUi !== "object" || hostUi === null || Array.isArray(hostUi)) {
     return undefined;
   }
@@ -322,17 +334,14 @@ function readProviderToolHostUi(
     return undefined;
   }
   const record = providerTool as Record<string, unknown>;
-  const label =
-    typeof record["label"] === "string" && record["label"].trim().length > 0
-      ? record["label"].trim()
-      : undefined;
+  const headlines = normalizeLocalizedToolCardHeadlines(record["headlines"]);
   const suppressExpand =
     typeof record["suppressExpand"] === "boolean" ? record["suppressExpand"] : undefined;
-  if (label === undefined && suppressExpand === undefined) {
+  if (headlines === undefined && suppressExpand === undefined) {
     return undefined;
   }
   return {
-    ...(label !== undefined ? { label } : {}),
+    ...(headlines !== undefined ? { headlines } : {}),
     ...(suppressExpand !== undefined ? { suppressExpand } : {}),
   };
 }

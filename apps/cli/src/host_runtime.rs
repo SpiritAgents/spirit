@@ -70,21 +70,24 @@ pub(crate) fn remove_aux_for_removed_message(
 
 pub(crate) fn extract_provider_tool_host_ui(
     host_ui: Option<&Value>,
-) -> (Option<String>, Option<bool>) {
+) -> (
+    Option<crate::view::LocalizedToolCardHeadlines>,
+    Option<bool>,
+) {
     let Some(provider_tool) = host_ui
         .and_then(|ui| ui.get("providerTool"))
         .and_then(Value::as_object)
     else {
         return (None, None);
     };
-    let label = provider_tool
-        .get("label")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
+    let headlines = provider_tool
+        .get("headlines")
+        .and_then(|value| {
+            serde_json::from_value::<crate::view::LocalizedToolCardHeadlines>(value.clone()).ok()
+        })
+        .filter(|map| !map.is_empty());
     let suppress_expand = provider_tool.get("suppressExpand").and_then(Value::as_bool);
-    (label, suppress_expand)
+    (headlines, suppress_expand)
 }
 
 pub(crate) fn upsert_tool_message(
@@ -113,8 +116,8 @@ pub(crate) fn upsert_tool_message(
             if next.parent_tool_call_id.is_none() {
                 next.parent_tool_call_id = prev.parent_tool_call_id.clone();
             }
-            if next.provider_tool_label.is_none() {
-                next.provider_tool_label = prev.provider_tool_label.clone();
+            if next.tool_card_headlines.is_none() {
+                next.tool_card_headlines = prev.tool_card_headlines.clone();
             }
             if next.suppress_expand.is_none() {
                 next.suppress_expand = prev.suppress_expand;
@@ -488,14 +491,14 @@ fn spirit_ui_input_excerpt(arguments: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn spirit_ui_label(arguments: &Value) -> Option<String> {
+fn spirit_ui_headlines(arguments: &Value) -> Option<crate::view::LocalizedToolCardHeadlines> {
     arguments
         .get("_spiritUi")
-        .and_then(|ui| ui.get("label"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
+        .and_then(|ui| ui.get("headlines"))
+        .and_then(|value| {
+            serde_json::from_value::<crate::view::LocalizedToolCardHeadlines>(value.clone()).ok()
+        })
+        .filter(|map| !map.is_empty())
 }
 
 fn flatten_execute_code_preview(request: &ToolUiRequest) -> Option<String> {
@@ -543,7 +546,7 @@ fn build_tool_in_progress_block(
 ) -> ToolUiBlock {
     let (headline, detail_lines) = preview_summary_for_tool(tool_name, request);
     let suppress_expand = spirit_ui_suppresses_expand(&request.arguments);
-    let provider_tool_label = spirit_ui_label(&request.arguments);
+    let tool_card_headlines = spirit_ui_headlines(&request.arguments);
     let args_excerpt = if suppress_expand {
         spirit_ui_input_excerpt(&request.arguments)
     } else {
@@ -553,7 +556,7 @@ fn build_tool_in_progress_block(
         tool_call_id: Some(tool_call_id.to_string()),
         parent_tool_call_id,
         tool_name: tool_name.to_string(),
-        provider_tool_label,
+        tool_card_headlines,
         phase,
         headline,
         detail_lines,
@@ -703,7 +706,7 @@ pub(crate) fn tool_approval_block(
         tool_call_id: tool_call_id.map(String::from),
         parent_tool_call_id: None,
         tool_name: tool_name.to_string(),
-        provider_tool_label: None,
+        tool_card_headlines: None,
         phase: ToolUiPhase::PendingApproval,
         headline: shell_reason.unwrap_or_else(|| t!("tui.tool.approval.headline").into_owned()),
         detail_lines,
@@ -939,7 +942,7 @@ pub(crate) fn tool_failed_block(
         tool_call_id: tool_call_id.map(String::from),
         parent_tool_call_id: None,
         tool_name: tool_name.to_string(),
-        provider_tool_label: None,
+        tool_card_headlines: None,
         phase: ToolUiPhase::Failed,
         headline: summary.to_string(),
         detail_lines,
@@ -967,7 +970,7 @@ pub(crate) fn build_tool_result_block(
         tool_call_id: tool_call_id.map(String::from),
         parent_tool_call_id: None,
         tool_name: tool_name.to_string(),
-        provider_tool_label: None,
+        tool_card_headlines: None,
         phase: ToolUiPhase::Succeeded,
         headline,
         detail_lines,

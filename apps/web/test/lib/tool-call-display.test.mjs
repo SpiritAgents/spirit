@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { getToolCallSummaryParts } from "../../src/lib/tool-call-display.ts";
+import {
+  formatToolCallSummaryPlainText,
+  getToolCallSummaryParts,
+} from "../../src/lib/tool-call-display.ts";
 import { resolveLazyMcpToolCallInputJson } from "../../src/lib/lazy-mcp-tool-display.ts";
 import {
   aggregateProcessToolCounts,
@@ -158,6 +161,88 @@ test("getToolCallSummaryParts preserves outputError resultDetail on background t
       i18n.t("tool.backgroundOutputUnavailable", { error: "log file missing" }),
     );
     assert.equal(parts.resultDetailTone, "failed");
+  } finally {
+    await i18n.changeLanguage("zh-Hans-CN");
+  }
+});
+
+test("getToolCallSummaryParts resolves localized toolCardHeadlines by phase and keeps Failed out of the header", async () => {
+  const headlines = {
+    "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+    "zh-Hans-CN": { default: "搜索" },
+  };
+  await i18n.changeLanguage("en-US");
+  try {
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "web_search",
+        phase: "running",
+        headline: "Searching",
+        headlineDetail: "spirit release",
+        toolCardHeadlines: headlines,
+        detailLines: [],
+      }),
+      { headline: "Searching", detail: "spirit release" },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "web_search",
+        phase: "succeeded",
+        headline: "Searched",
+        headlineDetail: "spirit release",
+        toolCardHeadlines: headlines,
+        detailLines: [],
+      }),
+      { headline: "Searched", detail: "spirit release" },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "web_search",
+        phase: "failed",
+        headline: "Search",
+        headlineDetail: "spirit release",
+        toolCardHeadlines: headlines,
+        detailLines: [],
+      }),
+      { headline: "Search", detail: "spirit release" },
+    );
+    assert.equal(
+      formatToolCallSummaryPlainText({
+        toolName: "web_search",
+        phase: "failed",
+        headline: "Search",
+        headlineDetail: "spirit release",
+        toolCardHeadlines: headlines,
+        detailLines: [],
+      }),
+      "Search spirit release Failed",
+    );
+
+    await i18n.changeLanguage("zh-Hans-CN");
+    for (const phase of ["running", "succeeded", "failed"]) {
+      assert.deepEqual(
+        getToolCallSummaryParts({
+          toolName: "web_search",
+          phase,
+          headline: "Searching",
+          headlineDetail: "spirit release",
+          toolCardHeadlines: headlines,
+          detailLines: [],
+        }),
+        { headline: "搜索", detail: "spirit release" },
+      );
+    }
+    assert.equal(
+      formatToolCallSummaryPlainText({
+        toolName: "web_search",
+        phase: "failed",
+        headline: "Search",
+        headlineDetail: "spirit release",
+        toolCardHeadlines: headlines,
+        detailLines: [],
+      }),
+      "搜索 spirit release 失败",
+    );
   } finally {
     await i18n.changeLanguage("zh-Hans-CN");
   }

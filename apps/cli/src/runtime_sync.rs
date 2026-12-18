@@ -389,7 +389,7 @@ impl RuntimeSyncState {
                     if should_hide_tool_card(&execution.tool_name) {
                         continue;
                     }
-                    let (provider_tool_label, provider_suppress_expand) =
+                    let (tool_card_headlines, provider_suppress_expand) =
                         extract_provider_tool_host_ui(execution.host_ui.as_ref());
                     match tool_request_from_host_value(execution.request) {
                         Ok(request) => {
@@ -409,8 +409,8 @@ impl RuntimeSyncState {
                                     &execution.output,
                                 )
                             };
-                            if provider_tool_label.is_some() {
-                                block.provider_tool_label = provider_tool_label;
+                            if tool_card_headlines.is_some() {
+                                block.tool_card_headlines = tool_card_headlines;
                             }
                             if provider_suppress_expand.is_some() && !execution.failed {
                                 block.suppress_expand = provider_suppress_expand;
@@ -453,8 +453,8 @@ impl RuntimeSyncState {
                                     &err.to_string(),
                                 )
                             };
-                            if provider_tool_label.is_some() {
-                                block.provider_tool_label = provider_tool_label;
+                            if tool_card_headlines.is_some() {
+                                block.tool_card_headlines = tool_card_headlines;
                             }
                             if provider_suppress_expand.is_some() && !execution.failed {
                                 block.suppress_expand = provider_suppress_expand;
@@ -1011,7 +1011,10 @@ mod tests {
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
                 host_ui: Some(json!({
-                    "providerTool": { "label": "Web Search", "suppressExpand": true }
+                    "providerTool": {
+                        "headlines": { "en-US": { "default": "Search", "running": "Searching", "succeeded": "Searched" } },
+                        "suppressExpand": true
+                    }
                 })),
                 tool_call_id: "exec-1#cm1".to_string(),
                 tool_name: "web_search".to_string(),
@@ -1023,7 +1026,14 @@ mod tests {
         drain_into_messages(&mut sync, &mut messages);
 
         let block = messages[0].tool_block.as_ref().expect("tool card");
-        assert_eq!(block.provider_tool_label.as_deref(), Some("Web Search"));
+        assert_eq!(
+            block
+                .tool_card_headlines
+                .as_ref()
+                .and_then(|map| map.get("en-US"))
+                .map(|copy| copy.default.as_str()),
+            Some("Search")
+        );
         assert_eq!(block.suppress_expand, None);
     }
 
@@ -1050,7 +1060,7 @@ mod tests {
                 execution: BridgeToolExecution {
                     host_ui: Some(json!({
                         "providerTool": {
-                            "label": "Web Search",
+                            "headlines": { "en-US": { "default": "Search", "running": "Searching", "succeeded": "Searched" } },
                             "suppressExpand": true
                         }
                     })),
@@ -1069,7 +1079,14 @@ mod tests {
             .as_ref()
             .expect("inner provider tool");
         assert_eq!(inner.parent_tool_call_id.as_deref(), Some("exec-1"));
-        assert_eq!(inner.provider_tool_label.as_deref(), Some("Web Search"));
+        assert_eq!(
+            inner
+                .tool_card_headlines
+                .as_ref()
+                .and_then(|map| map.get("en-US"))
+                .map(|copy| copy.default.as_str()),
+            Some("Search")
+        );
         assert_eq!(inner.suppress_expand, Some(true));
     }
 
