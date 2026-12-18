@@ -2,7 +2,7 @@ import { explainGitHubApiError } from "./api-error.js";
 import type {
   AutomationTriggerProvider,
   AutomationTriggerMenuItem,
-} from "@spiritagent/automations/trigger-provider";
+} from "@spiritagent/extension-sdk/automation";
 import { FALLBACK_LANGUAGE, isValidLanguage } from "@spiritagent/i18n";
 import { resources } from "./locales.js";
 import { getRepositoryPermissions } from "./repository-permissions.js";

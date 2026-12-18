@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import type {
+  AutomationTriggerProvider,
+  AutomationTriggersApi,
+} from "@spiritagent/extension-sdk/automation";
 import type {
   SpiritExtensionContext,
   SpiritDesktopActionContext,
@@ -23,6 +27,8 @@ function fixture() {
   const states: GitHubAuthorizationState[] = [];
   const links: unknown[] = [];
   const settings: Record<string, string | number | boolean | null> = {};
+  let triggerApi: AutomationTriggersApi | undefined;
+  let onTriggerChange: ((api: AutomationTriggersApi | undefined) => void) | undefined;
   const context: SpiritExtensionContext = {
     extension: {
       id: "built-in/github",
@@ -39,8 +45,22 @@ function fixture() {
       onDidChange: () => () => {},
       getDefinition: () => undefined,
       listDefinitions: () => [],
+      resolveIcon: async () => undefined,
     },
-    apis: {} as SpiritExtensionContext["apis"],
+    apis: {
+      get: <T>() => triggerApi as T | undefined,
+      resolve: async <T>() => triggerApi as T | undefined,
+      getVersion: () => (triggerApi ? "1.0.0" : undefined),
+      scoped: () => assert.fail("Unexpected export"),
+      watch<T>(id: string, listener: (api: T | undefined) => void) {
+        assert.equal(id, "automation.triggers");
+        onTriggerChange = (api) => listener(api as T | undefined);
+        onTriggerChange(triggerApi);
+        return () => {
+          onTriggerChange = undefined;
+        };
+      },
+    },
     signal: controller.signal,
     log() {},
     host: {
@@ -78,7 +98,11 @@ function fixture() {
         async update() {},
         emit() {},
       },
-      automationTriggers: { async update() {} },
+      storage: {} as never,
+      background: {} as never,
+      models: {} as never,
+      notifications: {} as never,
+      pages: { emit() {} },
     },
     secrets: {
       async get(key) {
@@ -124,6 +148,10 @@ function fixture() {
     result,
     links,
     controller,
+    setTriggers(api?: AutomationTriggersApi) {
+      triggerApi = api;
+      onTriggerChange?.(api);
+    },
     action: { ...context, actionId: "authorize" } satisfies SpiritDesktopActionContext,
   };
 }
@@ -244,6 +272,41 @@ test("disconnect clears the declared Secret and only exposes the account label",
   assert.equal(f.secrets.size, 0);
 });
 
+test("repository triggers register on late enable while pull requests stay usable without Automation", async () => {
+  const f = fixture();
+  const providers: AutomationTriggerProvider[] = [];
+  const api: AutomationTriggersApi = {
+    register(id, provider) {
+      assert.equal(id, "activity");
+      providers.push(provider);
+      return () => {};
+    },
+    update() {},
+  };
+  const extension = createGitHubExtension(f.context);
+  f.setTriggers(api);
+  assert.equal(await providers[0]?.isAuthorized?.("oauth"), false);
+  f.secrets.set(GITHUB_CREDENTIAL_SLOT, JSON.stringify(storedOAuthCredentials()));
+  assert.equal(await providers[0]?.isAuthorized?.("oauth"), true);
+  f.setTriggers();
+  assert.equal(
+    await extension.onOpenLink({ ...f.action, url: "https://github.com/example/project/pull/4" }),
+    true,
+  );
+  f.setTriggers(api);
+  const page = await providers[1]?.menu?.({
+    contributionId: "activity",
+    locale: "en-US",
+    path: ["example/project"],
+    page: 1,
+    signal: f.controller.signal,
+  });
+  assert.deepEqual(
+    page?.items.map((item) => item.id),
+    ["pull_request_created", "issue_created"],
+  );
+});
+
 test("PR link parsing remains in the extension and passes navigation to the host", async () => {
   const f = fixture();
   const extension = createGitHubExtension(f.context);
@@ -288,11 +351,46 @@ test("401 clears authorization while 403 preserves it", async () => {
   }
 });
 
+test.each(["expired", "revoked"])(
+  "removing a refresh grant (%s) invalidates the trigger after storage commits",
+  async (reason) => {
+    const f = fixture();
+    const now = Date.now();
+    f.secrets.set(
+      GITHUB_CREDENTIAL_SLOT,
+      JSON.stringify({
+        ...storedOAuthCredentials(),
+        accessTokenExpiresAt: now,
+        ...(reason === "expired" ? { refreshTokenExpiresAt: now } : {}),
+      }),
+    );
+    const updates: { id: string; connected: boolean }[] = [];
+    f.setTriggers({
+      register: () => () => {},
+      update: (id) => {
+        updates.push({ id, connected: f.secrets.has(GITHUB_CREDENTIAL_SLOT) });
+      },
+    });
+    const extension = createGitHubExtension(f.context, {
+      startBackgroundRefresh: true,
+      now: () => now,
+      fetch: async () => json({ error: "invalid_grant" }, 401),
+    });
+    try {
+      await vi.waitFor(() => assert.deepEqual(updates, [{ id: "activity", connected: false }]));
+    } finally {
+      extension.dispose();
+    }
+  },
+);
+
 test("an API 401 refreshes the stored credential and replays the original RPC", async () => {
   const f = fixture();
   f.secrets.set(GITHUB_CREDENTIAL_SLOT, JSON.stringify(storedOAuthCredentials()));
   let refreshRequests = 0;
   let pullRequests = 0;
+  const update = vi.fn();
+  f.setTriggers({ register: () => () => {}, update });
   const extension = createGitHubExtension(f.context, {
     fetch: async (input, init) => {
       const url = String(input);
@@ -329,6 +427,7 @@ test("an API 401 refreshes the stored credential and replays the original RPC", 
   assert.deepEqual(result.items, []);
   assert.equal(refreshRequests, 1);
   assert.equal(pullRequests, 2);
+  assert.equal(update.mock.calls.length, 0);
   const stored = JSON.parse(f.secrets.get(GITHUB_CREDENTIAL_SLOT)!);
   assert.equal(stored.accessToken, "rotated-private-access-token");
   assert.equal(stored.refreshToken, "rotated-private-refresh-token");

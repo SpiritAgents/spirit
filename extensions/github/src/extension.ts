@@ -5,13 +5,14 @@ import type {
   SpiritDesktopPageRequestContext,
   SpiritDesktopViewSession,
 } from "@spiritagent/extension-sdk";
-import type { AutomationTriggerProvider } from "@spiritagent/automations/trigger-provider";
+import type { AutomationTriggersApi } from "@spiritagent/extension-sdk/automation";
 import { GITHUB_OAUTH_CLIENT_ID } from "./oauth-config.js";
 import { requestGitHubDeviceCode, pollGitHubDeviceToken } from "./device-flow.js";
 import { fetchGitHubUserLogin, GitHubOAuthError } from "./oauth.js";
 import { withGitHubRequest } from "./github-fetch.js";
 import {
   createGitHubCredentialManager,
+  GITHUB_CREDENTIAL_SLOT,
   InvalidGitHubCredentialsError,
   type GitHubCredentials,
 } from "./credentials.js";
@@ -48,8 +49,18 @@ export function createGitHubExtension(
     secrets: context.secrets,
     clientId,
     now: dependencies.now,
+    onAuthorizationChange: refreshTriggerAuthorization,
   });
   const readCredentials = () => credentialManager.read();
+  function refreshTriggerAuthorization() {
+    if (context.signal.aborted) return;
+    try {
+      context.apis.get<AutomationTriggersApi>("automation.triggers")?.update("activity");
+    } catch {
+      // Optional integrations cannot block sign-in or disconnect.
+      context.log("Could not refresh the repository trigger.");
+    }
+  }
   const auth = {
     token: () => credentialManager.token(),
     status: () => credentialManager.status(),
@@ -180,16 +191,17 @@ export function createGitHubExtension(
   }
 
   const automation = createGitHubAutomationProvider(service, auth);
-  const automationTriggers: Record<string, AutomationTriggerProvider> = {
-    activity: {
-      validate: (input) => request(context.signal, () => automation.validate(input)),
+  context.apis.watch<AutomationTriggersApi>("automation.triggers", (api) => {
+    api?.register("activity", {
+      isAuthorized: () => context.secrets.has(GITHUB_CREDENTIAL_SLOT),
+      validate: (input) => request(input.signal, () => automation.validate(input)),
       menu: (input) => request(input.signal, () => automation.menu!(input)),
       poll: (input) => {
         const signal = AbortSignal.any([context.signal, input.signal]);
         return request(signal, () => automation.poll({ ...input, signal }));
       },
-    },
-  };
+    });
+  });
   return {
     actions: {
       authorize(action: SpiritDesktopActionContext) {
@@ -199,7 +211,6 @@ export function createGitHubExtension(
         return authorization;
       },
     },
-    automationTriggers,
     async onTabRequest(input: SpiritDesktopPageRequestContext): Promise<unknown> {
       return request(input.signal, async () => {
         if (input.method === "openLink") {

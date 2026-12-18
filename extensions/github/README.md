@@ -29,6 +29,10 @@ Website: **spirit.dev**. Contact: **hi@spirit.dev**.
   page API; source dependencies are bundled only when building the artifact.
 - PR URL recognition, repository discovery, request cancellation, pagination,
   merge permissions, and Automation checkpoints belong to this package.
+- Repository activity is an optional `automation.triggers` contribution. The
+  extension watches the v1 API and registers a provider whenever it becomes
+  available. Turning off Automation cancels trigger requests while pull requests
+  and account management remain active.
 - Layout preferences use extension Settings. Disabling/removing the extension
   cancels its work. No legacy credential or configuration migration is performed.
 
