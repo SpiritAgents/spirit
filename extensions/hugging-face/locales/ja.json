@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "モデル、データセット、Spaces を探せます。",
+    "keywords": {
+      "models": "モデル",
+      "datasets": "データセット",
+      "spaces": "Spaces"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "hugging-face": {
+      "displayName": "Hugging Face"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Hugging Face"
+    }
+  },
+  "huggingFace": {
+    "waiting": "ブラウザでの認証を待機中",
+    "openAuthorizationPage": "Hugging Face 認証ページを開く",
+    "connected": "Hugging Face に接続済み",
+    "connectedAs": "@{{username}}として接続済み",
+    "disconnect": "切断"
+  },
+  "common": {
+    "cancel": "キャンセル"
+  }
+}

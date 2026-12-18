@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Modelle, Datensätze und Spaces entdecken.",
+    "keywords": {
+      "models": "Modelle",
+      "datasets": "Datensätze",
+      "spaces": "Spaces"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "hugging-face": {
+      "displayName": "Hugging Face"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Hugging Face"
+    }
+  },
+  "huggingFace": {
+    "waiting": "Warte auf Autorisierung im Browser",
+    "openAuthorizationPage": "Hugging Face-Autorisierungsseite öffnen",
+    "connected": "Mit Hugging Face verbunden",
+    "connectedAs": "Verbunden als @{{username}}",
+    "disconnect": "Trennen"
+  },
+  "common": {
+    "cancel": "Abbrechen"
+  }
+}

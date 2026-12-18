@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "探索模型、数据集和 Spaces。",
+    "keywords": {
+      "models": "模型",
+      "datasets": "数据集",
+      "spaces": "Spaces"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "hugging-face": {
+      "displayName": "Hugging Face"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Hugging Face"
+    }
+  },
+  "huggingFace": {
+    "waiting": "等待浏览器授权",
+    "openAuthorizationPage": "打开 Hugging Face 授权页面",
+    "connected": "已连接 Hugging Face",
+    "connectedAs": "已连接 @{{username}}",
+    "disconnect": "断开连接"
+  },
+  "common": {
+    "cancel": "取消"
+  }
+}

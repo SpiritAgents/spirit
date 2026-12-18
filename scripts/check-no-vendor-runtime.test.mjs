@@ -32,13 +32,21 @@ function createFixtureWorkspace() {
   );
   writeFixture(
     root,
-    "extensions/providers/acme/package.json",
+    "extensions/providers/suite/package.json",
     JSON.stringify({ name: "@spiritagent/provider-acme", dependencies: { ai: "1.0.0" } }),
   );
   writeFixture(
     root,
-    "extensions/providers/acme/src/index.ts",
-    `import { generateText } from "ai";\nexport const id = "built-in/acme";\n`,
+    "extensions/providers/suite/spirit-extension.json",
+    JSON.stringify({
+      name: "acme-provider",
+      manifest: { contributes: { providers: [{ id: "acme" }, { id: "acme-secondary" }] } },
+    }),
+  );
+  writeFixture(
+    root,
+    "extensions/providers/suite/src/index.ts",
+    `import { generateText } from "ai";\nexport const id = "built-in/acme-provider";\n`,
   );
   writeFixture(
     root,
@@ -87,6 +95,27 @@ test("dynamically discovers newly added host packages and flags SDK deps, import
     assert.match(violations, /packages\/brand-new-host\/src\/index\.ts.*@ai-sdk\/anthropic/);
     assert.match(violations, /forbidden provider identity branch/);
     assert.match(violations, /forbidden legacy vendor token: llmVendor/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("checks the declared extension name and every contributed provider ID independently of the directory", () => {
+  const root = createFixtureWorkspace();
+  try {
+    writeFixture(
+      root,
+      "packages/provider/src/index.ts",
+      `export const extension = "built-in/acme-provider";
+export const matches = (providerId: string) =>
+  providerId === "acme" ||
+  providerId === "acme-secondary";
+`,
+    );
+    const violations = runVendorRuntimeCheck(root).hits.join("\n");
+    assert.match(violations, /forbidden provider identity branch: "built-in\/acme-provider"/);
+    assert.match(violations, /forbidden provider identity branch: providerId === "acme"/);
+    assert.match(violations, /forbidden provider identity branch: providerId === "acme-secondary"/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

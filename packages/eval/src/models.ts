@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { EvalModelSpec } from "./types.js";
@@ -176,37 +176,43 @@ export function defaultEvalModels(): EvalModelSpec[] {
   return EVAL_MODELS.filter((m) => m.defaultSelected !== false);
 }
 
-export function resolveProviderApiKeyEnv(repoRoot: string, providerId: string): string | undefined {
-  const manifestPath = path.join(
-    repoRoot,
-    "extensions",
-    "providers",
-    providerId,
-    "spirit-extension.json",
-  );
-  try {
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      manifest?: {
-        contributes?: {
-          providers?: Array<{
-            id?: string;
-            credentialSlots?: Array<{ key?: string; envHint?: string }>;
-          }>;
-        };
-      };
+interface ProviderContribution {
+  id: string;
+  credentialSlots?: Array<{ key?: string; envHint?: string }>;
+  configSchema?: { properties?: Record<string, unknown> };
+}
+
+export function resolveEvalProvider(repoRoot: string, providerId: string) {
+  const manifests = globSync("extensions/providers/*/spirit-extension.json", { cwd: repoRoot });
+  for (const file of manifests) {
+    let extension: {
+      sourceId: string;
+      name: string;
+      manifest?: { contributes?: { providers?: ProviderContribution[] } };
     };
-    const providers = manifest.manifest?.contributes?.providers;
-    const entry = Array.isArray(providers)
-      ? providers.find((item) => item.id === providerId)
-      : undefined;
-    const slot =
-      entry?.credentialSlots?.find((s) => s.key === "apiKey") ?? entry?.credentialSlots?.[0];
-    return typeof slot?.envHint === "string" && slot.envHint.trim()
-      ? slot.envHint.trim()
-      : undefined;
-  } catch {
-    return undefined;
+    try {
+      extension = JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));
+    } catch {
+      continue;
+    }
+    const providers = extension?.manifest?.contributes?.providers;
+    if (!Array.isArray(providers) || extension.sourceId !== "built-in" || !extension.name) continue;
+    const provider = providers.find((item) => item.id === providerId);
+    if (!provider) continue;
+
+    const slots = provider.credentialSlots;
+    const slot = slots?.find((item) => item.key === "apiKey") ?? slots?.[0];
+    return {
+      extensionId: `${extension.sourceId}/${extension.name}`,
+      apiKeyEnv: typeof slot?.envHint === "string" ? slot.envHint.trim() || undefined : undefined,
+      configProperties: provider.configSchema?.properties,
+    };
   }
+  return undefined;
+}
+
+export function resolveProviderApiKeyEnv(repoRoot: string, providerId: string): string | undefined {
+  return resolveEvalProvider(repoRoot, providerId)?.apiKeyEnv;
 }
 
 /** Resolve a catalog ID or provider:model selector with an optional @effort suffix. */

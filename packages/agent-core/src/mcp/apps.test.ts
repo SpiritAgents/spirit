@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "vitest";
+import { executeCodeMode } from "@spiritagent/code-mode";
 
+import { buildCodeModeToolDescriptors } from "../code-mode.js";
+import { isJsonObject } from "../json-guards.js";
 import { buildMcpAppContextBlockContent } from "../tool-agent.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import { isMcpAppUiResource, parseMcpToolUiMeta } from "./apps.js";
@@ -48,6 +51,30 @@ describe("MCP Apps protocol, model-context filtering, and proxy enforcement", ()
     for (const { workspaceRoot } of items) {
       rmSync(workspaceRoot, { recursive: true, force: true });
     }
+  });
+
+  it("preserves structured output types from tools/list through discovery and lazy describe()", async () => {
+    const entry = createFixtureService(true);
+    cleanupList.push(entry);
+    const { service } = entry;
+    await service.ensureToolingCache();
+    const tools = buildCodeModeToolDescriptors({
+      nonLazyFunctionDefinitions: [],
+      mcpToolIndex: service.toolIndexEntries(),
+    });
+    const dashboard = tools.find((tool) => tool.toolName === "show_dashboard");
+    assert.ok(dashboard?.outputSchema);
+    const listed = await service.listTools("demo-apps");
+    const tool = listed.find((item) => isJsonObject(item) && item.name === dashboard.toolName);
+    assert.ok(isJsonObject(tool));
+    assert.deepEqual(tool.outputSchema, dashboard.outputSchema);
+    const result = await executeCodeMode({
+      tools,
+      code: `return describe("${dashboard.jsPath}")`,
+      invokeTool: async () => assert.fail("describe must not invoke the tool"),
+    });
+    assert.equal(result.ok, true, result.formattedText);
+    assert.match(String(result.value), /Promise<[\s\S]*openIssues: number/);
   });
 
   it("parses both nested _meta.ui and flat _meta['ui/resourceUri'] metadata", () => {

@@ -45,6 +45,7 @@
     "@spiritagent/extension-spirit": "workspace:*",
     "@spiritagent/extension-toolkit": "workspace:*",
     "@spiritagent/github": "workspace:*",
+    "@spiritagent/hugging-face": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/icons": "workspace:*",
     "@spiritagent/instructions": "workspace:*",

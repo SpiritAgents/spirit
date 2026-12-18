@@ -53,9 +53,15 @@ test("the built-in registry ships the version from each extension artifact", asy
   }
 });
 
-test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a local Streamable HTTP MCP server", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-exa-loopback-data-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-exa-loopback-ws-"));
+test.each(["exa", "hugging-face"])(
+  "%s switches tools on OAuth connect and disconnect",
+  verifyOptionalOAuth,
+);
+
+async function verifyOptionalOAuth(name: string) {
+  const id = `built-in/${name}`;
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-connector-loopback-data-"));
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-connector-loopback-ws-"));
   const seenAuthorizations: Array<string | undefined> = [];
   let sessionCounter = 0;
 
@@ -78,7 +84,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
       method?: string;
     };
     if (msg.method === "notifications/initialized") {
-      res.writeHead(202, { "Mcp-Session-Id": `exa-sess-${sessionCounter}` });
+      res.writeHead(202, { "Mcp-Session-Id": `mock-sess-${sessionCounter}` });
       res.end();
       return;
     }
@@ -86,7 +92,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
       sessionCounter += 1;
       res.writeHead(200, {
         "Content-Type": "application/json",
-        "Mcp-Session-Id": `exa-sess-${sessionCounter}`,
+        "Mcp-Session-Id": `mock-sess-${sessionCounter}`,
       });
       res.end(
         JSON.stringify({
@@ -95,7 +101,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
           result: {
             protocolVersion: "2025-11-25",
             capabilities: { tools: {} },
-            serverInfo: { name: "mock-exa-mcp", version: "1.0.0" },
+            serverInfo: { name: "mock-mcp", version: "1.0.0" },
           },
         }),
       );
@@ -103,7 +109,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     }
     if (msg.method === "tools/list") {
       seenAuthorizations.push(authHeader);
-      const isAuthorized = authHeader === "Bearer exa-oauth-token";
+      const isAuthorized = authHeader === "Bearer test-oauth-token";
       if (authHeader !== undefined && !isAuthorized) {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "invalid_token" }));
@@ -112,26 +118,26 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
       const tools = isAuthorized
         ? [
             {
-              name: "web_search_exa",
+              name: "search",
               description: "Search the web",
               inputSchema: { type: "object" },
             },
             {
-              name: "deep_researcher_start",
-              description: "Authenticated deep research",
+              name: "create_job",
+              description: "Create a job",
               inputSchema: { type: "object" },
             },
           ]
         : [
             {
-              name: "web_search_exa",
+              name: "search",
               description: "Keyless web search",
               inputSchema: { type: "object" },
             },
           ];
       res.writeHead(200, {
         "Content-Type": "application/json",
-        "Mcp-Session-Id": `exa-sess-${sessionCounter}`,
+        "Mcp-Session-Id": `mock-sess-${sessionCounter}`,
       });
       res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools } }));
       return;
@@ -151,17 +157,16 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
   try {
     const installed = await installBuiltInExtension({
       spiritDataDir,
-      extensionId: "built-in/exa",
+      extensionId: id,
     });
     const mcpPath = join(installed.directoryPath, "mcp.json");
     const mcpConfig = JSON.parse(await readFile(mcpPath, "utf8")) as {
-      servers: {
-        exa: {
-          transport: { url: string };
-        };
-      };
+      servers: Record<string, { transport: { url: string } }>;
     };
-    mcpConfig.servers.exa.transport.url = `http://127.0.0.1:${address.port}/mcp`;
+    assert.deepEqual(Object.keys(mcpConfig.servers), [name]);
+    const { transport } = mcpConfig.servers[name]!;
+    const { pathname, search } = new URL(transport.url);
+    transport.url = `http://127.0.0.1:${address.port}${pathname}${search}`;
     await writeFile(mcpPath, `${JSON.stringify(mcpConfig, null, 2)}\n`, "utf8");
 
     service = new McpService(workspaceRoot, false, {
@@ -171,7 +176,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
           undefined,
           {
             loadSecret: async (extensionId, key) =>
-              extensionId === "built-in/exa" ? secretStore.get(key) : undefined,
+              extensionId === id ? secretStore.get(key) : undefined,
           },
         );
         return {
@@ -186,17 +191,17 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     assert.deepEqual(
       service
         .catalogSnapshot()
-        .servers.find((entry) => entry.name === "exa")
+        .servers.find((entry) => entry.name === name)
         ?.tools.map((tool) => tool.name),
-      ["web_search_exa"],
+      ["search"],
     );
     assert.equal(seenAuthorizations.at(-1), undefined);
 
     secretStore.set(
       "oauthCredentials",
       JSON.stringify({
-        accessToken: "exa-oauth-token",
-        refreshToken: "exa-refresh-token",
+        accessToken: "test-oauth-token",
+        refreshToken: "test-refresh-token",
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     );
@@ -205,11 +210,11 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     assert.deepEqual(
       service
         .catalogSnapshot()
-        .servers.find((entry) => entry.name === "exa")
+        .servers.find((entry) => entry.name === name)
         ?.tools.map((tool) => tool.name),
-      ["web_search_exa", "deep_researcher_start"],
+      ["search", "create_job"],
     );
-    assert.equal(seenAuthorizations.at(-1), "Bearer exa-oauth-token");
+    assert.equal(seenAuthorizations.at(-1), "Bearer test-oauth-token");
 
     secretStore.delete("oauthCredentials");
     assert.equal(await service.refreshConfig(), true);
@@ -217,9 +222,9 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     assert.deepEqual(
       service
         .catalogSnapshot()
-        .servers.find((entry) => entry.name === "exa")
+        .servers.find((entry) => entry.name === name)
         ?.tools.map((tool) => tool.name),
-      ["web_search_exa"],
+      ["search"],
     );
     assert.equal(seenAuthorizations.at(-1), undefined);
   } finally {
@@ -229,7 +234,7 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(workspaceRoot, { recursive: true, force: true });
   }
-});
+}
 
 interface FixtureRegistry {
   root: string;

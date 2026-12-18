@@ -1,6 +1,15 @@
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { computeRoundCostUsd, EVAL_MODELS, resolveModelSpec } from "./models.js";
+import {
+  computeRoundCostUsd,
+  EVAL_MODELS,
+  resolveEvalProvider,
+  resolveModelSpec,
+} from "./models.js";
 import type { EvalModelSpec } from "./types.js";
 
 describe("models", () => {
@@ -28,6 +37,36 @@ describe("models", () => {
     expect(spec.apiKeyEnv).toBe("ACME_PROVIDER_API_KEY");
     expect(spec.effort).toBe("medium");
     expect(spec.shortLabel).toBe("model-alpha");
+  });
+
+  it("resolves a provider by its contribution ID independently of its extension name and directory", () => {
+    using repo = mkdtempDisposableSync(path.join(tmpdir(), "eval-models-"));
+    const directory = path.join(repo.path, "extensions", "providers", "bundle");
+    mkdirSync(directory, { recursive: true });
+    const properties = { webSearchEnabled: { type: "boolean" } };
+    const providers = [
+      { id: "other" },
+      {
+        id: "sample",
+        credentialSlots: [{ key: "apiKey", envHint: "SAMPLE_TOKEN" }],
+        configSchema: { properties },
+      },
+    ];
+    writeFileSync(
+      path.join(directory, "spirit-extension.json"),
+      JSON.stringify({
+        sourceId: "built-in",
+        name: "sample-provider",
+        manifest: { contributes: { providers } },
+      }),
+    );
+
+    const model = resolveModelSpec("sample:model-alpha", { repoRoot: repo.path });
+    expect(model.apiKeyEnv).toBe("SAMPLE_TOKEN");
+    expect(resolveEvalProvider(repo.path, model.providerId)).toMatchObject({
+      extensionId: "built-in/sample-provider",
+      configProperties: properties,
+    });
   });
 
   it("throws on unknown non-provider selector", () => {
