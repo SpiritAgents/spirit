@@ -185,5 +185,36 @@ describe("MCP tool cards", () => {
         [SPIRIT_TOOL_CARD_KEY]: { ...card, titleArguments: ["body..title"] },
       }),
     ).toBeUndefined();
+    expect(
+      parseMcpToolCardMeta({
+        [SPIRIT_TOOL_CARD_KEY]: { action: "create" },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("supports localized phase-aware headlines with optional titleArguments and array index paths", () => {
+    const parsed = parseMcpToolCardMeta({
+      [SPIRIT_TOOL_CARD_KEY]: {
+        headline: { default: "Search", running: "Searching", succeeded: "Searched" },
+        localizedHeadlines: {
+          "zh-Hans-CN": { default: "搜索", running: "搜索", succeeded: "搜索" },
+        },
+        titleArguments: ["query", "queries.0"],
+      },
+    });
+    assert(parsed);
+    expect(resolveMcpToolCard(parsed, { queries: ["release notes"] })).toEqual({
+      headlines: {
+        "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+        "zh-Hans-CN": { default: "搜索" },
+      },
+      title: "release notes",
+    });
+    expect(resolveMcpToolCard(parsed, {})).toEqual({
+      headlines: {
+        "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+        "zh-Hans-CN": { default: "搜索" },
+      },
+    });
   });
 });

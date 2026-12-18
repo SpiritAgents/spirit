@@ -1,3 +1,9 @@
+import {
+  normalizeLocalizedToolCardHeadlines,
+  normalizeToolCardHeadlineCopy,
+  type LocalizedToolCardHeadlines,
+  type ToolCardHeadlineCopy,
+} from "@spiritagent/provider";
 import { z } from "zod";
 import { isRecord } from "../json-guards.js";
 
@@ -9,6 +15,19 @@ const argument = z
   .max(256)
   .refine((path) => path.split(".").every((key) => key.length > 0));
 const text = z.string().max(160);
+const headlineText = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().min(1).max(80));
+const headlineCopy = z.object({
+  default: headlineText,
+  running: headlineText.optional(),
+  succeeded: headlineText.optional(),
+});
+const localeKey = z
+  .string()
+  .max(64)
+  .regex(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{1,8})*$/u);
 const part = z.union([
   text,
   z
@@ -29,29 +48,32 @@ const details = z
   .max(16);
 const localizedDetails = z
   .custom<Record<string, unknown>>((value) => isRecord(value) && Object.keys(value).length <= 16)
-  .pipe(
-    z.record(
-      z
-        .string()
-        .max(64)
-        .regex(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{1,8})*$/u),
-      details,
-    ),
+  .pipe(z.record(localeKey, details));
+const localizedHeadlines = z
+  .custom<Record<string, unknown>>((value) => isRecord(value) && Object.keys(value).length <= 16)
+  .pipe(z.record(localeKey, headlineCopy));
+const declaration = z
+  .object({
+    action: z.enum(["create", "edit", "delete"]).optional(),
+    headline: headlineCopy.optional(),
+    localizedHeadlines: localizedHeadlines.optional(),
+    titleArguments: z.array(argument).min(1).max(8).optional(),
+    resultDetail: argument.optional(),
+    details: details.optional(),
+    localizedDetails: localizedDetails.optional(),
+  })
+  .refine(
+    (entry) =>
+      Boolean(entry.headline) || (Boolean(entry.action) && Boolean(entry.titleArguments?.length)),
   );
-const declaration = z.object({
-  action: z.enum(["create", "edit", "delete"]),
-  titleArguments: z.array(argument).min(1).max(8),
-  resultDetail: argument.optional(),
-  details: details.optional(),
-  localizedDetails: localizedDetails.optional(),
-});
 
 export type McpToolCard = z.infer<typeof declaration>;
 
 /** Only this compact, resolved value travels with the call across host boundaries. */
 export type McpToolCardSummary = {
-  action: McpToolCard["action"];
-  title: string;
+  action?: NonNullable<McpToolCard["action"]>;
+  headlines?: LocalizedToolCardHeadlines;
+  title?: string;
   detail?: string;
   localizedDetails?: Record<string, string>;
 };
@@ -65,6 +87,13 @@ export function parseMcpToolCardMeta(meta: unknown): McpToolCard | undefined {
 function readArgument(args: unknown, path: string): unknown {
   let value = args;
   for (const key of path.split(".")) {
+    if (Array.isArray(value)) {
+      if (!/^\d+$/u.test(key)) return undefined;
+      const index = Number(key);
+      if (!Number.isSafeInteger(index) || index < 0 || index >= value.length) return undefined;
+      value = value[index];
+      continue;
+    }
     if (!isRecord(value) || !Object.hasOwn(value, key)) return undefined;
     value = value[key];
   }
@@ -127,13 +156,33 @@ export function resolveMcpToolCard(
   args: unknown,
 ): McpToolCardSummary | undefined {
   const title = card.titleArguments
-    .map((path) => readArgument(args, path))
+    ?.map((path) => readArgument(args, path))
     .find((value): value is string => typeof value === "string" && Boolean(value.trim()))
     ?.trim()
     .split(/[\r\n]/u, 1)[0]
     ?.trim();
-  if (!title) return undefined;
-  const summary: McpToolCardSummary = { action: card.action, title: clip(title, 80) };
+
+  let headlines: LocalizedToolCardHeadlines | undefined;
+  if (card.headline || card.localizedHeadlines) {
+    const rawHeadlines: Record<string, ToolCardHeadlineCopy> = {};
+    if (card.headline) {
+      const normalized = normalizeToolCardHeadlineCopy(card.headline);
+      if (normalized) rawHeadlines["en-US"] = normalized;
+    }
+    for (const [locale, copy] of Object.entries(card.localizedHeadlines ?? {})) {
+      const normalized = normalizeToolCardHeadlineCopy(copy);
+      if (normalized) rawHeadlines[locale] = normalized;
+    }
+    headlines = normalizeLocalizedToolCardHeadlines(rawHeadlines);
+  }
+
+  if (!headlines && !title) return undefined;
+
+  const summary: McpToolCardSummary = {
+    ...(card.action ? { action: card.action } : {}),
+    ...(headlines ? { headlines } : {}),
+    ...(title ? { title: clip(title, 80) } : {}),
+  };
   const detail = resolveDetail(card.details, args);
   if (detail) summary.detail = detail;
   for (const [locale, variants] of Object.entries(card.localizedDetails ?? {})) {

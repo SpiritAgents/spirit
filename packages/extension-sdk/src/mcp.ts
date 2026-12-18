@@ -27,15 +27,29 @@ export interface SpiritMcpToolCardDetail {
   parts: readonly SpiritMcpToolCardPart[];
 }
 
+export interface SpiritMcpToolCardHeadline {
+  /** Base headline used as fallback and paired with the host's failed badge on failure. */
+  default: string;
+  /** Optional progressive headline while the call is running (for example "Searching"). */
+  running?: string;
+  /** Optional completed headline after the call succeeds (for example "Searched"). */
+  succeeded?: string;
+}
+
 /**
  * A tool hosted by an extension may declare this on its own tools/list entry.
  * The host reads only the invocation's input locally. This cannot change
  * authorization, tool identity, expansion, or what the model sees.
  */
 export interface SpiritMcpToolCard {
-  action: "create" | "edit" | "delete";
-  /** First line of the first non-empty string, up to 80 characters. A missing title keeps the standard MCP summary. */
-  titleArguments: readonly string[];
+  /** Built-in CRUD action verb. Required unless `headline` is declared. */
+  action?: "create" | "edit" | "delete";
+  /** Default phase-aware headline (typically English). Takes precedence over `action` when set. */
+  headline?: SpiritMcpToolCardHeadline;
+  /** Up to 16 locale variants of `headline`, keyed by BCP 47 Spirit UI locale. */
+  localizedHeadlines?: Readonly<Record<string, SpiritMcpToolCardHeadline>>;
+  /** First line of the first non-empty string, up to 80 characters. Required with `action`; optional with `headline`. */
+  titleArguments?: readonly string[];
   /** First matching detail whose parts can all be displayed, up to 160 characters. */
   details?: readonly SpiritMcpToolCardDetail[];
   /** Up to 16 variants keyed by Spirit UI locale. The renderer selects from

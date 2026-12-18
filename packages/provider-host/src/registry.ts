@@ -44,6 +44,7 @@ import {
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 
+import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
 import {
   buildProviderContributionSummary,
   listProviderContributions,
@@ -1057,7 +1058,10 @@ export class ProviderHostRegistry {
           signal,
         });
 
-        for await (const event of iterable) {
+        for await (const event of decorateProviderBuiltinToolStream(
+          iterable,
+          handle.contribution.builtinTools,
+        )) {
           yield event;
         }
       } catch (error) {

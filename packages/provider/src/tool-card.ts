@@ -6,11 +6,11 @@ import type { JsonValue } from "./types.js";
  * - `running`: active form while streaming or executing; falls back to `default`.
  * - `succeeded`: completed form; falls back to `default`.
  */
-export interface ToolCardHeadlineCopy {
+export type ToolCardHeadlineCopy = {
   default: string;
   running?: string;
   succeeded?: string;
-}
+};
 
 /** Localized phase-aware tool card headlines keyed by BCP 47 UI locale (e.g. `"en-US"`, `"zh-Hans-CN"`). */
 export type LocalizedToolCardHeadlines = Record<string, ToolCardHeadlineCopy>;
