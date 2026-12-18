@@ -33,7 +33,7 @@ Los agentes pueden escribir el código, pero el criterio de producto y la experi
 
 ## Arquitectura y alcance
 
-Spirit tiene un modelo de capas claro. Antes de tocar varios paquetes, lee [`spec/host-boundaries.md`](../spec/host-boundaries.md):
+Spirit tiene un modelo de capas claro. Antes de tocar varios paquetes, lee [`specs/host-boundaries.md`](../specs/host-boundaries.md):
 
 | Capa                      | Ruta                                                                                          | Rol                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -144,7 +144,7 @@ Los cambios en prompts de sistema, definiciones de herramientas o inyección de 
 
 - Ejecuta `pnpm run eval` y revisa los resultados
 - Mantén por defecto el texto visible para el LLM en inglés
-- Sigue [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
+- Sigue [`specs/model-visible-copy.md`](../specs/model-visible-copy.md)
 
 Las correcciones pequeñas de redacción o de ortografía, o los refactors no visibles para el modelo, normalmente no necesitan una ejecución completa de eval.
 

@@ -13,8 +13,8 @@ Run repo-local tools (`tsx`, `tsc`, `oxfmt`, `oxlint`, etc.) via `pnpm exec`, ne
 
 ## Specs
 
-- Capability and host boundaries (`agent-core` model semantics, `@spiritagent/provider` contracts and `@spiritagent/provider-host` registry, focused TypeScript domain packages, single-daemon extension/provider hosting, Desktop/Web Host UI parity, browser-safe entry points, and the zero-SDK / no-extension-or-provider-identity branching rules): [`spec/host-boundaries.md`](spec/host-boundaries.md)
-- Model-visible copy: [`spec/model-visible-copy.md`](spec/model-visible-copy.md)
+- Capability and host boundaries (`agent-core` model semantics, `@spiritagent/provider` contracts and `@spiritagent/provider-host` registry, focused TypeScript domain packages, single-daemon extension/provider hosting, Desktop/Web Host UI parity, browser-safe entry points, and the zero-SDK / no-extension-or-provider-identity branching rules): [`specs/host-boundaries.md`](specs/host-boundaries.md)
+- Model-visible copy: [`specs/model-visible-copy.md`](specs/model-visible-copy.md)
 
 ## Git Workflow
 
@@ -102,7 +102,7 @@ paste-event pipeline (image attachments, rich segments) runs unchanged.
 ## Agent / Model Conventions
 
 - Model-visible text should default to English, including but not limited to system messages, tool definition summaries, tool descriptions, and evaluation copy; unless a mechanism explicitly requires another language, avoid mixing Chinese and English to minimize output quality fluctuations.
-- **Model-visible copy details** (when to write system prompts, when to use only tool definitions / API `tools`, bad/good examples): see [`spec/model-visible-copy.md`](spec/model-visible-copy.md).
+- **Model-visible copy details** (when to write system prompts, when to use only tool definitions / API `tools`, bad/good examples): see [`specs/model-visible-copy.md`](specs/model-visible-copy.md).
 - When modifying model-visible behavior in `packages/agent-core`, such as large additions/deletions/changes to system messages, adding a new tool, or significant adjustments to tool summaries or descriptions, run an eval after implementation to observe the actual effect before deciding whether further tuning is needed.
 - Only run additional evals for large changes; small wording fixes, spelling fixes, non-model-visible refactoring, or pure host implementation adjustments usually do not require extra evals.
 - Do not over-design System Prompts, Tool Descriptions, or similar text; avoid verbosity. **Especially do not repeat capabilities already declared in the request `tools` field inside the system prompt** (it distracts and wastes context). Short, focused content that helps the model understand usually works better.

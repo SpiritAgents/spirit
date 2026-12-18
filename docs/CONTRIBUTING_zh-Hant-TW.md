@@ -33,7 +33,7 @@
 
 ## 架構與範圍
 
-Spirit 有清晰的分層模型。在改動多個套件之前，請先閱讀 [`spec/host-boundaries.md`](../spec/host-boundaries.md)：
+Spirit 有清晰的分層模型。在改動多個套件之前，請先閱讀 [`specs/host-boundaries.md`](../specs/host-boundaries.md)：
 
 | 層級          | 路徑                                                                                          | 職責                                  |
 | ------------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # 如果改了模型可見的 agent-core �
 
 - 執行 `pnpm run eval` 並查看結果
 - 預設將 LLM 可見文案保持為英文
-- 遵循 [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
+- 遵循 [`specs/model-visible-copy.md`](../specs/model-visible-copy.md)
 
 小的措辭修正、拼寫修正，或非模型可見的重構，通常不需要跑完整 eval。
 
