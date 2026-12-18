@@ -8,7 +8,7 @@ export const SPIRIT_EXTENSION_UI_HOST = "extension-ui";
 export type ExtensionUiProtocolRequest =
   | { kind: "page-runtime" }
   | {
-      kind: "tab" | "view";
+      kind: "page" | "tab" | "view";
       extensionId: string;
       contributionId: string;
       instanceId: string;
@@ -27,7 +27,7 @@ export function parseExtensionUiUrl(url: URL): ExtensionUiProtocolRequest {
     return { kind: "page-runtime" };
   }
   const segments = pathname.split("/").filter(Boolean);
-  if (segments[0] === "tab" || segments[0] === "view") {
+  if (segments[0] === "page" || segments[0] === "tab" || segments[0] === "view") {
     if (segments.length < 5) {
       return { kind: "invalid", reason: "missing page identity" };
     }
@@ -126,7 +126,8 @@ export function injectExtensionPageRuntime(html: string, runtimeSrc?: string): s
 
 export function shouldBlockExtensionTabNavigation(currentUrl: string, targetUrl: string): boolean {
   return (
-    (currentUrl.startsWith(`${product.urlProtocol}://extension-ui/tab/`) ||
+    (currentUrl.startsWith(`${product.urlProtocol}://extension-ui/page/`) ||
+      currentUrl.startsWith(`${product.urlProtocol}://extension-ui/tab/`) ||
       currentUrl.startsWith(`${product.urlProtocol}://extension-ui/view/`)) &&
     targetUrl !== currentUrl
   );
@@ -143,6 +144,8 @@ export interface BuildExtensionPageCspOptions {
 export function buildExtensionPageCsp(options?: BuildExtensionPageCspOptions): string {
   const selfSource = options?.assetOriginPrefix?.trim() || "'self'";
   return [
+    // A scoped document must stay opaque even when opened directly by URL.
+    "sandbox allow-scripts",
     "default-src 'none'",
     `script-src ${selfSource}`,
     `style-src ${selfSource} 'unsafe-inline'`,

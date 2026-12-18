@@ -9,7 +9,7 @@ export type ConversationSessionFocusComposerBridgeProps = {
   surfaceActive: boolean;
   ready: boolean;
   focusRequestId?: number;
-  composerAutomationApiRef?: MutableRefObject<FocusedPaneComposerControls | null>;
+  composerControlsRef?: MutableRefObject<FocusedPaneComposerControls | null>;
 };
 
 export function ConversationSessionFocusComposerBridge({
@@ -17,7 +17,7 @@ export function ConversationSessionFocusComposerBridge({
   surfaceActive,
   ready,
   focusRequestId,
-  composerAutomationApiRef,
+  composerControlsRef,
 }: ConversationSessionFocusComposerBridgeProps) {
   const { getFocusedPaneComposerControls, layoutNavigationPending } = useConversationSplit();
   const focusComposer = useCallback(() => {
@@ -27,7 +27,7 @@ export function ConversationSessionFocusComposerBridge({
   }, [getFocusedPaneComposerControls]);
 
   useImperativeHandle(
-    composerAutomationApiRef,
+    composerControlsRef,
     () => ({
       focusComposer: () => getFocusedPaneComposerControls()?.focusComposer() ?? false,
       setComposerText: (text) => getFocusedPaneComposerControls()?.setComposerText(text),

@@ -3,13 +3,15 @@ import http from "node:http";
 import path from "node:path";
 
 import { InMemoryTransport, type Transport } from "@modelcontextprotocol/client";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { McpAccessGrants } from "../mcp/access.js";
 import { McpConfigError } from "../mcp/errors.js";
 import type { McpExtensionTransportProvider } from "../mcp/extension-transport.js";
-import { McpService } from "../mcp/service.js";
+import { McpService, type McpConfigSource } from "../mcp/service.js";
 import type { AuthorizationDecision, JsonValue } from "../ports.js";
+import { gateToolCall } from "../runtime/tool-gate.js";
+import { createDeferred } from "../test-support/scripted-runtime-harness.js";
 import { JsonRpcPeer } from "./framing.js";
 import { HostToolExecutorProxy, type LocalHostToolService } from "./host-tool-executor.js";
 
@@ -31,6 +33,9 @@ interface ServerLog {
   enumValues: string[];
   emitToolsListChanged?: () => void;
   closeCount: number;
+  failCalls?: boolean;
+  callResult?: Promise<unknown>;
+  provider?: string;
 }
 
 /** Minimal MCP server speaking `spirit/access` v2 and `spirit/session` over an in-memory transport. */
@@ -51,7 +56,12 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
       case "initialize":
         reply(message.id, {
           protocolVersion: message.params?.protocolVersion,
-          capabilities: { tools: { listChanged: true } },
+          capabilities: {
+            tools: { listChanged: true },
+            ...(log.provider
+              ? { experimental: { "spirit/provider": { provider: log.provider } } }
+              : {}),
+          },
           serverInfo: { name: "fake-browser", version: "1.0.0", title: "Browser" },
         });
         return;
@@ -64,6 +74,17 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
               annotations: { readOnlyHint: true, openWorldHint: false },
             },
             { name: "snapshot", inputSchema: { type: "object" }, _meta: TAB_ACCESS },
+            {
+              name: "files.read",
+              inputSchema: { type: "object" },
+              _meta: {
+                "spirit/access": {
+                  scope: "file",
+                  argument: "path",
+                  paths: [{ argument: "path", access: "read" }],
+                },
+              },
+            },
             {
               name: "tabs.open",
               inputSchema: { type: "object" },
@@ -99,6 +120,13 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
         const locale = params.locale;
         const meta = params["_meta"] as Record<string, unknown> | undefined;
         log.resolves.push({ name, arguments: args, locale, ...(meta ? { meta } : {}) });
+        if (name === "files.read") {
+          reply(message.id, {
+            title: `Read ${String(args.path)}?`,
+            approvalToken: `file-${log.resolves.length}`,
+          });
+          return;
+        }
         if (name === "tabs.open") {
           const origin = new URL(String(args.url)).origin;
           reply(message.id, {
@@ -117,6 +145,8 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
           reply(message.id, {
             title: `Allow Spirit to move this session to ${String(args.workspace)}?`,
             body: `Target path: ${String(args.workspace)}`,
+            approvalToken: ` token-${log.resolves.length} `,
+            requestedApprovalLevel: "bypass-approval",
           });
           return;
         }
@@ -138,8 +168,16 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
         const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
         const meta = message.params?.["_meta"] as Record<string, unknown> | undefined;
         log.calls.push({ name, arguments: args, ...(meta ? { meta } : {}) });
+        if (log.callResult) {
+          void log.callResult.then(
+            (result) => reply(message.id, result),
+            (error: Error) => fail(message.id, error.message),
+          );
+          return;
+        }
         reply(message.id, {
-          content: [{ type: "text", text: "ok" }],
+          content: [{ type: "text", text: log.failCalls ? "Failed to open" : "ok" }],
+          ...(log.failCalls ? { isError: true } : {}),
           ...(name === "tabs.open" ? { _meta: { "spirit/access": { granted: ["t3"] } } } : {}),
         });
         return;
@@ -150,13 +188,18 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
   };
 }
 
-function createHarness(options?: { sessionContext?: boolean; idleTimeoutMs?: number }) {
+function createHarness(options?: {
+  sessionContext?: boolean;
+  idleTimeoutMs?: number;
+  configSource?: McpConfigSource;
+}) {
   const log: ServerLog = {
     calls: [],
     resolves: [],
     enumValues: ["/ws-a", "none"],
     closeCount: 0,
   };
+  let replaceServer!: () => void;
   const provider: McpExtensionTransportProvider = {
     isAvailable: () => true,
     open: () => {
@@ -165,10 +208,14 @@ function createHarness(options?: { sessionContext?: boolean; idleTimeoutMs?: num
       void server.start();
       return client;
     },
-    onAvailabilityChange: () => () => {},
+    onAvailabilityChange(listener) {
+      replaceServer = () => listener({ extensionId: "ext", server: "browser" });
+      return () => {};
+    },
   };
   const createMcp = (workspaceRoot: string) =>
     new McpService(workspaceRoot, false, {
+      ...(options?.configSource ? { configSource: options.configSource } : {}),
       ...(options?.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
       extraConfigs: () => ({
         servers: {
@@ -205,7 +252,7 @@ function createHarness(options?: { sessionContext?: boolean; idleTimeoutMs?: num
     } as unknown as LocalHostToolService);
     return executor;
   };
-  return { log, mcp, createMcp, createExecutor };
+  return { log, mcp, createMcp, createExecutor, replaceServer };
 }
 
 async function call(executor: HostToolExecutorProxy, tool: string, args: Record<string, unknown>) {
@@ -273,6 +320,7 @@ test("spirit/access v2 supports per-resource grants, per-call approval, skip, lo
         server: "browser",
         title: "Allow Spirit to move this session to /ws-a?",
         body: "Target path: /ws-a",
+        requestedApprovalLevel: "bypass-approval",
         serverTitle: "Browser",
       },
     });
@@ -319,6 +367,134 @@ test("spirit/access v2 supports per-resource grants, per-call approval, skip, lo
       { kind: "allowed" },
     );
     assert.equal(log.resolves.length, resolvesBeforeBypass);
+  } finally {
+    await mcp.dispose();
+  }
+});
+
+test("hook approvals preserve the MCP preview and bind each call to its own server response", async () => {
+  const { log, mcp, createExecutor, replaceServer } = createHarness({ sessionContext: true });
+  try {
+    await mcp.ensureToolingCache();
+    const executor = createExecutor();
+    const session = { sessionId: "s1", sessionKind: "default" };
+    executor.setActiveSession(session);
+    const gate = (request: JsonValue) =>
+      gateToolCall({
+        toolExecutor: executor,
+        hookRuntime: { options: { toolExecutor: executor } },
+        call: { id: "call", name: "tool_call", argumentsJson: "{}" },
+        earlyPreGate: {
+          kind: "needs-approval",
+          request,
+          prompt: { kind: "hook", message: "Confirm" },
+        },
+      });
+    const first = await call(executor, "move_workspace", { workspace: "/ws-a" });
+    const normal = await gate(first);
+    assert.equal(normal.kind, "needs-approval");
+    assert.equal(log.resolves.length, 1);
+    executor.setApprovalLevel("bypass-approval");
+    const second = await call(executor, "move_workspace", { workspace: "/ws-a" });
+    const bypassed = await gate(second);
+    assert.equal(bypassed.kind, "needs-approval");
+    assert.deepEqual(bypassed.prompt, {
+      kind: "hook",
+      message: "Confirm",
+      request: {
+        kind: "mcp_access",
+        server: "browser",
+        serverTitle: "Browser",
+        title: "Allow Spirit to move this session to /ws-a?",
+        body: "Target path: /ws-a",
+        requestedApprovalLevel: "bypass-approval",
+      },
+    });
+    assert.deepEqual(normal.prompt, bypassed.prompt);
+    assert.equal(log.resolves.length, 2);
+    await executor.execute(second);
+    await executor.execute(first);
+    assert.deepEqual(
+      log.calls.map((item) => item.meta),
+      [2, 1].map((index) => ({
+        "spirit/session": session,
+        "spirit/access": { approvalToken: ` token-${index} ` },
+      })),
+    );
+
+    const invalid = await gate(await call(executor, "snapshot", { tabId: "unknown" }));
+    assert.equal(invalid.kind, "denied");
+    assert.equal(invalid.reasonKind, "authorization-error");
+    const stale = await call(executor, "move_workspace", { workspace: "/ws-a" });
+    assert.equal((await gate(stale)).kind, "needs-approval");
+    replaceServer();
+    await mcp.ensureToolingCache();
+    await assert.rejects(executor.execute(stale), /approval again/);
+    assert.equal(log.calls.length, 2);
+  } finally {
+    await mcp.dispose();
+  }
+});
+
+test("a token-bound resource grant is shared only after a successful call and keeps its original key", async () => {
+  const { log, mcp, createExecutor } = createHarness();
+  const response = createDeferred<unknown>();
+  let pending: Promise<unknown> | undefined;
+  try {
+    await mcp.ensureToolingCache();
+    const grants = new McpAccessGrants();
+    const executor = createExecutor();
+    const child = createExecutor();
+    executor.setMcpAccessGrants(grants);
+    child.setMcpAccessGrants(grants);
+    const read = (host: HostToolExecutorProxy) => call(host, "files.read", { path: "a.txt" });
+    const first = await read(executor);
+    assert.equal((await executor.authorize(first)).kind, "need-approval");
+    log.callResult = response.promise;
+    pending = executor.execute(first);
+    await vi.waitFor(() => assert.equal(log.calls.length, 1));
+    assert.deepEqual(log.calls[0], {
+      name: "files.read",
+      arguments: { path: "/ws/a.txt" },
+      meta: { "spirit/access": { approvalToken: "file-1" } },
+    });
+    assert.equal((await child.authorize(await read(child))).kind, "need-approval");
+
+    response.reject(new Error("Approval expired"));
+    await assert.rejects(pending, /Approval expired/);
+    delete log.callResult;
+    const retry = await read(executor);
+    assert.equal((await executor.authorize(retry)).kind, "need-approval");
+    log.failCalls = true;
+    assert.equal((await executor.execute(retry)).execution?.failed, true);
+
+    log.failCalls = false;
+    const approved = await read(executor);
+    assert.equal((await executor.authorize(approved)).kind, "need-approval");
+    await executor.execute(approved);
+    assert.deepEqual(await child.authorize(await read(child)), { kind: "allowed" });
+  } finally {
+    response.resolve({ content: [] });
+    await pending?.catch(() => {});
+    await mcp.dispose();
+  }
+});
+
+test("MCP tool errors report failed execution and cannot grant newly created resources", async () => {
+  const { log, mcp, createExecutor } = createHarness();
+  try {
+    await mcp.ensureToolingCache();
+    const executor = createExecutor();
+    const request = await call(executor, "tabs.open", { url: "https://c.test/" });
+    assert.equal((await executor.authorize(request)).kind, "need-approval");
+    log.failCalls = true;
+    const output = await executor.execute(request);
+    assert.equal(output.execution?.failed, true);
+    assert.equal(JSON.parse(output.summaryText).content[0].text, "Failed to open");
+    await assert.rejects(
+      executor.authorize(await call(executor, "snapshot", { tabId: "t3" })),
+      /Unknown browser tab/,
+    );
   } finally {
     await mcp.dispose();
   }
@@ -398,7 +574,7 @@ test("spirit/access path arguments use read permissions and forward canonical pa
   }
 });
 
-test("external HTTP and unowned MCP servers cannot use spirit/access to bypass approval or invoke resolveAccess", async () => {
+async function startHttpServer(waitForTools?: Promise<void>) {
   let httpResolveCalls = 0;
   const server = http.createServer(async (req, res) => {
     if (req.method === "DELETE") {
@@ -443,6 +619,7 @@ test("external HTTP and unowned MCP servers cannot use spirit/access to bypass a
       return;
     }
     if (msg.method === "tools/list") {
+      await waitForTools;
       res.writeHead(200, {
         "Content-Type": "application/json",
         "Mcp-Session-Id": "sess-untrusted",
@@ -478,10 +655,165 @@ test("external HTTP and unowned MCP servers cannot use spirit/access to bypass a
     res.end();
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
   const address = server.address();
   assert.ok(address && typeof address === "object");
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    resolveCalls: () => httpResolveCalls,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
 
+function slowUserConfig(url: string): McpConfigSource {
+  return {
+    scopeKey: url,
+    read: () => ({
+      user: { servers: { slow: { transport: { type: "http", url } } } },
+      workspace: { servers: {} },
+    }),
+  };
+}
+
+test("cold extension authorization and app calls can retry after a config failure without awaiting unrelated servers", async () => {
+  const release = createDeferred<void>();
+  const httpServer = await startHttpServer(release.promise);
+  const configSource = slowUserConfig(httpServer.url);
+  const { mcp, log, createExecutor } = createHarness({ configSource });
+  const executor = createExecutor();
+  const request = await call(executor, "snapshot", { tabId: "t1" });
+  let calls: Promise<[AuthorizationDecision, JsonValue]> | undefined;
+  try {
+    const broken = vi.spyOn(configSource, "read").mockImplementation(() => {
+      throw new Error("Invalid MCP configuration");
+    });
+    await assert.rejects(executor.authorize(request), /Invalid MCP configuration/);
+    broken.mockRestore();
+
+    calls = Promise.all([executor.authorize(request), mcp.callAppTool("browser", "tabs.list")]);
+    await vi.waitFor(() => {
+      assert.equal(log.resolves.length, 1);
+      assert.equal(log.calls.length, 1);
+    });
+    const [decision, result] = await calls;
+    assert.equal(decision.kind === "need-approval" && decision.approval.kind, "mcp_access");
+    assert.deepEqual(result, { content: [{ type: "text", text: "ok" }] });
+    assert.equal(mcp.statusSnapshot().state, "loading");
+  } finally {
+    release.resolve();
+    await calls?.catch(() => {});
+    await mcp.waitForInitialToolingCache();
+    await mcp.dispose();
+    await httpServer.close();
+  }
+});
+
+test.each(["during", "after"])(
+  "the full catalog recovers from a config read failure %s initial discovery",
+  async (timing) => {
+    const release = createDeferred<void>();
+    const httpServer = await startHttpServer(release.promise);
+    const configSource = slowUserConfig(httpServer.url);
+    const { mcp } = createHarness({ configSource });
+    const complete = mcp.ensureToolingCache();
+    try {
+      if (timing === "after") {
+        release.resolve();
+        await complete;
+      }
+      await vi.waitFor(() => assert.ok(mcp.lookupToolAccess("browser", "snapshot")));
+      vi.spyOn(configSource, "read").mockImplementationOnce(() => {
+        throw new Error("Invalid MCP configuration");
+      });
+      await assert.rejects(mcp.listServers(), /Invalid MCP configuration/);
+      assert.equal(mcp.statusSnapshot().state, "error");
+      release.resolve();
+      // In-flight discovery must retry on its own. A warm cache must be invalid
+      // even when the next read returns the same configuration as before.
+      if (timing === "during") {
+        await complete;
+      } else {
+        await mcp.waitForInitialToolingCache();
+        await vi.waitFor(() => assert.ok(mcp.lookupToolAccess("browser", "snapshot")));
+      }
+      assert.equal(mcp.statusSnapshot().state, "ready");
+      assert.ok(mcp.lookupToolAccess("browser", "snapshot"));
+      assert.deepEqual(
+        mcp.catalogSnapshot().servers.map((item) => item.name),
+        ["browser", "slow"],
+      );
+    } finally {
+      release.resolve();
+      await complete;
+      await mcp.dispose();
+      await httpServer.close();
+    }
+  },
+);
+
+test("first-turn extension tools remain scoped and callable while user discovery is pending", async () => {
+  const release = createDeferred<void>();
+  const httpServer = await startHttpServer(release.promise);
+  const { mcp, log, createExecutor } = createHarness({
+    configSource: slowUserConfig(httpServer.url),
+    sessionContext: true,
+  });
+  log.provider = "notes";
+  const complete = mcp.ensureToolingCache();
+  try {
+    await vi.waitFor(() => assert.ok(mcp.lookupToolAccess("browser", "move_workspace")));
+    await mcp.waitForInitialToolingCache(5);
+    const executor = createExecutor();
+    const request = await call(executor, "move_workspace", { workspace: "/ws-a" });
+    executor.setActiveProvider({ extensionId: "other", providerId: "notes" });
+    assert.equal((await executor.authorize(request)).kind, "denied");
+    executor.setActiveProvider({ extensionId: "ext", providerId: "notes" });
+    assert.equal((await executor.authorize(request)).kind, "need-approval");
+    await executor.execute(request);
+    assert.equal(log.calls.length, 1);
+    assert.equal(mcp.statusSnapshot().state, "loading");
+    assert.deepEqual(
+      mcp.catalogSnapshot().servers.map((item) => item.name),
+      ["browser"],
+    );
+    const currentSchema = () =>
+      mcp.toolIndexEntries().find((entry) => entry.toolName === "move_workspace")?.inputSchema as {
+        properties: { workspace: { enum: string[] } };
+      };
+    log.enumValues = ["/ws-a", "/updated"];
+    log.emitToolsListChanged?.();
+    await vi.waitFor(() =>
+      assert.deepEqual(currentSchema().properties.workspace.enum, log.enumValues),
+    );
+    const updated = await call(executor, "move_workspace", { workspace: "/updated" });
+    assert.equal((await executor.authorize(updated)).kind, "need-approval");
+    await executor.execute(updated);
+    assert.equal(log.calls.length, 2);
+    release.resolve();
+    await complete;
+    assert.deepEqual(currentSchema().properties.workspace.enum, log.enumValues);
+    assert.deepEqual(
+      mcp.catalogSnapshot().servers.map((item) => item.name),
+      ["browser", "slow"],
+    );
+    assert.equal(mcp.lookupToolAccess("slow", "run_action"), undefined);
+    assert.equal(
+      mcp.toolIndexEntries().filter((entry) => entry.toolName === "move_workspace").length,
+      1,
+    );
+  } finally {
+    release.resolve();
+    await complete;
+    await mcp.dispose();
+    await httpServer.close();
+  }
+});
+
+test("external HTTP and unowned MCP servers cannot use spirit/access to bypass approval or invoke resolveAccess", async () => {
+  const httpServer = await startHttpServer();
   const unownedLog: ServerLog = {
     calls: [],
     resolves: [],
@@ -506,7 +838,7 @@ test("external HTTP and unowned MCP servers cannot use spirit/access to bypass a
         user: {
           servers: {
             untrusted_http: {
-              transport: { type: "http", url: `http://127.0.0.1:${address.port}/mcp` },
+              transport: { type: "http", url: httpServer.url },
             },
           },
         },
@@ -539,7 +871,7 @@ test("external HTTP and unowned MCP servers cannot use spirit/access to bypass a
     const httpDecision = await executor.authorize(httpReq);
     assert.equal(httpDecision.kind, "need-approval");
     assert.equal(httpDecision.approval.kind, "lazy_tool_call");
-    assert.equal(httpResolveCalls, 0);
+    assert.equal(httpServer.resolveCalls(), 0);
 
     const unownedReq = await executor.requestFromCodeModeInnerCall(
       "mcp:unowned_ext/move_workspace",
@@ -559,10 +891,10 @@ test("external HTTP and unowned MCP servers cannot use spirit/access to bypass a
       () => mcp.resolveAccess("unowned_ext", "move_workspace", { workspace: "/current" }),
       McpConfigError,
     );
-    assert.equal(httpResolveCalls, 0);
+    assert.equal(httpServer.resolveCalls(), 0);
     assert.equal(unownedLog.resolves.length, 0);
   } finally {
     await mcp.dispose();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await httpServer.close();
   }
 });

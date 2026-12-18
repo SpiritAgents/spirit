@@ -107,18 +107,10 @@ const DESKTOP_OUTLINE_HOVER = cn(DESKTOP_OUTLINE_BORDER_HOVER, DESKTOP_OUTLINE_F
 
 const DESKTOP_OUTLINE_FOCUSED = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
-export const DESKTOP_ITEM_CARD_SURFACE = cn(
-  "rounded-lg bg-background/80",
-  DESKTOP_CONTENT_TRANSLUCENT_FILL,
-  DESKTOP_OUTLINE_BORDER,
-);
-
 export const DESKTOP_CANVAS_CARD_SURFACE = cn(
   "rounded-lg border border-border/40 bg-background/80",
   DESKTOP_CONTENT_TRANSLUCENT_FILL,
 );
-
-export const DESKTOP_ITEM_CARD_HOVER_BORDER = DESKTOP_OUTLINE_BORDER_HOVER;
 
 const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT = "focus-visible:ring-2 focus-visible:ring-ring/50";
 

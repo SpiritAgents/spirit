@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { isValidDesktopAutomationSchedule } from "./automation-schedule.js";
-import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
 import { parseChipNavigateMeta } from "./composer-chip-navigate-meta.js";
 import { markdownToPlainText } from "./markdown-plain-text.js";
 import { isEmptyModelRef, modelRefsEqual, parseModelContextLength } from "../model-ref.js";
@@ -42,83 +40,6 @@ describe("composer chip navigate meta parser", () => {
       },
       { kind: "skill" },
     ]);
-  });
-});
-
-describe("automation schedule and trigger validation", () => {
-  it("validates hourly, daily, and weekly schedules", () => {
-    expect(isValidDesktopAutomationSchedule({ kind: "hourly" })).toBe(true);
-    expect(isValidDesktopAutomationSchedule({ kind: "daily", hour: 0, minute: 0 })).toBe(true);
-    expect(isValidDesktopAutomationSchedule({ kind: "daily", hour: 23, minute: 59 })).toBe(true);
-    expect(isValidDesktopAutomationSchedule({ kind: "daily", hour: 24, minute: 0 })).toBe(false);
-    expect(isValidDesktopAutomationSchedule({ kind: "daily", hour: 12, minute: 60 })).toBe(false);
-    expect(isValidDesktopAutomationSchedule({ kind: "daily", hour: 12.5, minute: 0 })).toBe(false);
-    expect(
-      isValidDesktopAutomationSchedule({ kind: "weekly", weekday: 6, hour: 8, minute: 15 }),
-    ).toBe(true);
-    expect(
-      isValidDesktopAutomationSchedule({
-        kind: "weekly",
-        weekday: 7,
-        hour: 8,
-        minute: 15,
-      }),
-    ).toBe(false);
-    expect(
-      isValidDesktopAutomationSchedule({
-        kind: "monthly",
-        weekday: 1,
-        hour: 8,
-        minute: 15,
-      }),
-    ).toBe(false);
-    expect(isValidDesktopAutomationSchedule([])).toBe(false);
-    expect(isValidDesktopAutomationSchedule(null)).toBe(false);
-  });
-
-  it("validates time and extension automation triggers", () => {
-    expect(isValidDesktopAutomationTrigger({ kind: "time", schedule: { kind: "hourly" } })).toBe(
-      true,
-    );
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "time",
-        schedule: { kind: "daily", hour: -1, minute: 0 },
-      }),
-    ).toBe(false);
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "time",
-        schedule: [],
-      }),
-    ).toBe(false);
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "extension:demo.trigger",
-        config: { channel: "alerts" },
-        label: "Alerts",
-      }),
-    ).toBe(true);
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "extension:demo.trigger",
-        config: { channel: "alerts" },
-      }),
-    ).toBe(false);
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "extension:",
-        config: { channel: "alerts" },
-        label: "Empty suffix",
-      }),
-    ).toBe(false);
-    expect(
-      isValidDesktopAutomationTrigger({
-        kind: "extension:demo.trigger",
-        config: [] as unknown as Record<string, never>,
-        label: "Invalid",
-      }),
-    ).toBe(false);
   });
 });
 

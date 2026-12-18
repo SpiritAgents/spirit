@@ -665,6 +665,37 @@ function mountWithLocale(
   };
 }
 
+test("the desktop preview keeps the selected extension page localized across language changes", async () => {
+  const { SpiritDesktopWindow } = await viteServer.ssrLoadModule(
+    "/src/components/spirit-desktop-window.tsx",
+  );
+  const { messagesByLocale } = await viteServer.ssrLoadModule("/src/i18n/messages.ts");
+  const env = installDomEnv({ reducedMotion: true });
+  try {
+    const container = env.document.createElement("div");
+    env.document.body.appendChild(container);
+    const preview = createElement(SpiritDesktopWindow, {
+      demoPlaybackActive: false,
+      initialWorkspaceToolsOpen: false,
+    });
+    const mounted = mountWithLocale(container, preview);
+    const page = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === messagesByLocale["en-US"].desktop.threadSidebar.automationPage,
+    );
+    assert.ok(page);
+    act(() => page.click());
+    for (const locale of Object.keys(messagesByLocale)) {
+      mounted.rerender(preview, locale);
+      const active = container.querySelector('button[aria-current="page"]');
+      assert.ok(active, locale);
+      assert.equal(active.textContent, messagesByLocale[locale].desktop.threadSidebar.automationPage, locale);
+    }
+    mounted.unmount();
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("switching demos and unmounting cancel pending manual replies while reduced motion shows the design immediately", async () => {
   const env = installDomEnv({ reducedMotion: true });
   try {

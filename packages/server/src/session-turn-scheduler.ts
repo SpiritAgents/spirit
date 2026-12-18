@@ -28,6 +28,8 @@ export interface TurnRewindTarget {
 
 export interface QueuedUserTurn {
   text: string;
+  /** Daemon-local presentation override for a turn with an expanded model prompt. */
+  displayText?: string;
   clientTurnId?: string;
   rewind?: TurnRewindTarget;
   explicitImages: string[];
@@ -37,6 +39,8 @@ export interface QueuedUserTurn {
 
 export interface SubmitUserTurnParams {
   text: string;
+  /** Daemon-local presentation override for a turn with an expanded model prompt. */
+  displayText?: string;
   clientTurnId?: string;
   rewind?: TurnRewindTarget;
   explicitImages?: string[];
@@ -56,6 +60,7 @@ export const IDLE_GRACE_TICKS = 40;
 export interface SessionTurnSchedulerHost {
   getRuntimeResult(): ServerRuntimeResult;
   serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
+  onClientTurnStarting?(): void | Promise<void>;
   prepareUserTurnStart(
     turn: QueuedUserTurn,
     isStillCurrent: () => boolean,
@@ -201,6 +206,7 @@ export class SessionTurnScheduler {
 
     const turn: QueuedUserTurn = {
       text: params.text,
+      ...(params.displayText ? { displayText: params.displayText } : {}),
       ...(clientTurnId ? { clientTurnId } : {}),
       ...(params.rewind ? { rewind: params.rewind } : {}),
       explicitImages: params.explicitImages ?? [],
@@ -226,8 +232,8 @@ export class SessionTurnScheduler {
     return { accepted: true };
   }
 
-  async startUserTurn(turn: QueuedUserTurn): Promise<void> {
-    const runtimeResult = this.host.getRuntimeResult();
+  async startUserTurn(turn: QueuedUserTurn, source: "client" | "agent" = "client"): Promise<void> {
+    let runtimeResult = this.host.getRuntimeResult();
     if (runtimeResult.unconfiguredError) {
       throw runtimeResult.unconfiguredError;
     }
@@ -240,10 +246,25 @@ export class SessionTurnScheduler {
     const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
 
     try {
+      // The previous turn's completion can trigger asynchronous cleanup. Claim this
+      // turn synchronously before yielding to it, including when draining the queue.
+      if (source === "client") {
+        const takeover = this.host.onClientTurnStarting?.();
+        if (takeover) {
+          await takeover;
+          if (!isStillCurrent()) return;
+          runtimeResult = this.host.getRuntimeResult();
+        }
+      }
       await runtimeResult.refreshTurnConfig();
       if (!isStillCurrent()) {
         return;
       }
+      // Session-start hooks can append system context before the first user turn.
+      const startsConversation =
+        turn.displayText !== undefined &&
+        !runtimeResult.restoredFromDisk &&
+        !runtimeResult.runtime.history().some((message) => message.role === "user");
       const prepared = await this.host.prepareUserTurnStart(turn, isStillCurrent);
       if (!prepared || !isStillCurrent()) {
         return;
@@ -251,7 +272,8 @@ export class SessionTurnScheduler {
 
       const presentationSequence = runtimeResult.presentation.append({
         kind: "user",
-        text: turn.text,
+        text: turn.displayText ?? turn.text,
+        ...(startsConversation ? { startsConversation: true as const } : {}),
         explicitWorkspaceFiles: turn.explicitWorkspaceFiles,
         ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
       });
@@ -363,8 +385,10 @@ export class SessionTurnScheduler {
       this.idleTicksWhileActive = 0;
     }
 
+    const beforeDrain = this.generation;
     await this.drainQueue();
     if (
+      this.generation === beforeDrain &&
       !this.isBusy() &&
       !this.hasPendingInput() &&
       runtime.hasPendingBackgroundTaskNotifications()

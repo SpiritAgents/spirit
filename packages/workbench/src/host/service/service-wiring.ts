@@ -3,7 +3,7 @@ import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 
-import { AutomationsTasksController } from "./automations-tasks-controller.js";
+import { TasksController } from "./tasks-controller.js";
 import { BootstrapController } from "./bootstrap-controller.js";
 import { ConversationController } from "./conversation-controller.js";
 import { ExtensionUiTabsController } from "./extension-ui-tabs-controller.js";
@@ -46,7 +46,7 @@ export interface WorkbenchControllers {
   readonly extensionsMcp: ExtensionsMcpController;
   readonly extensionUiTabs: ExtensionUiTabsController;
   readonly gitWorkspace: GitWorkspaceController;
-  readonly automationsTasks: AutomationsTasksController;
+  readonly tasks: TasksController;
   readonly remoteControl: RemoteControlController;
 }
 
@@ -60,7 +60,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
     extensionsMcp: ExtensionsMcpController;
     extensionUiTabs: ExtensionUiTabsController;
     gitWorkspace: GitWorkspaceController;
-    automationsTasks: AutomationsTasksController;
+    tasks: TasksController;
     remoteControl: RemoteControlController;
   };
 
@@ -164,8 +164,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.sessions.runtimeActivationSignature(bundle),
       openSession: (sessionId) => controllers.sessions.openSession(sessionId),
       listSessions: () => controllers.sessions.listSessions(),
-      reloadAutomationSession: (sessionId) =>
-        controllers.sessions.reloadAutomationSession(sessionId),
+      reloadBackgroundSession: (sessionId) =>
+        controllers.sessions.reloadBackgroundSession(sessionId),
     },
 
     conversation: {
@@ -273,31 +273,16 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.gitWorkspace.forgetWorkspaceInDaemon(workspaceRoot),
     },
 
-    automationsTasks: {
-      dreamCollectorStatus: () => controllers.automationsTasks.dreamCollectorStatus(),
-      automationsListCache: () => controllers.automationsTasks.automationsListCache(),
-      startDreamCollectorIfNeeded: () => controllers.automationsTasks.startDreamCollectorIfNeeded(),
+    tasks: {
+      dreamCollectorStatus: () => controllers.tasks.dreamCollectorStatus(),
+      startDreamCollectorIfNeeded: () => controllers.tasks.startDreamCollectorIfNeeded(),
       startDreamCollectorMonitorIfNeeded: () =>
-        controllers.automationsTasks.startDreamCollectorMonitorIfNeeded(),
-      startAutomationSchedulerMonitorIfNeeded: () =>
-        controllers.automationsTasks.startAutomationSchedulerMonitorIfNeeded(),
-      refreshAutomationsListCache: () => controllers.automationsTasks.refreshAutomationsListCache(),
-      emitAutomationUpdate: () => controllers.automationsTasks.emitAutomationUpdate(),
-      validateAutomationTrigger: (request) =>
-        controllers.automationsTasks.validateAutomationTrigger(request),
-      updateAutomationTriggerContribution: (request) =>
-        controllers.automationsTasks.updateAutomationTriggerContribution(request),
-      withAutomationTriggerOverrides: (items) =>
-        controllers.automationsTasks.withAutomationTriggerOverrides(items),
-      applyAutomationTriggerOverrides: () =>
-        controllers.automationsTasks.applyAutomationTriggerOverrides(),
-      abortAutomationTriggerPolls: (ownerId) =>
-        controllers.automationsTasks.abortAutomationTriggerPolls(ownerId),
-      syncTasksWatcher: () => controllers.automationsTasks.syncTasksWatcher(),
+        controllers.tasks.startDreamCollectorMonitorIfNeeded(),
+      syncTasksWatcher: () => controllers.tasks.syncTasksWatcher(),
       evaluateWorkspaceTasksTrust: (reason) =>
-        controllers.automationsTasks.evaluateWorkspaceTasksTrust(reason),
+        controllers.tasks.evaluateWorkspaceTasksTrust(reason),
       applyTasksCapabilityTrustDecision: (waiter, decision) =>
-        controllers.automationsTasks.applyTasksCapabilityTrustDecision(waiter, decision),
+        controllers.tasks.applyTasksCapabilityTrustDecision(waiter, decision),
     },
   };
 
@@ -307,13 +292,13 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
   controllers.providers = new ProvidersConfigController(ctx);
   controllers.extensionsMcp = new ExtensionsMcpController(ctx);
   controllers.extensionUiTabs = new ExtensionUiTabsController(ctx, {
-    resolveExtensionViewFile: (extensionId, viewId) =>
-      controllers.extensionsMcp.resolveExtensionViewFile(extensionId, viewId),
+    resolveExtensionUiAsset: (request) =>
+      controllers.extensionsMcp.resolveExtensionUiAsset(request),
     enableWebExtensionHostCapabilities: () =>
       controllers.extensionsMcp.enableWebExtensionHostCapabilities(),
   });
   controllers.gitWorkspace = new GitWorkspaceController(ctx);
-  controllers.automationsTasks = new AutomationsTasksController(ctx);
+  controllers.tasks = new TasksController(ctx);
   controllers.remoteControl = new RemoteControlController(ctx);
   controllers.bootstrap = new BootstrapController(ctx, {
     lastRelocalizedExtensionsLocale: () =>

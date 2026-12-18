@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list` liste les sessions stockées (ID, dernière activité, titre, espace de travail) ; ajoutez `--json` pour une sortie JSON. `spirit session export <id> --json` affiche la session stockée complète au format JSON ; un préfixe d'ID est accepté lorsqu'il n'est pas ambigu. Voir [Sessions](./agent/sessions.mdx) pour le stockage des sessions.
+
+Utilisez `spirit automation toggle <id> --enable` ou `--disable` pour activer ou suspendre une [automatisation](./customize/automations.mdx). Seules les tâches planifiées peuvent être lancées immédiatement avec `spirit automation run <id>`. Les autres attendent que leur fournisseur émette un nouvel événement.
 
 Voir [Contrôle à distance](./customize/remote-control.mdx) pour appairer et gérer des appareils navigateur distants avec `spirit remote`.

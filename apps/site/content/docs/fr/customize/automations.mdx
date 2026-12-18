@@ -3,18 +3,18 @@ title: Automatisations
 description: Tâches planifiées (horaires, quotidiennes, hebdomadaires) et déclencheurs d'événements fournis par des extensions tels que l'activité GitHub.
 ---
 
-<Callout type="info">Desktop uniquement.</Callout>
+L’extension intégrée **Automatisation** (`built-in/automation`) exécute des tâches d’agent dans un espace de travail selon un calendrier ou en réponse à des événements. Tant que le démon partagé fonctionne, elle vérifie les horaires et les nouveaux événements chaque minute, même si vous fermez la page de gestion.
 
-Les automatisations exécutent automatiquement une tâche d'agent dans un espace de travail sans que vous soyez dans le compositeur.
+Sur Desktop, Web Host, CLI ou ACP, demandez à l’agent de créer une automatisation dans l’espace de travail actuel. L’outil `tools.automation.create_automation` utilise le [modèle de langage secondaire](../config.mdx) que vous avez configuré.
 
 ## Déclencheurs
 
 Les automatisations prennent en charge deux catégories de déclencheurs :
 
 - **Planifications temporelles** (`time`) — `hourly`, `daily` (heure et minute) ou `weekly` (jour de la semaine, heure et minute) en heure locale. Les expressions cron arbitraires ne sont pas prises en charge. Les créneaux échus manqués sont rattrapés après une mise en veille ou un saut d'horloge.
-- **Déclencheurs d'événements fournis par des extensions** (`extension:<source>/<extension>/<trigger>`) — fournis par des extensions activées qui déclarent `automationTriggers`. Par exemple, l'extension intégrée **GitHub** (`extension:built-in/github/activity`) fournit les déclencheurs `pull_request_created` et `issue_created` pour un couple `owner`/`repo` choisi.
+- **Déclencheurs d'événements fournis par des extensions** (`extension:<source>/<extension>/<trigger>`) — fournis par des extensions activées qui déclarent `automation.triggers`. Par exemple, l'extension intégrée **GitHub** (`extension:built-in/github/activity`) fournit les déclencheurs `pull_request_created` et `issue_created` pour un couple `owner`/`repo` choisi.
 
-Pour utiliser un déclencheur d'extension, installez et autorisez d'abord l'extension correspondante (pour GitHub, voir [Intégrations](./integrations.mdx) et [Extensions](./extensions.mdx)). Si cette extension est désactivée, désinstallée ou non autorisée, ses événements ne sont pas proposés dans le menu des déclencheurs, et l'interrogation enregistre une erreur de déclencheur sur les automatisations existantes sans les désactiver.
+Pour utiliser les événements GitHub, activez GitHub dans [Extensions](./extensions.mdx) et [connectez votre compte](./integrations.mdx). Si une connexion est nécessaire, le menu des déclencheurs propose un lien vers l’extension. Désactiver ou désinstaller GitHub retire ses événements du menu. Les automatisations existantes restent activées et signalent une erreur de déclencheur si la vérification échoue.
 
 ## Configuration et stockage
 
@@ -26,8 +26,12 @@ Les champs de définition persistés comprennent :
 - **Modèle et approbations** — `modelRef`, `effort` optionnel, et `approvalLevel` (`default` ou `bypass-approval`)
 - **Déclencheur et statut** — `trigger` (planification temporelle ou déclencheur d'extension `kind`, `config`, `label` et point de contrôle du fournisseur `state`), `enabled`, `lastFiredAtUnixMs` et `triggerError` (dernière erreur d'interrogation du fournisseur)
 
-Chaque entrée de `runs` enregistre `id`, `sessionId` (l'ID de la session de l'exécution, stockée dans la base de données des sessions comme toute autre session), `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Les exécutions encore marquées `running` lorsque l'application se ferme sont marquées `failed` au démarrage suivant.
+Chaque entrée de `runs` enregistre `id`, `sessionId` (l'ID de la session de l'exécution, stockée dans la base de données des sessions comme toute autre session), `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Après une interruption du démon, les exécutions encore marquées `running` passent à `failed` au prochain démarrage de l’extension.
 
-## Portée Desktop et CLI
+## Gérer les automatisations
 
-La vue **Automatisations** sur [Desktop](../desktop.mdx) fournit l'interface de gestion permettant de créer, modifier, activer et inspecter l'historique d'exécutions. L'hôte Workbench Desktop exécute le planificateur en arrière-plan — vérifiant les planifications temporelles et interrogeant les fournisseurs de déclencheurs d'extensions à intervalle d'une minute — et lance les sessions d'automatisation. La CLI ne fournit pas d'interface Automatisations et n'exécute pas le planificateur en arrière-plan.
+Sur [Desktop](../desktop.mdx) et Web Host, ouvrez **Automatisations** dans la barre latérale pour créer, modifier ou supprimer des tâches et consulter l’historique des exécutions.
+
+Dans la [CLI](../cli.mdx), utilisez `/automation list` pour retrouver l’identifiant de la tâche. Activez-la avec `/automation toggle <id> on` ou suspendez-la avec `/automation toggle <id> off`. Seules les tâches planifiées peuvent être lancées immédiatement avec `/automation run <id>`. Les autres attendent que leur fournisseur émette un nouvel événement.
+
+Désactiver **Automatisation** masque la page dans la barre latérale, retire l’outil de création et arrête les exécutions en arrière-plan. Les tâches et leur historique sont conservés. Les autres fonctionnalités de GitHub restent disponibles.

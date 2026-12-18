@@ -167,20 +167,16 @@ export type WorkspaceToolsDockProps = {
   workspaceRoot: string;
   sessionKey?: string;
   extensionsList?: readonly DesktopExtensionListItem[];
-  onExtensionTabRequest?: (request: {
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }) => Promise<unknown>;
+  onExtensionPageRequest?: (
+    request: import("@spiritagent/api/types").DesktopExtensionPageRequest,
+  ) => Promise<unknown>;
   onExtensionTabChrome?: (request: {
     extensionId: string;
     instanceId: string;
     patch: import("@spiritagent/api/types").DesktopExtensionTabChromePatch;
   }) => Promise<void>;
-  subscribeExtensionTabEvents?: (
-    callback: (event: import("@spiritagent/api/types").DesktopExtensionTabEvent) => void,
+  subscribeExtensionPageEvents?: (
+    callback: (event: import("@spiritagent/api/types").DesktopExtensionPageEvent) => void,
   ) => () => void;
   onExtensionWebView?: (
     request: import("@spiritagent/api/types").DesktopExtensionWebViewRequest,
@@ -609,9 +605,9 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   workspaceRoot,
   sessionKey = "",
   extensionsList = [],
-  onExtensionTabRequest,
+  onExtensionPageRequest,
   onExtensionTabChrome,
-  subscribeExtensionTabEvents,
+  subscribeExtensionPageEvents,
   onExtensionWebView,
   subscribeExtensionWebViewEvents,
   listExplorerChildren,
@@ -1230,7 +1226,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     )?.configured
                   }
                   sessionKey={sessionKey}
-                  onRequest={onExtensionTabRequest}
+                  onRequest={onExtensionPageRequest}
                   allowComposerAttachments={entry.extension.requestedCapabilities?.includes(
                     "composer-attachments",
                   )}
@@ -1246,7 +1242,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     else throw new Error("Composer attachment insertion is unavailable.");
                   }}
                   onChrome={onExtensionTabChrome}
-                  subscribeEvents={subscribeExtensionTabEvents}
+                  subscribeEvents={subscribeExtensionPageEvents}
                   onWebView={onExtensionWebView}
                   subscribeWebViewEvents={subscribeExtensionWebViewEvents}
                 />

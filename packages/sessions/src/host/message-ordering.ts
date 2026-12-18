@@ -1,4 +1,5 @@
 import i18n from "@spiritagent/i18n/host";
+import { VALID_LANGUAGES } from "@spiritagent/i18n/ui-locale";
 import type {
   LlmMessageContent,
   RuntimePendingApproval,
@@ -34,7 +35,6 @@ import {
   parseDiagnosticsPathsFromRequest,
 } from "../lib/diagnostics-path-display.js";
 import { todoWriteSummaryDetail, type TodoDisplayItem } from "../lib/todo-tool-display.js";
-import { createAutomationTitleFromLazyArguments } from "../lib/lazy-built-in-tool-display.js";
 import {
   isLivePendingReasoningAux,
   isSubagentStatusSurfaceText,
@@ -174,6 +174,10 @@ export function reasonForShellTool(toolName: string, request: unknown): string |
 export interface ToolCallSummaryCopy {
   headline: string;
   headlineDetail?: string;
+  resultDetail?: string;
+  mcpToolAction?: NonNullable<ToolBlockSnapshot["mcpToolAction"]>;
+  mcpToolDetails?: Record<string, string>;
+  argsExcerpt?: string;
 }
 
 export type ToolCallSummaryOptions = {
@@ -244,13 +248,6 @@ export function toolCallSummaryCopyForRequest(
       return {
         headline: i18n.t("tool.renameThread", tOpts),
         ...(title ? { headlineDetail: truncateSummaryDetail(title) } : {}),
-      };
-    }
-    case "create_automation": {
-      const title = createAutomationTitleFromLazyArguments(record) ?? "";
-      return {
-        headline: i18n.t("tool.create", tOpts),
-        headlineDetail: truncateSummaryDetail(title || "automation"),
       };
     }
     case "apply_patch": {
@@ -453,6 +450,56 @@ function resolveToolSummaryRequest(toolName: string, request: unknown): unknown 
   return previewRequestFromStreamingArguments(gatewayName, record.argumentsJson);
 }
 
+function isMcpToolAction(value: unknown): value is NonNullable<ToolBlockSnapshot["mcpToolAction"]> {
+  return value === "create" || value === "edit" || value === "delete";
+}
+
+function normalizeMcpToolDetails(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const details: Record<string, string> = {};
+  for (const locale of VALID_LANGUAGES) {
+    if (!Object.hasOwn(value, locale)) continue;
+    const text = (value as Record<string, unknown>)[locale];
+    if (typeof text === "string" && text.length <= 320 && text.trim())
+      details[locale] = text.trim();
+  }
+  return Object.keys(details).length ? details : undefined;
+}
+
+/** Only the gateway envelope carries trusted presentation fields. */
+function mcpCardSummary(
+  request: unknown,
+  resolved: unknown,
+  phase: ToolBlockSnapshot["phase"],
+): ToolCallSummaryCopy | undefined {
+  if (!request || typeof request !== "object" || !resolved || typeof resolved !== "object") {
+    return undefined;
+  }
+  const gateway = request as Record<string, unknown>;
+  if (
+    gateway.kind !== "lazyToolGateway" ||
+    gateway.name !== "tool_call" ||
+    typeof gateway.argumentsJson !== "string" ||
+    (resolved as Record<string, unknown>).provider !== "mcp"
+  )
+    return undefined;
+  const card = gateway.mcpToolCard;
+  if (!card || typeof card !== "object") return undefined;
+  const { action, title, detail, localizedDetails } = card as Record<string, unknown>;
+  if (!isMcpToolAction(action)) return undefined;
+  if (typeof title !== "string" || !title.trim()) return undefined;
+  const context = phaseToVerbContext(phase);
+  const mcpToolDetails = normalizeMcpToolDetails(localizedDetails);
+  return {
+    mcpToolAction: action,
+    ...(mcpToolDetails ? { mcpToolDetails } : {}),
+    headline: i18n.t(`tool.${action}`, context ? { context } : {}),
+    headlineDetail: truncateSummaryDetail(title),
+    ...(typeof detail === "string" && detail.trim() ? { resultDetail: detail.trim() } : {}),
+    argsExcerpt: JSON.stringify(resolved, null, 2),
+  };
+}
+
 export function toolCallSummaryForPhase(
   phase: ToolBlockSnapshot["phase"],
   toolName: string,
@@ -464,6 +511,10 @@ export function toolCallSummaryForPhase(
   }
 
   const summaryRequest = resolveToolSummaryRequest(toolName, request);
+  if (toolName === "tool_call") {
+    const card = mcpCardSummary(request, summaryRequest, phase);
+    if (card) return card;
+  }
   const custom = toolCallSummaryCopyForRequest(toolName, summaryRequest, phase, options);
   if (custom) {
     return custom;
@@ -475,13 +526,21 @@ export function toolCallSummaryForPhase(
 export function applyToolCallSummaryCopy(
   tool: ToolBlockSnapshot,
   summary: ToolCallSummaryCopy,
+  mcpToolResultDetail?: string,
 ): ToolBlockSnapshot {
   const headlineDetail = summary.headlineDetail?.trim();
+  const resultDetail =
+    summary.resultDetail ??
+    (summary.mcpToolAction && tool.phase === "succeeded" ? mcpToolResultDetail?.trim() : undefined);
   const { headlineDetail: _previousDetail, ...rest } = tool;
   return {
     ...rest,
     headline: summary.headline,
     ...(headlineDetail ? { headlineDetail } : {}),
+    ...(resultDetail ? { resultDetail } : {}),
+    ...(summary.mcpToolAction ? { mcpToolAction: summary.mcpToolAction } : {}),
+    ...(summary.mcpToolDetails ? { mcpToolDetails: summary.mcpToolDetails } : {}),
+    ...(summary.argsExcerpt ? { argsExcerpt: summary.argsExcerpt } : {}),
   };
 }
 
@@ -660,7 +719,16 @@ export function normalizeToolBlockSnapshot(
   const lspWriteDiagnostics = normalizeLspWriteDiagnosticsSnapshot(tool.lspWriteDiagnostics);
   const todoWriteBeforeTodos = normalizeTodoWriteBeforeTodosSnapshot(tool.todoWriteBeforeTodos);
   const mcpApp = normalizeMcpAppSnapshot(tool.mcpApp);
-  const { mcpApp: _discardMcpApp, ...restTool } = tool;
+  const {
+    mcpApp: _discardMcpApp,
+    mcpToolAction,
+    mcpToolDetails: storedDetails,
+    ...restTool
+  } = tool;
+  const mcpToolDetails =
+    toolName === "tool_call" && isMcpToolAction(mcpToolAction)
+      ? normalizeMcpToolDetails(storedDetails)
+      : undefined;
 
   return {
     ...restTool,
@@ -675,6 +743,8 @@ export function normalizeToolBlockSnapshot(
     ...(videoPaths && videoPaths.length > 0 ? { videoPaths } : {}),
     ...(lspWriteDiagnostics ? { lspWriteDiagnostics } : {}),
     ...(todoWriteBeforeTodos ? { todoWriteBeforeTodos } : {}),
+    ...(toolName === "tool_call" && isMcpToolAction(mcpToolAction) ? { mcpToolAction } : {}),
+    ...(mcpToolDetails ? { mcpToolDetails } : {}),
     ...(mcpApp ? { mcpApp } : {}),
   };
 }

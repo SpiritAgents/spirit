@@ -25,7 +25,6 @@ import type {
   DesktopWebHostConfigUpdate,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
-import type { AutomationTriggerPollTarget } from "@spiritagent/automations/trigger-provider";
 import { SpiritConfigSchemaError, type ModelRef } from "@spiritagent/config";
 import {
   validateModelProfileOverride,
@@ -1348,35 +1347,6 @@ export function parseHostExtensionEvent(raw: unknown, field = "event"): HostExte
     type: type as HostExtensionActivationEventName,
     ...(detail !== undefined ? { detail } : {}),
   };
-}
-
-export function parseAutomationTriggerPollTargets(
-  raw: unknown,
-  field = "triggers",
-): AutomationTriggerPollTarget[] {
-  if (raw === undefined || raw === null) {
-    return [];
-  }
-  if (!Array.isArray(raw)) {
-    throw new JsonRpcInvalidParamsError(`invalid ${field}: expected array`);
-  }
-  return raw.map((entry, index) => {
-    const itemField = `${field}[${index}]`;
-    const obj = requirePlainRecord(entry, itemField);
-    const automationId = requireStringField(obj, "automationId", `${itemField}.automationId`, {
-      nonEmpty: true,
-    });
-    const config = requireJsonObject(obj["config"], `${itemField}.config`);
-    const state =
-      obj["state"] !== undefined
-        ? requireJsonObject(obj["state"], `${itemField}.state`)
-        : undefined;
-    return {
-      automationId,
-      config,
-      ...(state !== undefined ? { state } : {}),
-    };
-  });
 }
 
 export function parseSaveHookEntryRequest(raw: unknown, field = "request"): SaveHookEntryRequest {

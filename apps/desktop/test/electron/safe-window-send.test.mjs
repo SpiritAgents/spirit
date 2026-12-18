@@ -52,11 +52,10 @@ test("host broadcasts reach healthy windows beyond a crashed renderer or broken 
   registerHostEventSubscriptions({
     desktopHostService: {
       subscribeDesktopDreamUpdates: subscribe("dream"),
-      subscribeDesktopAutomationsUpdates: subscribe("automations"),
       subscribeDesktopTasksUpdates: subscribe("tasks"),
       subscribeDesktopSessionListUpdates: subscribe("sessions"),
       subscribeDesktopWorkspaceToolTabsUpdates: subscribe("tabs"),
-      subscribeDesktopExtensionTabEvents: subscribe("extTab"),
+      subscribeDesktopExtensionPageEvents: subscribe("extTab"),
       subscribeDesktopExtensionWebViewEvents: subscribe("extWebView"),
     },
     runtimeState: { registerSubscription() {}, lastLivePushByWebContents: new WeakMap() },
@@ -64,23 +63,23 @@ test("host broadcasts reach healthy windows beyond a crashed renderer or broken 
   });
 
   callbacks.dream({});
-  callbacks.automations({});
   callbacks.tasks([{ id: "t1" }]);
+  callbacks.extTab({ kind: "page", extensionId: "demo/notes", event: "changed" });
   for (const windowId of ["main", "window-2", "window-3"]) {
     callbacks.tabs(windowId, { tabs: [] });
-    callbacks.extTab({ windowId, event: "tab" });
+    callbacks.extTab({ kind: "tab", windowId, event: "tab" });
     callbacks.extWebView({ windowId, event: "webview" });
   }
 
   const broadcasts = [
     "desktop:dream-updated",
-    "desktop:automations-updated",
     "desktop:tasks-updated",
+    "desktop:extension-page-event",
   ];
   assert.deepEqual(main.channels, [
     ...broadcasts,
     "desktop:workspace-tool-tabs-updated",
-    "desktop:extension-tab-event",
+    "desktop:extension-page-event",
     "desktop:extension-web-view-event",
   ]);
   assert.deepEqual(crashed.channels, []);

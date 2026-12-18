@@ -45,6 +45,10 @@
       "types": "./dist/icons/chevron-up.d.ts",
       "default": "./dist/icons/chevron-up.js"
     },
+    "./clock": {
+      "types": "./dist/icons/clock.d.ts",
+      "default": "./dist/icons/clock.js"
+    },
     "./compose": {
       "types": "./dist/icons/compose.d.ts",
       "default": "./dist/icons/compose.js"

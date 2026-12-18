@@ -25,6 +25,8 @@ import {
   type SessionTaskResult,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
+import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
+import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import { deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
 import type {
   DesktopExtensionMoveSessionWorkspaceResult,
@@ -53,7 +55,13 @@ import type {
   WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import {
+  emptyModelRef,
+  isEmptyModelRef,
+  modelRefKey,
+  modelRefsEqual,
+  type ModelRef,
+} from "@spiritagent/config";
 import {
   applyWorkspaceCapabilityTrustDecision,
   canonicalizeWorkspaceRoot,
@@ -62,6 +70,7 @@ import {
   computeWorkspaceHooksContentHash,
   evaluateWorkspaceHooksTrustGate,
   loadHooksConfig,
+  type WorkspaceCapabilityTrustReply,
 } from "@spiritagent/hooks";
 import {
   applyWorkspaceMcpTrustDecision,
@@ -88,6 +97,7 @@ import {
   type ServerSessionKind,
 } from "./runtime-factory.js";
 import { collectHostedMcpServerTargets } from "@spiritagent/extensions";
+import { BackgroundSessions } from "./background-sessions.js";
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
@@ -129,10 +139,12 @@ export type SessionLifecycleEvent =
     }
   | {
       kind: "approval-requested";
+      sessionId?: string;
       requestId?: string;
     }
   | {
       kind: "questions-requested";
+      sessionId?: string;
       requestId?: string;
     }
   | {
@@ -161,6 +173,7 @@ export interface ServerSessionInfo {
   restoredFromDisk: boolean;
   initialized?: boolean;
   webFetchEnabled?: boolean;
+  configLocked?: boolean;
 }
 
 export type WorkspaceCapabilityTrustRequestPayload = WorkspaceCapabilityTrustRequest;
@@ -184,11 +197,6 @@ export interface SessionWorkspaceTrustOutcome {
   untrustedCapabilitiesSkipped: boolean;
 }
 
-interface WorkspaceCapabilityTrustReply {
-  decision: WorkspaceCapabilityTrustDecision;
-  synthetic?: boolean;
-}
-
 interface PendingTrustRequest {
   /** Session the prompt was routed to (parent/root session for subagents). */
   sessionId: string;
@@ -201,16 +209,21 @@ interface PendingTrustRequest {
 interface ServerSession {
   info: ServerSessionInfo;
   runtimeResult: ServerRuntimeResult;
+  /** A background run owns runtimes it opened, including work detached by the child. */
+  backgroundParentId?: string;
   agentWriter?: {
     ownerSessionId: string;
+    mcpAccessGrants: McpAccessGrants;
     toolCallId: string;
     context: SessionTaskContext;
     blocked: boolean;
+    cancelled?: boolean;
   };
   /** Single writer for active foreground turn state, queue, and turn lifecycle transitions. */
   turns: SessionTurnScheduler;
   pump: NodeJS.Timeout;
   polling: boolean;
+  cancellingBackgroundWork?: boolean;
   closing: boolean;
   operations: Promise<void>;
   /** Skills activated out-of-turn (slash); consumed by the next turn. */
@@ -298,6 +311,8 @@ export interface SessionManagerCallbacks {
   ) => void;
   /** Broadcast when a non-subagent session changes workspace. */
   broadcastSessionWorkspaceChanged?: (params: SessionWorkspaceChangedParams) => void;
+  keepAlive?: () => () => void;
+  onBackgroundSessionChanged?: (sessionId: string, running: boolean) => void;
   broadcastWorkspacesChanged?: (workspaces: WorkspaceCatalogEntry[]) => void;
   /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
   extensionRuntime?: DaemonExtensionRuntime;
@@ -424,6 +439,7 @@ export class SessionManager {
   private readonly sessions = new Map<string, ServerSession>();
   private readonly attachments = new Map<string, Set<string>>();
   private noClientsRemaining = false;
+  private readonly backgroundSessions: BackgroundSessions;
   private readonly unattendedInputs = new Set<string>();
   private readonly pendingTrustRequests = new Map<string, PendingTrustRequest>();
   private readonly titleService: SessionTitleService;
@@ -507,7 +523,33 @@ export class SessionManager {
         : {}),
       ...(callbacks.log ? { log: callbacks.log } : {}),
     });
+    this.backgroundSessions = new BackgroundSessions({
+      sessions: this,
+      exists: (id) =>
+        this.sessions.has(id) || this.creatingBySessionId.has(id) || !!this.store.getSession(id),
+      keepAlive: () => callbacks.keepAlive?.() ?? (() => {}),
+      changed: (sessionId, running) => callbacks.onBackgroundSessionChanged?.(sessionId, running),
+      hasPendingWork: (sessionId) => this.hasPendingWork(sessionId),
+      release: (sessionId, cancelled) => this.releaseBackgroundSession(sessionId, cancelled),
+    });
     this.extensionHostBridge.setDomainHost({
+      background: this.backgroundSessions,
+      storage: { getDataDirectory: () => this.spiritDataDir },
+      models: {
+        getDefault: async (role) => {
+          const config = await this.providerRuntime.readExtensionConfigOrEmpty();
+          const profile =
+            role === "secondary"
+              ? resolveSecondaryLanguageModelProfile({
+                  ...config,
+                  activeModel: config.activeModel ?? emptyModelRef(),
+                })?.profile
+              : resolveModelProfile(config, config.activeModel);
+          return profile
+            ? { modelRef: profile.ref, ...(profile.effort ? { effort: profile.effort } : {}) }
+            : undefined;
+        },
+      },
       workspaces: {
         list: () => this.workspaceCatalog.list(),
         onChange: (listener) => this.workspaceCatalog.onChange(listener),
@@ -524,6 +566,8 @@ export class SessionManager {
   private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
   private readonly sessionLifecycleListeners = new Map<string, Set<SessionLifecycleListener>>();
   private extensionsReadyPromise: Promise<void> | undefined;
+  private readonly extensionLifecycle = new AbortController();
+  private readonly extensionOperations = new Set<Promise<void>>();
 
   watchSessionLifecycle(sessionId: string, listener: SessionLifecycleListener): () => void {
     let listeners = this.sessionLifecycleListeners.get(sessionId);
@@ -560,6 +604,47 @@ export class SessionManager {
     }
   }
 
+  /** Stored origins describe history. Only live delegation or work it started owns a policy. */
+  private backgroundOwner(sessionId: string): string | undefined {
+    let current: string | undefined = sessionId;
+    const visited = new Set<string>();
+    while (current && !visited.has(current)) {
+      if (this.backgroundSessions.has(current)) return current;
+      visited.add(current);
+      const session = this.sessions.get(current);
+      current = session?.agentWriter?.ownerSessionId ?? session?.backgroundParentId;
+    }
+    return undefined;
+  }
+
+  private sessionMcpService(
+    sessionId: string,
+    workspaceRoot: string,
+    hostKind: ServerClientKind,
+    includeWorkspace: boolean,
+    owner = this.backgroundOwner(sessionId),
+  ) {
+    // A run may temporarily trust a workspace config. Never put its servers into the
+    // shared service, even if the run and an interactive client use the same host kind.
+    const trust = owner
+      ? {
+          sessionId,
+          contentHash: () => {
+            // Discovery starts before a new or restored session is registered.
+            const active = this.sessions.has(sessionId) ? this.backgroundOwner(sessionId) : owner;
+            return active
+              ? this.backgroundSessions.mcpGrants(active)?.get(path.resolve(workspaceRoot))
+              : undefined;
+          },
+        }
+      : undefined;
+    return this.mcpRegistry.forWorkspace(workspaceRoot, {
+      enableMcpApps: supportsMcpAppsForHostKind(hostKind),
+      includeWorkspace,
+      ...(trust ? { trust } : {}),
+    });
+  }
+
   /** Seeds built-ins and registers extension-hosted MCP targets once; coalesces concurrent callers. */
   ensureExtensionsReady(): Promise<void> {
     if (!this.extensionsReadyPromise) {
@@ -574,28 +659,82 @@ export class SessionManager {
     return this.extensionsReadyPromise;
   }
 
+  private async trackExtensionOperation(run: () => Promise<void>): Promise<void> {
+    if (this.extensionLifecycle.signal.aborted) return;
+    const operation = run();
+    this.extensionOperations.add(operation);
+    try {
+      await operation;
+    } finally {
+      this.extensionOperations.delete(operation);
+    }
+  }
+
+  /** Startup extensions must be live with no renderer or foreground session attached. */
+  startExtensions(): Promise<void> {
+    return this.trackExtensionOperation(async () => {
+      await this.ensureExtensionsReady();
+      await this.activateStartupExtensions();
+    });
+  }
+
+  private async activateStartupExtensions(): Promise<void> {
+    const { signal } = this.extensionLifecycle;
+    if (signal.aborted) return;
+    const manager = this.extensionRuntime.manager;
+    const installed = await manager.list();
+    for (const item of installed) {
+      if (signal.aborted) return;
+      if (
+        !item.enabled ||
+        !item.manifest.main ||
+        !item.manifest.activationEvents?.includes("onStartup")
+      )
+        continue;
+      try {
+        await manager.run({
+          id: item.id,
+          host: this.extensionHostBridge.createHostProxy(item.id),
+          logger: console,
+          signal,
+        });
+      } catch (error) {
+        if (signal.aborted) return;
+        this.callbacks.log?.(
+          `[extension:${item.id}] startup failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
   /** Serves all enabled `extension`-transport MCP servers directly in Daemon with reverse-RPC host proxies. */
-  async refreshHostedMcpServers(): Promise<void> {
-    await this.extensionRuntime.ensureSeeded();
-    const installed = await this.extensionRuntime.manager.list();
-    const isProviderInstanceConfigured =
-      await this.providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
-    const targets = collectHostedMcpServerTargets(installed, { isProviderInstanceConfigured });
-    this.extensionMcpHub.setLocalTargets(targets, async (target) => {
-      const server = await this.extensionRuntime.manager.createMcpServer({
-        extensionId: target.extensionId,
-        server: target.server,
-        host: this.extensionHostBridge.createHostProxy(target.extensionId),
-        providerInstances: this.providerRuntime.registry.createExtensionProviderAccessor(
-          target.extensionId,
-          () => this.providerRuntime.readExtensionConfigOrEmpty(),
-        ),
-        logger: console,
+  refreshHostedMcpServers(): Promise<void> {
+    return this.trackExtensionOperation(async () => {
+      const { signal } = this.extensionLifecycle;
+      await this.extensionRuntime.ensureSeeded();
+      if (signal.aborted) return;
+      const installed = await this.extensionRuntime.manager.list();
+      if (signal.aborted) return;
+      const isProviderInstanceConfigured =
+        await this.providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
+      if (signal.aborted) return;
+      const targets = collectHostedMcpServerTargets(installed, { isProviderInstanceConfigured });
+      this.extensionMcpHub.setLocalTargets(targets, async (target) => {
+        const server = await this.extensionRuntime.manager.createMcpServer({
+          extensionId: target.extensionId,
+          server: target.server,
+          host: this.extensionHostBridge.createHostProxy(target.extensionId),
+          providerInstances: this.providerRuntime.registry.createExtensionProviderAccessor(
+            target.extensionId,
+            () => this.providerRuntime.readExtensionConfigOrEmpty(),
+          ),
+          logger: console,
+        });
+        return {
+          connect: (transport) => server.connect(transport),
+          close: () => server.close(),
+        };
       });
-      return {
-        connect: (transport) => server.connect(transport),
-        close: () => server.close(),
-      };
     });
   }
 
@@ -632,7 +771,13 @@ export class SessionManager {
         throw new Error("The stored session belongs to a different workspace.");
       }
       // A draft holds nothing bound to its workspace; opening it elsewhere starts it there.
-      if (!moved || live.turns.isTurnActive() || live.runtimeResult.isInitialized()) {
+      if (
+        !moved ||
+        live.turns.isTurnActive() ||
+        live.runtimeResult.isInitialized() ||
+        this.backgroundSessions.has(sessionId) ||
+        live.agentWriter
+      ) {
         return this.projectInfo(live);
       }
       await this.destroySession(sessionId);
@@ -643,6 +788,7 @@ export class SessionManager {
   private async createSessionInner(
     params: CreateSessionParams,
     requireExisting = false,
+    backgroundOwner?: string,
   ): Promise<ServerSessionInfo> {
     const sessionId = params.sessionId?.trim() || createSessionId();
     if (params.sessionKind !== "dream-collector") {
@@ -676,10 +822,13 @@ export class SessionManager {
             providerRuntime: this.providerRuntime,
           }
         : {
-            mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
-              enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
-              includeWorkspace: includeWorkspaceMcp,
-            }),
+            mcpService: this.sessionMcpService(
+              sessionId,
+              params.workspaceRoot,
+              params.hostKind,
+              includeWorkspaceMcp,
+              backgroundOwner,
+            ),
             extensionRuntime: this.extensionRuntime,
             providerRuntime: this.providerRuntime,
             extensionHostBridge: this.extensionHostBridge,
@@ -696,12 +845,14 @@ export class SessionManager {
       basicInfoHost: resolveBasicInfoHost(params),
       onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
       onFileChange: (change) => this.recordFileChange(sessionId, change),
-      requestWorkspaceCapabilityTrust: async (request) =>
-        (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
+      requestWorkspaceCapabilityTrust: (request) =>
+        this.requestWorkspaceCapabilityTrust(sessionId, request),
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
+    }).catch(async (error: unknown) => {
+      await this.mcpRegistry.disposeSession(sessionId);
+      throw error;
     });
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
-    this.attachMcpAccessGrants(sessionId, runtimeResult);
 
     const subagentOrigin = runtimeResult.origin?.subagentOrigin;
     const info: ServerSessionInfo = {
@@ -730,6 +881,7 @@ export class SessionManager {
     const session: ServerSession = {
       info,
       runtimeResult,
+      ...(backgroundOwner ? { backgroundParentId: backgroundOwner } : {}),
       turns: this.createTurnScheduler(sessionId, () => session),
       pump: setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS),
       polling: false,
@@ -752,6 +904,7 @@ export class SessionManager {
     };
     session.pump.unref();
     this.sessions.set(sessionId, session);
+    this.bindSessionAccess(session, runtimeResult);
     return { ...info };
   }
 
@@ -763,6 +916,18 @@ export class SessionManager {
       getRuntimeResult: () => getSession().runtimeResult,
       serialize: (action, allowClosing) =>
         this.serializeSession(getSession(), action, allowClosing),
+      onClientTurnStarting: () => {
+        const session = getSession();
+        if (
+          this.backgroundSessions.takeOver(sessionId) ||
+          session.backgroundParentId ||
+          session.agentWriter
+        ) {
+          delete session.agentWriter;
+          delete session.backgroundParentId;
+          return this.restoreSessionBindings(session);
+        }
+      },
       prepareUserTurnStart: async (turn, isStillCurrent) => {
         const session = getSession();
         if (session.info.sessionKind !== "dream-collector") {
@@ -889,30 +1054,46 @@ export class SessionManager {
     const inheritedModel = request.sessionId
       ? undefined
       : (selectedModel ?? parent.createParams.modelRef ?? activeModelFallback);
+    const backgroundOwner = this.backgroundOwner(parentSessionId);
     const target = request.sessionId
-      ? await this.resumeSession(request.sessionId, parent.info.workspaceRoot, parent.info.hostKind)
-      : await this.createSession({
-          workspaceRoot: parent.info.workspaceRoot,
-          hostKind: parent.info.hostKind,
-          sessionKind: "subagent",
-          origin: {
-            subagentOrigin: { parentSessionId, parentToolCallId: request.parentToolCallId },
+      ? await this.resumeSession(
+          request.sessionId,
+          parent.info.workspaceRoot,
+          parent.info.hostKind,
+          backgroundOwner,
+        )
+      : await this.createSessionInner(
+          {
+            workspaceRoot: parent.info.workspaceRoot,
+            hostKind: parent.info.hostKind,
+            sessionKind: "subagent",
+            origin: {
+              subagentOrigin: { parentSessionId, parentToolCallId: request.parentToolCallId },
+            },
+            ...(inheritedModel && !isEmptyModelRef(inheritedModel)
+              ? { modelRef: inheritedModel }
+              : {}),
+            ...(!selectedModel && parent.createParams.effort !== undefined
+              ? { effort: parent.createParams.effort }
+              : {}),
+            approvalLevel: parent.info.approvalLevel,
+            ...(parent.createParams.hostUiPromptSection
+              ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
+              : {}),
+            ...(parent.createParams.basicInfoHost
+              ? { basicInfoHost: parent.createParams.basicInfoHost }
+              : {}),
           },
-          ...(inheritedModel && !isEmptyModelRef(inheritedModel)
-            ? { modelRef: inheritedModel }
-            : {}),
-          ...(!selectedModel && parent.createParams.effort !== undefined
-            ? { effort: parent.createParams.effort }
-            : {}),
-          approvalLevel: parent.info.approvalLevel,
-          ...(parent.createParams.hostUiPromptSection
-            ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
-            : {}),
-          ...(parent.createParams.basicInfoHost
-            ? { basicInfoHost: parent.createParams.basicInfoHost }
-            : {}),
-        });
+          false,
+          backgroundOwner,
+        );
     const targetSession = this.requireSession(target.sessionId);
+    if (
+      this.backgroundSessions.has(target.sessionId) ||
+      (targetSession.backgroundParentId && targetSession.backgroundParentId !== backgroundOwner)
+    ) {
+      throw new Error("The target session is running a background turn.");
+    }
     const links = this.nativeSubagentLinks.get(target.sessionId) ?? new Map();
     const initialTitle =
       targetSession.info.title?.trim() || request.prompt.trim().slice(0, 72) || "SubAgent";
@@ -954,19 +1135,27 @@ export class SessionManager {
     }
     const writer: NonNullable<ServerSession["agentWriter"]> = {
       ownerSessionId: parentSessionId,
+      mcpAccessGrants: this.sessionMcpAccessGrants(parentSessionId),
       toolCallId: request.parentToolCallId,
       context: request.context,
       blocked: false,
     };
     targetSession.agentWriter = writer;
+    const assertWriter = () => {
+      request.context.signal.throwIfAborted();
+      if (writer.cancelled || targetSession.agentWriter !== writer) {
+        throw new Error("The delegated turn was cancelled.");
+      }
+    };
     const cancel = () => {
       const target = this.sessions.get(targetSession.info.sessionId);
-      if (target && !target.closing)
+      if (target?.agentWriter === writer && !target.closing)
         this.abort(target.info.sessionId, { preserveAgentWriter: true });
     };
     request.context.signal.addEventListener("abort", cancel, { once: true });
     let completion: Promise<{ text: string; failed: boolean }> | undefined;
     try {
+      assertWriter();
       const transcript = resolveSessionTranscriptFilePath(this.spiritDataDir, target.sessionId);
       if (targetSession.turns.isBusy()) {
         this.abort(target.sessionId, { preserveAgentWriter: true });
@@ -975,11 +1164,14 @@ export class SessionManager {
       if (request.sessionId && selectedModel) {
         const storedModel = targetSession.createParams.modelRef;
         if (!storedModel || !modelRefsEqual(storedModel, selectedModel)) {
-          await this.replaceConfig(target.sessionId, selectedModel);
+          await this.replaceSessionConfig(targetSession, selectedModel, writer);
         }
       }
       const effectiveModel = targetSession.createParams.modelRef ?? activeModelFallback;
       await this.serializeSession(targetSession, async () => {
+        assertWriter();
+        if (backgroundOwner) await this.syncSessionMcpService(targetSession);
+        this.bindSessionAccess(targetSession, targetSession.runtimeResult);
         if (request.worktree) {
           await this.setSessionWorktree(target.sessionId, {
             task: request.prompt,
@@ -1008,13 +1200,17 @@ export class SessionManager {
             ? { worktreeBranch: targetSession.info.worktreeBranch }
             : {}),
         });
+        assertWriter();
         completion = this.waitForAgentTurn(target.sessionId);
-        await targetSession.turns.startUserTurn({
-          text: request.prompt,
-          explicitImages: [],
-          explicitWorkspaceFiles: [],
-          activeSkills: [],
-        });
+        await targetSession.turns.startUserTurn(
+          {
+            text: request.prompt,
+            explicitImages: [],
+            explicitWorkspaceFiles: [],
+            activeSkills: [],
+          },
+          "agent",
+        );
       });
       const result = await completion!;
       const completedAtUnixMs = Date.now();
@@ -1066,8 +1262,50 @@ export class SessionManager {
       throw error;
     } finally {
       request.context.signal.removeEventListener("abort", cancel);
-      if (targetSession.agentWriter === writer) delete targetSession.agentWriter;
+      if (targetSession.agentWriter === writer && !targetSession.closing) {
+        delete targetSession.agentWriter;
+        if (targetSession.backgroundParentId) {
+          if (!this.hasPendingWork(target.sessionId)) {
+            await this.releaseOwnedSession(targetSession, false);
+          }
+        } else {
+          await this.serializeSession(targetSession, async () => {
+            if (!targetSession.agentWriter) await this.restoreSessionBindings(targetSession);
+          });
+        }
+      }
     }
+  }
+
+  /** Workspace discovery, tool execution and prompt assembly share the same service. */
+  private async syncSessionMcpService(session: ServerSession): Promise<void> {
+    const { sessionId, workspaceRoot, hostKind } = session.info;
+    const owner = this.backgroundOwner(sessionId);
+    const service = this.sessionMcpService(
+      sessionId,
+      workspaceRoot,
+      hostKind,
+      session.includeWorkspaceMcp,
+      owner,
+    );
+    if (session.runtimeResult.mcpService === service) return;
+    session.runtimeResult = await this.reconfigureSessionWorkspace(session, workspaceRoot, {
+      includeWorkspaceScope: session.includeWorkspaceScope,
+      ...(session.allowWorkspaceHooks !== undefined
+        ? { allowWorkspaceHooks: session.allowWorkspaceHooks }
+        : {}),
+      includeWorkspaceMcp: session.includeWorkspaceMcp,
+    });
+    if (!owner) await this.mcpRegistry.disposeSession(sessionId);
+  }
+
+  private async restoreSessionBindings(session: ServerSession): Promise<void> {
+    const previous = session.runtimeResult.approvalLevelSnapshot();
+    this.bindSessionAccess(session, session.runtimeResult);
+    if (session.runtimeResult.approvalLevelSnapshot() !== previous) {
+      await session.runtimeResult.persist();
+    }
+    await this.syncSessionMcpService(session);
   }
 
   async setSessionWorktree(
@@ -1418,10 +1656,12 @@ export class SessionManager {
         ? false
         : (options.includeWorkspaceMcp ?? includeWorkspaceScope);
     const lastInputTokens = current.lastInputTokens();
-    const mcpService = this.mcpRegistry.forWorkspace(workspaceRoot, {
-      enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
-      includeWorkspace: includeWorkspaceMcp,
-    });
+    const mcpService = this.sessionMcpService(
+      session.info.sessionId,
+      workspaceRoot,
+      session.createParams.hostKind,
+      includeWorkspaceMcp,
+    );
     const fresh = await current.reconfigure(
       {
         workspaceRoot,
@@ -1452,8 +1692,8 @@ export class SessionManager {
         onEvent: (event, sequence) =>
           this.handleRuntimeEvent(session.info.sessionId, event, sequence),
         onFileChange: (change) => this.recordFileChange(session.info.sessionId, change),
-        requestWorkspaceCapabilityTrust: async (request) =>
-          (await this.requestWorkspaceCapabilityTrust(session.info.sessionId, request)).decision,
+        requestWorkspaceCapabilityTrust: (request) =>
+          this.requestWorkspaceCapabilityTrust(session.info.sessionId, request),
         ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
       },
       {
@@ -1465,7 +1705,7 @@ export class SessionManager {
     session.allowWorkspaceHooks = allowWorkspaceHooks;
     session.includeWorkspaceMcp = includeWorkspaceMcp;
     this.attachDesktopMcpUiOpener(session.info.sessionId, fresh, session.createParams.hostKind);
-    this.attachMcpAccessGrants(session.info.sessionId, fresh);
+    this.bindSessionAccess(session, fresh);
     return fresh;
   }
 
@@ -1473,6 +1713,7 @@ export class SessionManager {
     sessionId: string,
     workspaceRoot: string,
     hostKind: ServerClientKind = "desktop",
+    backgroundOwner?: string,
   ): Promise<ServerSessionInfo> {
     const trimmed = sessionId.trim();
     if (!trimmed) throw new Error("missing sessionId");
@@ -1489,6 +1730,7 @@ export class SessionManager {
         ...(saved?.modelRef ? { modelRef: saved.modelRef } : {}),
       },
       true,
+      backgroundOwner,
     );
   }
 
@@ -1527,7 +1769,7 @@ export class SessionManager {
     if (wasAttached) {
       this.cancelPendingTrustRequests((pending) => pending.sessionId === sessionId);
     }
-    if (options.closeIfUnattached === true) {
+    if (options.closeIfUnattached === true && !this.backgroundOwner(sessionId)) {
       const live = this.sessions.get(sessionId);
       if (live && !live.closing) {
         // An unattached caller cleaning up after a failed attach must never destroy
@@ -1551,6 +1793,70 @@ export class SessionManager {
     return session.runtimeResult.runtime
       .backgroundTaskRecords()
       .some((task) => !isBackgroundTaskTerminal(task.status));
+  }
+
+  private hasPendingWork(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    return (
+      !!session &&
+      (session.turns.isBusy() ||
+        session.turns.queuedCount() > 0 ||
+        this.hasActiveBackgroundTasks(sessionId) ||
+        session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications() ||
+        this.backgroundChildren(sessionId).length > 0)
+    );
+  }
+
+  private backgroundChildren(sessionId: string): ServerSession[] {
+    return [...this.sessions.values()].filter(
+      (session) => session.backgroundParentId === sessionId,
+    );
+  }
+
+  private async releaseBackgroundSession(sessionId: string, cancelled: boolean): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    try {
+      if (session && !session.closing) await this.releaseOwnedSession(session, cancelled);
+    } finally {
+      await Promise.all(
+        this.backgroundChildren(sessionId).map((child) =>
+          this.releaseOwnedSession(child, cancelled),
+        ),
+      );
+    }
+  }
+
+  private async releaseOwnedSession(session: ServerSession, cancelled: boolean): Promise<void> {
+    if (session.closing) return;
+    const { sessionId } = session.info;
+    if (!this.attachments.get(sessionId)?.size && !session.turns.queuedCount()) {
+      await this.closeSession(sessionId);
+      return;
+    }
+    if (cancelled) {
+      // Abort can unblock the current poll. Reserve the next serialized operation
+      // before abort schedules a queue drain, and consume terminal notices without
+      // dispatching a new model request on behalf of the cancelled run.
+      session.cancellingBackgroundWork = true;
+      try {
+        const stopping = this.serializeSession(session, async () => {
+          const { runtime, tasks, restoreTaskNotifications, persist } = session.runtimeResult;
+          await tasks.cancelOwnedWork();
+          await runtime.settlePendingTaskNotifications();
+          await restoreTaskNotifications();
+          await persist();
+        });
+        await Promise.all([this.abort(sessionId), stopping]);
+      } finally {
+        delete session.cancellingBackgroundWork;
+      }
+    }
+    if (session.backgroundParentId) {
+      delete session.backgroundParentId;
+      await this.serializeSession(session, () => this.restoreSessionBindings(session));
+    } else {
+      await session.runtimeResult.mcpService.refreshConfig();
+    }
   }
 
   listSessions(options: { includeSubagents?: boolean } = {}): ServerSessionInfo[] {
@@ -1644,6 +1950,11 @@ export class SessionManager {
       webFetchEnabled: session.runtimeResult.transportConfig.webFetchEnabled !== false,
       queuedTurns: session.turns.queuedCount(),
       attachmentCount: this.attachments.get(session.info.sessionId)?.size ?? 0,
+      ...(session.agentWriter ||
+      session.backgroundParentId ||
+      this.backgroundSessions.has(session.info.sessionId)
+        ? { configLocked: true }
+        : {}),
     };
   }
 
@@ -1685,16 +1996,14 @@ export class SessionManager {
         this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       }
     }
-    if (event.kind === "approval-requested") {
-      this.emitSessionLifecycle(sessionId, {
-        kind: "approval-requested",
-        ...(event.approval.requestId ? { requestId: event.approval.requestId } : {}),
-      });
-    } else if (event.kind === "questions-requested") {
-      this.emitSessionLifecycle(sessionId, {
-        kind: "questions-requested",
-        ...(event.questions.requestId ? { requestId: event.questions.requestId } : {}),
-      });
+    if (event.kind === "approval-requested" || event.kind === "questions-requested") {
+      const { requestId } = event.kind === "approval-requested" ? event.approval : event.questions;
+      const interaction = { kind: event.kind, ...(requestId ? { requestId } : {}) };
+      this.emitSessionLifecycle(sessionId, interaction);
+      const owner = this.backgroundOwner(sessionId);
+      if (owner && owner !== sessionId) {
+        this.emitSessionLifecycle(owner, { ...interaction, sessionId });
+      }
     }
   }
 
@@ -1782,10 +2091,24 @@ export class SessionManager {
         const drainedEvents = runtime.drainEvents();
         this.broadcastNativeSubagentEvents(session, drainedEvents);
 
-        await session.turns.advanceAfterPoll();
+        if (!session.cancellingBackgroundWork) await session.turns.advanceAfterPoll();
+        this.backgroundSessions.afterPoll(session.info.sessionId);
       },
       true,
     )
+      .then(async () => {
+        // A child can finish after its parent has become interactive. Close it
+        // outside its own serialized poll so disposal can acquire the same queue.
+        if (
+          session.backgroundParentId &&
+          !session.agentWriter &&
+          !session.cancellingBackgroundWork &&
+          !session.closing &&
+          !this.hasPendingWork(session.info.sessionId)
+        ) {
+          await this.releaseOwnedSession(session, false);
+        }
+      })
       .catch((err) => {
         this.callbacks.log?.(
           `session ${session.info.sessionId} pump error: ${err instanceof Error ? err.message : String(err)}`,
@@ -1950,8 +2273,9 @@ export class SessionManager {
         this.cancelPendingTrustRequests(
           (pending) => pending.sessionId === sessionId || pending.requesterSessionId === sessionId,
         );
-        if (!options.preserveAgentWriter) {
-          delete session.agentWriter;
+        if (!options.preserveAgentWriter && session.agentWriter) {
+          // Keep the writer until its finally block restores the target's grants.
+          session.agentWriter.cancelled = true;
         }
       },
     });
@@ -2006,8 +2330,26 @@ export class SessionManager {
 
   async setApprovalLevel(sessionId: string, level: ApprovalLevel): Promise<void> {
     const session = this.requireSession(sessionId);
-    session.runtimeResult.setApprovalLevel(level);
     session.info.approvalLevel = level;
+    this.bindSessionAccess(session, session.runtimeResult);
+    this.backgroundSessions.setApprovalLevel(sessionId, level);
+    const updates: Promise<unknown>[] = [session.runtimeResult.persist()];
+    if (level === "default" && this.backgroundSessions.has(sessionId)) {
+      const affected = [...this.sessions.values()].filter(
+        (target) => this.backgroundOwner(target.info.sessionId) === sessionId,
+      );
+      for (const target of affected) {
+        if (target !== session) {
+          this.bindSessionAccess(target, target.runtimeResult);
+          if (target.backgroundParentId && !target.info.restoredFromDisk) {
+            target.info.approvalLevel = level;
+            updates.push(target.runtimeResult.persist());
+          }
+        }
+        updates.push(target.runtimeResult.mcpService.refreshConfig());
+      }
+    }
+    await Promise.all(updates);
   }
 
   async rename(sessionId: string, title: string): Promise<void> {
@@ -2561,9 +2903,28 @@ export class SessionManager {
 
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
   async replaceConfig(sessionId: string, modelRef?: ModelRef): Promise<void> {
-    const session = this.requireSession(sessionId);
+    return this.replaceSessionConfig(this.requireSession(sessionId), modelRef);
+  }
+
+  private async replaceSessionConfig(
+    session: ServerSession,
+    modelRef?: ModelRef,
+    writer?: ServerSession["agentWriter"],
+  ): Promise<void> {
+    const { sessionId } = session.info;
+    const assertAvailable = () => {
+      if (
+        this.backgroundSessions.has(sessionId) ||
+        (session.backgroundParentId && !writer) ||
+        session.agentWriter !== writer
+      ) {
+        throw new Error("Session configuration is in use by a background or delegated turn.");
+      }
+    };
+    assertAvailable();
     session.runtimeResult.runtime.abort();
     await this.serializeSession(session, async () => {
+      assertAvailable();
       if (modelRef?.providerId?.trim() && modelRef?.name?.trim()) {
         session.createParams.modelRef = {
           providerId: modelRef.providerId.trim(),
@@ -2583,10 +2944,12 @@ export class SessionManager {
         spiritDataDir: this.spiritDataDir,
         sessionId: old.sessionId,
         ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
-        mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
-          enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
-          includeWorkspace: session.includeWorkspaceMcp,
-        }),
+        mcpService: this.sessionMcpService(
+          sessionId,
+          session.createParams.workspaceRoot,
+          session.createParams.hostKind,
+          session.includeWorkspaceMcp,
+        ),
         extensionRuntime: this.extensionRuntime,
         providerRuntime: this.providerRuntime,
         extensionHostBridge: this.extensionHostBridge,
@@ -2603,12 +2966,12 @@ export class SessionManager {
         basicInfoHost: resolveBasicInfoHost(session.createParams),
         onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
         onFileChange: (change) => this.recordFileChange(sessionId, change),
-        requestWorkspaceCapabilityTrust: async (request) =>
-          (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
+        requestWorkspaceCapabilityTrust: (request) =>
+          this.requestWorkspaceCapabilityTrust(sessionId, request),
         ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
       });
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
-      this.attachMcpAccessGrants(sessionId, fresh);
+      this.bindSessionAccess(session, fresh);
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
       if (fresh.transportConfig.instanceId) {
@@ -2692,15 +3055,29 @@ export class SessionManager {
     pending.resolve({ kind: "opened", result });
   }
 
-  /** spirit/access grants live per root session; a subagent uses its parent's set. */
-  private attachMcpAccessGrants(sessionId: string, runtimeResult: ServerRuntimeResult): void {
-    const parentSessionId = runtimeResult.origin?.subagentOrigin?.parentSessionId;
-    const grants =
-      (parentSessionId ? this.mcpAccessGrantsBySession.get(parentSessionId) : undefined) ??
-      this.mcpAccessGrantsBySession.get(sessionId) ??
-      new McpAccessGrants();
-    this.mcpAccessGrantsBySession.set(sessionId, grants);
-    runtimeResult.toolExecutor.setMcpAccessGrants(grants);
+  /** The private set survives role changes. A writer borrows its current root's grants. */
+  private sessionMcpAccessGrants(sessionId: string): McpAccessGrants {
+    const session = this.sessions.get(sessionId);
+    if (session?.agentWriter) return session.agentWriter.mcpAccessGrants;
+    if (session?.backgroundParentId) {
+      const parentGrants = this.mcpAccessGrantsBySession.get(session.backgroundParentId);
+      if (parentGrants) return parentGrants;
+    }
+    let grants = this.mcpAccessGrantsBySession.get(sessionId);
+    if (!grants) {
+      grants = new McpAccessGrants();
+      this.mcpAccessGrantsBySession.set(sessionId, grants);
+    }
+    return grants;
+  }
+
+  private bindSessionAccess(session: ServerSession, runtimeResult: ServerRuntimeResult): void {
+    const { sessionId, approvalLevel } = session.info;
+    const owner = this.backgroundOwner(sessionId);
+    // A restricted run must remain restricted through model and workspace changes.
+    const restricted = owner && this.sessions.get(owner)?.info.approvalLevel === "default";
+    runtimeResult.setApprovalLevel(restricted ? "default" : approvalLevel);
+    runtimeResult.toolExecutor.setMcpAccessGrants(this.sessionMcpAccessGrants(sessionId));
   }
 
   private attachDesktopMcpUiOpener(
@@ -2851,13 +3228,15 @@ export class SessionManager {
         });
         const currentHash = computeWorkspaceHooksContentHash(freshHooks);
         if (currentHash && currentHash === hooksGate.request.contentHash) {
-          await applyWorkspaceCapabilityTrustDecision({
-            spiritDataDir: this.spiritDataDir,
-            kind: "hooks",
-            workspaceRoot: hooksGate.request.workspaceRoot,
-            contentHash: currentHash,
-            decision,
-          });
+          if (!synthetic) {
+            await applyWorkspaceCapabilityTrustDecision({
+              spiritDataDir: this.spiritDataDir,
+              kind: "hooks",
+              workspaceRoot: hooksGate.request.workspaceRoot,
+              contentHash: currentHash,
+              decision,
+            });
+          }
           allowWorkspaceHooks = true;
         } else {
           this.callbacks.log?.(
@@ -2888,13 +3267,28 @@ export class SessionManager {
           freshRawText !== undefined &&
           computeWorkspaceMcpContentHash(freshRawText) === mcpGate.mcp.contentHash
         ) {
-          await applyWorkspaceMcpTrustDecision({
-            spiritDataDir: this.spiritDataDir,
-            workspaceRoot,
-            contentHash: mcpGate.mcp.contentHash,
-            decision,
-          });
-          await this.mcpRegistry.refreshWorkspaceConfig(workspaceRoot);
+          if (synthetic) {
+            const owner = this.backgroundOwner(sessionId);
+            const grants = owner && this.backgroundSessions.mcpGrants(owner);
+            if (!grants) {
+              return {
+                allowWorkspaceHooks,
+                allowWorkspaceMcp: false,
+                workspaceMcpActive: false,
+                untrustedCapabilitiesSkipped: true,
+              };
+            }
+            grants.set(path.resolve(workspaceRoot), mcpGate.mcp.contentHash);
+            await this.sessions.get(sessionId)?.runtimeResult.mcpService.refreshConfig();
+          } else {
+            await applyWorkspaceMcpTrustDecision({
+              spiritDataDir: this.spiritDataDir,
+              workspaceRoot,
+              contentHash: mcpGate.mcp.contentHash,
+              decision,
+            });
+            await this.mcpRegistry.refreshWorkspaceConfig(workspaceRoot);
+          }
           allowWorkspaceMcp = true;
           workspaceMcpActive = true;
         } else {
@@ -2925,7 +3319,9 @@ export class SessionManager {
       if ((this.attachments.get(current)?.size ?? 0) > 0) {
         return current;
       }
-      const parentId = this.sessions.get(current)?.info.subagentOrigin?.parentSessionId;
+      const session = this.sessions.get(current);
+      const parentId =
+        session?.agentWriter?.ownerSessionId ?? session?.info.subagentOrigin?.parentSessionId;
       if (!parentId || !this.sessions.has(parentId)) {
         break;
       }
@@ -2949,6 +3345,9 @@ export class SessionManager {
     sessionId: string,
     request: WorkspaceCapabilityTrustRequestPayload,
   ): Promise<WorkspaceCapabilityTrustReply> {
+    const owner = this.backgroundOwner(sessionId);
+    const decision = owner && this.backgroundSessions.trustDecision(owner);
+    if (decision) return Promise.resolve({ decision, synthetic: true });
     if (this.noClientsRemaining) {
       return Promise.resolve({ decision: "deny", synthetic: true });
     }
@@ -3017,7 +3416,7 @@ export class SessionManager {
     if (
       session.closing ||
       this.unattendedInputs.has(sessionId) ||
-      (session.info.sessionKind === "automation" && this.sessionLifecycleListeners.has(sessionId))
+      this.backgroundOwner(sessionId)
     ) {
       return;
     }
@@ -3054,13 +3453,19 @@ export class SessionManager {
   }
 
   /** Re-read installed extensions into every live session (post install/remove). */
-  async refreshExtensions(): Promise<void> {
-    await this.extensionRuntime.manager.refreshContributionPoints();
-    await this.refreshHostedMcpServers();
-    await this.mcpRegistry.refreshAllConfigs();
-    for (const session of this.sessions.values()) {
-      await session.runtimeResult.refreshExtensions();
-    }
+  refreshExtensions(): Promise<void> {
+    return this.trackExtensionOperation(async () => {
+      const { signal } = this.extensionLifecycle;
+      await this.extensionRuntime.manager.refreshContributionPoints(signal);
+      await this.refreshHostedMcpServers();
+      await this.activateStartupExtensions();
+      if (signal.aborted) return;
+      await this.mcpRegistry.refreshAllConfigs();
+      for (const session of this.sessions.values()) {
+        if (signal.aborted) return;
+        await session.runtimeResult.refreshExtensions();
+      }
+    });
   }
 
   /**
@@ -3131,6 +3536,7 @@ export class SessionManager {
     clearInterval(session.pump);
     session.turns.dispose();
     await this.serializeSession(session, () => session.runtimeResult.dispose(), true);
+    await this.mcpRegistry.disposeSession(sessionId);
     this.nativeSubagentSummaries.delete(sessionId);
     this.sessions.delete(sessionId);
     this.emitSessionLifecycle(sessionId, { kind: "closed" });
@@ -3139,6 +3545,8 @@ export class SessionManager {
 
   /** Aborts every session; called on daemon shutdown. */
   async shutdown(): Promise<void> {
+    this.extensionLifecycle.abort();
+    await Promise.allSettled([this.backgroundSessions.shutdown(), ...this.extensionOperations]);
     const titleShutdown = this.titleService.shutdown();
     const disposals: Promise<void>[] = [];
     for (const session of this.sessions.values()) {

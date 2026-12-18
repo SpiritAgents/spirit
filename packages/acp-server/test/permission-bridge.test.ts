@@ -45,6 +45,76 @@ test("handleApprovalRequest: allow-always remembers for the session only", async
   assert.deepEqual(decision, { kind: "allow", remember: "session" });
 });
 
+test("handleApprovalRequest: a hook preserves the MCP action, details, and run level", async () => {
+  const captured: { request?: schema.RequestPermissionRequest } = {};
+  await handleApprovalRequest(
+    stubConnection({ outcome: { outcome: "selected", optionId: "reject" } }, captured),
+    "sess_1",
+    {
+      toolName: "schedule",
+      request: { _meta: { approvalToken: "execution-only" } },
+      prompt: {
+        kind: "hook",
+        message: "  Check the schedule.  ",
+        request: {
+          kind: "mcp_access",
+          server: "tasks",
+          title: "Schedule a daily review?\nEvery morning",
+          body: "Summarize recent changes.",
+          requestedApprovalLevel: "bypass-approval",
+          notificationBody: "Review requested.",
+        },
+      },
+    },
+  );
+  assert.equal(
+    captured.request?.toolCall.title,
+    "[Bypass approval] Schedule a daily review?\nEvery morning",
+  );
+  assert.deepEqual(captured.request?.toolCall.content, [
+    {
+      type: "content",
+      content: {
+        type: "text",
+        text: "Check the schedule.\nSummarize recent changes.",
+      },
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(captured.request), /execution-only/u);
+});
+
+test("handleApprovalRequest: a hook without a message preserves the workspace read preview", async () => {
+  const captured: { request?: schema.RequestPermissionRequest } = {};
+  await handleApprovalRequest(
+    stubConnection({ outcome: { outcome: "cancelled" } }, captured),
+    "sess_1",
+    {
+      toolName: "read_file",
+      request: { path: "src/main.ts" },
+      prompt: {
+        kind: "hook",
+        message: undefined,
+        request: {
+          kind: "read_path",
+          operation: "read_file",
+          path: "src/main.ts",
+          workspaceExternal: false,
+        },
+      },
+    },
+  );
+  assert.equal(captured.request?.toolCall.title, "read_file");
+  assert.deepEqual(captured.request?.toolCall.content, [
+    {
+      type: "content",
+      content: {
+        type: "text",
+        text: "Hook requested approval for read_file.\nRead file\nPath: src/main.ts",
+      },
+    },
+  ]);
+});
+
 test("handleApprovalRequest: reject and cancelled map to deny", async () => {
   const rejected = await handleApprovalRequest(
     stubConnection({ outcome: { outcome: "selected", optionId: "reject" } }),
@@ -75,8 +145,8 @@ test("handleApprovalRequest: allow-always option requires a remember target", as
   );
 
   const withoutTarget: { request?: schema.RequestPermissionRequest } = {};
-  await handleApprovalRequest(
-    stubConnection({ outcome: { outcome: "selected", optionId: "allow" } }, withoutTarget),
+  const unexpectedRemember = await handleApprovalRequest(
+    stubConnection({ outcome: { outcome: "selected", optionId: "allow-always" } }, withoutTarget),
     "sess_1",
     shellApproval(),
   );
@@ -84,6 +154,7 @@ test("handleApprovalRequest: allow-always option requires a remember target", as
     withoutTarget.request?.options.map((option) => option.optionId),
     ["allow", "reject"],
   );
+  assert.equal(unexpectedRemember.kind, "deny");
 });
 
 test("handleWorkspaceTrustRequest: maps allow, allow-always, reject, and cancelled", async () => {

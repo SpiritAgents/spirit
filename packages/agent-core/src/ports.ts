@@ -150,6 +150,8 @@ export interface ToolExecutionHostUi {
    * ui:// resource so desktop and web hosts can mount the interactive App inside the tool card.
    */
   mcpApp?: ToolExecutionMcpAppUi;
+  /** Plain-text detail from an extension MCP tool's successful structured result. */
+  mcpToolResultDetail?: string;
   /**
    * Host-executed provider tool display metadata (e.g. "Web Search"), carried from the
    * providerTools declaration so hosts can render the entry's label and expand policy.
@@ -661,14 +663,6 @@ export type ToolApprovalRequest =
       fileDiffPreview?: ToolApprovalFileDiffPreview;
     }
   | {
-      kind: "create_automation";
-      title: string;
-      trigger: JsonValue;
-      approvalLevel: string;
-      overview: string;
-      overviewChars: number;
-    }
-  | {
       /**
        * Approval for a `spirit/access` MCP tool call (per-resource grant, creation grant,
        * or per-call approval) with server-provided localized copy.
@@ -679,6 +673,10 @@ export type ToolApprovalRequest =
       title: string;
       /** Optional localized secondary detail body returned by `spirit/access/resolve`. */
       body?: string;
+      /** Approval level the new resource will use. This is display metadata only. */
+      requestedApprovalLevel?: "default" | "bypass-approval";
+      /** Concise localized text for system notifications, where the detail may be too long. */
+      notificationBody?: string;
       /** The server's advertised `serverInfo.title`, when known. */
       serverTitle?: string;
     }

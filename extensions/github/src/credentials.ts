@@ -56,6 +56,7 @@ export function createGitHubCredentialManager(options: {
   secrets: GitHubSecrets;
   clientId: string;
   now?: () => number;
+  onAuthorizationChange?: () => void;
 }) {
   const now = () => options.now?.() ?? Date.now();
 
@@ -121,7 +122,11 @@ export function createGitHubCredentialManager(options: {
         throw error;
       }
     });
-    if (terminalError) throw terminalError;
+    if (terminalError) {
+      // Invalidate dependent UI only after the secret transaction has committed.
+      options.onAuthorizationChange?.();
+      throw terminalError;
+    }
     if (raw === undefined) return undefined;
     return parseStoredCredentials(raw);
   }
@@ -152,10 +157,12 @@ export function createGitHubCredentialManager(options: {
     async store(response: GitHubOAuthTokenResponse, login: string): Promise<GitHubCredentials> {
       const credentials = gitHubCredentialsFromTokenResponse(response, login, now());
       await options.secrets.set(GITHUB_CREDENTIAL_SLOT, JSON.stringify(credentials));
+      options.onAuthorizationChange?.();
       return credentials;
     },
-    clear(): Promise<void> {
-      return options.secrets.delete(GITHUB_CREDENTIAL_SLOT);
+    async clear(): Promise<void> {
+      await options.secrets.delete(GITHUB_CREDENTIAL_SLOT);
+      options.onAuthorizationChange?.();
     },
   };
 }

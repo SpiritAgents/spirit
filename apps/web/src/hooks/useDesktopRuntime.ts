@@ -19,7 +19,10 @@ import { useHostApi } from "@/hooks/useHostApi";
 import type { HostApi } from "@/host-api";
 import {
   buildPaneComposerDraftKey,
+  hasMeaningfulDraftSegments,
+  matchesComposerDraft,
   readComposerDraft,
+  resolvePaneComposerDraft,
   writeComposerDraft,
 } from "@/lib/composer-draft-store";
 import { showDesktopErrorToast } from "@/lib/desktop-error-toast";
@@ -50,7 +53,7 @@ import {
   type SessionUiState,
 } from "./desktop-runtime/helpers";
 import type { DesktopRuntime, DesktopRuntimeCore } from "./desktop-runtime/types";
-import { useAutomationRuntime } from "./desktop-runtime/use-automation-runtime";
+import { useTasksRuntime } from "./desktop-runtime/use-tasks-runtime";
 import { useExtensionRuntime } from "./desktop-runtime/use-extension-runtime";
 import { useGitRuntime } from "./desktop-runtime/use-git-runtime";
 import { useLiveUpdates } from "./desktop-runtime/use-live-updates";
@@ -289,29 +292,50 @@ export function useDesktopRuntime(): DesktopRuntime {
     [],
   );
 
-  const resetComposerAfterSend = useCallback(() => {
-    const segments = emptySegments();
-    const key = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
-
-    setComposerSegments(segments);
-    draftDirtySessionKeyRef.current = null;
-    setComposerLocalFileAttachmentsState([]);
-
-    if (!key) {
-      return;
-    }
-
-    const cached = sessionUiCacheRef.current.get(key);
-    sessionUiCacheRef.current.set(key, {
-      composerSegments: segments,
-      questionDrafts: cached?.questionDrafts ?? {},
-      localFilePaths: [],
-    });
-    persistSessionUiDraft(key, {
-      localFilePaths: [],
-      composerSegments: segments,
-    });
-  }, [sessionUiKey, setComposerSegments]);
+  const clearSharedComposerDraft = useCallback<DesktopRuntime["clearSharedComposerDraft"]>(
+    (inherited) => {
+      const activeKey = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
+      const key = inherited?.sessionId ?? activeKey;
+      const cached = sessionUiCacheRef.current.get(key);
+      if (inherited) {
+        // A pane may finish sending after navigation. Only consume the original
+        // shared draft if neither this client nor another window edited it.
+        const { draft } = inherited;
+        if (!matchesComposerDraft(readComposerDraft(key), draft.segments, draft.localFilePaths))
+          return;
+        if (key === activeKey) {
+          if (
+            !matchesComposerDraft(
+              draft,
+              composerDraftStore.getSegments(),
+              pathsFromComposerAttachments(composerLocalFileAttachments),
+            )
+          )
+            return;
+        } else if (
+          cached &&
+          !matchesComposerDraft(draft, cached.composerSegments, cached.localFilePaths)
+        ) {
+          return;
+        }
+      }
+      const segments = emptySegments();
+      if (key === activeKey) {
+        setComposerSegments(segments);
+        draftDirtySessionKeyRef.current = null;
+        setComposerLocalFileAttachmentsState([]);
+      }
+      if (!key) return;
+      const cleared = {
+        composerSegments: segments,
+        questionDrafts: cached?.questionDrafts ?? {},
+        localFilePaths: [],
+      };
+      sessionUiCacheRef.current.set(key, cleared);
+      persistSessionUiDraft(key, cleared);
+    },
+    [composerDraftStore, composerLocalFileAttachments, sessionUiKey, setComposerSegments],
+  );
 
   const stashSessionUi = useCallback(
     (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
@@ -375,34 +399,23 @@ export function useDesktopRuntime(): DesktopRuntime {
   const applyComposerSeed = useCallback(
     (seed: string, targetSnapshot: Pick<DesktopSnapshot, "activeSession">) => {
       const key = sessionUiKey(targetSnapshot.activeSession?.sessionId);
+      if (!key || targetSnapshot.activeSession?.readOnly) return false;
+      const paneKey = buildPaneComposerDraftKey(key);
+      const cached = sessionUiCacheRef.current.get(key);
+      // Reset can return the workspace's existing draft. Check both the shared
+      // fallback and isolated pane before writing anything to the returned ID.
+      if (
+        (cached &&
+          (cached.localFilePaths.length || hasMeaningfulDraftSegments(cached.composerSegments))) ||
+        resolvePaneComposerDraft(paneKey, key)
+      )
+        return false;
       const seedSegments = syncSegmentsFromExternalValue(emptySegments(), seed);
-      const seedPayload = {
-        localFilePaths: [] as string[],
-        composerSegments: seedSegments,
-      };
-      setComposerSegments(seedSegments);
-      draftDirtySessionKeyRef.current = null;
-      setComposerLocalFileAttachmentsState([]);
-      if (!key || targetSnapshot.activeSession?.readOnly) {
-        return;
-      }
-      sessionUiCacheRef.current.set(key, {
-        composerSegments: seedSegments,
-        questionDrafts: {},
-        localFilePaths: [],
-      });
-      persistSessionUiDraft(key, seedPayload);
-      const paneDraftKey = targetSnapshot.activeSession?.sessionId
-        ? buildPaneComposerDraftKey(targetSnapshot.activeSession.sessionId)
-        : "";
-      if (paneDraftKey) {
-        writeComposerDraft(paneDraftKey, {
-          localFilePaths: seedPayload.localFilePaths,
-          segments: seedSegments,
-        });
-      }
+      if (!composerDraftStore.trySeedPane(key, seedSegments)) return false;
+      writeComposerDraft(paneKey, { localFilePaths: [], segments: seedSegments });
+      return true;
     },
-    [sessionUiKey, setComposerSegments],
+    [composerDraftStore, sessionUiKey],
   );
 
   const setComposerFromPlain = useCallback(
@@ -954,7 +967,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       syncWebViewingSessionId,
       stashSessionUi,
       restoreSessionUi,
-      resetComposerAfterSend,
+      resetComposerAfterSend: clearSharedComposerDraft,
       applyComposerSeed,
     }),
     [
@@ -965,7 +978,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       applySessionList,
       applySnapshot,
       refreshSessions,
-      resetComposerAfterSend,
+      clearSharedComposerDraft,
       restoreSessionUi,
       setBusyAction,
       setPaneWorkspaceBusySessionId,
@@ -1120,13 +1133,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     setRuntimeError,
   });
 
-  const automations = useAutomationRuntime({
-    api,
-    workspaceRoot: snapshot?.workspaceRoot,
-    applySnapshot,
-    setBusyAction,
-    setRuntimeError,
-  });
+  const tasks = useTasksRuntime({ api, workspaceRoot: snapshot?.workspaceRoot });
 
   const extensions = useExtensionRuntime({
     api,
@@ -1197,7 +1204,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     composerLocalFileAttachments,
     setComposerSegments,
     setComposerFromPlain,
-    resetComposerAfterSend,
+    clearSharedComposerDraft,
     hostKind: kind,
     viewingSessionId: isRemoteWebHostClient(kind)
       ? webViewingSessionId || snapshot?.activeSession?.sessionId || null
@@ -1206,22 +1213,13 @@ export function useDesktopRuntime(): DesktopRuntime {
     questionDrafts,
     questionError,
     refreshSessions,
-    listDreamsOverview: automations.listDreamsOverview,
-    resolveAutomationTriggerMenu: automations.resolveAutomationTriggerMenu,
-    cancelAutomationTriggerMenu: automations.cancelAutomationTriggerMenu,
-    validateAutomationTrigger: automations.validateAutomationTrigger,
-    listAutomations: automations.listAutomations,
-    resolveTaskForRun: automations.resolveTaskForRun,
-    resolveTaskByLabel: automations.resolveTaskByLabel,
-    getAutomation: automations.getAutomation,
-    createAutomation: automations.createAutomation,
-    updateAutomation: automations.updateAutomation,
-    deleteAutomation: automations.deleteAutomation,
-    setAutomationEnabled: automations.setAutomationEnabled,
+    listDreamsOverview: tasks.listDreamsOverview,
+    resolveTaskForRun: tasks.resolveTaskForRun,
+    resolveTaskByLabel: tasks.resolveTaskByLabel,
     runtimeError,
     sessions,
     sessionsLoadError,
-    taskMenuItems: automations.taskMenuItems,
+    taskMenuItems: tasks.taskMenuItems,
     unseenCompletedSessionIds,
     settings,
     snapshot,
@@ -1358,11 +1356,10 @@ export function useDesktopRuntime(): DesktopRuntime {
     getWorkspaceToolTabs: extensions.getWorkspaceToolTabs,
     syncWorkspaceToolTabs: extensions.syncWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates: extensions.subscribeWorkspaceToolTabsUpdates,
-    invokeExtensionTabRequest: extensions.invokeExtensionTabRequest,
-    invokeExtensionViewRequest: extensions.invokeExtensionViewRequest,
+    invokeExtensionPageRequest: extensions.invokeExtensionPageRequest,
     openExtensionLink: extensions.openExtensionLink,
     setExtensionTabChrome: extensions.setExtensionTabChrome,
-    subscribeExtensionTabEvents: extensions.subscribeExtensionTabEvents,
+    subscribeExtensionPageEvents: extensions.subscribeExtensionPageEvents,
     invokeExtensionWebView: extensions.invokeExtensionWebView,
     subscribeExtensionWebViewEvents: extensions.subscribeExtensionWebViewEvents,
     submitQuestions: session.submitQuestions,

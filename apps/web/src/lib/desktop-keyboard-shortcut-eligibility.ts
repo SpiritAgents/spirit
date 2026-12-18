@@ -1,7 +1,7 @@
 import type { DesktopPlatform } from "@spiritagent/api/desktop-bridge";
 
 export type ConversationAbortShortcutContext = {
-  activeSurface: "conversation" | "settings" | "marketplace" | "automations" | "automation-detail";
+  activeSurface: "conversation" | "settings" | "marketplace" | "extension-page";
   conversationAbortShortcutEligible: boolean;
 };
 
@@ -85,7 +85,7 @@ const OPEN_DIALOG_SELECTOR = [
   '[role="alertdialog"][data-state="open"]',
 ].join(", ");
 
-function hasOpenDialogInDocument(): boolean {
+export function hasOpenDialogInDocument(): boolean {
   if (typeof document === "undefined") {
     return false;
   }

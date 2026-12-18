@@ -4,7 +4,6 @@ import type {
   PendingToolApprovalSnapshot,
 } from "@spiritagent/api/types";
 import type { PermissionMemoryTarget, ToolApprovalPrompt } from "@spiritagent/agent-core";
-import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import {
   fileContentPreviewForApprovalRequest,
@@ -40,10 +39,6 @@ export function mapPendingAuxState(
   };
 }
 
-function normalizeAutomationApprovalLevel(level: string): ApprovalLevel {
-  return level === "bypass-approval" ? level : "default";
-}
-
 export function mapPendingToolApproval(input: {
   requestId?: string;
   toolName: string;
@@ -52,12 +47,14 @@ export function mapPendingToolApproval(input: {
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
 }): PendingToolApprovalSnapshot {
-  const view = buildApprovalPromptView(input.prompt, input.toolName, i18n.t);
-  // A hook gate replaces the host prompt but keeps the shell reason as the card title.
+  const { title, body, hookMessage, requestedApprovalLevel } = buildApprovalPromptView(
+    input.prompt,
+    input.toolName,
+    i18n.t,
+  );
+  // The shell reason may only be present on the original call for a bare hook ask.
   const hookShellReason =
     input.prompt.kind === "hook" ? reasonForShellTool(input.toolName, input.request) : undefined;
-  // A hook ask carries the host's structured request when the authorization also required
-  // approval, so the card renders the same command / file previews as a direct tool approval.
   const structuredRequest = input.prompt.request;
   const shellCommand = structuredRequest?.kind === "shell" ? structuredRequest.command : undefined;
   const mcpToolCallArgumentsJson =
@@ -72,22 +69,16 @@ export function mapPendingToolApproval(input: {
   const fileContentPreview = structuredRequest
     ? fileContentPreviewForApprovalRequest(structuredRequest)
     : undefined;
-  const hookMessage =
-    input.prompt.kind === "hook" ? input.prompt.message?.trim() || undefined : undefined;
-  const automationApprovalLevel =
-    structuredRequest?.kind === "create_automation"
-      ? normalizeAutomationApprovalLevel(structuredRequest.approvalLevel)
-      : undefined;
   return {
-    toolName: hookShellReason ?? view.title,
+    toolName: hookShellReason ?? title,
     ...(input.requestId ? { requestId: input.requestId } : {}),
-    prompt: view.body,
+    prompt: body,
     ...(shellCommand !== undefined ? { shellCommand } : {}),
     ...(mcpToolCallArgumentsJson !== undefined ? { mcpToolCallArgumentsJson } : {}),
     ...(fileDiffPreviews !== undefined ? { fileDiffPreviews } : {}),
     ...(fileContentPreview !== undefined ? { fileContentPreview } : {}),
     ...(hookMessage !== undefined ? { hookMessage } : {}),
-    ...(automationApprovalLevel !== undefined ? { automationApprovalLevel } : {}),
+    ...(requestedApprovalLevel !== undefined ? { requestedApprovalLevel } : {}),
     ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
     ...(typeof input.subagentSessionId === "string" && input.subagentSessionId.trim()
       ? { subagentSessionId: input.subagentSessionId.trim() }

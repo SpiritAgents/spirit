@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { SpiritNotification } from "@spiritagent/extension-sdk";
 import { domainErrorPayload } from "@spiritagent/api/errors";
 import type {
   DesktopExtensionTabChromePatch,
@@ -28,8 +29,8 @@ export const ALL_EXTENSION_HOST_CAPABILITIES = [
   "ui",
   "tabs",
   "showMessageBox",
+  "notifications",
   "openExternal",
-  "automationTriggers",
   "webViews",
 ] as const;
 
@@ -41,7 +42,6 @@ export const WEB_EXTENSION_HOST_CAPABILITIES = [
   "tabs",
   "showMessageBox",
   "openExternal",
-  "automationTriggers",
 ] as const satisfies readonly ExtensionHostCapability[];
 
 export type ExtensionHostCapabilityAdapter = Partial<
@@ -49,8 +49,9 @@ export type ExtensionHostCapabilityAdapter = Partial<
     DesktopExtensionHostAdapter,
     | "showMessageBox"
     | "openExternal"
+    | "notifications"
     | "ui"
-    | "automationTriggers"
+    | "pages"
     | "tabs"
     | "webViews"
     | "forExtension"
@@ -64,6 +65,8 @@ export interface ExtensionHostBridgeClientOptions {
   capabilities: readonly ExtensionHostCapability[] | (() => readonly ExtensionHostCapability[]);
   /** Resolves the local capability adapter for each incoming reverse-RPC call. */
   resolveAdapter: () => ExtensionHostCapabilityAdapter | undefined;
+  /** Another client changed the daemon's installed or enabled extensions. */
+  onExtensionsChanged?: () => void;
   log?: (message: string) => void;
 }
 
@@ -196,6 +199,22 @@ export class ExtensionHostBridgeClient {
   private handleDaemonEvent(rawParams: unknown): void {
     const params = (rawParams ?? {}) as Record<string, unknown>;
     const kind = params.kind;
+    if (kind === "extensions.changed") {
+      this.options.onExtensionsChanged?.();
+      return;
+    }
+    if (kind === "pages.emit") {
+      const { extensionId, event } = params;
+      if (typeof extensionId !== "string" || !extensionId || typeof event !== "string") return;
+      try {
+        this.resolveBoundAdapter(extensionId, "ui").pages?.emit(event, params.params);
+      } catch (error) {
+        this.options.log?.(
+          `[extension-host-bridge-client] pages.emit failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
+    }
     if (kind === "view.update") {
       const requestId = typeof params.requestId === "string" ? params.requestId : "";
       const session = this.viewSessions.get(requestId);
@@ -314,6 +333,10 @@ export class ExtensionHostBridgeClient {
     const adapter = this.resolveBoundAdapter(extensionId, capability, windowId);
 
     switch (method) {
+      case "notifications.show": {
+        if (!adapter.notifications) return false;
+        return adapter.notifications.show(params.notification as SpiritNotification);
+      }
       case "openExternal": {
         if (!adapter.openExternal) {
           throw unavailableCapabilityError("openExternal");
@@ -352,18 +375,6 @@ export class ExtensionHostBridgeClient {
             );
           });
         return { requestId: session.requestId };
-      }
-      case "automationTriggers.update": {
-        if (!adapter.automationTriggers) {
-          throw unavailableCapabilityError("automationTriggers");
-        }
-        await adapter.automationTriggers.update(
-          String(params.contributionId ?? ""),
-          params.patch as Parameters<
-            DesktopExtensionHostAdapter["automationTriggers"]["update"]
-          >[1],
-        );
-        return null;
       }
       case "tabs.list": {
         if (!adapter.tabs) {

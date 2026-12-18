@@ -9,21 +9,11 @@ import type {
   HostToolRequestMetadata,
   HostToolTextContentPart,
 } from "@spiritagent/api/tools";
-import type { HostAutomationDefinition } from "@spiritagent/automations";
-import type { AutomationTriggerValidator } from "@spiritagent/automations/automation-host-tool";
-import type { ModelRef } from "@spiritagent/config";
 import type { InstructionDiscoveryContext } from "@spiritagent/instructions/storage";
 import type { ApprovalLevel } from "@spiritagent/permissions/approval-level";
-import type { EffortToken } from "@spiritagent/provider";
 import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
 
 import type { WebFetchDnsLookup } from "./web-fetch/index.js";
-
-export interface HostAutomationCreateDefaults {
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  effort?: EffortToken;
-}
 
 export interface ToolServiceContext {
   readonly context: InstructionDiscoveryContext;
@@ -35,9 +25,6 @@ export interface ToolServiceContext {
     | (() => HostToolModelCompatibilityProfile | undefined)
     | undefined;
   readonly getApprovalLevel: (() => ApprovalLevel) | undefined;
-  readonly getAutomationCreateDefaults: (() => HostAutomationCreateDefaults) | undefined;
-  readonly validateAutomationTrigger: AutomationTriggerValidator | undefined;
-  readonly onAutomationCreated: ((definition: HostAutomationDefinition) => void) | undefined;
   readonly webFetchLookup: WebFetchDnsLookup | undefined;
   readonly webFetchImpl: typeof fetch | undefined;
   toolDefinitionEnvironment(): HostBuiltinToolDefinitionEnvironment;

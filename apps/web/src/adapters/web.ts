@@ -1,10 +1,8 @@
 import type { HostApi } from "../host-api";
 import type {
-  DesktopAutomationDetail,
-  DesktopAutomationListItem,
   DesktopConversationDelta,
   DesktopDreamOverviewItem,
-  DesktopExtensionTabEvent,
+  DesktopExtensionPageEvent,
   DesktopLiveUpdate,
   DesktopMcpServerInspection,
   DesktopSnapshot,
@@ -47,11 +45,16 @@ const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim()
 const WEB_HOST_TOKEN_STORAGE_KEY = "spirit-web-host-token";
 const DEVICE_APPROVAL_RETRY_MS = 1_000;
 
-/** Remote web client viewing session; HTTP submit/poll always scope to this session. */
+/** The runtime confirms navigation (including reset and submit) before changing this session. */
 let webViewingSessionId = "";
+let webViewingSessionGeneration = 0;
 
 export function setWebClientViewingSessionId(sessionId: string): void {
-  webViewingSessionId = sessionId.trim();
+  const next = sessionId.trim();
+  if (webViewingSessionId !== next) {
+    webViewingSessionId = next;
+    webViewingSessionGeneration += 1;
+  }
 }
 
 export function getWebClientViewingSessionId(): string {
@@ -61,21 +64,7 @@ export function getWebClientViewingSessionId(): string {
 function rememberWebViewingSession(snapshot: DesktopSnapshot | null | undefined): void {
   const sessionId = snapshot?.activeSession?.sessionId?.trim();
   if (sessionId) {
-    webViewingSessionId = sessionId;
-  }
-}
-
-function rememberWebViewingSessionAfterSubmit(
-  request: { sessionId?: string },
-  snapshot: DesktopSnapshot,
-): void {
-  const responseSessionId = snapshot.activeSession?.sessionId?.trim();
-  if (!responseSessionId) {
-    return;
-  }
-  const requestSessionId = request.sessionId?.trim();
-  if (requestSessionId) {
-    webViewingSessionId = responseSessionId;
+    setWebClientViewingSessionId(sessionId);
   }
 }
 
@@ -144,7 +133,7 @@ export function createWebHostApi(): HostApi {
   };
   const dreamListeners = new Set<DreamListener>();
   const workspaceToolTabsListeners = new Set<(snapshot: DesktopWorkspaceToolsSnapshot) => void>();
-  const extensionTabEventListeners = new Set<(event: DesktopExtensionTabEvent) => void>();
+  const extensionPageEventListeners = new Set<(event: DesktopExtensionPageEvent) => void>();
   const streamHealthListeners = new Set<(healthy: boolean) => void>();
   let eventStreamHealthy = false;
   let eventStreamController: AbortController | undefined;
@@ -183,11 +172,11 @@ export function createWebHostApi(): HostApi {
             listener(snapshot);
           }
         },
-        onExtensionTabEvent: (event) => {
-          if (event.windowId && event.windowId !== "web") {
+        onExtensionPageEvent: (event) => {
+          if (event.kind === "tab" && event.windowId && event.windowId !== "web") {
             return;
           }
-          for (const listener of extensionTabEventListeners) {
+          for (const listener of extensionPageEventListeners) {
             listener(event);
           }
         },
@@ -209,7 +198,7 @@ export function createWebHostApi(): HostApi {
     if (
       dreamListeners.size === 0 &&
       workspaceToolTabsListeners.size === 0 &&
-      extensionTabEventListeners.size === 0
+      extensionPageEventListeners.size === 0
     ) {
       eventStreamController?.abort();
       eventStreamController = undefined;
@@ -238,7 +227,7 @@ export function createWebHostApi(): HostApi {
         if (
           dreamListeners.size > 0 ||
           workspaceToolTabsListeners.size > 0 ||
-          extensionTabEventListeners.size > 0
+          extensionPageEventListeners.size > 0
         ) {
           ensureEventStream();
         }
@@ -382,12 +371,7 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/compact", withWebViewingSessionId(request ?? {}));
     },
     submitUserTurn(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionId(request)).then(
-        (snapshot) => {
-          rememberWebViewingSessionAfterSubmit(request, snapshot);
-          return snapshot;
-        },
-      );
+      return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionId(request));
     },
     setApprovalLevel(approvalLevel, sessionId) {
       return post<DesktopSnapshot>(
@@ -460,54 +444,6 @@ export function createWebHostApi(): HostApi {
     listDreamsOverview() {
       return get<DesktopDreamOverviewItem[]>(baseUrl, "/api/dreams");
     },
-    resolveAutomationTriggerMenu() {
-      return Promise.reject(
-        new Error("Automation trigger menus are only available in the Electron desktop app."),
-      );
-    },
-    cancelAutomationTriggerMenu() {
-      return Promise.resolve();
-    },
-    validateAutomationTrigger() {
-      return Promise.reject(
-        new Error("Automation trigger validation is only available in the Electron desktop app."),
-      );
-    },
-    listAutomations() {
-      return get<DesktopAutomationListItem[]>(baseUrl, "/api/automations");
-    },
-    getAutomation(automationId) {
-      return get<DesktopAutomationDetail | null>(
-        baseUrl,
-        `/api/automations/${encodeURIComponent(automationId)}`,
-      ).then((detail) => detail ?? undefined);
-    },
-    createAutomation(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/automations", request);
-    },
-    updateAutomation(automationId, patch) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        `/api/automations/${encodeURIComponent(automationId)}`,
-        patch,
-      );
-    },
-    deleteAutomation(automationId) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        `/api/automations/${encodeURIComponent(automationId)}/delete`,
-      );
-    },
-    setAutomationEnabled(automationId, enabled) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        `/api/automations/${encodeURIComponent(automationId)}/enabled`,
-        { enabled },
-      );
-    },
-    subscribeAutomationsUpdates() {
-      return () => {};
-    },
     listTaskMenuItems() {
       return Promise.resolve([]);
     },
@@ -571,23 +507,24 @@ export function createWebHostApi(): HostApi {
         stopEventStreamIfUnused();
       };
     },
-    invokeExtensionViewRequest(request) {
-      return post<unknown>(baseUrl, "/api/extensions/view-request", request);
+    invokeExtensionPageRequest(request) {
+      return post<unknown>(
+        baseUrl,
+        "/api/extensions/page-request",
+        request.kind === "page" ? { ...request, viewingSessionId: webViewingSessionId } : request,
+      );
     },
     openExtensionLink(request) {
       return post<boolean>(baseUrl, "/api/extensions/open-link", request);
     },
-    invokeExtensionTabRequest(request) {
-      return post<unknown>(baseUrl, "/api/extensions/tab-request", request);
-    },
     async setExtensionTabChrome(request) {
       await post<unknown>(baseUrl, "/api/extensions/tab-chrome", request);
     },
-    subscribeExtensionTabEvents(callback) {
-      extensionTabEventListeners.add(callback);
+    subscribeExtensionPageEvents(callback) {
+      extensionPageEventListeners.add(callback);
       ensureEventStream();
       return () => {
-        extensionTabEventListeners.delete(callback);
+        extensionPageEventListeners.delete(callback);
         stopEventStreamIfUnused();
       };
     },
@@ -611,10 +548,7 @@ export function createWebHostApi(): HostApi {
       return Promise.reject(new Error("openPathInDefaultApp is not available on web host"));
     },
     resetSession() {
-      return post<DesktopSnapshot>(baseUrl, "/api/reset", withWebClientHost()).then((snapshot) => {
-        rememberWebViewingSession(snapshot);
-        return snapshot;
-      });
+      return post<DesktopSnapshot>(baseUrl, "/api/reset", withWebClientHost());
     },
     listSessions() {
       return get<SessionListItem[]>(baseUrl, "/api/sessions");
@@ -887,7 +821,7 @@ async function consumeEventStream(
       windowId: string | undefined,
       snapshot: DesktopWorkspaceToolsSnapshot,
     ) => void;
-    onExtensionTabEvent: (event: DesktopExtensionTabEvent) => void;
+    onExtensionPageEvent: (event: DesktopExtensionPageEvent) => void;
     onError?: (error: unknown) => void;
   },
   signal: AbortSignal,
@@ -930,6 +864,7 @@ async function consumeEventStream(
           if (signal.aborted || !handlers.hasSnapshotListeners()) {
             return;
           }
+          const viewingGeneration = webViewingSessionGeneration;
           try {
             const snapshot = await post<DesktopSnapshot>(
               baseUrl,
@@ -939,6 +874,10 @@ async function consumeEventStream(
             consecutiveErrors = 0;
             if (signal.aborted) {
               return;
+            }
+            if (viewingGeneration !== webViewingSessionGeneration) {
+              resyncPending = true;
+              continue;
             }
             const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
             const snapRevision = snapshot.conversation?.revision;
@@ -950,7 +889,9 @@ async function consumeEventStream(
               snapRevision < lastAppliedConversationRevision;
             if (!isStaleComparedToStream) {
               awaitingResync = false;
-              rememberWebViewingSession(snapshot);
+              if (!webViewingSessionId) {
+                rememberWebViewingSession(snapshot);
+              }
               recordAppliedState(snapSessionId, snapRevision);
               handlers.onLiveUpdate({ kind: "full", snapshot });
             }
@@ -959,6 +900,10 @@ async function consumeEventStream(
             if (!signal.aborted && isResponseErrorWithStatus(error, 401)) {
               handlers.onError?.(error);
               return;
+            }
+            if (viewingGeneration !== webViewingSessionGeneration) {
+              resyncPending = true;
+              continue;
             }
             if (consecutiveErrors >= 2) {
               return;
@@ -1017,8 +962,8 @@ async function consumeEventStream(
               );
               continue;
             }
-            if (parsed.kind === "extension-tab-event" && parsed.event) {
-              handlers.onExtensionTabEvent(parsed.event as DesktopExtensionTabEvent);
+            if (parsed.kind === "extension-page-event" && parsed.event) {
+              handlers.onExtensionPageEvent(parsed.event as DesktopExtensionPageEvent);
               continue;
             }
             if (!handlers.hasSnapshotListeners()) {

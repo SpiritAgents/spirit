@@ -81,7 +81,6 @@ const DESKTOP_FALLBACK_KEYS: Record<string, string> = {
   "threadSidebar.removeWorkspaceConfirmDescription":
     "threadSidebar.removeWorkspaceConfirmDescription",
   "threadSidebar.noWorkspaceThreads": "threadSidebar.noWorkspaceThreads",
-  "threadSidebar.automations": "threadSidebar.automations",
   "threadSidebar.extensionSettings": "threadSidebar.extensionSettings",
   "composer.selectBranch": "composer.selectBranch",
   "composer.selectWorkLocation": "composer.selectWorkLocation",

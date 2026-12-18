@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
@@ -57,6 +57,51 @@ function writeServiceTierConfig(dir: string, serviceTier: string): void {
 }
 
 describe("SessionManager", () => {
+  it.each(["startExtensions", "refreshExtensions"] as const)(
+    "aborts and drains %s before disposing the extension host",
+    async (operation) => {
+      const { dataDir } = await sessionFixture();
+      const manager = sessionManager(dataDir);
+      await manager.ensureExtensionsReady();
+      const extensions = manager.extensionRuntime.manager;
+      const [installed] = await extensions.list();
+      assert.ok(installed);
+      const startup = (id: string) => ({
+        ...installed,
+        id,
+        enabled: true,
+        manifest: {
+          ...installed.manifest,
+          main: "index.mjs",
+          activationEvents: ["onStartup" as const],
+        },
+      });
+      vi.spyOn(extensions, "list").mockResolvedValue([startup("first"), startup("second")]);
+      const events: string[] = [];
+      vi.spyOn(extensions, "run").mockImplementation(async ({ id, signal }) => {
+        events.push(id);
+        assert.ok(signal);
+        if (!signal.aborted) {
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        events.push("settled");
+      });
+      vi.spyOn(extensions, "deactivateAll").mockImplementation(async () => {
+        events.push("disposed");
+      });
+
+      const pending = manager[operation]();
+      await expect.poll(() => events.length).toBe(1);
+      await manager.shutdown();
+      await pending;
+      await manager.refreshExtensions();
+      expect(events).toEqual(["first", "settled", "disposed"]);
+    },
+  );
+
   it("registers a native subagent session and resumes it by ID after restart", async () => {
     const { dataDir, workspaceRoot } = await sessionFixture();
     const first = sessionManager(dataDir);

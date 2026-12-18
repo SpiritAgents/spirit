@@ -26,7 +26,6 @@ export {
   type LazyToolGatewayApprovalLevel,
 } from "./authorize.js";
 export {
-  LAZY_BUILT_IN_SERVER_DESKTOP,
   LAZY_BUILT_IN_SERVER_SPIRIT,
   LAZY_TOOL_PROVIDER_BUILT_IN,
   type BuiltInLazyToolIndexEntry,

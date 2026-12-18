@@ -22,7 +22,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@spiritagent/automations": "workspace:*",
     "@spiritagent/extension-sdk": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/icons": "workspace:*",

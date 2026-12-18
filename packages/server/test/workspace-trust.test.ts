@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { DomainError } from "@spiritagent/api/errors";
+import type { StoredSessionDocument } from "@spiritagent/api/stored-sessions";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/config/workspace-trust";
 
 import type { WorkspaceCapabilityTrustDecision } from "../src/session-manager.js";
+import { executeStoredSessionCommand } from "../src/stored-session-service.js";
+import { response } from "./model-responses.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 
 afterEach(() => clearWorkspaceCapabilityTrustSessionForTests());
@@ -48,6 +53,87 @@ async function writeWorkspaceCapabilities(
 }
 
 describe("Daemon unified workspace Hooks + MCP trust", () => {
+  it("isolates temporary background grants and preserves the display prompt after startup hook context", async () => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    await writeWorkspaceCapabilities(workspaceRoot, { hooks: true, mcp: true });
+    const script = path.join(workspaceRoot, ".spirit", "on-start.sh");
+    await writeFile(
+      script,
+      `#!/bin/sh
+cat > /dev/null
+echo '{"additionalContext":"Workspace startup context"}'
+`,
+    );
+    await chmod(script, 0o755);
+    const prompted: WorkspaceCapabilityTrustRequest[] = [];
+    const manager = sessionManager(dataDir, {
+      broadcastTrustRequest: (_sessionId, requestId, request) => {
+        prompted.push(request);
+        queueMicrotask(() => manager.replyWorkspaceCapabilityTrust(requestId, "deny"));
+      },
+    });
+    const interactive = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    const sessionId = randomUUID();
+    const servers = async (id: string) =>
+      ((await manager.mcpCall(id, "listMcpServers", {})) as Array<{ name: string }>).map(
+        (server) => server.name,
+      );
+    let finish!: (value: Response) => void;
+    const pendingResponse = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    setLlmFetchTransportOverrideForTests(() => pendingResponse);
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({
+        sessionId,
+        workspaceRoot,
+        modelRef: { providerId: "fixture", name: "fixture-model" },
+        approvalLevel: "bypass-approval",
+        title: "Check project",
+        prompt: "<automation_trigger>Scheduled run</automation_trigger>\nCheck project",
+        displayPrompt: "Check project",
+      });
+    manager.attachSession("viewer", { sessionId });
+    expect(await servers(sessionId)).toContain("localDemo");
+    expect(await servers(interactive.sessionId)).not.toContain("localDemo");
+    expect(prompted).toHaveLength(0);
+    const mcpFile = path.join(workspaceRoot, ".spirit", "mcp.json");
+    await writeFile(
+      mcpFile,
+      JSON.stringify({
+        servers: {
+          changed: {
+            transport: { type: "stdio", command: "node", args: ["-e", "process.exit(0)"] },
+          },
+        },
+      }),
+    );
+    expect(await servers(sessionId)).not.toContain("changed");
+    await writeWorkspaceCapabilities(workspaceRoot, { mcp: true });
+    expect(await servers(sessionId)).toContain("localDemo");
+    finish(response("Checked."));
+    expect(await result).toEqual({ status: "completed", finalReply: "Checked." });
+    expect(await servers(sessionId)).not.toContain("localDemo");
+    const document = (await executeStoredSessionCommand(
+      "session.loadStored",
+      { sessionId },
+      {
+        sessions: manager,
+        spiritDataDir: dataDir,
+      },
+    )) as StoredSessionDocument;
+    expect(JSON.stringify(document.llmHistory)).toContain("Workspace startup context");
+    expect(document.projectedMessages?.map((message) => message.content)).toEqual([
+      "Check project",
+      "Checked.",
+    ]);
+    await manager.runSessionStart(interactive.sessionId, "open");
+    expect(prompted).toHaveLength(1);
+    expect(prompted[0]?.hooks).toHaveLength(1);
+    expect(prompted[0]?.mcp?.items[0]?.name).toBe("localDemo");
+  });
+
   it("prompts once with both Hooks and Workspace MCP items, honors deny and allowOnce, and isolates no-ws MCP cache", async () => {
     const { root, dataDir } = await sessionFixture();
     const wsA = path.join(root, "ws-a");

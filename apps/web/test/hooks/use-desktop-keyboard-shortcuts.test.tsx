@@ -3,7 +3,7 @@
  */
 import "../components/setup";
 
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render, renderHook } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,8 +39,9 @@ function createHarnessProps(overrides: Partial<Parameters<typeof Harness>[0]> = 
   };
 }
 
-function Harness({
+function useHarnessShortcuts({
   disabled,
+  activeSurface = "conversation",
   onToggleSidebar,
   onNewThread,
   onSelectSession,
@@ -57,6 +58,7 @@ function Harness({
   workspaceToolTabs,
 }: {
   disabled: boolean;
+  activeSurface?: AppSurface;
   onToggleSidebar: () => void;
   onNewThread: () => void;
   onSelectSession: (sessionId: string) => void;
@@ -72,11 +74,11 @@ function Harness({
   onFocusWorkspaceToolTab: (tabId: string) => boolean;
   workspaceToolTabs: readonly WorkspaceToolTab[];
 }) {
-  const activeSurfaceRef = useRef<AppSurface>("conversation");
+  const activeSurfaceRef = useRef<AppSurface>(activeSurface);
   const abortEligibleRef = useRef(false);
   const sidebarApiRef = useRef({ openSidebar: vi.fn(), toggle: onToggleSidebar });
 
-  useDesktopKeyboardShortcuts({
+  return useDesktopKeyboardShortcuts({
     disabled,
     runtime: {
       abortConversation: vi.fn(),
@@ -101,7 +103,10 @@ function Harness({
     workspaceToolTabs,
     focusWorkspaceToolTab: onFocusWorkspaceToolTab,
   });
+}
 
+function Harness(props: Parameters<typeof useHarnessShortcuts>[0]) {
+  useHarnessShortcuts(props);
   return null;
 }
 
@@ -119,6 +124,51 @@ describe("useDesktopKeyboardShortcuts", () => {
       writable: true,
       value: undefined,
     });
+  });
+
+  it("routes only global sidebar page actions and respects disabled, dialog and native menu guards", () => {
+    const props = createHarnessProps({ activeSurface: "extension-page" });
+    const { result, rerender } = renderHook(useHarnessShortcuts, {
+      initialProps: props,
+      wrapper: WorkspaceToolsChromeProvider,
+    });
+    const forward = result.current;
+    forward("toggle-sidebar");
+    forward("file-picker");
+    forward("action-picker");
+    forward("new-session");
+    forward("open-settings");
+    forward("zoom-in");
+    forward("back");
+    forward(1);
+    expect(props.onToggleSidebar).toHaveBeenCalledOnce();
+    expect(props.onSetFilePickerOpen).toHaveBeenCalledExactlyOnceWith(true);
+    expect(props.onSetActionPickerOpen).toHaveBeenCalledExactlyOnceWith(true);
+    expect(props.onSelectSession).toHaveBeenCalledExactlyOnceWith("session-1");
+    expect(props.onGoBack).toHaveBeenCalledOnce();
+    forward({ key: "n", ctrlKey: true });
+    forward("abort");
+    forward("session-1");
+    expect(props.onSelectSession).toHaveBeenCalledOnce();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.dataset.state = "open";
+    document.body.append(dialog);
+    forward("new-session");
+    dialog.remove();
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      value: { platform: "darwin" },
+    });
+    forward("new-session");
+    forward("open-settings");
+    forward("zoom-in");
+    expect(props.onNewThread).toHaveBeenCalledOnce();
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+    expect(props.onZoomIn).toHaveBeenCalledOnce();
+    rerender({ ...props, disabled: true });
+    result.current("toggle-sidebar");
+    expect(props.onToggleSidebar).toHaveBeenCalledOnce();
   });
 
   it("suppresses global keyboard and Electron menu shortcuts while disabled (e.g. OOBE / LaunchSplash)", () => {

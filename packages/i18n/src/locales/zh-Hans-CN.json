@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "性能演示 · 极长消息列表",
     "longConversationListDemoDescription": "在线程区加载{{turnCount}}轮消息：用户消息、Thought、工具过程组（read/grep/glob/shell/patch）与助手正文 Markdown（不调用模型、不写入会话）。",
     "approvalPreviewDemoTitle": "UI 演示 · 审批表单",
-    "approvalPreviewDemoDescription": "在线程区按行纵向排列各工具的审批表单，行距宽松：两条 Shell 命令、创建/编辑/删除文件、Apply Patch、创建自动化、Web Fetch 与工作区外读取（不调用模型、不写入会话）。",
+    "approvalPreviewDemoDescription": "在线程区按行纵向排列各工具的审批表单，行距宽松：两条 Shell 命令、创建/编辑/删除文件、Apply Patch、Web Fetch 与工作区外读取（不调用模型、不写入会话）。",
     "toolCardPreviewDemoTitle": "UI 演示 · 工具卡片",
     "toolCardPreviewDemoDescription": "在线程区列出各智能体工具卡片，默认折叠为一行灰字摘要，展开即可查看与真实线程区一致的详情（不调用模型、不写入会话）。",
     "demoInConversation": "在对话中演示",
@@ -366,7 +366,6 @@
     "newThread": "新线程",
     "newThreadInWorkspace": "在{{workspace}}新建线程",
     "extensions": "扩展",
-    "automations": "自动化",
     "workspaces": "工作区",
     "noWorkspaceThreads": "无工作区",
     "settingsTabsAria": "设置页签",
@@ -450,60 +449,6 @@
     "quitApp": "退出{{appName}}",
     "versionDetail": "版本{{version}}"
   },
-  "automations": {
-    "title": "自动化",
-    "subtitle": "通过后台智能体，实现重复动作自动化。",
-    "generate": "生成自动化",
-    "generateTooltip": "打开新线程，预填描述自动化需求的提示语",
-    "generateComposerSeed": "创建自动化。需求：",
-    "create": "创建自动化",
-    "empty": "无自动化",
-    "emptyDescription": "已创建的自动化将在此处显示。",
-    "detailBack": "自动化",
-    "detailTabsAria": "自动化详情",
-    "tabHistory": "历史",
-    "tabSettings": "设置",
-    "historyColumnTime": "时间",
-    "historyColumnStatus": "状态",
-    "runStatus": {
-      "running": "运行",
-      "blocked": "等待处理",
-      "completed": "完成",
-      "failed": "失败"
-    },
-    "noRuns": "无运行记录",
-    "noRunsDescription": "历次运行将在此处显示。",
-    "openThread": "打开线程",
-    "listActions": "自动化操作",
-    "deleteAutomation": "删除自动化",
-    "dialogTitle": "创建自动化",
-    "dialogTitlePlaceholder": "自动化标题",
-    "dialogOverviewPlaceholder": "简要说明这个自动化该做什么",
-    "trigger": {
-      "time": "时间",
-      "triggerLoadFailed": "加载触发器选项失败",
-      "triggerEmpty": "暂无可用触发器选项",
-      "authorizationRequired": "<authorize>授权{{name}}</authorize>以创建自动化"
-    },
-    "schedule": {
-      "hourly": "每小时",
-      "daily": "每天",
-      "weekly": "每周",
-      "weeklyAt": "每{{weekday}} {{time}}",
-      "weekday": "星期",
-      "hour": "时",
-      "minute": "分",
-      "weekday0": "周日",
-      "weekday1": "周一",
-      "weekday2": "周二",
-      "weekday3": "周三",
-      "weekday4": "周四",
-      "weekday5": "周五",
-      "weekday6": "周六"
-    },
-    "deleteAutomationConfirmTitle": "删除“{{name}}”？",
-    "deleteAutomationConfirmDescription": "此操作无法撤销。"
-  },
   "marketplace": {
     "title": "扩展",
     "subtitle": "为{{product.name}}添加新能力。",
@@ -520,7 +465,6 @@
     "empty": "无扩展",
     "emptyDescription": "已添加的扩展将在此处显示。",
     "contributionGroupAuthorization": "授权",
-    "contributionGroupAutomationTriggers": "自动化触发器",
     "contributionGroupDesktop": "桌面",
     "contributionGroupContributionPoints": "扩展点",
     "contributionStyleTitle": "样式",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "读取工作区外的文件",
       "listDirectory": "列出{{path}}",
       "createFile": "创建文件",
-      "createAutomation": "创建自动化",
-      "createAutomationHourly": "创建每小时运行的{{title}}",
-      "createAutomationDaily": "创建每天{{time}}运行的{{title}}",
-      "createAutomationWeekly": "创建每{{weekday}} {{time}}运行的{{title}}",
-      "createAutomationWithTrigger": "创建“{{title}}”以运行{{trigger}}",
       "editFile": "编辑文件",
       "deleteFile": "删除文件",
       "applyPatch": "应用补丁",
@@ -931,6 +870,7 @@
     "actionsAria": "排队消息操作"
   },
   "error": {
+    "draftAlreadyExists": "此会话已有草稿。请先发送或清空草稿，再新建草稿。",
     "runtimeBusy": "当前已有响应或审批在处理中，请稍候。",
     "runtimeBusySkill": "当前已有回复或审批在进行，请稍后再添加技能。",
     "runtimeBusyDeleteSkill": "当前已有回复或审批在进行，请稍后再删除技能。",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "任务完成"
     },
-    "automation": {
-      "blockedTitle": "{{title}}需要处理",
-      "failedTitle": "{{title}}运行失败",
-      "triggerErrorTitle": "{{title}}触发器需要处理"
-    },
     "approval": {
       "returnToApp": "返回应用以处理审批。",
       "reply": "回复指引",
@@ -1079,7 +1014,6 @@
         "createFileIn": "是否允许{{product.name}}在{{directory}}下创建{{name}}？",
         "editFile": "是否允许{{product.name}}编辑{{path}}？",
         "deleteFile": "是否允许{{product.name}}删除{{path}}？",
-        "createAutomation": "是否允许{{product.name}}创建自动化{{title}}？",
         "webFetch": "是否允许{{product.name}}获取{{url}}？",
         "readFile": "是否允许{{product.name}}读取{{path}}？",
         "listDirectory": "是否允许{{product.name}}列出{{path}}？",

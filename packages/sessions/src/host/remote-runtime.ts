@@ -142,6 +142,7 @@ interface SessionAttachResult {
     restoredFromDisk?: boolean;
     initialized?: boolean;
     webFetchEnabled?: boolean;
+    configLocked?: boolean;
   };
   snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>;
 }
@@ -385,7 +386,8 @@ async function applyRemoteSessionPreferences(
 ): Promise<void> {
   const updates: Promise<unknown>[] = [];
   const currentApprovalLevel = attached.session.approvalLevel ?? attached.snapshot.approvalLevel;
-  if (currentApprovalLevel !== input.approvalLevel) {
+  // A viewer's saved preference can predate a live revocation by another client.
+  if (!attached.session.configLocked && currentApprovalLevel !== input.approvalLevel) {
     updates.push(
       runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel }),
     );
@@ -431,6 +433,9 @@ async function syncDaemonSessionModelIfNeeded(
   input: Pick<RemoteDesktopRuntimeInput, "dataDir" | "modelRef" | "refreshDaemonConfig">,
   attached: SessionAttachResult,
 ): Promise<SessionAttachResult> {
+  // Background and delegated turns own their model until they finish. A viewer can
+  // attach immediately and sync preferences on the next idle attach.
+  if (attached.session.configLocked) return attached;
   if (
     input.refreshDaemonConfig !== true &&
     !daemonSessionModelDiffersFromRef(

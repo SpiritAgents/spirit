@@ -6,7 +6,7 @@ import { openExtensionDetails } from "@/lib/extension-navigation";
 import { extensionTabDisplayName } from "@/lib/extension-tab-contributions";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
+import { useExtensionPageContext } from "@/hooks/useExtensionPageContext";
 
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Button } from "@spiritagent/ui/button";
@@ -17,7 +17,6 @@ import {
 import {
   extensionTabPageUrl,
   resolveExtensionTabPageUrl,
-  SPIRIT_EXTENSION_TAB_CONTEXT,
   SPIRIT_EXTENSION_TAB_REQUEST,
   SPIRIT_EXTENSION_TAB_RESULT,
   SPIRIT_EXTENSION_TAB_EVENT,
@@ -26,14 +25,14 @@ import {
   SPIRIT_EXTENSION_TAB_READY,
   SPIRIT_EXTENSION_TAB_READY_REQUEST,
 } from "@/lib/extension-tab-frame";
-import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
 import { EXTENSION_PAGE_ERROR } from "@/lib/extension-page-frame";
 import { cn } from "@spiritagent/ui/cn";
 import { useExtensionWebViewBridge } from "@/hooks/useExtensionWebViewBridge";
 import type {
   DesktopExtensionDesktopTab,
   DesktopExtensionTabChromePatch,
-  DesktopExtensionTabEvent,
+  DesktopExtensionPageRequest,
+  DesktopExtensionPageEvent,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
 } from "@spiritagent/api/types";
@@ -67,24 +66,18 @@ export function ExtensionTabHost({
   gitSnapshot?: { isRepository: boolean; branch?: string; selectedBranch?: string };
   authorizationConfigured?: boolean;
   sessionKey?: string;
-  onRequest?: (request: {
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }) => Promise<unknown>;
+  onRequest?: (request: DesktopExtensionPageRequest) => Promise<unknown>;
   onChrome?: (request: {
     extensionId: string;
     instanceId: string;
     patch: DesktopExtensionTabChromePatch;
   }) => Promise<void>;
-  subscribeEvents?: (callback: (event: DesktopExtensionTabEvent) => void) => () => void;
+  subscribeEvents?: (callback: (event: DesktopExtensionPageEvent) => void) => () => void;
   onWebView?: (request: DesktopExtensionWebViewRequest) => Promise<unknown>;
   subscribeWebViewEvents?: (callback: (event: DesktopExtensionWebViewEvent) => void) => () => void;
   onRequestUiGrant?: ExtensionUiGrantRequester;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const contextUiGrant = useExtensionUiGrant();
   const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
   const [attempt, setAttempt] = useState(0);
@@ -103,7 +96,6 @@ export function ExtensionTabHost({
     },
     [tabInstanceKey],
   );
-  const previousAttemptRef = useRef(attempt);
 
   useEffect(() => {
     if (status !== "loading") {
@@ -127,40 +119,32 @@ export function ExtensionTabHost({
     return { kind: "window-shared" as const };
   }, [tabScopeKind, tabScopeWorkspaceRoot, tabScopeSessionKey]);
 
-  const buildContextPayload = useCallback(
-    (localeOverride?: string) => {
-      const chrome = collectHostDocumentChrome();
-      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
-      return {
-        type: SPIRIT_EXTENSION_TAB_CONTEXT,
-        extensionId: tab.extensionId,
-        contributionId: tab.contributionId,
-        instanceId: tab.instanceId,
-        channelId: tab.channelId,
-        initialParams: tab.initialParams ?? null,
-        navigationRevision: tab.navigationRevision ?? 0,
-        scope: tabScope,
-        workspaceRoot: workspaceRoot ?? "",
-        workspace: {
-          isRepository: gitSnapshot?.isRepository === true,
-          branch: gitSnapshot?.selectedBranch?.trim() || gitSnapshot?.branch?.trim() || "",
-        },
-        authorizationConfigured,
-        sessionKey: sessionKey ?? "",
-        visible: active,
-        locale,
-        dir: getLocaleDirection(locale),
-        theme: { ...chrome, cssText: collectHostThemeCssText(), useTranslucency },
-      };
-    },
+  const identity = useMemo(
+    () => ({
+      extensionId: tab.extensionId,
+      contributionId: tab.contributionId,
+      instanceId: tab.instanceId,
+      channelId: tab.channelId,
+    }),
+    [tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId],
+  );
+  const context = useMemo(
+    () => ({
+      initialParams: tab.initialParams ?? null,
+      navigationRevision: tab.navigationRevision ?? 0,
+      scope: tabScope,
+      workspaceRoot: workspaceRoot ?? "",
+      workspace: {
+        isRepository: gitSnapshot?.isRepository === true,
+        branch: gitSnapshot?.selectedBranch?.trim() || gitSnapshot?.branch?.trim() || "",
+      },
+      authorizationConfigured,
+      sessionKey: sessionKey ?? "",
+      visible: active,
+    }),
     [
       active,
-      useTranslucency,
       sessionKey,
-      tab.extensionId,
-      tab.contributionId,
-      tab.instanceId,
-      tab.channelId,
       tab.initialParams,
       tab.navigationRevision,
       tabScope,
@@ -169,28 +153,15 @@ export function ExtensionTabHost({
       gitSnapshot?.branch,
       gitSnapshot?.selectedBranch,
       authorizationConfigured,
-      i18n.resolvedLanguage,
-      i18n.language,
     ],
   );
-
-  const frameSyncedSignatureRef = useRef<string | null>(null);
-  const sendContext = useCallback(
-    (localeOverride?: string) => {
-      const payload = buildContextPayload(localeOverride);
-      iframeRef.current?.contentWindow?.postMessage(payload, "*");
-      return JSON.stringify(payload);
-    },
-    [buildContextPayload],
+  const sendContext = useExtensionPageContext(
+    iframeRef,
+    identity,
+    context,
+    useTranslucency,
+    attempt,
   );
-
-  const onLocaleSync = useEffectEvent((nextLocale: string) => {
-    frameSyncedSignatureRef.current = sendContext(nextLocale);
-  });
-
-  useEffect(() => {
-    return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
-  }, []);
 
   const handleWebViewMessage = useExtensionWebViewBridge({
     tab,
@@ -267,6 +238,7 @@ export function ExtensionTabHost({
       // Workbench resolves remaining Host methods before extension backend dispatch.
       if (!onRequest) return;
       void onRequest({
+        kind: "tab",
         extensionId: tab.extensionId,
         contributionId: tab.contributionId,
         instanceId: tab.instanceId,
@@ -311,36 +283,11 @@ export function ExtensionTabHost({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  useEffect(() => {
-    // A cached page can request context before the host listener attaches.
-    const previousAttempt = previousAttemptRef.current;
-    previousAttemptRef.current = attempt;
-    const syncedSignature = frameSyncedSignatureRef.current;
-    frameSyncedSignatureRef.current = null;
-    const payload = buildContextPayload();
-    if (previousAttempt === attempt && syncedSignature === JSON.stringify(payload)) {
-      return;
-    }
-    iframeRef.current?.contentWindow?.postMessage(payload, "*");
-  }, [attempt, buildContextPayload]);
-
-  const onThemeMutation = useEffectEvent(() => {
-    sendContext();
-  });
-
-  useEffect(() => {
-    const observer = new MutationObserver(() => onThemeMutation());
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  const onTabEvent = useEffectEvent((event: DesktopExtensionTabEvent) => {
+  const onTabEvent = useEffectEvent((event: DesktopExtensionPageEvent) => {
     const iframe = iframeRef.current;
     if (
       !iframe ||
+      event.kind !== "tab" ||
       event.extensionId !== tab.extensionId ||
       event.contributionId !== tab.contributionId ||
       event.instanceId !== tab.instanceId ||
@@ -414,12 +361,6 @@ export function ExtensionTabHost({
       if (!node) {
         return;
       }
-      const identity = {
-        extensionId: tab.extensionId,
-        contributionId: tab.contributionId,
-        instanceId: tab.instanceId,
-        channelId: tab.channelId,
-      };
       return () => {
         if (iframeRef.current === node) {
           iframeRef.current = null;
@@ -428,7 +369,7 @@ export function ExtensionTabHost({
         node.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_CLOSED, ...identity }, "*");
       };
     },
-    [tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId],
+    [identity],
   );
 
   return (

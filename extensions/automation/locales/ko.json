@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "자동화",
+    "description": "반복 작업을 자동화합니다.",
+    "keywords": {
+      "automation": "자동화",
+      "schedule": "일정",
+      "trigger": "트리거"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "자동화"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "자동화"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "자동화 트리거",
+      "description": "이벤트가 발생하면 자동화를 시작합니다."
+    }
+  },
+  "automations": {
+    "title": "자동화",
+    "subtitle": "백그라운드 에이전트를 통해 반복 작업을 자동화합니다.",
+    "generate": "자동화 생성",
+    "generateTooltip": "새 스레드을 열고 자동화를 설명하는 프롬프트를 미리 입력합니다",
+    "generateComposerSeed": "자동화를 만드세요. 요구사항: ",
+    "create": "자동화 만들기",
+    "empty": "자동화 없음",
+    "emptyDescription": "생성한 자동화가 여기에 표시됩니다.",
+    "detailBack": "자동화",
+    "detailTabsAria": "자동화 상세",
+    "tabHistory": "기록",
+    "tabSettings": "설정",
+    "historyColumnTime": "시간",
+    "historyColumnStatus": "상태",
+    "runStatus": {
+      "running": "실행 중",
+      "blocked": "차단됨",
+      "completed": "완료",
+      "failed": "실패"
+    },
+    "noRuns": "실행 기록 없음",
+    "noRunsDescription": "지난 실행이 여기에 표시됩니다.",
+    "openThread": "스레드 열기",
+    "listActions": "자동화 작업",
+    "deleteAutomation": "자동화 삭제",
+    "dialogTitle": "자동화 만들기",
+    "dialogTitlePlaceholder": "자동화 제목",
+    "dialogOverviewPlaceholder": "이 자동화가 수행할 작업을 간략히 설명하세요",
+    "trigger": {
+      "time": "시간",
+      "triggerLoadFailed": "트리거 옵션을 불러오지 못했습니다",
+      "triggerEmpty": "사용 가능한 트리거 옵션이 없습니다",
+      "authorizationRequired": "자동화를 만들려면 <authorize>{{name}}를 승인</authorize>하세요"
+    },
+    "schedule": {
+      "hourly": "매시간",
+      "daily": "매일",
+      "weekly": "매주",
+      "weeklyAt": "매주 {{weekday}} {{time}}",
+      "weekday": "평일",
+      "hour": "시간",
+      "minute": "분",
+      "weekday0": "일요일",
+      "weekday1": "월요일",
+      "weekday2": "화요일",
+      "weekday3": "수요일",
+      "weekday4": "목요일",
+      "weekday5": "금요일",
+      "weekday6": "토요일"
+    },
+    "deleteAutomationConfirmTitle": "\"{{name}}\"을(를) 삭제할까요?",
+    "deleteAutomationConfirmDescription": "이 작업은 되돌릴 수 없습니다.",
+    "disabled": "비활성화됨"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "자동화 생성",
+      "createAutomationHourly": "매시간 실행하는 {{title}} 생성",
+      "createAutomationDaily": "매일 {{time}}에 실행하는 {{title}} 생성",
+      "createAutomationWeekly": "매주 {{weekday}} {{time}}에 실행하는 {{title}} 생성",
+      "createAutomationWithTrigger": "{{title}}을(를) 생성하여 {{trigger}} 실행"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} 확인 필요",
+      "failedTitle": "{{title}} 실패",
+      "triggerErrorTitle": "{{title}} 트리거 확인 필요"
+    },
+    "taskComplete": {
+      "fallbackBody": "작업 완료"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "{{product.name}} 앱의 자동화 {{title}} 생성을 허용하시겠습니까?"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "보조 언어 모델을 사용할 수 없습니다."
+  }
+}

@@ -7,7 +7,7 @@ Extensions are plug-and-play, independent, production-quality TypeScript project
 ## UI & Host Parity
 
 - Extensions declare UI contributions under `contributes.ui` with capability `ui` (and optional `composer-attachments`).
-- Both **Desktop** and **Web Host** are first-class extension UI clients: the Daemon dispatches host APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) via capability-routed reverse RPC without branching on client kind.
+- Both **Desktop** and **Web Host** are first-class extension UI clients: the Daemon dispatches host APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) via capability-routed reverse RPC without branching on client kind.
 - `webViews.*` is the sole physically Electron-only host API (browsers have no `<webview>` equivalent). Any new host API must ship with both Desktop and Web Host implementations or document an explicit physical constraint.
 - `supportedHosts` describes which clients can render an extension's UI contributions, not an installation gate.
 

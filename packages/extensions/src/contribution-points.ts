@@ -1,7 +1,9 @@
+import { inlineContributionIcon } from "./extension-tab-values.js";
 import type {
   HostExtensionContributionPointEntry,
   HostExtensionContributionPointRegistryDefinition,
   HostExtensionContributionPointsRegistry,
+  HostExtensionDesktopTabIcon,
   HostInstalledExtension,
 } from "./manifest/types.js";
 
@@ -89,6 +91,7 @@ export function createHostExtensionContributionPointStore(
 ): HostExtensionContributionPointStore {
   let initialized = false;
   let definitions = new Map<string, HostExtensionContributionPointRegistryDefinition>();
+  let extensionDirectories = new Map<string, string>();
   let entriesByPointId = new Map<string, readonly HostExtensionContributionPointEntry<unknown>[]>();
   let reportedCollisions = new Set<string>();
   let reportedMismatches = new Set<string>();
@@ -223,6 +226,7 @@ export function createHostExtensionContributionPointStore(
       }
     }
 
+    extensionDirectories = new Map(enabled.map((item) => [item.id, item.directoryPath]));
     definitions = nextDefinitions;
     entriesByPointId = frozenEntriesByPointId;
     reportedCollisions = nextCollisions;
@@ -251,6 +255,20 @@ export function createHostExtensionContributionPointStore(
       return initialized;
     },
     sync,
+    async resolveIcon(pointId, extensionId, path) {
+      const directory = extensionDirectories.get(extensionId);
+      if (!directory) return undefined;
+      // Only top-level icons parsed by the manifest reader are public assets.
+      // Never use an arbitrary filename supplied by the caller.
+      for (const entry of entriesByPointId.get(pointId) ?? []) {
+        if (entry.extensionId !== extensionId) continue;
+        const icon = (entry.value as { icon?: HostExtensionDesktopTabIcon }).icon;
+        if (icon?.type !== "file" || icon.path !== path) continue;
+        const resolved = await inlineContributionIcon(icon, directory);
+        return resolved?.type === "image" ? resolved : undefined;
+      }
+      return undefined;
+    },
     list<T = unknown>(pointId: string): readonly HostExtensionContributionPointEntry<T>[] {
       const entries = entriesByPointId.get(pointId);
       if (!entries || entries.length === 0) {
@@ -314,6 +332,12 @@ export function createScopedContributionPointsRegistry(
 ): HostExtensionContributionPointsRegistry {
   return {
     list: <T = unknown>(pointId: string) => registry.list<T>(pointId),
+    resolveIcon: async (pointId, extensionId, path) => {
+      signal.throwIfAborted();
+      const icon = await registry.resolveIcon(pointId, extensionId, path);
+      signal.throwIfAborted();
+      return icon;
+    },
     getDefinition: (pointId: string) => registry.getDefinition(pointId),
     listDefinitions: () => registry.listDefinitions(),
     onDidChange<T = unknown>(

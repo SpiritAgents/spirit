@@ -17,7 +17,7 @@ function parseExtensionUiGrantRequest(
 ): { scope: ExtensionUiGrantScope; channelId?: string } | null {
   const kind = body.kind;
   const extensionId = typeof body.extensionId === "string" ? body.extensionId : "";
-  if (kind === "view" || kind === "tab") {
+  if (kind === "page" || kind === "view" || kind === "tab") {
     const contributionId = typeof body.contributionId === "string" ? body.contributionId : "";
     const instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
     const channelId =
@@ -88,36 +88,29 @@ export const extensionUiRoutes: readonly StaticApiRoute[] = [
   },
   {
     method: "POST",
-    path: "/api/extensions/view-request",
+    path: "/api/extensions/page-request",
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const windowId = decodeWebWindowId(obj.windowId);
       const extensionId = requireString(obj, "extensionId", { nonEmpty: true });
-      const viewId = requireString(obj, "viewId", { nonEmpty: true });
-      const requestId = requireString(obj, "requestId", { nonEmpty: true });
-      const method = requireString(obj, "method", { nonEmpty: true });
-      return runHostCommand("invokeExtensionViewRequest", {
-        windowId,
-        extensionId,
-        viewId,
-        requestId,
-        method,
-        ...(obj.params !== undefined ? { params: obj.params } : {}),
-      });
-    },
-  },
-  {
-    method: "POST",
-    path: "/api/extensions/tab-request",
-    handler: ({ body, runHostCommand }) => {
-      const obj = requireObject(body);
-      const windowId = decodeWebWindowId(obj.windowId);
-      const extensionId = requireString(obj, "extensionId", { nonEmpty: true });
+      const kind = obj.kind;
+      if (kind !== "page" && kind !== "view" && kind !== "tab") {
+        throw new BadRequestError("Invalid extension page kind.");
+      }
       const contributionId = requireString(obj, "contributionId", { nonEmpty: true });
       const instanceId = requireString(obj, "instanceId", { nonEmpty: true });
       const method = requireString(obj, "method", { nonEmpty: true });
-      return runHostCommand("invokeExtensionTabRequest", {
+      return runHostCommand("invokeExtensionPageRequest", {
+        kind,
         windowId,
+        ...(kind === "page"
+          ? {
+              viewingSessionId: requireString(obj, "viewingSessionId", {
+                nonEmpty: true,
+                trim: true,
+              }),
+            }
+          : {}),
         extensionId,
         contributionId,
         instanceId,

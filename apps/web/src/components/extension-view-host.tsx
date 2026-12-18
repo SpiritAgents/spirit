@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
+import { useExtensionPageContext } from "@/hooks/useExtensionPageContext";
 
 import { Button } from "@spiritagent/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
@@ -25,7 +25,6 @@ import {
   EXTENSION_PAGE_READY_REQUEST,
   EXTENSION_PAGE_READY,
   EXTENSION_PAGE_ERROR,
-  EXTENSION_PAGE_CONTEXT,
   EXTENSION_PAGE_REQUEST,
   EXTENSION_PAGE_RESULT,
   EXTENSION_PAGE_CLOSED,
@@ -43,9 +42,12 @@ import {
   updateOpenExtensionView,
   type ExtensionViewOpenRequest,
 } from "@/lib/extension-view-runtime";
-import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
 import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
-import type { DesktopExtensionListItem, DesktopPendingExtensionUi } from "@spiritagent/api/types";
+import type {
+  DesktopExtensionListItem,
+  DesktopExtensionPageRequest,
+  DesktopPendingExtensionUi,
+} from "@spiritagent/api/types";
 
 let mountedExtensionViewHostCount = 0;
 
@@ -61,16 +63,10 @@ export function ExtensionViewHost({
   sessionKey?: string | null;
   hostRequest?: DesktopPendingExtensionUi | null;
   onHostResult?: (requestId: string, result: unknown) => void;
-  onRequest?: (request: {
-    extensionId: string;
-    viewId: string;
-    requestId: string;
-    method: string;
-    params?: unknown;
-  }) => Promise<unknown>;
+  onRequest?: (request: DesktopExtensionPageRequest) => Promise<unknown>;
   onRequestUiGrant?: ExtensionUiGrantRequester;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const contextUiGrant = useExtensionUiGrant();
   const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
   const liveOpenRequest = useSyncExternalStore(
@@ -201,44 +197,15 @@ export function ExtensionViewHost({
     [openExtensionId, openViewId, openRequestId, openChannelId],
   );
 
-  const buildContextPayload = useCallback(
-    (localeOverride?: string) => {
-      if (!identity) return null;
-      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
-      return {
-        type: EXTENSION_PAGE_CONTEXT,
-        ...identity,
-        params: openRequest?.params ?? null,
-        visible: dialogOpen,
-        locale,
-        dir: getLocaleDirection(locale),
-        theme: { ...collectHostDocumentChrome(), cssText: collectHostThemeCssText() },
-      };
-    },
-    [identity, openRequest?.params, dialogOpen, i18n.resolvedLanguage, i18n.language],
+  const context = useMemo(
+    () => ({
+      params: openRequest?.params ?? null,
+      visible: dialogOpen,
+    }),
+    [openRequest?.params, dialogOpen],
   );
-
-  const frameSyncedSignatureRef = useRef<string | null>(null);
-  const sendContext = useCallback(
-    (localeOverride?: string) => {
-      const payload = buildContextPayload(localeOverride);
-      if (!payload) return null;
-      iframeRef.current?.contentWindow?.postMessage(payload, "*");
-      return JSON.stringify(payload);
-    },
-    [buildContextPayload],
-  );
-
+  const sendContext = useExtensionPageContext(iframeRef, identity, context, undefined, attempt);
   const hasIdentity = Boolean(identity);
-  const onLocaleSync = useEffectEvent((nextLocale: string) => {
-    frameSyncedSignatureRef.current = sendContext(nextLocale);
-  });
-
-  useEffect(() => {
-    if (!hasIdentity) return;
-    return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
-  }, [hasIdentity]);
-
   const [previousIdentity, setPreviousIdentity] = useState(identity);
   if (previousIdentity !== identity) {
     setPreviousIdentity(identity);
@@ -253,30 +220,6 @@ export function ExtensionViewHost({
     const timer = setTimeout(() => setStatus("error"), 10_000);
     return () => clearTimeout(timer);
   }, [identity, status]);
-
-  useEffect(() => {
-    const payload = buildContextPayload();
-    if (!payload) return;
-    const syncedSignature = frameSyncedSignatureRef.current;
-    frameSyncedSignatureRef.current = null;
-    if (syncedSignature !== JSON.stringify(payload)) {
-      iframeRef.current?.contentWindow?.postMessage(payload, "*");
-    }
-  }, [buildContextPayload]);
-
-  const onThemeMutation = useEffectEvent(() => {
-    sendContext();
-  });
-
-  useEffect(() => {
-    if (!hasIdentity) return;
-    const observer = new MutationObserver(() => onThemeMutation());
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
-    });
-    return () => observer.disconnect();
-  }, [hasIdentity]);
 
   const onWindowMessage = useEffectEvent((event: MessageEvent) => {
     if (!identity) return;
@@ -315,8 +258,9 @@ export function ExtensionViewHost({
         const operation = onRequest
           ? onRequest({
               extensionId: identity.extensionId,
-              viewId: identity.contributionId,
-              requestId: identity.instanceId,
+              kind: "view",
+              contributionId: identity.contributionId,
+              instanceId: identity.instanceId,
               method: String(data.method ?? ""),
               params: data.params,
             })

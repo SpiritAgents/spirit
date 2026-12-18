@@ -36,7 +36,7 @@ export type ApprovalNotificationHandler = (
   context: DesktopNotificationContext,
 ) => Promise<void>;
 
-/** Opens what a notification refers to (a session or an automation), recreating the window if needed. */
+/** Opens what a notification refers to (a session or an extension page), recreating the window if needed. */
 export type NotificationOpenHandler = (context: DesktopNotificationContext) => void | Promise<void>;
 
 export type NotificationReplyHandler = (

@@ -740,6 +740,21 @@ export class DesktopRuntimeEventOrchestrator {
       const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
         ? serializeFileToolDiffArgumentsJson(approval.request)
         : undefined;
+      const { hookMessage, body, requestedApprovalLevel } = buildApprovalPromptView(
+        approval.prompt,
+        approval.toolName,
+        i18n.t,
+      );
+      const detailLines = [hookMessage, body].filter((line): line is string => Boolean(line));
+      if (requestedApprovalLevel) {
+        detailLines.push(
+          i18n.t(
+            requestedApprovalLevel === "bypass-approval"
+              ? "composer.approvalBypass"
+              : "composer.approvalDefault",
+          ),
+        );
+      }
       const pendingTool: ToolBlockSnapshot = this.attachLineDelta(
         applyToolCallSummaryCopy(
           {
@@ -747,7 +762,7 @@ export class DesktopRuntimeEventOrchestrator {
             toolName: approval.toolName,
             phase: "pending-approval",
             headline: approvalSummary.headline,
-            detailLines: [buildApprovalPromptView(approval.prompt, approval.toolName, i18n.t).body],
+            detailLines,
             argsExcerpt: JSON.stringify(approval.request, null, 2),
             ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
           },
@@ -889,6 +904,7 @@ export class DesktopRuntimeEventOrchestrator {
               : {}),
           },
           executionSummary,
+          execution.hostUi?.mcpToolResultDetail,
         ),
         { request: execution.request },
       );
@@ -1074,7 +1090,7 @@ function diagnosticsCheckingSummary(request: unknown): ToolCallSummaryCopy {
 }
 
 /**
- * Shared drain-and-apply helper for main sessions, subagent projections, and automation projections.
+ * Shared drain-and-apply helper for main sessions and subagent projections.
  */
 export function applyDrainedRuntimeEvents(input: {
   drained: RuntimeEvent<DesktopToolRequest>[];

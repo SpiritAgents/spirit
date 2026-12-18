@@ -16,13 +16,6 @@ import type {
   HostTodoItem,
   HostToolRequest,
 } from "@spiritagent/api/tools";
-import type { HostAutomationTrigger } from "@spiritagent/automations";
-import {
-  CREATE_AUTOMATION_TOOL_NAME,
-  deriveAutomationTitle,
-  parseCreateAutomationApprovalLevel,
-  parseCreateAutomationTriggerInput,
-} from "@spiritagent/automations/automation-host-tool";
 
 export function parseToolCommand<QuestionSpec = HostAskQuestionsQuestionSpec>(
   message: string,
@@ -254,17 +247,6 @@ export function parseFunctionCallRequest<QuestionSpec = HostAskQuestionsQuestion
         throw new Error("set_thread_title accepts only title.");
       }
       return { name, title: requiredString(parsed, "title") };
-    }
-    case CREATE_AUTOMATION_TOOL_NAME: {
-      const overview = requiredString(parsed, "overview");
-      const explicitTitle = optionalStringStrict(parsed, "title");
-      return {
-        name: CREATE_AUTOMATION_TOOL_NAME,
-        title: deriveAutomationTitle(overview, explicitTitle),
-        overview,
-        trigger: parseCreateAutomationTriggerInput(parsed) as HostAutomationTrigger,
-        approval_level: parseCreateAutomationApprovalLevel(parsed.approval_level),
-      };
     }
     case "edit_file":
       return {

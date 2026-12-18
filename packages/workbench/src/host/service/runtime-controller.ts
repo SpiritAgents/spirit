@@ -71,7 +71,6 @@ import {
   type RemoteDesktopRuntime,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
-import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import {
   disposeMcpServicesExcept,
   emptyMcpStatusSnapshot,
@@ -187,7 +186,7 @@ export class RuntimeController {
 
   subscribeDreamUpdates(listener: (snapshot: DesktopSnapshot) => void): () => void {
     this.dreamUpdateListenersSet.add(listener);
-    this.ctx.automationsTasks.startDreamCollectorMonitorIfNeeded();
+    this.ctx.tasks.startDreamCollectorMonitorIfNeeded();
     return () => {
       this.dreamUpdateListenersSet.delete(listener);
     };
@@ -736,46 +735,6 @@ export class RuntimeController {
             dreamToolMode: "read-only" as const,
           }
         : {}),
-      hostContributedToolsEnabled: true,
-      automationTriggerContributions: () =>
-        this.ctx
-          .requireState()
-          .extensionsList.filter((extension) => extension.enabled)
-          .flatMap((extension) =>
-            (extension.automationTriggers ?? []).map((trigger) => ({
-              kind: trigger.kind,
-              inputSchema: trigger.inputSchema,
-            })),
-          ),
-      validateAutomationTrigger: (request) => {
-        if (request.kind === "time") {
-          return Promise.resolve(request);
-        }
-        return this.ctx.automationsTasks.validateAutomationTrigger({
-          kind: request.kind,
-          config: request.config,
-        });
-      },
-      getAutomationCreateDefaults: () => {
-        const currentState = this.ctx.requireState();
-        const secondaryModel = resolveSecondaryLanguageModelProfile(currentState.config);
-        if (!secondaryModel) {
-          throw new Error(i18n.t("error.secondaryLanguageModelNotConfigured"));
-        }
-        return {
-          workspaceRoot,
-          modelRef: secondaryModel.profile.ref,
-          ...(secondaryModel.profile.effort !== undefined
-            ? { effort: secondaryModel.profile.effort }
-            : {}),
-        };
-      },
-      onAutomationCreated: () => {
-        void this.ctx.runSerialized(async () => {
-          await this.ctx.automationsTasks.refreshAutomationsListCache();
-          this.ctx.automationsTasks.emitAutomationUpdate();
-        });
-      },
       todoToolsEnabled: true,
     });
   }
@@ -940,7 +899,7 @@ export class RuntimeController {
       extensionCss: state.extensionCss,
       extensionSkills: projectExtensionSkills(state.extensionInstructionContributions.skills),
       ...(this.ctx.extensions.extensionsLoading() ? { extensionsLoading: true } : {}),
-      dreamCollectorStatus: this.ctx.automationsTasks.dreamCollectorStatus(),
+      dreamCollectorStatus: this.ctx.tasks.dreamCollectorStatus(),
       runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
       runtimeError: this.ctx.lastRuntimeError() || mcpServersResult.errorMessage || "",
       activeApiKeyConfigured: this.ctx.activeApiKeyConfigured(),
@@ -997,7 +956,6 @@ export class RuntimeController {
             return subagentViewer ? { subagentViewer } : {};
           })()
         : {}),
-      automationsList: this.ctx.automationsTasks.automationsListCache(),
       ...(() => {
         const paneSessions = this.ctx.sessions.buildPaneSessionsSnapshot(activeBundle);
         return paneSessions ? { paneSessions } : {};

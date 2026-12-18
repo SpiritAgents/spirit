@@ -88,6 +88,7 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
     },
     files: {
       "assets/daily.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      "assets/private.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     },
   });
 
@@ -120,6 +121,13 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
     { type: "file", path: "assets/daily.svg", monochrome: true },
   ]);
 
+  const icon = (path: string) =>
+    manager.contributionPoints.resolveIcon("workflow.triggers", "test/alpha-contributor", path);
+  const publicIcon = await icon("assets/daily.svg");
+  assert.match(publicIcon?.dataUrl ?? "", /^data:image\/svg\+xml;base64,/u);
+  assert.equal(publicIcon?.monochrome, true);
+  assert.equal(await icon("assets/private.svg"), undefined);
+
   activeLocale = "zh-Hans-CN";
   await manager.refreshContributionPoints();
   const zhEntries = manager.contributionPoints.list<{
@@ -131,6 +139,8 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
   assert.equal(zhEntries[0]?.extensionName, "Alpha 贡献者");
   assert.equal(zhEntries[0]?.value.displayName, "每日摘要");
   assert.equal(zhEntries[0]?.value.nested.tags[0]?.label, "定时");
+  await manager.setEnabled("test/alpha-contributor", false);
+  assert.equal(await icon("assets/daily.svg"), undefined);
 });
 
 test("registry handles deterministic point collisions, shape mismatches, and live onDidChange notifications", async () => {

@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "自動化",
+    "description": "繰り返し作業を自動化します。",
+    "keywords": {
+      "automation": "自動化",
+      "schedule": "スケジュール",
+      "trigger": "トリガー"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "自動化"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "自動化"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "オートメーショントリガー",
+      "description": "イベント発生時にオートメーションを開始します。"
+    }
+  },
+  "automations": {
+    "title": "オートメーション",
+    "subtitle": "バックグラウンドエージェントで繰り返し作業を自動化します。",
+    "generate": "オートメーションを生成",
+    "generateTooltip": "新しいスレッドを開き、オートメーションを説明するプロンプトをプリフィルします",
+    "generateComposerSeed": "オートメーションを作成。要件: ",
+    "create": "オートメーションを作成",
+    "empty": "オートメーションなし",
+    "emptyDescription": "作成したオートメーションがここに表示されます。",
+    "detailBack": "オートメーション",
+    "detailTabsAria": "オートメーション詳細",
+    "tabHistory": "履歴",
+    "tabSettings": "設定",
+    "historyColumnTime": "時刻",
+    "historyColumnStatus": "ステータス",
+    "runStatus": {
+      "running": "実行中",
+      "blocked": "ブロック中",
+      "completed": "完了",
+      "failed": "失敗"
+    },
+    "noRuns": "実行履歴なし",
+    "noRunsDescription": "これまでの実行がここに表示されます。",
+    "openThread": "スレッドを開く",
+    "listActions": "オートメーションアクション",
+    "deleteAutomation": "オートメーションを削除",
+    "dialogTitle": "オートメーションを作成",
+    "dialogTitlePlaceholder": "オートメーションのタイトル",
+    "dialogOverviewPlaceholder": "このオートメーションが行うことを簡単に説明してください",
+    "trigger": {
+      "time": "時刻",
+      "triggerLoadFailed": "トリガーオプションを読み込めませんでした",
+      "triggerEmpty": "利用可能なトリガーオプションがありません",
+      "authorizationRequired": "自動化を作成するには、<authorize>{{name}}を認可</authorize>してください"
+    },
+    "schedule": {
+      "hourly": "毎時",
+      "daily": "毎日",
+      "weekly": "毎週",
+      "weeklyAt": "毎週{{weekday}} {{time}}",
+      "weekday": "平日",
+      "hour": "時間",
+      "minute": "分",
+      "weekday0": "日曜日",
+      "weekday1": "月曜日",
+      "weekday2": "火曜日",
+      "weekday3": "水曜日",
+      "weekday4": "木曜日",
+      "weekday5": "金曜日",
+      "weekday6": "土曜日"
+    },
+    "deleteAutomationConfirmTitle": "「{{name}}」を削除しますか？",
+    "deleteAutomationConfirmDescription": "この操作は元に戻せません。",
+    "disabled": "無効"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "自動化の作成",
+      "createAutomationHourly": "毎時間実行する{{title}}の作成",
+      "createAutomationDaily": "毎日{{time}}に実行する{{title}}の作成",
+      "createAutomationWeekly": "毎週{{weekday}} {{time}}に実行する{{title}}の作成",
+      "createAutomationWithTrigger": "{{title}}を作成して{{trigger}}を実行"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}}は対応が必要です",
+      "failedTitle": "{{title}}は失敗しました",
+      "triggerErrorTitle": "{{title}}のトリガーは対応が必要です"
+    },
+    "taskComplete": {
+      "fallbackBody": "タスク完了"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "{{product.name}}に自動化{{title}}の作成を許可しますか？"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "セカンダリ言語モデルが利用できません。"
+  }
+}

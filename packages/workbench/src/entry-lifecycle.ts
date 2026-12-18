@@ -26,7 +26,7 @@ export async function runWorkbench({
       setDesktopMcpAppSandboxUrlProvider,
       shutdownDesktopHostService,
       subscribeDesktopDreamUpdates,
-      subscribeDesktopExtensionTabEvents,
+      subscribeDesktopExtensionPageEvents,
       subscribeDesktopWorkspaceToolTabsUpdates,
       refreshDesktopRemoteControlConfig,
     },
@@ -85,7 +85,7 @@ export async function runWorkbench({
       invokeHostCommand: invokeDesktopHostCommand,
       subscribeHostUpdates: subscribeDesktopDreamUpdates,
       subscribeWorkspaceToolTabsUpdates: subscribeDesktopWorkspaceToolTabsUpdates,
-      subscribeExtensionTabEvents: subscribeDesktopExtensionTabEvents,
+      subscribeExtensionPageEvents: subscribeDesktopExtensionPageEvents,
       auth: {
         requestAccess: (token, metadata) =>
           requestDesktopRemoteControlAccess(spiritDataDir(), token, metadata),

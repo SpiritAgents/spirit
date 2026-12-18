@@ -37,20 +37,6 @@ export interface StaticApiRoute {
   handler: ApiRouteHandler;
 }
 
-export type DynamicRouteMatch =
-  | {
-      status: "matched";
-      handler: ApiRouteHandler;
-    }
-  | {
-      status: "method-not-allowed";
-      allowedMethods: readonly HttpMethod[];
-    };
-
-export interface DynamicApiRoute {
-  match(pathname: string, method: string): DynamicRouteMatch | undefined;
-}
-
 export type ApiRouteDispatchMatch =
   | {
       status: "matched";
@@ -68,10 +54,7 @@ export interface ApiRouter {
   match(pathname: string, method: string): ApiRouteDispatchMatch;
 }
 
-export function createApiRouter(options: {
-  staticRoutes: readonly StaticApiRoute[];
-  dynamicRoutes?: readonly DynamicApiRoute[];
-}): ApiRouter {
+export function createApiRouter(options: { staticRoutes: readonly StaticApiRoute[] }): ApiRouter {
   const byPath = new Map<string, Map<HttpMethod, ApiRouteHandler>>();
 
   for (const route of options.staticRoutes) {
@@ -86,8 +69,6 @@ export function createApiRouter(options: {
     methods.set(route.method, route.handler);
   }
 
-  const dynamicRoutes = options.dynamicRoutes ?? [];
-
   return {
     match(pathname: string, method: string): ApiRouteDispatchMatch {
       const normalizedMethod = method.toUpperCase();
@@ -101,13 +82,6 @@ export function createApiRouter(options: {
           status: "method-not-allowed",
           allowedMethods: [...methods.keys()],
         };
-      }
-
-      for (const dynamicRoute of dynamicRoutes) {
-        const matched = dynamicRoute.match(pathname, normalizedMethod);
-        if (matched) {
-          return matched;
-        }
       }
 
       return { status: "not-found" };

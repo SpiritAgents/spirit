@@ -3,8 +3,6 @@ import type {
   AskQuestionsAnswer,
   AskQuestionsResult,
   DesktopApprovalDecision,
-  DesktopAutomationSchedule,
-  DesktopAutomationTrigger,
   DesktopClientHost,
   DesktopExtensionDesktopTabRuntimeIcon,
   DesktopExtensionSettingValue,
@@ -1210,68 +1208,6 @@ export function decodeOptionalSetActiveModel(
     return raw;
   }
   return decodeModelRef(raw, key);
-}
-
-function decodeAutomationSchedule(value: unknown, fieldPath: string): DesktopAutomationSchedule {
-  const obj = requireObject(value, fieldPath);
-  const kind = requireEnum(
-    obj,
-    "kind",
-    ["hourly", "daily", "weekly"] as const,
-    `${fieldPath}.kind`,
-  );
-  if (kind === "hourly") {
-    return { kind: "hourly" };
-  }
-  const hour = requireFiniteNumber(obj, "hour", `${fieldPath}.hour`);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
-    throw new BadRequestError(`Expected "${fieldPath}.hour" to be an integer between 0 and 23.`);
-  }
-  const minute = requireFiniteNumber(obj, "minute", `${fieldPath}.minute`);
-  if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
-    throw new BadRequestError(`Expected "${fieldPath}.minute" to be an integer between 0 and 59.`);
-  }
-  if (kind === "daily") {
-    return { kind: "daily", hour, minute };
-  }
-  const weekday = requireFiniteNumber(obj, "weekday", `${fieldPath}.weekday`);
-  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-    throw new BadRequestError(`Expected "${fieldPath}.weekday" to be an integer between 0 and 6.`);
-  }
-  return {
-    kind: "weekly",
-    weekday: weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-    hour,
-    minute,
-  };
-}
-
-export function decodeAutomationTrigger(
-  value: unknown,
-  fieldPath = "trigger",
-): DesktopAutomationTrigger {
-  const obj = requireObject(value, fieldPath);
-  const kind = requireString(obj, "kind", { nonEmpty: true, fieldPath: `${fieldPath}.kind` });
-  if (kind === "time") {
-    return {
-      kind: "time",
-      schedule: decodeAutomationSchedule(obj.schedule, `${fieldPath}.schedule`),
-    };
-  }
-  if (kind.startsWith("extension:") && kind.length > "extension:".length) {
-    const config = decodeJsonObject(obj.config, `${fieldPath}.config`);
-    const label = requireString(obj, "label", { fieldPath: `${fieldPath}.label` });
-    const state = optionalJsonObjectField(obj, "state", `${fieldPath}.state`);
-    return {
-      kind: kind as `extension:${string}`,
-      config,
-      label,
-      ...(state !== undefined ? { state } : {}),
-    };
-  }
-  throw new BadRequestError(
-    `Expected "${fieldPath}.kind" to be "time" or start with "extension:".`,
-  );
 }
 
 export function decodeGitCommitRecords(

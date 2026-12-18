@@ -5,12 +5,6 @@ import {
   type ToolApprovalRequest,
   type ToolExecutionHostUi,
 } from "@spiritagent/agent-core";
-import {
-  CREATE_AUTOMATION_TOOL_NAME,
-  type CreateAutomationApprovalLevel,
-} from "@spiritagent/automations/automation-host-tool";
-import type { HostAutomationTrigger } from "@spiritagent/automations";
-
 export type GrepToolOutputMode = "content" | "files_with_matches" | "count_matches";
 
 export interface HostTodoScope {
@@ -230,14 +224,7 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
   | { name: "dream_delete"; id: string; reason: string }
   | { name: "todo_list"; include_completed: boolean }
   | { name: "todo_write"; todos: HostTodoItem[] }
-  | { name: "set_thread_title"; title: string }
-  | {
-      name: typeof CREATE_AUTOMATION_TOOL_NAME;
-      title: string;
-      overview: string;
-      trigger: HostAutomationTrigger;
-      approval_level: CreateAutomationApprovalLevel;
-    };
+  | { name: "set_thread_title"; title: string };
 
 export type HostAuthorizationDecision<QuestionSpec = HostAskQuestionsQuestionSpec> =
   | { kind: "allowed" }

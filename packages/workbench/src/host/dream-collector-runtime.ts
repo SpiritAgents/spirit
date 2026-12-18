@@ -9,7 +9,6 @@ import {
   openRemoteDesktopRuntime,
   type RemoteDesktopRuntime,
 } from "@spiritagent/sessions/host/remote-runtime";
-import { buildEmptyAutomationArchive } from "./automation-runtime.js";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 
 export interface CreateDreamCollectorRuntimeInput {
@@ -35,7 +34,13 @@ export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollector
     ...(input.title ? { title: input.title } : {}),
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
-    archive: buildEmptyAutomationArchive(input.approvalLevel ?? "default"),
+    archive: {
+      messages: [],
+      assistantAux: [],
+      llmHistory: [],
+      subagentSessions: [],
+      approvalLevel: input.approvalLevel ?? ("default" as const),
+    },
     approvalLevel: input.approvalLevel ?? ("default" as const),
     sessionKind: "dream-collector" as const,
     dreamScope: {

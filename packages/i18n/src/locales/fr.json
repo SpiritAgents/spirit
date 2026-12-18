@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "Démo perf · Liste longue de conversations",
     "longConversationListDemoDescription": "Charge {{turnCount}} tours dans la zone de fil : messages utilisateur, blocs de réflexion, groupes d'outils de traitement (read/grep/glob/shell/patch), et corps de l'assistant en markdown (sans appel au modèle, non écrits dans la session).",
     "approvalPreviewDemoTitle": "Démo UI · Formulaires d'approbation",
-    "approvalPreviewDemoDescription": "Affiche les formulaires d'approbation de chaque outil dans la zone de conversation, un par ligne avec un espacement généreux : deux commandes shell, création/modification/suppression de fichier, apply patch, création d'automatisation, web fetch et lecture hors espace de travail (sans appel de modèle, non enregistré dans la session).",
+    "approvalPreviewDemoDescription": "Affiche les formulaires d'approbation de chaque outil dans la zone de conversation, un par ligne avec un espacement généreux : deux commandes shell, création/modification/suppression de fichier, apply patch, web fetch et lecture hors espace de travail (sans appel de modèle, non enregistré dans la session).",
     "toolCardPreviewDemoTitle": "Démo UI · Cartes d'outils",
     "toolCardPreviewDemoDescription": "Affiche les cartes d'outils de l'agent dans la zone de conversation, repliées en une ligne grise de résumé ; dépliez une carte pour voir ses détails réels (sans appel de modèle, non enregistré dans la session).",
     "demoInConversation": "Démo en conversation",
@@ -366,7 +366,6 @@
     "newThread": "Nouveau fil",
     "newThreadInWorkspace": "Nouveau fil dans {{workspace}}",
     "extensions": "Extensions",
-    "automations": "Automatisations",
     "workspaces": "Espaces de travail",
     "noWorkspaceThreads": "Aucun espace de travail",
     "settingsTabsAria": "Onglets des paramètres",
@@ -450,60 +449,6 @@
     "quitApp": "Quitter {{appName}}",
     "versionDetail": "Version {{version}}"
   },
-  "automations": {
-    "title": "Automatisations",
-    "subtitle": "Automatisez les actions répétitives via des agents en arrière-plan.",
-    "generate": "Générer une automatisation",
-    "generateTooltip": "Ouvrir un nouveau fil et préremplir une invite pour décrire l'automatisation",
-    "generateComposerSeed": "Créer une automatisation. Exigences : ",
-    "create": "Créer une automatisation",
-    "empty": "Aucune automatisation",
-    "emptyDescription": "Les automatisations créées s’affichent ici.",
-    "detailBack": "Automatisations",
-    "detailTabsAria": "Détail de l'automatisation",
-    "tabHistory": "Historique",
-    "tabSettings": "Paramètres",
-    "historyColumnTime": "Heure",
-    "historyColumnStatus": "Statut",
-    "runStatus": {
-      "running": "En cours",
-      "blocked": "Bloqué",
-      "completed": "Terminé",
-      "failed": "Échoué"
-    },
-    "noRuns": "Aucune exécution",
-    "noRunsDescription": "Les exécutions passées s’affichent ici.",
-    "openThread": "Ouvrir le fil",
-    "listActions": "Actions d'automatisation",
-    "deleteAutomation": "Supprimer l'automatisation",
-    "dialogTitle": "Créer une automatisation",
-    "dialogTitlePlaceholder": "Titre de l'automatisation",
-    "dialogOverviewPlaceholder": "Expliquez brièvement ce que doit faire cette automatisation",
-    "trigger": {
-      "time": "Horaire",
-      "triggerLoadFailed": "Échec du chargement des options de déclencheur",
-      "triggerEmpty": "Aucune option de déclencheur disponible",
-      "authorizationRequired": "<authorize>Autorisez {{name}}</authorize> pour créer des automatisations"
-    },
-    "schedule": {
-      "hourly": "Toutes les heures",
-      "daily": "Quotidien",
-      "weekly": "Hebdomadaire",
-      "weeklyAt": "Hebdomadaire {{weekday}} {{time}}",
-      "weekday": "Jour de semaine",
-      "hour": "Heure",
-      "minute": "Minute",
-      "weekday0": "Dimanche",
-      "weekday1": "Lundi",
-      "weekday2": "Mardi",
-      "weekday3": "Mercredi",
-      "weekday4": "Jeudi",
-      "weekday5": "Vendredi",
-      "weekday6": "Samedi"
-    },
-    "deleteAutomationConfirmTitle": "Supprimer « {{name}} » ?",
-    "deleteAutomationConfirmDescription": "Cette action est irréversible."
-  },
   "marketplace": {
     "title": "Extensions",
     "subtitle": "Ajoutez de nouvelles capacités à {{product.name}}.",
@@ -520,7 +465,6 @@
     "empty": "Aucune extension",
     "emptyDescription": "Les extensions ajoutées s’affichent ici.",
     "contributionGroupAuthorization": "Autorisation",
-    "contributionGroupAutomationTriggers": "Déclencheurs d’automatisation",
     "contributionGroupDesktop": "Bureau",
     "contributionGroupContributionPoints": "Points d’extension",
     "contributionStyleTitle": "Style",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "Lecture d'un fichier hors de l'espace de travail",
       "listDirectory": "Lister {{path}}",
       "createFile": "Création de fichier",
-      "createAutomation": "Création d'automatisation",
-      "createAutomationHourly": "Création de {{title}} exécutée toutes les heures",
-      "createAutomationDaily": "Création de {{title}} exécutée chaque jour à {{time}}",
-      "createAutomationWeekly": "Création de {{title}} exécutée chaque {{weekday}} à {{time}}",
-      "createAutomationWithTrigger": "Créer {{title}} pour exécuter {{trigger}}",
       "editFile": "Modification de fichier",
       "deleteFile": "Suppression de fichier",
       "applyPatch": "Application du patch",
@@ -931,6 +870,7 @@
     "actionsAria": "Actions des messages en file"
   },
   "error": {
+    "draftAlreadyExists": "Cette conversation contient déjà un brouillon. Envoyez-le ou effacez-le avant d’en commencer un autre.",
     "runtimeBusy": "Une réponse ou approbation est déjà en cours. Veuillez patienter.",
     "runtimeBusySkill": "Une réponse ou approbation est en cours. Veuillez réessayer d'ajouter la Skill plus tard.",
     "runtimeBusyDeleteSkill": "Une réponse ou approbation est en cours. Veuillez réessayer de supprimer la Skill plus tard.",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "Tâche terminée"
     },
-    "automation": {
-      "blockedTitle": "{{title}} nécessite une intervention",
-      "failedTitle": "{{title}} a échoué",
-      "triggerErrorTitle": "Le déclencheur de {{title}} nécessite une intervention"
-    },
     "approval": {
       "returnToApp": "Revenez à l'application pour gérer l'approbation.",
       "reply": "Répondre avec des instructions",
@@ -1079,7 +1014,6 @@
         "createFileIn": "Autoriser {{product.name}} à créer {{name}} dans {{directory}} ?",
         "editFile": "Autoriser {{product.name}} à modifier {{path}} ?",
         "deleteFile": "Autoriser {{product.name}} à supprimer {{path}} ?",
-        "createAutomation": "Autoriser {{product.name}} à créer l'automatisation {{title}} ?",
         "webFetch": "Autoriser {{product.name}} à récupérer {{url}} ?",
         "readFile": "Autoriser {{product.name}} à lire {{path}} ?",
         "listDirectory": "Autoriser {{product.name}} à afficher le contenu de {{path}} ?",

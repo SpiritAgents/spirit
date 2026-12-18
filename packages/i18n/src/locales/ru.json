@@ -201,7 +201,7 @@
     "longConversationListDemoTitle": "Perf Демо · Длинный список разговора",
     "longConversationListDemoDescription": "Загрузить {{turnCount}} раундов в область треда: сообщения пользователя, блоки Thought, группы инструментов процесса (чтение/grep/glob/shell/patch) и тело ассистента в Markdown (без вызова модели, не записывается в сессию).",
     "approvalPreviewDemoTitle": "Демо UI · Формы подтверждения",
-    "approvalPreviewDemoDescription": "Размещает формы подтверждения всех инструментов в области треда по одной в строке с широкими отступами: две shell-команды, создание/изменение/удаление файла, apply patch, создание автоматизации, web fetch и чтение вне рабочей области (без вызова модели, не записывается в сессию).",
+    "approvalPreviewDemoDescription": "Размещает формы подтверждения всех инструментов в области треда по одной в строке с широкими отступами: две shell-команды, создание/изменение/удаление файла, apply patch, web fetch и чтение вне рабочей области (без вызова модели, не записывается в сессию).",
     "toolCardPreviewDemoTitle": "Демо UI · Карточки инструментов",
     "toolCardPreviewDemoDescription": "Показывает карточки инструментов агента в области треда, свёрнутые до серой строки-сводки; разверните карточку, чтобы увидеть реальные детали (без вызова модели, не записывается в сессию).",
     "demoInConversation": "Демо в разговоре",
@@ -372,7 +372,6 @@
     "newThread": "Новый тред",
     "newThreadInWorkspace": "Новый тред в {{workspace}}",
     "extensions": "Расширения",
-    "automations": "Автоматизации",
     "workspaces": "Рабочие пространства",
     "noWorkspaceThreads": "Без рабочего пространства",
     "settingsTabsAria": "Вкладки настроек",
@@ -460,60 +459,6 @@
     "quitApp": "Выйти из {{appName}}",
     "versionDetail": "Версия {{version}}"
   },
-  "automations": {
-    "title": "Автоматизации",
-    "subtitle": "Автоматизируйте повторяющиеся действия с помощью фоновых агентов.",
-    "generate": "Создать автоматизацию",
-    "generateTooltip": "Открыть новый тред и предзаполнить промпт для описания автоматизации",
-    "generateComposerSeed": "Создайте автоматизацию. Требования: ",
-    "create": "Создать автоматизацию",
-    "empty": "Нет автоматизаций",
-    "emptyDescription": "Созданные автоматизации будут отображаться здесь.",
-    "detailBack": "Автоматизации",
-    "detailTabsAria": "Детали автоматизации",
-    "tabHistory": "История",
-    "tabSettings": "Настройки",
-    "historyColumnTime": "Время",
-    "historyColumnStatus": "Статус",
-    "runStatus": {
-      "running": "Выполняется",
-      "blocked": "Заблокировано",
-      "completed": "Завершено",
-      "failed": "Ошибка"
-    },
-    "noRuns": "Нет запусков",
-    "noRunsDescription": "Прошлые запуски будут отображаться здесь.",
-    "openThread": "Открыть тред",
-    "listActions": "Действия автоматизации",
-    "deleteAutomation": "Удалить автоматизацию",
-    "dialogTitle": "Создание автоматизации",
-    "dialogTitlePlaceholder": "Название автоматизации",
-    "dialogOverviewPlaceholder": "Кратко опишите, что должна делать эта автоматизация",
-    "trigger": {
-      "time": "Время",
-      "triggerLoadFailed": "Не удалось загрузить параметры триггера",
-      "triggerEmpty": "Нет доступных параметров триггера",
-      "authorizationRequired": "<authorize>Авторизуйте {{name}}</authorize>, чтобы создавать автоматизации"
-    },
-    "schedule": {
-      "hourly": "Каждый час",
-      "daily": "Ежедневно",
-      "weekly": "Еженедельно",
-      "weeklyAt": "Еженедельно {{weekday}} {{time}}",
-      "weekday": "Будний день",
-      "hour": "Час",
-      "minute": "Минута",
-      "weekday0": "Воскресенье",
-      "weekday1": "Понедельник",
-      "weekday2": "Вторник",
-      "weekday3": "Среда",
-      "weekday4": "Четверг",
-      "weekday5": "Пятница",
-      "weekday6": "Суббота"
-    },
-    "deleteAutomationConfirmTitle": "Удалить «{{name}}»?",
-    "deleteAutomationConfirmDescription": "Это действие необратимо."
-  },
   "marketplace": {
     "title": "Расширения",
     "subtitle": "Добавьте {{product.name}} новые возможности.",
@@ -530,7 +475,6 @@
     "empty": "Нет расширений",
     "emptyDescription": "Добавленные расширения будут отображаться здесь.",
     "contributionGroupAuthorization": "Авторизация",
-    "contributionGroupAutomationTriggers": "Триггеры автоматизации",
     "contributionGroupDesktop": "Рабочий стол",
     "contributionGroupContributionPoints": "Точки расширения",
     "contributionStyleTitle": "Стиль",
@@ -739,11 +683,6 @@
       "readFileOutsideWorkspace": "Чтение файла вне рабочей области",
       "listDirectory": "Просмотр {{path}}",
       "createFile": "Создание файла",
-      "createAutomation": "Создание автоматизации",
-      "createAutomationHourly": "Создание {{title}} с запуском каждый час",
-      "createAutomationDaily": "Создание {{title}} с запуском каждый день в {{time}}",
-      "createAutomationWeekly": "Создание {{title}} с запуском каждый {{weekday}} в {{time}}",
-      "createAutomationWithTrigger": "Создать {{title}} для запуска {{trigger}}",
       "editFile": "Изменение файла",
       "deleteFile": "Удаление файла",
       "applyPatch": "Применение патча",
@@ -941,6 +880,7 @@
     "actionsAria": "Действия с сообщением в очереди"
   },
   "error": {
+    "draftAlreadyExists": "В этом чате уже есть черновик. Отправьте или удалите его, прежде чем начать новый.",
     "runtimeBusy": "Ответ или подтверждение уже обрабатывается. Пожалуйста, подождите.",
     "runtimeBusySkill": "Сейчас выполняется ответ или подтверждение. Попробуйте добавить навык позже.",
     "runtimeBusyDeleteSkill": "Сейчас выполняется ответ или подтверждение. Попробуйте удалить навык позже.",
@@ -1074,11 +1014,6 @@
     "taskComplete": {
       "fallbackBody": "Задача выполнена"
     },
-    "automation": {
-      "blockedTitle": "{{title}} требует внимания",
-      "failedTitle": "{{title}} не удалось",
-      "triggerErrorTitle": "Триггеру {{title}} требуется внимание"
-    },
     "approval": {
       "returnToApp": "Вернитесь в приложение для подтверждения.",
       "reply": "Ответить с указаниями",
@@ -1089,7 +1024,6 @@
         "createFileIn": "Разрешить {{product.name}} создать {{name}} в {{directory}}?",
         "editFile": "Разрешить {{product.name}} изменить {{path}}?",
         "deleteFile": "Разрешить {{product.name}} удалить {{path}}?",
-        "createAutomation": "Разрешить {{product.name}} создать автоматизацию {{title}}?",
         "webFetch": "Разрешить {{product.name}} загрузить {{url}}?",
         "readFile": "Разрешить {{product.name}} прочитать {{path}}?",
         "listDirectory": "Разрешить {{product.name}} показать содержимое {{path}}?",

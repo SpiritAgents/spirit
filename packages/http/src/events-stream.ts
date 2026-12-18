@@ -39,7 +39,7 @@ export async function handleEventsStreamRequest({
   auth,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
-  subscribeExtensionTabEvents,
+  subscribeExtensionPageEvents,
   sandboxUrl,
   sharedDeltaCache,
 }: {
@@ -51,7 +51,7 @@ export async function handleEventsStreamRequest({
   subscribeWorkspaceToolTabsUpdates?: (
     listener: (windowId: string, snapshot: unknown) => void,
   ) => () => void;
-  subscribeExtensionTabEvents?: (listener: (event: unknown) => void) => () => void;
+  subscribeExtensionPageEvents?: (listener: (event: unknown) => void) => () => void;
   sandboxUrl?: string;
   sharedDeltaCache: SharedEventDeltaCache;
 }): Promise<void> {
@@ -65,7 +65,7 @@ export async function handleEventsStreamRequest({
   let unregisterConnection = () => {};
   let unsubscribe = () => {};
   let unsubscribeToolTabs = () => {};
-  let unsubscribeTabEvents = () => {};
+  let unsubscribePageEvents = () => {};
   let reportedConnected = false;
 
   let gzipStream: Gzip | undefined;
@@ -78,7 +78,7 @@ export async function handleEventsStreamRequest({
     unregisterConnection();
     unsubscribe();
     unsubscribeToolTabs();
-    unsubscribeTabEvents();
+    unsubscribePageEvents();
     if (gzipStream && !gzipStream.destroyed) {
       gzipStream.destroy();
     }
@@ -200,9 +200,9 @@ export async function handleEventsStreamRequest({
       writeStreamEvent({ kind: "workspace-tool-tabs", windowId, snapshot });
     });
   }
-  if (subscribeExtensionTabEvents) {
-    unsubscribeTabEvents = subscribeExtensionTabEvents((event) => {
-      writeStreamEvent({ kind: "extension-tab-event", event });
+  if (subscribeExtensionPageEvents) {
+    unsubscribePageEvents = subscribeExtensionPageEvents((event) => {
+      writeStreamEvent({ kind: "extension-page-event", event });
     });
   }
 

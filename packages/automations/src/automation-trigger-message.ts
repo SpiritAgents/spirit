@@ -2,8 +2,8 @@ import type { JsonObject } from "@spiritagent/agent-core";
 
 import {
   formatScheduleLabel,
-  type HostAutomationDefinition,
-  type HostAutomationTrigger,
+  type AutomationDefinition,
+  type AutomationTrigger,
 } from "./automations.js";
 
 export const AUTOMATION_TRIGGER_OPEN = "<automation_trigger>";
@@ -14,7 +14,7 @@ export type AutomationRunTriggerContext =
   | { kind: "extension"; summary: string; context?: JsonObject };
 
 export function formatTimeAutomationEventLabel(
-  trigger: Extract<HostAutomationTrigger, { kind: "time" }>,
+  trigger: Extract<AutomationTrigger, { kind: "time" }>,
 ): string {
   return `Scheduled run (${formatScheduleLabel(trigger.schedule, {
     hourly: "hourly",
@@ -26,7 +26,7 @@ export function formatTimeAutomationEventLabel(
 }
 
 export function buildAutomationTriggerEventLine(
-  trigger: HostAutomationTrigger,
+  trigger: AutomationTrigger,
   context: AutomationRunTriggerContext,
 ): string {
   if (trigger.kind === "time") {
@@ -41,7 +41,7 @@ export function buildAutomationTriggerEventLine(
 
 export function buildAutomationTriggerMessage(input: {
   overview: string;
-  trigger: HostAutomationTrigger;
+  trigger: AutomationTrigger;
   context: AutomationRunTriggerContext;
 }): string {
   const overview = input.overview.trim();
@@ -56,7 +56,7 @@ export function buildAutomationTriggerMessage(input: {
 }
 
 export function defaultAutomationRunTriggerContext(
-  definition: HostAutomationDefinition,
+  definition: AutomationDefinition,
 ): AutomationRunTriggerContext {
   if (definition.trigger.kind !== "time") {
     throw new Error("Extension automation runs require a provider event context.");

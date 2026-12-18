@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list` 會列出已儲存的工作階段（ID、最近活動時間、標題、工作區）；加上 `--json` 可輸出 JSON。`spirit session export <id> --json` 會以 JSON 印出完整的已儲存工作階段；ID 前綴在沒有歧義時也可使用。工作階段的儲存方式請參閱[工作階段](./agent/sessions.mdx)。
+
+使用 `spirit automation toggle <id> --enable` 或 `--disable` 啟用或暫停[自動化](./customize/automations.mdx)。`spirit automation run <id>` 僅能立即執行排程任務。由事件觸發的任務須等候提供者送出新事件。
 
 請參閱[遠端控制](./customize/remote-control.mdx)以了解如何使用 `spirit remote` 配對與管理遠端瀏覽器裝置。

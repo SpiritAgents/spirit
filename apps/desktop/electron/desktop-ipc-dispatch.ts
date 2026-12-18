@@ -9,9 +9,8 @@ export type WindowScopedDesktopCommand = {
 const WINDOW_SCOPED_COMMAND_LIST = [
   "getWorkspaceToolTabs",
   "syncWorkspaceToolTabs",
-  "invokeExtensionViewRequest",
+  "invokeExtensionPageRequest",
   "openExtensionLink",
-  "invokeExtensionTabRequest",
   "setExtensionTabChrome",
 ] as const satisfies readonly WindowScopedDesktopCommand[];
 
@@ -82,15 +81,6 @@ const DESKTOP_INVOKE_COMMAND_MODES: Record<HostCommandName, "standard" | "window
   continueAssistantCompletion: "standard",
   poll: "standard",
   listDreamsOverview: "standard",
-  resolveAutomationTriggerMenu: "standard",
-  cancelAutomationTriggerMenu: "standard",
-  validateAutomationTrigger: "standard",
-  listAutomations: "standard",
-  getAutomation: "standard",
-  createAutomation: "standard",
-  updateAutomation: "standard",
-  deleteAutomation: "standard",
-  setAutomationEnabled: "standard",
   listTaskMenuItems: "standard",
   resolveTaskForRun: "standard",
   resolveTaskByLabel: "standard",
@@ -103,9 +93,8 @@ const DESKTOP_INVOKE_COMMAND_MODES: Record<HostCommandName, "standard" | "window
   replyExtensionHostRequest: "standard",
   getWorkspaceToolTabs: "window-scoped",
   syncWorkspaceToolTabs: "window-scoped",
-  invokeExtensionViewRequest: "window-scoped",
+  invokeExtensionPageRequest: "window-scoped",
   openExtensionLink: "window-scoped",
-  invokeExtensionTabRequest: "window-scoped",
   setExtensionTabChrome: "window-scoped",
   resetSession: "standard",
   listSessions: "standard",
@@ -202,10 +191,13 @@ export function createDesktopInvokeDispatcher(deps: DesktopInvokeDispatcherDeps)
     }
     if (isWindowScopedDesktopCommand(command)) {
       const normalizedPayload = isPlainObjectRecord(payload) ? payload : {};
-      return deps.invokeHostCommand(command, {
+      const scoped: Record<string, unknown> = {
         ...normalizedPayload,
         windowId: resolveWindowId(),
-      });
+      };
+      // Only the Web adapter supplies a viewing session. Desktop follows the foreground.
+      if (command === "invokeExtensionPageRequest") delete scoped.viewingSessionId;
+      return deps.invokeHostCommand(command, scoped);
     }
     return deps.invokeHostCommand(command, payload);
   };

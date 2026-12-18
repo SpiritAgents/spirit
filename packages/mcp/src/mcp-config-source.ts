@@ -11,7 +11,13 @@ import {
 } from "@spiritagent/agent-core";
 
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
-import { isWorkspaceMcpTrustedSync } from "./trust.js";
+import { computeWorkspaceMcpContentHash, isWorkspaceMcpTrustedSync } from "./trust.js";
+
+/** A temporary grant is valid only for this service and the exact configuration it approved. */
+export interface WorkspaceMcpTrustScope {
+  sessionId: string;
+  contentHash(): string | undefined;
+}
 
 function readConfigRaw(filePath: string): { rawText: string; config: McpConfigFile } | undefined {
   try {
@@ -34,7 +40,11 @@ function readConfig(filePath: string): McpConfigFile {
   return readConfigRaw(filePath)?.config ?? { servers: {} };
 }
 
-function readTrustedWorkspaceConfig(spiritDataDir: string, workspaceRoot: string): McpConfigFile {
+function readTrustedWorkspaceConfig(
+  spiritDataDir: string,
+  workspaceRoot: string,
+  trust?: WorkspaceMcpTrustScope,
+): McpConfigFile {
   const loaded = readConfigRaw(mcpWorkspaceConfigPath(workspaceRoot));
   if (!loaded || Object.keys(loaded.config.servers).length === 0) {
     return { servers: {} };
@@ -42,6 +52,7 @@ function readTrustedWorkspaceConfig(spiritDataDir: string, workspaceRoot: string
   // Fail-closed: workspace-declared MCP servers (.spirit/mcp.json) must be explicitly trusted
   // for their exact file content hash before they can be loaded or spawned.
   if (
+    !(trust && trust.contentHash() === computeWorkspaceMcpContentHash(loaded.rawText)) &&
     !isWorkspaceMcpTrustedSync({
       spiritDataDir,
       workspaceRoot,
@@ -56,14 +67,17 @@ function readTrustedWorkspaceConfig(spiritDataDir: string, workspaceRoot: string
 export function createMcpConfigSource(
   spiritDataDir: string,
   workspaceRoot: string,
+  trust?: WorkspaceMcpTrustScope,
 ): McpConfigSource {
   return {
-    scopeKey: path.resolve(spiritDataDir),
+    scopeKey: trust
+      ? `${path.resolve(spiritDataDir)}\0${trust.sessionId}`
+      : path.resolve(spiritDataDir),
     read(includeWorkspace) {
       return {
         user: readConfig(mcpUserConfigPath(spiritDataDir)),
         workspace: includeWorkspace
-          ? readTrustedWorkspaceConfig(spiritDataDir, workspaceRoot)
+          ? readTrustedWorkspaceConfig(spiritDataDir, workspaceRoot, trust)
           : { servers: {} },
       };
     },
@@ -78,9 +92,10 @@ export function createHostMcpService(
     McpServiceOptions,
     "extraConfigs" | "enableMcpApps" | "idleTimeoutMs" | "extensionTransports" | "logger"
   > = {},
+  trust?: WorkspaceMcpTrustScope,
 ): McpService {
   return new McpService(workspaceRoot, includeWorkspace, {
     ...options,
-    configSource: createMcpConfigSource(spiritDataDir, workspaceRoot),
+    configSource: createMcpConfigSource(spiritDataDir, workspaceRoot, trust),
   });
 }

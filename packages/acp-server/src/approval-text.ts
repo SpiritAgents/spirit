@@ -1,4 +1,4 @@
-import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
+import type { ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 
@@ -19,16 +19,39 @@ export function buildApprovalPromptText(
   prompt: ToolApprovalPrompt,
   toolName: string,
 ): { title: string; body: string } {
-  if (prompt.kind === "hook") {
-    const message = prompt.message?.trim();
-    const body = message || `Hook requested approval for ${toolName}.`;
+  const hookMessage =
+    prompt.kind === "hook"
+      ? prompt.message?.trim() || `Hook requested approval for ${toolName}.`
+      : undefined;
+  const request = prompt.request;
+  if (request?.kind === "mcp_access") {
+    const level = request.requestedApprovalLevel
+      ? request.requestedApprovalLevel === "bypass-approval"
+        ? "Bypass approval"
+        : "Default approval"
+      : undefined;
+    if (hookMessage) {
+      // Some ACP clients only display the title. Keep the requested level visible there.
+      return {
+        title: level ? `[${level}] ${request.title}` : request.title,
+        body: [hookMessage, request.body].filter(Boolean).join("\n"),
+      };
+    }
+    const body = [request.title, request.body, level ? `Run approval: ${level}` : undefined]
+      .filter(Boolean)
+      .join("\n");
     return { title: body, body };
   }
-  const body = approvalRequestText(prompt.request);
+  const body = request ? approvalRequestText(request) : "";
+  if (hookMessage) {
+    return { title: toolName, body: [hookMessage, body].filter(Boolean).join("\n") };
+  }
   return { title: body, body };
 }
 
-function approvalRequestText(request: ToolApprovalRequest): string {
+function approvalRequestText(
+  request: Exclude<ToolApprovalRequest, { kind: "mcp_access" }>,
+): string {
   switch (request.kind) {
     case "shell":
       return [
@@ -42,12 +65,14 @@ function approvalRequestText(request: ToolApprovalRequest): string {
         `High-risk tool call: fetch web page\nURL: ${request.url}\n\n` +
         "The body will enter the conversation; confirm the source is trustworthy — malicious pages may attempt prompt injection."
       );
-    case "read_path":
-      return `High-risk tool call: ${
-        request.operation === "ls"
-          ? "List directory outside the workspace"
-          : "Read file outside the workspace"
-      }\nPath: ${request.path}`;
+    case "read_path": {
+      const action = request.operation === "ls" ? "List directory" : "Read file";
+      const title =
+        request.workspaceExternal === false
+          ? action
+          : `High-risk tool call: ${action} outside the workspace`;
+      return `${title}\nPath: ${request.path}`;
+    }
     case "create_file":
       return `High-risk tool call: create file\nPath: ${request.path}\nContent length: ${request.contentChars} chars`;
     case "edit_file":
@@ -60,16 +85,6 @@ function approvalRequestText(request: ToolApprovalRequest): string {
         `Path: ${request.path}` +
         (request.diffLines !== undefined ? `\nDiff lines: ${request.diffLines}` : "")
       );
-    case "create_automation":
-      return (
-        `High-risk tool call: Create automation\n` +
-        `Title: ${request.title}\n` +
-        `Schedule: ${automationTriggerLabel(request.trigger)}\n` +
-        `Run approval: ${automationApprovalLevelLabel(request.approvalLevel)}\n` +
-        `Overview length: ${request.overviewChars} characters`
-      );
-    case "mcp_access":
-      return request.body ? `${request.title}\n${request.body}` : request.title;
     case "lazy_tool_call": {
       const argsText =
         request.arguments === undefined ? "(none)" : JSON.stringify(request.arguments, null, 2);
@@ -87,49 +102,4 @@ function approvalRequestText(request: ToolApprovalRequest): string {
       return `${headline}\nServer: ${server}\nTool: ${tool}\nArguments:\n${argsText}`;
     }
   }
-}
-
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
-function automationApprovalLevelLabel(approvalLevel: string): string {
-  if (approvalLevel === "bypass-approval") {
-    return "Bypass approval";
-  }
-  return "Default approval";
-}
-
-function automationTriggerLabel(trigger: JsonValue): string {
-  if (typeof trigger !== "object" || trigger === null || Array.isArray(trigger)) {
-    return JSON.stringify(trigger);
-  }
-  const record = trigger as Record<string, unknown>;
-  if (
-    typeof record.kind === "string" &&
-    record.kind.startsWith("extension:") &&
-    typeof record.label === "string"
-  ) {
-    return record.label;
-  }
-  if (record.kind === "time") {
-    const schedule = (
-      typeof record.schedule === "object" && record.schedule !== null ? record.schedule : {}
-    ) as Record<string, unknown>;
-    if (schedule.kind === "hourly") {
-      return "Hourly";
-    }
-    const hour = typeof schedule.hour === "number" ? schedule.hour : 0;
-    const minute = typeof schedule.minute === "number" ? schedule.minute : 0;
-    const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-    if (schedule.kind === "daily") {
-      return `Daily ${time}`;
-    }
-    if (schedule.kind === "weekly") {
-      const weekday =
-        WEEKDAY_LABELS[typeof schedule.weekday === "number" ? schedule.weekday : 0] ??
-        String(schedule.weekday);
-      return `Weekly ${weekday} ${time}`;
-    }
-  }
-
-  return JSON.stringify(trigger);
 }

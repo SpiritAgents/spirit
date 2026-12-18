@@ -109,10 +109,6 @@ function requestBody(
         request.path,
         input.workspaceRoot,
       );
-    case "create_automation":
-      return i18n.t("notification.approval.body.createAutomation", {
-        title: request.title.trim(),
-      });
     case "web_fetch":
       return i18n.t("notification.approval.body.webFetch", { url: request.url });
     case "read_path":
@@ -124,7 +120,7 @@ function requestBody(
         { path: request.path },
       );
     case "mcp_access":
-      return request.title;
+      return request.notificationBody ?? request.title;
     case "lazy_tool_call": {
       if (request.provider === "mcp") {
         // Spec display names (`serverInfo.title`, tool `title`) ride on the approval request.

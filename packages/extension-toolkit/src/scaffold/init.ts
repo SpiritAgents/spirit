@@ -67,7 +67,7 @@ function englishMessages(
   if (capabilities.includes("automation-triggers")) {
     messages.automation = {
       activity: {
-        name: input.title,
+        displayName: input.title,
         description: `React to activity from ${input.title}.`,
       },
     };
@@ -81,6 +81,9 @@ function englishMessages(
   }
   if (capabilities.includes("desktop-views")) {
     desktop.views = { main: { title: "View" } };
+  }
+  if (capabilities.includes("desktop-pages")) {
+    desktop.pages = { main: { name: input.title } };
   }
   if (capabilities.includes("desktop-tabs")) {
     desktop.tabs = { main: { name: input.title } };

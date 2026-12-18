@@ -3,7 +3,7 @@ import type {
   AutomationTriggerPollOutput,
   AutomationTriggerPollTarget,
   AutomationTriggerProviderEvent,
-} from "@spiritagent/automations/trigger-provider";
+} from "@spiritagent/extension-sdk/automation";
 import type { GitHubAutomationEvent } from "./automation-types.js";
 import {
   fetchRepositoryMaxIssueNumber,

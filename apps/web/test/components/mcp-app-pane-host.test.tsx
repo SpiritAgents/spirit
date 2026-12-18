@@ -479,7 +479,7 @@ test("global PiP survives session switches, new thread, and non-conversation sur
     tools,
     onEnsureConversationSurface,
   }: {
-    surface: "conversation" | "settings" | "marketplace" | "automations";
+    surface: "conversation" | "settings" | "marketplace" | "extension-page";
     sessionKey: string;
     tools: ToolBlockSnapshot[];
     onEnsureConversationSurface?: () => void;
@@ -614,8 +614,8 @@ test("global PiP survives session switches, new thread, and non-conversation sur
   });
   expect(Number(wrapperA.style.zIndex)).toBeGreaterThan(Number(wrapperB.style.zIndex));
 
-  // Switch to Marketplace / Automations / Settings (unmounting ConversationView completely): both PiPs stay live.
-  for (const surface of ["marketplace", "automations", "settings"] as const) {
+  // Switch to the marketplace, an extension page or settings (unmounting ConversationView completely): both PiPs stay live.
+  for (const surface of ["marketplace", "extension-page", "settings"] as const) {
     rerender(
       <GlobalAppHarness
         surface={surface}

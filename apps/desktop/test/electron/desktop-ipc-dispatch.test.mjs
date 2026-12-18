@@ -27,9 +27,8 @@ describe("desktop IPC command dispatch", () => {
     const expectedWindowScoped = [
       "getWorkspaceToolTabs",
       "syncWorkspaceToolTabs",
-      "invokeExtensionViewRequest",
+      "invokeExtensionPageRequest",
       "openExtensionLink",
-      "invokeExtensionTabRequest",
       "setExtensionTabChrome",
     ];
     assert.deepEqual([...WINDOW_SCOPED_DESKTOP_COMMANDS].sort(), [...expectedWindowScoped].sort());
@@ -92,6 +91,11 @@ describe("desktop IPC command dispatch", () => {
     );
     await dispatch("getWorkspaceToolTabs", undefined, () => "main");
     await dispatch("openExtensionLink", ["not-a-record"], () => "window-7");
+    await dispatch(
+      "invokeExtensionPageRequest",
+      { kind: "page", viewingSessionId: "spoofed" },
+      () => "main",
+    );
 
     assert.deepEqual(calls, [
       {
@@ -105,6 +109,10 @@ describe("desktop IPC command dispatch", () => {
       {
         command: "openExtensionLink",
         payload: { windowId: "window-7" },
+      },
+      {
+        command: "invokeExtensionPageRequest",
+        payload: { kind: "page", windowId: "main" },
       },
     ]);
   });

@@ -22,14 +22,10 @@
   "manifest": {
     "supportedHosts": ["desktop"],
     "activationEvents": ["onStartup"],
-    "requestedCapabilities": [
-      "settings",
-      "secret-storage",
-      "mcp",
-      "automation-triggers",
-      "ui",
-      "composer-attachments"
-    ],
+    "consumes": {
+      "automation.triggers": { "range": "^1.0.0", "optional": true }
+    },
+    "requestedCapabilities": ["settings", "secret-storage", "mcp", "ui", "composer-attachments"],
     "secretSlots": ["oauthCredentials"],
     "settingsSchema": [
       {
@@ -61,10 +57,10 @@
           "secretSlots": ["oauthCredentials"]
         }
       ],
-      "automationTriggers": [
+      "automation.triggers": [
         {
           "id": "activity",
-          "name": { "message": "automation.activity.name" },
+          "displayName": { "message": "automation.activity.name" },
           "description": { "message": "automation.activity.description" },
           "icon": {
             "type": "file",

@@ -31,11 +31,12 @@ function ThreadSidebarInner({
   onNewThread,
   onNewThreadInWorkspace,
   onOpenMarketplace,
-  onOpenAutomations,
+  extensionPages = [],
+  onOpenExtensionPage,
   onOpenSettings,
   onBackToSessions,
   marketplaceActive = false,
-  automationsActive = false,
+  activeExtensionPage,
   settingsTab = "models",
   extensionSettingsId = null,
   extensionSettingsItems = [],
@@ -89,11 +90,11 @@ function ThreadSidebarInner({
   const isSessionSelected = useCallback(
     (sessionId: string) =>
       !marketplaceActive &&
-      !automationsActive &&
+      !activeExtensionPage &&
       !newThreadBusy &&
       activeSessionId !== null &&
       sessionId === activeSessionId,
-    [activeSessionId, automationsActive, marketplaceActive, newThreadBusy],
+    [activeSessionId, activeExtensionPage, marketplaceActive, newThreadBusy],
   );
 
   const isActiveSessionInSidebar =
@@ -104,7 +105,7 @@ function ThreadSidebarInner({
   // window — busy state never factors in, or the indicator would die at click
   // time while the page is still frozen on the previous content.
   const newThreadNavActive =
-    !marketplaceActive && !automationsActive && (newThreadBusy || !isActiveSessionInSidebar);
+    !marketplaceActive && !activeExtensionPage && (newThreadBusy || !isActiveSessionInSidebar);
 
   const suppressScrollFade = !settingsMode && narrow;
   const scrollFadeLayoutKey = JSON.stringify([
@@ -112,6 +113,7 @@ function ThreadSidebarInner({
     settingsTab,
     extensionSettingsId,
     extensionSettingsItems.length,
+    extensionPages.length,
     sessions.length,
     model.pinnedSessions.length,
     model.workspaceGroups.length,
@@ -152,10 +154,11 @@ function ThreadSidebarInner({
           disabled={disabled}
           newThreadBusy={newThreadBusy}
           newThreadNavActive={newThreadNavActive}
-          automationsActive={automationsActive}
+          activeExtensionPage={activeExtensionPage}
           marketplaceActive={marketplaceActive}
           onNewThread={onNewThread}
-          onOpenAutomations={onOpenAutomations}
+          extensionPages={extensionPages}
+          onOpenExtensionPage={onOpenExtensionPage}
           onOpenMarketplace={onOpenMarketplace}
         />
       )}

@@ -25,11 +25,6 @@ import type {
   HostToolRequest,
   HostToolRequestMetadata,
 } from "@spiritagent/api/tools";
-import type { HostAutomationDefinition } from "@spiritagent/automations";
-import {
-  CREATE_AUTOMATION_TOOL_NAME,
-  type AutomationTriggerValidator,
-} from "@spiritagent/automations/automation-host-tool";
 import {
   createHostDreamStore,
   type HostDreamScope,
@@ -42,7 +37,6 @@ import { detectOperatingSystemInfo, detectShellForTools } from "@spiritagent/pro
 import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
 
 import { ToolApprovalController } from "./approval-descriptors.js";
-import { executeCreateAutomation } from "./automation-tool.js";
 import {
   executeApplyPatch,
   executeCreateFile,
@@ -56,16 +50,13 @@ import { parseFunctionCallRequest, parseToolCommand } from "./parse-requests.js"
 import { executeGlob, executeLs, executeSearchFiles } from "./search-tools.js";
 import { ShellToolController } from "./shell-tool.js";
 import type { HostTodoToolStore, HostToolStorePorts } from "./stores.js";
-import {
-  type HostAutomationCreateDefaults,
-  type ToolServiceContext,
-} from "./tool-service-context.js";
+import { type ToolServiceContext } from "./tool-service-context.js";
 import { executeWebFetch } from "./web-fetch-tool.js";
 import type { WebFetchDnsLookup } from "./web-fetch/index.js";
 
 export * from "@spiritagent/api/tools";
 export { detectOperatingSystemInfo, detectShellForTools };
-export type { HostAutomationCreateDefaults, WebFetchDnsLookup };
+export type { WebFetchDnsLookup };
 
 export interface NodeHostToolServiceOptions {
   mcp?: HostMcpAdapter;
@@ -79,9 +70,6 @@ export interface NodeHostToolServiceOptions {
   getApprovalLevel?: () => ApprovalLevel;
   /** When true, restrict read_file/ls strictly to workspaceRoot + spiritDataDir internal logs and deny create_file/edit_file/delete_file/apply_patch outside workspaceRoot (including hard-linked inodes) even under bypass-approval. */
   restrictFilesystemToWorkspace?: boolean;
-  getAutomationCreateDefaults?: () => HostAutomationCreateDefaults;
-  validateAutomationTrigger?: AutomationTriggerValidator;
-  onAutomationCreated?: (definition: HostAutomationDefinition) => void;
   /** Full tool list exposed to the model (builtin + MCP). Used for unknown-tool errors. */
   availableToolDefinitions?: () => readonly ToolDefinition[];
   /** Optional DNS lookup override for `web_fetch` target validation. */
@@ -159,9 +147,6 @@ export class NodeHostToolService<
       fileChangeObserver: options.fileChangeObserver,
       getModelCompatibilityProfile: options.getModelCompatibilityProfile,
       getApprovalLevel: options.getApprovalLevel,
-      getAutomationCreateDefaults: options.getAutomationCreateDefaults,
-      validateAutomationTrigger: options.validateAutomationTrigger,
-      onAutomationCreated: options.onAutomationCreated,
       webFetchLookup: options.webFetchLookup,
       webFetchImpl: options.webFetchImpl,
       toolDefinitionEnvironment: () => this.toolDefinitionEnvironment(),
@@ -307,8 +292,6 @@ export class NodeHostToolService<
         }
         await this.setThreadTitle(request.title);
         return JSON.stringify({ title: request.title });
-      case CREATE_AUTOMATION_TOOL_NAME:
-        return executeCreateAutomation(this.serviceContext, request);
       case "edit_file":
         return executeEditFile(this.serviceContext, request);
       case "delete_file":

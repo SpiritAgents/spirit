@@ -48,8 +48,7 @@ export type BusyAction =
   | "extensions"
   | "extensionsImport"
   | "git"
-  | "remoteControl"
-  | "automation";
+  | "remoteControl";
 
 export interface QuestionDraft {
   selectedOptionIds: string[];

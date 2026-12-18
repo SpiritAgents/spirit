@@ -89,7 +89,7 @@ function normalizeDraftSegments(segments: unknown): RichSegment[] {
   return segments.filter(isPersistedRichSegment);
 }
 
-function hasMeaningfulDraftSegments(segments: readonly RichSegment[]): boolean {
+export function hasMeaningfulDraftSegments(segments: readonly RichSegment[]): boolean {
   return segments.some((segment) => {
     if (segment.kind === "text") {
       return segment.value.trim().length > 0;
@@ -123,7 +123,7 @@ export function resolvePaneComposerDraft(
   paneComposerDraftKey: string,
   sessionId: string,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
-): ComposerDraftEntry | undefined {
+): (ComposerDraftEntry & { fromShared?: true }) | undefined {
   const paneDraft = paneComposerDraftKey.trim()
     ? readComposerDraft(paneComposerDraftKey, storage)
     : undefined;
@@ -131,10 +131,22 @@ export function resolvePaneComposerDraft(
     return paneDraft;
   }
   const sessionDraft = sessionId.trim() ? readComposerDraft(sessionId, storage) : undefined;
-  if (!isComposerDraftEntryEmpty(sessionDraft)) {
-    return sessionDraft;
+  if (sessionDraft && !isComposerDraftEmpty(sessionDraft)) {
+    return { ...sessionDraft, fromShared: true };
   }
   return paneDraft ?? sessionDraft;
+}
+
+export function matchesComposerDraft(
+  entry: ComposerDraftEntry | undefined,
+  segments: readonly RichSegment[],
+  paths: readonly string[],
+): boolean {
+  return (
+    !!entry &&
+    JSON.stringify(entry.segments) === JSON.stringify(segments) &&
+    JSON.stringify(entry.localFilePaths) === JSON.stringify(paths)
+  );
 }
 
 export function buildPaneComposerDraftKey(sessionId: string): string {

@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { NodeHostToolService, type HostToolExecutionOutput } from "./tools.js";
-import { createHostAutomationStore } from "@spiritagent/automations";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
 import { SPIRIT_CONFIG_SCHEMA_VERSION, configFilePath } from "@spiritagent/config";
 import { loadPermissionConfig } from "@spiritagent/permissions";
@@ -813,58 +812,6 @@ test("rememberApproval with config scope writes an exact allow rule into config.
       reason: "test",
     });
     assert.deepEqual(decision, { kind: "allowed" });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("create_automation writes automation file when defaults are provided", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-create-automation-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  let createdId: string | undefined;
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getAutomationCreateDefaults: () => ({
-          workspaceRoot,
-          modelRef: { providerId: "openai", name: "test-model" },
-          effort: "high",
-        }),
-        onAutomationCreated: (definition) => {
-          createdId = definition.id;
-        },
-      },
-    );
-    const request = await service.requestFromFunctionCall(
-      "create_automation",
-      JSON.stringify({
-        overview: "Check CI status and summarize failures.",
-        trigger: {
-          kind: "time",
-          schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 },
-        },
-      }),
-    );
-
-    assert.equal(request.name, "create_automation");
-    assert.equal(request.title, "Check CI status and summarize failures.");
-    assert.deepEqual(request.trigger, {
-      kind: "time",
-      schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 },
-    });
-    assert.equal(request.approval_level, "default");
-
-    const output = await service.execute(request);
-    const parsedAutomation = JSON.parse(String(output)) as { action: string; id: string };
-    assert.equal(parsedAutomation.action, "create_automation");
-    assert.equal(parsedAutomation.id, createdId);
-    assert.ok(createdId);
-    const reloaded = await createHostAutomationStore(spiritDataDir).get(createdId);
-    assert.equal(reloaded?.definition.effort, "high");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

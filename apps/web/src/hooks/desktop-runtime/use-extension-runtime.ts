@@ -12,8 +12,8 @@ import type {
   DeleteSkillRequest,
   DesktopExtensionOpenLinkRequest,
   DesktopExtensionTabChromePatch,
-  DesktopExtensionTabEvent,
-  DesktopExtensionViewRequest,
+  DesktopExtensionPageEvent,
+  DesktopExtensionPageRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopMarketplaceInstallResult,
@@ -340,30 +340,15 @@ export function useExtensionRuntime({
     [api],
   );
 
-  const invokeExtensionViewRequest = useCallback(
-    (request: DesktopExtensionViewRequest) => {
-      if (!api) {
-        return Promise.reject(new Error("Desktop host is unavailable."));
-      }
-      return api.invokeExtensionViewRequest(request);
-    },
+  const invokeExtensionPageRequest = useCallback(
+    async (request: DesktopExtensionPageRequest) =>
+      requireApi(api, "Desktop host is unavailable.").invokeExtensionPageRequest(request),
     [api],
   );
 
   const openExtensionLink = useCallback(
     (request: DesktopExtensionOpenLinkRequest) =>
       api ? api.openExtensionLink(request) : Promise.resolve(false),
-    [api],
-  );
-
-  const invokeExtensionTabRequest = useCallback(
-    async (request: {
-      extensionId: string;
-      contributionId: string;
-      instanceId: string;
-      method: string;
-      params?: unknown;
-    }) => requireApi(api, "Desktop host is unavailable.").invokeExtensionTabRequest(request),
     [api],
   );
 
@@ -376,9 +361,9 @@ export function useExtensionRuntime({
     [api],
   );
 
-  const subscribeExtensionTabEvents = useCallback(
-    (callback: (event: DesktopExtensionTabEvent) => void) =>
-      api ? api.subscribeExtensionTabEvents(callback) : () => {},
+  const subscribeExtensionPageEvents = useCallback(
+    (callback: (event: DesktopExtensionPageEvent) => void) =>
+      api ? api.subscribeExtensionPageEvents(callback) : () => {},
     [api],
   );
 
@@ -423,11 +408,10 @@ export function useExtensionRuntime({
     getWorkspaceToolTabs,
     syncWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates,
-    invokeExtensionViewRequest,
+    invokeExtensionPageRequest,
     openExtensionLink,
-    invokeExtensionTabRequest,
     setExtensionTabChrome,
-    subscribeExtensionTabEvents,
+    subscribeExtensionPageEvents,
     invokeExtensionWebView,
     subscribeExtensionWebViewEvents,
   };

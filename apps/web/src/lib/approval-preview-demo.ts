@@ -225,11 +225,6 @@ const DEMO_HOOK_READ_CONTENT = `[12:01:04] daemon: checkpoint written
 const DEMO_HOOK_READ_MESSAGE =
   "Workspace hook audit-outside-reads asks for confirmation before reading files outside the workspace.";
 
-const DEMO_AUTOMATION_OVERVIEW = `Read the sessions that finished since the last run, summarize what
-each one changed, and file a short report in the automation's thread.
-Flag sessions that ended with unresolved approval prompts so a human
-can sweep them in the morning.`;
-
 function demoFileDiffPreview(
   path: string,
   original: string,
@@ -370,32 +365,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "",
           "delete",
         ),
-      },
-    },
-    {
-      toolName: "create_automation",
-      approval: {
-        kind: "create_automation",
-        title: "Nightly Session Sweep",
-        trigger: { kind: "time", schedule: { kind: "daily", hour: 9, minute: 0 } },
-        approvalLevel: "default",
-        overview: DEMO_AUTOMATION_OVERVIEW,
-        overviewChars: [...DEMO_AUTOMATION_OVERVIEW].length,
-      },
-    },
-    {
-      toolName: "create_automation",
-      approval: {
-        kind: "create_automation",
-        title: "PR Tracker",
-        trigger: {
-          kind: "extension:built-in/github/activity",
-          config: { owner: "SpiritAgents", repo: "spirit", event: "pull_request_created" },
-          label: "Repository Activity",
-        },
-        approvalLevel: "bypass-approval",
-        overview: DEMO_AUTOMATION_OVERVIEW,
-        overviewChars: [...DEMO_AUTOMATION_OVERVIEW].length,
       },
     },
     {

@@ -42,7 +42,6 @@ import { resolveWorkspaceGroupingRoot } from "@spiritagent/ui/workspace-grouping
 import {
   ArrowLeft,
   Blocks,
-  Clock,
   Layers,
   MoonStar,
   Palette,
@@ -94,11 +93,15 @@ type ThreadSidebarProps = {
   onSelectSession: (path: string) => void;
   onNewThread: () => void;
   onOpenMarketplace?: () => void;
-  onOpenAutomations?: () => void;
+  extensionPage?: {
+    name: string;
+    icon: ReactNode;
+    active: boolean;
+    onOpen: () => void;
+  };
   onOpenSettings: () => void;
   onBackToSessions?: () => void;
   marketplaceActive?: boolean;
-  automationsActive?: boolean;
   settingsTab?: SettingsSidebarTab;
   extensionSettingsId?: string | null;
   extensionSettingsItems?: Array<{
@@ -394,11 +397,10 @@ function ThreadSidebarInner({
   onSelectSession,
   onNewThread,
   onOpenMarketplace,
-  onOpenAutomations,
+  extensionPage,
   onOpenSettings,
   onBackToSessions,
   marketplaceActive = false,
-  automationsActive = false,
   settingsTab = "models",
   extensionSettingsId = null,
   extensionSettingsItems = [],
@@ -578,7 +580,7 @@ function ThreadSidebarInner({
 
   const isSessionSelected = (sessionPath: string) =>
     !marketplaceActive &&
-    !automationsActive &&
+    !extensionPage?.active &&
     !newThreadBusy &&
     !sessionNavigationBusy &&
     activeFilePath !== null &&
@@ -730,27 +732,27 @@ function ThreadSidebarInner({
               </span>
             )}
           </Button>
-          {onOpenAutomations ? (
+          {extensionPage ? (
             <Button
               type="button"
-              variant={sidebarNavButtonVariant(translucency, automationsActive)}
+              variant={sidebarNavButtonVariant(translucency, extensionPage.active)}
               size={narrow ? "icon" : "sm"}
-              title={narrow ? t("threadSidebar.automations") : undefined}
-              aria-current={automationsActive ? "page" : undefined}
+              title={narrow ? extensionPage.name : undefined}
+              aria-current={extensionPage.active ? "page" : undefined}
               className={cn(
                 "text-xs",
                 sidebarItemDefaultTextClass,
                 sidebarInteractionMotionClass,
-                automationsActive
+                extensionPage.active
                   ? sidebarItemSelectedClass(translucency)
                   : sidebarItemHoverClass(translucency),
                 narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
               )}
               disabled={disabled}
-              onClick={onOpenAutomations}
+              onClick={extensionPage.onOpen}
             >
-              <Clock className="size-3.5" aria-hidden strokeWidth={1.75} />
-              <span className={cn(narrow && "sr-only")}>{t("threadSidebar.automations")}</span>
+              {extensionPage.icon}
+              <span className={narrow ? "sr-only" : "truncate"}>{extensionPage.name}</span>
             </Button>
           ) : null}
           <Button

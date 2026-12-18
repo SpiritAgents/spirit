@@ -4,7 +4,7 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const REQUIRED_ASSETS = ["README.md", "LICENSE", "icon.svg"];
+const REQUIRED_ASSETS = ["README.md", "LICENSE"];
 const OPTIONAL_ASSETS = ["mcp.json", "hooks.json", "AGENTS.md"];
 const DEFAULT_AUTHOR = { name: "Spirit", email: "hi@spirit.dev", url: "https://spirit.dev" };
 const DEFAULT_HOMEPAGE = "https://spirit.dev";
@@ -19,6 +19,11 @@ export async function emitConnectorExtension(options = {}) {
   const extensionName = declaration.name ?? path.basename(root);
 
   const staticAssets = [...REQUIRED_ASSETS];
+  if (options.iconSvg) {
+    await writeFile(path.join(output, "icon.svg"), options.iconSvg);
+  } else {
+    staticAssets.push("icon.svg");
+  }
   for (const name of OPTIONAL_ASSETS) {
     if (existsSync(path.join(root, name))) {
       staticAssets.push(name);

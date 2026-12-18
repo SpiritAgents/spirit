@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "Automatisierung",
+    "description": "Wiederkehrende Aufgaben automatisieren.",
+    "keywords": {
+      "automation": "Automatisierung",
+      "schedule": "Zeitplan",
+      "trigger": "Auslöser"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "Automatisierung"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "Automatisierungen"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "Automatisierungs-Trigger",
+      "description": "Automatisierungen bei Ereignissen starten."
+    }
+  },
+  "automations": {
+    "title": "Automationen",
+    "subtitle": "Automatisieren Sie wiederkehrende Aktionen durch Hintergrund-Agents.",
+    "generate": "Automation generieren",
+    "generateTooltip": "Öffnen Sie einen neuen Thread und füllen Sie einen Prompt vor, um die Automation zu beschreiben",
+    "generateComposerSeed": "Automation erstellen. Anforderungen: ",
+    "create": "Automation erstellen",
+    "empty": "Keine Automationen",
+    "emptyDescription": "Erstellte Automationen werden hier angezeigt.",
+    "detailBack": "Automationen",
+    "detailTabsAria": "Automationsdetail",
+    "tabHistory": "Verlauf",
+    "tabSettings": "Einstellungen",
+    "historyColumnTime": "Zeit",
+    "historyColumnStatus": "Status",
+    "runStatus": {
+      "running": "Läuft",
+      "blocked": "Blockiert",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen"
+    },
+    "noRuns": "Keine Durchläufe",
+    "noRunsDescription": "Bisherige Durchläufe werden hier angezeigt.",
+    "openThread": "Thread öffnen",
+    "listActions": "Automationsaktionen",
+    "deleteAutomation": "Automation löschen",
+    "dialogTitle": "Automation erstellen",
+    "dialogTitlePlaceholder": "Automationstitel",
+    "dialogOverviewPlaceholder": "Kurze Erklärung, was diese Automation tun soll",
+    "trigger": {
+      "time": "Zeit",
+      "triggerLoadFailed": "Triggeroptionen konnten nicht geladen werden",
+      "triggerEmpty": "Keine Triggeroptionen verfügbar",
+      "authorizationRequired": "<authorize>{{name}} autorisieren</authorize>, um Automatisierungen zu erstellen"
+    },
+    "schedule": {
+      "hourly": "Stündlich",
+      "daily": "Täglich",
+      "weekly": "Wöchentlich",
+      "weeklyAt": "Wöchentlich {{weekday}} {{time}}",
+      "weekday": "Wochentag",
+      "hour": "Stunde",
+      "minute": "Minute",
+      "weekday0": "Sonntag",
+      "weekday1": "Montag",
+      "weekday2": "Dienstag",
+      "weekday3": "Mittwoch",
+      "weekday4": "Donnerstag",
+      "weekday5": "Freitag",
+      "weekday6": "Samstag"
+    },
+    "deleteAutomationConfirmTitle": "„{{name}}“ löschen?",
+    "deleteAutomationConfirmDescription": "Dies kann nicht rückgängig gemacht werden.",
+    "disabled": "Deaktiviert"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "Automatisierung erstellen",
+      "createAutomationHourly": "{{title}} erstellen, das stündlich läuft",
+      "createAutomationDaily": "{{title}} erstellen, das täglich um {{time}} läuft",
+      "createAutomationWeekly": "{{title}} erstellen, das jeden {{weekday}} um {{time}} läuft",
+      "createAutomationWithTrigger": "{{title}} erstellen, um {{trigger}} auszuführen"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} erfordert Aufmerksamkeit",
+      "failedTitle": "{{title}} fehlgeschlagen",
+      "triggerErrorTitle": "{{title}}-Trigger erfordert Aufmerksamkeit"
+    },
+    "taskComplete": {
+      "fallbackBody": "Aufgabe abgeschlossen"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "Darf {{product.name}} die Automatisierung {{title}} erstellen?"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "Sekundäres Sprachmodell ist nicht verfügbar."
+  }
+}

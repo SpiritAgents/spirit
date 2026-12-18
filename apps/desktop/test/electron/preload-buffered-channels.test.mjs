@@ -50,18 +50,19 @@ function runPreloadBufferingProbe() {
 
     require(${JSON.stringify(preloadCjsPath)});
 
-    ipcBus.emit("desktop:automation-notification", {}, { automationId: 123 });
-    ipcBus.emit("desktop:automation-notification", {}, { automationId: "auto-42" });
+    const page = { kind: "page", extensionId: "personal/demo", contributionId: "tasks" };
+    ipcBus.emit("desktop:notification-open", {}, { ...page, route: "item-42" });
+    ipcBus.emit("desktop:notification-open", {}, { ...page, route: 123 });
     ipcBus.emit("desktop:open-url", {}, { url: "   " });
     ipcBus.emit("desktop:open-url", {}, { url: "  https://example.com/docs  " });
     ipcBus.emit("desktop:notify-refresh", {});
 
-    const receivedAutomations = [];
+    const targets = [];
     const receivedUrls = [];
     let refreshCount = 0;
 
-    const unsubAuto = exposedApi.subscribeAutomationNotification((payload) => {
-      receivedAutomations.push(payload);
+    const unsubTarget = exposedApi.subscribeNotificationOpen((payload) => {
+      targets.push(payload);
     });
     const unsubUrl = exposedApi.subscribeOpenUrl((url) => {
       receivedUrls.push(url);
@@ -70,15 +71,20 @@ function runPreloadBufferingProbe() {
       refreshCount += 1;
     });
 
-    ipcBus.emit("desktop:automation-notification", {}, { automationId: "auto-99" });
+    ipcBus.emit("desktop:notification-open", {}, { kind: "session", sessionId: " " });
+    ipcBus.emit("desktop:notification-open", {}, { kind: "session", sessionId: "session-1" });
+    ipcBus.emit("desktop:notification-open", {}, { ...page, route: "item-99" });
     ipcBus.emit("desktop:open-url", {}, { url: "https://example.com/live" });
     ipcBus.emit("desktop:notify-refresh", {});
 
-    unsubAuto();
+    unsubTarget();
     unsubUrl();
     unsubRefresh();
 
     // Events emitted after unsubscribe are buffered for the next subscriber rather than dropped.
+    ipcBus.emit("desktop:notification-open", {}, { kind: "session", sessionId: "session-2" });
+    exposedApi.subscribeNotificationOpen((payload) => targets.push(payload))();
+    exposedApi.subscribeNotificationOpen((payload) => targets.push(payload))();
     ipcBus.emit("desktop:notify-refresh", {});
     let secondRefreshCount = 0;
     const unsubSecond = exposedApi.subscribeNotifyRefresh(() => {
@@ -87,7 +93,7 @@ function runPreloadBufferingProbe() {
     unsubSecond();
 
     process.stdout.write(JSON.stringify({
-      receivedAutomations,
+      targets,
       receivedUrls,
       refreshCount,
       secondRefreshCount,
@@ -106,11 +112,13 @@ function runPreloadBufferingProbe() {
   return JSON.parse(result.stdout);
 }
 
-test("preload buffers desktop:automation-notification, desktop:open-url, and desktop:notify-refresh", () => {
+test("preload delivers buffered notification targets once, separately from URLs and refreshes", () => {
   const result = runPreloadBufferingProbe();
-  assert.deepEqual(result.receivedAutomations, [
-    { automationId: "auto-42" },
-    { automationId: "auto-99" },
+  assert.deepEqual(result.targets, [
+    { kind: "page", extensionId: "personal/demo", contributionId: "tasks", route: "item-42" },
+    { kind: "session", sessionId: "session-1" },
+    { kind: "page", extensionId: "personal/demo", contributionId: "tasks", route: "item-99" },
+    { kind: "session", sessionId: "session-2" },
   ]);
   assert.deepEqual(result.receivedUrls, ["https://example.com/docs", "https://example.com/live"]);
   assert.equal(result.refreshCount, 2);

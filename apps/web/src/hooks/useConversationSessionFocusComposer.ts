@@ -5,7 +5,7 @@ export type UseConversationSessionFocusComposerOptions = {
   focusComposer: () => boolean | void;
   /**
    * The conversation surface is the page on screen.
-   * False on settings, marketplace, and automations.
+   * False on settings, marketplace, and extension pages.
    */
   surfaceActive: boolean;
   /**

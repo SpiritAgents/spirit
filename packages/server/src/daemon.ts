@@ -16,6 +16,7 @@ import {
 import {
   PROVIDER_CHANGED,
   RUNTIME_EVENT,
+  SESSION_BACKGROUND_CHANGED,
   SESSION_DESKTOP_TIMELINE_UPDATED,
   SESSION_EXTENSION_UI_REQUESTED,
   SESSION_FILE_CHANGED,
@@ -120,6 +121,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     });
 
   const sessionManager = new SessionManager(dataDir, {
+    keepAlive: () => idleExit.keepAlive(),
+    onBackgroundSessionChanged: (sessionId, running) => {
+      registry.broadcastAll(SESSION_BACKGROUND_CHANGED, { sessionId, running });
+    },
     broadcastRuntimeEvent: (sessionId, event, presentationSequence) => {
       registry.broadcastToSession(sessionId, RUNTIME_EVENT, {
         sessionId,
@@ -133,7 +138,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastUserTurnSubmitted: (sessionId, turn, presentationSequence) => {
       registry.broadcastToSession(sessionId, SESSION_USER_TURN_SUBMITTED, {
         sessionId,
-        text: turn.text,
+        text: turn.displayText ?? turn.text,
         presentationSequence,
         ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
         ...(turn.explicitWorkspaceFiles.length > 0
@@ -237,7 +242,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   });
 
   const startupExtensionsPromise = sessionManager
-    .ensureExtensionsReady()
+    .startExtensions()
     .then(() => {
       if (closed) {
         return;
@@ -341,9 +346,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     unsubscribeCatalogChanged();
     idleExit.markClosed();
     await sessionManager.shutdown();
+    await startupExtensionsPromise;
     await providerRuntime.dispose();
     await extensionRuntime.dispose();
-    await startupExtensionsPromise;
     extensionHostBridge.dispose();
     registry.closeAll(1001, "server shutting down");
     await new Promise<void>((resolve) => {

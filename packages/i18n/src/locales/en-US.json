@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "Perf Demo · Long Conversation List",
     "longConversationListDemoDescription": "Load {{turnCount}} turns in the thread area: user messages, Thought blocks, process tool groups (read/grep/glob/shell/patch), and assistant body markdown (no model call, not written to session).",
     "approvalPreviewDemoTitle": "UI Demo · Approval Forms",
-    "approvalPreviewDemoDescription": "Stack every tool approval form in the thread area, one per row with generous spacing: two shell commands, create/edit/delete file, apply patch, create automation, web fetch, and out-of-workspace read (no model call, not written to session).",
+    "approvalPreviewDemoDescription": "Stack every tool approval form in the thread area, one per row with generous spacing: two shell commands, create/edit/delete file, apply patch, web fetch, and out-of-workspace read (no model call, not written to session).",
     "toolCardPreviewDemoTitle": "UI Demo · Tool Cards",
     "toolCardPreviewDemoDescription": "List every agent tool card in the thread area, collapsed to a gray summary line by default; expand a card to inspect its real details (no model call, not written to session).",
     "demoInConversation": "Demo in Conversation",
@@ -366,7 +366,6 @@
     "newThread": "New Thread",
     "newThreadInWorkspace": "New Thread in {{workspace}}",
     "extensions": "Extensions",
-    "automations": "Automations",
     "workspaces": "Workspaces",
     "noWorkspaceThreads": "No Workspace",
     "settingsTabsAria": "Settings Tabs",
@@ -450,60 +449,6 @@
     "quitApp": "Quit {{appName}}",
     "versionDetail": "Version {{version}}"
   },
-  "automations": {
-    "title": "Automations",
-    "subtitle": "Automate repetitive actions through background agents.",
-    "generate": "Generate Automation",
-    "generateTooltip": "Open a new thread and prefill a prompt to describe the automation",
-    "generateComposerSeed": "Create an automation. Requirements: ",
-    "create": "Create Automation",
-    "empty": "No Automations",
-    "emptyDescription": "Created automations will appear here.",
-    "detailBack": "Automations",
-    "detailTabsAria": "Automation detail",
-    "tabHistory": "History",
-    "tabSettings": "Settings",
-    "historyColumnTime": "Time",
-    "historyColumnStatus": "Status",
-    "runStatus": {
-      "running": "Running",
-      "blocked": "Blocked",
-      "completed": "Completed",
-      "failed": "Failed"
-    },
-    "noRuns": "No Runs",
-    "noRunsDescription": "Past runs will appear here.",
-    "openThread": "Open Thread",
-    "listActions": "Automation Actions",
-    "deleteAutomation": "Delete Automation",
-    "dialogTitle": "Create Automation",
-    "dialogTitlePlaceholder": "Automation title",
-    "dialogOverviewPlaceholder": "Briefly explain what this automation should do",
-    "trigger": {
-      "time": "Time",
-      "triggerLoadFailed": "Failed to load trigger options",
-      "triggerEmpty": "No trigger options available",
-      "authorizationRequired": "<authorize>Authorize {{name}}</authorize> to create automations"
-    },
-    "schedule": {
-      "hourly": "Hourly",
-      "daily": "Daily",
-      "weekly": "Weekly",
-      "weeklyAt": "Weekly {{weekday}} {{time}}",
-      "weekday": "Weekday",
-      "hour": "Hour",
-      "minute": "Minute",
-      "weekday0": "Sunday",
-      "weekday1": "Monday",
-      "weekday2": "Tuesday",
-      "weekday3": "Wednesday",
-      "weekday4": "Thursday",
-      "weekday5": "Friday",
-      "weekday6": "Saturday"
-    },
-    "deleteAutomationConfirmTitle": "Delete \"{{name}}\"?",
-    "deleteAutomationConfirmDescription": "This cannot be undone."
-  },
   "marketplace": {
     "title": "Extensions",
     "subtitle": "Add new capabilities to {{product.name}}.",
@@ -520,7 +465,6 @@
     "empty": "No Extensions",
     "emptyDescription": "Added extensions will appear here.",
     "contributionGroupAuthorization": "Authorization",
-    "contributionGroupAutomationTriggers": "Automation Triggers",
     "contributionGroupDesktop": "Desktop",
     "contributionGroupContributionPoints": "Contribution Points",
     "contributionStyleTitle": "Style",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "Read File Outside the Workspace",
       "listDirectory": "List {{path}}",
       "createFile": "Create File",
-      "createAutomation": "Create Automation",
-      "createAutomationHourly": "Create {{title}} to run hourly",
-      "createAutomationDaily": "Create {{title}} to run daily at {{time}}",
-      "createAutomationWeekly": "Create {{title}} to run every {{weekday}} at {{time}}",
-      "createAutomationWithTrigger": "Create {{title}} to run with {{trigger}}",
       "editFile": "Edit File",
       "deleteFile": "Delete File",
       "applyPatch": "Apply Patch",
@@ -931,6 +870,7 @@
     "actionsAria": "Queued Message Actions"
   },
   "error": {
+    "draftAlreadyExists": "This conversation already has a draft. Send or clear it before starting a new one.",
     "runtimeBusy": "A response or approval is already being processed. Please wait.",
     "runtimeBusySkill": "A response or approval is currently in progress. Please try adding Skill later.",
     "runtimeBusyDeleteSkill": "A response or approval is currently in progress. Please try deleting Skill later.",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "Task completed"
     },
-    "automation": {
-      "blockedTitle": "{{title}} needs attention",
-      "failedTitle": "{{title}} failed",
-      "triggerErrorTitle": "{{title}} trigger needs attention"
-    },
     "approval": {
       "returnToApp": "Return to the app to handle approval.",
       "reply": "Reply with guidance",
@@ -1079,7 +1014,6 @@
         "createFileIn": "Allow {{product.name}} to create {{name}} in {{directory}}?",
         "editFile": "Allow {{product.name}} to edit {{path}}?",
         "deleteFile": "Allow {{product.name}} to delete {{path}}?",
-        "createAutomation": "Allow {{product.name}} to create the automation {{title}}?",
         "webFetch": "Allow {{product.name}} to fetch {{url}}?",
         "readFile": "Allow {{product.name}} to read {{path}}?",
         "listDirectory": "Allow {{product.name}} to list {{path}}?",

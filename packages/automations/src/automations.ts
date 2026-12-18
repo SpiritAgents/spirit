@@ -4,11 +4,25 @@ import { readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import type {
+  AutomationTimeSchedule,
+  AutomationTrigger,
+  AutomationCreateInput,
+  AutomationDefinition,
+  AutomationRun,
+  AutomationListItem,
+} from "@spiritagent/extension-sdk/automation";
 import type { JsonObject } from "@spiritagent/agent-core";
 import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 
-import { parseModelRef, type ModelRef } from "@spiritagent/config";
+import { parseModelRef, type ModelRef } from "@spiritagent/config/schema";
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
+import { tryAcquireFileLease, withFileWriteLock } from "@spiritagent/config/write-lock";
+
+import { formatTriggerLabel, normalizeAutomationTrigger } from "./triggers.js";
+
+export * from "./triggers.js";
+export type * from "@spiritagent/extension-sdk/automation";
 
 type ApprovalLevel = "default" | "bypass-approval";
 
@@ -16,91 +30,15 @@ function normalizeApprovalLevel(value: unknown): ApprovalLevel {
   return value === "bypass-approval" ? value : "default";
 }
 
-export type HostAutomationWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-
-export type HostAutomationTimeSchedule =
-  | { kind: "hourly" }
-  | { kind: "daily"; hour: number; minute: number }
-  | { kind: "weekly"; weekday: HostAutomationWeekday; hour: number; minute: number };
-
-export interface HostAutomationExtensionTrigger {
-  kind: `extension:${string}`;
-  config: JsonObject;
-  label: string;
-  state?: JsonObject;
-}
-
-export type HostAutomationTrigger =
-  | { kind: "time"; schedule: HostAutomationTimeSchedule }
-  | HostAutomationExtensionTrigger;
-
-export interface HostAutomationDefinition {
-  id: string;
-  title: string;
-  overview: string;
-  trigger: HostAutomationTrigger;
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  effort?: EffortToken;
-  approvalLevel: ApprovalLevel;
-  enabled: boolean;
-  createdAtUnixMs: number;
-  updatedAtUnixMs: number;
-  lastFiredAtUnixMs?: number;
-  /** Last provider error observed while evaluating this trigger. */
-  triggerError?: string;
-}
-
-export type HostAutomationRunStatus = "running" | "blocked" | "completed" | "failed";
-
-export interface HostAutomationRun {
-  id: string;
-  automationId: string;
-  sessionId: string;
-  status: HostAutomationRunStatus;
-  startedAtUnixMs: number;
-  triggerEventId?: string;
-  completedAtUnixMs?: number;
-  error?: string;
-}
-
-export interface HostAutomationListItem {
-  id: string;
-  title: string;
-  scheduleLabel: string;
-  trigger: HostAutomationTrigger;
-  enabled: boolean;
-  triggerError?: string;
-  lastRunAtUnixMs?: number;
-  updatedAtUnixMs: number;
-}
-
-export interface HostAutomationCreateInput {
-  title: string;
-  overview: string;
-  trigger: HostAutomationTrigger;
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  effort?: EffortToken;
-  approvalLevel: ApprovalLevel;
-  enabled?: boolean;
-}
-
-export interface HostAutomationUpdateInput {
-  title?: string;
-  overview?: string;
-  trigger?: HostAutomationTrigger;
-  workspaceRoot?: string;
-  modelRef?: ModelRef;
-  effort?: EffortToken;
-  approvalLevel?: ApprovalLevel;
-  enabled?: boolean;
-}
+export type ValidatedAutomationCreateInput = Omit<AutomationCreateInput, "trigger"> & {
+  trigger: AutomationTrigger;
+};
+export type ValidatedAutomationUpdateInput = Partial<ValidatedAutomationCreateInput>;
 
 interface HostAutomationFile {
   version: 1;
-  definition: HostAutomationDefinition;
-  runs: HostAutomationRun[];
+  definition: AutomationDefinition;
+  runs: AutomationRun[];
 }
 
 const AUTOMATIONS_DIR_NAME = "automations";
@@ -110,6 +48,9 @@ export function automationsDirPath(spiritDataDir: string): string {
 }
 
 export function automationFilePath(spiritDataDir: string, automationId: string): string {
+  if (typeof automationId !== "string" || !/^[A-Za-z0-9_-]+$/u.test(automationId)) {
+    throw new Error("Invalid automation ID.");
+  }
   return path.join(automationsDirPath(spiritDataDir), `${automationId}.json`);
 }
 
@@ -117,84 +58,10 @@ export function createHostAutomationStore(spiritDataDir: string): HostAutomation
   return new HostAutomationStore(spiritDataDir);
 }
 
-export function normalizeAutomationSchedule(
-  value: unknown,
-): HostAutomationTimeSchedule | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const schedule = value as Partial<HostAutomationTimeSchedule>;
-  if (schedule.kind === "hourly") {
-    return { kind: "hourly" };
-  }
-  if (schedule.kind === "daily") {
-    const hour = normalizeHour(schedule.hour);
-    const minute = normalizeMinute(schedule.minute);
-    if (hour === undefined || minute === undefined) {
-      return undefined;
-    }
-    return { kind: "daily", hour, minute };
-  }
-  if (schedule.kind === "weekly") {
-    const weekday = normalizeWeekday(schedule.weekday);
-    const hour = normalizeHour(schedule.hour);
-    const minute = normalizeMinute(schedule.minute);
-    if (weekday === undefined || hour === undefined || minute === undefined) {
-      return undefined;
-    }
-    return { kind: "weekly", weekday, hour, minute };
-  }
-  return undefined;
-}
-
-export function normalizeAutomationTrigger(value: unknown): HostAutomationTrigger | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const record = value as Partial<HostAutomationTrigger> & {
-    schedule?: unknown;
-    config?: JsonObject;
-    label?: string;
-    state?: JsonObject;
-  };
-  if (record.kind === "time") {
-    const schedule = normalizeAutomationSchedule(record.schedule);
-    if (!schedule) {
-      return undefined;
-    }
-    return { kind: "time", schedule };
-  }
-
-  if (typeof record.kind === "string" && record.kind.startsWith("extension:")) {
-    const config = normalizeJsonObject(record.config);
-    const label = typeof record.label === "string" ? record.label.trim() : "";
-    if (!config || !label) {
-      return undefined;
-    }
-    const state = record.state === undefined ? undefined : normalizeJsonObject(record.state);
-    if (record.state !== undefined && !state) {
-      return undefined;
-    }
-    return {
-      kind: record.kind as `extension:${string}`,
-      config,
-      label,
-      ...(state ? { state } : {}),
-    };
-  }
-  return undefined;
-}
-
-function normalizeJsonObject(value: unknown): JsonObject | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as JsonObject)
-    : undefined;
-}
-
 export function reconcileAutomationTriggerState(
-  previous: HostAutomationTrigger,
-  next: HostAutomationTrigger,
-): HostAutomationTrigger {
+  previous: AutomationTrigger,
+  next: AutomationTrigger,
+): AutomationTrigger {
   if (next.kind !== "time") {
     const previousState =
       previous.kind !== "time" &&
@@ -211,70 +78,8 @@ export function reconcileAutomationTriggerState(
   return next;
 }
 
-export function automationTimeScheduleFromTrigger(
-  trigger: HostAutomationTrigger,
-): HostAutomationTimeSchedule | undefined {
-  return trigger.kind === "time" ? trigger.schedule : undefined;
-}
-
-export type TriggerFormatLabels = ScheduleFormatLabels;
-
-function defaultTriggerFormatLabels(): TriggerFormatLabels {
-  return {
-    ...defaultScheduleFormatLabels(),
-  };
-}
-
-export function formatTriggerLabel(
-  trigger: HostAutomationTrigger,
-  labels?: Partial<TriggerFormatLabels>,
-): string {
-  const l = { ...defaultTriggerFormatLabels(), ...labels };
-  if (trigger.kind === "time") {
-    return formatScheduleLabel(trigger.schedule, l);
-  }
-  return trigger.label;
-}
-
-export function formatScheduleLabel(
-  schedule: HostAutomationTimeSchedule,
-  labels?: Partial<ScheduleFormatLabels>,
-): string {
-  const l = { ...defaultScheduleFormatLabels(), ...labels };
-  if (schedule.kind === "hourly") {
-    return l.hourly;
-  }
-  const time = formatTimeOfDay(schedule.hour, schedule.minute);
-  if (schedule.kind === "daily") {
-    return `${l.dailyPrefix} ${time}`;
-  }
-  const weekday = l.weekdays[schedule.weekday] ?? String(schedule.weekday);
-  if (l.formatWeekly) {
-    return l.formatWeekly(weekday, time);
-  }
-  return `${l.weeklyPrefix} ${weekday} ${time}`;
-}
-
-export interface ScheduleFormatLabels {
-  hourly: string;
-  dailyPrefix: string;
-  weeklyPrefix: string;
-  weekdays: readonly string[];
-  formatWeekly?(weekday: string, time: string): string;
-}
-
-function defaultScheduleFormatLabels(): ScheduleFormatLabels {
-  return {
-    hourly: "Hourly",
-    dailyPrefix: "Daily",
-    weeklyPrefix: "Weekly",
-    weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-    formatWeekly: (weekday, time) => `Weekly ${weekday} ${time}`,
-  };
-}
-
 /** The most recent due time (<= nowMs). Computed in local time; DST is handled by Date semantics. */
-export function mostRecentDueAt(schedule: HostAutomationTimeSchedule, nowMs: number): number {
+export function mostRecentDueAt(schedule: AutomationTimeSchedule, nowMs: number): number {
   const now = new Date(nowMs);
   if (schedule.kind === "hourly") {
     return now.setMinutes(0, 0, 0);
@@ -301,7 +106,7 @@ export function mostRecentDueAt(schedule: HostAutomationTimeSchedule, nowMs: num
  * skip earlier slots.
  */
 export function shouldFireNow(
-  schedule: HostAutomationTimeSchedule,
+  schedule: AutomationTimeSchedule,
   lastFiredMs: number | undefined,
   nowMs: number,
 ): boolean {
@@ -312,12 +117,80 @@ export function shouldFireNow(
   return floorToMinute(lastFiredMs) < dueAt;
 }
 
+export type AutomationRunSource =
+  | { kind: "manual" }
+  | { kind: "schedule"; now: number }
+  | { kind: "event"; eventId: string; checkpoint: JsonObject };
+
+function failInterruptedRuns(file: HostAutomationFile): boolean {
+  let changed = false;
+  for (const run of file.runs) {
+    if (run.status !== "running") continue;
+    run.status = "failed";
+    run.completedAtUnixMs = Date.now();
+    run.error = "Run interrupted: application exited before the run completed.";
+    file.definition.updatedAtUnixMs = run.completedAtUnixMs;
+    changed = true;
+  }
+  return changed;
+}
+
 export class HostAutomationStore {
   constructor(private readonly spiritDataDir: string) {}
 
-  async listSummaries(): Promise<HostAutomationListItem[]> {
+  /** More than one daemon may be sharing this installation during startup or handoff. */
+  tryAcquireSchedule() {
+    return tryAcquireFileLease(
+      path.join(automationsDirPath(this.spiritDataDir), ".scheduler.lock"),
+    );
+  }
+
+  /** Manual runs can come from a peer even while another daemon owns the schedule. */
+  private tryAcquireRun(id: string) {
+    return tryAcquireFileLease(`${automationFilePath(this.spiritDataDir, id)}.run.lock`);
+  }
+
+  private write<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const file = automationFilePath(this.spiritDataDir, id);
+    return serializeByPath(file, () => withFileWriteLock(`${file}.lock`, work));
+  }
+
+  /**
+   * A peer running a task manually can exit while this daemon still owns the
+   * schedule. Check outstanding runs during the same scan that finds due work.
+   */
+  async scanSchedule(): Promise<{ definitions: AutomationDefinition[]; recovered: boolean }> {
+    const definitions: AutomationDefinition[] = [];
+    let recovered = false;
+    for (const filePath of await this.listAutomationFiles()) {
+      let file = await this.loadFileAt(filePath);
+      if (!file) continue;
+      if (file.runs.some((run) => run.status === "running")) {
+        const { id } = file.definition;
+        const release = await this.tryAcquireRun(id);
+        if (release) {
+          try {
+            file = await this.write(id, async () => {
+              const current = await this.loadFile(id);
+              if (current && failInterruptedRuns(current)) {
+                await this.saveFile(id, current);
+                recovered = true;
+              }
+              return current;
+            });
+          } finally {
+            await release();
+          }
+        }
+      }
+      if (file?.definition.enabled) definitions.push(file.definition);
+    }
+    return { definitions, recovered };
+  }
+
+  async listSummaries(): Promise<AutomationListItem[]> {
     const files = await this.listAutomationFiles();
-    const summaries: HostAutomationListItem[] = [];
+    const summaries: AutomationListItem[] = [];
     for (const filePath of files) {
       const file = await this.loadFileAt(filePath);
       if (!file) {
@@ -342,7 +215,7 @@ export class HostAutomationStore {
 
   async get(
     automationId: string,
-  ): Promise<{ definition: HostAutomationDefinition; runs: HostAutomationRun[] } | undefined> {
+  ): Promise<{ definition: AutomationDefinition; runs: AutomationRun[] } | undefined> {
     const file = await this.loadFile(automationId);
     if (!file) {
       return undefined;
@@ -353,7 +226,7 @@ export class HostAutomationStore {
     };
   }
 
-  async create(input: HostAutomationCreateInput): Promise<HostAutomationDefinition> {
+  async create(input: ValidatedAutomationCreateInput): Promise<AutomationDefinition> {
     const now = Date.now();
     const trigger = normalizeAutomationTrigger(input.trigger);
     if (!trigger) {
@@ -364,7 +237,7 @@ export class HostAutomationStore {
     }
     const effort =
       input.effort !== undefined ? normalizeAutomationEffort(input.effort, "effort") : undefined;
-    const definition: HostAutomationDefinition = {
+    const definition: AutomationDefinition = {
       id: randomUUID(),
       title: normalizeNonEmpty(input.title, "title"),
       overview: normalizeNonEmpty(input.overview, "overview"),
@@ -373,21 +246,19 @@ export class HostAutomationStore {
       modelRef: normalizeAutomationModelRef(input.modelRef, "modelRef"),
       ...(effort !== undefined ? { effort } : {}),
       approvalLevel: normalizeApprovalLevel(input.approvalLevel),
-      enabled: input.enabled !== false,
+      enabled: input.enabled === undefined ? true : requireEnabled(input.enabled),
       createdAtUnixMs: now,
       updatedAtUnixMs: now,
     };
     const file: HostAutomationFile = { version: 1, definition, runs: [] };
-    await serializeByPath(automationFilePath(this.spiritDataDir, definition.id), () =>
-      this.saveFile(definition.id, file),
-    );
+    await this.write(definition.id, () => this.saveFile(definition.id, file));
     return { ...definition };
   }
 
   async update(
     automationId: string,
-    patch: HostAutomationUpdateInput,
-  ): Promise<HostAutomationDefinition> {
+    patch: ValidatedAutomationUpdateInput,
+  ): Promise<AutomationDefinition> {
     return this.mutateFile(automationId, (file) => {
       const now = Date.now();
       if (patch.title !== undefined) {
@@ -420,7 +291,7 @@ export class HostAutomationStore {
         file.definition.approvalLevel = normalizeApprovalLevel(patch.approvalLevel);
       }
       if (patch.enabled !== undefined) {
-        file.definition.enabled = patch.enabled;
+        file.definition.enabled = requireEnabled(patch.enabled);
       }
       file.definition.updatedAtUnixMs = now;
       return { ...file.definition };
@@ -429,139 +300,138 @@ export class HostAutomationStore {
 
   async delete(automationId: string): Promise<void> {
     const filePath = automationFilePath(this.spiritDataDir, automationId);
-    await serializeByPath(filePath, async () => {
+    await this.write(automationId, async () => {
       if (existsSync(filePath)) {
         await unlink(filePath);
       }
     });
   }
 
-  async setEnabled(automationId: string, enabled: boolean): Promise<HostAutomationDefinition> {
-    return this.update(automationId, { enabled });
+  /** Read and flip under the same per-file lock even when two clients toggle concurrently. */
+  async toggle(automationId: string, enabled?: boolean): Promise<AutomationDefinition> {
+    return this.mutateFile(automationId, ({ definition }) => {
+      definition.enabled = enabled === undefined ? !definition.enabled : requireEnabled(enabled);
+      definition.updatedAtUnixMs = Date.now();
+      return { ...definition };
+    });
   }
 
-  async listEnabledDefinitions(): Promise<HostAutomationDefinition[]> {
-    const files = await this.listAutomationFiles();
-    const definitions: HostAutomationDefinition[] = [];
-    for (const filePath of files) {
-      const file = await this.loadFileAt(filePath);
-      if (file?.definition.enabled) {
-        definitions.push({ ...file.definition });
+  /** Only accept a response for the trigger and cursor that were actually polled. */
+  async recordPoll(
+    expected: AutomationDefinition,
+    result: { error?: string; checkpoint?: JsonObject },
+  ): Promise<{ definition: AutomationDefinition; changed: boolean } | undefined> {
+    const { id } = expected;
+    return this.write(id, async () => {
+      const file = await this.loadFile(id);
+      const current = file?.definition;
+      if (
+        !file ||
+        !current?.enabled ||
+        current.trigger.kind === "time" ||
+        !isDeepStrictEqual(current.trigger, expected.trigger)
+      )
+        return undefined;
+      const error = result.error?.trim();
+      if (
+        current.triggerError === error &&
+        (!result.checkpoint || isDeepStrictEqual(current.trigger.state, result.checkpoint))
+      ) {
+        return { definition: current, changed: false };
       }
+      if (error) current.triggerError = error;
+      else delete current.triggerError;
+      if (result.checkpoint) current.trigger.state = result.checkpoint;
+      current.updatedAtUnixMs = Date.now();
+      await this.saveFile(id, file);
+      return { definition: current, changed: true };
+    });
+  }
+
+  /** Hold the run lease from reservation through the final history write. */
+  async startRun(
+    expected: AutomationDefinition,
+    source: AutomationRunSource,
+    signal?: AbortSignal,
+  ) {
+    const release = await this.tryAcquireRun(expected.id);
+    if (!release) return undefined;
+    let reservation;
+    try {
+      reservation = await this.reserveRun(expected, source, signal);
+      return reservation && { ...reservation, release };
+    } finally {
+      if (!reservation) await release();
     }
-    return definitions;
   }
 
-  async setTriggerError(
-    automationId: string,
-    error: string | undefined,
-  ): Promise<HostAutomationDefinition> {
-    return this.mutateFile(automationId, (file) => {
-      if (file.definition.trigger.kind === "time") {
-        throw new Error("Time triggers do not have provider errors.");
+  private reserveRun(
+    expected: AutomationDefinition,
+    source: AutomationRunSource,
+    signal?: AbortSignal,
+  ) {
+    const { id } = expected;
+    return this.write(id, async () => {
+      const file = await this.loadFile(id);
+      signal?.throwIfAborted();
+      if (!file) return undefined;
+      const { definition, runs } = file;
+      const { trigger } = definition;
+      if (
+        source.kind !== "manual" &&
+        (!definition.enabled || !isDeepStrictEqual(trigger, expected.trigger))
+      )
+        return undefined;
+      if (source.kind === "manual" && trigger.kind !== "time") {
+        throw new Error("This automation requires an event from its trigger provider.");
       }
-      const nextError = error?.trim() || undefined;
-      if (file.definition.triggerError === nextError) {
-        return { ...file.definition };
+      if (source.kind === "schedule") {
+        if (
+          trigger.kind !== "time" ||
+          !shouldFireNow(
+            trigger.schedule,
+            definition.lastFiredAtUnixMs ?? definition.createdAtUnixMs,
+            source.now,
+          )
+        )
+          return undefined;
+        definition.lastFiredAtUnixMs = source.now;
+      } else if (source.kind === "event") {
+        if (trigger.kind === "time" || runs.some((run) => run.triggerEventId === source.eventId))
+          return undefined;
+        trigger.state = source.checkpoint;
+        delete definition.triggerError;
       }
-      if (nextError) {
-        file.definition.triggerError = nextError;
-      } else {
-        delete file.definition.triggerError;
-      }
-      file.definition.updatedAtUnixMs = Date.now();
-      return { ...file.definition };
-    });
-  }
-
-  async updateAutomationTriggerCheckpoint(
-    automationId: string,
-    checkpoint: JsonObject,
-  ): Promise<HostAutomationDefinition> {
-    return this.mutateFile(automationId, (file) => {
-      if (file.definition.trigger.kind !== "time") {
-        file.definition.trigger.state = checkpoint;
-      } else {
-        throw new Error("Time triggers do not have provider checkpoints.");
-      }
-      delete file.definition.triggerError;
-      file.definition.updatedAtUnixMs = Date.now();
-      return { ...file.definition };
-    });
-  }
-
-  async updateAutomationTriggerState(
-    automationId: string,
-    state: JsonObject,
-  ): Promise<HostAutomationDefinition> {
-    return this.mutateFile(automationId, (file) => {
-      if (file.definition.trigger.kind === "time") {
-        throw new Error("Automation trigger is not extension-contributed.");
-      }
-      file.definition.trigger.state = state;
-      delete file.definition.triggerError;
-      file.definition.updatedAtUnixMs = Date.now();
-      return { ...file.definition };
-    });
-  }
-
-  async markFired(automationId: string, firedAtUnixMs: number): Promise<void> {
-    await this.mutateFile(automationId, (file) => {
-      file.definition.lastFiredAtUnixMs = firedAtUnixMs;
-      file.definition.updatedAtUnixMs = firedAtUnixMs;
-    });
-  }
-
-  async consumeAutomationTriggerEvent(
-    automationId: string,
-    run: HostAutomationRun,
-    input: { eventId: string; checkpoint: JsonObject },
-  ): Promise<{ run: HostAutomationRun; created: boolean }> {
-    return this.mutateFile(automationId, (file) => {
-      if (file.definition.trigger.kind === "time") {
-        throw new Error("Time triggers do not consume provider events.");
-      }
-      const eventId = normalizeNonEmpty(input.eventId, "triggerEventId");
-      const duplicate = file.runs.find((entry) => entry.triggerEventId === eventId);
-      if (duplicate) {
-        return { run: { ...duplicate }, created: false };
-      }
-      const normalized = normalizeAutomationRun({ ...run, triggerEventId: eventId });
-      if (!normalized) {
-        throw new Error("Invalid automation run.");
-      }
-      file.runs.push(normalized);
-      file.definition.trigger.state = input.checkpoint;
-      delete file.definition.triggerError;
-      file.definition.updatedAtUnixMs = Date.now();
-      return { run: { ...normalized }, created: true };
-    });
-  }
-
-  async addRun(automationId: string, run: HostAutomationRun): Promise<HostAutomationRun> {
-    return this.mutateFile(automationId, (file) => {
-      const normalized = normalizeAutomationRun(run);
-      if (!normalized) {
-        throw new Error("Invalid automation run.");
-      }
-      file.runs.push(normalized);
-      file.definition.updatedAtUnixMs = Date.now();
-      return { ...normalized };
+      // The lease excludes a live peer. Paused tasks may never get another
+      // schedule scan, so recover abandoned work in the same write as its retry.
+      failInterruptedRuns(file);
+      const run: AutomationRun = {
+        id: randomUUID(),
+        automationId: id,
+        sessionId: randomUUID(),
+        status: "running",
+        startedAtUnixMs: Date.now(),
+        ...(source.kind === "event" ? { triggerEventId: source.eventId } : {}),
+      };
+      runs.push(run);
+      definition.updatedAtUnixMs = run.startedAtUnixMs;
+      await this.saveFile(id, file);
+      return { definition, run };
     });
   }
 
   async updateRun(
     automationId: string,
     runId: string,
-    patch: Partial<Pick<HostAutomationRun, "status" | "completedAtUnixMs" | "error" | "sessionId">>,
-  ): Promise<HostAutomationRun> {
+    patch: Partial<Pick<AutomationRun, "status" | "completedAtUnixMs" | "error" | "sessionId">>,
+  ): Promise<AutomationRun> {
     return this.mutateFile(automationId, (file) => {
       const index = file.runs.findIndex((run) => run.id === runId);
       if (index < 0) {
         throw new Error(`Automation run not found: ${runId}`);
       }
       const current = file.runs[index]!;
-      const next: HostAutomationRun = {
+      const next: AutomationRun = {
         ...current,
         ...(patch.sessionId !== undefined ? { sessionId: patch.sessionId } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
@@ -576,21 +446,11 @@ export class HostAutomationStore {
     });
   }
 
-  async getActiveRun(automationId: string): Promise<HostAutomationRun | undefined> {
-    const file = await this.loadFile(automationId);
-    if (!file) {
-      return undefined;
-    }
-    return file.runs.find((run) => run.status === "running");
-  }
-
   private async mutateFile<T>(
     automationId: string,
     mutate: (file: HostAutomationFile) => T,
   ): Promise<T> {
-    // Load-modify-save is serialized per file so concurrent in-process writes cannot
-    // lose updates.
-    return serializeByPath(automationFilePath(this.spiritDataDir, automationId), async () => {
+    return this.write(automationId, async () => {
       const file = await this.requireFile(automationId);
       const result = mutate(file);
       await this.saveFile(automationId, file);
@@ -622,10 +482,11 @@ export class HostAutomationStore {
   }
 
   private async loadFileAt(filePath: string): Promise<HostAutomationFile | undefined> {
-    if (!existsSync(filePath)) {
-      return undefined;
-    }
-    const raw = await readFile(filePath, "utf8");
+    const raw = await readFile(filePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!raw) return undefined;
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -637,7 +498,11 @@ export class HostAutomationStore {
     }
     const record = parsed as Record<string, unknown>;
     const definition = normalizeAutomationDefinition(record.definition);
-    if (!definition) {
+    if (
+      !definition ||
+      path.basename(filePath) !== `${definition.id}.json` ||
+      !/^[A-Za-z0-9_-]+$/u.test(definition.id)
+    ) {
       return undefined;
     }
     return {
@@ -646,7 +511,7 @@ export class HostAutomationStore {
       runs: Array.isArray(record.runs)
         ? record.runs
             .map((run) => normalizeAutomationRun(run))
-            .filter((run): run is HostAutomationRun => run !== undefined)
+            .filter((run): run is AutomationRun => run !== undefined)
         : [],
     };
   }
@@ -657,11 +522,11 @@ export class HostAutomationStore {
   }
 }
 
-function normalizeAutomationDefinition(value: unknown): HostAutomationDefinition | undefined {
+function normalizeAutomationDefinition(value: unknown): AutomationDefinition | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const record = value as Partial<HostAutomationDefinition>;
+  const record = value as Partial<AutomationDefinition>;
   if (typeof record.id !== "string" || !record.id.trim()) {
     return undefined;
   }
@@ -708,11 +573,11 @@ function normalizeAutomationDefinition(value: unknown): HostAutomationDefinition
   };
 }
 
-function normalizeAutomationRun(value: unknown): HostAutomationRun | undefined {
+function normalizeAutomationRun(value: unknown): AutomationRun | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const record = value as Partial<HostAutomationRun>;
+  const record = value as Partial<AutomationRun>;
   if (typeof record.id !== "string" || !record.id.trim()) {
     return undefined;
   }
@@ -769,37 +634,17 @@ function normalizeAutomationEffort(value: unknown, field: string): EffortToken {
   return effort;
 }
 
+function requireEnabled(enabled: boolean): boolean {
+  if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean.");
+  return enabled;
+}
+
 function normalizeNonEmpty(value: string, field: string): string {
-  const trimmed = value.trim();
+  const trimmed = typeof value === "string" ? value.trim() : "";
   if (!trimmed) {
     throw new Error(`${field} must be a non-empty string.`);
   }
   return trimmed;
-}
-
-function normalizeHour(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 23) {
-    return undefined;
-  }
-  return value;
-}
-
-function normalizeMinute(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 59) {
-    return undefined;
-  }
-  return value;
-}
-
-function normalizeWeekday(value: unknown): HostAutomationWeekday | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 6) {
-    return undefined;
-  }
-  return value as HostAutomationWeekday;
-}
-
-function formatTimeOfDay(hour: number, minute: number): string {
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
 function floorToMinute(ms: number): number {

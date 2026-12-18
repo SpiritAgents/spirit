@@ -5,6 +5,7 @@ import { parseMcpToolApprovalAnnotations } from "./approval-annotations.js";
 import { isMcpAppUiResource, parseMcpToolUiMeta } from "./apps.js";
 import { aggregateListedResourcesForServer } from "./catalog-snapshot.js";
 import type { SdkMcpConnection } from "./client.js";
+import { parseMcpToolCardMeta } from "./tool-card.js";
 import {
   parseMcpServerProviderScope,
   parseMcpToolProviderScope,
@@ -132,10 +133,12 @@ export async function discoverConnectedServerTooling(
         };
     const annotations = parseMcpToolApprovalAnnotations(tool.annotations);
     const ui = parseMcpToolUiMeta(tool as { _meta?: Record<string, unknown> });
-    const access =
+    const extensionMeta =
       server.transport.type === "extension" && ownerExtensionId !== undefined
-        ? parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"])
+        ? (tool as Record<string, unknown>)["_meta"]
         : undefined;
+    const access = parseMcpToolAccessMeta(extensionMeta);
+    const card = parseMcpToolCardMeta(extensionMeta);
     const providerScope =
       parseMcpToolProviderScope((tool as Record<string, unknown>)["_meta"], ownerExtensionId) ??
       serverProviderScope;
@@ -156,6 +159,7 @@ export async function discoverConnectedServerTooling(
       ...(annotations ? { annotations } : {}),
       ...(ui ? { ui } : {}),
       ...(access ? { access } : {}),
+      ...(card ? { card } : {}),
       ...(providerScope ? { providerScope } : {}),
     });
   }

@@ -134,7 +134,6 @@ function createMockHostApi(
         };
       },
     ),
-    subscribeAutomationsUpdates: vi.fn(() => () => {}),
     subscribeEventStreamHealth: vi.fn((cb: (healthy: boolean) => void) => {
       cb(true);
       return () => {};

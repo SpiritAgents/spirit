@@ -114,72 +114,58 @@ export function createHookRunner(options: CreateHookRunnerOptions): HookRunner {
       workspaceRoot: options.workspaceRoot,
     });
 
-  let inFlightTrust: Promise<boolean> | undefined;
+  const inFlightTrust = new Map<string, Promise<boolean>>();
 
   async function ensureWorkspaceHooksAllowed(loaded: LoadedHooksConfig): Promise<boolean> {
-    if (inFlightTrust) {
-      return inFlightTrust;
+    const gate = await evaluateWorkspaceHooksTrustGate({
+      spiritDataDir: options.spiritDataDir,
+      workspaceRoot: options.workspaceRoot,
+      loaded,
+    });
+    if (gate.status === "noWorkspaceHooks") return false;
+    if (gate.status === "allow") return true;
+    if (gate.status === "denied") {
+      options.logger?.("Skipping workspace hooks: previously denied this content.");
+      return false;
     }
 
-    inFlightTrust = (async () => {
-      const gate = await evaluateWorkspaceHooksTrustGate({
-        spiritDataDir: options.spiritDataDir,
-        workspaceRoot: options.workspaceRoot,
-        loaded,
-      });
+    const prompt = options.requestWorkspaceCapabilityTrust;
+    if (!prompt) {
+      options.logger?.(
+        "Skipping workspace hooks: no trust prompt available (non-interactive default deny).",
+      );
+      return false;
+    }
 
-      if (gate.status === "noWorkspaceHooks") {
-        return false;
-      }
-      if (gate.status === "allow") {
-        return true;
-      }
-      if (gate.status === "denied") {
-        options.logger?.("Skipping workspace hooks: previously denied this content.");
-        return false;
-      }
-
-      if (!options.requestWorkspaceCapabilityTrust) {
-        options.logger?.(
-          "Skipping workspace hooks: no trust prompt available (non-interactive default deny).",
-        );
-        return false;
-      }
-
-      const decision = await options.requestWorkspaceCapabilityTrust(gate.request);
+    // Concurrent events can observe different hook files while a prompt is open.
+    const { contentHash, workspaceRoot } = gate.request;
+    const pending = inFlightTrust.get(contentHash);
+    if (pending) return pending;
+    const decisionPending = (async () => {
+      const { decision, synthetic } = await prompt(gate.request);
       if (decision === "deny") {
-        await applyWorkspaceCapabilityTrustDecision({
-          spiritDataDir: options.spiritDataDir,
-          workspaceRoot: gate.request.workspaceRoot,
-          contentHash: gate.request.contentHash,
-          decision,
-        });
-        options.logger?.("Skipping workspace hooks: user denied workspace capability trust.");
-        return false;
-      }
-
-      // Re-hash after the interactive prompt: scripts may have changed while the user decided.
-      const freshLoaded = getLoaded();
-      const currentHash = computeWorkspaceHooksContentHash(freshLoaded);
-      if (!currentHash || currentHash !== gate.request.contentHash) {
+        options.logger?.("Skipping workspace hooks: workspace capability trust denied.");
+      } else if (computeWorkspaceHooksContentHash(getLoaded()) !== contentHash) {
         options.logger?.(
           "Skipping workspace hooks: content hash changed while awaiting trust decision.",
         );
         return false;
       }
 
-      await applyWorkspaceCapabilityTrustDecision({
-        spiritDataDir: options.spiritDataDir,
-        workspaceRoot: gate.request.workspaceRoot,
-        contentHash: currentHash,
-        decision,
-      });
-      return true;
+      if (!synthetic) {
+        await applyWorkspaceCapabilityTrustDecision({
+          spiritDataDir: options.spiritDataDir,
+          workspaceRoot,
+          contentHash,
+          decision,
+        });
+      }
+      return decision !== "deny";
     })().finally(() => {
-      inFlightTrust = undefined;
+      inFlightTrust.delete(contentHash);
     });
-
-    return inFlightTrust;
+    inFlightTrust.set(contentHash, decisionPending);
+    return decisionPending;
   }
 
   async function runEvent(input: HookInput): Promise<HookRunResult> {

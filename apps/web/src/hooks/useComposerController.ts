@@ -63,7 +63,6 @@ export function useComposerController({
 
   const draft = useComposerDraftState({
     runtime,
-    snapshot,
     pendingQuestions,
     paneSessionId,
     subscribeComposerDraft,

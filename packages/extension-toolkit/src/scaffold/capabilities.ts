@@ -6,6 +6,7 @@ export const INIT_CAPABILITY_IDS = [
   "desktop-css",
   "desktop-settings-page",
   "desktop-views",
+  "desktop-pages",
   "desktop-tabs",
   "desktop-composer-attachments",
   "authorization",
@@ -268,6 +269,38 @@ view.mounted();
     files: () => ({}),
   },
   {
+    id: "desktop-pages",
+    label: "Sidebar pages (contributes.ui.pages)",
+    requestedCapabilities: ["ui"],
+    contributes: () => ({
+      ui: {
+        pages: [
+          {
+            id: "main",
+            name: { message: "desktop.pages.main.name" },
+            path: "ui/page.html",
+            icon: { type: "spirit", name: "compose" },
+          },
+        ],
+      },
+    }),
+    files: () => ({
+      "ui/page.html": `<!doctype html>
+<html lang="en-US" dir="ltr"><head><meta charset="UTF-8" /><title>Overview</title></head>
+<body><main><button type="button" id="toggle"></button></main><script type="module" src="./page.js"></script></body></html>
+`,
+      "ui/page.js": `const page = window.spirit.page;
+const toggle = document.getElementById("toggle");
+await page.ready();
+page.onContextChange(({ route }) => {
+  toggle.textContent = route ? "Back to Overview" : "Show Details";
+  toggle.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+`,
+    }),
+  },
+  {
     id: "desktop-tabs",
     label: "Desktop tabs (contributes.ui.tabs + page channel)",
     requestedCapabilities: ["ui"],
@@ -365,13 +398,16 @@ view.mounted();
   },
   {
     id: "automation-triggers",
-    label: "Automation triggers (validate + Native menu + poll)",
-    requestedCapabilities: ["automation-triggers"],
+    label: "Automation triggers (optional automation.triggers API)",
+    requestedCapabilities: [],
+    manifest: () => ({
+      consumes: { "automation.triggers": { range: "^1.0.0", optional: true } },
+    }),
     contributes: () => ({
-      automationTriggers: [
+      "automation.triggers": [
         {
           id: "activity",
-          name: { message: "automation.activity.name" },
+          displayName: { message: "automation.activity.displayName" },
           description: { message: "automation.activity.description" },
           icon: { type: "spirit", name: "compose" },
           configuration: "menu",
@@ -421,10 +457,16 @@ export function buildMainModule(
   input: { name: string; title: string },
 ): string {
   const parts: string[] = [MAIN_MODULE_HEADER(input.title)];
+  const registerTrigger = capabilities.includes("automation-triggers")
+    ? `
+  context.apis.watch("automation.triggers", (api) => {
+    api?.register("activity", activity);
+  });`
+    : "";
   // The host refuses to activate a module without an activate export, so the
   // scaffold always provides one; the exports below are collected afterwards.
   parts.push(`export function activate(context) {
-  context.log("${input.title} activated");
+  context.log(${JSON.stringify(input.title + " activated")});${registerTrigger}
 }
 `);
   if (capabilities.includes("desktop-tabs")) {
@@ -457,38 +499,36 @@ export function buildMainModule(
 `);
   }
   if (capabilities.includes("automation-triggers")) {
-    parts.push(`export const automationTriggers = {
-  activity: {
-    validate({ config }) {
-      if (typeof config.repository !== "string" || !config.repository.trim()) {
-        throw new Error("Repository is required.");
-      }
-      return { config, label: config.repository + " · " + config.event };
-    },
-    menu({ path }) {
-      if (path.length === 0) {
-        return {
-          items: [{ action: "submenu", id: "example", label: "Example Repository" }],
-          searchPlaceholder: "Search repositories",
-        };
-      }
+    parts.push(`const activity = {
+  validate({ config }) {
+    if (typeof config.repository !== "string" || !config.repository.trim()) {
+      throw new Error("Repository is required.");
+    }
+    return { config, label: config.repository + " · " + config.event };
+  },
+  menu({ path }) {
+    if (path.length === 0) {
       return {
-        items: [{
-          action: "select",
-          id: "created",
-          label: "Created",
-          config: { repository: "example", event: "created" },
-        }],
+        items: [{ action: "submenu", id: "example", label: "Example Repository" }],
+        searchPlaceholder: "Search repositories",
       };
-    },
-    poll({ triggers }) {
-      return {
-        results: triggers.map((trigger) => ({
-          automationId: trigger.automationId,
-          checkpoint: { initialized: true },
-        })),
-      };
-    },
+    }
+    return {
+      items: [{
+        action: "select",
+        id: "created",
+        label: "Created",
+        config: { repository: "example", event: "created" },
+      }],
+    };
+  },
+  poll({ triggers }) {
+    return {
+      results: triggers.map((trigger) => ({
+        automationId: trigger.automationId,
+        checkpoint: { initialized: true },
+      })),
+    };
   },
 };
 `);
@@ -503,7 +543,7 @@ export function buildMainModule(
 
 /**
  * Merge contributes fragments from all selected capabilities. The UI
- * contributions (css / settingsPage / views / tabs) share one `ui` object.
+ * contributions (css / settingsPage / pages / views / tabs) share one `ui` object.
  */
 export function mergeContributes(
   capabilities: readonly InitCapabilityId[],

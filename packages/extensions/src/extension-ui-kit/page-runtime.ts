@@ -23,8 +23,8 @@ type ExtensionPageContext = ExtensionPageIdentity & {
 };
 
 const rawPathSegments = location.pathname.split("/").filter(Boolean);
-// Web Host serves extension pages under `/api/extension-ui/s/<grantToken>/{view|tab}/...`,
-// whereas Electron serves them under `spirit://extension-ui/{view|tab}/...`.
+// Web Host serves extension pages under `/api/extension-ui/s/<grantToken>/{page|view|tab}/...`,
+// whereas Electron serves them under `spirit://extension-ui/{page|view|tab}/...`.
 const pathSegments =
   rawPathSegments[0] === "api" &&
   rawPathSegments[1] === "extension-ui" &&
@@ -56,7 +56,8 @@ function post(type: string, payload: Record<string, unknown> = {}): void {
 function ready(): Promise<ExtensionPageContext> {
   if (!requested) {
     requested = true;
-    post("spirit-extension-page-ready-request");
+    if (surface === "page") connectSidebarPage();
+    else post("spirit-extension-page-ready-request");
   }
   return readyPromise;
 }
@@ -773,6 +774,23 @@ function ensureBackdropDetection(deferSync = false): void {
   }
 }
 
+let pageViewport: { width: number; height: number; inset?: string } | undefined;
+
+function applyPageViewport(): void {
+  if (!pageViewport) return;
+  const { width, height, inset } = pageViewport;
+  const style = document.documentElement.style;
+  style.setProperty("--spirit-page-window-width", `${width}px`);
+  style.setProperty("--spirit-page-window-height", `${height}px`);
+  if (inset) {
+    style.setProperty("--spirit-page-inset", inset);
+    style.setProperty("--spirit-page-chrome-height", inset.split(" ")[0]!);
+  } else {
+    style.removeProperty("--spirit-page-inset");
+    style.removeProperty("--spirit-page-chrome-height");
+  }
+}
+
 function applyContext(context: ExtensionPageContext): void {
   currentContext = context;
   document.documentElement.lang = context.locale;
@@ -782,6 +800,7 @@ function applyContext(context: ExtensionPageContext): void {
     context.theme.useTranslucency,
   );
   document.documentElement.setAttribute("style", context.theme.htmlStyle);
+  applyPageViewport();
   let style = document.getElementById("spirit-extension-host-theme");
   if (!style) {
     style = document.createElement("style");
@@ -817,6 +836,16 @@ window.addEventListener("message", (event) => {
   ) {
     return;
   }
+  if (surface === "page" && data.type === "spirit-extension-page-viewport") {
+    if (typeof data.width !== "number" || typeof data.height !== "number") return;
+    pageViewport = {
+      width: data.width,
+      height: data.height,
+      inset: typeof data.inset === "string" ? data.inset : undefined,
+    };
+    applyPageViewport();
+    return;
+  }
   if (data.type === "spirit-extension-page-context") {
     applyContext(data as ExtensionPageContext);
     return;
@@ -831,7 +860,7 @@ window.addEventListener("message", (event) => {
     if (data.ok === true) {
       pending.resolve(data.result);
     } else {
-      pending.reject(new Error(String(data.error ?? "Extension tab request failed.")));
+      pending.reject(new Error(String(data.error ?? "Extension page request failed.")));
     }
     return;
   }
@@ -844,7 +873,7 @@ window.addEventListener("message", (event) => {
   if (data.type === "spirit-extension-page-closed") {
     closed = true;
     stopBackdropDetection();
-    const error = new Error("The extension tab was closed.");
+    const error = new Error("The extension page was closed.");
     for (const pending of pendingRequests.values()) {
       pending.reject(error);
     }
@@ -896,7 +925,7 @@ const page = {
     const requestId =
       typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : `tab-request-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        : `page-request-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const promise = new Promise<unknown>((resolve, reject) => {
       pendingRequests.set(requestId, { resolve, reject });
     });
@@ -1186,10 +1215,114 @@ const view = {
   ...page,
   close: (result?: unknown) => post("spirit-extension-page-close", { result }),
 };
+const sidebarPage = {
+  ...page,
+  setModal(open: boolean): void {
+    if (!closed) post("spirit-extension-page-modal", { open });
+  },
+  async navigate(route: string, options?: { replace?: boolean }): Promise<void> {
+    await page.request("host.navigate", { route, replace: options?.replace === true });
+  },
+  async forgetRoute(route: string): Promise<void> {
+    await page.request("host.forgetRoute", { route });
+  },
+  async newThread(composerSeed: string): Promise<void> {
+    await page.request("host.newThread", { composerSeed });
+  },
+  async openSession(sessionId: string): Promise<void> {
+    await page.request("host.openSession", { sessionId });
+  },
+  async addWorkspace(): Promise<void> {
+    await page.request("host.addWorkspace");
+  },
+  async openExtensionDetails(extensionId?: string): Promise<void> {
+    await page.request("host.openExtensionDetails", { extensionId });
+  },
+};
+function sidebarShortcut(event: KeyboardEvent, nativeMenu: boolean): string | number | undefined {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest(".monaco-editor,.xterm")) return;
+  const key = event.key.toLowerCase();
+  if (key === "p") return event.shiftKey ? "action-picker" : "file-picker";
+  if (!nativeMenu) {
+    if (key === "=" || key === "+") return "zoom-in";
+    if (key === "-" || key === "_") return "zoom-out";
+    if (key === "0") return "zoom-reset";
+  }
+  if (event.shiftKey) return;
+  if (key === "b") return "toggle-sidebar";
+  if (event.code === "BracketLeft") return "back";
+  if (event.code === "BracketRight") return "forward";
+  const digit = /^Digit([1-9])$/.exec(event.code);
+  if (digit) return Number(digit[1]);
+  if (
+    nativeMenu ||
+    target?.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")
+  )
+    return;
+  if (key === "n") return "new-session";
+  if (key === "," || key === "，") return "open-settings";
+}
+
+function connectSidebarPage(): void {
+  const { port1, port2 } = new MessageChannel();
+  const forward = port1.postMessage.bind(port1);
+  let shortcuts: { useMetaKey: boolean; nativeMenu: boolean } | undefined;
+  port1.onmessage = ({ data }) => {
+    shortcuts = data;
+  };
+  parent.postMessage({ type: "spirit-extension-page-ready-request", ...identity }, "*", [port2]);
+  window.addEventListener("pagehide", () => port1.close(), { once: true });
+
+  // The sandbox owns keyboard focus. Install the escape hatch before application
+  // listeners so nested popovers may consume Escape once, but cannot trap it.
+  let previousEscape = -Infinity;
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.isTrusted || event.isComposing || closed || event.repeat) return;
+      if (event.key === "Escape" && pageViewport?.inset) {
+        const repeated = event.timeStamp - previousEscape < 1000;
+        previousEscape = event.timeStamp;
+        if (repeated) post("spirit-extension-page-modal", { open: false });
+        else
+          setTimeout(() => {
+            if (!event.defaultPrevented && pageViewport?.inset)
+              post("spirit-extension-page-modal", { open: false });
+          }, 0);
+        return;
+      }
+    },
+    true,
+  );
+  window.addEventListener("keydown", (event) => {
+    if (
+      !shortcuts ||
+      !mounted ||
+      closed ||
+      pageViewport?.inset ||
+      !event.isTrusted ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      (shortcuts.useMetaKey ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) ||
+      document.querySelector(
+        'dialog[open],[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]',
+      )
+    )
+      return;
+    const action = sidebarShortcut(event, shortcuts.nativeMenu);
+    if (action === undefined) return;
+    event.preventDefault();
+    forward(action);
+  });
+}
 Object.assign(window, {
   spirit: {
-    page,
-    ...(surface === "tab" ? { tab: page, webViews } : { view }),
+    page: surface === "page" ? sidebarPage : page,
+    ...(surface === "tab" ? { tab: page, webViews } : surface === "view" ? { view } : {}),
   },
 });
 // Automatic failures cover bootstrap only; mounted pages can still explicitly report a fatal failure.

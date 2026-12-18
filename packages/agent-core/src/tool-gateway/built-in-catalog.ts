@@ -3,11 +3,7 @@ import type {
   ToolAgentBuiltInToolCatalogServerEntry,
   ToolAgentMcpToolCatalogSnapshot,
 } from "../mcp/types.js";
-import {
-  LAZY_BUILT_IN_SERVER_DESKTOP,
-  LAZY_BUILT_IN_SERVER_SPIRIT,
-  type BuiltInLazyToolIndexEntry,
-} from "./types.js";
+import { LAZY_BUILT_IN_SERVER_SPIRIT, type BuiltInLazyToolIndexEntry } from "./types.js";
 
 export function findBuiltInLazyToolIndexEntry(
   entries: readonly BuiltInLazyToolIndexEntry[],
@@ -70,9 +66,6 @@ export function mergeLazyToolCatalogSnapshots(
 }
 
 function builtInServerDisplayName(server: string): string {
-  if (server === LAZY_BUILT_IN_SERVER_DESKTOP) {
-    return "Desktop";
-  }
   if (server === LAZY_BUILT_IN_SERVER_SPIRIT) {
     return product.name;
   }

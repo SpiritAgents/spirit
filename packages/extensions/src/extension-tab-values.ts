@@ -1,8 +1,13 @@
 import { Buffer } from "node:buffer";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { isSpiritIconName } from "@spiritagent/icons/names";
 
-import type { HostExtensionDesktopTabRuntimeIcon } from "./extensions.js";
+import { assertResolvedViewFilePathReal } from "./extension-ui-protocol.js";
+import type {
+  HostExtensionDesktopTabIcon,
+  HostExtensionDesktopTabRuntimeIcon,
+} from "./manifest/types.js";
 
 export const HOST_EXTENSION_TAB_IMAGE_MAX_BYTES = 64 * 1024;
 
@@ -103,5 +108,48 @@ function assertPackagedIconPath(iconPath: string): void {
   const segments = iconPath.split("/");
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
     throw new Error("Extension tab icon path escapes the extension package.");
+  }
+}
+
+function iconMimeType(iconPath: string): string | undefined {
+  const lower = iconPath.toLowerCase();
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return undefined;
+}
+
+export async function inlineContributionIcon(
+  icon: HostExtensionDesktopTabIcon | undefined,
+  directoryPath: string | undefined,
+): Promise<HostExtensionDesktopTabRuntimeIcon | undefined> {
+  if (!icon) {
+    return undefined;
+  }
+  if (icon.type === "spirit") {
+    return { type: "spirit", name: icon.name };
+  }
+  if (!directoryPath) {
+    return undefined;
+  }
+  const mime = iconMimeType(icon.path);
+  if (!mime) {
+    return undefined;
+  }
+  const candidate = path.join(directoryPath, ...icon.path.split("/"));
+  try {
+    const safePath = await assertResolvedViewFilePathReal(candidate, directoryPath);
+    const file = await stat(safePath);
+    if (!file.isFile() || !file.size || file.size > HOST_EXTENSION_TAB_IMAGE_MAX_BYTES)
+      return undefined;
+    const bytes = await readFile(safePath);
+    return {
+      type: "image",
+      dataUrl: `data:${mime};base64,${bytes.toString("base64")}`,
+      ...(icon.monochrome === true ? { monochrome: true } : {}),
+    };
+  } catch {
+    return undefined;
   }
 }

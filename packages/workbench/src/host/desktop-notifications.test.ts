@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import type { HostAutomationDefinition, HostAutomationRun } from "@spiritagent/automations";
 import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 import { product } from "@spiritagent/product";
 import i18n from "@spiritagent/i18n/host";
 import {
-  notifyAutomationRunFinished,
-  notifyAutomationTriggerError,
+  showExtensionNotification,
   createSessionSettleTracker,
   notifySessionTaskComplete,
-  resetAutomationTriggerErrorNotification,
   setDesktopNotificationAdapter,
   setDesktopNotificationsEnabledSource,
   syncSessionPendingNotifications,
@@ -18,30 +15,13 @@ import {
   type SessionPendingAttention,
 } from "./desktop-notifications.js";
 
-const definition: HostAutomationDefinition = {
-  id: "automation-1",
-  title: "Demo",
-  overview: "Run demo",
-  trigger: { kind: "time", schedule: { kind: "hourly" } },
-  workspaceRoot: "/tmp",
-  modelRef: { providerId: "test", name: "local" },
-  approvalLevel: "default",
-  enabled: true,
-  createdAtUnixMs: 1,
-  updatedAtUnixMs: 1,
+const extensionNotice = {
+  title: "Report",
+  tag: "job-1",
+  page: { contributionId: "tasks", route: "job-1" },
 };
 
-function run(status: HostAutomationRun["status"]): HostAutomationRun {
-  return {
-    id: `run-${status}`,
-    automationId: definition.id,
-    sessionId: "/tmp/automation.json",
-    status,
-    startedAtUnixMs: 1,
-  };
-}
-
-test("run notifications are emitted only while away and retain their navigation context", async () => {
+test("extension notifications respect presence and keep navigation scoped to the sending extension", async () => {
   let away = false;
   const shown: unknown[] = [];
   setDesktopNotificationAdapter({
@@ -49,74 +29,23 @@ test("run notifications are emitted only while away and retain their navigation 
     show: async (payload) => {
       shown.push(payload);
     },
-    syncAttention: () => {},
+    syncAttention() {},
   });
   try {
-    await notifyAutomationRunFinished(definition, run("completed"), "Report");
-    assert.equal(shown.length, 0);
+    assert.equal(await showExtensionNotification("personal/demo", extensionNotice), false);
     away = true;
-    await notifyAutomationRunFinished(definition, run("blocked"), "");
-    assert.equal(shown.length, 1);
-    assert.deepEqual(shown[0], {
-      title: "Demo needs attention",
-      tag: "spirit-automation-automation-1",
-      kind: "automation",
-      context: {
-        automationId: "automation-1",
-        runId: "run-blocked",
-        sessionId: "/tmp/automation.json",
+    assert.equal(await showExtensionNotification("personal/demo", extensionNotice), true);
+    assert.deepEqual(shown, [
+      {
+        kind: "extension",
+        title: "Report",
+        tag: "spirit-extension-personal%2Fdemo:job-1",
+        context: {
+          page: { extensionId: "personal/demo", contributionId: "tasks", route: "job-1" },
+        },
       },
-    });
+    ]);
   } finally {
-    setDesktopNotificationAdapter(undefined);
-  }
-});
-
-test("trigger errors dedupe, allow changed errors, and reset after recovery", async () => {
-  const shown: unknown[] = [];
-  setDesktopNotificationAdapter({
-    isAway: async () => true,
-    show: async (payload) => {
-      shown.push(payload);
-    },
-    syncAttention: () => {},
-  });
-  try {
-    await notifyAutomationTriggerError(definition, "offline");
-    await notifyAutomationTriggerError(definition, "offline");
-    assert.equal(shown.length, 1);
-    await notifyAutomationTriggerError(definition, "denied");
-    assert.equal(shown.length, 2);
-    await notifyAutomationTriggerError(definition, undefined);
-    assert.equal(shown.length, 2);
-    await notifyAutomationTriggerError(definition, "offline");
-    assert.equal(shown.length, 3);
-  } finally {
-    resetAutomationTriggerErrorNotification(definition.id);
-    setDesktopNotificationAdapter(undefined);
-  }
-});
-
-test("trigger errors first seen while present notify after the user goes away", async () => {
-  let away = false;
-  const shown: unknown[] = [];
-  setDesktopNotificationAdapter({
-    isAway: async () => away,
-    show: async (payload) => {
-      shown.push(payload);
-    },
-    syncAttention: () => {},
-  });
-  try {
-    await notifyAutomationTriggerError(definition, "offline");
-    assert.equal(shown.length, 0);
-    away = true;
-    await notifyAutomationTriggerError(definition, "offline");
-    assert.equal(shown.length, 1);
-    await notifyAutomationTriggerError(definition, "offline");
-    assert.equal(shown.length, 1);
-  } finally {
-    resetAutomationTriggerErrorNotification(definition.id);
     setDesktopNotificationAdapter(undefined);
   }
 });
@@ -228,17 +157,15 @@ test("the system notification setting silences every host notification and clear
   });
   try {
     await notifySessionTaskComplete({ sessionId: "s", sessionName: "S", finalReply: "Done" });
-    await notifyAutomationRunFinished(definition, run("completed"), "Done");
-    await notifyAutomationTriggerError(definition, "offline");
+    await showExtensionNotification("personal/demo", extensionNotice);
     await syncSessionPendingNotifications([approvalEntry("request-3")]);
     assert.equal(shown.length, 0);
     assert.deepEqual(attention, [{ needsApproval: false, needsQuestions: false }]);
 
     enabled = true;
-    await notifyAutomationTriggerError(definition, "offline");
+    await showExtensionNotification("personal/demo", extensionNotice);
     assert.equal(shown.length, 1);
   } finally {
-    resetAutomationTriggerErrorNotification(definition.id);
     setDesktopNotificationsEnabledSource(() => true);
     setDesktopNotificationAdapter(undefined);
   }

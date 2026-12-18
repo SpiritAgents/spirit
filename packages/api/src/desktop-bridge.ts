@@ -1,6 +1,5 @@
 /** Browser-safe Electron preload bridge contract shared across Desktop and Web renderers. */
 
-import type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 import type { TranslucencyPreference } from "./lib/translucency.js";
 import type {
   AbortConversationRequest,
@@ -12,7 +11,6 @@ import type {
   BeginSplitPaneSessionRequest,
   BeginSplitPaneSessionResponse,
   BootstrapRequest,
-  CancelAutomationTriggerMenuRequest,
   CheckoutGitBranchRequest,
   CheckoutPaneGitBranchRequest,
   CloseSplitPaneSessionRequest,
@@ -25,15 +23,11 @@ import type {
   DeleteMcpServerRequest,
   DeleteRuleRequest,
   DeleteSkillRequest,
-  DesktopAutomationDetail,
-  DesktopAutomationListItem,
-  DesktopAutomationTriggerMenuPage,
-  DesktopCreateAutomationRequest,
   DesktopDreamOverviewItem,
   DesktopExtensionOpenLinkRequest,
   DesktopExtensionTabChromePatch,
-  DesktopExtensionTabEvent,
-  DesktopExtensionViewRequest,
+  DesktopExtensionPageEvent,
+  DesktopExtensionPageRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopLiveUpdate,
@@ -41,7 +35,6 @@ import type {
   DesktopResolveTaskForRunResult,
   DesktopSnapshot,
   DesktopTaskMenuItem,
-  DesktopUpdateAutomationRequest,
   DesktopWorkspaceToolsSnapshot,
   DesktopWorkspaceToolTab,
   FocusPaneSessionRequest,
@@ -102,7 +95,6 @@ import type {
   ReplyPendingQuestionsRequest,
   ReplyWorkspaceCapabilityTrustRequest,
   RequestCodeCompletionRequest,
-  ResolveAutomationTriggerMenuRequest,
   ResolveExtensionUiRequest,
   RewindAndSubmitMessageRequest,
   SaveHookEntryRequest,
@@ -120,7 +112,6 @@ import type {
   UpdateConfigRequest,
   UpdateExtensionRequest,
   UpdateExtensionSettingsRequest,
-  ValidateAutomationTriggerRequest,
   WorkLocationKind,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
@@ -237,6 +228,10 @@ export function parseEditCommandState(value: unknown): EditCommandState | null {
   };
 }
 
+export type DesktopNotificationTarget =
+  | { kind: "session"; sessionId: string }
+  | { kind: "page"; extensionId: string; contributionId: string; route?: string };
+
 /**
  * Native Electron window, clipboard, PTY, edit-menu, and shell lifecycle capabilities.
  * Exposed through `HostApi.shell` (and `getElectronShellBridge()` for pre-mount boot reads)
@@ -302,9 +297,7 @@ export interface DesktopShellBridge {
   getWindowFullScreen(): Promise<boolean>;
   subscribeWindowFullScreen(callback: (fullScreen: boolean) => void): () => void;
   subscribeNotifyRefresh(callback: () => void): () => void;
-  subscribeAutomationNotification(
-    callback: (payload: { automationId: string }) => void,
-  ): () => void;
+  subscribeNotificationOpen(callback: (target: DesktopNotificationTarget) => void): () => void;
   subscribeNewSession(callback: () => void): () => void;
   subscribeOpenSettings(callback: () => void): () => void;
   subscribeUiLayoutZoom(callback: (action: "in" | "out" | "reset") => void): () => void;
@@ -392,29 +385,12 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   poll(request?: PollRequest): Promise<DesktopSnapshot>;
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot>;
   listDreamsOverview(): Promise<DesktopDreamOverviewItem[]>;
-  resolveAutomationTriggerMenu(
-    request: ResolveAutomationTriggerMenuRequest,
-  ): Promise<DesktopAutomationTriggerMenuPage>;
-  cancelAutomationTriggerMenu(request: CancelAutomationTriggerMenuRequest): Promise<void>;
-  validateAutomationTrigger(
-    request: ValidateAutomationTriggerRequest,
-  ): Promise<DesktopAutomationTrigger>;
-  listAutomations(): Promise<DesktopAutomationListItem[]>;
-  getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
-  createAutomation(request: DesktopCreateAutomationRequest): Promise<DesktopSnapshot>;
-  updateAutomation(
-    automationId: string,
-    patch: DesktopUpdateAutomationRequest,
-  ): Promise<DesktopSnapshot>;
-  deleteAutomation(automationId: string): Promise<DesktopSnapshot>;
-  setAutomationEnabled(automationId: string, enabled: boolean): Promise<DesktopSnapshot>;
   listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
   resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;
   resolveTaskByLabel(label: string): Promise<DesktopResolveTaskForRunResult>;
   consumeFolderOpenTaskTriggers(): Promise<string[]>;
   tasksSubscribe(callback: (items: DesktopTaskMenuItem[]) => void): () => void;
   dreamSubscribe(callback: (update: DesktopLiveUpdate) => void): () => void;
-  automationsSubscribe(callback: (snapshot: DesktopSnapshot) => void): () => void;
   replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot>;
   replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot>;
   replyWorkspaceCapabilityTrust(
@@ -430,21 +406,14 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   subscribeWorkspaceToolTabsUpdates(
     callback: (snapshot: DesktopWorkspaceToolsSnapshot) => void,
   ): () => void;
-  invokeExtensionViewRequest(request: DesktopExtensionViewRequest): Promise<unknown>;
+  invokeExtensionPageRequest(request: DesktopExtensionPageRequest): Promise<unknown>;
   openExtensionLink(request: DesktopExtensionOpenLinkRequest): Promise<boolean>;
-  invokeExtensionTabRequest(request: {
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }): Promise<unknown>;
   setExtensionTabChrome(request: {
     extensionId: string;
     instanceId: string;
     patch: DesktopExtensionTabChromePatch;
   }): Promise<void>;
-  subscribeExtensionTabEvents(callback: (event: DesktopExtensionTabEvent) => void): () => void;
+  subscribeExtensionPageEvents(callback: (event: DesktopExtensionPageEvent) => void): () => void;
   invokeExtensionWebView(request: DesktopExtensionWebViewRequest): Promise<unknown>;
   subscribeExtensionWebViewEvents(
     callback: (event: DesktopExtensionWebViewEvent) => void,

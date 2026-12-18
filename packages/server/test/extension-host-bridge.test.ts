@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   installPreparedExtensionDirectory,
@@ -152,6 +152,14 @@ async function writeFixtureExtension(
             views: [
               { id: "dialog", path: "views/dialog.html", title: { message: "views.dialog.title" } },
             ],
+            pages: [
+              {
+                id: "overview",
+                name: { message: "metadata.displayName" },
+                path: "views/dialog.html",
+                icon: { type: "spirit", name: "globe" },
+              },
+            ],
             tabs: [
               {
                 id: "main",
@@ -179,7 +187,7 @@ interface FakeClientRecorder {
   openedUrls: string[];
   messageBoxes: unknown[];
   viewUpdates: unknown[];
-  triggerUpdates: Array<{ contributionId: string; patch: unknown }>;
+  pageEvents: unknown[];
   activeWebViewListeners: () => number;
   emitWebViewChange: (change: DesktopExtensionWebViewChange) => void;
   emitDebuggerEvent: (method: string, params: unknown) => void;
@@ -195,7 +203,7 @@ function createFakeHostAdapter(
   const openedUrls: string[] = [];
   const messageBoxes: unknown[] = [];
   const viewUpdates: unknown[] = [];
-  const triggerUpdates: Array<{ contributionId: string; patch: unknown }> = [];
+  const pageEvents: unknown[] = [];
   const webViewListeners = new Set<(change: DesktopExtensionWebViewChange) => void>();
   const debuggerEventListeners = new Set<(method: string, params: unknown) => void>();
   const debuggerDetachListeners = new Set<(reason: string) => void>();
@@ -251,9 +259,9 @@ function createFakeHostAdapter(
           };
         },
       },
-      automationTriggers: {
-        async update(contributionId, patch) {
-          triggerUpdates.push({ contributionId, patch });
+      pages: {
+        emit(event, params) {
+          pageEvents.push({ extensionId, event, params });
         },
       },
       tabs: {
@@ -356,7 +364,7 @@ function createFakeHostAdapter(
     openedUrls,
     messageBoxes,
     viewUpdates,
-    triggerUpdates,
+    pageEvents,
     activeWebViewListeners: () => webViewListeners.size,
     emitWebViewChange: (change) => {
       for (const listener of webViewListeners) listener(change);
@@ -438,6 +446,7 @@ describe("ExtensionHostBridge capability routing", () => {
     await expect(proxy.webViews.list()).rejects.toBeInstanceOf(HostCapabilityUnavailableError);
     expect(() => proxy.webViews.onChange(() => {})).toThrow(HostCapabilityUnavailableError);
 
+    proxy.pages.emit("unobserved");
     const webRecorder = createFakeHostAdapter(false);
     const webBridgeClient = await attachClient(
       bridge,
@@ -456,12 +465,8 @@ describe("ExtensionHostBridge capability routing", () => {
     });
     const tabs = await proxy.tabs.list();
     expect(tabs).toHaveLength(1);
-    await proxy.automationTriggers.update("trig-1", { name: "Updated" });
     expect(webRecorder.openedUrls).toEqual(["personal/demo:https://spirit.test"]);
     expect(webRecorder.messageBoxes).toHaveLength(1);
-    expect(webRecorder.triggerUpdates).toEqual([
-      { contributionId: "trig-1", patch: { name: "Updated" } },
-    ]);
 
     await expect(proxy.webViews.list()).rejects.toSatisfy(
       (err: unknown) =>
@@ -481,6 +486,13 @@ describe("ExtensionHostBridge capability routing", () => {
       ALL_EXTENSION_HOST_CAPABILITIES,
       desktopRecorder.adapter,
     );
+
+    proxy.pages.emit("refresh", { revision: 1 });
+    const expectedEvents = [
+      { extensionId: "personal/demo", event: "refresh", params: { revision: 1 } },
+    ];
+    expect(webRecorder.pageEvents).toEqual(expectedEvents);
+    expect(desktopRecorder.pageEvents).toEqual(expectedEvents);
 
     const webPreferredProxy = bridge.createHostProxy("personal/demo", "web-client");
     await webPreferredProxy.openExternal("https://preferred.test");
@@ -596,6 +608,10 @@ export function activate(ctx) {
       "read-settings": async (actionCtx) => {
         return actionCtx.settings.getAll();
       },
+    },
+    async onPageRequest(req) {
+      req.host.pages.emit("changed", { id: req.contributionId });
+      return { pageMethod: req.method, instanceId: req.instanceId };
     },
     async onTabRequest(req) {
       return { tabMethod: req.method, workspaceRoot: req.context.workspaceRoot };
@@ -763,6 +779,7 @@ export function activate(ctx) {
         );
 
         for (const [asset, relativePath] of [
+          [{ kind: "page", id: "overview" }, "views/dialog.html"],
           [{ kind: "view", id: "dialog" }, "views/dialog.html"],
           [{ kind: "tab", id: "main" }, "tabs/main.html"],
           [{ kind: "icon", path: "icons/tab.svg" }, "icons/tab.svg"],
@@ -785,11 +802,13 @@ export function activate(ctx) {
             err.domainError?.code === "HOST_CAPABILITY_UNAVAILABLE",
         );
 
+        const affectedClients: string[] = [];
         const recorderA = createFakeHostAdapter(false, { via: "client-a" });
         const bridgeClientA = new ExtensionHostBridgeClient({
           clientId: "client-a",
           capabilities: WEB_EXTENSION_HOST_CAPABILITIES,
           resolveAdapter: () => recorderA.adapter,
+          onExtensionsChanged: () => affectedClients.push("client-a"),
         });
         await bridgeClientA.attach(clientA);
 
@@ -822,6 +841,7 @@ export function activate(ctx) {
           clientId: "client-b",
           capabilities: ALL_EXTENSION_HOST_CAPABILITIES,
           resolveAdapter: () => recorderB.adapter,
+          onExtensionsChanged: () => affectedClients.push("client-b"),
         });
         await bridgeClientB.attach(clientB);
 
@@ -838,7 +858,21 @@ export function activate(ctx) {
         })) as unknown;
         expect(JSON.stringify(mcpResult)).toContain("wv-1");
 
-        const tabReply = await clientB.call("host.invokeExtensionTabRequest", {
+        const pageReply = await clientB.call("host.invokeExtensionPageRequest", {
+          kind: "page",
+          extensionId: "personal/probe",
+          contributionId: "overview",
+          instanceId: "page-1",
+          method: "refresh",
+          context: { workspaceRoot, sessionKey: "s1", branch: "main" },
+        });
+        expect(pageReply).toEqual({ pageMethod: "refresh", instanceId: "page-1" });
+        expect(recorderB.pageEvents).toEqual([
+          { extensionId: "personal/probe", event: "changed", params: { id: "overview" } },
+        ]);
+
+        const tabReply = await clientB.call("host.invokeExtensionPageRequest", {
+          kind: "tab",
           extensionId: "personal/probe",
           contributionId: "main",
           instanceId: "inst-1",
@@ -847,10 +881,11 @@ export function activate(ctx) {
         });
         expect(tabReply).toEqual({ tabMethod: "hello", workspaceRoot });
 
-        const viewReply = await clientB.call("host.invokeExtensionViewRequest", {
+        const viewReply = await clientB.call("host.invokeExtensionPageRequest", {
+          kind: "view",
           extensionId: "personal/probe",
-          viewId: "dialog",
-          requestId: "req-1",
+          contributionId: "dialog",
+          instanceId: "req-1",
           method: "submit",
           context: { workspaceRoot, sessionKey: "s1", branch: "main" },
         });
@@ -898,6 +933,11 @@ export function activate(ctx) {
           eventsBeforeShutdown.filter((line) => line === "activate:personal/probe"),
         ).toHaveLength(1);
         expect(eventsBeforeShutdown).toContain("webViewEvent:wv-1:https://event.test/");
+
+        await clientB.call("host.setExtensionEnabled", { id: "personal/probe", enabled: false });
+        await vi.waitFor(() => expect(affectedClients).toEqual(["client-a"]));
+        await clientA.call("host.setExtensionEnabled", { id: "personal/probe", enabled: true });
+        await vi.waitFor(() => expect(affectedClients).toEqual(["client-a", "client-b"]));
 
         await bridgeClientA.detach();
         await bridgeClientB.detach();

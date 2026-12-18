@@ -2,7 +2,7 @@
 
 import "../components/setup";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -20,7 +20,6 @@ import {
   readComposerDraft,
   writeComposerDraft,
 } from "@/lib/composer-draft-store";
-import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 function createMockRuntime(
   mainAttachments: ComposerLocalFileAttachmentView[] = [],
@@ -31,17 +30,9 @@ function createMockRuntime(
     composerLocalFileAttachments: mainAttachments,
     setComposerLocalFileAttachments: vi.fn(),
     composerDraftStore: undefined,
+    clearSharedComposerDraft: vi.fn(),
     readLocalImagePreviewDataUrl: vi.fn(async () => null),
   } as unknown as DesktopRuntime;
-}
-
-function createSnapshot(sessionId: string): DesktopSnapshot {
-  return {
-    activeSession: { sessionId },
-    conversation: {
-      messages: [],
-    },
-  } as unknown as DesktopSnapshot;
 }
 
 beforeEach(() => {
@@ -68,16 +59,9 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     const renderObservations: Array<{ text: string; attachmentPaths: string[] }> = [];
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
-    function Harness({
-      paneSessionId,
-      snapshot,
-    }: {
-      paneSessionId: string;
-      snapshot: DesktopSnapshot | null;
-    }) {
+    function Harness({ paneSessionId }: { paneSessionId: string }) {
       const state = useComposerDraftState({
         runtime,
-        snapshot,
         pendingQuestions: null,
         paneSessionId,
         subscribeComposerDraft: true,
@@ -91,7 +75,7 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
 
     const { unmount } = render(
       <StrictMode>
-        <Harness paneSessionId="session-a" snapshot={createSnapshot("session-a")} />
+        <Harness paneSessionId="session-a" />
       </StrictMode>,
     );
 
@@ -117,7 +101,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     function Harness() {
       latestState = useComposerDraftState({
         runtime,
-        snapshot: createSnapshot("session-edit"),
         pendingQuestions: null,
         paneSessionId: "session-edit",
         subscribeComposerDraft: true,
@@ -143,6 +126,38 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     expect(readComposerDraft(paneKey)?.text).toBe("Unsaved edit before unmount");
   });
 
+  test.each([undefined, "Second message"])(
+    "a late submit preserves new pane edits and any later draft in the previous pane (%s)",
+    (laterEdit) => {
+      const runtime = createMockRuntime();
+      const { result, rerender, unmount } = renderHook(
+        (paneSessionId: string) =>
+          useComposerDraftState({
+            runtime,
+            pendingQuestions: null,
+            paneSessionId,
+            subscribeComposerDraft: true,
+          }),
+        { initialProps: "sent" },
+      );
+      act(() => result.current.setComposerText("Send this"));
+      const confirmSent = result.current.resetComposerAfterSend;
+      rerender("new-draft");
+      act(() => result.current.setComposerText("Keep this"));
+      if (laterEdit) {
+        writeComposerDraft(buildPaneComposerDraftKey("sent"), {
+          segments: syncSegmentsFromExternalValue(emptySegments(), laterEdit),
+          localFilePaths: [],
+        });
+      }
+      act(confirmSent);
+      expect(result.current.composerText).toBe("Keep this");
+      unmount();
+      expect(readComposerDraft(buildPaneComposerDraftKey("new-draft"))?.text).toBe("Keep this");
+      expect(readComposerDraft(buildPaneComposerDraftKey("sent"))?.text).toBe(laterEdit);
+    },
+  );
+
   test("switching pane draft key flushes previous pane edits once and loads target pane draft without overwriting it", () => {
     const keyA = buildPaneComposerDraftKey("session-a");
     const keyB = buildPaneComposerDraftKey("session-b");
@@ -162,7 +177,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     function Harness({ paneSessionId }: { paneSessionId: string }) {
       latestState = useComposerDraftState({
         runtime,
-        snapshot: createSnapshot(paneSessionId),
         pendingQuestions: null,
         paneSessionId,
         subscribeComposerDraft: true,
@@ -203,39 +217,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     expect(readComposerDraft(keyB)?.text).toBe("Existing B");
   });
 
-  test("late snapshot arrival does not overwrite user edits made while snapshot was null", () => {
-    writeComposerDraft("session-late", {
-      segments: syncSegmentsFromExternalValue(emptySegments(), "Fallback session draft"),
-      localFilePaths: [],
-    });
-
-    const runtime = createMockRuntime();
-    let latestState: ReturnType<typeof useComposerDraftState> | null = null;
-
-    function Harness({ snapshot }: { snapshot: DesktopSnapshot | null }) {
-      latestState = useComposerDraftState({
-        runtime,
-        snapshot,
-        pendingQuestions: null,
-        paneSessionId: "session-late",
-        subscribeComposerDraft: true,
-      });
-      return null;
-    }
-
-    // Mount before snapshot arrives; fallback session draft resolves immediately using paneSessionId.
-    const { rerender } = render(<Harness snapshot={null} />);
-    expect(latestState!.composerText).toBe("Fallback session draft");
-
-    act(() => {
-      latestState!.setComposerText("User inserted quote");
-    });
-    expect(latestState!.composerText).toBe("User inserted quote");
-
-    rerender(<Harness snapshot={createSnapshot("session-late")} />);
-    expect(latestState!.composerText).toBe("User inserted quote");
-  });
-
   test("backfilling previewDataUrl without changing attachment paths does not schedule localStorage writes", () => {
     const paneKey = buildPaneComposerDraftKey("session-preview");
     writeComposerDraft(paneKey, {
@@ -249,7 +230,6 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     function Harness() {
       latestState = useComposerDraftState({
         runtime,
-        snapshot: createSnapshot("session-preview"),
         pendingQuestions: null,
         paneSessionId: "session-preview",
         subscribeComposerDraft: true,

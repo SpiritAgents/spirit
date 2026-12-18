@@ -122,6 +122,8 @@ my-extension/
 
 ### القدرات
 
+أعلن عن القدرات المطلوبة في `manifest.requestedCapabilities`. توفّر الخدمة الخلفية `host.workspaces` و`host.sessions` و`host.storage` و`host.models` و`host.background` على جميع المضيفين. تتطلب `host.background` القدرة `background-sessions`. يمكن لجميع المضيفين استدعاء `host.notifications.show`، ويتطلب عرض إشعار النظام اتصال عميل Desktop.
+
 | القيمة                     | سلوك وقت التشغيل                                                                                                            |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `system-prompt`            | مطلوبة مع `main` للإسهام بمقطع في مطالبة النظام                                                                             |
@@ -136,7 +138,12 @@ my-extension/
 | `rules`                    | يجب إقرانها بـ `contributes.rules`؛ تحمّل `AGENTS.md` من جذر الحزمة                                                         |
 | `settings`                 | للإعلان فقط؛ وتأتي الإعدادات من `settingsSchema`                                                                            |
 | `secret-storage`           | تُستخدَم مع `secretSlots`                                                                                                   |
-| `automation-triggers`      | تُستخدَم مع `contributes.automationTriggers`                                                                                |
+| `workspaces`               | تعيد `host.workspaces.list()` مساحات العمل المعروفة في قائمة من كائنات `{ path, label }`. وتعيد `host.workspaces.onChange(listener)` دالة لإلغاء الاشتراك. |
+| `sessions`                 | تقرأ `host.sessions.get(id)` بيانات الجلسة النشطة الوصفية. وتغيّر `host.sessions.moveWorkspace(id, target)` ارتباط الجلسة بمساحة العمل أو تزيله. |
+| `storage`                  | الحصول على مسار مجلد البيانات المشترك                                                                                       |
+| `models`                   | تحديد النماذج الافتراضية ومستوى الجهد لكل منها                                                                              |
+| `background-sessions`      | تشغيل جولة في جلسة جديدة أو إبقاء الخدمة الخلفية قيد التشغيل                                                                |
+| `notifications`            | طلب إشعارات النظام                                                                                                          |
 
 يجب وجود كل من القدرات `ui` و`cli-ui` و`provider` و`mcp` و`hooks` و`skills` و`rules` وإدخال `contributes` المقابل لها معًا، أو غيابهما معًا.
 
@@ -144,7 +151,7 @@ my-extension/
 
 | الحدث                  | متى يُطلَق                                    |
 | ---------------------- | --------------------------------------------- |
-| `onStartup`            | عند تهيئة المضيف (محظور على إضافات المزوّدين) |
+| `onStartup`            | تستدعي الخدمة الخلفية `activate` للإضافات المفعّلة حتى قبل اتصال واجهة المستخدم. وعند التهيئة يمرّر المضيف `detail.workspaceRoot` بشكل منفصل عبر `onEvent`. |
 | `onExtensionInstalled` | بعد اكتمال التثبيت                            |
 | `onSessionOpened`      | عندما تصبح الجلسة نشطة                        |
 | `onSessionReset`       | عند إعادة ضبط الجلسة                          |
@@ -153,7 +160,7 @@ my-extension/
 | `onToolResult`         | عند توفر نتيجة أداة                           |
 | `onApprovalResolved`   | عند حسم قرار موافقة                           |
 
-يستدعي المضيف `activate` عندما تدرج الإضافة الحدث وتملك ملف `main` قابلًا للقراءة. **يُحظر** على إضافات المزوّدين (ذات القدرة `provider`) الإعلان عن `onStartup` — إذ تتفعّل كسولًا عند الطلب (عند تنفيذ دور، أو تحديث الكتالوج، أو اختبار اتصال، أو التفويض، أو تشغيل خادم MCP محكوم بشرط).
+إذا أعلنت الإضافة الحدث وكان ملف `main` قابلًا للقراءة، يستدعي المضيف `activate` عند الحاجة ثم يمرّر الحدث إلى `onEvent`. **يُحظر** على إضافات المزوّدين (ذات القدرة `provider`) الإعلان عن `onStartup` — إذ تتفعّل كسولًا عند الطلب (عند تنفيذ دور، أو تحديث الكتالوج، أو اختبار اتصال، أو التفويض، أو تشغيل خادم MCP محكوم بشرط).
 
 ### `contributes.ui`
 
@@ -170,6 +177,10 @@ my-extension/
 | `views[].width`          | اختياري. عرض مربع الحوار                                                                                                                   |
 | `views[].height`         | اختياري. أقصى ارتفاع لمربع الحوار؛ اتركه محذوفًا ليلائم محتوى العرض، ويصبح إطار iframe قابلًا للتمرير إذا زاد ارتفاع العرض                  |
 | `views[].chrome`         | اختياري. إطار مربع الحوار: `default` (عنوان + إغلاق)، أو `close-only` (إخفاء العنوان مع إبقاء الإغلاق)، أو `none` (إخفاء كليهما). الافتراضي `default` |
+| `pages[].id`             | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                           |
+| `pages[].name`           | إلزامي. اسم مترجم يظهر في الشريط الجانبي (`{ message: "pages.notes.name" }`)                                                               |
+| `pages[].path`           | إلزامي. صفحة HTML (`.html`) نسبية لجذر الحزمة                                                                                              |
+| `pages[].icon`           | إلزامي. `{ type: "spirit", name }` أو `{ type: "file", path, monochrome? }`                                                                |
 | `tabs[].id`              | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                           |
 | `tabs[].name`            | إلزامي. اسم عرض التبويب                                                                                                                    |
 | `tabs[].path`            | إلزامي. صفحة HTML (`.html`) نسبية لجذر الحزمة                                                                                              |
@@ -180,11 +191,51 @@ my-extension/
 | `linkHandlers[].origins` | إلزامي. مصفوفة غير فارغة من أصول `http:` أو `https:` دقيقة (مثل `["https://github.com"]`)                                                  |
 | `linkHandlers[].tab`     | إلزامي. قيمة `tabs[].id` مُعلَن عنها في الإضافة نفسها لفتح الروابط المطابقة                                                                |
 
-تُعدّ العروض (Views) والتبويبات (Tabs) صفحات HTML محزومة تحمل شيفرة JavaScript وCSS وتبعياتها الخاصة. يوفّر المضيف الكائن `window.spirit.page`، كما تستخدم العروض `window.spirit.view.close(result)`. انتظر `ready()`، ثم ارسم الواجهة، ثم استدعِ `mounted()`. واشترك في `onContextChange()` لتلقّي تحديثات المعاملات واللغة والسمة. لا يوفّر المضيف خريطة استيراد (`import map`) لـ React. ويمكن للتبويبات التي تطلب أيضًا `composer-attachments` إدراج فروق أو مقتطفات مباشرةً في محرر الإدخال الخاص بالمحادثة النشطة.
+تُعدّ صفحات الشريط الجانبي والعروض (Views) والتبويبات (Tabs) صفحات HTML محزومة تحمل شيفرة JavaScript وCSS وتبعياتها الخاصة. يوفّر المضيف الكائن `window.spirit.page`، كما تستخدم العروض `window.spirit.view.close(result)`. انتظر `ready()`، ثم ارسم الواجهة، ثم استدعِ `mounted()`. واشترك في `onContextChange()` لتلقّي تحديثات المعاملات واللغة والسمة. لا يوفّر المضيف خريطة استيراد (`import map`) لـ React. ويمكن للتبويبات التي تطلب أيضًا `composer-attachments` إدراج فروق أو مقتطفات مباشرةً في محرر الإدخال الخاص بالمحادثة النشطة.
 
-**التكافؤ بين Desktop وWeb Host:** يُعدّ كل من **Desktop** و**Web Host** عميلَي واجهة إضافات من الدرجة الأولى. على Web Host، يقدّم `packages/http` أصول العروض والتبويبات وأيقوناتها مباشرةً من `{spiritDataDir}/extensions/` داخل إطارات `sandbox="allow-scripts"` ذات أصل معتم (دون `allow-same-origin`، مع فرض سياسة CSP وفحوصات منع الخروج من المسار ضمن صلاحيات مصادَق عليها ومحددة النطاق) ويعيد توجيه حركة العروض والتبويبات والإجراءات إلى الخدمة الخلفية (Daemon). وتوزّع الخدمة الخلفية واجهات المضيف (`ui.open` و`tabs.*` و`showMessageBox` و`openExternal` و`automationTriggers.*`) عبر استدعاء RPC عكسي موجَّه حسب القدرات إلى عميل الواجهة البادئ. وحده `webViews.*` محصور فيزيائيًا بـ Electron (إذ لا تملك المتصفحات مكافئًا لعنصر `<webview>`) ويفشل بخطأ صريح على Web Host مع استمرار عمل بقية الإضافة بشكل طبيعي.
+يحمّل كل من Desktop وWeb Host كل صفحة أو عرض أو تبويب في إطار iframe بمصدر معتم مع `sandbox="allow-scripts"`. يمنح Web Host إذن الوصول إلى موارد الحزمة لكل نوع واجهة ومثيل على حدة، ويتحقّق من المسارات ويطبّق سياسة أمان المحتوى. تُمرّر الخدمة الخلفية الطلبات إلى الإضافة المالكة. تتطلّب عمليات `webViews.*` الأصلية استخدام Electron.
 
 تختلف العروض المشروطة المملوكة للإضافة (`contributes.ui.views`، التي تُفتَح عبر `host.ui.open` أو `spirit/ui/open`) عن تطبيقات **MCP Apps** القياسية: فتطبيقات MCP Apps هي موارد HTML من نوع `ui://` يقدّمها أي خادم MCP وتُعرَض داخل بطاقات أدوات معزولة أو نوافذ PiP أو بملء الشاشة أو في تبويبات **MCP App** داخل مساحة العمل دون الحاجة إلى الإعلان عن عرض واجهة إضافة. راجع [MCP Apps](../customize/mcp.mdx#mcp-apps).
+
+### `contributes.ui.pages`
+
+أعلن عن عنصر في الشريط الجانبي ضمن `manifest.contributes.ui.pages`، واطلب القدرة `ui` وأدرج `desktop` ضمن `supportedHosts`. يعرض Desktop وWeb Host العنصر فور تفعيل الإضافة. عند تعطيل الإضافة أو إلغاء تثبيتها يُزال العنصر مع سجلّ التنقّل الخاص به. يمكن أيضًا استخدام الواجهة الخلفية للإضافة في CLI وACP.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+استخدم `getSpiritPageBridge()` من `@spiritagent/extension-sdk` أو `window.spirit.page`. يوفّر `ready()` و`onContextChange()` سياق `SpiritDesktopSidebarPageContext` الذي يشمل `route` و`locale` و`dir` و`theme`. مسار الجذر هو `""`. يضيف `page.navigate(route)` عنصرًا إلى السجلّ. لاستبدال العنصر الحالي، مرّر `{ replace: true }` وسيطًا ثانيًا. يزيل `page.forgetRoute(route)` المسار المحذوف من السجلّ ويعود إلى الجذر إن كان المسار مفتوحًا. يفتح `page.openExtensionDetails(extensionId?)` تفاصيل الإضافة المحدّدة أو الإضافة الحالية افتراضيًا.
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+يستدعي `page.request(method, params?)` الدالة `onPageRequest` في الإضافة المالكة. يُبلغ `host.pages.emit(event, params?)` جميع صفحات الشريط الجانبي المفتوحة لهذه الإضافة عبر `page.onEvent(({ event, params }) => …)`. يمكن إرسال الحدث حتى في غياب عميل رسومي. لا يُحفَظ الحدث للصفحات التي تُفتح لاحقًا.
+
+تتيح كل قدرة إضافية الحقول والإجراءات المقابلة لها.
+
+- تضيف `workspaces` الحقل `workspaces` الذي يتضمّن `workspaceRoot` و`workspaceBinding` و`userHomeDirectory` و`availableWorkspaces` و`canAdd`. إذا كانت قيمة `canAdd` صحيحة، فاستدعِ `page.addWorkspace()` استجابةً لإجراء المستخدم لاختيار مجلّد وتذكّره. لا يستطيع المتصفح اختيار مجلّد على جهاز المضيف، لذا تكون قيمة `canAdd` في Web Host هي `false`.
+- تضيف `models` الحقل `models` الذي يتضمّن `activeModel` و`pickerModels` و`pickerModelsLoaded` و`pickerProviders` و`pickerProviderCatalog`. تبقى بيانات اعتماد المزوّد لدى المضيف.
+- تتيح `sessions` استخدام `session.approvalLevel` و`page.openSession(sessionId)` و`page.newThread(composerSeed)`.
+
+بعد استدعاء `page.mounted()`، استدعِ `page.newThread` مباشرةً من معالج النقر أو الضغط على مفتاح بينما يكون التركيز على الصفحة ولا يزال تنشيط المستخدم المؤقت ساريًا في المتصفح. تملأ الدالة حقل الكتابة من دون إرسال الرسالة. إذا كانت المسوّدة تحتوي على نص أو مرفقات أو مقاطع لم تُرسل بعد، يُبقي المضيف المسوّدة كما هي ويُبلغ المستخدم.
+
+لعرض مربّع حوار على مستوى النافذة، استدعِ `page.setModal(true)` بعد إجراء المستخدم في الصفحة التي تحظى بالتركيز، ثم استدعِ `page.setModal(false)` عند الإغلاق. ثبّت المحتوى العادي في مكانه باستخدام `position: absolute; inset: var(--spirit-page-inset, 0px)`. يحجز المضيف مساحة شريط العنوان ويستعيد مساحة العرض عند فقدان التركيز أو التنقّل. توفّر متغيّرات CSS التالية الأبعاد اللازمة للتخطيط، وهي `--spirit-page-chrome-height` و`--spirit-page-window-width` و`--spirit-page-window-height`.
 
 ### `contributes.cli`
 
@@ -281,9 +332,56 @@ export const mcpServers = {
 - **الإعلان على مستوى الأداة:** اضبط `_meta["spirit/provider"] = { "provider": "<providerId>" }` على أداة فردية في `tools/list` لحصر تلك الأداة بصورة مستقلة.
 - **ربط الملكية وسياق المثيل النشط:** بالنسبة لخوادم MCP المُساهَم بها من الإضافات، يربط {{product.name|mdx}} المزوّد المُعلَن بالإضافة المالكة للخادم `(extensionId, providerId)`، ويصفّي `<mcp_catalog>` وCode Mode والتنفيذ لكل جلسة، ويرفق `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` بطلب `tools/call` حتى تستهدف المزوّدات متعددة المثيلات بيانات اعتماد المثيل النشط ونقطة نهايته. أما الخوادم التي لا تعلن `spirit/provider` فتبقى متاحة لجميع المزوّدين.
 
+### بطاقات أدوات MCP الأصلية (`spirit/toolCard`)
+
+يمكن لخادم تملكه إضافة ويستخدم وسيلة النقل `extension` ضبط `_meta["spirit/toolCard"]` في سجل الأداة ضمن `tools/list`. يعلن العميل عن الدعم عبر `capabilities.experimental["spirit/toolCard"]`. توفر حزمة SDK المفتاح `SPIRIT_TOOL_CARD_KEY` والنوع `SpiritMcpToolCard`.
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+يعرض المضيف الإجراء `action` بقيمه `create` أو `edit` أو `delete` بلغة الواجهة وفقًا للمرحلة الحالية، ويجمع الاستدعاءات حسب الإجراء. يقرأ مسارات الإدخال المفصولة بنقاط في `titleArguments` بالترتيب ويستخدم السطر الأول من أول سلسلة غير فارغة عنوانًا بحد أقصى 80 حرفًا. إذا كان التصريح غير صالح أو غاب العنوان، تظهر بطاقة MCP القياسية.
+
+في قائمة `details` الاختيارية، يختار المضيف أول عنصر تتطابق فيه قيمة `when` تمامًا إن وُجدت، ويمكن عرض جميع أجزائه `parts`. يمكن دمج نص عادي وحقول إدخال حتى 160 حرفًا. للأعداد الصحيحة غير السالبة، استخدم إما `labels` لاختيار تسمية بفهرس يبدأ من الصفر أو `minimumDigits` (من 1 إلى 8) لإضافة أصفار على اليسار. في هذا المثال، تظهر الصفحة ذات القيمتين `group: 1` و`index: 4` بالشكل `B-04`. يتم التنسيق محليًا وتظل هوية الأداة ومدخلاتها وآلية الموافقة دون تغيير.
+
+حدّد القوالب الافتراضية في `details`. يمكنك تضمين `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>` في استجابة `tools/list` نفسها لدعم ما يصل إلى 16 لغة من لغات واجهة {{product.name|mdx}}. كل مفتاح هو رمز لغة الواجهة، وكل قيمة تتبع تنسيق `details`. على سبيل المثال، تعرض البطاقة `Página B-04` عند اختيار `es`. إذا تعذّر استخراج التفاصيل من المدخلات، يمكن أن يشير `resultDetail` إلى مسار تفصل بين أجزائه نقاط، مثل `section.label`، ضمن `structuredContent` في استجابة ناجحة.
+
+ينشئ المضيف الملخّصات بمختلف اللغات ويحفظها مع سجل الاستدعاء. تتحدّث البطاقات فور تغيير اللغة حتى عند إعادة فتح جلسة محفوظة من دون اتصال. لا حاجة إلى طلب `tools/list` مجددًا.
+
 ### الموافقات التي تتحكم بها الإضافة (`spirit/access`)
 
-يمكن لأي أداة MCP إعلان `_meta["spirit/access"]` للتحكم في دقة نطاق الموافقة وتوفير مطالبات موافقة مترجمة:
+يمكن لخادم MCP تابع لإضافة ويستخدم وسيلة النقل `extension` أن يعلن `_meta["spirit/access"]` على مستوى الأداة لتحديد متى تُطلب الموافقة وتوفير رسائل موافقة مترجمة.
 
 | الإعلان                                                | الأثر                                                                                                                               |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -292,7 +390,13 @@ export const mcpServers = {
 | `{ "perCall": true }`                                | يطلب كل استدعاء الموافقة (ما لم يكن تجاوز الموافقة مفعّلًا أو أرجع `spirit/access/resolve` القيمة `{ "skip": true }`)                                   |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | تُفوَّض وسائط المسارات (سلسلة نصية أو مصفوفة سلاسل) كما في `read_file` وتُمرَّر كمسارات مطلقة قانونية                              |
 
-قبل طرح السؤال، يرسل {{product.name|mdx}} الطلب `spirit/access/resolve` مع `{ name, arguments, locale }` (مع `_meta["spirit/session"]` لخوادم النقل `extension` التي تُعلن قدرتها `sessions`). أجب بـ `{ title, body? }` بنص المطالبة المترجم، أو `{ skip: true }` للسماح بالاستدعاء دون مطالبة، أو بخطأ عندما يكون الطلب غير صالح، ما يُفشل الاستدعاء دون مطالبة. تبقى الموافقات في الذاكرة للجلسة الجذرية وتُشارَك مع وكلائها الفرعيين. ويُرفَض أي استدعاء يحتاج إلى عدة موافقات معًا في وقت واحد (مثل مورد جديد وملف خارجي).
+قبل طرح السؤال، يرسل {{product.name|mdx}} الطلب `spirit/access/resolve` مع `{ name, arguments, locale }` (مع `_meta["spirit/session"]` لخوادم النقل `extension` التي تُعلن قدرتها `sessions`). أجب بـ `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` بنص المطالبة المترجم، أو `{ skip: true }` للسماح بالاستدعاء دون مطالبة، أو بخطأ عندما يكون الطلب غير صالح، ما يُفشل الاستدعاء دون مطالبة. تبقى الموافقات في الذاكرة للجلسة الجذرية وتُشارَك مع وكلائها الفرعيين. ويُرفَض أي استدعاء يحتاج إلى عدة موافقات معًا في وقت واحد (مثل مورد جديد وملف خارجي).
+
+يعرض `requestedApprovalLevel` مستوى الموافقة للمورد الجديد (`"default"` أو `"bypass-approval"`) دون منح أي إذن. استخدم `notificationBody` لنص قصير لإشعار النظام بلغة المستخدم.
+
+يتاح الحقل `approvalToken?: string` في فرع `SpiritMcpAccessResolveResult` الذي يطلب الموافقة فقط. استخدم رمزًا معتمًا لا يكون فارغًا ولا يقتصر على مسافات بيضاء. يعيد المضيف الرمز كما هو في `_meta[SPIRIT_ACCESS_KEY].approvalToken` عند استدعاء `tools/call` المقابل فقط، للأداة نفسها وعبر الاتصال الأصلي. لا يظهر الرمز في مدخلات النموذج أو في طلب الموافقة.
+
+تصدّر الوحدة الجذرية للحزمة `@spiritagent/extension-sdk` الدالة `readSpiritApprovalToken(meta: unknown): string | undefined`. مرّر إليها `ctx.mcpReq._meta` لقراءة الرمز. لا تتضمّن الاستدعاءات المعفاة من الموافقة رمزًا في العادة. على الإضافة التحقّق بنفسها من أن الحالة التي وافق عليها المستخدم لا تزال سارية. إذا انتهت صلاحية الرمز أو تغيّرت الحالة، فارفض الاستدعاء واطلب الموافقة مجددًا.
 
 ### مصحّح عروض الويب في Desktop
 
@@ -410,64 +514,124 @@ export const actions = {
 - **حظر `onStartup`:** يُحظر على إضافات المزوّدين إعلان `onStartup` في `activationEvents` (يُرفَض ذلك وقت البناء والتثبيت). فهي تتفعّل كسولًا عندما يُنفّذ مثيل مُعدّ دورًا، أو يحدّث كتالوجه، أو يختبر اتصالًا، أو يجري تفويضًا، أو يشغّل خادم MCP محكومًا بشرط.
 - **حظر الإضافات الثنائية `.node` وحزمة مكتفية ذاتيًا:** تعتمد واجهة Node/V8 ABI الخاصة بالخدمة الخلفية على مشغّلها، لذا تُحظر ملفات `.node` الثنائية وتُرفَض وقت البناء. احزم كل إضافة مزوّد كحزمة ESM مصغَّرة ومكتفية ذاتيًا لا تُخرج إلى الخارج سوى وحدات `node:*`.
 
-### `automationTriggers`
+### `contributionPoints`
 
-يُسهم مشغّل الأتمتة بعنصر قائمة أصيل، ومخطط إعدادات مرئي للنموذج، ومزوّد خلفي. ويكون نوعه المحفوظ بالصيغة `extension:<sourceId>/<extensionName>/<contributionId>`.
+أعلِن في `manifest.contributionPoints` عن معرّف بأحرف صغيرة تفصل بين أجزائه نقاط. تستخدم الإضافات الأخرى المفتاح نفسه في `manifest.contributes`. يقبل النمط `list` مصفوفة من الكائنات، ويقبل `declarative` القيمة `true` أو كائنًا واحدًا. استخدم مراجع الرسائل في `displayName` و`description`. تعلن إضافة Automation المضمّنة عن نقطة مساهمة وواجهة API ذات إصدار محدّد.
 
-```jsonc
+```json
 {
-  "requestedCapabilities": ["automation-triggers"],
-  "contributes": {
-    "automationTriggers": [
-      {
-        "id": "repository-activity",
-        "name": "Repository Activity",
-        "description": "React to new repository activity.",
-        "icon": { "type": "spirit", "name": "globe" },
-        "configuration": "menu",
-        "inputSchema": {
-          "type": "object",
-          "properties": { "repository": { "type": "string" } },
-          "required": ["repository"],
-          "additionalProperties": false,
-        },
-      },
-    ],
-  },
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
 }
 ```
 
-احذف `configuration` لمشغّل يتحقق من `{}` فورًا. ومع `"menu"`، نفّذ `menu({ path, query, page, signal })` وأعِد عُقد `submenu` أو `select` أصيلة؛ ويتولّى المضيف البحث والترقيم والتحميل والأخطاء وإعادة المحاولة. يعيد `select` إعدادًا غير سري ويجري التحقق منه دائمًا قبل الحفظ.
+يعيد `ctx.contributionPoints.list(id)` عناصر `{ extensionId, extensionName, value }` من الإضافات المفعّلة. اشترك في التغييرات باستخدام `onDidChange(id, listener)` واستدعِ الدالة المعادة لإلغاء الاشتراك. اطّلع على التعريفات باستخدام `getDefinition(id)` أو `listDefinitions()`. إذا أشار حقل `icon` في المستوى الأعلى للعنصر إلى ملف، يعيد `await ctx.contributionPoints.resolveIcon(id, extensionId, path)` واصفًا للصورة أو `undefined`.
 
-```js
-export const automationTriggers = {
-  "repository-activity": {
-    validate({ config }) {
-      return { config, label: `${config.repository} · activity` };
-    },
-    menu({ path }) {
-      if (path.length === 0) {
-        return { items: [{ action: "submenu", id: "example", label: "Example" }] };
-      }
-      return {
-        items: [
-          { action: "select", id: "created", label: "Created", config: { repository: "example" } },
-        ],
-      };
-    },
-    poll({ triggers, signal }) {
-      return {
-        results: triggers.map((trigger) => ({
-          automationId: trigger.automationId,
-          checkpoint: { initialized: true },
-        })),
-      };
-    },
-  },
-};
+### `exports` و`consumes`
+
+أدرِج كل واجهة API مُعلنة في `manifest.exports` ضمن حقل `exports` من الكائن الذي تعيده `activate(ctx)`. تتشارك الإضافات المستهلكة القيمة العادية. لإنشاء نسخة مستقلة لكل إضافة مستهلكة، صدّر `ctx.apis.scoped(({ extensionId, signal }) => api)`. يمرّر المضيف معرّف الإضافة المستهلكة ويرسل إشارة الإلغاء عبر `signal` عند تعطيل أيّ من الإضافتين.
+
+حدّد لكل تبعية في `manifest.consumes` نطاقًا من الإصدارات الدلالية أو `{ range, optional: true }`. يشغّل المضيف أولًا المزوّد المفعّل صاحب أعلى إصدار متوافق. يتعذّر التفعيل عند غياب واجهة API مطلوبة. استخدم `ctx.apis.get(id)` للحصول على الواجهة الحالية و`getVersion(id)` لمعرفة إصدارها. يمكنك إعادة المحاولة عند الحاجة باستخدام `await ctx.apis.resolve(id)`.
+
+يمرّر `ctx.apis.watch(id, listener)` الواجهة الحالية فورًا ثم يُبلغ المستمع بالتغييرات. إذا أصبح المزوّد الاختياري غير متاح، يتلقّى المستمع `undefined` وتستمر الميزات الأخرى في العمل. يُستأنف الاتصال عند تفعيل مزوّد متوافق. ينتهي الاشتراك عند استدعاء الدالة المعادة أو تعطيل الإضافة.
+
+### `automation.tasks`
+
+أعلن عن الإصدار الأول من واجهة `built-in/automation` كاعتمادية اختيارية في `manifest`. اطلب الواجهة عند الحاجة لتستمر الميزات الأخرى في العمل عند تعطيل الأتمتة. استيراد الأنواع من `@spiritagent/extension-sdk/automation` لا يضيف اعتمادية وقت التشغيل.
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
 ```
 
-يؤسس الاستطلاع الأول بلا حالة نقطةَ أساس. وتحتاج الأحداث إلى معرّف `id` ثابت، وملخص `summary` بالإنجليزية، وكائن `context` اختياري بصيغة JSON، ونقطة تحقق `checkpoint` لكل حدث. وتجري عمليتا إنشاء التشغيل وتقديم نقطة التحقق بصورة ذرية حتى لا تؤدي إعادات التشغيل إلى استهلاك الحدث نفسه مرتين. وتعرض أداة `create_automation` الإسهامات المفعَّلة كفروع `oneOf` مغلقة وتطبّق مسار التحقق `validate` نفسه الذي تستخدمه الواجهة.
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+تعيد `list()` ملخصات المهام، وتعيد `get(id)` إما `{ definition, runs }` أو `undefined`. استخدم `create(input)` و`update(id, patch)` و`delete(id)` لإدارة المهام. جميع الدوال غير متزامنة.
+
+تأخذ `create` الكائن `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`. تُفعَّل المهام افتراضيًا. استخدم `{ kind: "time", schedule: { kind: "hourly" } }` للتشغيل كل ساعة، أو `{ kind: "extension:source/name/id", config }` لمشغّل مسجّل. يتحقق المزوّد من `config` ويدير التسمية والحالة.
+
+تعكس `toggle(selector, enabled?)` الحالة الحالية عند إغفال `enabled`. تقبل كل من `toggle` و`run(selector)` المعرّف الكامل أو بادئة فريدة منه أو العنوان المطابق تمامًا دون تمييز حالة الأحرف. تُرفض المطابقات الملتبسة ومحاولات تشغيل المهمة نفسها بالتزامن. تعيد `run` عند بدء التشغيل `{ automationId, title, runId, sessionId, status: "running" }`. تحقّق من النتيجة عبر `get(automationId)`.
+
+لا يمكن تشغيل سوى المهام المجدولة يدويًا. عند إنشاء مهمة مفعّلة تعتمد على الأحداث، يستطلع المجدوِل المزوّد تلقائيًا لتعيين المؤشّر الأوّلي. تنتظر المهمة حدثًا فعليًا من المزوّد. إذا استدعيت `run(selector)` لهذه المهمة، يُرفض الطلب قبل إضافة أي إدخال إلى سجل التشغيل.
+
+### `automation.triggers`
+
+استورد `AutomationTriggersApi` و`AutomationTriggerProvider` كنوعين من `@spiritagent/extension-sdk/automation`.
+
+لتشغيل أتمتة عند تغيّر إصدار إضافتك، أضِف هذا المقطع إلى `manifest` وعرّف الرسالتين في ملفات الترجمة. تحفظ `built-in/automation` المشغّل باسم `extension:<sourceId>/<extensionName>/update`. يعمل الاستطلاع الدوري و`create_automation` في Desktop وWeb Host وCLI وACP. تتوفّر صفحة الإدارة أيضًا في Desktop وWeb Host.
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+يستخدم المجدوِل سجل التشغيل لاستبعاد الأحداث المكرّرة. يحفظ المثال معرّف نقطة البداية ورقمًا تسلسليًا للتغييرات في نقطة التحقّق. يحتفظ التغيير نفسه بمعرّفه عند إعادة المحاولة، ويحصل الحدث على معرّف جديد عند الترقية مجددًا بعد الرجوع إلى إصدار سابق.
+
+تربط `register(id, provider)` المزوّد بتعريف صادر عن إضافتك وتعيد دالة لإلغاء التسجيل. استخدم `update(id, { name, icon })` لتغيير الاسم والأيقونة. يتلقّى النموذج `inputSchema`، وهو مخطّط مستقل لكائن JSON. تستدعي الأداة والصفحة `validate` قبل الحفظ. لا تضع أسرارًا في `config`.
+
+عند إغفال `configuration`، ترسل الصفحة `{}`. لعرض قائمة اختيار، اضبط `configuration` على `"menu"` ونفّذ `menu({ path, query, page, locale, signal })`. أعِد `{ items, searchPlaceholder?, hasMore? }` بعناصر من نوع `submenu` أو `select`. يحتاج كل عنصر إلى `id` و`label` و`action`، ويحتاج `select` أيضًا إلى `config`. إذا حدّدت تفويضًا في `authorization`، فنفّذ `isAuthorized(authorizationId)` واستدعِ `update(id)` عند تغيّر حالة تسجيل الدخول.
+
+أعِد نتيجة واحدة لكل `automationId` في كل استطلاع. عند غياب `state`، حدّد نقطة بداية باستخدام `checkpoint`. لكل حدث لاحق، قدّم `id` ثابتًا وفريدًا ضمن الأتمتة و`summary` بالإنجليزية و`checkpoint`، ويمكنك إضافة `context` بتنسيق JSON. راقب `signal` في العمليات غير المتزامنة. يؤدّي تعطيل أيّ من الإضافتين إلى إلغاء التسجيل وإلغاء الاستدعاءات المعلّقة.
 
 ## `activate`
 
@@ -482,7 +646,12 @@ export const automationTriggers = {
 | الحقل             | الوصف                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                                 |
-| `host`            | واجهة المضيف عبر RPC عكسي موجَّه حسب القدرات (`ui.open` و`tabs.*` و`showMessageBox` و`openExternal` و`automationTriggers.*` على Desktop وWeb Host؛ و`webViews.*` على Desktop/Electron فقط؛ مع خطأ صريح عند عدم التوافر) |
+| `product`         | يحتوي `ctx.product.name` على اسم منتج المضيف                                                                                               |
+| `locale`          | لغة واجهة المستخدم الحالية بصيغة وسم BCP 47                                                                                                |
+| `signal`          | إشارة `AbortSignal` تُطلَق عند تعطيل الإضافة أو إزالتها أو استبدالها                                                                       |
+| `contributionPoints` | المساهمات المفعّلة وتعريفاتها                                                                                                              |
+| `apis`            | واجهات API للإضافات بإصدارات محدّدة                                                                                                        |
+| `host`            | واجهات الخدمة الخلفية وواجهة المستخدم المتاحة وفقًا للقدرات المعلنة والعملاء المتصلين                                                      |
 | `log`             | `(message: string) => void`                                                                                                                |
 | `settings`        | `get(key)` و`getAll()` و`set(key, value)` و`setAll(values)`                                                                                |
 | `secrets`         | `get(key)` و`has(key)` و`set(key, value)` و`update(key, updater)` و`delete(key)` — يجب إعلان المفاتيح في `secretSlots`                    |
@@ -496,10 +665,36 @@ export const automationTriggers = {
 | ----------------- | ------------------------------------------------------------------------ |
 | `systemPrompt`    | مقطع ساكن لمطالبة النظام                                                 |
 | `getSystemPrompt` | `() => string \| Promise<string>`. يُستخدَم بدلًا من `systemPrompt` عند وجوده |
-| `onEvent`         | `(event) => void`                                                        |
+| `onEvent`         | `(event) => void \| Promise<void>`                                       |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | تعالج طلبات صفحة الشريط الجانبي أو مربّع الحوار أو تبويب مساحة العمل على الترتيب. يتضمّن `SpiritDesktopPageRequestContext` الحقول `contributionId` و`instanceId` و`method` و`params` و`context` الذي يحدّده المضيف. |
 | `mcpServers`      | دوال مصنع لخوادم MCP بناقل `extension`، مفهرسة باسم الخادم               |
+| `exports`         | قيم وقت التشغيل المفهرسة بمعرّفات الواجهات في `manifest.exports`         |
 | `providers`       | خريطة `ProviderImplementation` مفهرسة بقيم `contributes.providers[].id`  |
-| `dispose`         | `() => void`. تُستدعى عند الإزالة أو إعادة التحميل                       |
+| `dispose`         | `() => void \| Promise<void>`. ينتظر المضيف اكتمال التنظيف عند إيقاف الإضافة. |
+
+### `host.storage`
+
+تعيد `host.storage.getDataDirectory()` مسار جذر البيانات المشترك بشكل متزامن. أنشئ تحته مجلدًا فرعيًا خاصًا بإضافتك منفصلًا عن مجلد التثبيت لحفظ الملفات غير الحساسة فقط. استخدم `ctx.secrets` لحفظ الأسرار.
+
+### `host.models`
+
+تعيد `await host.models.getDefault("primary")` الكائن `{ modelRef: { providerId, name }, effort? }` للنموذج النشط أو `undefined` عند عدم توفره. يجرب `"secondary"` أولًا نموذج اللغة الثانوي المُعدّ، ثم نموذجًا احتياطيًا مناسبًا، وأخيرًا النموذج الأساسي. تبقى بيانات الاعتماد لدى المضيف.
+
+### `host.background`
+
+تشغّل `const { result } = await host.background.start(request)` جولة واحدة في جلسة جديدة محفوظة على Desktop وWeb Host وCLI وACP. مرّر UUID جديدًا بأحرف صغيرة في `sessionId` ومسارًا مطلقًا في `workspaceRoot` وقيمتين غير فارغتين في `title` و`prompt` ونموذجًا مُعدًّا في `modelRef`. تشمل الحقول الاختيارية `effort` و`displayPrompt` للرسالة المعروضة و`sessionKind` (`"default"` أو `"automation"`) و`origin` (`{ automationId?, automationRunId?, sourceSessionId? }`) وإشارة الإلغاء `signal`.
+
+مع القيمة الافتراضية `approvalLevel: "default"`، يتوقف التنفيذ عند الحاجة إلى موافقة أو تأكيد الثقة بمساحة العمل أو إدخال من المستخدم. يمنح `"bypass-approval"` الموافقات تلقائيًا ويمنح الثقة لهذا التشغيل فقط ويتخطى الأسئلة.
+
+تُرفض `start` إذا كان الطلب غير صالح أو تعذّر إرساله. بعد القبول، انتظر الوعد `result` للحصول على `{ status: "completed", finalReply }` أو `{ status: "blocked" }` أو `{ status: "failed", error }`. يُعدّ الإلغاء بعد الإرسال إخفاقًا.
+
+تبقى الخدمة الخلفية قيد التشغيل طوال الجولة. للمهام المجدولة، تعيد `host.background.keepAlive()` دالة تحرير يمكن استدعاؤها أكثر من مرة بأمان. استدعها عند انتهاء الجدولة. عند إيقاف الإضافة تُلغى الأعمال المعلّقة وتُحرَّر الموارد المتبقية.
+
+### `host.notifications`
+
+أعلن عن `notifications` ومرّر `{ title, tag, body? }` إلى `await host.notifications.show(notification)`. لا يجوز ترك `title` أو `tag` فارغًا. إعادة استخدام الوسم تستبدل الإشعار السابق للإضافة نفسها. تكون النتيجة `true` عند القبول و`false` إن لم يكن هناك عميل متوافق أو إذا منع Desktop عرض الإشعار بسبب تركيز النافذة أو الإعدادات.
+
+أضف `page: { contributionId, route? }` لفتح صفحة من صفحات الشريط الجانبي التي أعلنتها إضافتك عند النقر. لفتح جلسة استخدم `sessionId`، الذي يتطلب أيضًا `sessions` وله الأولوية على `page`.
 
 ### `host.showMessageBox`
 

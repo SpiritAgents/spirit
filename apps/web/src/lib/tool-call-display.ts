@@ -19,10 +19,6 @@ import { readFileToolHeadlineDetail, readFileVerbKey } from "@/lib/read-file-too
 import { truncateSummaryDetail } from "@/lib/diagnostics-path-display";
 import { phaseToVerbContext } from "@/lib/tool-verb-context";
 import { grepToolHeadlineDetail, parseGrepRequestFromArgsExcerpt } from "@/lib/grep-tool-display";
-import { isValidDesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
-import { buildAutomationTriggerFormatLabels } from "./automation-trigger-i18n.js";
-import { formatDesktopAutomationTriggerLabel } from "./automation-trigger.js";
-import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
@@ -69,7 +65,6 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   todo_list: "tool.todoList",
   tool_call: "tool.lazyCall",
   fetch_mcp_resource: "tool.fetchMcpResource",
-  create_automation: "tool.create",
   set_thread_title: "tool.renameThread",
   [EXECUTE_TOOL_NAME]: "tool.execute",
 };
@@ -226,6 +221,16 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   const headline = tool.headline.trim();
   const snapshotDetail = tool.headlineDetail?.trim();
 
+  if (tool.toolName === "tool_call" && tool.mcpToolAction) {
+    const context = phaseToVerbContext(tool.phase);
+    const resultDetail = tool.mcpToolDetails?.[i18n.language] ?? tool.resultDetail;
+    return {
+      headline: i18n.t(`tool.${tool.mcpToolAction}`, context ? { context } : {}),
+      ...(snapshotDetail ? { detail: snapshotDetail } : {}),
+      ...(resultDetail ? { resultDetail } : {}),
+    };
+  }
+
   if (tool.toolName === "read_file") {
     return readFileToolSummaryParts(tool);
   }
@@ -336,10 +341,6 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     const inFlightTodoWrite =
       tool.toolName === "todo_write" &&
       (tool.phase === "running" || tool.phase === "pending-approval");
-    const automationDetails =
-      tool.toolName === "create_automation"
-        ? createAutomationSummaryDetails(tool.argsExcerpt)
-        : undefined;
     let detail: string | undefined;
     if (tool.toolName === "todo_write") {
       if (inFlightTodoWrite) {
@@ -352,15 +353,12 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
       }
     } else if (tool.toolName === "grep") {
       detail = grepDetail ?? snapshotDetail;
-    } else if (tool.toolName === "create_automation") {
-      detail = snapshotDetail ?? automationDetails?.title;
     } else {
       detail = todoWriteDetail || snapshotDetail;
     }
     return {
       headline: i18n.t(verbKey, ctx ? { context: ctx } : {}),
       ...(detail ? { detail } : {}),
-      ...(automationDetails?.triggerLabel ? { resultDetail: automationDetails.triggerLabel } : {}),
     };
   }
 
@@ -371,35 +369,6 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     ...(tool.resultDetail && tool.resultDetailTone
       ? { resultDetailTone: tool.resultDetailTone }
       : {}),
-  };
-}
-
-/** create_automation cards: the title rides the second level and the schedule the dimmer third level. */
-function createAutomationSummaryDetails(
-  argsExcerpt: string | undefined,
-): { title?: string; triggerLabel?: string } | undefined {
-  const record = parseToolArgsExcerpt(argsExcerpt);
-  if (!record) {
-    return undefined;
-  }
-  let title = typeof record.title === "string" ? record.title.trim() : "";
-  if (!title && typeof record.overview === "string") {
-    const firstLine = record.overview.trim().split(/\r?\n/u)[0]?.trim() ?? "";
-    title = [...firstLine].length > 80 ? [...firstLine].slice(0, 80).join("") : firstLine;
-  }
-  let triggerLabel: string | undefined;
-  if (isValidDesktopAutomationTrigger(record.trigger)) {
-    triggerLabel = formatDesktopAutomationTriggerLabel(
-      record.trigger,
-      buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
-    );
-  }
-  if (!title && !triggerLabel) {
-    return undefined;
-  }
-  return {
-    ...(title ? { title } : {}),
-    ...(triggerLabel ? { triggerLabel } : {}),
   };
 }
 

@@ -1,4 +1,3 @@
-import { automationDynamicRoute, automationRoutes } from "./automations.js";
 import { configRoutes } from "./config.js";
 import { conversationRoutes } from "./conversation.js";
 import { extensionUiRoutes } from "./extension-ui.js";
@@ -16,8 +15,6 @@ export type {
   ApiRouteDispatchMatch,
   ApiRouteHandler,
   ApiRouter,
-  DynamicApiRoute,
-  DynamicRouteMatch,
   HostCommandArgs,
   HttpMethod,
   RunHostCommand,
@@ -34,12 +31,10 @@ export function createDefaultApiRouter(): ApiRouter {
       ...extensionRoutes,
       ...extensionUiRoutes,
       ...instructionRoutes,
-      ...automationRoutes,
       ...gitRoutes,
       ...conversationRoutes,
       ...sessionRoutes,
       ...workspaceRoutes,
     ],
-    dynamicRoutes: [automationDynamicRoute],
   });
 }

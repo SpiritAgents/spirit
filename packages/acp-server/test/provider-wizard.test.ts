@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { describe, it, onTestFinished } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import type {
@@ -19,6 +19,8 @@ import type {
   ProviderModelsListResponse,
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
+import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
+import { resolveProviderCredentialSlot } from "@spiritagent/config/provider-credentials";
 import type {
   ConnectFormField,
   ModelCapability,
@@ -53,14 +55,6 @@ import {
 } from "../src/setup/run-interactive-setup.js";
 import { runProviderSetup } from "../src/setup/run-setup.js";
 import { createDaemonTestFixture } from "./fixtures/daemon-fixture.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  setLlmFetchTransportOverrideForTests(undefined);
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    await cleanup();
-  }
-});
 
 interface ScriptedStep {
   kind: "input" | "password" | "select" | "checkbox" | "confirm";
@@ -796,6 +790,18 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
   });
 
   it("completes end-to-end runProviderSetup against a real Spirit Server daemon", async () => {
+    const passwords = new Map<string, string>();
+    const key = (service: string, account: string) => `${service}\0${account}`;
+    setKeyringStoreForTests({
+      getPassword: (service, account) => passwords.get(key(service, account)),
+      setPassword: (service, account, password) => {
+        passwords.set(key(service, account), password);
+      },
+      deletePassword: (service, account) => {
+        passwords.delete(key(service, account));
+      },
+    });
+    onTestFinished(() => setKeyringStoreForTests(undefined));
     setLlmFetchTransportOverrideForTests(
       async () =>
         new Response(JSON.stringify({ data: [] }), {
@@ -803,8 +809,9 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
+    onTestFinished(() => setLlmFetchTransportOverrideForTests(undefined));
     const fixture = await createDaemonTestFixture({ configJson: null });
-    cleanups.push(() => fixture.dispose());
+    onTestFinished(() => fixture.dispose());
     const daemon = fixture.createConnection("setup-e2e");
 
     const scripted = createScriptedPrompts([
@@ -826,6 +833,7 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
 
     scripted.assertExhausted();
     assert.equal(result.activeModel?.name, "e2e-model");
+    assert.equal(resolveProviderCredentialSlot(result.instance.id, "apiKey"), "secret-e2e-key");
 
     const savedConfig = JSON.parse(
       await readFile(path.join(fixture.config.spiritDataDir, "config.json"), "utf8"),

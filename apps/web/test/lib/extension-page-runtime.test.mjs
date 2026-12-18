@@ -17,11 +17,29 @@ const source = stripTypeScriptTypes(
 function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html") {
   const listeners = new Map();
   const messages = [];
-  const parent = { postMessage: (message) => messages.push(message) };
+  const shortcuts = [];
+  let shortcutPort;
+  const parent = {
+    postMessage(message, _origin, ports) {
+      messages.push(message);
+      if (ports?.length) shortcutPort = ports[0];
+    },
+  };
   const document = {
-    documentElement: { setAttribute() {} },
+    documentElement: {
+      setAttribute() {},
+      style: {
+        setProperty(name, value) {
+          this[name] = value;
+        },
+        removeProperty(name) {
+          delete this[name];
+        },
+      },
+    },
     body: { getBoundingClientRect: () => ({ height: 200 }) },
     getElementById: () => undefined,
+    querySelector: () => null,
     createElement: () => ({}),
     head: { appendChild() {} },
   };
@@ -36,7 +54,13 @@ function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.ht
     window,
     document,
     parent,
+    MessageChannel: class {
+      port1 = { postMessage: (action) => shortcuts.push(action), close() {} };
+      port2 = { configure: (data) => this.port1.onmessage({ data }) };
+    },
     URLSearchParams,
+    Element: EventTarget,
+    setTimeout: (fn) => fn(),
     crypto: { randomUUID: () => "rpc-1" },
     location: {
       pathname,
@@ -58,8 +82,135 @@ function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.ht
       .forEach((listener) => listener({ source: parent, data: { ...identity, ...data } }));
   const fire = (type, event = {}) =>
     listeners.get(type)?.forEach((listener) => listener({ target: window, ...event }));
-  return { messages, page: window.spirit.view, send, document, fire };
+  return { messages, page: window.spirit.page, send, document, fire, shortcuts, shortcutPort };
 }
+
+test("a scoped sidebar page retains viewport metrics across locale changes and requests local routes", async () => {
+  const { page, send, messages, document } = runtime(
+    "/api/extension-ui/s/grant/page/personal%2Fdemo/authorize/instance-1/index.html",
+  );
+  send({
+    type: "spirit-extension-page-viewport",
+    inset: "40px 210px 0px 0px",
+    width: 1200,
+    height: 800,
+  });
+  const context = {
+    type: "spirit-extension-page-context",
+    locale: "ar",
+    route: "item",
+    theme: { htmlClassName: "", htmlStyle: "", cssText: "" },
+  };
+  send(context);
+  assert.equal((await page.ready()).route, "item");
+  assert.equal(document.documentElement.dir, "rtl");
+  const pending = page.navigate("selection", { replace: true });
+  const request = messages.at(-1);
+  assert.equal(request.method, "host.navigate");
+  assert.equal(request.params.route, "selection");
+  assert.equal(request.params.replace, true);
+  send({ type: "spirit-extension-page-result", requestId: request.requestId, ok: true });
+  await pending;
+  send({ ...context, locale: "en-US" });
+  assert.equal(document.documentElement.style["--spirit-page-inset"], "40px 210px 0px 0px");
+  assert.equal(document.documentElement.style["--spirit-page-window-width"], "1200px");
+  page.setModal(false);
+  assert.equal(messages.at(-1).open, false);
+  send({ type: "spirit-extension-page-viewport", width: 1200, height: 800 });
+  assert.equal(document.documentElement.style["--spirit-page-inset"], undefined);
+});
+
+test("trusted history shortcuts reach the host and repeated Escape releases modal focus", () => {
+  const { send, fire, messages, shortcuts, shortcutPort, page } = runtime(
+    "/page/personal%2Fdemo/authorize/instance-1/index.html",
+  );
+  shortcutPort.configure({ useMetaKey: false, nativeMenu: false });
+  page.mounted();
+  const back = { key: "[", code: "BracketLeft", ctrlKey: true, preventDefault() {} };
+  fire("keydown", back);
+  assert.deepEqual(shortcuts, []);
+  fire("keydown", { ...back, isTrusted: true });
+  assert.deepEqual(shortcuts, ["back"]);
+  send({
+    type: "spirit-extension-page-viewport",
+    width: 1200,
+    height: 800,
+    inset: "42px 0px 0px 180px",
+  });
+  const escape = { isTrusted: true, key: "Escape", defaultPrevented: true };
+  const initial = messages.length;
+  fire("keydown", { ...back, isTrusted: true });
+  assert.deepEqual(shortcuts, ["back"]);
+  fire("keydown", { ...escape, timeStamp: 2000 });
+  assert.equal(messages.length, initial);
+  fire("keydown", { ...escape, timeStamp: 2100 });
+  assert.equal(messages.at(-1).type, "spirit-extension-page-modal");
+  assert.equal(messages.at(-1).open, false);
+});
+
+test("sidebar keys forward only trusted global actions and leave native accelerators and editors alone", () => {
+  const { fire, document, shortcuts, shortcutPort, page } = runtime(
+    "/page/personal%2Fdemo/authorize/instance-1/index.html",
+  );
+  shortcutPort.configure({ useMetaKey: false, nativeMenu: false });
+  let prevented = 0;
+  const press = (key, extra = {}) =>
+    fire("keydown", {
+      key,
+      ctrlKey: true,
+      isTrusted: true,
+      preventDefault() {
+        prevented++;
+      },
+      ...extra,
+    });
+  press("b");
+  page.mounted();
+  press("b");
+  press("p");
+  press("P", { shiftKey: true });
+  press("1", { code: "Digit1" });
+  press("n");
+  press(",");
+  press("+", { shiftKey: true });
+  press("]", { code: "BracketRight" });
+  assert.deepEqual(shortcuts, [
+    "toggle-sidebar",
+    "file-picker",
+    "action-picker",
+    1,
+    "new-session",
+    "open-settings",
+    "zoom-in",
+    "forward",
+  ]);
+  const editor = Object.assign(new EventTarget(), {
+    closest: (selector) => (selector.includes("input") ? editor : null),
+  });
+  press("n", { target: editor });
+  press(",", { target: editor });
+  press("n", { isTrusted: false });
+  press("n", { isComposing: true });
+  press("n", { repeat: true });
+  press("p", { altKey: true });
+  press("p", { defaultPrevented: true });
+  press("c");
+  press("t");
+  document.querySelector = () => ({});
+  press("b");
+  document.querySelector = () => null;
+  shortcutPort.configure({ useMetaKey: true, nativeMenu: true });
+  const cmd = { ctrlKey: false, metaKey: true };
+  press("n", cmd);
+  press(",", cmd);
+  press("=", cmd);
+  press("p");
+  assert.equal(shortcuts.length, 8);
+  assert.equal(prevented, 8);
+  press("b", cmd);
+  assert.equal(shortcuts.at(-1), "toggle-sidebar");
+  assert.equal(prevented, 9);
+});
 
 test("context handshake is not a successful render; mounting is explicit", async () => {
   const { page, send, messages, document } = runtime();

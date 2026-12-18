@@ -4,18 +4,18 @@ description: Scheduled jobs (hourly, daily, weekly) and extension-provided event
   triggers such as GitHub activity.
 ---
 
-<Callout type="info">Desktop only.</Callout>
+The built-in **Automation** extension (`built-in/automation`) runs agent tasks in a workspace on a schedule or in response to events. While the shared daemon is running, the extension checks schedules and polls for events every minute. You can close the management page.
 
-Automations run an agent job automatically in a workspace without you sitting in the composer.
+On Desktop, Web Host, CLI, or ACP, ask the agent to create an automation for the current workspace. The `tools.automation.create_automation` tool uses the [secondary language model](../config.mdx) you configured.
 
 ## Triggers
 
 Automations support two trigger categories:
 
 - **Time schedules** (`time`) — `hourly`, `daily` (hour and minute), or `weekly` (weekday, hour, and minute) in local time. Arbitrary cron expressions are not supported. Missed due slots catch up after sleep or clock jumps.
-- **Extension-provided event triggers** (`extension:<source>/<extension>/<trigger>`) — contributed by enabled extensions that declare `automationTriggers`. For example, the built-in **GitHub** extension (`extension:built-in/github/activity`) provides `pull_request_created` and `issue_created` triggers for a chosen `owner`/`repo`.
+- **Extension-provided event triggers** (`extension:<source>/<extension>/<trigger>`) — contributed by enabled extensions that declare `automation.triggers`. For example, the built-in **GitHub** extension (`extension:built-in/github/activity`) provides `pull_request_created` and `issue_created` triggers for a chosen `owner`/`repo`.
 
-To use an extension trigger, install and authorize the corresponding extension first (for GitHub, see [Integrations](./integrations.mdx) and [Extensions](./extensions.mdx)). If that extension is disabled, uninstalled, or unauthorized, its events are not offered in the trigger menu, and polling records a trigger error on existing automations without disabling them.
+To use GitHub events, enable the extension under [Extensions](./extensions.mdx) and [connect your account](./integrations.mdx). If you need to sign in, the trigger menu links to the extension. Disabling or uninstalling GitHub removes its events from the menu. Existing automations stay enabled and report a trigger error if polling fails.
 
 ## Configuration and storage
 
@@ -27,8 +27,12 @@ Persisted definition fields include:
 - **Model and approvals** — `modelRef`, optional `effort`, and `approvalLevel` (`default` or `bypass-approval`)
 - **Trigger and status** — `trigger` (time schedule or extension trigger `kind`, `config`, `label`, and provider checkpoint `state`), `enabled`, `lastFiredAtUnixMs`, and `triggerError` (last provider polling error)
 
-Each entry in `runs` records `id`, `sessionId` (the ID of the run's session, stored in the session database like any other session), `status` (`running`, `blocked`, `completed`, or `failed`), timestamps, optional `triggerEventId` (to deduplicate provider events), and any `error`. Runs still marked `running` when the app exits are marked `failed` on the next startup.
+Each entry in `runs` records `id`, `sessionId` (the ID of the run's session, stored in the session database like any other session), `status` (`running`, `blocked`, `completed`, or `failed`), timestamps, optional `triggerEventId` (to deduplicate provider events), and any `error`. After a daemon interruption, any runs still marked `running` are marked `failed` the next time the extension starts.
 
-## Desktop and CLI scope
+## Managing automations
 
-The **Automations** view on [Desktop](../desktop.mdx) provides the management UI for creating, editing, enabling, and inspecting run history. The Desktop Workbench host runs the background scheduler — checking time schedules and polling extension trigger providers on a 1-minute interval — and launches automation sessions. The CLI does not provide an Automations UI or run the background scheduler.
+On [Desktop](../desktop.mdx) and Web Host, open **Automations** in the sidebar to create, edit or delete tasks and review run history.
+
+In the [CLI](../cli.mdx), use `/automation list` to find a task ID. Enable the task with `/automation toggle <id> on` or pause it with `/automation toggle <id> off`. Only scheduled tasks support `/automation run <id>`. Event triggers wait for a new event from their provider.
+
+Disabling **Automation** hides the sidebar page, removes the creation tool, and stops background runs. Saved tasks and history are preserved. Other GitHub features keep working.

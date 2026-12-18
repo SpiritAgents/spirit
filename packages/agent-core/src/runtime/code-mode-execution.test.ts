@@ -237,6 +237,115 @@ function createRuntimeOptions(input: {
 }
 
 describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifacts, nested AGENTS, subagents)", () => {
+  const mcpTool: CodeModeToolDescriptor = {
+    canonicalName: "mcp:tracker/create_task",
+    namespace: "tracker",
+    toolName: "create_task",
+    jsPath: "tracker.create_task",
+    description: "Create a task.",
+    inputSchema: { type: "object", properties: {} },
+    lazy: true,
+  };
+
+  it("reports MCP failures to the card and hook while throwing the server's text to the script", async () => {
+    const events: RuntimeEvent<TestRequest>[] = [];
+    const failures: (boolean | undefined)[] = [];
+    const hookRunner = createScriptedHookRunner({
+      async runPostToolUse(input) {
+        if (input.toolName === "tool_call") failures.push(input.failed);
+        return emptyHookRunResult();
+      },
+    });
+    const transport = createScriptedTransport([
+      {
+        kind: "execute",
+        id: "mcp_error",
+        code: `try {
+          await tools.tracker.create_task({});
+        } catch (error) {
+          return "Caught: " + error.message;
+        }`,
+      },
+      { kind: "final", text: "done" },
+    ]);
+    const result = { isError: true, content: [{ type: "text", text: "Task already exists" }] };
+    const toolExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => [mcpTool],
+      execute: async () => ({
+        ...createToolExecutionTextOutput(JSON.stringify(result)),
+        execution: { failed: true },
+      }),
+    });
+    const { options } = createRuntimeOptions({
+      transport,
+      toolExecutor,
+      hookRunner,
+      onEvent: (event) => events.push(event),
+    });
+    const runtime = new AgentRuntime(options);
+    try {
+      await runtime.submitUserTurn("Create the task");
+      expect(failures).toEqual([true]);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "tool-execution-finished",
+          execution: expect.objectContaining({ toolName: "tool_call", failed: true }),
+        }),
+      );
+      const output = runtime.history().find((message) => message.toolCallId === "mcp_error");
+      expect(llmMessageTextContent(output?.content ?? [])).toContain("Caught: Task already exists");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("rejects an approved MCP call if the executor changed while approval was pending", async () => {
+    const transport = createScriptedTransport([
+      { kind: "execute", id: "pending", code: "return await tools.tracker.create_task({});" },
+      { kind: "final", text: "done" },
+    ]);
+    const execute = vi.fn(async () => createToolExecutionTextOutput("created"));
+    const executor = () =>
+      createBaseToolExecutor({
+        codeModeToolDescriptors: () => [mcpTool],
+        authorize: async (request): Promise<AuthorizationDecision> =>
+          request.name === EXECUTE_TOOL_NAME
+            ? { kind: "allowed" }
+            : {
+                kind: "need-approval",
+                approval: { kind: "mcp_access", server: "tracker", title: "Create a task?" },
+              },
+        execute,
+      });
+    const { options } = createRuntimeOptions({
+      transport,
+      toolExecutor: executor(),
+      backgroundTasks: true,
+    });
+    const runtime = new AgentRuntime(options);
+    try {
+      await runtime.startUserTurn("Create the task");
+      await vi.waitFor(
+        async () => {
+          await runtime.poll();
+          expect(runtime.currentPendingApproval()?.toolName).toBe("tool_call");
+        },
+        { interval: 5 },
+      );
+      runtime.replaceHostOptions(
+        { ...options, toolExecutor: executor() },
+        { allowWhileBusy: true },
+      );
+      await runtime.continuePendingApproval({ kind: "allow" });
+      await runtime.waitForCompletedTurnResult();
+      expect(execute).not.toHaveBeenCalled();
+      const output = runtime.history().find((message) => message.toolCallId === "pending");
+      expect(llmMessageTextContent(output?.content ?? [])).toContain("approval again");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("applies inner PreToolUse/PostToolUse additionalContexts with consistent inner tool names", async () => {
     const hookToolNames: string[] = [];
     const seenRound2History: LlmMessage[] = [];
@@ -245,14 +354,14 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
         hookToolNames.push(`pre:${input.toolName}`);
         return {
           ...emptyHookRunResult(),
-          additionalContexts: input.toolName === "create_automation" ? ["pre-hook-ctx"] : [],
+          additionalContexts: input.toolName === "create_task" ? ["pre-hook-ctx"] : [],
         };
       },
       runPostToolUse: async (input) => {
         hookToolNames.push(`post:${input.toolName}`);
         return {
           ...emptyHookRunResult(),
-          additionalContexts: input.toolName === "create_automation" ? ["post-hook-ctx"] : [],
+          additionalContexts: input.toolName === "create_task" ? ["post-hook-ctx"] : [],
         };
       },
     });
@@ -262,7 +371,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
         {
           kind: "execute",
           id: "call_hooks",
-          code: 'await tools.automations.create_automation({ name: "daily" }); await tools.tracker.list_issues({});',
+          code: 'await tools.tasks.create_task({ name: "daily" }); await tools.tracker.list_issues({});',
         },
         { kind: "final", text: "done" },
       ],
@@ -277,11 +386,11 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     const toolExecutor = createBaseToolExecutor({
       codeModeToolDescriptors: () => [
         {
-          canonicalName: "built-in:automations/create_automation",
-          namespace: "automations",
-          toolName: "create_automation",
-          jsPath: "automations.create_automation",
-          description: "Create automation.",
+          canonicalName: "built-in:tasks/create_task",
+          namespace: "tasks",
+          toolName: "create_task",
+          jsPath: "tasks.create_task",
+          description: "Create a task.",
           inputSchema: { type: "object", properties: { name: { type: "string" } } },
           lazy: true,
         },
@@ -312,8 +421,8 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     expect(result.kind).toBe("completed");
     expect(hookToolNames).toEqual([
       "pre:execute",
-      "pre:create_automation",
-      "post:create_automation",
+      "pre:create_task",
+      "post:create_task",
       "pre:tool_call",
       "post:tool_call",
       "post:execute",
@@ -324,7 +433,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
         (event) => event.kind === "tool-call-started" && event.parentToolCallId === "call_hooks",
       )
       .map((event) => (event.kind === "tool-call-started" ? event.toolName : ""));
-    expect(startedNames).toEqual(["create_automation", "tool_call"]);
+    expect(startedNames).toEqual(["create_task", "tool_call"]);
 
     const toolIdx = seenRound2History.findIndex(
       (msg) => msg.role === "tool" && msg.toolCallId === "call_hooks",

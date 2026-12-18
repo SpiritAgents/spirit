@@ -39,7 +39,16 @@ export interface McpToolAccess {
   paths: McpToolAccessPath[];
 }
 
-export type McpAccessResolveResult = { skip: true } | { skip: false; title: string; body?: string };
+export type McpAccessResolveResult =
+  | { skip: true }
+  | {
+      skip: false;
+      title: string;
+      body?: string;
+      requestedApprovalLevel?: "default" | "bypass-approval";
+      notificationBody?: string;
+      approvalToken?: string;
+    };
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -121,6 +130,8 @@ export class McpAccessGrants {
 /** Per-call access context handed from authorization to execution. */
 export interface McpAccessCallContext {
   grants: McpAccessGrants;
+  /** Kept off the serializable tool request and all model-visible data. */
+  resolution?: McpAccessResolveResult;
   /** Canonical paths authorized for `paths` arguments, keyed by argument name. */
   resolvedPaths?: Record<string, string | string[]>;
 }

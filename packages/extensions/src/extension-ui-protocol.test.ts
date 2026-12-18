@@ -64,6 +64,7 @@ test("injectExtensionPageRuntime supports default and custom runtimeSrc and esca
 
 test("buildExtensionPageCsp defaults to 'self' and accepts custom assetOriginPrefix", () => {
   assert.equal(buildExtensionPageCsp(), EXTENSION_PAGE_CSP);
+  assert.match(EXTENSION_PAGE_CSP, /(?:^|; )sandbox allow-scripts;/);
   assert.match(EXTENSION_PAGE_CSP, /script-src 'self'/);
   const webCsp = buildExtensionPageCsp({ assetOriginPrefix: "http://127.0.0.1:4100/api/ext/" });
   assert.match(webCsp, /script-src http:\/\/127\.0\.0\.1:4100\/api\/ext\//);

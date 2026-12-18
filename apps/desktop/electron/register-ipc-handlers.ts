@@ -89,14 +89,6 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
   );
 
   runtimeState.registerSubscription(
-    desktopHostService.subscribeDesktopAutomationsUpdates((snapshot) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        safeSendToWindow(window, "desktop:automations-updated", snapshot);
-      }
-    }),
-  );
-
-  runtimeState.registerSubscription(
     desktopHostService.subscribeDesktopTasksUpdates((items) => {
       for (const window of BrowserWindow.getAllWindows()) {
         safeSendToWindow(window, "desktop:tasks-updated", items);
@@ -123,14 +115,15 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
   );
 
   runtimeState.registerSubscription(
-    desktopHostService.subscribeDesktopExtensionTabEvents((event) => {
+    desktopHostService.subscribeDesktopExtensionPageEvents((event) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (
           !window.isDestroyed() &&
           !window.webContents.isDestroyed() &&
-          workspaceWindowIdForWebContents(window.webContents) === event.windowId
+          (event.kind === "page" ||
+            workspaceWindowIdForWebContents(window.webContents) === event.windowId)
         ) {
-          safeSendToWindow(window, "desktop:extension-tab-event", event);
+          safeSendToWindow(window, "desktop:extension-page-event", event);
         }
       }
     }),

@@ -12,7 +12,6 @@ import { useTranslation } from "react-i18next";
 
 import { ComposerLabelsProvider, WorkspaceFileIconProvider } from "@spiritagent/ui/composer";
 
-import { getElectronShellBridge } from "@/adapters/electron";
 import { applyWebHostPairingToken } from "@/adapters/web";
 import { AppGlobalOverlays } from "@/components/app-shell/app-global-overlays";
 import { AppMainFrame } from "@/components/app-shell/app-main-frame";
@@ -118,7 +117,7 @@ export default function App() {
     activeSessionId,
     conversationNavigationPending,
   );
-  const composerAutomationApiRef = useRef<FocusedPaneComposerControls | null>(null);
+  const composerControlsRef = useRef<FocusedPaneComposerControls | null>(null);
   const beginSideChatRef = useRef<(() => void) | null>(null);
   const registerBeginSideChat = useCallback((handler: (() => void) | null) => {
     beginSideChatRef.current = handler;
@@ -139,7 +138,7 @@ export default function App() {
   const { dismissForNewThread: dismissWorkspaceToolsForNewThread } =
     useWorkspaceToolsChromeActions();
 
-  // Automation navigation reads the composer's ref lazily because the composer depends
+  // Extension page navigation reads the composer's ref lazily because the composer depends
   // on the navigation and approval state initialized below.
   const surfaceNav = useAppSurfaceNavigation({
     runtime,
@@ -152,15 +151,13 @@ export default function App() {
     approvalPreviewDemoActive: approvalPreviewDemo.active,
     toolCardPreviewDemoActive: toolCardPreviewDemo.active,
     newThreadBusy,
-    t,
-    composerAutomationApiRef,
+    composerControlsRef,
     onBeforeNewThreadNavigation: dismissWorkspaceToolsForNewThread,
   });
 
   const surfaceHandleNewThread = surfaceNav.handleNewThread;
   const surfaceHandleNewThreadInWorkspace = surfaceNav.handleNewThreadInWorkspace;
   const beginSessionNavigation = surfaceNav.beginSessionNavigation;
-  const handleOpenAutomationDetail = surfaceNav.handleOpenAutomationDetail;
   // Every new-thread path (chrome bar, sidebar, keyboard shortcut, app menu) funnels through
   // these wrappers so a full-screen tools panel never lingers into the new thread's space.
   const handleNewThread = useCallback(() => {
@@ -294,7 +291,7 @@ export default function App() {
     saveSettingsPatch: runtime.saveSettingsPatch,
   });
 
-  useDesktopKeyboardShortcuts({
+  const handleExtensionPageShortcut = useDesktopKeyboardShortcuts({
     disabled: overlays.shellUnderlayHidden || authGateBlocksLaunchSplash,
     runtime,
     activeSurfaceRef: surfaceNav.activeSurfaceRef,
@@ -368,12 +365,6 @@ export default function App() {
       workspaceTools.revealWorkspaceDirectory,
     ],
   );
-
-  useEffect(() => {
-    return getElectronShellBridge()?.subscribeAutomationNotification(({ automationId }) => {
-      handleOpenAutomationDetail(automationId);
-    });
-  }, [handleOpenAutomationDetail]);
 
   if (authGateBlocksLaunchSplash) {
     return (
@@ -485,6 +476,7 @@ export default function App() {
                             runtime={runtime}
                             snapshot={snapshot}
                             surfaceNav={surfaceNav}
+                            onExtensionPageShortcut={handleExtensionPageShortcut}
                             conversation={conversation}
                             composer={composer}
                             workspaceTools={workspaceTools}
@@ -506,7 +498,7 @@ export default function App() {
                             onClickablePointerCursorChange={setClickablePointerCursor}
                             fontSmoothing={fontSmoothing}
                             onFontSmoothingChange={setFontSmoothing}
-                            composerAutomationApiRef={composerAutomationApiRef}
+                            composerControlsRef={composerControlsRef}
                             conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
                             onMoveBackgroundShortcutTargetChange={
                               handleMoveBackgroundShortcutTargetChange

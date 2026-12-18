@@ -17,12 +17,11 @@ import {
   dispatchExtensionEvent,
   dispatchExtensionWebViewEvent,
   invokeExtensionAction,
-  invokeExtensionAutomationTriggerMenu,
-  invokeExtensionAutomationTriggerPoll,
   invokeExtensionPageRequest,
   openExtensionLink,
+  refreshWatchedApis,
+  resolveHostApi,
   runInstalledExtension,
-  validateExtensionAutomationTrigger,
   type ActivatedExtensionCacheEntry,
 } from "./runtime.js";
 import {
@@ -84,11 +83,11 @@ export {
   type HostExtensionActionHandler,
   type HostExtensionActivationContext,
   type HostExtensionActivationEventName,
+  type HostExtensionApiConsumer,
   type HostExtensionApisAccessor,
   type HostExtensionAuthor,
   type HostExtensionAuthorizationDefinition,
   type HostExtensionAuthorizationScope,
-  type HostExtensionAutomationTriggerDefinition,
   type HostExtensionCliContributionSet,
   type HostExtensionCliUiHookDefinition,
   type HostExtensionCliUiHookTokens,
@@ -109,6 +108,7 @@ export {
   type HostExtensionDesktopContributionSet,
   type HostExtensionDesktopCssDefinition,
   type HostExtensionDesktopLinkHandlerDefinition,
+  type HostExtensionDesktopPageDefinition,
   type HostExtensionDesktopSettingsPageDefinition,
   type HostExtensionDesktopTabDefinition,
   type HostExtensionDesktopTabIcon,
@@ -142,7 +142,7 @@ export {
   type HostExtensionSettingsValues,
   type HostExtensionSettingType,
   type HostExtensionSystemPromptContribution,
-  type HostExtensionTabRequestContext,
+  type HostExtensionPageRequestContext,
   type HostExtensionUiContributionSet,
   type HostExtensionWebViewEvent,
   type HostInstalledExtension,
@@ -150,14 +150,10 @@ export {
   type ImportExtensionArchiveRequest,
   type InstallPreparedExtensionDirectoryRequest,
   type InvokeExtensionActionRequest,
-  type InvokeExtensionAutomationTriggerMenuRequest,
-  type InvokeExtensionAutomationTriggerPollRequest,
-  type InvokeExtensionAutomationTriggerRequest,
-  type InvokeExtensionTabRequest,
+  type InvokeExtensionPageRequest,
   type LinkHandlerOriginMatch,
   type RunExtensionRequest,
   type UpdateExtensionSettingsRequest,
-  type ValidateExtensionAutomationTriggerRequest,
 } from "./manifest/types.js";
 
 export function createHostExtensionManager(
@@ -192,16 +188,28 @@ export function createHostExtensionManager(
       }
     }
   };
-  const syncContributionPoints = async (): Promise<void> => {
+  const syncContributionPoints = async (signal?: AbortSignal): Promise<void> => {
+    if (signal?.aborted) return;
     const listed = await listInstalledExtensions(managerContext);
+    if (signal?.aborted) return;
     await reconcileStaleActivatedExtensions(listed);
     contributionPointsStore.sync(listed);
+    await refreshWatchedApis(activatedExtensions, listed, signal);
   };
 
   return {
     contributionPoints: contributionPointsStore,
-    async refreshContributionPoints() {
-      await syncContributionPoints();
+    refreshContributionPoints: syncContributionPoints,
+    resolveApi<T>(apiId: string, range: string, host: unknown) {
+      return resolveHostApi<T>(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        apiId,
+        range,
+        host,
+      );
     },
     getPaths() {
       return resolveExtensionPaths(managerContext);
@@ -259,24 +267,13 @@ export function createHostExtensionManager(
         request,
       );
     },
-    async invokeTabRequest(request) {
+    async invokePageRequest(request) {
       return invokeExtensionPageRequest(
         managerContext,
         activatedExtensions,
         stateStore,
         contributionPointsStore,
         request,
-        "tab",
-      );
-    },
-    async invokeViewRequest(request) {
-      return invokeExtensionPageRequest(
-        managerContext,
-        activatedExtensions,
-        stateStore,
-        contributionPointsStore,
-        request,
-        "view",
       );
     },
     async createMcpServer(request) {
@@ -318,33 +315,6 @@ export function createHostExtensionManager(
     async getAuthorizationConfigurations(id) {
       const extension = await requireInstalledExtension(managerContext, id);
       return loadExtensionAuthorizationConfigurations(extension, stateStore);
-    },
-    async validateAutomationTrigger(request) {
-      return validateExtensionAutomationTrigger(
-        managerContext,
-        activatedExtensions,
-        stateStore,
-        contributionPointsStore,
-        request,
-      );
-    },
-    async invokeAutomationTriggerMenu(request) {
-      return invokeExtensionAutomationTriggerMenu(
-        managerContext,
-        activatedExtensions,
-        stateStore,
-        contributionPointsStore,
-        request,
-      );
-    },
-    async invokeAutomationTriggerPoll(request) {
-      return invokeExtensionAutomationTriggerPoll(
-        managerContext,
-        activatedExtensions,
-        stateStore,
-        contributionPointsStore,
-        request,
-      );
     },
     async getSettingsValues(id) {
       const extension = await requireInstalledExtension(managerContext, id);

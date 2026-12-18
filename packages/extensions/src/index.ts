@@ -125,7 +125,7 @@ export {
 export {
   assertHostExtensionJsonValue,
   HOST_EXTENSION_TAB_IMAGE_MAX_BYTES,
+  inlineContributionIcon,
   parseHostExtensionTabRuntimeIcon,
 } from "./extension-tab-values.js";
-export { collectAutomationTriggerContributions } from "./automation-triggers.js";
 export type { MarketplaceExtensionEntry } from "@spiritagent/extension-toolkit";

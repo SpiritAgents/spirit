@@ -29,6 +29,14 @@ async function installAction({
 }: { mainCode?: string; authorizationSlots?: string[]; origins?: string[] } = {}) {
   const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
   const ui = origins && {
+    pages: [
+      {
+        id: "overview",
+        name: { message: "desktop.pages.main.name" },
+        path: "page.html",
+        icon: { type: "spirit", name: "globe" },
+      },
+    ],
     tabs: [
       {
         id: "notes",
@@ -158,6 +166,62 @@ test("concurrent callers share activation and disabling cancels activation in fl
   assert.equal(values.size, 0);
 });
 
+test("re-enabling an owner isolates new pages from late events and replies", async () => {
+  const { manager, extensionId } = await installAction({
+    origins: ["https://example.test"],
+    mainCode: `export function activate(context) {
+      return {
+        async onPageRequest(request) {
+          if (request.method === "wait") await context.host.wait();
+          context.host.pages.emit("changed", request.method);
+          request.host.pages.emit("refreshed", request.method);
+          return request.method;
+        }
+      };
+    }`,
+  });
+  const { wait, entered, release } = createExecutionGate();
+  const events: string[] = [];
+  const request = {
+    kind: "page" as const,
+    extensionId,
+    contributionId: "overview",
+    instanceId: "old",
+    context: { workspaceRoot: "/workspace", sessionKey: "session", branch: "main" },
+    host: {
+      wait,
+      pages: { emit: (event: string, value: string) => events.push(`${event}:${value}`) },
+    },
+  };
+  const pending = manager.invokePageRequest({ ...request, method: "wait" });
+  await entered;
+  await manager.setEnabled(extensionId, false);
+  await manager.setEnabled(extensionId, true);
+  assert.equal(
+    await manager.invokePageRequest({ ...request, instanceId: "new", method: "read" }),
+    "read",
+  );
+  release();
+  await assert.rejects(pending, /abort/i);
+  assert.deepEqual(events, ["changed:read", "refreshed:read"]);
+});
+
+test("actions without UI permissions cannot emit page events", async () => {
+  const { manager, extensionId } = await installAction({
+    mainCode: `export function activate() {
+      return { actions: { authorize({ host }) { host.pages.emit("update"); } } };
+    }`,
+  });
+  await assert.rejects(
+    manager.invokeAction({
+      extensionId,
+      actionId: "authorize",
+      host: { pages: { emit: () => assert.fail("An undeclared capability reached the host") } },
+    }),
+    /"ui" capability/,
+  );
+});
+
 const pageModule = `export function activate() {
   const handler = async (request) => ({
     context: request.context,
@@ -166,6 +230,7 @@ const pageModule = `export function activate() {
     host: request.host.boundExtensionId,
   });
   return {
+    onPageRequest: handler,
     onTabRequest: handler,
     onViewRequest: handler,
     onOpenLink(request) { request.host.opened(request.url); return true; },
@@ -192,13 +257,11 @@ test("page and link handlers receive scoped backend services and declared origin
     host,
   };
   for (const [kind, id] of [
+    ["page", "overview"],
     ["tab", "notes"],
     ["view", "authorize"],
   ] as const) {
-    const result =
-      kind === "tab"
-        ? await manager.invokeTabRequest({ ...request, contributionId: id })
-        : await manager.invokeViewRequest({ ...request, contributionId: id });
+    const result = await manager.invokePageRequest({ ...request, kind, contributionId: id });
     assert.deepEqual(result, {
       context,
       hasSecret: false,
@@ -206,6 +269,10 @@ test("page and link handlers receive scoped backend services and declared origin
       host: extensionId,
     });
   }
+  await assert.rejects(
+    manager.invokePageRequest({ ...request, kind: "page", contributionId: "notes" }),
+    /does not declare the page/,
+  );
   assert.equal(
     await manager.openLink({
       extensionId,

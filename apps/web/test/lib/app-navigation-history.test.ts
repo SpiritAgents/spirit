@@ -16,11 +16,13 @@ import {
 const convA: AppNavigationHistoryEntry = { surface: "conversation", sessionId: "session-a" };
 const convB: AppNavigationHistoryEntry = { surface: "conversation", sessionId: "session-b" };
 const convNew: AppNavigationHistoryEntry = { surface: "conversation", sessionId: null };
-const automations: AppNavigationHistoryEntry = { surface: "automations" };
-const automationDetail1: AppNavigationHistoryEntry = {
-  surface: "automation-detail",
-  automationId: "auto-1",
+const pageRoot: AppNavigationHistoryEntry = {
+  surface: "extension-page",
+  extensionId: "demo/notes",
+  contributionId: "notes",
+  route: "",
 };
+const pageDetail: AppNavigationHistoryEntry = { ...pageRoot, route: "note-1" };
 const marketplaceList: AppNavigationHistoryEntry = { surface: "marketplace", extensionId: null };
 const marketplaceDetail1: AppNavigationHistoryEntry = {
   surface: "marketplace",
@@ -55,8 +57,8 @@ describe("app-navigation-history", () => {
     });
     expect(deduped).toBe(state);
 
-    state = pushNavigationHistory(state, automations);
-    state = pushNavigationHistory(state, automationDetail1);
+    state = pushNavigationHistory(state, pageRoot);
+    state = pushNavigationHistory(state, pageDetail);
     state = pushNavigationHistory(state, marketplaceList);
     state = pushNavigationHistory(state, marketplaceDetail1);
     state = pushNavigationHistory(state, settingsModels);
@@ -131,12 +133,12 @@ describe("app-navigation-history", () => {
   test("pruning an entry before the current index preserves the current target", () => {
     let state = createEmptyNavigationHistory();
     state = pushNavigationHistory(state, convA);
-    state = pushNavigationHistory(state, automationDetail1);
+    state = pushNavigationHistory(state, pageDetail);
     state = pushNavigationHistory(state, settingsModels);
 
     const pruned = pruneNavigationHistory(
       state,
-      (entry) => entry.surface !== "automation-detail" || entry.automationId !== "auto-1",
+      (entry) => entry.surface !== "extension-page" || entry.route !== "note-1",
     );
     expect(pruned.entries).toEqual([convA, settingsModels]);
     expect(pruned.index).toBe(1);

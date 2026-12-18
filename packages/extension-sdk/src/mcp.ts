@@ -3,6 +3,48 @@ import type { SpiritSessionKind } from "./contracts.js";
 /** MCP capability and `_meta` key used by Spirit to forward caller session context to extension MCP servers. */
 export const SPIRIT_SESSION_KEY = "spirit/session" as const;
 
+/** Optional tool-list metadata for a native, phase-aware progress summary. */
+export const SPIRIT_TOOL_CARD_KEY = "spirit/toolCard" as const;
+
+export type SpiritMcpToolCardPart =
+  | string
+  | {
+      /** Dot-separated path in the tool's input arguments. */
+      argument: string;
+      /** Left-pad a non-negative integer with zeros to 1–8 digits. */
+      minimumDigits?: number;
+      labels?: never;
+    }
+  | {
+      argument: string;
+      /** Display a localized label for a zero-based integer index. */
+      labels: readonly string[];
+      minimumDigits?: never;
+    };
+
+export interface SpiritMcpToolCardDetail {
+  when?: { argument: string; equals: string | number | boolean };
+  parts: readonly SpiritMcpToolCardPart[];
+}
+
+/**
+ * A tool hosted by an extension may declare this on its own tools/list entry.
+ * The host reads only the invocation's input locally. This cannot change
+ * authorization, tool identity, expansion, or what the model sees.
+ */
+export interface SpiritMcpToolCard {
+  action: "create" | "edit" | "delete";
+  /** First line of the first non-empty string, up to 80 characters. A missing title keeps the standard MCP summary. */
+  titleArguments: readonly string[];
+  /** First matching detail whose parts can all be displayed, up to 160 characters. */
+  details?: readonly SpiritMcpToolCardDetail[];
+  /** Up to 16 variants keyed by Spirit UI locale. The renderer selects from
+   * resolved text at display time, including when reopening a saved session. */
+  localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>;
+  /** Dot-separated path in a successful result's structuredContent, used if no input detail matched. */
+  resultDetail?: string;
+}
+
 /** MCP capability and `_meta` key used by Spirit for extension-controlled tool approval prompts and session grants. */
 export const SPIRIT_ACCESS_KEY = "spirit/access" as const;
 
@@ -88,6 +130,18 @@ export interface SpiritMcpAccessResolveParams {
   _meta?: Record<string, unknown>;
 }
 
+/**
+ * Reads the opaque token returned by this server during access resolution.
+ * A call that did not require a preview, such as an approval bypass, has no token.
+ */
+export function readSpiritApprovalToken(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return undefined;
+  const access = (meta as Record<string, unknown>)[SPIRIT_ACCESS_KEY];
+  if (!access || typeof access !== "object" || Array.isArray(access)) return undefined;
+  const token = (access as Record<string, unknown>).approvalToken;
+  return typeof token === "string" && token.trim() ? token : undefined;
+}
+
 export type SpiritMcpAccessResolveResult =
   | {
       /** Skip approval and allow the call immediately (for example when the operation is a no-op). */
@@ -99,4 +153,14 @@ export type SpiritMcpAccessResolveResult =
       title: string;
       /** Optional localized secondary detail body shown beneath the title. */
       body?: string;
+      /** Approval level the new resource will use. This is display metadata only. */
+      requestedApprovalLevel?: "default" | "bypass-approval";
+      /** Concise localized text for system notifications, where the detail may be too long. */
+      notificationBody?: string;
+      /**
+       * Opaque, non-empty value echoed only to this server on the corresponding
+       * tools/call in _meta["spirit/access"].approvalToken. Check it before
+       * applying changes that depend on mutable state shown during approval.
+       */
+      approvalToken?: string;
     };

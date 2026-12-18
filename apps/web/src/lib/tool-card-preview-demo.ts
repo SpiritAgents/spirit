@@ -188,29 +188,6 @@ const DEMO_APPLY_PATCH_AFTER = `      <div
         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >`;
 
-const DEMO_AUTOMATION_TITLE = "Nightly Session Sweep";
-
-const DEMO_AUTOMATION_OVERVIEW = "Archive sessions that have been idle for over a week.";
-
-const DEMO_AUTOMATION_TRIGGER = {
-  kind: "time",
-  schedule: { kind: "daily", hour: 9, minute: 0 },
-};
-
-const DEMO_AUTOMATION_ARGS = {
-  title: DEMO_AUTOMATION_TITLE,
-  overview: DEMO_AUTOMATION_OVERVIEW,
-  trigger: DEMO_AUTOMATION_TRIGGER,
-  approval_level: "default",
-};
-
-const DEMO_AUTOMATION_OUTPUT = `[automation]
-action: create_automation
-id: auto-demo-nightly-sweep
-title: ${DEMO_AUTOMATION_TITLE}
-trigger: Daily 09:00
-workspace: /workspace/demo-project`;
-
 const DEMO_MCP_GATEWAY_ARGS = {
   provider: "mcp",
   server: "notes",
@@ -412,15 +389,6 @@ export function buildToolCardPreviewDemoTools(): ToolBlockSnapshot[] {
         after: DEMO_PATCH_MULTI_HUNK_MODIFIED,
       },
       outputExcerpt: `[write]\naction: apply_patch\noperation: update_file\npath: ${TOOL_CARD_PREVIEW_DEMO_WORKSPACE}/${DEMO_APPLY_PATCH_MULTI_HUNK_PATH}\nold_chars: 480\nnew_chars: 500`,
-    },
-    {
-      toolCallId: "demo-create-automation",
-      toolName: "create_automation",
-      phase: "succeeded",
-      headline: "Created",
-      detailLines: [],
-      argsExcerpt: JSON.stringify(DEMO_AUTOMATION_ARGS),
-      outputExcerpt: DEMO_AUTOMATION_OUTPUT,
     },
     {
       toolCallId: "demo-mcp",

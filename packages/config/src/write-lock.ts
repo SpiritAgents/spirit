@@ -18,6 +18,8 @@ export interface FileWriteLockOptions {
   timeoutMessage?: string;
 }
 
+class FileLockBusyError extends Error {}
+
 interface LockOwner {
   path: string;
   token: string;
@@ -60,6 +62,26 @@ export async function withFileWriteLock<T>(
   }
 }
 
+/**
+ * Claim a long-lived resource without blocking another client. A live owner
+ * retains its lease regardless of age. Only an abandoned partial write may
+ * expire before the owner metadata can be checked.
+ */
+export async function tryAcquireFileLease(
+  lockPath: string,
+): Promise<(() => Promise<void>) | undefined> {
+  await mkdir(path.dirname(lockPath), { recursive: true });
+  let owner: LockOwner;
+  try {
+    owner = await acquireFileWriteLock(lockPath, true, { timeoutMs: 0 }, true);
+  } catch (error) {
+    if (error instanceof FileLockBusyError) return undefined;
+    throw error;
+  }
+  let release: Promise<void> | undefined;
+  return () => (release ??= releaseFileWriteLock(owner));
+}
+
 /** Cross-process lock shared by Node and Rust writers of config.json. */
 export async function withSpiritConfigWriteLock<T>(
   spiritDataDir: string,
@@ -76,6 +98,7 @@ async function acquireFileWriteLock(
   lockPath: string,
   allowRecovery: boolean,
   options: FileWriteLockOptions,
+  lease = false,
 ): Promise<LockOwner> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
   const staleMs = options.staleMs ?? DEFAULT_STALE_LOCK_MS;
@@ -93,7 +116,7 @@ async function acquireFileWriteLock(
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;
       }
-      const inspection = await inspectLockState(lockPath, staleMs);
+      const inspection = await inspectLockState(lockPath, staleMs, lease);
       if (inspection.state === "missing") {
         // Lock was released between open() and stat()/readFile(); retry without unlinking a
         // lock file that another writer may have already acquired in the meantime.
@@ -106,7 +129,7 @@ async function acquireFileWriteLock(
         }
         const recovery = await acquireFileWriteLock(`${lockPath}.recovery`, false, options);
         try {
-          const latest = await inspectLockState(lockPath, staleMs);
+          const latest = await inspectLockState(lockPath, staleMs, lease);
           if (latest.state === "stale" && (await isLockOwner(recovery))) {
             removeStaleLockIfUnchanged(lockPath, latest.snapshot);
           }
@@ -116,7 +139,7 @@ async function acquireFileWriteLock(
         continue;
       }
       if (Date.now() >= deadline) {
-        throw new Error(timeoutMessage);
+        throw new FileLockBusyError(timeoutMessage);
       }
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
       continue;
@@ -137,7 +160,11 @@ async function acquireFileWriteLock(
   }
 }
 
-async function inspectLockState(lockPath: string, staleMs: number): Promise<LockInspection> {
+async function inspectLockState(
+  lockPath: string,
+  staleMs: number,
+  lease: boolean,
+): Promise<LockInspection> {
   let info: Awaited<ReturnType<typeof stat>>;
   try {
     info = await stat(lockPath);
@@ -173,18 +200,18 @@ async function inspectLockState(lockPath: string, staleMs: number): Promise<Lock
 
   if (owner.pid) {
     if (owner.pid === process.pid) {
+      if (lease) return activeResult;
       return !owner.token || !activeLockTokens.has(owner.token) ? staleResult : activeResult;
     }
     try {
       process.kill(owner.pid, 0);
-      return Date.now() - info.mtimeMs > staleMs ? staleResult : activeResult;
     } catch (error) {
       // EPERM means the process exists under another user; only ESRCH confirms it is gone.
       if ((error as NodeJS.ErrnoException).code === "ESRCH") {
         return staleResult;
       }
-      return Date.now() - info.mtimeMs > staleMs ? staleResult : activeResult;
     }
+    return !lease && Date.now() - info.mtimeMs > staleMs ? staleResult : activeResult;
   }
 
   return Date.now() - info.mtimeMs > staleMs ? staleResult : activeResult;

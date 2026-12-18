@@ -156,8 +156,10 @@ export async function gateToolCall<ToolRequest>(
   const effectiveToolInput = postHookToolInputFromPreGate(preGate, call.argumentsJson);
 
   let authorization: AuthorizationDecision;
+  let gateResolution;
   try {
     authorization = await toolExecutor.authorize(request);
+    gateResolution = await resolveDescribedApprovalGate(toolExecutor, preGate, authorization);
   } catch (error) {
     return {
       kind: "denied",
@@ -187,7 +189,6 @@ export async function gateToolCall<ToolRequest>(
     };
   }
 
-  const gateResolution = await resolveDescribedApprovalGate(toolExecutor, preGate, authorization);
   if (gateResolution?.kind === "denied") {
     return {
       kind: "denied",

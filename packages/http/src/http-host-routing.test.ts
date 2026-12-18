@@ -30,7 +30,6 @@ describe("HTTP route dispatch and payload validation", () => {
     },
     async invokeHostCommand(command, payload) {
       dispatched.push({ command, payload });
-      if (command === "getAutomation") return undefined;
       return { ok: true };
     },
     logger: { log() {}, error() {} },
@@ -57,15 +56,12 @@ describe("HTTP route dispatch and payload validation", () => {
     });
   }
 
-  it("distinguishes unknown paths from methods disallowed on static and dynamic routes", async () => {
+  it("distinguishes unknown paths from methods disallowed on registered routes", async () => {
     for (const [path, method, allow] of [
       ["does-not-exist", "GET"],
-      ["automations/auto-1/unknown", "POST"],
       ["health", "POST", "GET"],
       ["bootstrap", "GET", "POST"],
       ["events", "POST", "GET"],
-      ["automations/auto-1", "DELETE", "GET, POST"],
-      ["automations/auto-1/delete", "GET", "POST"],
     ]) {
       const response = await fetch(`${baseUrl}/api/${path}`, { method, headers });
       expect(response.status, path).toBe(allow ? 405 : 404);
@@ -74,14 +70,13 @@ describe("HTTP route dispatch and payload validation", () => {
     expect(dispatched).toEqual([]);
   });
 
-  it("rejects malformed paths, JSON and command payloads before dispatch", async () => {
+  it("rejects malformed JSON and command payloads before dispatch", async () => {
     const badJson = await fetch(`${baseUrl}/api/sessions/delete`, {
       method: "POST",
       headers,
       body: "{not-valid-json",
     });
     expect(badJson.status).toBe(400);
-    expect((await fetch(`${baseUrl}/api/automations/%E0%A4%A`, { headers })).status).toBe(400);
     for (const [path, body] of [
       ["bootstrap", ["unexpected"]],
       ["sessions/delete", {}],
@@ -97,14 +92,10 @@ describe("HTTP route dispatch and payload validation", () => {
     expect(dispatched).toEqual([]);
   });
 
-  it("normalizes session, workspace and automation requests and returns null for missing items", async () => {
+  it("normalizes session and workspace requests", async () => {
     const health = await fetch(`${baseUrl}/api/health`, { headers });
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true });
-    const missing = await fetch(`${baseUrl}/api/automations/missing`, { headers });
-    expect(missing.status).toBe(200);
-    expect(await missing.json()).toBeNull();
-
     const modelRef = { providerId: "provider-a", name: "model-1" };
     const config = { activeModel: modelRef };
     const split = { sessionId: "sess-1", modelRef };
@@ -116,10 +107,8 @@ describe("HTTP route dispatch and payload validation", () => {
     expect((await post("sessions/split/model", split)).status).toBe(200);
     expect((await post("submit", { ...turn, sessionId: "  sess-1  " })).status).toBe(200);
     expect((await post("git/checkout", { branch: "feature/demo" })).status).toBe(200);
-    expect((await post("automations/auto%2F1/enabled", { enabled: true })).status).toBe(200);
     expect((await post("workspace/explorer", { relativePath: "" })).status).toBe(200);
     expect(dispatched).toEqual([
-      { command: "getAutomation", payload: { automationId: "missing" } },
       { command: "updateConfig", payload: { request: config } },
       { command: "switchPaneModel", payload: { request: split } },
       { command: "submitUserTurn", payload: { ...turn, sessionId: "sess-1" } },
@@ -127,7 +116,6 @@ describe("HTTP route dispatch and payload validation", () => {
         command: "checkoutGitBranch",
         payload: { branch: "feature/demo", discardLocalChanges: false },
       },
-      { command: "setAutomationEnabled", payload: { automationId: "auto/1", enabled: true } },
       { command: "listWorkspaceExplorerChildren", payload: { relativePath: "" } },
     ]);
   });
@@ -215,13 +203,15 @@ describe("HTTP route dispatch and payload validation", () => {
     const action = { id: extensionId, actionId: "auth.start", params: { scope: "repo" } };
     const view = {
       extensionId,
-      viewId: "setup",
-      requestId: "req-1",
+      kind: "view",
+      contributionId: "setup",
+      instanceId: "req-1",
       method: "state.get",
       params: { page: 1 },
     };
     const tab = {
       extensionId,
+      kind: "tab",
       contributionId: "notes",
       instanceId: "tab-1",
       method: "notes.list",
@@ -236,8 +226,18 @@ describe("HTTP route dispatch and payload validation", () => {
     const tabs = { expectedRevision: 3, tabs: [], activeTabId: "" };
     const reply = { requestId: "host-req-1", ok: true, result: { response: 0 } };
     expect((await post("extensions/action", action)).status).toBe(200);
-    expect((await post("extensions/view-request", view)).status).toBe(200);
-    expect((await post("extensions/tab-request", tab)).status).toBe(200);
+    const page = { ...tab, kind: "page", instanceId: "page-1", viewingSessionId: "session-b" };
+    expect((await post("extensions/page-request", { ...page, kind: "unknown" })).status).toBe(400);
+    expect((await post("extensions/page-request", { ...page, viewingSessionId: " " })).status).toBe(
+      400,
+    );
+    expect((await post("extensions/page-request", page)).status).toBe(200);
+    expect(
+      (await post("extensions/page-request", { ...view, viewingSessionId: "session-b" })).status,
+    ).toBe(200);
+    expect(
+      (await post("extensions/page-request", { ...tab, viewingSessionId: "session-b" })).status,
+    ).toBe(200);
     expect((await post("extensions/tab-chrome", chrome)).status).toBe(200);
     expect((await post("extensions/open-link", link)).status).toBe(200);
     expect((await fetch(`${baseUrl}/api/workspace/tool-tabs`, { headers })).status).toBe(200);
@@ -245,8 +245,9 @@ describe("HTTP route dispatch and payload validation", () => {
     expect((await post("extensions/host-reply", reply)).status).toBe(200);
     expect(dispatched).toEqual([
       { command: "invokeExtensionAction", payload: { request: action } },
-      { command: "invokeExtensionViewRequest", payload: { windowId: "web", ...view } },
-      { command: "invokeExtensionTabRequest", payload: { windowId: "web", ...tab } },
+      { command: "invokeExtensionPageRequest", payload: { windowId: "web", ...page } },
+      { command: "invokeExtensionPageRequest", payload: { windowId: "web", ...view } },
+      { command: "invokeExtensionPageRequest", payload: { windowId: "web", ...tab } },
       { command: "setExtensionTabChrome", payload: { windowId: "web", ...chrome } },
       { command: "openExtensionLink", payload: { windowId: "web", ...link } },
       { command: "getWorkspaceToolTabs", payload: { windowId: "web" } },

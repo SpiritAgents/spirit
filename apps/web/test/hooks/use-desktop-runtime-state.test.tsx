@@ -125,7 +125,6 @@ function createMockHostApi(
     listSessions: vi.fn(async () => [] as SessionListItem[]),
     providerListCatalog: vi.fn(async () => ({ providers: [] })),
     providerListInstances: vi.fn(async () => ({ instances: [] })),
-    listAutomations: vi.fn(async () => []),
     listTasks: vi.fn(async () => []),
     listTaskMenuItems: vi.fn(async () => []),
     consumeFolderOpenTaskTriggers: vi.fn(async () => []),
@@ -148,7 +147,6 @@ function createMockHostApi(
         };
       },
     ),
-    subscribeAutomationsUpdates: vi.fn(() => () => {}),
     subscribeEventStreamHealth: vi.fn((cb: (healthy: boolean) => void) => {
       cb(true);
       return () => {};
@@ -508,6 +506,51 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       await paneSyncPromise;
     });
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+  });
+
+  test("keeps a newly opened Web Host session active when an earlier submit completes", async () => {
+    const { api } = createMockHostApi("web", makeSnapshot({ sessionId: "session-a" }));
+    const first = Promise.withResolvers<DesktopSnapshot>();
+    const second = Promise.withResolvers<DesktopSnapshot>();
+    api.submitUserTurn = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "session-b" }));
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    let sendA!: Promise<boolean>;
+    let sendB!: Promise<boolean>;
+    act(() => {
+      sendA = harness.runtime.sendMessage({ text: "First" });
+    });
+    await act(async () => {
+      await harness.runtime.openSession("session-b");
+    });
+    act(() => {
+      sendB = harness.runtime.sendMessage({ text: "Second" });
+      harness.runtime.setComposerFromPlain("Follow-up");
+    });
+    await act(async () => {
+      first.resolve(makeSnapshot({ sessionId: "session-a", revision: 99 }));
+      expect(await sendA).toBe(true);
+    });
+
+    expect(getWebClientViewingSessionId()).toBe("session-b");
+    expect(harness.runtime.viewingSessionId).toBe("session-b");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-b");
+    expect(harness.runtime.paneSendBusySessionId).toBe("session-b");
+    expect(harness.runtime.composer).toBe("Follow-up");
+
+    await act(async () => {
+      second.resolve(makeSnapshot({ sessionId: "session-b", revision: 2 }));
+      expect(await sendB).toBe(true);
+    });
+    expect(harness.runtime.paneSendBusySessionId).toBeNull();
+    expect(harness.runtime.snapshot?.conversation.revision).toBe(2);
   });
 
   test("syncs remote Web Host viewingSessionId on forkSession and deleteSession", async () => {

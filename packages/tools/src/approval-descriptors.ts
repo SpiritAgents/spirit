@@ -3,7 +3,6 @@ import path from "node:path";
 
 import {
   APPLY_PATCH_HOST_TOOL_NAME,
-  type JsonValue,
   type PermissionMemoryTarget,
   type ToolApprovalFileDiffPreview,
   type ToolApprovalRequest,
@@ -13,7 +12,6 @@ import type {
   HostAuthorizationDecision,
   HostToolRequest,
 } from "@spiritagent/api/tools";
-import { CREATE_AUTOMATION_TOOL_NAME } from "@spiritagent/automations/automation-host-tool";
 import type { PermissionConfig } from "@spiritagent/config";
 import { sessionFilesRoot, webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import {
@@ -37,7 +35,6 @@ import {
   isWithinRoot,
 } from "@spiritagent/workspace/path-containment";
 
-import { resolveAutomationTrigger } from "./automation-tool.js";
 import {
   classifyCanonicalSpiritDataWritePath,
   resolveExistingAbsoluteDirectory,
@@ -175,11 +172,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
         return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
           this.describeCreateFileApproval(request),
         );
-      case CREATE_AUTOMATION_TOOL_NAME:
-        return {
-          kind: "need-approval",
-          approval: await this.describeCreateAutomationApproval(request),
-        };
       case "edit_file":
         return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
           this.describeEditFileApproval(request),
@@ -230,8 +222,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
           return this.describeDeleteFileApproval(request);
         case APPLY_PATCH_HOST_TOOL_NAME:
           return this.describeApplyPatchApproval(request);
-        case CREATE_AUTOMATION_TOOL_NAME:
-          return await this.describeCreateAutomationApproval(request);
         default:
           return undefined;
       }
@@ -339,20 +329,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       path: request.path,
       contentChars: [...request.content].length,
       ...(fileDiffPreview ? { fileDiffPreview } : {}),
-    };
-  }
-
-  private async describeCreateAutomationApproval(
-    request: Extract<HostToolRequest<QuestionSpec>, { name: typeof CREATE_AUTOMATION_TOOL_NAME }>,
-  ): Promise<ToolApprovalRequest> {
-    const trigger = await resolveAutomationTrigger(this.ctx, request.trigger);
-    return {
-      kind: "create_automation",
-      title: request.title,
-      trigger: trigger as JsonValue,
-      approvalLevel: request.approval_level,
-      overview: request.overview,
-      overviewChars: [...request.overview].length,
     };
   }
 

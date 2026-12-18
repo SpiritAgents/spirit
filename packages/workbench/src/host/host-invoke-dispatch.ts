@@ -93,24 +93,6 @@ export interface HostCommandDelegate {
   continueAssistantCompletion(messageId: number): Promise<unknown>;
   poll(request?: import("@spiritagent/api/types").PollRequest): Promise<unknown>;
   listDreamsOverview(): Promise<unknown>;
-  resolveAutomationTriggerMenu(
-    request: CommandPayloads["resolveAutomationTriggerMenu"]["request"],
-  ): Promise<unknown>;
-  cancelAutomationTriggerMenu(
-    request: CommandPayloads["cancelAutomationTriggerMenu"]["request"],
-  ): Promise<unknown>;
-  validateAutomationTrigger(
-    request: CommandPayloads["validateAutomationTrigger"]["request"],
-  ): Promise<unknown>;
-  listAutomations(): Promise<unknown>;
-  getAutomation(automationId: string): Promise<unknown>;
-  createAutomation(request: CommandPayloads["createAutomation"]["request"]): Promise<unknown>;
-  updateAutomation(
-    automationId: string,
-    patch: CommandPayloads["updateAutomation"]["patch"],
-  ): Promise<unknown>;
-  deleteAutomation(automationId: string): Promise<unknown>;
-  setAutomationEnabled(automationId: string, enabled: boolean): Promise<unknown>;
   listTaskMenuItems(): Promise<unknown>;
   resolveTaskForRun(key: string): Promise<unknown>;
   resolveTaskByLabel(label: string): Promise<unknown>;
@@ -133,13 +115,10 @@ export interface HostCommandDelegate {
   ): Promise<unknown>;
   getWorkspaceToolTabs(windowId: string): Promise<unknown>;
   syncWorkspaceToolTabs(request: CommandPayloads["syncWorkspaceToolTabs"]): Promise<unknown>;
-  invokeExtensionViewRequest(
-    request: CommandPayloads["invokeExtensionViewRequest"],
+  invokeExtensionPageRequest(
+    request: CommandPayloads["invokeExtensionPageRequest"],
   ): Promise<unknown>;
   openExtensionLink(request: CommandPayloads["openExtensionLink"]): Promise<boolean>;
-  invokeExtensionTabRequest(
-    request: CommandPayloads["invokeExtensionTabRequest"],
-  ): Promise<unknown>;
   updateExtensionTab(request: CommandPayloads["setExtensionTabChrome"]): Promise<unknown>;
   resetSession(payload?: CommandPayloads["resetSession"]): Promise<unknown>;
   listSessions(): Promise<unknown>;
@@ -307,17 +286,6 @@ const hostCommandDispatch = {
     host.continueAssistantCompletion(payload.messageId),
   poll: (host, payload) => host.poll(payload),
   listDreamsOverview: (host) => host.listDreamsOverview(),
-  resolveAutomationTriggerMenu: (host, payload) =>
-    host.resolveAutomationTriggerMenu(payload.request),
-  cancelAutomationTriggerMenu: (host, payload) => host.cancelAutomationTriggerMenu(payload.request),
-  validateAutomationTrigger: (host, payload) => host.validateAutomationTrigger(payload.request),
-  listAutomations: (host) => host.listAutomations(),
-  getAutomation: (host, payload) => host.getAutomation(payload.automationId),
-  createAutomation: (host, payload) => host.createAutomation(payload.request),
-  updateAutomation: (host, payload) => host.updateAutomation(payload.automationId, payload.patch),
-  deleteAutomation: (host, payload) => host.deleteAutomation(payload.automationId),
-  setAutomationEnabled: (host, payload) =>
-    host.setAutomationEnabled(payload.automationId, payload.enabled),
   listTaskMenuItems: (host) => host.listTaskMenuItems(),
   resolveTaskForRun: (host, payload) => host.resolveTaskForRun(payload.key),
   resolveTaskByLabel: (host, payload) => host.resolveTaskByLabel(payload.label),
@@ -331,9 +299,8 @@ const hostCommandDispatch = {
   replyExtensionHostRequest: (host, payload) => host.replyExtensionHostRequest(payload.request),
   getWorkspaceToolTabs: (host, payload) => host.getWorkspaceToolTabs(payload.windowId),
   syncWorkspaceToolTabs: (host, payload) => host.syncWorkspaceToolTabs(payload),
-  invokeExtensionViewRequest: (host, payload) => host.invokeExtensionViewRequest(payload),
+  invokeExtensionPageRequest: (host, payload) => host.invokeExtensionPageRequest(payload),
   openExtensionLink: (host, payload) => host.openExtensionLink(payload),
-  invokeExtensionTabRequest: (host, payload) => host.invokeExtensionTabRequest(payload),
   setExtensionTabChrome: (host, payload) => host.updateExtensionTab(payload),
   resetSession: (host, payload) =>
     host.resetSession(

@@ -64,7 +64,7 @@ or extension return values.
 | `tools`           | Built-in tool parsing, authorization, execution, search, web fetch, output archives, and generated-resource support                                                                                                                                                                                                                                                           |
 | `workspace`       | Git, worktrees, files, references, ignore handling, media, apply-diff, and rewind file restoration                                                                                                                                                                                                                                                                            |
 | `sessions`        | The session store (SQLite), transcripts, leases, background tasks, TODOs, fork/rewind, and the Workbench session presentation                                                                                                                                                                                                                                                 |
-| `automations`     | Automation and Dream definitions, persistence, scheduling, retention, progress, and logs                                                                                                                                                                                                                                                                                      |
+| `automations`     | Automation definitions, triggers, persistence, and due-time calculation. Dream definitions, persistence, scheduling, retention, progress, and logs                                                                                                                                                                                                                            |
 | `extensions`      | Single-tree `<dataDir>/extensions/` installation, marketplaces, lifecycle, Daemon extension runtime, and contribution collection (`providers`, `ui`, `mcp`, `authorizations`, etc.)                                                                                                                                                                                           |
 
 Domain packages implement Host contracts; they do not redefine model-visible
@@ -125,11 +125,18 @@ code completion, auto-approval review, dreams, direct-media generation,
 catalog refreshes, provider connect/authorization orchestration, approvals,
 client authentication, WebSocket/JSON-RPC transport, and the instance registry.
 
-Extension host APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`,
-`automationTriggers.*`) are dispatched from the Daemon via capability-routed
-reverse RPC to the requesting attached UI client (Desktop or Web Host), without
-branching on client kind. `webViews.*` is the sole physically Electron-only
-host API; every other host API must work on both Desktop and Web Host.
+The Daemon runs extension backends, contribution points, versioned exports,
+and shared host APIs (workspaces, sessions, models, storage, and background
+turns) without requiring an attached UI. Extensions own their scheduling and
+trigger policies. They can keep the Daemon alive while background work is due
+and release it when idle. Optional API bindings can disappear and return
+without stopping unrelated consumer features.
+
+Interactive extension APIs (`ui.open`, `tabs.*`, `showMessageBox`, and
+`openExternal`) use capability-routed reverse RPC to an attached UI client.
+Page events broadcast to attached UI clients. Native notifications are
+best-effort and return `false` when no capable client can show one.
+`webViews.*` requires Electron. The Daemon never branches on client kind.
 
 Daemon RPC names and HTTP command names are internal, evolvable contracts during
 early development. Rename or reshape them together with their callers whenever a
@@ -147,11 +154,11 @@ error in `error.data.domainError`. Unknown system errors remain system errors.
   UI asset serving from `<dataDir>/extensions/` (in opaque-origin
   `sandbox="allow-scripts"` iframes without `allow-same-origin`, with strict
   path-escape checks and authenticated scoped grants), Daemon forwarding for
-  extension views/tabs/actions, and connection lifecycle adapters without
+  extension pages, views, tabs, and actions, and connection lifecycle adapters without
   owning product state.
 - `apps/web` is the shared renderer and static application used by both
   Desktop and Web Host with first-class extension UI parity (generic
-  `connectForm` rendering, `setupView`, inline SVG provider icons). It uses
+  sidebar pages, `connectForm` rendering, `setupView`, inline SVG provider icons). It uses
   `api` and explicitly approved browser-safe domain subpaths. Provider presets,
   catalog modules, Node builtins, keyrings, filesystem services, and process
   execution must not enter the renderer bundle.

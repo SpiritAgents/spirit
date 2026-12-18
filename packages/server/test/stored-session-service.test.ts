@@ -92,6 +92,41 @@ test("lists a draft after its first turn, exports it offline and reopens it once
   assert.deepEqual(await call("session.listStored"), []);
 });
 
+test("replays only journal entries after a timeline saved before acknowledgement", async () => {
+  const { dataDir, workspaceRoot, manager, call, turn } = await fixture();
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  await turn(sessionId, { text: "First" });
+  await manager.closeSession(sessionId);
+  const store = openSessionStore(dataDir);
+  const first = store.readPresentation(sessionId).entries.find((entry) => entry.kind === "user");
+  assert.ok(first);
+  store.replaceTimeline(
+    sessionId,
+    [
+      {
+        turnId: 1,
+        createdOrder: 0,
+        userRow: {
+          turnId: 1,
+          rowId: 1,
+          messageId: 1,
+          createdOrder: 0,
+          kind: "user",
+          content: "First",
+        },
+        segments: [],
+      },
+    ],
+    { presentationSequence: first.sequence },
+  );
+
+  const document = await call<StoredSessionDocument>("session.loadStored", { sessionId });
+  assert.deepEqual(
+    document.projectedMessages?.map((message) => message.content),
+    ["First", "Reply."],
+  );
+});
+
 test("imports a session under a given ID with its kind and client state", async () => {
   const { dataDir, workspaceRoot, call } = await fixture();
   const sessionId = randomUUID();

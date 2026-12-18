@@ -64,12 +64,12 @@ export function PendingApprovalCard({
   const shellCommand = pendingApproval.shellCommand?.trim() || undefined;
   const mcpToolCallArgumentsJson = pendingApproval.mcpToolCallArgumentsJson?.trim() || undefined;
   const guidanceSendDisabled = approveBusy || approvalGuidance.trim().length === 0;
-  const automationApprovalLevel = pendingApproval.automationApprovalLevel;
-  const AutomationLevelIcon = automationApprovalLevel
-    ? APPROVAL_LEVEL_ICONS[automationApprovalLevel]
+  const requestedApprovalLevel = pendingApproval.requestedApprovalLevel;
+  const RequestedLevelIcon = requestedApprovalLevel
+    ? APPROVAL_LEVEL_ICONS[requestedApprovalLevel]
     : ShieldCheck;
-  const automationLevelLabel =
-    automationApprovalLevel === "bypass-approval"
+  const requestedLevelLabel =
+    requestedApprovalLevel === "bypass-approval"
       ? t("composer.approvalBypass")
       : t("composer.approvalDefault");
 
@@ -128,10 +128,10 @@ export function PendingApprovalCard({
         <CardTitle className="min-w-0 truncate text-sm leading-tight">
           {pendingApproval.toolName}
         </CardTitle>
-        {automationApprovalLevel === undefined && !hideReasonNotes ? (
+        {requestedApprovalLevel === undefined && !hideReasonNotes ? (
           <ApprovalReasonNotes pendingApproval={pendingApproval} />
         ) : null}
-        {automationApprovalLevel !== undefined ? (
+        {requestedApprovalLevel !== undefined ? (
           <>
             {pendingApproval.prompt.trim() ? (
               <CardDescription className="text-xs leading-relaxed text-foreground">
@@ -145,12 +145,12 @@ export function PendingApprovalCard({
             ) : null}
             {!hideReasonNotes ? <ApprovalReasonNotes pendingApproval={pendingApproval} /> : null}
             <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
-              <AutomationLevelIcon
+              <RequestedLevelIcon
                 strokeWidth={1.75}
                 className="mt-[3px] size-3 shrink-0"
                 aria-hidden
               />
-              <div className="min-w-0">{automationLevelLabel}</div>
+              <div className="min-w-0">{requestedLevelLabel}</div>
             </div>
           </>
         ) : pendingApproval.fileDiffPreviews?.length ? (
@@ -182,7 +182,7 @@ export function PendingApprovalCard({
               <JsonToolArgumentsHighlight argumentsJson={mcpToolCallArgumentsJson} />
             </div>
           </CardDescription>
-        ) : pendingApproval.prompt.trim() && !pendingApproval.hookMessage ? (
+        ) : pendingApproval.prompt.trim() ? (
           <CardDescription className="text-xs leading-normal">
             <ScrollArea
               type="always"

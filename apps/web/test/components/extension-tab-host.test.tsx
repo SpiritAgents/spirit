@@ -210,6 +210,7 @@ test("page requests are identity checked and answered on the same channel", asyn
     await Promise.resolve();
   });
   expect(onRequest).toHaveBeenCalledWith({
+    kind: "tab",
     extensionId: tab.extensionId,
     contributionId: tab.contributionId,
     instanceId: tab.instanceId,
@@ -251,6 +252,7 @@ test("backend events and teardown reach only the owning page channel", () => {
   const postMessage = vi.spyOn(iframe.contentWindow!, "postMessage");
   act(() => {
     publish?.({
+      kind: "tab",
       windowId: "main",
       extensionId: tab.extensionId,
       contributionId: tab.contributionId,

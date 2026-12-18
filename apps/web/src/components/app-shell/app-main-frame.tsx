@@ -1,7 +1,8 @@
 import { useCallback, type MutableRefObject, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 
-import { AppAutomationsSurface } from "@/components/app-shell/app-automations-surface";
+import { AppExtensionPageSurface } from "@/components/app-shell/app-extension-page-surface";
+import type { ExtensionPageTarget } from "@/lib/extension-navigation";
 import { AppConversationSurface } from "@/components/app-shell/app-conversation-surface";
 import { AppMarketplaceSurface } from "@/components/app-shell/app-marketplace-surface";
 import { AppSettingsSurface } from "@/components/app-shell/app-settings-surface";
@@ -41,6 +42,7 @@ export interface AppMainFrameProps {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   surfaceNav: ReturnType<typeof useAppSurfaceNavigation>;
+  onExtensionPageShortcut: (action: unknown) => void;
   conversation: ReturnType<typeof useConversationViewState>;
   composer: ReturnType<typeof useComposerController>;
   workspaceTools: ReturnType<typeof useWorkspaceToolsController>;
@@ -62,7 +64,7 @@ export interface AppMainFrameProps {
   onClickablePointerCursorChange: (next: boolean) => void;
   fontSmoothing: boolean;
   onFontSmoothingChange: (next: boolean) => void;
-  composerAutomationApiRef: MutableRefObject<FocusedPaneComposerControls | null>;
+  composerControlsRef: MutableRefObject<FocusedPaneComposerControls | null>;
   conversationAbortShortcutTargetRef: MutableRefObject<ConversationAbortShortcutTarget>;
   onMoveBackgroundShortcutTargetChange: (target: MoveBackgroundShortcutTarget) => void;
   registerBeginSideChat: (handler: (() => void) | null) => void;
@@ -111,6 +113,7 @@ export function AppMainFrame({
   runtime,
   snapshot,
   surfaceNav,
+  onExtensionPageShortcut,
   conversation,
   composer,
   workspaceTools,
@@ -132,7 +135,7 @@ export function AppMainFrame({
   onClickablePointerCursorChange,
   fontSmoothing,
   onFontSmoothingChange,
-  composerAutomationApiRef,
+  composerControlsRef,
   conversationAbortShortcutTargetRef,
   onMoveBackgroundShortcutTargetChange,
   registerBeginSideChat,
@@ -142,7 +145,7 @@ export function AppMainFrame({
   t,
   language,
 }: AppMainFrameProps) {
-  const { compactViewport, closeSidebar } = useThreadSidebarChrome();
+  const { compactViewport, closeSidebar, openSidebar } = useThreadSidebarChrome();
 
   const closeSidebarIfCompact = useCallback(() => {
     if (compactViewport) {
@@ -176,10 +179,14 @@ export function AppMainFrame({
     surfaceNav.handleOpenMarketplace();
   }, [closeSidebarIfCompact, surfaceNav]);
 
-  const handleSidebarOpenAutomations = useCallback(() => {
-    closeSidebarIfCompact();
-    surfaceNav.handleOpenAutomations();
-  }, [closeSidebarIfCompact, surfaceNav]);
+  const handleSidebarOpenExtensionPage = useCallback(
+    (page: ExtensionPageTarget) => {
+      if (compactViewport) closeSidebar();
+      else openSidebar();
+      surfaceNav.handleOpenExtensionPage(page);
+    },
+    [compactViewport, closeSidebar, openSidebar, surfaceNav],
+  );
 
   const handleSidebarOpenSettings = useCallback(() => {
     closeSidebarIfCompact();
@@ -232,7 +239,7 @@ export function AppMainFrame({
                 surfaceActive={conversationSurfaceActive}
                 ready={focusComposerReady}
                 focusRequestId={surfaceNav.composerFocusRequestId}
-                composerAutomationApiRef={composerAutomationApiRef}
+                composerControlsRef={composerControlsRef}
               />
               <ConversationTypingFocusRedirectBridge enabled={focusComposerEnabled} />
               <DarwinPinnedTopChrome />
@@ -250,11 +257,12 @@ export function AppMainFrame({
                   onNewThreadInWorkspace={handleSidebarNewThreadInWorkspace}
                   onSelectSession={handleSidebarSelectSession}
                   onOpenMarketplace={handleSidebarOpenMarketplace}
-                  onOpenAutomations={handleSidebarOpenAutomations}
+                  extensionPages={surfaceNav.extensionPages}
+                  onOpenExtensionPage={handleSidebarOpenExtensionPage}
                   onOpenSettings={handleSidebarOpenSettings}
                   onBackToSessions={surfaceNav.handleCloseSettings}
                   marketplaceActive={surfaceNav.marketplaceMode}
-                  automationsActive={surfaceNav.automationsMode}
+                  activeExtensionPage={surfaceNav.activePage}
                   settingsTab={surfaceNav.settingsTab}
                   extensionSettingsId={surfaceNav.extensionSettingsId}
                   extensionSettingsItems={surfaceNav.extensionSettingsItems}
@@ -293,14 +301,15 @@ export function AppMainFrame({
                     approvalPreviewDemo={approvalPreviewDemo}
                     toolCardPreviewDemo={toolCardPreviewDemo}
                   />
-                ) : surfaceNav.automationsMode ? (
-                  <AppAutomationsSurface
+                ) : surfaceNav.activePage && snapshot ? (
+                  <AppExtensionPageSurface
                     useTranslucency={useTranslucency}
                     useContentTranslucency={useContentTranslucency}
-                    isElectronShell={isElectronShell}
                     runtime={runtime}
                     snapshot={snapshot}
+                    page={surfaceNav.activePage}
                     surfaceNav={surfaceNav}
+                    onShortcut={onExtensionPageShortcut}
                   />
                 ) : surfaceNav.marketplaceMode ? (
                   <AppMarketplaceSurface

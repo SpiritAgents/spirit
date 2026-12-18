@@ -106,7 +106,7 @@ export class ConversationController {
       ...tailAccessors,
       emit: () => this.ctx.runtime.emitCapabilityTrustSnapshotUpdate(),
       apply: (waiter, decision) =>
-        this.ctx.automationsTasks.applyTasksCapabilityTrustDecision(waiter, decision),
+        this.ctx.tasks.applyTasksCapabilityTrustDecision(waiter, decision),
     });
   }
 
@@ -167,7 +167,7 @@ export class ConversationController {
       refreshTodoSnapshotForBundle: (bundle) =>
         this.ctx.runtime.refreshTodoSnapshotForBundle(bundle),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
-      startDreamCollectorIfNeeded: () => this.ctx.automationsTasks.startDreamCollectorIfNeeded(),
+      startDreamCollectorIfNeeded: () => this.ctx.tasks.startDreamCollectorIfNeeded(),
       persistSessionBundle: (bundle) => this.ctx.runtime.persistSessionBundle(bundle),
       syncSubagentToolStreamingOutput: (bundle) =>
         this.ctx.runtime.syncSubagentToolStreamingOutput(bundle),

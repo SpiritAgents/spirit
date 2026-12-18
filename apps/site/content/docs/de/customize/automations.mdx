@@ -4,18 +4,18 @@ description: Geplante Jobs (stündlich, täglich, wöchentlich) und von
   Erweiterungen bereitgestellte Ereignisauslöser wie GitHub-Aktivität.
 ---
 
-<Callout type="info">Nur Desktop.</Callout>
+Die integrierte Erweiterung **Automatisierung** (`built-in/automation`) führt Agentenaufgaben in einem Arbeitsbereich nach Zeitplan oder bei Ereignissen aus. Solange der gemeinsame Daemon läuft, prüft die Erweiterung jede Minute Zeitpläne und neue Ereignisse, auch wenn Sie die Verwaltungsseite schließen.
 
-Automatisierungen führen einen Agent-Job automatisch in einem Arbeitsbereich aus, ohne dass Sie im Composer sitzen.
+In Desktop, Web Host, CLI und ACP können Sie den Agenten bitten, eine Automatisierung für den aktuellen Arbeitsbereich anzulegen. Das Werkzeug `tools.automation.create_automation` nutzt das konfigurierte [sekundäre Sprachmodell](../config.mdx).
 
 ## Auslöser
 
 Automatisierungen unterstützen zwei Auslöserkategorien:
 
 - **Zeitpläne** (`time`) – `hourly`, `daily` (Stunde und Minute) oder `weekly` (Wochentag, Stunde und Minute) in lokaler Zeit. Beliebige Cron-Ausdrücke werden nicht unterstützt. Verpasste fällige Zeitfenster werden nach Ruhezustand oder Uhrzeitsprüngen nachgeholt.
-- **Von Erweiterungen bereitgestellte Ereignisauslöser** (`extension:<source>/<extension>/<trigger>`) – beigesteuert von aktivierten Erweiterungen, die `automationTriggers` deklarieren. Beispielsweise stellt die integrierte **GitHub**-Erweiterung (`extension:built-in/github/activity`) die Auslöser `pull_request_created` und `issue_created` für ein gewähltes `owner`/`repo` bereit.
+- **Von Erweiterungen bereitgestellte Ereignisauslöser** (`extension:<source>/<extension>/<trigger>`) – beigesteuert von aktivierten Erweiterungen, die `automation.triggers` deklarieren. Beispielsweise stellt die integrierte **GitHub**-Erweiterung (`extension:built-in/github/activity`) die Auslöser `pull_request_created` und `issue_created` für ein gewähltes `owner`/`repo` bereit.
 
-Um einen Erweiterungsauslöser zu nutzen, installieren und autorisieren Sie zuerst die entsprechende Erweiterung (für GitHub siehe [Integrationen](./integrations.mdx) und [Erweiterungen](./extensions.mdx)). Ist diese Erweiterung deaktiviert, deinstalliert oder nicht autorisiert, werden ihre Ereignisse im Auslöser-Menü nicht angeboten, und das Polling protokolliert einen Auslöserfehler bei bestehenden Automatisierungen, ohne sie zu deaktivieren.
+Aktivieren Sie für GitHub-Ereignisse die Erweiterung GitHub unter [Erweiterungen](./extensions.mdx) und [verbinden Sie Ihr Konto](./integrations.mdx). Falls eine Anmeldung nötig ist, führt Sie das Auslösermenü zur Erweiterung. Wenn Sie GitHub deaktivieren oder deinstallieren, verschwinden die zugehörigen Ereignisse aus dem Menü. Bestehende Automatisierungen bleiben aktiviert und zeigen bei fehlgeschlagener Abfrage einen Auslöserfehler an.
 
 ## Konfiguration und Speicherung
 
@@ -27,8 +27,12 @@ Gespeicherte Definitionsfelder umfassen:
 - **Modell und Genehmigungen** – `modelRef`, optional `effort` sowie `approvalLevel` (`default` oder `bypass-approval`)
 - **Auslöser und Status** – `trigger` (Zeitplan oder Erweiterungsauslöser mit `kind`, `config`, `label` und Anbieter-Checkpoint `state`), `enabled`, `lastFiredAtUnixMs` und `triggerError` (letzter Polling-Fehler des Anbieters)
 
-Jeder Eintrag in `runs` erfasst `id`, `sessionId` (die ID der Sitzung des Laufs, die wie jede andere Sitzung in der Sitzungsdatenbank gespeichert wird), `status` (`running`, `blocked`, `completed` oder `failed`), Zeitstempel, optional `triggerEventId` (zur Deduplizierung von Anbieterereignissen) und etwaige `error`-Meldungen. Läufe, die beim Beenden der App noch als `running` markiert sind, werden beim nächsten Start als `failed` markiert.
+Jeder Eintrag in `runs` erfasst `id`, `sessionId` (die ID der Sitzung des Laufs, die wie jede andere Sitzung in der Sitzungsdatenbank gespeichert wird), `status` (`running`, `blocked`, `completed` oder `failed`), Zeitstempel, optional `triggerEventId` (zur Deduplizierung von Anbieterereignissen) und etwaige `error`-Meldungen. Nach einer Unterbrechung des Daemons wechselt der Status noch als `running` markierter Ausführungen beim nächsten Start der Erweiterung zu `failed`.
 
-## Geltungsbereich von Desktop und CLI
+## Automatisierungen verwalten
 
-Die Ansicht **Automatisierungen** auf [Desktop](../desktop.mdx) bietet die Verwaltungsoberfläche zum Erstellen, Bearbeiten, Aktivieren und Prüfen des Ausführungsverlaufs. Der Desktop-Workbench-Host betreibt den Hintergrund-Scheduler – er prüft Zeitpläne und fragt Erweiterungsauslöser-Anbieter im 1-Minuten-Intervall ab – und startet Automatisierungssitzungen. Die CLI bietet keine Automatisierungs-Oberfläche und führt keinen Hintergrund-Scheduler aus.
+Öffnen Sie in [Desktop](../desktop.mdx) und Web Host in der Seitenleiste **Automatisierungen**. Dort können Sie Aufgaben erstellen, bearbeiten oder löschen und den Verlauf der Ausführungen einsehen.
+
+Ermitteln Sie in der [CLI](../cli.mdx) die Aufgaben-ID mit `/automation list`. Mit `/automation toggle <id> on` aktivieren Sie die Aufgabe, mit `/automation toggle <id> off` pausieren Sie sie. Mit `/automation run <id>` können Sie nur zeitgesteuerte Aufgaben sofort ausführen. Ereignisgesteuerte Aufgaben warten auf ein neues Ereignis des Anbieters.
+
+Wenn Sie **Automatisierung** deaktivieren, verschwinden die Seite aus der Seitenleiste und das Werkzeug zum Erstellen von Aufgaben. Hintergrundausführungen werden gestoppt. Gespeicherte Aufgaben und ihr Verlauf bleiben erhalten. Andere GitHub-Funktionen sind weiterhin verfügbar.

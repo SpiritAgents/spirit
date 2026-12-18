@@ -126,8 +126,7 @@ export async function startDaemonHost(
     // Startup side work that is not about sessions; some of it would reach the network.
     const controllers = service["controllers"];
     controllers.extensionsMcp.scheduleExtensionWarmup = () => {};
-    controllers.automationsTasks.startDreamCollectorMonitorIfNeeded = () => {};
-    controllers.automationsTasks.startAutomationSchedulerMonitorIfNeeded = () => {};
+    controllers.tasks.startDreamCollectorMonitorIfNeeded = () => {};
     harness.service = service;
     harness.snapshot = await service.bootstrap({ workspaceRoot, workspaceBinding: "project" });
     return service;

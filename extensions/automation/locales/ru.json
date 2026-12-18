@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "Автоматизация",
+    "description": "Автоматизируйте повторяющиеся задачи.",
+    "keywords": {
+      "automation": "автоматизация",
+      "schedule": "расписание",
+      "trigger": "триггер"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "Автоматизация"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "Автоматизации"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "Триггеры автоматизации",
+      "description": "Запускайте автоматизации при наступлении событий."
+    }
+  },
+  "automations": {
+    "title": "Автоматизации",
+    "subtitle": "Автоматизируйте повторяющиеся действия с помощью фоновых агентов.",
+    "generate": "Создать автоматизацию",
+    "generateTooltip": "Открыть новый тред и предзаполнить промпт для описания автоматизации",
+    "generateComposerSeed": "Создайте автоматизацию. Требования: ",
+    "create": "Создать автоматизацию",
+    "empty": "Нет автоматизаций",
+    "emptyDescription": "Созданные автоматизации будут отображаться здесь.",
+    "detailBack": "Автоматизации",
+    "detailTabsAria": "Детали автоматизации",
+    "tabHistory": "История",
+    "tabSettings": "Настройки",
+    "historyColumnTime": "Время",
+    "historyColumnStatus": "Статус",
+    "runStatus": {
+      "running": "Выполняется",
+      "blocked": "Заблокировано",
+      "completed": "Завершено",
+      "failed": "Ошибка"
+    },
+    "noRuns": "Нет запусков",
+    "noRunsDescription": "Прошлые запуски будут отображаться здесь.",
+    "openThread": "Открыть тред",
+    "listActions": "Действия автоматизации",
+    "deleteAutomation": "Удалить автоматизацию",
+    "dialogTitle": "Создание автоматизации",
+    "dialogTitlePlaceholder": "Название автоматизации",
+    "dialogOverviewPlaceholder": "Кратко опишите, что должна делать эта автоматизация",
+    "trigger": {
+      "time": "Время",
+      "triggerLoadFailed": "Не удалось загрузить параметры триггера",
+      "triggerEmpty": "Нет доступных параметров триггера",
+      "authorizationRequired": "<authorize>Авторизуйте {{name}}</authorize>, чтобы создавать автоматизации"
+    },
+    "schedule": {
+      "hourly": "Каждый час",
+      "daily": "Ежедневно",
+      "weekly": "Еженедельно",
+      "weeklyAt": "Еженедельно {{weekday}} {{time}}",
+      "weekday": "Будний день",
+      "hour": "Час",
+      "minute": "Минута",
+      "weekday0": "Воскресенье",
+      "weekday1": "Понедельник",
+      "weekday2": "Вторник",
+      "weekday3": "Среда",
+      "weekday4": "Четверг",
+      "weekday5": "Пятница",
+      "weekday6": "Суббота"
+    },
+    "deleteAutomationConfirmTitle": "Удалить «{{name}}»?",
+    "deleteAutomationConfirmDescription": "Это действие необратимо.",
+    "disabled": "Отключено"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "Создание автоматизации",
+      "createAutomationHourly": "Создание {{title}} с запуском каждый час",
+      "createAutomationDaily": "Создание {{title}} с запуском каждый день в {{time}}",
+      "createAutomationWeekly": "Создание {{title}} с запуском каждый {{weekday}} в {{time}}",
+      "createAutomationWithTrigger": "Создать {{title}} для запуска {{trigger}}"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} требует внимания",
+      "failedTitle": "{{title}} не удалось",
+      "triggerErrorTitle": "Триггеру {{title}} требуется внимание"
+    },
+    "taskComplete": {
+      "fallbackBody": "Задача выполнена"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "Разрешить {{product.name}} создать автоматизацию {{title}}?"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "Вспомогательная языковая модель недоступна."
+  }
+}

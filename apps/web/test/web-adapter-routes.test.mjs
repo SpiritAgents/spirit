@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import { createWebHostApi } from "../src/adapters/web.ts";
+import { createWebHostApi, setWebClientViewingSessionId } from "../src/adapters/web.ts";
 
-describe("createWebHostApi automation, extension settings, and requestId requests", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+const page = {
+  kind: "page",
+  extensionId: "personal/demo",
+  contributionId: "overview",
+  instanceId: "p1",
+  method: "load",
+  params: { sessionId: "session-a" },
+};
 
-  test("sends expected routes and normalizes null getAutomation response to undefined", async () => {
-    const calls = [];
+function sessionSnapshot(sessionId, revision = 1) {
+  return {
+    sessionListRevision: 1,
+    activeSession: { sessionId },
+    conversation: { revision, messages: [] },
+  };
+}
+
+describe("createWebHostApi extension and pending request routes", () => {
+  beforeEach(() => {
     vi.stubGlobal("window", {
       location: { href: "http://127.0.0.1:18800/" },
       history: { state: null, replaceState() {} },
@@ -19,23 +31,20 @@ describe("createWebHostApi automation, extension settings, and requestId request
       setItem() {},
       removeItem() {},
     });
+  });
+
+  afterEach(() => {
+    setWebClientViewingSessionId("");
+    vi.unstubAllGlobals();
+  });
+
+  test("forwards settings and keeps pending request IDs tied to the session", async () => {
+    const calls = [];
     vi.stubGlobal("fetch", async (url, init = {}) => {
       const method = init.method ?? "GET";
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
       calls.push({ method, url: String(url), body });
 
-      if (String(url).endsWith("/api/automations/missing")) {
-        return new Response(JSON.stringify(null), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (String(url).endsWith("/api/automations")) {
-        return new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -43,19 +52,6 @@ describe("createWebHostApi automation, extension settings, and requestId request
     });
 
     const api = createWebHostApi();
-    assert.deepEqual(await api.listAutomations(), []);
-    assert.equal(await api.getAutomation("missing"), undefined);
-    await api.createAutomation({
-      title: "Daily",
-      overview: "Check",
-      trigger: { kind: "interval", everyMinutes: 60 },
-      workspaceRoot: "/tmp/ws",
-      modelRef: { providerId: "p", name: "m" },
-      approvalLevel: "default",
-    });
-    await api.updateAutomation("auto/1", { title: "Updated" });
-    await api.deleteAutomation("auto/1");
-    await api.setAutomationEnabled("auto/1", false);
     await api.updateExtensionSettings({ id: "ext.demo", values: { enabled: true } });
     await api.replyPendingApproval({
       requestId: "req-a1",
@@ -71,23 +67,6 @@ describe("createWebHostApi automation, extension settings, and requestId request
     assert.deepEqual(
       calls.map(({ method, url, body }) => ({ method, url, body })),
       [
-        { method: "GET", url: "/api/automations", body: undefined },
-        { method: "GET", url: "/api/automations/missing", body: undefined },
-        {
-          method: "POST",
-          url: "/api/automations",
-          body: {
-            title: "Daily",
-            overview: "Check",
-            trigger: { kind: "interval", everyMinutes: 60 },
-            workspaceRoot: "/tmp/ws",
-            modelRef: { providerId: "p", name: "m" },
-            approvalLevel: "default",
-          },
-        },
-        { method: "POST", url: "/api/automations/auto%2F1", body: { title: "Updated" } },
-        { method: "POST", url: "/api/automations/auto%2F1/delete", body: undefined },
-        { method: "POST", url: "/api/automations/auto%2F1/enabled", body: { enabled: false } },
         {
           method: "POST",
           url: "/api/extensions/settings",
@@ -113,15 +92,6 @@ describe("createWebHostApi automation, extension settings, and requestId request
 
   test("forwards extension UI routes and rejects invokeExtensionWebView with HostCapabilityUnavailable", async () => {
     const calls = [];
-    vi.stubGlobal("window", {
-      location: { href: "http://127.0.0.1:18800/" },
-      history: { state: null, replaceState() {} },
-    });
-    vi.stubGlobal("localStorage", {
-      getItem: () => "test-token",
-      setItem() {},
-      removeItem() {},
-    });
     vi.stubGlobal("fetch", async (url, init = {}) => {
       const method = init.method ?? "GET";
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
@@ -162,13 +132,17 @@ describe("createWebHostApi automation, extension settings, and requestId request
     const api = createWebHostApi();
 
     await api.invokeExtensionAction({ id: "personal/demo", actionId: "run", params: { x: 1 } });
-    await api.invokeExtensionViewRequest({
+    setWebClientViewingSessionId("session-b");
+    await api.invokeExtensionPageRequest({ ...page, viewingSessionId: "spoofed" });
+    await api.invokeExtensionPageRequest({
+      kind: "view",
       extensionId: "personal/demo",
-      viewId: "setup",
-      requestId: "r1",
+      contributionId: "setup",
+      instanceId: "r1",
       method: "ping",
     });
-    await api.invokeExtensionTabRequest({
+    await api.invokeExtensionPageRequest({
+      kind: "tab",
       extensionId: "personal/demo",
       contributionId: "notes",
       instanceId: "t1",
@@ -221,18 +195,25 @@ describe("createWebHostApi automation, extension settings, and requestId request
         },
         {
           method: "POST",
-          url: "/api/extensions/view-request",
+          url: "/api/extensions/page-request",
+          body: { ...page, viewingSessionId: "session-b" },
+        },
+        {
+          method: "POST",
+          url: "/api/extensions/page-request",
           body: {
+            kind: "view",
             extensionId: "personal/demo",
-            viewId: "setup",
-            requestId: "r1",
+            contributionId: "setup",
+            instanceId: "r1",
             method: "ping",
           },
         },
         {
           method: "POST",
-          url: "/api/extensions/tab-request",
+          url: "/api/extensions/page-request",
           body: {
+            kind: "tab",
             extensionId: "personal/demo",
             contributionId: "notes",
             instanceId: "t1",
@@ -278,6 +259,94 @@ describe("createWebHostApi automation, extension settings, and requestId request
     );
   });
 
+  test.each([
+    ["session-b", 200],
+    ["session-a", 200],
+    ["session-b", 404],
+  ])(
+    "resyncs %s after navigation when the previous poll returns %i",
+    async (currentSessionId, status) => {
+      const polls = [];
+      const oldPoll = Promise.withResolvers();
+      let controller;
+      const stream = new ReadableStream({
+        start(value) {
+          controller = value;
+        },
+      });
+      vi.stubGlobal("fetch", async (url, init) => {
+        if (url === "/api/events") return new Response(stream);
+        const body = JSON.parse(init.body);
+        if (url === "/api/poll") {
+          polls.push(body.sessionId);
+          return polls.length === 1
+            ? oldPoll.promise
+            : Response.json(sessionSnapshot(body.sessionId, 2));
+        }
+        if (url === "/api/sessions/open") return Response.json(sessionSnapshot(body.sessionId));
+        if (url === "/api/extensions/page-request") return Response.json(body.viewingSessionId);
+        throw new Error(`Unexpected request to ${url}`);
+      });
+
+      const api = createWebHostApi();
+      setWebClientViewingSessionId("session-a");
+      const updates = [];
+      const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
+      try {
+        controller.enqueue(
+          new TextEncoder().encode(`${JSON.stringify(sessionSnapshot("other"))}\n`),
+        );
+        await vi.waitFor(() => assert.deepEqual(polls, ["session-a"]));
+
+        const opened = await api.openSession("session-b");
+        setWebClientViewingSessionId(opened.activeSession.sessionId);
+        if (currentSessionId === "session-a") {
+          setWebClientViewingSessionId("session-a");
+        }
+        oldPoll.resolve(
+          status === 200
+            ? Response.json(sessionSnapshot("session-a", 99))
+            : Response.json({ error: "Session not found" }, { status }),
+        );
+        await vi.waitFor(() => assert.equal(updates.length, 1));
+
+        assert.equal(await api.invokeExtensionPageRequest(page), currentSessionId);
+        assert.deepEqual(polls, ["session-a", currentSessionId]);
+        assert.deepEqual(updates, [
+          { kind: "full", snapshot: sessionSnapshot(currentSessionId, 2) },
+        ]);
+      } finally {
+        unsubscribe();
+        controller.close();
+      }
+    },
+  );
+
+  test.each(["submit", "reset"])(
+    "preserves the page's viewing session when a previous %s completes after navigation",
+    async (operation) => {
+      const response = Promise.withResolvers();
+      vi.stubGlobal("fetch", async (url, init) => {
+        if (url === `/api/${operation}`) return response.promise;
+        if (url === "/api/extensions/page-request") {
+          return Response.json(JSON.parse(init.body).viewingSessionId);
+        }
+        throw new Error(`Unexpected request to ${url}`);
+      });
+      const api = createWebHostApi();
+      setWebClientViewingSessionId("session-a");
+      const pending =
+        operation === "submit"
+          ? api.submitUserTurn({ sessionId: "session-a", text: "Hello" })
+          : api.resetSession();
+      setWebClientViewingSessionId("session-b");
+      const previous = sessionSnapshot(operation === "submit" ? "session-a" : "new-session");
+      response.resolve(Response.json(previous));
+      assert.deepEqual(await pending, previous);
+      assert.equal(await api.invokeExtensionPageRequest(page), "session-b");
+    },
+  );
+
   test("applies streamed /api/events full and delta updates directly without polling /api/poll", async () => {
     const pollCalls = [];
     const encoder = new TextEncoder();
@@ -288,15 +357,6 @@ describe("createWebHostApi automation, extension settings, and requestId request
       },
     });
 
-    vi.stubGlobal("window", {
-      location: { href: "http://127.0.0.1:18800/" },
-      history: { state: null, replaceState() {} },
-    });
-    vi.stubGlobal("localStorage", {
-      getItem: () => "test-token",
-      setItem() {},
-      removeItem() {},
-    });
     vi.stubGlobal("fetch", async (url, init = {}) => {
       if (String(url).endsWith("/api/events")) {
         return new Response(stream, {
@@ -420,15 +480,6 @@ describe("createWebHostApi automation, extension settings, and requestId request
       },
     });
 
-    vi.stubGlobal("window", {
-      location: { href: "http://127.0.0.1:18800/" },
-      history: { state: null, replaceState() {} },
-    });
-    vi.stubGlobal("localStorage", {
-      getItem: () => "test-token",
-      setItem() {},
-      removeItem() {},
-    });
     vi.stubGlobal("fetch", async (url, init = {}) => {
       if (String(url).endsWith("/api/events")) {
         return new Response(stream, {

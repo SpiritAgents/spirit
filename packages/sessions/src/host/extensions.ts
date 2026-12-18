@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   buildExtensionDumpFromEntry,
   buildHostExtensionManifestFromDump,
+  inlineContributionIcon,
   installSourceForSourceId,
   localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
@@ -16,15 +17,11 @@ import {
   type HostMarketplaceCatalogItem,
   type MarketplaceCatalogItem,
 } from "@spiritagent/extensions";
-import { assertResolvedViewFilePathReal } from "@spiritagent/extensions/ui-protocol";
-
-import { extensionAutomationTriggerKind } from "@spiritagent/automations/trigger-provider";
 
 import type {
   DesktopExtensionCssLayer,
   DesktopExtensionCustomContribution,
   DesktopExtensionCustomContributionItem,
-  DesktopExtensionDesktopTabRuntimeIcon,
   DesktopExtensionDesktopView,
   DesktopExtensionDesktopTab,
   DesktopExtensionListItem,
@@ -50,40 +47,6 @@ function mapDesktopAuthorizations(
   }));
 }
 
-function mapDesktopAutomationTriggers(
-  manifest: HostExtensionManifest,
-  configurations?: Record<string, boolean | undefined>,
-): import("@spiritagent/api/types").DesktopExtensionAutomationTrigger[] | undefined {
-  const triggers = manifest.contributes?.automationTriggers;
-  if (!triggers?.length) {
-    return undefined;
-  }
-  return triggers.map((trigger) => ({
-    kind: extensionAutomationTriggerKind(manifest.sourceId, manifest.name, trigger.id),
-    extensionId: manifest.id,
-    contributionId: trigger.id,
-    name: trigger.name,
-    description: trigger.description,
-    icon: trigger.icon,
-    configuration: trigger.configuration ?? "none",
-    inputSchema: trigger.inputSchema,
-    ...(trigger.authorization
-      ? {
-          authorization: {
-            id: trigger.authorization,
-            action:
-              manifest.contributes?.authorizations?.find(
-                (authorization) => authorization.id === trigger.authorization,
-              )?.action ?? "",
-            ...(configurations?.[trigger.authorization] === undefined
-              ? {}
-              : { configured: configurations[trigger.authorization] }),
-          },
-        }
-      : {}),
-  }));
-}
-
 interface ResolvedContributionPointOwner {
   ownerExtensionId: string;
   ownerExtensionDisplayName: string;
@@ -92,15 +55,6 @@ interface ResolvedContributionPointOwner {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function iconMimeType(iconPath: string): string | undefined {
-  const lower = iconPath.toLowerCase();
-  if (lower.endsWith(".svg")) return "image/svg+xml";
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  return undefined;
 }
 
 function parseOptionalContributionIcon(value: unknown): HostExtensionDesktopTabIcon | undefined {
@@ -118,37 +72,6 @@ function parseOptionalContributionIcon(value: unknown): HostExtensionDesktopTabI
     };
   }
   return undefined;
-}
-
-async function inlineContributionIcon(
-  icon: HostExtensionDesktopTabIcon | undefined,
-  directoryPath: string | undefined,
-): Promise<DesktopExtensionDesktopTabRuntimeIcon | undefined> {
-  if (!icon) {
-    return undefined;
-  }
-  if (icon.type === "spirit") {
-    return { type: "spirit", name: icon.name };
-  }
-  if (!directoryPath) {
-    return undefined;
-  }
-  const mime = iconMimeType(icon.path);
-  if (!mime) {
-    return undefined;
-  }
-  const candidate = path.join(directoryPath, ...icon.path.split("/"));
-  try {
-    const safePath = await assertResolvedViewFilePathReal(candidate, directoryPath);
-    const bytes = await readFile(safePath);
-    return {
-      type: "image",
-      dataUrl: `data:${mime};base64,${bytes.toString("base64")}`,
-      ...(icon.monochrome === true ? { monochrome: true } : {}),
-    };
-  } catch {
-    return undefined;
-  }
 }
 
 async function projectRegisteredContributionPoints(
@@ -324,12 +247,9 @@ export async function buildDesktopExtensionListItems(
       const catalogInstalled = isMarketplaceCatalogInstalled(item);
       const skipLiveState = metadataOnly || !catalogInstalled;
       const previous = previousById?.get(item.id);
-      const declaredAuthIds = new Set<string>([
-        ...(item.manifest.contributes?.authorizations?.map((entry) => entry.id) ?? []),
-        ...(item.manifest.contributes?.automationTriggers
-          ?.map((trigger) => trigger.authorization)
-          .filter((id): id is string => Boolean(id)) ?? []),
-      ]);
+      const declaredAuthIds = new Set(
+        item.manifest.contributes?.authorizations?.map((entry) => entry.id),
+      );
       const cachedAuthMap = previous?.authorizations
         ? Object.fromEntries(
             previous.authorizations
@@ -381,14 +301,6 @@ export async function buildDesktopExtensionListItems(
               authorizations: mapDesktopAuthorizations(item.manifest, authorizationConfigurations),
             }
           : {}),
-        ...(item.manifest.contributes?.automationTriggers?.length
-          ? {
-              automationTriggers: mapDesktopAutomationTriggers(
-                item.manifest,
-                authorizationConfigurations,
-              ),
-            }
-          : {}),
         ...(item.manifest.activationEvents?.length
           ? { activationEvents: [...item.manifest.activationEvents] }
           : {}),
@@ -415,6 +327,9 @@ export async function buildDesktopExtensionListItems(
           : {}),
         ...(item.manifest.contributes?.ui?.linkHandlers?.length
           ? { desktopLinkHandlers: item.manifest.contributes.ui.linkHandlers }
+          : {}),
+        ...(item.manifest.contributes?.ui?.pages?.length
+          ? { desktopPages: item.manifest.contributes.ui.pages }
           : {}),
         ...(item.manifest.contributes?.ui?.tabs?.length
           ? { desktopTabs: mapDesktopTabs(item.manifest.contributes.ui.tabs) }
@@ -616,18 +531,6 @@ export async function buildDesktopMarketplaceCatalogEntries(
               ),
             }
           : {}),
-        ...(manifest.contributes?.automationTriggers?.length
-          ? {
-              automationTriggers: mapDesktopAutomationTriggers(
-                manifest,
-                Object.fromEntries(
-                  (installedById.get(`${source.id}/${entry.name}`)?.authorizations ?? []).map(
-                    (authorization) => [authorization.id, authorization.configured],
-                  ),
-                ),
-              ),
-            }
-          : {}),
         ...(manifest.activationEvents?.length
           ? { activationEvents: [...manifest.activationEvents] }
           : {}),
@@ -654,6 +557,9 @@ export async function buildDesktopMarketplaceCatalogEntries(
           : {}),
         ...(manifest.contributes?.ui?.linkHandlers?.length
           ? { desktopLinkHandlers: manifest.contributes.ui.linkHandlers }
+          : {}),
+        ...(manifest.contributes?.ui?.pages?.length
+          ? { desktopPages: manifest.contributes.ui.pages }
           : {}),
         ...(manifest.contributes?.ui?.tabs?.length
           ? { desktopTabs: mapDesktopTabs(manifest.contributes.ui.tabs) }
