@@ -552,7 +552,9 @@ impl RuntimeHandle {
         self.backend.clear_desktop_timeline_resync_pending()
     }
 
-    pub fn take_pending_session_title(&mut self) -> Option<String> {
+    pub(crate) fn take_pending_session_title(
+        &mut self,
+    ) -> Option<crate::runtime_sync::PendingSessionTitle> {
         self.backend.take_pending_session_title()
     }
 

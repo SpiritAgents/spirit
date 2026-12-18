@@ -334,3 +334,15 @@ test("assistant-thinking-segment-finalized resets delta tracker", () => {
   assert.ok(r);
   assert.equal((r as any).update.content.text, "New");
 });
+
+test("set_thread_title maps to a descriptive ACP tool call title", () => {
+  const result = map({
+    kind: "tool-call-started",
+    toolCallId: "rename_1",
+    toolName: "set_thread_title",
+    request: { name: "set_thread_title", title: "Release checklist" },
+  });
+  assert.ok(result);
+  assert.equal(result.update.sessionUpdate, "tool_call");
+  assert.equal(result.update.title, "Renaming thread: Release checklist");
+});

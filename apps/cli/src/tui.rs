@@ -942,7 +942,7 @@ impl TuiShell {
 
     fn apply_runtime_events(&mut self) -> bool {
         let mut changed = runtime_events::apply_runtime_events(self);
-        if self.apply_pending_generated_session_title() {
+        if self.apply_pending_session_title() {
             changed = true;
         }
         if self.apply_pending_workspace_change() {
@@ -987,12 +987,12 @@ impl TuiShell {
         }
     }
 
-    fn apply_pending_generated_session_title(&mut self) -> bool {
-        let Some(title) = self.runtime.take_pending_session_title() else {
+    fn apply_pending_session_title(&mut self) -> bool {
+        let Some(update) = self.runtime.take_pending_session_title() else {
             return false;
         };
         if let Some((display_name, source)) =
-            apply_generated_session_title_if_allowed(self.session_title_source.as_deref(), &title)
+            apply_session_title_update_if_allowed(self.session_title_source.as_deref(), &update)
         {
             self.session_display_name = Some(display_name);
             self.session_title_source = Some(source);
@@ -1381,18 +1381,19 @@ fn rewindable_user_rows(
         .collect()
 }
 
-fn apply_generated_session_title_if_allowed(
+fn apply_session_title_update_if_allowed(
     session_title_source: Option<&str>,
-    title: &str,
+    update: &crate::runtime_sync::PendingSessionTitle,
 ) -> Option<(String, String)> {
-    let trimmed = title.trim();
+    let trimmed = update.title.trim();
     if trimmed.is_empty() {
         return None;
     }
-    if session_title_source == Some("manual") {
+    let next_source = update.title_source.as_deref().unwrap_or("llm");
+    if next_source != "manual" && session_title_source == Some("manual") {
         return None;
     }
-    Some((trimmed.to_string(), "llm".to_string()))
+    Some((trimmed.to_string(), next_source.to_string()))
 }
 
 fn conversation_user_message_count(messages: &[ThreadMessage]) -> usize {
@@ -1719,5 +1720,42 @@ mod tests {
         let target = turn_rewind_target(&messages, &Default::default(), &rows, |turns| turns + 2)
             .expect("the user message is rewindable");
         assert_eq!(target.timeline_turns, 3);
+    }
+
+    #[test]
+    fn manual_title_updates_override_existing_manual_titles_while_generated_ones_do_not() {
+        use super::apply_session_title_update_if_allowed;
+        use crate::runtime_sync::PendingSessionTitle;
+
+        assert_eq!(
+            apply_session_title_update_if_allowed(
+                Some("manual"),
+                &PendingSessionTitle {
+                    title: "  Release checklist  ".to_string(),
+                    title_source: Some("manual".to_string()),
+                },
+            ),
+            Some(("Release checklist".to_string(), "manual".to_string()))
+        );
+        assert_eq!(
+            apply_session_title_update_if_allowed(
+                Some("manual"),
+                &PendingSessionTitle {
+                    title: "Generated title".to_string(),
+                    title_source: Some("llm".to_string()),
+                },
+            ),
+            None
+        );
+        assert_eq!(
+            apply_session_title_update_if_allowed(
+                Some("seed"),
+                &PendingSessionTitle {
+                    title: "Generated title".to_string(),
+                    title_source: Some("llm".to_string()),
+                },
+            ),
+            Some(("Generated title".to_string(), "llm".to_string()))
+        );
     }
 }

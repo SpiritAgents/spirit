@@ -31,6 +31,12 @@ pub(crate) enum PendingApprovalKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingSessionTitle {
+    pub(crate) title: String,
+    pub(crate) title_source: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PendingWorkspaceChange {
     pub(crate) workspace_root: String,
     pub(crate) workspace_binding: String,
@@ -49,8 +55,8 @@ pub(crate) struct RuntimeSyncState {
     pub(crate) subagent_message_cache: HashMap<String, Vec<ThreadMessage>>,
     /// A `session.desktopTimelineUpdated` arrived; the TUI applies it once idle.
     pub(crate) desktop_timeline_resync_pending: bool,
-    /// Latest `session.titleUpdated` title for this session; TUI takes and applies it.
-    pub(crate) pending_session_title: Option<String>,
+    /// Latest `session.titleUpdated` update for this session; TUI takes and applies it.
+    pub(crate) pending_session_title: Option<PendingSessionTitle>,
     /// Latest `session.workspaceChanged` notification for this session; TUI takes and applies it.
     pub(crate) pending_workspace_change: Option<PendingWorkspaceChange>,
     pub(crate) events: VecDeque<RuntimeEvent>,

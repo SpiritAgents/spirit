@@ -29,10 +29,14 @@ export function sessionManager(dataDir: string, callbacks: Partial<SessionManage
   return manager;
 }
 
-export function turnManager(dataDir: string) {
+export function turnManager(dataDir: string, callbacks: Partial<SessionManagerCallbacks> = {}) {
   let finish: ((reason: string, result?: unknown) => void) | undefined;
   const manager = sessionManager(dataDir, {
-    broadcastTurnFinished: (_sessionId, reason, result) => finish?.(reason, result),
+    ...callbacks,
+    broadcastTurnFinished: (sessionId, reason, result) => {
+      callbacks.broadcastTurnFinished?.(sessionId, reason, result);
+      finish?.(reason, result);
+    },
   });
   const turn = async (
     sessionId: string,

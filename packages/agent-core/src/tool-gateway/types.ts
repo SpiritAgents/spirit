@@ -3,6 +3,7 @@ import type { JsonValue } from "../ports.js";
 export const LAZY_TOOL_PROVIDER_MCP = "mcp";
 export const LAZY_TOOL_PROVIDER_BUILT_IN = "built-in";
 export const LAZY_BUILT_IN_SERVER_DESKTOP = "desktop";
+export const LAZY_BUILT_IN_SERVER_SPIRIT = "spirit";
 
 export interface BuiltInLazyToolIndexEntry {
   server: string;

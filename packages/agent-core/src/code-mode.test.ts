@@ -12,6 +12,7 @@ import {
   DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS,
   createToolExecutionTextOutput,
   EXECUTE_TOOL_NAME,
+  SET_THREAD_TITLE_TOOL,
   type JsonValue,
   type ToolCallRequest,
 } from "./index.js";
@@ -681,6 +682,31 @@ describe("Pure Code Mode surface and runtime integration", () => {
     );
     const innerReq = await proxy.requestFromCodeModeInnerCall("dream_list", "{}");
     assert.deepEqual(innerReq, { name: "dream_list" });
+  });
+
+  test("SET_THREAD_TITLE_TOOL is scoped under the spirit built-in server", async () => {
+    const proxy = new HostToolExecutorProxy(makeStubPeer());
+    proxy.setLocalHostService(makeStubLocalService());
+    proxy.setBuiltInLazyTools([SET_THREAD_TITLE_TOOL]);
+    await proxy.refreshCaches();
+
+    const descriptor = proxy
+      .codeModeToolDescriptors()
+      .find((entry) => entry.toolName === "set_thread_title");
+    assert.ok(descriptor);
+    assert.equal(descriptor.canonicalName, "built-in:spirit/set_thread_title");
+    assert.equal(descriptor.jsPath, "spirit.set_thread_title");
+
+    const catalog = buildMcpCatalogSystemMessage(proxy.mcpToolCatalogSnapshot());
+    assert.ok(catalog);
+    assert.ok(catalog.includes('<built-in-server name="spirit" displayName="Spirit">'));
+    assert.ok(catalog.includes('<tool path="spirit.set_thread_title">'));
+
+    const innerReq = await proxy.requestFromCodeModeInnerCall(
+      "built-in:spirit/set_thread_title",
+      JSON.stringify({ title: "Release checklist" }),
+    );
+    assert.deepEqual(innerReq, { name: "set_thread_title", title: "Release checklist" });
   });
 
   test("default reserved root keys match the built-in Code Mode tool names", () => {

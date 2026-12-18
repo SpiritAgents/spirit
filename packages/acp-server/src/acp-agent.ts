@@ -102,6 +102,7 @@ export class SpiritAcpAgent implements acp.Agent {
         {
           onTrustRequest: (sessionId, requestId, request) =>
             this.handleTrustRequest(sessionId, requestId, request),
+          onTitleUpdated: (sessionId, title) => this.handleTitleUpdated(sessionId, title),
         },
       );
     } catch (err) {
@@ -152,6 +153,7 @@ export class SpiritAcpAgent implements acp.Agent {
         {
           onTrustRequest: (sessionId, requestId, request) =>
             this.handleTrustRequest(sessionId, requestId, request),
+          onTitleUpdated: (sessionId, title) => this.handleTitleUpdated(sessionId, title),
         },
       );
 
@@ -355,6 +357,20 @@ export class SpiritAcpAgent implements acp.Agent {
     setTimeout(() => {
       void this.sessionManager.runSessionStartHook(sessionId, source);
     }, 0);
+  }
+
+  private handleTitleUpdated(sessionId: string, title: string): void {
+    this.connection
+      .sessionUpdate({
+        sessionId,
+        update: {
+          sessionUpdate: "session_info_update",
+          title,
+        },
+      })
+      .catch((err) => {
+        console.error("Failed to send session title update:", err);
+      });
   }
 
   private handleTrustRequest(

@@ -275,7 +275,17 @@ impl DaemonRuntime {
                     .filter(|value| !value.is_empty())
                     .map(str::to_string);
                 if let Some(title) = title {
-                    self.sync.pending_session_title = Some(title);
+                    let title_source = params
+                        .get("titleSource")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string);
+                    self.sync.pending_session_title =
+                        Some(crate::runtime_sync::PendingSessionTitle {
+                            title,
+                            title_source,
+                        });
                 }
             }
             "session.workspaceChanged" if for_this_session => {

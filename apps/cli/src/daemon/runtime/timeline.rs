@@ -61,7 +61,9 @@ impl DaemonRuntime {
         self.sync.desktop_timeline_resync_pending = false;
     }
 
-    pub fn take_pending_session_title(&mut self) -> Option<String> {
+    pub(crate) fn take_pending_session_title(
+        &mut self,
+    ) -> Option<crate::runtime_sync::PendingSessionTitle> {
         self.sync.pending_session_title.take()
     }
 

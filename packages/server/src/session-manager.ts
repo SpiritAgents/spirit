@@ -34,7 +34,11 @@ import type {
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
 import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
-import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
+import type {
+  SessionRewindResult,
+  StoredSessionTitleSource,
+  TimelineTurnsUpdate,
+} from "@spiritagent/api/stored-sessions";
 import type { SessionAbortResponse } from "@spiritagent/api/types";
 import { DomainError } from "@spiritagent/api/errors";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
@@ -287,7 +291,11 @@ export interface SessionManagerCallbacks {
   broadcastFileChange: (sessionId: string, change: unknown) => void;
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** Session title changes, including automatic and explicit renames. */
-  broadcastTitleUpdated?: (sessionId: string, title: string) => void;
+  broadcastTitleUpdated?: (
+    sessionId: string,
+    title: string,
+    titleSource?: StoredSessionTitleSource,
+  ) => void;
   /** Broadcast when a non-subagent session changes workspace. */
   broadcastSessionWorkspaceChanged?: (params: SessionWorkspaceChangedParams) => void;
   broadcastWorkspacesChanged?: (workspaces: WorkspaceCatalogEntry[]) => void;
@@ -1819,7 +1827,7 @@ export class SessionManager {
         session.info.title = title;
         session.runtimeResult.title = title;
         this.store.updateSession(sessionId, { title, titleSource: "seed" });
-        this.callbacks.broadcastTitleUpdated?.(sessionId, title);
+        this.callbacks.broadcastTitleUpdated?.(sessionId, title, "seed");
       }
     }
     const gitBranch = await readCurrentGitBranch(session.info.workspaceRoot).catch(() => undefined);
@@ -1924,7 +1932,7 @@ export class SessionManager {
         live.info.title = title;
         live.runtimeResult.title = title;
         this.store.updateSession(sessionId, { title, titleSource: "llm" });
-        this.callbacks.broadcastTitleUpdated?.(sessionId, title);
+        this.callbacks.broadcastTitleUpdated?.(sessionId, title, "llm");
       },
     });
   }
@@ -2016,7 +2024,7 @@ export class SessionManager {
       title: trimmed || null,
       titleSource: trimmed ? "manual" : null,
     });
-    if (trimmed) this.callbacks.broadcastTitleUpdated?.(sessionId, trimmed);
+    if (trimmed) this.callbacks.broadcastTitleUpdated?.(sessionId, trimmed, "manual");
   }
 
   // Archive / restore

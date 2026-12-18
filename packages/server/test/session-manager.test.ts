@@ -561,4 +561,54 @@ describe("SessionManager", () => {
     assert.equal(store.getSession(sessionId)?.titleSource, "manual");
     assert.equal(titleRequests.length, 1);
   });
+
+  it("exposes spirit.set_thread_title across all hosts and broadcasts manual titleSource", async () => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const titleUpdates: Array<{
+      sessionId: string;
+      title: string;
+      titleSource?: string | undefined;
+    }> = [];
+    const { manager, turn } = turnManager(dataDir, {
+      broadcastTitleUpdated: (sessionId, title, titleSource) => {
+        titleUpdates.push({ sessionId, title, titleSource });
+      },
+    });
+    const store = openSessionStore(dataDir);
+
+    for (const hostKind of ["cli", "desktop", "web", "acp"] as const) {
+      let called = false;
+      setLlmFetchTransportOverrideForTests(async (_url, init) => {
+        const request = JSON.parse(String(init?.body));
+        if (!request.stream) return jsonSchemaResponse({ title: "Ignored generated title" });
+        if (called) return response("ok");
+        called = true;
+        return response("", {
+          name: "execute",
+          arguments: {
+            code: `
+              if (typeof tools.desktop?.set_thread_title === "function") {
+                throw new Error("set_thread_title should not be exposed under tools.desktop");
+              }
+              return await tools.spirit.set_thread_title({ title: "Renamed from ${hostKind}" });
+            `,
+          },
+        });
+      });
+
+      const { sessionId } = await manager.createSession({ workspaceRoot, hostKind });
+      await turn(sessionId, { text: `Rename ${hostKind} thread` });
+      assert.equal(manager.getSession(sessionId)?.title, `Renamed from ${hostKind}`);
+      assert.equal(store.getSession(sessionId)?.title, `Renamed from ${hostKind}`);
+      assert.equal(store.getSession(sessionId)?.titleSource, "manual");
+      assert.ok(
+        titleUpdates.some(
+          (entry) =>
+            entry.sessionId === sessionId &&
+            entry.title === `Renamed from ${hostKind}` &&
+            entry.titleSource === "manual",
+        ),
+      );
+    }
+  });
 });

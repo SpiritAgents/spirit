@@ -13,6 +13,7 @@ import {
   SESSION_DETACH,
   SESSION_LIST,
   SESSION_SUBMIT_USER_TURN,
+  SESSION_TITLE_UPDATED,
   SESSION_TURN_FINISHED,
   SESSION_WORKSPACE_CHANGED,
   type JsonRpcNotification,
@@ -1405,6 +1406,40 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     disconnect(new Error("socket dropped again"));
     await reconnect();
     assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
+
+    await manager.shutdown();
+  });
+
+  it("forwards session.titleUpdated notifications for tracked sessions", async () => {
+    const { manager, emit } = createSessionHarness(async (method) => {
+      if (method === SESSION_CREATE) return sessionInfo("sess-title");
+      if (method === SESSION_ATTACH) return { session: sessionInfo("sess-title"), snapshot: {} };
+      if (method === "cli.metadata") return workspaceSkillMetadata({ workspaceRoot: "/tmp/ws" });
+      return {};
+    });
+
+    const updates: Array<{ sessionId: string; title: string }> = [];
+    const created = await manager.createSession("/tmp/ws", () => {}, {
+      onTitleUpdated: (sessionId, title) => updates.push({ sessionId, title }),
+    });
+
+    emit(SESSION_TITLE_UPDATED, {
+      sessionId: created.sessionId,
+      title: "  Release checklist  ",
+      titleSource: "manual",
+    });
+    emit(SESSION_TITLE_UPDATED, {
+      sessionId: created.sessionId,
+      title: "   ",
+      titleSource: "manual",
+    });
+    emit(SESSION_TITLE_UPDATED, {
+      sessionId: "other-session",
+      title: "Ignored",
+      titleSource: "manual",
+    });
+
+    assert.deepEqual(updates, [{ sessionId: created.sessionId, title: "Release checklist" }]);
 
     await manager.shutdown();
   });

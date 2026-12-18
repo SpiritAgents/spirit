@@ -27,6 +27,7 @@ import {
   SESSION_RUN_SESSION_START,
   SESSION_SNAPSHOT,
   SESSION_SUBMIT_USER_TURN,
+  SESSION_TITLE_UPDATED,
   SESSION_TURN_FINISHED,
   SESSION_WORKSPACE_CHANGED,
   WORKSPACE_TRUST_REQUESTED,
@@ -48,6 +49,7 @@ export type TrustRequestSink = (
   requestId: string,
   request: WorkspaceTrustRequestPayload,
 ) => void;
+export type TitleUpdatedSink = (sessionId: string, title: string) => void;
 
 export interface SessionSummary {
   sessionId: string;
@@ -92,6 +94,7 @@ function isAttachedBusy(attached: SessionAttachResult): boolean {
 interface TrackedSession extends AcpSessionState {
   onEvent: EventSink;
   onTrustRequest?: TrustRequestSink;
+  onTitleUpdated?: TitleUpdatedSink;
   generation: number;
   /** `clientTurnId` of the ACP-submitted turn not yet confirmed finished or aborted on the daemon. */
   ownedTurnId?: string | undefined;
@@ -154,6 +157,7 @@ export class SessionManager {
     onEvent: EventSink,
     options?: {
       onTrustRequest?: TrustRequestSink;
+      onTitleUpdated?: TitleUpdatedSink;
     },
   ): Promise<SessionSummary> {
     if (this.shuttingDown) {
@@ -171,6 +175,7 @@ export class SessionManager {
     onEvent: EventSink,
     options?: {
       onTrustRequest?: TrustRequestSink;
+      onTitleUpdated?: TitleUpdatedSink;
     },
   ): Promise<SessionSummary> {
     const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
@@ -196,6 +201,7 @@ export class SessionManager {
       enabledSkillCatalog: [],
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
+      ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
       closing: false,
       needsReattach: false,
@@ -226,6 +232,7 @@ export class SessionManager {
     onEvent: EventSink,
     options?: {
       onTrustRequest?: TrustRequestSink;
+      onTitleUpdated?: TitleUpdatedSink;
     },
   ): Promise<LoadedSessionState> {
     if (this.shuttingDown) {
@@ -265,7 +272,10 @@ export class SessionManager {
     sessionId: string,
     workspaceRoot: string,
     onEvent: EventSink,
-    options?: { onTrustRequest?: TrustRequestSink },
+    options?: {
+      onTrustRequest?: TrustRequestSink;
+      onTitleUpdated?: TitleUpdatedSink;
+    },
   ): Promise<LoadedSessionState> {
     const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
       sessionId,
@@ -292,6 +302,7 @@ export class SessionManager {
       enabledSkillCatalog: [],
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
+      ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
       closing: false,
       needsReattach: false,
@@ -753,6 +764,14 @@ export class SessionManager {
         }
         session.seenTrustRequestIds.add(requestId);
         session.onTrustRequest?.(sessionId, requestId, request);
+        return;
+      }
+
+      case SESSION_TITLE_UPDATED: {
+        const title = typeof params["title"] === "string" ? params["title"].trim() : "";
+        if (title) {
+          session.onTitleUpdated?.(sessionId, title);
+        }
         return;
       }
 

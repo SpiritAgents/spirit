@@ -174,8 +174,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         revision,
       });
     },
-    broadcastTitleUpdated: (sessionId, title) => {
-      registry.broadcastToSession(sessionId, SESSION_TITLE_UPDATED, { sessionId, title });
+    broadcastTitleUpdated: (sessionId, title, titleSource) => {
+      registry.broadcastToSession(sessionId, SESSION_TITLE_UPDATED, {
+        sessionId,
+        title,
+        ...(titleSource ? { titleSource } : {}),
+      });
     },
     broadcastSessionWorkspaceChanged: (params) => {
       if (params.sessionKind === "subagent") {

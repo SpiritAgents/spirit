@@ -703,6 +703,14 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
             }
             (t!("tui.tool.preview.web_search").into_owned(), Vec::new())
         }
+        "set_thread_title" => {
+            let detail = string_arg(request, "title")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| vec![value.to_string()])
+                .unwrap_or_default();
+            (t!("tui.tool.preview.rename_thread").into_owned(), detail)
+        }
         _ => (
             t!("tui.tool.preview.call_generic", tool = tool_name).into_owned(),
             Vec::new(),
@@ -1237,6 +1245,20 @@ pub(crate) fn build_tool_result_block(
             Vec::new(),
             output_excerpt(),
         ),
+        "set_thread_title" => {
+            let detail = string_arg(request, "title")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| vec![value.to_string()])
+                .unwrap_or_default();
+            make_block(
+                t!("tui.tool.result.rename_thread_done").into_owned(),
+                detail,
+                Vec::new(),
+                Vec::new(),
+                None,
+            )
+        }
         _ => make_block(
             t!("tui.tool.result.generic_done").into_owned(),
             Vec::new(),

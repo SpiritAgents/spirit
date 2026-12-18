@@ -229,7 +229,7 @@ test("set_thread_title renames only the calling pane and survives a restart", as
           {
             name: "execute",
             arguments: {
-              code: 'return await tools.desktop.set_thread_title({ title: "  Release checklist  " });',
+              code: 'return await tools.spirit.set_thread_title({ title: "  Release checklist  " });',
             },
           },
         ],

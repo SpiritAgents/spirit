@@ -73,6 +73,10 @@ export function buildToolCallTitle(toolName: string, argumentsInput: string | Js
       return `Searching web: ${String(args["query"] ?? "")}`;
     case "generate_image":
       return "Generating image";
+    case "set_thread_title": {
+      const title = typeof args["title"] === "string" ? args["title"].trim() : "";
+      return title ? `Renaming thread: ${truncate(title, 60)}` : "Renaming thread";
+    }
     case "tool_call": {
       const server = args["server"];
       const tool = args["toolName"];
