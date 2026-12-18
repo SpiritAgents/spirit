@@ -123,6 +123,8 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 
 ### Capabilities
 
+Declare capabilities in `manifest.requestedCapabilities`. The daemon provides `host.workspaces`, `host.sessions`, `host.storage`, `host.models` and `host.background` on every host. `host.background` requires `background-sessions`. All hosts can call `host.notifications.show`, but displaying a system notification requires a connected Desktop client.
+
 | Value                      | Runtime                                                                                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `system-prompt`            | Required with `main` to contribute a system prompt fragment                                                |
@@ -137,7 +139,12 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `rules`                    | Must be paired with `contributes.rules`; loads package-root `AGENTS.md`                                    |
 | `settings`                 | Declared only. Settings come from `settingsSchema`                                                         |
 | `secret-storage`           | Used with `secretSlots`                                                                                    |
-| `automation-triggers`      | Used with `contributes.automationTriggers`                                                                 |
+| `workspaces`               | `host.workspaces.list()` returns known workspaces as `{ path, label }`. `host.workspaces.onChange(listener)` returns an unsubscribe function. |
+| `sessions`                 | `host.sessions.get(id)` reads live session metadata. `host.sessions.moveWorkspace(id, target)` changes or clears the workspace binding. |
+| `storage`                  | Read the shared data directory path                                                                        |
+| `models`                   | Resolve default models and their effort settings                                                           |
+| `background-sessions`      | Run a turn in a new session or keep the daemon running                                                     |
+| `notifications`            | Request system notifications                                                                               |
 
 `ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` and the matching `contributes` entry must both be present or both be absent.
 
@@ -145,7 +152,7 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 
 | Event                  | When it fires                    |
 | ---------------------- | -------------------------------- |
-| `onStartup`            | Host warmup (forbidden on provider extensions) |
+| `onStartup`            | The daemon calls `activate` for enabled extensions even before a UI connects. During warmup the host separately sends `onEvent` with `detail.workspaceRoot`. |
 | `onExtensionInstalled` | After an install completes       |
 | `onSessionOpened`      | Session becomes active           |
 | `onSessionReset`       | Session reset                    |
@@ -154,7 +161,7 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `onToolResult`         | A tool result is available       |
 | `onApprovalResolved`   | An approval decision is resolved |
 
-The host calls `activate` when the extension lists the event and has a readable `main`. Provider extensions (`provider` capability) **must not** declare `onStartup` — they activate lazily on demand (turn execution, catalog refresh, connection test, authorization, or gated MCP startup).
+For a declared event and a readable `main`, the host calls `activate` if needed, then delivers the event to `onEvent`. Provider extensions (`provider` capability) **must not** declare `onStartup` — they activate lazily on demand (turn execution, catalog refresh, connection test, authorization, or gated MCP startup).
 
 ### `contributes.ui`
 
@@ -171,6 +178,10 @@ Requires `ui`.
 | `views[].width`          | Optional. Dialog width                                                                                                                           |
 | `views[].height`         | Optional. Max dialog height. Omit to hug the view. The iframe scrolls if the view is taller.                                                     |
 | `views[].chrome`         | Optional. Dialog chrome: `default` (title + close), `close-only` (hide title, keep close), or `none` (hide both). Omit for `default`.            |
+| `pages[].id`             | Required. Kebab-case id, unique within the extension                                                                                             |
+| `pages[].name`           | Required. Localized sidebar label (`{ message: "pages.notes.name" }`)                                                                            |
+| `pages[].path`           | Required. HTML page (`.html`) relative to the package root                                                                                       |
+| `pages[].icon`           | Required. `{ type: "spirit", name }` or `{ type: "file", path, monochrome? }`                                                                    |
 | `tabs[].id`              | Required. Kebab-case id, unique within the extension                                                                                             |
 | `tabs[].name`            | Required. Tab display name                                                                                                                       |
 | `tabs[].path`            | Required. HTML page (`.html`) relative to the package root                                                                                       |
@@ -181,11 +192,51 @@ Requires `ui`.
 | `linkHandlers[].origins` | Required. Non-empty array of exact `http:` or `https:` origins (for example `["https://github.com"]`)                                            |
 | `linkHandlers[].tab`     | Required. Declared `tabs[].id` in the same extension to open matching links                                                                      |
 
-Views and Tabs are packaged HTML pages with their own JavaScript, CSS, and dependencies. The host supplies `window.spirit.page`; Views also use `window.spirit.view.close(result)`. Await `ready()`, render, then call `mounted()`. Subscribe to `onContextChange()` for parameter, locale, and theme updates. No host React import map is provided. Tabs that also request `composer-attachments` can insert diffs or snippets directly into the active thread's composer.
+Sidebar pages, Views, and Tabs are packaged HTML pages with their own JavaScript, CSS, and dependencies. The host supplies `window.spirit.page`; Views also use `window.spirit.view.close(result)`. Await `ready()`, render, then call `mounted()`. Subscribe to `onContextChange()` for parameter, locale, and theme updates. No host React import map is provided. Tabs that also request `composer-attachments` can insert diffs or snippets directly into the active thread's composer.
 
-**Desktop and Web Host parity:** Both **Desktop** and **Web Host** are first-class extension UI clients. On Web Host, `packages/http` serves view, tab, and tab-icon assets directly from `{spiritDataDir}/extensions/` inside opaque-origin `sandbox="allow-scripts"` iframes (without `allow-same-origin`, enforcing CSP and path-escape checks under authenticated scoped grants) and forwards view, tab, and action traffic to the Daemon. The Daemon dispatches host APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) via capability-routed reverse RPC to the initiating UI client. Only `webViews.*` is physically Electron-only (browsers have no `<webview>` equivalent) and fails with an explicit error on Web Host while the rest of the extension continues working.
+Desktop and Web Host run each page, view, or tab in an opaque-origin iframe with `sandbox="allow-scripts"`. Web Host grants access to each package’s assets for one surface and instance, checks paths and applies a content security policy. The daemon handles requests for the owning extension. Native `webViews.*` operations require Electron.
 
 Extension-owned modal views (`contributes.ui.views`, opened through `host.ui.open` or `spirit/ui/open`) are separate from standard **MCP Apps**: MCP Apps are `ui://` HTML resources served by any MCP server and rendered inside sandboxed tool cards, PiP windows, fullscreen, or workspace **MCP App** tabs without declaring an extension UI view. See [MCP Apps](../customize/mcp.mdx#mcp-apps).
+
+### `contributes.ui.pages`
+
+Declare a sidebar entry in `manifest.contributes.ui.pages` with the `ui` capability and `desktop` in `supportedHosts`. Desktop and Web Host show it immediately when enabled and remove it along with its navigation history when disabled or uninstalled. CLI and ACP can still use the extension’s backend.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+Use `getSpiritPageBridge()` from `@spiritagent/extension-sdk` or `window.spirit.page`. `ready()` and `onContextChange()` provide `SpiritDesktopSidebarPageContext`, including `route`, `locale`, `dir` and `theme`. The root route is `""`. `page.navigate(route)` adds a history entry and `{ replace: true }` replaces the current one. `page.forgetRoute(route)` removes a deleted route and returns to the root if it was open. `page.openExtensionDetails(extensionId?)` opens the selected extension, defaulting to the owner.
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+`page.request(method, params?)` calls the owner’s `onPageRequest`. `host.pages.emit(event, params?)` notifies every open sidebar page of that extension through `page.onEvent(({ event, params }) => …)`. No UI client is required to emit. The event is not retained for future pages.
+
+Additional capabilities expose only the corresponding fields and actions.
+
+- `workspaces` adds `workspaces` with `workspaceRoot`, `workspaceBinding`, `userHomeDirectory`, `availableWorkspaces` and `canAdd`. If `canAdd` is true, call `page.addWorkspace()` from a user gesture to select and remember a folder. Web Host sets `canAdd` to `false` because the browser cannot select a folder on the host machine.
+- `models` adds `models` with `activeModel`, `pickerModels`, `pickerModelsLoaded`, `pickerProviders` and `pickerProviderCatalog`. Provider credentials stay on the host.
+- `sessions` adds `session.approvalLevel`, `page.openSession(sessionId)` and `page.newThread(composerSeed)`.
+
+After `page.mounted()`, call `page.newThread` directly from a click or key handler while the page has focus and the browser still has transient user activation. It prefills the composer without sending. If the draft already contains unsent text, attachments or segments, the host leaves the draft intact and notifies the user.
+
+For a window-wide dialog, call `page.setModal(true)` after a user gesture in the focused page and `page.setModal(false)` on close. Keep regular content inside `position: absolute; inset: var(--spirit-page-inset, 0px)`. The host reserves the title bar and restores the viewport on blur or navigation. The CSS variables `--spirit-page-chrome-height`, `--spirit-page-window-width` and `--spirit-page-window-height` provide layout dimensions.
 
 ### `contributes.cli`
 
@@ -282,9 +333,56 @@ An MCP server that should only be exposed when a specific provider is active can
 - **Tool-level declaration:** set `_meta["spirit/provider"] = { "provider": "<providerId>" }` on an individual tool in `tools/list` to scope that tool independently.
 - **Ownership binding and active instance context:** for extension-contributed MCP servers, {{product.name|mdx}} binds the declared `provider` to the server's owning extension (`(extensionId, providerId)`), filters `<mcp_catalog>`, Code Mode, and execution per session, and attaches `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` to `tools/call` so multi-instance providers target the active instance's credentials and endpoint. Servers that do not declare `spirit/provider` remain available to all providers.
 
+### Native MCP tool cards (`spirit/toolCard`)
+
+A server owned by an extension and using the `extension` transport can set `_meta["spirit/toolCard"]` on a tool in `tools/list`. The client advertises `capabilities.experimental["spirit/toolCard"]`. The SDK exports `SPIRIT_TOOL_CARD_KEY` and `SpiritMcpToolCard`.
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+The host localizes `action` (`create`, `edit` or `delete`) for the current phase and groups calls by action. It reads the dot-separated input paths in `titleArguments` in order and uses the first line of the first nonempty string, up to 80 characters. An invalid declaration or missing title keeps the standard MCP card.
+
+Optional `details` use the first entry whose `when` matches exactly, if present, and whose `parts` all resolve. Combine plain text and input fields for up to 160 characters. For a nonnegative integer, use either `labels` with a zero-based index or `minimumDigits` (1–8) for zero padding. Here a page with `group: 1` and `index: 4` shows `B-04`. Formatting runs locally and leaves tool identity, input and approval unchanged.
+
+Use `details` for the default templates. In the same `tools/list` response, you can include `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>`. Each of up to 16 {{product.name|mdx}} UI locales maps to templates in the same format as `details`. For example, `es` displays `Página B-04`. If the input yields no detail, `resultDetail` can point to a dot-separated path in a successful response’s `structuredContent`, such as `section.label`.
+
+The host resolves and saves the summaries with the call. Switching languages immediately updates cards, even in saved sessions opened offline. No further `tools/list` request is needed.
+
 ### Extension-controlled approvals (`spirit/access`)
 
-Any MCP tool can declare `_meta["spirit/access"]` to control approval granularity and provide localized approval prompts:
+An extension-owned MCP server using the `extension` transport can declare `_meta["spirit/access"]` on a tool to set when to ask for approval and provide localized prompts.
 
 | Declaration                              | Effect                                                                                                                                  |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -293,7 +391,13 @@ Any MCP tool can declare `_meta["spirit/access"]` to control approval granularit
 | `{ "perCall": true }`                    | Each call asks (unless bypass-approval is enabled or `spirit/access/resolve` returns `{ "skip": true }`)                                 |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | String or string-array path arguments are authorized like `read_file` and forwarded as canonical absolute paths              |
 
-Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments, locale }` (and `_meta["spirit/session"]` for `extension`-transport servers whose extension declares the `sessions` capability). Answer `{ title, body? }` with the localized approval prompt, `{ skip: true }` to allow the call without prompting (for example a no-op), or an error when the request is invalid, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
+Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments, locale }` (and `_meta["spirit/session"]` for `extension`-transport servers whose extension declares the `sessions` capability). Answer `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` with the localized approval prompt, `{ skip: true }` to allow the call without prompting (for example a no-op), or an error when the request is invalid, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
+
+`requestedApprovalLevel` shows the new resource’s approval level (`"default"` or `"bypass-approval"`). It does not grant permission. Use `notificationBody` for a short localized system notification.
+
+The prompt branch of `SpiritMcpAccessResolveResult` accepts `approvalToken?: string`. Supply a nonblank, opaque token only when requesting approval. The host echoes it unchanged in `_meta[SPIRIT_ACCESS_KEY].approvalToken` only on the corresponding `tools/call` for the same tool on the original connection. It stays out of model input and the approval prompt.
+
+`@spiritagent/extension-sdk` exports `readSpiritApprovalToken(meta: unknown): string | undefined`. Pass `ctx.mcpReq._meta` to read the token. Calls that bypass approval usually have no token. Your extension must verify that the approved state is still current. If the token expires or the state changes, reject the call and request approval again.
 
 ### Desktop web view debugger
 
@@ -411,64 +515,124 @@ Key requirements for provider extensions:
 - **No `onStartup`:** Provider extensions must not declare `onStartup` in `activationEvents` (rejected at build/install time). They activate lazily when a configured instance runs a turn, refreshes its catalog, tests a connection, runs authorization, or starts a gated MCP server.
 - **No native `.node` addons & self-contained bundle:** The Daemon's Node/V8 ABI depends on its launcher, so native `.node` binaries are forbidden and rejected at build time. Bundle each provider extension as a minified, self-contained ESM bundle externalizing only `node:*`.
 
-### `automationTriggers`
+### `contributionPoints`
 
-An Automation trigger contributes a Native menu item, a model-visible config schema, and a backend provider. Its persisted kind is `extension:<sourceId>/<extensionName>/<contributionId>`.
+Declare a lowercase, dot-separated ID in `manifest.contributionPoints`. Other extensions contribute under that key in `manifest.contributes`. A `list` point accepts an array of objects. A `declarative` point accepts `true` or one object. Use message references for `displayName` and `description`. The built-in Automation extension declares both a point and a versioned API.
 
-```jsonc
+```json
 {
-  "requestedCapabilities": ["automation-triggers"],
-  "contributes": {
-    "automationTriggers": [
-      {
-        "id": "repository-activity",
-        "name": "Repository Activity",
-        "description": "React to new repository activity.",
-        "icon": { "type": "spirit", "name": "globe" },
-        "configuration": "menu",
-        "inputSchema": {
-          "type": "object",
-          "properties": { "repository": { "type": "string" } },
-          "required": ["repository"],
-          "additionalProperties": false,
-        },
-      },
-    ],
-  },
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
 }
 ```
 
-Omit `configuration` for a trigger that validates `{}` immediately. With `"menu"`, implement `menu({ path, query, page, signal })` and return Native `submenu` or `select` nodes; the host owns search, pagination, loading, errors, and retry. `select` returns a non-secret config and is always validated before saving.
+`ctx.contributionPoints.list(id)` returns `{ extensionId, extensionName, value }` entries from enabled extensions. Subscribe to changes with `onDidChange(id, listener)` and call the returned function to unsubscribe. Inspect definitions with `getDefinition(id)` or `listDefinitions()`. Use `await ctx.contributionPoints.resolveIcon(id, extensionId, path)` for an entry’s top-level file icon. It returns an image descriptor or `undefined`.
 
-```js
-export const automationTriggers = {
-  "repository-activity": {
-    validate({ config }) {
-      return { config, label: `${config.repository} · activity` };
-    },
-    menu({ path }) {
-      if (path.length === 0) {
-        return { items: [{ action: "submenu", id: "example", label: "Example" }] };
-      }
-      return {
-        items: [
-          { action: "select", id: "created", label: "Created", config: { repository: "example" } },
-        ],
-      };
-    },
-    poll({ triggers, signal }) {
-      return {
-        results: triggers.map((trigger) => ({
-          automationId: trigger.automationId,
-          checkpoint: { initialized: true },
-        })),
-      };
-    },
-  },
-};
+### `exports` and `consumes`
+
+Return every API declared in `manifest.exports` under `exports` from `activate(ctx)`. A plain value is shared. For separate instances, return `ctx.apis.scoped(({ extensionId, signal }) => api)` as the value. The host supplies the consumer’s identity and aborts `signal` when either side deactivates.
+
+Declare each dependency in `manifest.consumes` using a semver range or `{ range, optional: true }`. The host activates the highest compatible enabled provider first. A missing required API prevents activation. Read the current binding with `ctx.apis.get(id)` and its version with `getVersion(id)`. Use `await ctx.apis.resolve(id)` to retry on demand.
+
+`ctx.apis.watch(id, listener)` immediately delivers the current API and follows subsequent changes. When an optional provider goes away, the listener receives `undefined` and unrelated features keep running. Enabling a compatible provider reconnects the integration. Call the returned function to stop watching, or let the subscription end at deactivation.
+
+### `automation.tasks`
+
+Declare the v1 API from `built-in/automation` as optional in `manifest`. Resolve it at the point of use so disabling Automation only affects the integration. Import types from `@spiritagent/extension-sdk/automation` without adding a runtime dependency.
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
 ```
 
-The first poll without state establishes a baseline. Events need a stable `id`, an English `summary`, optional JSON `context`, and a per-event `checkpoint`. Run creation and checkpoint advancement are atomic, so restarts cannot consume the same event twice. `create_automation` exposes enabled contributions as closed `oneOf` branches and applies the same `validate` path as the UI.
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+`list()` returns summaries. `get(id)` returns `{ definition, runs }` or `undefined`. Use `create(input)`, `update(id, patch)` and `delete(id)` to manage tasks. All methods are asynchronous.
+
+`create` takes `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`. Tasks are enabled by default. Use `{ kind: "time", schedule: { kind: "hourly" } }` for an hourly task or `{ kind: "extension:source/name/id", config }` for a registered trigger. Its provider validates `config` and manages the label and state.
+
+`toggle(selector, enabled?)` flips the current state if you omit `enabled`. Both `toggle` and `run(selector)` accept a full ID, a unique ID prefix or an exact case-insensitive title. Ambiguous matches and overlapping runs are rejected. `run` returns `{ automationId, title, runId, sessionId, status: "running" }` at startup. Check `get(automationId)` for the outcome.
+
+Only time-based tasks support manual runs. When you create an enabled event task, the scheduler polls its provider to establish the initial cursor. The task waits for a real provider event. Calling `run(selector)` on it fails before a run is added to history.
+
+### `automation.triggers`
+
+Import `AutomationTriggersApi` and `AutomationTriggerProvider` as types from `@spiritagent/extension-sdk/automation`.
+
+To trigger an automation when your extension changes version, add this fragment to `manifest` and define both messages in the locale catalogs. `built-in/automation` stores the trigger as `extension:<sourceId>/<extensionName>/update`. Polling and `create_automation` work on Desktop, Web Host, CLI, and ACP. Desktop and Web Host also provide the management page.
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+The scheduler deduplicates events against run history. Save a baseline ID and a change counter in the checkpoint. Retrying a change produces the same ID, while returning to an earlier version counts as a new change.
+
+`register(id, provider)` binds your own declaration and returns a function that removes it. Use `update(id, { name, icon })` to override its presentation. The model sees `inputSchema`, a self-contained JSON object schema. The tool and the page both call `validate` before saving. Keep secrets out of `config`.
+
+With no `configuration`, the page submits `{}`. For a picker, set `configuration` to `"menu"` and implement `menu({ path, query, page, locale, signal })`. Return `{ items, searchPlaceholder?, hasMore? }` with `submenu` or `select` items. Each needs `id`, `label`, and `action`. A selection also carries `config`. If `authorization` names an authorization, implement `isAuthorized(authorizationId)` and call `update(id)` when sign-in status changes.
+
+Return one poll result per `automationId`. Start with a baseline `checkpoint` when `state` is absent. Give each later event a stable, unique `id` per automation, an English `summary`, a `checkpoint`, and optionally JSON `context`. Observe `signal` in asynchronous operations. Disabling either extension removes the registration and cancels pending calls.
 
 ## `activate`
 
@@ -483,7 +647,12 @@ The first poll without state establishes a baseline. Events need a stable `id`, 
 | Field             | Description                                                                                                                       |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                        |
-| `host`            | Capability-routed reverse RPC host API (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` on Desktop and Web Host; `webViews.*` on Desktop/Electron only; explicit error when unavailable) |
+| `product`         | `ctx.product.name` is the host’s product name                                                                                     |
+| `locale`          | Current UI locale as a BCP 47 tag                                                                                                 |
+| `signal`          | `AbortSignal` aborted when the extension is disabled, removed or replaced                                                         |
+| `contributionPoints` | Enabled contributions and their definitions                                                                                       |
+| `apis`            | Versioned extension APIs                                                                                                          |
+| `host`            | Daemon and UI APIs available according to the declared capabilities and connected clients                                         |
 | `log`             | `(message: string) => void`                                                                                                       |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                       |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — keys must be declared in `secretSlots`         |
@@ -497,10 +666,36 @@ Return an object, or export the same fields from the module.
 | ----------------- | ------------------------------------------------------------------------------ |
 | `systemPrompt`    | Static system fragment                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Used instead of `systemPrompt` when present |
-| `onEvent`         | `(event) => void`                                                              |
+| `onEvent`         | `(event) => void \| Promise<void>`                                             |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | Handle requests from a sidebar page, dialog or workspace tab respectively. `SpiritDesktopPageRequestContext` includes `contributionId`, `instanceId`, `method`, `params` and the host-resolved `context`. |
 | `mcpServers`      | Factories for `extension`-transport MCP servers, keyed by server name          |
+| `exports`         | Runtime values keyed by the API IDs in `manifest.exports`                      |
 | `providers`       | `ProviderImplementation` map keyed by `contributes.providers[].id`             |
-| `dispose`         | `() => void`. Called on remove or reload                                       |
+| `dispose`         | `() => void \| Promise<void>`. The host waits for cleanup when the extension deactivates. |
+
+### `host.storage`
+
+`host.storage.getDataDirectory()` returns the shared data root synchronously. Keep non-sensitive files in your own subdirectory, separate from the installation. Store secrets with `ctx.secrets`.
+
+### `host.models`
+
+`await host.models.getDefault("primary")` returns `{ modelRef: { providerId, name }, effort? }` for the active model or `undefined` if unavailable. `"secondary"` tries the configured secondary language model, a matching fallback, then the primary model. Credentials stay on the host.
+
+### `host.background`
+
+`const { result } = await host.background.start(request)` runs one turn in a new persisted session on Desktop, Web Host, CLI or ACP. Supply a fresh lowercase UUID as `sessionId`, an absolute `workspaceRoot`, nonempty `title` and `prompt`, and a configured `modelRef`. Optional fields include `effort`, `displayPrompt` for the visible message, `sessionKind` (`"default"` or `"automation"`), `origin` (`{ automationId?, automationRunId?, sourceSessionId? }`) and a cancellation `signal`.
+
+The default `approvalLevel` is `"default"`. A request for approval, workspace trust or user input blocks the run. `"bypass-approval"` approves requests automatically, grants trust for this run and skips questions.
+
+Invalid requests and submission errors reject `start`. After acceptance, await the returned `result` promise for `{ status: "completed", finalReply }`, `{ status: "blocked" }` or `{ status: "failed", error }`. Cancellation after submission counts as failure.
+
+A running turn keeps the daemon alive. For scheduled work, `host.background.keepAlive()` returns an idempotent release function. Call it when the schedule ends. Deactivation cancels pending work and releases outstanding handles.
+
+### `host.notifications`
+
+Declare `notifications` and pass `{ title, tag, body? }` to `await host.notifications.show(notification)`. Both `title` and `tag` must be nonempty. Reuse a tag to replace that extension’s earlier notification. The result is `true` when accepted and `false` if there is no compatible client or Desktop suppresses the notification due to focus or settings.
+
+To handle a click, add `page: { contributionId, route? }` for one of your declared sidebar pages or `sessionId` to open a session. A session target also requires `sessions` and takes precedence over `page`.
 
 ### `host.showMessageBox`
 

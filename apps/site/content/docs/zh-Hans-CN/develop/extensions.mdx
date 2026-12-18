@@ -122,6 +122,8 @@ my-extension/
 
 ### 能力
 
+在 `manifest.requestedCapabilities` 中声明所需能力。守护进程在所有宿主上提供 `host.workspaces`、`host.sessions`、`host.storage`、`host.models` 和 `host.background`。其中 `host.background` 需要 `background-sessions`。所有宿主都能调用 `host.notifications.show`，显示系统通知则需要已连接的 Desktop 客户端。
+
 | 值                         | 运行时                                                                                         |
 | -------------------------- | ---------------------------------------------------------------------------------------------- |
 | `system-prompt`            | 须与 `main` 同时具备，才会贡献 system 片段                                                     |
@@ -136,7 +138,12 @@ my-extension/
 | `rules`                    | 必须与 `contributes.rules` 成对出现；加载包根 `AGENTS.md`                                      |
 | `settings`                 | 仅声明。设置来自 `settingsSchema`                                                              |
 | `secret-storage`           | 与 `secretSlots` 一起使用                                                                      |
-| `automation-triggers`      | 与 `contributes.automationTriggers` 一起使用                                                   |
+| `workspaces`               | `host.workspaces.list()` 返回已知工作区的 `{ path, label }` 列表。`host.workspaces.onChange(listener)` 返回取消订阅的函数。 |
+| `sessions`                 | `host.sessions.get(id)` 读取活动会话的元数据，`host.sessions.moveWorkspace(id, target)` 更改或解除工作区绑定。 |
+| `storage`                  | 获取共享数据目录的路径                                                                         |
+| `models`                   | 解析默认模型及其推理强度                                                                       |
+| `background-sessions`      | 在新会话中运行一个回合，或保持守护进程运行                                                     |
+| `notifications`            | 请求发送系统通知                                                                               |
 
 `ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` 与对应的 `contributes` 项必须同时有或同时没有。
 
@@ -144,7 +151,7 @@ my-extension/
 
 | 事件                   | 何时触发                         |
 | ---------------------- | -------------------------------- |
-| `onStartup`            | 宿主预热（提供商扩展禁止声明）   |
+| `onStartup`            | 守护进程启动时，即使尚无 UI 连接，也会为已启用的扩展调用 `activate`。宿主预热时另行通过 `onEvent` 传入 `detail.workspaceRoot`。 |
 | `onExtensionInstalled` | 安装完成之后                     |
 | `onSessionOpened`      | 会话变为活动                     |
 | `onSessionReset`       | 会话重置                         |
@@ -153,7 +160,7 @@ my-extension/
 | `onToolResult`         | 工具结果可用                     |
 | `onApprovalResolved`   | 审批决定已解析                   |
 
-扩展列出该事件且有可读的 `main` 时，宿主会调用 `activate`。提供商扩展（声明了 `provider` 能力）**禁止**声明 `onStartup`——它们只在按需触发时（发起回合、刷新目录、测试连接、授权或受门控的 MCP 启动）懒激活。
+扩展声明了该事件且 `main` 可读时，宿主会按需调用 `activate`，再将事件传给 `onEvent`。提供商扩展（声明了 `provider` 能力）**禁止**声明 `onStartup`——它们只在按需触发时（发起回合、刷新目录、测试连接、授权或受门控的 MCP 启动）懒激活。
 
 ### `contributes.ui`
 
@@ -170,6 +177,10 @@ my-extension/
 | `views[].width`          | 可选。Dialog 宽度                                                                                                            |
 | `views[].height`         | 可选。Dialog 高度上限。省略则随内容高度。内容更高时 iframe 内滚动。                                                          |
 | `views[].chrome`         | 可选。Dialog 外壳：`default`（标题 + 关闭）、`close-only`（隐藏标题、保留关闭）或 `none`（两者都隐藏）。省略等同 `default`。 |
+| `pages[].id`             | 必填。kebab-case，同一扩展内唯一                                                                                             |
+| `pages[].name`           | 必填。侧栏中的本地化名称（`{ message: "pages.notes.name" }`）                                                                |
+| `pages[].path`           | 必填。相对包根的 HTML 页面（`.html`）                                                                                        |
+| `pages[].icon`           | 必填。`{ type: "spirit", name }` 或 `{ type: "file", path, monochrome? }`                                                    |
 | `tabs[].id`              | 必填。kebab-case，同一扩展内唯一                                                                                             |
 | `tabs[].name`            | 必填。标签页显示名                                                                                                           |
 | `tabs[].path`            | 必填。相对包根的 HTML 页面（`.html`）                                                                                        |
@@ -180,11 +191,51 @@ my-extension/
 | `linkHandlers[].origins` | 必填。非空数组，包含精确的 `http:` 或 `https:` 源（例如 `["https://github.com"]`）                                           |
 | `linkHandlers[].tab`     | 必填。同一扩展中已声明的 `tabs[].id`，用于打开匹配链接                                                                       |
 
-View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。同时请求了 `composer-attachments` 的标签页可以将差异或片段直接插入当前活跃线程的输入框。
+侧栏页面、View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。同时请求了 `composer-attachments` 的标签页可以将差异或片段直接插入当前活跃线程的输入框。
 
-**Desktop 与 Web Host 一等对齐：** **Desktop** 与 **Web Host** 同为一等扩展 UI 客户端。在 Web Host 上，`packages/http` 直接从 `{spiritDataDir}/extensions/` 提供 view、tab 与标签图标资源，页面运行在不透明 origin 的 `sandbox="allow-scripts"` iframe 中（不带 `allow-same-origin`，并在已认证的作用域授权下执行 CSP 与防路径逃逸校验），所有 view / tab / action 调用均转发至守护进程。守护进程按能力通过反向 RPC 将宿主 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`）路由到发起交互的 UI 客户端。只有 `webViews.*` 因浏览器缺少 `<webview>` 物理等价物而仅限 Electron，在 Web Host 上会以明确错误失败，不影响扩展其余功能。
+Desktop 与 Web Host 都在独立的 `sandbox="allow-scripts"` iframe 中加载侧栏页面、View 和 Tab，iframe 使用不透明来源。Web Host 按界面类型和实例授权访问扩展资源，校验路径并应用内容安全策略。守护进程把请求交给对应的扩展。原生 `webViews.*` 操作需要 Electron。
 
 扩展自有的模态视图（`contributes.ui.views`，通过 `host.ui.open` 或 `spirit/ui/open` 打开）与标准的 **MCP Apps** 相互独立：MCP Apps 是由任意 MCP 服务器提供的 `ui://` HTML 资源，无需声明扩展 UI 视图即可渲染在沙箱工具卡片、画中画窗口、全屏或工作区 **MCP App** 标签页中。见 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
+
+### `contributes.ui.pages`
+
+在 `manifest.contributes.ui.pages` 中声明侧栏入口，同时申请 `ui` 能力并在 `supportedHosts` 中包含 `desktop`。启用扩展时，Desktop 与 Web Host 立即显示入口。禁用或卸载时，入口及对应的导航历史一并移除。CLI 和 ACP 也能使用扩展的后台功能。
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+使用 `@spiritagent/extension-sdk` 的 `getSpiritPageBridge()` 或 `window.spirit.page`。`ready()` 和 `onContextChange()` 提供 `SpiritDesktopSidebarPageContext`，包含 `route`、`locale`、`dir` 和 `theme`。根路由为 `""`。`page.navigate(route)` 新增一条历史记录，传入第二个参数 `{ replace: true }` 可替换当前记录。`page.forgetRoute(route)` 移除已删除的路由，若该路由正在显示则返回根页面。`page.openExtensionDetails(extensionId?)` 打开指定扩展的详情，默认打开当前扩展。
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+`page.request(method, params?)` 调用所属扩展的 `onPageRequest`。`host.pages.emit(event, params?)` 通过 `page.onEvent(({ event, params }) => …)` 通知该扩展所有已打开的侧栏页面。没有界面客户端时也可调用，事件不会保留给之后打开的页面。
+
+以下能力分别开放对应的字段和操作。
+
+- `workspaces` 提供 `workspaces`，包含 `workspaceRoot`、`workspaceBinding`、`userHomeDirectory`、`availableWorkspaces` 和 `canAdd`。若 `canAdd` 为真，可在用户操作时调用 `page.addWorkspace()` 选择并记住文件夹。浏览器无法选择宿主机器上的文件夹，因此在 Web Host 中 `canAdd` 为 `false`。
+- `models` 提供 `models`，包含 `activeModel`、`pickerModels`、`pickerModelsLoaded`、`pickerProviders` 和 `pickerProviderCatalog`。提供商凭据始终留在宿主中。
+- `sessions` 提供 `session.approvalLevel`、`page.openSession(sessionId)` 和 `page.newThread(composerSeed)`。
+
+调用 `page.mounted()` 后，在页面已获焦且浏览器的瞬时用户激活状态仍有效时，直接在点击或按键回调中调用 `page.newThread`。它只预填输入框，不会发送消息。如果草稿中已有未发送的文本、附件或片段，宿主会保留原草稿并提示用户，跳过预填。
+
+若要相对整个窗口显示对话框，请在页面获得焦点且用户操作后调用 `page.setModal(true)`，关闭时调用 `page.setModal(false)`。普通内容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。宿主会保留标题栏区域，并在失焦或导航时恢复视口。可通过 CSS 变量 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 获取布局尺寸。
 
 ### `contributes.cli`
 
@@ -281,9 +332,56 @@ export const mcpServers = {
 - **工具级声明**：在 `tools/list` 的单个工具上声明 `_meta["spirit/provider"] = { "provider": "<providerId>" }`，以工具粒度控制可见性。
 - **归属绑定与活跃实例上下文**：对于扩展贡献的 MCP 服务器，{{product.name|mdx}} 会将声明的 `provider` 锚定到该服务器的归属扩展（`(extensionId, providerId)`），按会话过滤 `<mcp_catalog>`、Code Mode 与调用执行，并在 `tools/call` 时附加 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`，让多实例提供商准确使用当前活跃实例的凭据与端点。未声明 `spirit/provider` 的 MCP 服务器默认仍对所有提供商可见。
 
+### 原生 MCP 工具卡片（`spirit/toolCard`）
+
+由扩展提供且使用 `extension` 传输的服务器可在 `tools/list` 的工具条目中设置 `_meta["spirit/toolCard"]`。客户端通过 `capabilities.experimental["spirit/toolCard"]` 声明支持。SDK 导出 `SPIRIT_TOOL_CARD_KEY` 和 `SpiritMcpToolCard`。
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+宿主根据当前阶段显示本地化的 `action`（`create`、`edit` 或 `delete`），并按操作分组。`titleArguments` 列出用点分隔的输入字段路径。宿主依次读取这些路径，取第一个非空字符串的首行作为标题，最多 80 个字符。声明无效或缺少标题时沿用标准 MCP 卡片。
+
+可选的 `details` 依次匹配各项。宿主选取首个满足 `when` 精确匹配条件（如有）且 `parts` 均可解析的项。`parts` 由纯文本和输入字段组成，合计最多显示 160 个字符。对于非负整数，可用 `labels` 从索引 0 开始查找标签，或用 `minimumDigits`（1–8）在左侧补零。示例中，`group: 1`、`index: 4` 的页面显示为 `B-04`。格式化在本地完成，工具身份、输入和审批流程保持不变。
+
+用 `details` 提供默认模板。在同一次 `tools/list` 响应中，可通过 `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>` 为最多 16 种 {{product.name|mdx}} 界面语言提供本地化模板。键为界面语言代码，值与 `details` 格式相同。例如，`es` 下显示 `Página B-04`。当输入无法生成摘要时，`resultDetail` 可指向成功响应的 `structuredContent` 中以点分隔的字段路径，例如 `section.label`。
+
+宿主会解析各语言的摘要并随调用记录保存。切换语言后卡片会立即更新，即使离线打开历史会话也能切换，无需再次请求 `tools/list`。
+
 ### 扩展控制的审批（`spirit/access`）
 
-任何 MCP 工具都可以声明 `_meta["spirit/access"]`，以控制审批粒度并提供本地化的审批文案：
+使用 `extension` 传输的扩展自有 MCP 服务器，可以在工具上声明 `_meta["spirit/access"]`，控制何时请求审批并提供本地化的审批文案。
 
 | 声明                                                   | 效果                                                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
@@ -292,7 +390,13 @@ export const mcpServers = {
 | `{ "perCall": true }`                                | 每次调用都询问（除非启用跳过审批或 `spirit/access/resolve` 返回 `{ "skip": true }`）                                                                    |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字符串或字符串数组形式的路径参数按 `read_file` 规则授权，并以规范化的绝对路径转发                                          |
 
-询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments, locale }`；对于声明了 `sessions` 能力的 `extension` 传输服务器还会附带 `_meta["spirit/session"]`）。服务器返回本地化的审批文案 `{ title, body? }`，或返回 `{ skip: true }` 直接放行而不询问（例如无需变更的空操作），或返回错误使调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
+询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments, locale }`；对于声明了 `sessions` 能力的 `extension` 传输服务器还会附带 `_meta["spirit/session"]`）。服务器返回本地化的审批文案 `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }`，或返回 `{ skip: true }` 直接放行而不询问（例如无需变更的空操作），或返回错误使调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
+
+`requestedApprovalLevel` 仅展示新资源将使用的审批级别（`"default"` 或 `"bypass-approval"`），不授予权限。`notificationBody` 用于提供简短的本地化系统通知正文。
+
+`SpiritMcpAccessResolveResult` 中请求审批的分支支持 `approvalToken?: string`。令牌是不透明的字符串，不能为空或只包含空白字符。宿主只会在原连接上调用同一工具时，通过对应 `tools/call` 的 `_meta[SPIRIT_ACCESS_KEY].approvalToken` 原样回传令牌。令牌不会进入模型输入，也不会显示在审批提示中。
+
+`@spiritagent/extension-sdk` 从根入口导出 `readSpiritApprovalToken(meta: unknown): string | undefined`，传入 `ctx.mcpReq._meta` 即可读取令牌。免批调用通常没有令牌。扩展须自行核对获批的状态是否仍然有效。若令牌过期或状态发生变化，应拒绝调用并要求重新审批。
 
 ### Desktop Web 视图调试器
 
@@ -410,64 +514,124 @@ export const actions = {
 - **禁止声明 `onStartup`：** 提供商扩展不得在 `activationEvents` 中声明 `onStartup`（构建与安装校验会拒绝）。它们仅在已配置实例发起回合、刷新目录、测试连接、执行授权或启动受门控的 MCP 服务器时按需懒激活。
 - **禁止原生 `.node` 依赖并自包含打包：** 守护进程的 Node/V8 ABI 取决于启动方，构建检查禁止提供商扩展携带任何原生 `.node` 二进制。每个提供商扩展必须打包为压缩后的自包含 ESM bundle，只将 `node:*` 标为 external。
 
-### `automationTriggers`
+### `contributionPoints`
 
-Automation Trigger 可以贡献 Native 菜单项、模型可见的配置 schema 和后台 provider。持久化的 kind 为 `extension:<sourceId>/<extensionName>/<contributionId>`。
+在 `manifest.contributionPoints` 声明以点分隔的小写 ID，其他扩展在 `manifest.contributes` 下使用同一个键提交内容。`list` 接收对象数组，`declarative` 接收 `true` 或单个对象。`displayName` 和 `description` 使用消息引用。内置 Automation 扩展同时声明了贡献点和带版本的 API。
 
-```jsonc
+```json
 {
-  "requestedCapabilities": ["automation-triggers"],
-  "contributes": {
-    "automationTriggers": [
-      {
-        "id": "repository-activity",
-        "name": "Repository Activity",
-        "description": "React to new repository activity.",
-        "icon": { "type": "spirit", "name": "globe" },
-        "configuration": "menu",
-        "inputSchema": {
-          "type": "object",
-          "properties": { "repository": { "type": "string" } },
-          "required": ["repository"],
-          "additionalProperties": false,
-        },
-      },
-    ],
-  },
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
 }
 ```
 
-省略 `configuration` 时，菜单项会直接用 `{}` 调用 `validate`。声明 `"menu"` 后，通过 `menu({ path, query, page, signal })` 返回 Native `submenu` 或 `select` 节点；搜索、分页、加载、错误和重试均由宿主处理。`select` 只返回非秘密配置，并在保存前统一校验。
+`ctx.contributionPoints.list(id)` 返回已启用扩展提供的 `{ extensionId, extensionName, value }` 条目。用 `onDidChange(id, listener)` 订阅变更，调用返回的函数取消订阅。用 `getDefinition(id)` 或 `listDefinitions()` 查看定义。若条目的顶层 `icon` 指向文件，可用 `await ctx.contributionPoints.resolveIcon(id, extensionId, path)` 获取图片描述对象，无法解析时返回 `undefined`。
 
-```js
-export const automationTriggers = {
-  "repository-activity": {
-    validate({ config }) {
-      return { config, label: `${config.repository} · activity` };
-    },
-    menu({ path }) {
-      if (path.length === 0) {
-        return { items: [{ action: "submenu", id: "example", label: "Example" }] };
-      }
-      return {
-        items: [
-          { action: "select", id: "created", label: "Created", config: { repository: "example" } },
-        ],
-      };
-    },
-    poll({ triggers, signal }) {
-      return {
-        results: triggers.map((trigger) => ({
-          automationId: trigger.automationId,
-          checkpoint: { initialized: true },
-        })),
-      };
-    },
-  },
-};
+### `exports` 与 `consumes`
+
+在 `activate(ctx)` 返回值的 `exports` 中提供 `manifest.exports` 声明的每个 API。普通值由所有调用方共享。如需为每个调用方单独创建实例，使用 `ctx.apis.scoped(({ extensionId, signal }) => api)` 作为导出值。宿主提供调用方的扩展 ID，任一方停用时都会中止 `signal`。
+
+在 `manifest.consumes` 中为每项依赖指定语义化版本范围或 `{ range, optional: true }`。宿主会先激活已启用且版本最高的兼容提供方。缺少必需 API 时，依赖它的扩展无法激活。用 `ctx.apis.get(id)` 读取当前 API，用 `getVersion(id)` 获取版本，也可以通过 `await ctx.apis.resolve(id)` 按需重试。
+
+`ctx.apis.watch(id, listener)` 会立即传入当前 API，并在后续变更时再次调用监听器。可选提供方停用或卸载时，监听器收到 `undefined`，扩展的其他功能继续运行。兼容提供方启用后会自动重新连接。调用返回的函数即可停止监听，扩展停用时也会自动停止。
+
+### `automation.tasks`
+
+在 `manifest` 中将 `built-in/automation` 导出的 v1 API 声明为可选依赖，使用时再解析。禁用自动化后，仅依赖它的功能失效。从 `@spiritagent/extension-sdk/automation` 导入类型不会增加运行时依赖。
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
 ```
 
-首次没有 state 的 poll 只建立 baseline。事件必须包含稳定的 `id`、英文 `summary`、可选 JSON `context` 和逐事件 `checkpoint`。Run 创建与 checkpoint 推进是原子操作，重启不会重复消费同一事件。`create_automation` 会把已启用的贡献加入封闭的 `oneOf` 分支，并与 UI 使用同一个 `validate` 流程。
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+`list()` 返回摘要列表，`get(id)` 返回 `{ definition, runs }` 或 `undefined`。通过 `create(input)`、`update(id, patch)` 和 `delete(id)` 管理任务。所有方法均为异步方法。
+
+`create` 接收 `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`。任务默认启用。每小时执行一次可使用 `{ kind: "time", schedule: { kind: "hourly" } }`。使用已注册的触发器时传入 `{ kind: "extension:source/name/id", config }`，由提供方验证 `config` 并管理标签和状态。
+
+`toggle(selector, enabled?)` 在省略 `enabled` 时切换当前状态。它和 `run(selector)` 都接受完整 ID、唯一的 ID 前缀或不区分大小写的完整标题。匹配结果不唯一时会拒绝操作，同一任务也无法并发运行。`run` 在启动时返回 `{ automationId, title, runId, sessionId, status: "running" }`，可通过 `get(automationId)` 查看最终结果。
+
+只有定时任务支持手动运行。创建已启用的事件任务时，调度器会自动轮询提供方，建立初始游标。任务需等待提供方发来真实事件。对这类任务调用 `run(selector)` 会在写入运行历史前被拒绝。
+
+### `automation.triggers`
+
+从 `@spiritagent/extension-sdk/automation` 导入 `AutomationTriggersApi` 和 `AutomationTriggerProvider` 类型。
+
+以下示例会在你的扩展版本发生变化时触发自动化。将这段配置加入 `manifest`，并在本地化文件中定义两条消息。`built-in/automation` 以 `extension:<sourceId>/<extensionName>/update` 保存触发器。Desktop、Web Host、CLI 和 ACP 均支持轮询及 `create_automation`，Desktop 和 Web Host 还提供管理页面。
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+调度器会根据运行历史去重。示例把基准 ID 和变更序号一起保存在检查点中。重试同一次变更时，事件 ID 保持不变。即使版本回退后再次升级，也会产生新的事件 ID。
+
+`register(id, provider)` 只能注册本扩展声明的触发器，调用返回的函数即可注销。用 `update(id, { name, icon })` 更新名称和图标。模型通过 `inputSchema` 读取自包含的 JSON 对象架构。工具和页面在保存前都会调用 `validate`。请勿在 `config` 中保存密钥。
+
+省略 `configuration` 时，页面提交 `{}`。如需选择菜单，将 `configuration` 设为 `"menu"`，并实现 `menu({ path, query, page, locale, signal })`。返回 `{ items, searchPlaceholder?, hasMore? }`，其中 `items` 包含 `submenu` 或 `select` 条目。各条目均需提供 `id`、`label` 和 `action`，`select` 还需提供 `config`。若通过 `authorization` 指定授权项，请实现 `isAuthorized(authorizationId)`，并在登录状态变化时调用 `update(id)`。
+
+每次轮询为每个 `automationId` 返回一项结果。首次轮询没有 `state`，应返回 `checkpoint` 作为基准。后续事件需提供在该自动化内稳定且唯一的 `id`、英文 `summary` 和 `checkpoint`，还可提供 JSON 格式的 `context`。异步操作应响应 `signal`。任一扩展停用时都会注销触发器并取消未完成的调用。
 
 ## `activate`
 
@@ -482,7 +646,12 @@ export const automationTriggers = {
 | 参数              | 说明                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                 |
-| `host`            | 按能力路由的反向 RPC 宿主 API（Desktop 与 Web Host 均实现 `ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`；`webViews.*` 仅限 Desktop / Electron；不可用时显式报错） |
+| `product`         | `ctx.product.name` 为宿主产品名称                                                                                          |
+| `locale`          | 当前 UI 语言的 BCP 47 标签                                                                                                 |
+| `signal`          | 扩展被禁用、移除或替换时触发的 `AbortSignal`                                                                               |
+| `contributionPoints` | 已启用扩展的贡献条目与贡献点定义                                                                                           |
+| `apis`            | 带版本的扩展 API                                                                                                           |
+| `host`            | 守护进程和 UI 提供的 API，可用性取决于声明的能力和已连接的客户端                                                           |
 | `log`             | `(message: string) => void`                                                                                                |
 | `settings`        | `get(key)`、`getAll()`、`set(key, value)`、`setAll(values)`                                                                |
 | `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`update(key, updater)`、`delete(key)` — 键必须在 `secretSlots` 中声明         |
@@ -496,10 +665,36 @@ export const automationTriggers = {
 | ----------------- | -------------------------------------------------------------- |
 | `systemPrompt`    | 静态 system 片段                                               |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在时优先于 `systemPrompt` |
-| `onEvent`         | `(event) => void`                                              |
+| `onEvent`         | `(event) => void \| Promise<void>`                             |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | 分别处理侧栏页面、对话框或工作区标签页的请求。`SpiritDesktopPageRequestContext` 包含 `contributionId`、`instanceId`、`method`、`params` 和由宿主确定的 `context`。 |
 | `mcpServers`      | `extension` 传输 MCP 服务器的工厂函数，以服务器名为键          |
+| `exports`         | 以 `manifest.exports` 中的 API ID 为键的运行时值               |
 | `providers`       | `ProviderImplementation` 映射，以 `contributes.providers[].id` 为键 |
-| `dispose`         | `() => void`。卸载或重载时调用                                 |
+| `dispose`         | `() => void \| Promise<void>`。扩展停用时，宿主会等待清理完成。 |
+
+### `host.storage`
+
+`host.storage.getDataDirectory()` 同步返回共享数据根目录。请在其中为扩展创建单独的子目录，仅保存非敏感数据，与安装目录分开。敏感信息请使用 `ctx.secrets` 存储。
+
+### `host.models`
+
+`await host.models.getDefault("primary")` 返回当前模型的 `{ modelRef: { providerId, name }, effort? }`，不可用时返回 `undefined`。`"secondary"` 依次尝试已配置的次选语言模型、匹配的备用模型和主模型。凭据保留在宿主端。
+
+### `host.background`
+
+`const { result } = await host.background.start(request)` 在新建的持久化会话中运行一个回合，支持 Desktop、Web Host、CLI 和 ACP。必填字段包括全新的小写 UUID `sessionId`、绝对路径 `workspaceRoot`、非空的 `title` 和 `prompt`，以及已配置的 `modelRef`。可选字段包括 `effort`、用于会话展示的 `displayPrompt`、`sessionKind`（`"default"` 或 `"automation"`）、`origin`（`{ automationId?, automationRunId?, sourceSessionId? }`） 和取消信号 `signal`。
+
+`approvalLevel` 默认为 `"default"`。运行中如需审批、确认工作区信任或请求用户输入，任务会被阻止。`"bypass-approval"` 会自动批准、仅在本次运行中授予信任并跳过提问。
+
+请求无效或提交失败时，`start` 会拒绝该请求。提交成功后，等待返回的 `result` Promise 可得到 `{ status: "completed", finalReply }`、`{ status: "blocked" }` 或 `{ status: "failed", error }`。提交后取消也计为失败。
+
+执行中的回合会保持守护进程运行。安排定时工作时可调用 `host.background.keepAlive()`，在计划结束时调用其返回的释放函数。重复释放无副作用。扩展停用时，宿主会取消未完成的工作并释放剩余句柄。
+
+### `host.notifications`
+
+声明 `notifications` 后，向 `await host.notifications.show(notification)` 传入 `{ title, tag, body? }`。`title` 和 `tag` 均不能为空。同一扩展复用 `tag` 可替换之前的通知。客户端接受通知时返回 `true`。没有兼容客户端，或 Desktop 因窗口焦点或通知设置未显示通知时，返回 `false`。
+
+添加 `page: { contributionId, route? }` 可在点击通知时打开本扩展已声明的侧栏页面。也可以使用 `sessionId` 打开会话，这需要额外声明 `sessions`，且优先于 `page`。
 
 ### `host.showMessageBox`
 

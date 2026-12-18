@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list`는 저장된 세션(ID, 마지막 활동, 제목, 작업공간)을 나열하며, `--json`을 붙이면 JSON으로 출력합니다. `spirit session export <id> --json`은 저장된 세션 전체를 JSON으로 출력하며, 모호하지 않은 경우 ID 접두사도 사용할 수 있습니다. 세션이 저장되는 방식은 [세션](./agent/sessions.mdx)을 참조하세요.
+
+`spirit automation toggle <id> --enable`로 [자동화](./customize/automations.mdx)를 활성화하고 `--disable`로 일시 중지할 수 있습니다. `spirit automation run <id>`는 예약 작업만 즉시 실행합니다. 이벤트 기반 작업은 제공자가 새 이벤트를 보낼 때까지 기다립니다.
 
 `spirit remote`로 원격 브라우저 기기를 페어링하고 관리하는 방법은 [원격 제어](./customize/remote-control.mdx)를 참조하세요.

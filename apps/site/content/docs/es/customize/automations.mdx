@@ -3,18 +3,18 @@ title: Automatizaciones
 description: Trabajos programados (cada hora, diariamente, semanalmente) y disparadores de eventos proporcionados por extensiones, como la actividad de GitHub.
 ---
 
-<Callout type="info">Solo Desktop.</Callout>
+La extensión integrada **Automatización** (`built-in/automation`) ejecuta tareas del agente en un espacio de trabajo según un horario o en respuesta a eventos. Mientras se ejecuta el demonio compartido, la extensión comprueba cada minuto los horarios y los eventos nuevos, aunque cierres la página de gestión.
 
-Las automatizaciones ejecutan un trabajo de agente automáticamente en un espacio de trabajo sin que estés sentado en el compositor.
+En Desktop, Web Host, CLI o ACP, pide al agente que cree una automatización para el espacio de trabajo actual. La herramienta `tools.automation.create_automation` usa el [modelo de lenguaje secundario](../config.mdx) que hayas configurado.
 
 ## Disparadores
 
 Las automatizaciones admiten dos categorías de disparadores:
 
 - **Programaciones de tiempo** (`time`) — `hourly`, `daily` (hora y minuto) o `weekly` (día de la semana, hora y minuto) en hora local. No se admiten expresiones cron arbitrarias. Los intervalos vencidos que se omitieron se recuperan después de suspensiones o saltos de reloj.
-- **Disparadores de eventos proporcionados por extensiones** (`extension:<source>/<extension>/<trigger>`) — aportados por extensiones habilitadas que declaran `automationTriggers`. Por ejemplo, la extensión integrada de **GitHub** (`extension:built-in/github/activity`) ofrece los disparadores `pull_request_created` e `issue_created` para un `owner`/`repo` elegido.
+- **Disparadores de eventos proporcionados por extensiones** (`extension:<source>/<extension>/<trigger>`) — aportados por extensiones habilitadas que declaran `automation.triggers`. Por ejemplo, la extensión integrada de **GitHub** (`extension:built-in/github/activity`) ofrece los disparadores `pull_request_created` e `issue_created` para un `owner`/`repo` elegido.
 
-Para usar un disparador de extensión, instala y autoriza primero la extensión correspondiente (para GitHub, consulta [Integraciones](./integrations.mdx) y [Extensiones](./extensions.mdx)). Si esa extensión está desactivada, desinstalada o no autorizada, sus eventos no aparecen en el menú de disparadores y el sondeo registra un error de disparador en las automatizaciones existentes sin desactivarlas.
+Para usar eventos de GitHub, habilita GitHub en [Extensiones](./extensions.mdx) y [conecta tu cuenta](./integrations.mdx). Si tienes que iniciar sesión, el menú de disparadores te dirige a la extensión. Deshabilitar o desinstalar GitHub quita sus eventos del menú. Las automatizaciones existentes siguen habilitadas y muestran un error del disparador si falla el sondeo.
 
 ## Configuración y almacenamiento
 
@@ -26,8 +26,12 @@ Los campos de definición persistidos incluyen:
 - **Modelo y aprobaciones** — `modelRef`, opcionalmente `effort`, y `approvalLevel` (`default` o `bypass-approval`)
 - **Disparador y estado** — `trigger` (programación de tiempo o disparador de extensión con `kind`, `config`, `label` y punto de control del proveedor `state`), `enabled`, `lastFiredAtUnixMs` y `triggerError` (último error de sondeo del proveedor)
 
-Cada entrada en `runs` registra `id`, `sessionId` (el ID de la sesión de la ejecución, almacenada en la base de datos de sesiones como cualquier otra sesión), `status` (`running`, `blocked`, `completed` o `failed`), marcas de tiempo, opcionalmente `triggerEventId` (para deduplicar eventos del proveedor) y cualquier `error`. Las ejecuciones que siguen marcadas como `running` cuando la aplicación se cierra se marcan como `failed` en el siguiente inicio.
+Cada entrada en `runs` registra `id`, `sessionId` (el ID de la sesión de la ejecución, almacenada en la base de datos de sesiones como cualquier otra sesión), `status` (`running`, `blocked`, `completed` o `failed`), marcas de tiempo, opcionalmente `triggerEventId` (para deduplicar eventos del proveedor) y cualquier `error`. Si el demonio se interrumpe, las ejecuciones que sigan marcadas como `running` pasan a `failed` la próxima vez que se inicie la extensión.
 
-## Alcance de Desktop y CLI
+## Gestionar las automatizaciones
 
-La vista **Automatizaciones** en [Desktop](../desktop.mdx) proporciona la interfaz de gestión para crear, editar, habilitar e inspeccionar el historial de ejecuciones. El Workbench Host de Desktop ejecuta el programador en segundo plano — comprobando programaciones de tiempo y sondeando proveedores de disparadores de extensiones cada 1 minuto — e inicia las sesiones de automatización. La CLI no ofrece una interfaz de Automatizaciones ni ejecuta el programador en segundo plano.
+En [Desktop](../desktop.mdx) y Web Host, abre **Automatizaciones** en la barra lateral para crear, editar o eliminar tareas y consultar el historial de ejecuciones.
+
+En la [CLI](../cli.mdx), busca el ID de la tarea con `/automation list`. Actívala con `/automation toggle <id> on` o páusala con `/automation toggle <id> off`. Solo puedes ejecutar de inmediato las tareas programadas con `/automation run <id>`. Las demás esperan a que su proveedor envíe un nuevo evento.
+
+Al deshabilitar **Automatización**, desaparecen la página de la barra lateral y la herramienta de creación, y se detienen las ejecuciones en segundo plano. Las tareas y el historial se conservan. Las demás funciones de GitHub siguen disponibles.

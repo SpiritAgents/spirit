@@ -3,18 +3,18 @@ title: 自动化
 description: 定时任务（每小时、每天、每周）以及由扩展提供的事件触发器（如 GitHub 活动）。
 ---
 
-<Callout type="info">仅 Desktop。</Callout>
+内置的**自动化**扩展（`built-in/automation`）可以按计划或在事件发生时，让智能体在工作区中执行任务。共享守护进程运行期间，扩展每分钟检查一次定时计划和新事件。关闭管理页面后，任务仍会继续运行。
 
-自动化会在工作区中自动运行智能体任务，无需你停留在输入框前。
+在 Desktop、Web Host、CLI 或 ACP 中，你都可以让智能体为当前工作区创建自动化。`tools.automation.create_automation` 工具会使用你配置的[辅助语言模型](../config.mdx)。
 
 ## 触发器
 
 自动化支持两类触发器：
 
 - **定时计划**（`time`）— 按本地时间设置 `hourly`（每小时）、`daily`（指定小时和分钟）或 `weekly`（指定星期、小时和分钟）。不支持任意 cron 表达式。系统休眠或时钟跳变后错过的到期时间槽会自动补跑。
-- **扩展提供的事件触发器**（`extension:<source>/<extension>/<trigger>`）— 由声明了 `automationTriggers` 的已启用扩展提供。例如，内置 **GitHub** 扩展（`extension:built-in/github/activity`）为指定的 `owner`/`repo` 提供 `pull_request_created` 和 `issue_created` 触发器。
+- **扩展提供的事件触发器**（`extension:<source>/<extension>/<trigger>`）— 由声明了 `automation.triggers` 的已启用扩展提供。例如，内置 **GitHub** 扩展（`extension:built-in/github/activity`）为指定的 `owner`/`repo` 提供 `pull_request_created` 和 `issue_created` 触发器。
 
-要使用扩展触发器，需先安装并授权对应扩展（GitHub 参见[集成](./integrations.mdx)与[扩展](./extensions.mdx)）。若该扩展被禁用、卸载或未授权，触发器菜单不会提供其事件，轮询时会在已有自动化上记录触发器错误，而不会直接将其禁用。
+要使用 GitHub 事件，请先在[扩展](./extensions.mdx)中启用 GitHub 并[连接账号](./integrations.mdx)。尚未授权时，可从触发器菜单的提示打开扩展详情。禁用或卸载 GitHub 后，菜单将隐藏其事件。已有自动化仍保持启用，轮询失败时会显示触发器错误。
 
 ## 配置与存储
 
@@ -26,8 +26,12 @@ description: 定时任务（每小时、每天、每周）以及由扩展提供�
 - **模型与审批** — `modelRef`、可选 `effort`，以及 `approvalLevel`（`default` 或 `bypass-approval`）
 - **触发器与状态** — `trigger`（定时计划或扩展触发器的 `kind`、`config`、`label` 及提供方检查点 `state`）、`enabled`、`lastFiredAtUnixMs` 和 `triggerError`（最近一次提供方轮询错误）
 
-`runs` 中的每条记录包含 `id`、`sessionId`（该次运行所在会话的 ID；该会话与其他会话一样存储在会话数据库中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、时间戳、可选 `triggerEventId`（用于对提供方事件去重）以及 `error`（如有）。应用退出时仍标记为 `running` 的运行会在下次启动时标记为 `failed`。
+`runs` 中的每条记录包含 `id`、`sessionId`（该次运行所在会话的 ID；该会话与其他会话一样存储在会话数据库中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、时间戳、可选 `triggerEventId`（用于对提供方事件去重）以及 `error`（如有）。如果守护进程意外中断，扩展下次启动时会将仍标记为 `running` 的记录改为 `failed`。
 
-## Desktop 与 CLI 范围
+## 管理自动化
 
-[Desktop](../desktop.mdx) 上的 **自动化** 视图提供创建、编辑、启用和查看运行历史的管理界面。Desktop Workbench 宿主运行后台调度器——以 1 分钟为间隔检查定时计划并轮询扩展触发器提供方——并启动自动化会话。CLI 不提供自动化界面，也不运行后台调度器。
+在 [Desktop](../desktop.mdx) 和 Web Host 的侧栏中打开**自动化**，即可创建、编辑或删除任务，并查看运行历史。
+
+在 [CLI](../cli.mdx) 中，用 `/automation list` 查找任务 ID。用 `/automation toggle <id> on` 启用任务，用 `/automation toggle <id> off` 暂停任务。只有定时任务能用 `/automation run <id>` 立即运行。事件触发的任务需等待提供方发来新事件。
+
+禁用**自动化**扩展后，侧栏入口和创建工具会立即消失，后台运行也会停止。已保存的任务和历史记录会保留，GitHub 的其他功能仍可正常使用。

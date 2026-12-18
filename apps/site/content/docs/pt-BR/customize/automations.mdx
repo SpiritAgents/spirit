@@ -4,18 +4,18 @@ description: Trabalhos agendados (por hora, diários, semanais) e gatilhos de
   eventos fornecidos por extensões, como atividade do GitHub.
 ---
 
-<Callout type="info">Somente no Desktop.</Callout>
+A extensão integrada **Automação** (`built-in/automation`) executa tarefas do agente em um workspace de acordo com uma programação ou em resposta a eventos. Enquanto o daemon compartilhado estiver em execução, a extensão verifica os horários e os novos eventos a cada minuto, mesmo que você feche a página de gerenciamento.
 
-As Automações executam um trabalho de agente automaticamente em um workspace sem que você fique no Composer.
+No Desktop, Web Host, CLI ou ACP, peça ao agente para criar uma automação para o workspace atual. A ferramenta `tools.automation.create_automation` usa o [modelo de linguagem secundário](../config.mdx) configurado por você.
 
 ## Gatilhos
 
 As Automações suportam duas categorias de gatilhos:
 
 - **Agendamentos de tempo** (`time`) — `hourly`, `daily` (hora e minuto) ou `weekly` (dia da semana, hora e minuto) no horário local. Expressões cron arbitrárias não são suportadas. Horários vencidos perdidos são compensados após suspensão ou saltos de relógio.
-- **Gatilhos de eventos fornecidos por extensões** (`extension:<source>/<extension>/<trigger>`) — contribuídos por extensões ativadas que declaram `automationTriggers`. Por exemplo, a extensão integrada **GitHub** (`extension:built-in/github/activity`) fornece os gatilhos `pull_request_created` e `issue_created` para um `owner`/`repo` escolhido.
+- **Gatilhos de eventos fornecidos por extensões** (`extension:<source>/<extension>/<trigger>`) — contribuídos por extensões ativadas que declaram `automation.triggers`. Por exemplo, a extensão integrada **GitHub** (`extension:built-in/github/activity`) fornece os gatilhos `pull_request_created` e `issue_created` para um `owner`/`repo` escolhido.
 
-Para usar um gatilho de extensão, instale e autorize a extensão correspondente primeiro (para GitHub, consulte [Integrações](./integrations.mdx) e [Extensões](./extensions.mdx)). Se essa extensão estiver desativada, desinstalada ou não autorizada, seus eventos não serão oferecidos no menu de gatilhos, e a sondagem registrará um erro de gatilho nas automações existentes sem desativá-las.
+Para usar eventos do GitHub, habilite o GitHub em [Extensões](./extensions.mdx) e [conecte sua conta](./integrations.mdx). Se precisar entrar na conta, o menu de gatilhos oferece um link para a extensão. Desabilitar ou desinstalar o GitHub remove os eventos dele do menu. As automações existentes continuam habilitadas e exibem um erro de gatilho se a consulta falhar.
 
 ## Configuração e armazenamento
 
@@ -27,8 +27,12 @@ Os campos de definição persistidos incluem:
 - **Modelo e aprovações** — `modelRef`, `effort` opcional e `approvalLevel` (`default` ou `bypass-approval`)
 - **Gatilho e status** — `trigger` (agendamento de tempo ou `kind`, `config`, `label` e checkpoint `state` do provedor do gatilho de extensão), `enabled`, `lastFiredAtUnixMs` e `triggerError` (último erro de sondagem do provedor)
 
-Cada entrada em `runs` registra `id`, `sessionId` (o ID da sessão da execução, armazenada no banco de dados de sessões como qualquer outra sessão), `status` (`running`, `blocked`, `completed` ou `failed`), timestamps, `triggerEventId` opcional (para desduplicar eventos do provedor) e qualquer `error`. Execuções ainda marcadas como `running` quando o aplicativo é encerrado são marcadas como `failed` na próxima inicialização.
+Cada entrada em `runs` registra `id`, `sessionId` (o ID da sessão da execução, armazenada no banco de dados de sessões como qualquer outra sessão), `status` (`running`, `blocked`, `completed` ou `failed`), timestamps, `triggerEventId` opcional (para desduplicar eventos do provedor) e qualquer `error`. Após uma interrupção do daemon, as execuções ainda marcadas como `running` passam para `failed` na próxima vez que a extensão for iniciada.
 
-## Escopo de Desktop e CLI
+## Gerenciar automações
 
-A visualização **Automações** no [Desktop](../desktop.mdx) fornece a interface de gerenciamento para criar, editar, ativar e inspecionar o histórico de execuções. O host Workbench do Desktop executa o agendador em segundo plano — verificando agendamentos de tempo e sondando provedores de gatilhos de extensão em intervalos de 1 minuto — e inicia as sessões de automação. A CLI não fornece uma interface de Automações nem executa o agendador em segundo plano.
+No [Desktop](../desktop.mdx) e no Web Host, abra **Automações** na barra lateral para criar, editar ou excluir tarefas e consultar o histórico de execuções.
+
+Na [CLI](../cli.mdx), use `/automation list` para encontrar o ID da tarefa. Ative a tarefa com `/automation toggle <id> on` ou pause com `/automation toggle <id> off`. Só é possível executar tarefas agendadas imediatamente com `/automation run <id>`. As demais aguardam um novo evento do provedor.
+
+Desabilitar **Automação** oculta a página da barra lateral, remove a ferramenta de criação e interrompe as execuções em segundo plano. As tarefas salvas e o histórico são preservados. Os demais recursos do GitHub continuam funcionando.

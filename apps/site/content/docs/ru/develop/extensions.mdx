@@ -123,6 +123,8 @@ my-extension/
 
 ### Возможности
 
+Объявите возможности в `manifest.requestedCapabilities`. На всех хостах демон предоставляет `host.workspaces`, `host.sessions`, `host.storage`, `host.models` и `host.background`. Для `host.background` требуется `background-sessions`. Вызвать `host.notifications.show` можно на любом хосте. Для показа системного уведомления необходим подключённый клиент Desktop.
+
 | Значение                   | Среда выполнения                                                                                                                 |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `system-prompt`            | Требуется с `main` для добавления фрагмента системного промпта                                                                   |
@@ -137,7 +139,12 @@ my-extension/
 | `rules`                    | Должен использоваться вместе с `contributes.rules`; загружает `AGENTS.md` в корне пакета                                         |
 | `settings`                 | Только объявлено. Настройки берутся из `settingsSchema`                                                                          |
 | `secret-storage`           | Используется с `secretSlots`                                                                                                     |
-| `automation-triggers`      | Используется с `contributes.automationTriggers`                                                                                  |
+| `workspaces`               | `host.workspaces.list()` возвращает список известных рабочих пространств в виде объектов `{ path, label }`. `host.workspaces.onChange(listener)` возвращает функцию отписки. |
+| `sessions`                 | `host.sessions.get(id)` читает метаданные активного сеанса. `host.sessions.moveWorkspace(id, target)` меняет или снимает привязку к рабочему пространству. |
+| `storage`                  | Получение пути к общему каталогу данных                                                                                          |
+| `models`                   | Определение моделей по умолчанию и уровня усилий для каждой из них                                                               |
+| `background-sessions`      | Выполнение одного хода в новом сеансе или поддержание работы демона                                                              |
+| `notifications`            | Запрос системных уведомлений                                                                                                     |
 
 `ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` и соответствующая запись `contributes` должны либо присутствовать оба, либо отсутствовать оба.
 
@@ -145,7 +152,7 @@ my-extension/
 
 | Событие                | Когда срабатывает                                      |
 | ---------------------- | ------------------------------------------------------ |
-| `onStartup`            | Прогрев хоста (запрещено для расширений провайдеров)   |
+| `onStartup`            | Демон вызывает `activate` у включённых расширений ещё до подключения интерфейса. При инициализации хост отдельно передаёт `detail.workspaceRoot` через `onEvent`. |
 | `onExtensionInstalled` | После завершения установки                             |
 | `onSessionOpened`      | Сеанс становится активным                              |
 | `onSessionReset`       | Сброс сеанса                                           |
@@ -154,7 +161,7 @@ my-extension/
 | `onToolResult`         | Результат инструмента доступен                         |
 | `onApprovalResolved`   | Решение об одобрении принято                           |
 
-Хост вызывает `activate`, когда расширение перечисляет событие и имеет читаемый `main`. Расширения провайдеров (`provider`) **не имеют права объявлять `onStartup`** — они активируются лениво по требованию (выполнение хода, обновление каталога, проверка подключения, авторизация или запуск условного MCP).
+Если расширение объявило событие и файл `main` доступен для чтения, хост при необходимости вызывает `activate` и передаёт событие в `onEvent`. Расширения провайдеров (`provider`) **не имеют права объявлять `onStartup`** — они активируются лениво по требованию (выполнение хода, обновление каталога, проверка подключения, авторизация или запуск условного MCP).
 
 ### `contributes.ui`
 
@@ -171,6 +178,10 @@ my-extension/
 | `views[].width`          | Необязательно. Ширина диалога                                                                                                                 |
 | `views[].height`         | Необязательно. Максимальная высота. Пропуск — высота по содержимому. Если view выше, iframe прокручивается.                                   |
 | `views[].chrome`         | Необязательно. Оформление диалога: `default` (заголовок + закрыть), `close-only` (скрыть заголовок, оставить закрыть) или `none` (скрыть оба). Пропуск равносилен `default`. |
+| `pages[].id`             | Обязательно. kebab-case, уникален в расширении                                                                                                |
+| `pages[].name`           | Обязательно. Локализованное название в боковой панели (`{ message: "pages.notes.name" }`)                                                     |
+| `pages[].path`           | Обязательно. HTML-страница (`.html`) относительно корня пакета                                                                                |
+| `pages[].icon`           | Обязательно. `{ type: "spirit", name }` или `{ type: "file", path, monochrome? }`                                                             |
 | `tabs[].id`              | Обязательно. kebab-case, уникален в расширении                                                                                                |
 | `tabs[].name`            | Обязательно. Отображаемое имя вкладки                                                                                                         |
 | `tabs[].path`            | Обязательно. HTML-страница (`.html`) относительно корня пакета                                                                                |
@@ -181,11 +192,51 @@ my-extension/
 | `linkHandlers[].origins` | Обязательно. Непустой массив точных источников `http:` или `https:` (например, `["https://github.com"]`)                                      |
 | `linkHandlers[].tab`     | Обязательно. Объявленный `tabs[].id` в том же расширении для открытия подходящих ссылок                                                       |
 
-View и Tab — упакованные HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View также используют `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. Подпишитесь на `onContextChange()` для получения обновлений параметров, языка и темы. Хост не предоставляет React import map. Вкладки, которые также запрашивают `composer-attachments`, могут вставлять диффы или фрагменты напрямую в композер активного треда.
+Страницы боковой панели, View и Tab — упакованные HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View также используют `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. Подпишитесь на `onContextChange()` для получения обновлений параметров, языка и темы. Хост не предоставляет React import map. Вкладки, которые также запрашивают `composer-attachments`, могут вставлять диффы или фрагменты напрямую в композер активного треда.
 
-**Паритет Desktop и Web Host:** И **Desktop**, и **Web Host** являются полноправными UI-клиентами расширений. В Web Host пакет `packages/http` отдаёт ресурсы представлений, вкладок и иконок вкладок напрямую из `{spiritDataDir}/extensions/` в iframe с непрозрачным origin и `sandbox="allow-scripts"` (без `allow-same-origin`, с CSP, защитой от выхода за пределы каталога и аутентифицированными ограниченными доступами) и пересылает вызовы представлений, вкладок и действий в демон. Демон маршрутизирует API хоста (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) через обратный RPC по возможностям к инициирующему UI-клиенту. Физически только для Electron остаётся `webViews.*` (в браузерах нет аналога `<webview>`) — на Web Host этот вызов завершается явной ошибкой, не затрагивая остальные функции расширения.
+Desktop и Web Host загружают каждую страницу, представление или вкладку в отдельном iframe с непрозрачным источником и `sandbox="allow-scripts"`. Web Host разрешает доступ к ресурсам пакета для одного типа интерфейса и экземпляра, проверяет пути и применяет политику безопасности контента. Демон передаёт запросы соответствующему расширению. Для нативных операций `webViews.*` требуется Electron.
 
 Модальные представления, принадлежащие расширению (`contributes.ui.views`, открываемые через `host.ui.open` или `spirit/ui/open`), существуют отдельно от стандартных **MCP Apps**: MCP Apps — это HTML-ресурсы `ui://`, обслуживаемые любым MCP-сервером и отображаемые внутри изолированных карточек инструментов, окон PiP, на весь экран или во вкладках **MCP App** рабочей области без объявления UI-представления расширения. См. [MCP Apps](../customize/mcp.mdx#mcp-apps).
+
+### `contributes.ui.pages`
+
+Объявите пункт боковой панели в `manifest.contributes.ui.pages`, запросите возможность `ui` и добавьте `desktop` в `supportedHosts`. Desktop и Web Host показывают пункт сразу после включения расширения. При отключении или удалении расширения исчезают и пункт, и его история переходов. Бэкенд расширения также доступен в CLI и ACP.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+Используйте `getSpiritPageBridge()` из `@spiritagent/extension-sdk` или `window.spirit.page`. `ready()` и `onContextChange()` предоставляют `SpiritDesktopSidebarPageContext` с полями `route`, `locale`, `dir` и `theme`. Корневой маршрут — `""`. `page.navigate(route)` добавляет запись в историю. Передайте `{ replace: true }` вторым аргументом, чтобы заменить текущую запись. `page.forgetRoute(route)` исключает удалённый маршрут из истории и возвращает к корню, если маршрут был открыт. `page.openExtensionDetails(extensionId?)` открывает сведения об указанном расширении или по умолчанию о текущем.
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+`page.request(method, params?)` вызывает `onPageRequest` расширения-владельца. `host.pages.emit(event, params?)` уведомляет все открытые страницы этого расширения через `page.onEvent(({ event, params }) => …)`. Отправка работает и без графического клиента. Событие не сохраняется для страниц, открытых позднее.
+
+Дополнительные возможности предоставляют соответствующие поля и действия.
+
+- `workspaces` добавляет `workspaces` с полями `workspaceRoot`, `workspaceBinding`, `userHomeDirectory`, `availableWorkspaces` и `canAdd`. Если `canAdd` равно `true`, вызовите `page.addWorkspace()` в ответ на действие пользователя, чтобы выбрать и запомнить папку. В Web Host значение `canAdd` равно `false`, поскольку браузер не может выбрать папку на компьютере хоста.
+- `models` добавляет `models` с полями `activeModel`, `pickerModels`, `pickerModelsLoaded`, `pickerProviders` и `pickerProviderCatalog`. Учётные данные провайдера остаются на хосте.
+- `sessions` предоставляет `session.approvalLevel`, `page.openSession(sessionId)` и `page.newThread(composerSeed)`.
+
+После `page.mounted()` вызывайте `page.newThread` прямо в обработчике щелчка или нажатия клавиши, пока страница в фокусе и в браузере ещё действует кратковременная активация пользователем. Метод заполняет поле ввода без отправки сообщения. Если в черновике уже есть неотправленный текст, вложения или фрагменты, хост сохраняет его без изменений и уведомляет пользователя.
+
+Чтобы показать модальный диалог поверх всего окна, вызовите `page.setModal(true)` после действия пользователя на странице в фокусе и `page.setModal(false)` при закрытии. Для обычного содержимого используйте `position: absolute; inset: var(--spirit-page-inset, 0px)`. Хост оставляет место для заголовка окна и восстанавливает область просмотра при потере фокуса или переходе. Размеры доступны через CSS-переменные `--spirit-page-chrome-height`, `--spirit-page-window-width` и `--spirit-page-window-height`.
 
 ### `contributes.cli`
 
@@ -282,9 +333,56 @@ MCP-сервер, который должен быть доступен толь
 - **Декларация на уровне инструмента:** укажите `_meta["spirit/provider"] = { "provider": "<providerId>" }` у отдельного инструмента в `tools/list` для независимой фильтрации.
 - **Привязка к расширению-владельцу и активный экземпляр:** для MCP-серверов расширений {{product.name|mdx}} привязывает указанный `provider` к расширению-владельцу (`(extensionId, providerId)`), фильтрует `<mcp_catalog>`, Code Mode и выполнение для каждой сессии, а при `tools/call` добавляет `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`, чтобы провайдеры с несколькими экземплярами использовали активный экземпляр. Серверы без `spirit/provider` остаются доступными для всех провайдеров.
 
+### Встроенные карточки инструментов MCP (`spirit/toolCard`)
+
+Сервер, принадлежащий расширению и использующий транспорт `extension`, может задать `_meta["spirit/toolCard"]` в записи инструмента в `tools/list`. Клиент сообщает о поддержке через `capabilities.experimental["spirit/toolCard"]`. SDK экспортирует `SPIRIT_TOOL_CARD_KEY` и `SpiritMcpToolCard`.
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+Хост переводит `action` (`create`, `edit` или `delete`) с учётом текущего этапа и группирует вызовы по действию. Он по порядку проверяет пути к полям входных данных в `titleArguments`. Сегменты пути разделяются точками. Для заголовка берётся первая строка первого непустого текстового значения длиной до 80 символов. Если объявление некорректно или заголовка нет, сохраняется стандартная карточка MCP.
+
+В необязательном списке `details` хост выбирает первую запись, для которой точно выполняется условие `when`, если оно задано, и доступны все части `parts`. Объединяйте простой текст и поля ввода в строку длиной до 160 символов. Для целых неотрицательных чисел используйте `labels` с индексом от нуля или `minimumDigits` (от 1 до 8) для дополнения нулями слева. В примере страница с `group: 1` и `index: 4` отображается как `B-04`. Форматирование выполняется локально и сохраняет идентификатор инструмента, входные данные и порядок подтверждения.
+
+Задайте шаблоны по умолчанию в `details`. В тот же ответ на `tools/list` можно включить `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>` для локализации интерфейса {{product.name|mdx}} максимум на 16 языках. Ключ — код языка интерфейса, значение — шаблоны в том же формате, что и `details`. Например, для `es` карточка покажет `Página B-04`. Если из входных данных нельзя получить подробности, в `resultDetail` можно указать путь через точку, например `section.label`, внутри `structuredContent` успешного ответа.
+
+Хост формирует сводки на всех указанных языках и сохраняет их вместе с записью о вызове. При смене языка карточки обновляются сразу, даже если открыть сохранённую сессию без подключения к сети. Повторный запрос `tools/list` не требуется.
+
 ### Подтверждения, управляемые расширением (`spirit/access`)
 
-Любой MCP-инструмент может объявить `_meta["spirit/access"]`, чтобы управлять гранулярностью подтверждений и предоставлять локализованные тексты подтверждения:
+Принадлежащий расширению MCP-сервер с транспортом `extension` может объявить `_meta["spirit/access"]` для инструмента, чтобы указать, когда запрашивать подтверждение, и задать локализованный текст запроса.
 
 | Объявление                                             | Эффект                                                                                                                                                                  |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -293,7 +391,13 @@ MCP-сервер, который должен быть доступен толь
 | `{ "perCall": true }`                                | Каждый вызов запрашивает подтверждение (если не включён обход подтверждений или `spirit/access/resolve` не вернул `{ "skip": true }`)                  |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Аргументы путей в виде строки или массива строк авторизуются как в `read_file` и передаются как канонические абсолютные пути                                           |
 
-Прежде чем спрашивать пользователя, {{product.name|mdx}} отправляет запрос `spirit/access/resolve` с `{ name, arguments, locale }` (и `_meta["spirit/session"]` для серверов с транспортом `extension`, чьё расширение объявило возможность `sessions`). Верните `{ title, body? }` с локализованным текстом подтверждения, `{ skip: true }`, чтобы разрешить вызов без запроса, или ошибку при некорректном запросе; тогда вызов завершается неудачей без запроса. Подтверждения хранятся в памяти для корневой сессии и доступны её субагентам. Вызов, которому одновременно потребовалось бы несколько подтверждений (новый ресурс и файл вне рабочей области), отклоняется.
+Прежде чем спрашивать пользователя, {{product.name|mdx}} отправляет запрос `spirit/access/resolve` с `{ name, arguments, locale }` (и `_meta["spirit/session"]` для серверов с транспортом `extension`, чьё расширение объявило возможность `sessions`). Верните `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` с локализованным текстом подтверждения, `{ skip: true }`, чтобы разрешить вызов без запроса, или ошибку при некорректном запросе; тогда вызов завершается неудачей без запроса. Подтверждения хранятся в памяти для корневой сессии и доступны её субагентам. Вызов, которому одновременно потребовалось бы несколько подтверждений (новый ресурс и файл вне рабочей области), отклоняется.
+
+`requestedApprovalLevel` показывает уровень подтверждения для нового ресурса (`"default"` или `"bypass-approval"`), но не даёт разрешений. В `notificationBody` передавайте короткий локализованный текст системного уведомления.
+
+Поле `approvalToken?: string` доступно только в том варианте `SpiritMcpAccessResolveResult`, который запрашивает подтверждение. Передайте непрозрачный токен, который не пуст и не состоит из одних пробельных символов. Хост вернёт его без изменений в `_meta[SPIRIT_ACCESS_KEY].approvalToken` только при соответствующем вызове `tools/call` того же инструмента по исходному соединению. Токен не попадает во входные данные модели и не отображается в запросе подтверждения.
+
+Корневой модуль `@spiritagent/extension-sdk` экспортирует `readSpiritApprovalToken(meta: unknown): string | undefined`. Чтобы прочитать токен, передайте функции `ctx.mcpReq._meta`. При вызовах без подтверждения токен обычно отсутствует. Расширение должно само проверить, что подтверждённое состояние по-прежнему актуально. Если срок действия токена истёк или состояние изменилось, отклоните вызов и запросите подтверждение заново.
 
 ### Отладчик веб-представлений Desktop
 
@@ -318,9 +422,9 @@ MCP-сервер, который должен быть доступен толь
 
 `secretSlots` — массив строк с закрытыми ключами учётных данных расширения; он не создаёт общий редактор в настройках. Только бэкенд расширения может обращаться к ним через `secrets.get/has/set/update/delete`. Пустые значения отклоняются, остальные сохраняются без изменений. Удалённые слоты стираются при обновлении, объявленные учётные данные удаляются перед деинсталляцией, а отключение их сохраняет.
 
-### `authorizations` и `automationTriggers`
+### `authorizations`
 
-`contributes.authorizations[]` поддерживает `scope: "extension"` (по умолчанию — кнопка на странице сведений расширения) и `scope: "provider-instance"` (скрыт со страницы сведений и запускается прямо в мастере подключения провайдера через `contributes.providers[].authorization`, где `ProviderImplementation.authorize(ctx)` возвращает безголовые шаги `open-url` / `device-code` для Desktop, Web Host, Rust CLI и ACP `--setup` и сохраняет учётные данные на экземпляр). Полный контракт `validate/menu/poll` триггеров автоматизации описан в английском руководстве.
+`contributes.authorizations[]` поддерживает `scope: "extension"` (по умолчанию — кнопка на странице сведений расширения) и `scope: "provider-instance"` (скрыт со страницы сведений и запускается прямо в мастере подключения провайдера через `contributes.providers[].authorization`, где `ProviderImplementation.authorize(ctx)` возвращает безголовые шаги `open-url` / `device-code` для Desktop, Web Host, Rust CLI и ACP `--setup` и сохраняет учётные данные на экземпляр).
 
 ### `contributes.providers`
 
@@ -330,6 +434,125 @@ MCP-сервер, который должен быть доступен толь
 - **Контракт среды выполнения (`@spiritagent/provider`):** Верните `providers: { [providerId]: ProviderImplementation }` из `activate()`. Импортируйте типы контракта из корня без зависимостей `@spiritagent/provider`, а при необходимости подключайте `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) или `@spiritagent/provider/model-knowledge`. Всегда передавайте `ctx.fetch` в HTTP-клиенты/SDK и пользуйтесь `ctx.assets` вместо прямого чтения путей рабочей области.
 - **Запрет `onStartup`:** Расширениям провайдеров запрещено объявлять `onStartup` (отклоняется при сборке и установке) — они активируются только лениво по требованию.
 - **Запрет нативных аддонов `.node` и самодостаточный бандл:** ABI Node/V8 демона зависит от запускающей стороны, поэтому нативные модули `.node` запрещены. Собирайте каждое расширение провайдера как минифицированный самодостаточный ESM-бандл с `node:*` в качестве единственных external-зависимостей.
+
+### `contributionPoints`
+
+В `manifest.contributionPoints` объявите идентификатор из строчных букв с точками между частями. Другие расширения используют этот ключ в `manifest.contributes`. Режим `list` принимает массив объектов, а `declarative` — значение `true` или один объект. Для `displayName` и `description` укажите ссылки на сообщения. Встроенное расширение Automation объявляет точку расширения и API с указанием версии.
+
+```json
+{
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
+}
+```
+
+`ctx.contributionPoints.list(id)` возвращает записи `{ extensionId, extensionName, value }` от включённых расширений. Подпишитесь на изменения через `onDidChange(id, listener)` и вызовите возвращённую функцию для отписки. Определения доступны через `getDefinition(id)` или `listDefinitions()`. Если поле `icon` верхнего уровня записи указывает на файл, `await ctx.contributionPoints.resolveIcon(id, extensionId, path)` возвращает дескриптор изображения или `undefined`.
+
+### `exports` и `consumes`
+
+Поместите все API, объявленные в `manifest.exports`, в поле `exports` объекта, который возвращает `activate(ctx)`. Обычное значение доступно всем потребителям. Для создания отдельного экземпляра на каждого потребителя экспортируйте `ctx.apis.scoped(({ extensionId, signal }) => api)`. Хост передаёт идентификатор расширения-потребителя и оповещает об отключении любой из сторон через `signal`.
+
+Для каждой зависимости в `manifest.consumes` укажите диапазон версий SemVer или `{ range, optional: true }`. Хост сначала запускает включённого поставщика с наивысшей совместимой версией. Отсутствие обязательного API блокирует активацию. Получите текущий API через `ctx.apis.get(id)`, а его версию — через `getVersion(id)`. Для повторного поиска вызовите `await ctx.apis.resolve(id)`.
+
+`ctx.apis.watch(id, listener)` сразу передаёт текущий API, а затем уведомляет об изменениях. Если необязательный поставщик становится недоступен, обработчик получает `undefined`, а остальные функции продолжают работать. При включении совместимого поставщика связь восстанавливается. Подписка завершается при вызове возвращённой функции или при отключении расширения.
+
+### `automation.tasks`
+
+Объявите API версии 1 из `built-in/automation` необязательной зависимостью в `manifest`. Запрашивайте API по мере необходимости, чтобы при отключении автоматизации остальные функции продолжали работать. Импорт типов из `@spiritagent/extension-sdk/automation` не создаёт зависимости во время выполнения.
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
+```
+
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+`list()` возвращает краткие сведения о задачах, а `get(id)` — `{ definition, runs }` или `undefined`. Для управления задачами используйте `create(input)`, `update(id, patch)` и `delete(id)`. Все методы асинхронны.
+
+`create` принимает `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`. Задачи включены по умолчанию. Для ежечасного запуска передайте `{ kind: "time", schedule: { kind: "hourly" } }`, для зарегистрированного триггера — `{ kind: "extension:source/name/id", config }`. Провайдер проверяет `config` и управляет подписью и состоянием.
+
+`toggle(selector, enabled?)` меняет состояние на противоположное, если `enabled` не указан. `toggle` и `run(selector)` принимают полный ID, уникальный префикс ID или точное название без учёта регистра. Неоднозначные совпадения и параллельные запуски одной задачи отклоняются. При запуске `run` возвращает `{ automationId, title, runId, sessionId, status: "running" }`. Результат можно узнать через `get(automationId)`.
+
+Вручную можно запускать только задачи по расписанию. При создании включённой задачи с триггером по событию планировщик автоматически опрашивает поставщика и устанавливает начальный курсор. Задача ждёт реального события от поставщика. Вызов `run(selector)` для такой задачи отклоняется до записи в историю запусков.
+
+### `automation.triggers`
+
+Импортируйте `AutomationTriggersApi` и `AutomationTriggerProvider` как типы из `@spiritagent/extension-sdk/automation`.
+
+Чтобы запускать автоматизацию при изменении версии расширения, добавьте этот фрагмент в `manifest` и определите оба сообщения в языковых каталогах. `built-in/automation` сохраняет триггер как `extension:<sourceId>/<extensionName>/update`. Опрос и `create_automation` работают в Desktop, Web Host, CLI и ACP. В Desktop и Web Host также доступна страница управления.
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+Планировщик исключает дубликаты событий по истории запусков. В примере контрольная точка хранит ID исходного состояния и порядковый номер изменения. При повторной попытке обработать то же изменение ID сохраняется. Если после отката снова обновить версию, событие получит новый ID.
+
+`register(id, provider)` связывает поставщика с объявлением вашего расширения и возвращает функцию для отмены регистрации. Изменить оформление можно через `update(id, { name, icon })`. Модель получает `inputSchema` — самодостаточную схему JSON-объекта. Инструмент и страница вызывают `validate` перед сохранением. Не включайте секреты в `config`.
+
+Без `configuration` страница передаёт `{}`. Для меню выбора задайте `configuration` значение `"menu"` и реализуйте `menu({ path, query, page, locale, signal })`. Возвращайте `{ items, searchPlaceholder?, hasMore? }` с элементами `submenu` или `select`. Для каждого нужны `id`, `label` и `action`. Для `select` также нужен `config`. Если `authorization` указывает на способ авторизации, реализуйте `isAuthorized(authorizationId)` и вызывайте `update(id)` при изменении состояния входа.
+
+При каждом опросе возвращайте один результат на `automationId`. Если `state` отсутствует, задайте исходную точку через `checkpoint`. Каждому следующему событию нужны стабильный и уникальный в рамках автоматизации `id`, описание `summary` на английском языке и `checkpoint`. Дополнительно можно передать `context` в формате JSON. Учитывайте `signal` в асинхронных операциях. Отключение любого из расширений снимает регистрацию и отменяет незавершённые вызовы.
 
 ## `activate`
 
@@ -344,7 +567,12 @@ MCP-сервер, который должен быть доступен толь
 | Поле              | Описание                                                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                     |
-| `host`            | API хоста через обратный RPC по возможностям (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` на Desktop и Web Host; `webViews.*` только Desktop/Electron; явная ошибка при недоступности) |
+| `product`         | `ctx.product.name` содержит название продукта хоста                                                                            |
+| `locale`          | Текущий язык интерфейса в формате BCP 47                                                                                       |
+| `signal`          | `AbortSignal`, срабатывающий при отключении, удалении или замене расширения                                                    |
+| `contributionPoints` | Активные записи и определения точек расширения                                                                                 |
+| `apis`            | API расширений с указанием версии                                                                                              |
+| `host`            | API демона и интерфейса, доступные с учётом объявленных возможностей и подключённых клиентов                                   |
 | `log`             | `(message: string) => void`                                                                                                    |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                    |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — ключи должны быть объявлены в `secretSlots` |
@@ -358,10 +586,36 @@ MCP-сервер, который должен быть доступен толь
 | ----------------- | ---------------------------------------------------------------------------------------- |
 | `systemPrompt`    | Статический фрагмент системного промпта                                                  |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Используется вместо `systemPrompt`, если присутствует |
-| `onEvent`         | `(event) => void`                                                                        |
+| `onEvent`         | `(event) => void \| Promise<void>`                                                       |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | Обрабатывают запросы страницы боковой панели, диалога или вкладки рабочей области соответственно. `SpiritDesktopPageRequestContext` содержит `contributionId`, `instanceId`, `method`, `params` и определённый хостом `context`. |
 | `mcpServers`      | Фабрики MCP-серверов с транспортом `extension`; ключ — имя сервера                       |
+| `exports`         | Значения времени выполнения с ключами по идентификаторам API из `manifest.exports`       |
 | `providers`       | Словарь `ProviderImplementation` по ключу `contributes.providers[].id`                   |
-| `dispose`         | `() => void`. Вызывается при удалении или перезагрузке                                   |
+| `dispose`         | `() => void \| Promise<void>`. При деактивации расширения хост дожидается завершения очистки. |
+
+### `host.storage`
+
+`host.storage.getDataDirectory()` синхронно возвращает корневой каталог общих данных. Создайте в нём собственный подкаталог для неконфиденциальных файлов отдельно от каталога установки. Для секретов используйте `ctx.secrets`.
+
+### `host.models`
+
+`await host.models.getDefault("primary")` возвращает `{ modelRef: { providerId, name }, effort? }` для активной модели или `undefined`, если она недоступна. Для `"secondary"` хост сначала проверяет настроенную дополнительную языковую модель, затем подходящую резервную и, наконец, основную. Учётные данные остаются на хосте.
+
+### `host.background`
+
+`const { result } = await host.background.start(request)` выполняет один ход в новом сохраняемом сеансе в Desktop, Web Host, CLI и ACP. Передайте новый UUID в нижнем регистре в `sessionId`, абсолютный путь в `workspaceRoot`, непустые `title` и `prompt` и настроенную модель в `modelRef`. Необязательные поля включают `effort`, `displayPrompt` для отображаемого сообщения, `sessionKind` (`"default"` или `"automation"`), `origin` (`{ automationId?, automationRunId?, sourceSessionId? }`) и сигнал отмены `signal`.
+
+При стандартном значении `approvalLevel: "default"` запрос подтверждения, доверия к рабочему пространству или ввода пользователя блокирует выполнение. `"bypass-approval"` автоматически одобряет запросы, предоставляет доверие на время этого запуска и пропускает вопросы.
+
+При некорректном запросе или ошибке отправки промис `start` отклоняется. После принятия запроса дождитесь промиса `result`. Он вернёт `{ status: "completed", finalReply }`, `{ status: "blocked" }` или `{ status: "failed", error }`. Отмена после отправки считается ошибкой.
+
+Пока выполняется ход, демон продолжает работать. Для заданий по расписанию `host.background.keepAlive()` возвращает идемпотентную функцию освобождения ресурсов. Вызовите её, когда расписание больше не нужно. При деактивации расширения хост отменяет незавершённые операции и освобождает оставшиеся ресурсы.
+
+### `host.notifications`
+
+Объявите `notifications` и передайте `{ title, tag, body? }` в `await host.notifications.show(notification)`. Поля `title` и `tag` не должны быть пустыми. Повторное использование тега заменяет прежнее уведомление того же расширения. Метод возвращает `true` при принятии уведомления и `false`, если нет совместимого клиента или Desktop скрывает уведомление из-за фокуса окна или настроек.
+
+Добавьте `page: { contributionId, route? }`, чтобы при нажатии открывалась объявленная расширением страница боковой панели. Для перехода к сеансу используйте `sessionId`. Это поле требует также `sessions` и имеет приоритет над `page`.
 
 ### `host.showMessageBox`
 

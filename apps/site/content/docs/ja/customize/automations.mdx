@@ -3,18 +3,18 @@ title: オートメーション
 description: スケジュール実行（毎時、毎日、毎週）および GitHub アクティビティなどの拡張機能提供イベントトリガー。
 ---
 
-<Callout type="info">デスクトップのみ。</Callout>
+組み込みの**自動化**拡張機能（`built-in/automation`）は、スケジュールやイベントに応じてワークスペースでエージェントのタスクを実行します。共有デーモンの動作中は、管理ページを閉じても毎分スケジュールと新しいイベントを確認します。
 
-オートメーションは、コンポーザーに座っていなくてもワークスペース内でエージェントのジョブを自動実行します。
+Desktop、Web Host、CLI、ACP のいずれでも、現在のワークスペースに自動化を作成するようエージェントに依頼できます。`tools.automation.create_automation` ツールは設定済みの[セカンダリ言語モデル](../config.mdx)を使用します。
 
 ## トリガー
 
 オートメーションは 2 種類のトリガーをサポートします:
 
 - **時間スケジュール**（`time`）— ローカル時刻での `hourly`（毎時）、`daily`（時・分）、または `weekly`（曜日・時・分）。任意の cron 式はサポートされていません。スリープや時刻変更で逃した予定枠は復帰後にキャッチアップ実行されます。
-- **拡張機能提供イベントトリガー**（`extension:<source>/<extension>/<trigger>`）— `automationTriggers` を宣言する有効な拡張機能によって提供されます。たとえば、組み込みの **GitHub** 拡張機能（`extension:built-in/github/activity`）は、指定した `owner`/`repo` に対する `pull_request_created` および `issue_created` トリガーを提供します。
+- **拡張機能提供イベントトリガー**（`extension:<source>/<extension>/<trigger>`）— `automation.triggers` を宣言する有効な拡張機能によって提供されます。たとえば、組み込みの **GitHub** 拡張機能（`extension:built-in/github/activity`）は、指定した `owner`/`repo` に対する `pull_request_created` および `issue_created` トリガーを提供します。
 
-拡張機能トリガーを使用するには、まず対応する拡張機能をインストールして認証する必要があります（GitHub については [統合](./integrations.mdx) および [拡張機能](./extensions.mdx) を参照）。その拡張機能が無効、アンインストール済み、または未認証の場合、そのイベントはトリガーメニューに表示されず、ポーリングは既存のオートメーションを無効化せずにトリガーエラーを記録します。
+GitHub のイベントを利用するには、[拡張機能](./extensions.mdx)で GitHub を有効にして[アカウントを接続](./integrations.mdx)します。認証が必要な場合はトリガーメニューの案内から拡張機能の詳細を開けます。GitHub を無効化またはアンインストールすると、メニューから該当のイベントが消えます。既存の自動化は有効なままで、ポーリングに失敗するとトリガーエラーが表示されます。
 
 ## 設定とストレージ
 
@@ -26,8 +26,12 @@ description: スケジュール実行（毎時、毎日、毎週）および Git
 - **モデルと承認** — `modelRef`、任意の `effort`、`approvalLevel`（`default` または `bypass-approval`）
 - **トリガーとステータス** — `trigger`（時間スケジュール、または拡張機能トリガーの `kind`、`config`、`label`、プロバイダーチェックポイント `state`）、`enabled`、`lastFiredAtUnixMs`、`triggerError`（最後のプロバイダーポーリングエラー）
 
-`runs` の各エントリには、`id`、`sessionId`（その実行のセッションの ID。このセッションも他のセッションと同様にセッションデータベースに保存されます）、`status`（`running`、`blocked`、`completed`、または `failed`）、タイムスタンプ、任意の `triggerEventId`（プロバイダーイベントの重複排除用）、および発生した `error` が記録されます。アプリ終了時に `running` のまま残っていた実行は、次回起動時に `failed` としてマークされます。
+`runs` の各エントリには、`id`、`sessionId`（その実行のセッションの ID。このセッションも他のセッションと同様にセッションデータベースに保存されます）、`status`（`running`、`blocked`、`completed`、または `failed`）、タイムスタンプ、任意の `triggerEventId`（プロバイダーイベントの重複排除用）、および発生した `error` が記録されます。デーモンが中断した場合、拡張機能の次回起動時に `running` のままの記録が `failed` に変わります。
 
-## デスクトップと CLI の対象範囲
+## 自動化の管理
 
-[デスクトップ](../desktop.mdx) の **オートメーション** ビューは、作成・編集・有効化・実行履歴の確認を行う管理 UI を提供します。Desktop Workbench ホストはバックグラウンドスケジューラーを実行し（1 分間隔で時間スケジュールの確認と拡張機能トリガープロバイダーのポーリングを実施）、オートメーションセッションを起動します。CLI はオートメーション UI を提供せず、バックグラウンドスケジューラーも実行しません。
+[Desktop](../desktop.mdx) と Web Host では、サイドバーの**自動化**からタスクの作成、編集、削除、実行履歴の確認ができます。
+
+[CLI](../cli.mdx) では `/automation list` でタスク ID を確認します。`/automation toggle <id> on` で有効にし、`/automation toggle <id> off` で一時停止します。`/automation run <id>` で即時実行できるのはスケジュールに基づくタスクだけです。イベント駆動のタスクはプロバイダーからの新しいイベントを待ちます。
+
+**自動化**拡張機能を無効にすると、サイドバーの項目と作成ツールが消え、バックグラウンド実行が停止します。保存済みのタスクと履歴は保持されます。GitHub の他の機能は引き続き利用できます。

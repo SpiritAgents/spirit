@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list` は保存されたセッション（ID、最終アクティビティ、タイトル、ワークスペース）を一覧表示します。JSON で出力するには `--json` を付けます。`spirit session export <id> --json` は保存されたセッション全体を JSON として出力します。ID は、一意に特定できる場合はプレフィックスでも指定できます。セッションの保存方法については [セッション](./agent/sessions.mdx) を参照してください。
+
+`spirit automation toggle <id> --enable` で[自動化](./customize/automations.mdx)を有効にし、`--disable` で一時停止します。`spirit automation run <id>` で即時実行できるのはスケジュールに基づくタスクだけです。イベント駆動のタスクはプロバイダーからの新しいイベントを待ちます。
 
 `spirit remote` を使用したリモートブラウザデバイスのペアリングと管理については、[リモートコントロール](./customize/remote-control.mdx) を参照してください。

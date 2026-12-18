@@ -11,6 +11,7 @@ import {
   type SetStateAction,
 } from "react";
 
+import { Clock } from "@spiritagent/icons/clock";
 import {
   DarwinPinnedTopChrome,
   HistoryNavigationButtons,
@@ -69,8 +70,8 @@ import type {
   WorkspaceExplorerListResult,
 } from "@/types/spirit-desktop";
 
-type SurfaceMode = "conversation" | "settings" | "marketplace";
-type NonSettingsSurface = "conversation" | "marketplace";
+type NonSettingsSurface = "conversation" | "extensionPage" | "marketplace";
+type SurfaceMode = NonSettingsSurface | "settings";
 type DemoVariant = "default" | "designMode";
 type InitialSessionKey = "new" | "first";
 
@@ -854,6 +855,13 @@ function SpiritDesktopWindowBody({
   const threadSidebarPanelId = useId();
   const workspaceToolsPanelId = useId();
   const sidebarToggleLabel = threadSidebarOpen ? t("app.hideSidebar") : t("app.showSidebar");
+  const extensionPageName = messages.desktop.threadSidebar.automationPage;
+
+  function openSurface(surface: NonSettingsSurface) {
+    openSidebar();
+    setLastNonSettingsSurface(surface);
+    setActiveSurface(surface);
+  }
 
   return (
     <div
@@ -954,18 +962,17 @@ function SpiritDesktopWindowBody({
                   setActiveSurface("conversation");
                   setLastNonSettingsSurface("conversation");
                 }}
-                onOpenAutomations={() => {}}
-                onOpenMarketplace={() => {
-                  openSidebar();
-                  setLastNonSettingsSurface("marketplace");
-                  setActiveSurface("marketplace");
+                extensionPage={{
+                  name: extensionPageName,
+                  icon: <Clock className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />,
+                  active: activeSurface === "extensionPage",
+                  onOpen: () => openSurface("extensionPage"),
                 }}
+                onOpenMarketplace={() => openSurface("marketplace")}
                 onOpenSettings={() => {
                   openSidebar();
                   if (activeSurface !== "settings") {
-                    setLastNonSettingsSurface(
-                      activeSurface === "marketplace" ? "marketplace" : "conversation",
-                    );
+                    setLastNonSettingsSurface(activeSurface);
                   }
                   setActiveSurface("settings");
                 }}
@@ -995,7 +1002,7 @@ function SpiritDesktopWindowBody({
                   workspaceToolsOpen={workspaceToolsOpen}
                   onToggleWorkspaceTools={() => setWorkspaceToolsOpen((open) => !open)}
                   onNewThread={handleNewThread}
-                  sessionTitle={activeSurface === "settings" ? null : activeSessionTitle}
+                  sessionTitle={activeSurface === "conversation" ? activeSessionTitle : null}
                 />
 
                 {activeSurface === "conversation" ? (
@@ -1054,6 +1061,12 @@ function SpiritDesktopWindowBody({
                       baseToneClassName={contentBaseToneClassName}
                     />
                   )
+                ) : activeSurface === "extensionPage" ? (
+                  <PreviewSurfacePlaceholder
+                    icon={<Clock strokeWidth={1.75} />}
+                    title={extensionPageName}
+                    baseToneClassName={contentBaseToneClassName}
+                  />
                 ) : (
                   <PreviewSurfacePlaceholder
                     icon={<Blocks strokeWidth={1.75} />}

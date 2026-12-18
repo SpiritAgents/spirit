@@ -3,18 +3,18 @@ title: 自動化
 description: 排程任務（每小時、每日、每週）與擴充功能提供的事件觸發器（例如 GitHub 動態）。
 ---
 
-<Callout type="info">僅限桌面版。</Callout>
+內建的**自動化**擴充功能（`built-in/automation`）能依排程或在事件發生時，讓智慧體在工作區中執行任務。共用背景程式執行期間，擴充功能每分鐘檢查一次排程和新事件。關閉管理頁面後，任務仍會繼續執行。
 
-自動化會在工作區中自動執行智慧體任務，而無需您坐在 Composer 前。
+在 Desktop、Web Host、CLI 或 ACP 中，您都可以請智慧體為目前的工作區建立自動化。`tools.automation.create_automation` 工具會使用您設定的[輔助語言模型](../config.mdx)。
 
 ## 觸發器
 
 自動化支援兩種觸發器類別：
 
 - **時間排程**（`time`）— 依本地時間設定 `hourly`（每小時）、`daily`（小時與分鐘）或 `weekly`（星期、小時與分鐘）。不支援任意 cron 表示式。休眠或系統時鐘跳轉後會補執行錯過的到期時段。
-- **擴充功能提供的事件觸發器**（`extension:<source>/<extension>/<trigger>`）— 由宣告了 `automationTriggers` 且已啟用的擴充功能提供。例如，內建的 **GitHub** 擴充功能（`extension:built-in/github/activity`）可針對指定的 `owner`/`repo` 提供 `pull_request_created` 與 `issue_created` 觸發器。
+- **擴充功能提供的事件觸發器**（`extension:<source>/<extension>/<trigger>`）— 由宣告了 `automation.triggers` 且已啟用的擴充功能提供。例如，內建的 **GitHub** 擴充功能（`extension:built-in/github/activity`）可針對指定的 `owner`/`repo` 提供 `pull_request_created` 與 `issue_created` 觸發器。
 
-若要使用擴充功能觸發器，請先安裝並授權對應的擴充功能（GitHub 請參閱[整合](./integrations.mdx)與[擴充功能](./extensions.mdx)）。若該擴充功能已停用、解除安裝或未授權，觸發器選單將不會提供其事件，且輪詢會在既有自動化上記錄觸發器錯誤，而不會將其停用。
+若要使用 GitHub 事件，請先在[擴充功能](./extensions.mdx)中啟用 GitHub 並[連結帳號](./integrations.mdx)。尚未授權時，可從觸發器選單的提示開啟擴充功能詳細頁。停用或移除 GitHub 後，選單會隱藏其事件。現有的自動化仍保持啟用，輪詢失敗時會顯示觸發器錯誤。
 
 ## 設定與儲存
 
@@ -26,8 +26,12 @@ description: 排程任務（每小時、每日、每週）與擴充功能提供�
 - **模型與核准** — `modelRef`、選填的 `effort`，以及 `approvalLevel`（`default` 或 `bypass-approval`）
 - **觸發器與狀態** — `trigger`（時間排程或擴充功能觸發器的 `kind`、`config`、`label` 與提供者檢查點 `state`）、`enabled`、`lastFiredAtUnixMs`，以及 `triggerError`（上次提供者輪詢錯誤）
 
-`runs` 中的每個項目會記錄 `id`、`sessionId`（該次執行所屬工作階段的 ID；該工作階段與其他工作階段一樣儲存在工作階段資料庫中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、時間戳記、選填的 `triggerEventId`（用於去除重複的提供者事件）與任何 `error`。應用程式結束時仍標記為 `running` 的執行項目，會在下次啟動時標記為 `failed`。
+`runs` 中的每個項目會記錄 `id`、`sessionId`（該次執行所屬工作階段的 ID；該工作階段與其他工作階段一樣儲存在工作階段資料庫中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、時間戳記、選填的 `triggerEventId`（用於去除重複的提供者事件）與任何 `error`。如果背景程式意外中斷，擴充功能下次啟動時會將仍標記為 `running` 的記錄改為 `failed`。
 
-## Desktop 與 CLI 範圍
+## 管理自動化
 
-[Desktop](../desktop.mdx) 上的**自動化**檢視提供建立、編輯、啟用與檢視執行歷史記錄的管理 UI。Desktop Workbench 主機執行背景排程器——以每分鐘一次的間隔檢查時間排程並輪詢擴充功能觸發器提供者——並啟動自動化工作階段。CLI 不提供自動化 UI，也不執行背景排程器。
+在 [Desktop](../desktop.mdx) 和 Web Host 的側邊欄開啟**自動化**，即可建立、編輯或刪除任務，並查看執行歷程。
+
+在 [CLI](../cli.mdx) 中，用 `/automation list` 查詢任務 ID。用 `/automation toggle <id> on` 啟用任務，用 `/automation toggle <id> off` 暫停任務。只有排程任務能用 `/automation run <id>` 立即執行。由事件觸發的任務須等候提供者送出新事件。
+
+停用**自動化**擴充功能後，側邊欄的項目和建立工具會立即消失，背景執行也會停止。已儲存的任務和執行歷程都會保留，GitHub 的其他功能仍可正常使用。

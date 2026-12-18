@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list` 列出已存储的会话（ID、最近活动时间、标题、工作区）；加 `--json` 输出 JSON。`spirit session export <id> --json` 以 JSON 打印完整的已存储会话；ID 前缀在不产生歧义时也可使用。会话的存储方式见[会话](./agent/sessions.mdx)。
+
+用 `spirit automation toggle <id> --enable` 或 `--disable` 启用或暂停[自动化](./customize/automations.mdx)。`spirit automation run <id>` 只能立即运行定时任务。事件触发的任务需等待提供方发来新事件。
 
 关于使用 `spirit remote` 配对与管理远程浏览器设备，见[远程控制](./customize/remote-control.mdx)。

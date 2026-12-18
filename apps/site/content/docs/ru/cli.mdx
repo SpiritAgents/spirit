@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 `spirit session list` выводит список сохранённых сессий (ID, последняя активность, заголовок, рабочая область); добавьте `--json` для вывода в формате JSON. `spirit session export <id> --json` выводит сохранённую сессию целиком в формате JSON; можно указать префикс ID, если он однозначен. О том, как хранятся сессии, см. [Сеансы](./agent/sessions.mdx).
+
+Чтобы включить или приостановить [автоматизацию](./customize/automations.mdx), используйте `spirit automation toggle <id> --enable` или `--disable`. Командой `spirit automation run <id>` можно сразу запустить только задачу по расписанию. Задачи с триггером по событию ждут нового события от поставщика.
 
 См. [Удалённое управление](./customize/remote-control.mdx) для сопряжения удалённых браузерных устройств и управления ими с помощью `spirit remote`.

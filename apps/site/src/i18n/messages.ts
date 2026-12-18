@@ -123,6 +123,7 @@ type DesktopThreadSidebarCopy = {
   settingsHeading: string;
   pageNavigation: string;
   newThread: string;
+  automationPage: string;
   extensionsButton: string;
   workspacesHeading: string;
   settingsTabsAria: string;

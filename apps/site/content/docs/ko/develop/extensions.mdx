@@ -122,6 +122,8 @@ my-extension/
 
 ### 역량
 
+`manifest.requestedCapabilities`에 필요한 기능을 선언합니다. 데몬은 모든 호스트에서 `host.workspaces`, `host.sessions`, `host.storage`, `host.models`, `host.background`를 제공합니다. `host.background`에는 `background-sessions`가 필요합니다. 모든 호스트에서 `host.notifications.show`를 호출할 수 있지만 시스템 알림을 표시하려면 Desktop 클라이언트가 연결되어 있어야 합니다.
+
 | 값                         | 런타임                                                                                                   |
 | -------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `system-prompt`            | 시스템 프롬프트 조각을 기여하려면 `main`과 함께 필요                                                     |
@@ -136,7 +138,12 @@ my-extension/
 | `rules`                    | `contributes.rules`와 함께 사용하며 패키지 루트 `AGENTS.md`를 로드합니다                                 |
 | `settings`                 | 선언만 가능합니다. 설정은 `settingsSchema`에서 가져옵니다                                                |
 | `secret-storage`           | `secretSlots`와 함께 사용됩니다                                                                          |
-| `automation-triggers`      | `contributes.automationTriggers`와 함께 사용됩니다                                                       |
+| `workspaces`               | `host.workspaces.list()`는 알려진 워크스페이스를 `{ path, label }` 배열로 반환합니다. `host.workspaces.onChange(listener)`는 구독 해제 함수를 반환합니다. |
+| `sessions`                 | `host.sessions.get(id)`는 활성 세션의 메타데이터를 읽고 `host.sessions.moveWorkspace(id, target)`는 워크스페이스 연결을 변경하거나 해제합니다. |
+| `storage`                  | 공유 데이터 디렉터리의 경로 확인                                                                         |
+| `models`                   | 기본 모델 및 추론 강도 확인                                                                              |
+| `background-sessions`      | 새 세션에서 한 턴을 실행하거나 데몬 실행 상태 유지                                                       |
+| `notifications`            | 시스템 알림 요청                                                                                         |
 
 `ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules`와 해당 `contributes` 항목은 모두 있거나 모두 없어야 합니다.
 
@@ -144,7 +151,7 @@ my-extension/
 
 | 이벤트                 | 발생 시점                                   |
 | ---------------------- | ------------------------------------------- |
-| `onStartup`            | 호스트 준비(프로바이더 확장에서는 금지)     |
+| `onStartup`            | 데몬은 UI가 연결되기 전에도 사용 설정된 확장 프로그램의 `activate`를 호출합니다. 호스트는 준비 과정에서 별도로 `onEvent`를 통해 `detail.workspaceRoot`를 전달합니다. |
 | `onExtensionInstalled` | 설치 완료 후                                |
 | `onSessionOpened`      | 세션이 활성 상태가 됨                       |
 | `onSessionReset`       | 세션 재설정                                 |
@@ -153,7 +160,7 @@ my-extension/
 | `onToolResult`         | 도구 결과를 사용할 수 있게 됨               |
 | `onApprovalResolved`   | 승인 결정이 해결됨                          |
 
-호스트는 확장 프로그램이 이벤트를 나열하고 읽을 수 있는 `main`이 있을 때 `activate`를 호출합니다. 프로바이더 확장(`provider`)은 **`onStartup`을 선언할 수 없으며**, 요청 실행·카탈로그 새로고침·연결 테스트·인증·게이트된 MCP 시작 시에만 필요에 따라 지연 활성화됩니다.
+확장 프로그램이 이벤트를 선언하고 `main`을 읽을 수 있으면 호스트는 필요에 따라 `activate`를 호출한 뒤 `onEvent`로 이벤트를 전달합니다. 프로바이더 확장(`provider`)은 **`onStartup`을 선언할 수 없으며**, 요청 실행·카탈로그 새로고침·연결 테스트·인증·게이트된 MCP 시작 시에만 필요에 따라 지연 활성화됩니다.
 
 ### `contributes.ui`
 
@@ -170,6 +177,10 @@ my-extension/
 | `views[].width`          | 선택 사항. Dialog 너비                                                                                            |
 | `views[].height`         | 선택 사항. Dialog 최대 높이. 생략하면 내용에 맞춤. 더 높으면 iframe 안에서 스크롤.                                |
 | `views[].chrome`         | 선택 사항. Dialog 크롬: `default`(제목 + 닫기), `close-only`(제목 숨김, 닫기 유지), `none`(둘 다 숨김). 생략 시 `default`. |
+| `pages[].id`             | 필수. kebab-case id, 확장 내에서 고유                                                                             |
+| `pages[].name`           | 필수. 사이드바에 표시할 현지화된 이름(`{ message: "pages.notes.name" }`)                                          |
+| `pages[].path`           | 필수. 패키지 루트 기준 HTML 페이지(`.html`)                                                                       |
+| `pages[].icon`           | 필수. `{ type: "spirit", name }` 또는 `{ type: "file", path, monochrome? }`                                       |
 | `tabs[].id`              | 필수. kebab-case id, 확장 내에서 고유                                                                             |
 | `tabs[].name`            | 필수. 탭 표시 이름                                                                                                |
 | `tabs[].path`            | 필수. 패키지 루트 기준 HTML 페이지(`.html`)                                                                       |
@@ -180,11 +191,51 @@ my-extension/
 | `linkHandlers[].origins` | 필수. 정확한 `http:` 또는 `https:` 출처의 비어 있지 않은 배열(예: `["https://github.com"]`)                       |
 | `linkHandlers[].tab`     | 필수. 일치하는 링크를 열 같은 확장에 선언된 `tabs[].id`                                                           |
 
-View와 Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니다. 호스트는 `window.spirit.page`를 제공합니다. View는 `window.spirit.view.close(result)`로 닫습니다. `ready()`를 기다린 뒤 렌더링하고 `mounted()`를 호출하세요. `onContextChange()`로 매개변수, 언어, 테마 변경을 받습니다. 호스트의 React import map은 제공되지 않습니다. `composer-attachments`도 요청하는 Tab은 diff나 스니펫을 활성 스레드의 컴포저에 직접 삽입할 수 있습니다.
+사이드바 페이지와 View, Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니다. 호스트는 `window.spirit.page`를 제공합니다. View는 `window.spirit.view.close(result)`로 닫습니다. `ready()`를 기다린 뒤 렌더링하고 `mounted()`를 호출하세요. `onContextChange()`로 매개변수, 언어, 테마 변경을 받습니다. 호스트의 React import map은 제공되지 않습니다. `composer-attachments`도 요청하는 Tab은 diff나 스니펫을 활성 스레드의 컴포저에 직접 삽입할 수 있습니다.
 
-**Desktop과 Web Host 동등 지원:** **Desktop**과 **Web Host** 모두 일급 확장 UI 클라이언트입니다. Web Host에서 `packages/http`는 `{spiritDataDir}/extensions/`의 뷰·탭·탭 아이콘 자산을 불투명 출처의 `sandbox="allow-scripts"` iframe(`allow-same-origin` 없음, 인증된 범위 권한 아래 CSP 및 경로 탈출 검사 적용)으로 제공하고 뷰·탭·액션 트래픽을 데몬으로 전달합니다. 데몬은 호스트 API(`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`)를 역량 기반 역방향 RPC로 요청 UI 클라이언트에 라우팅합니다. 브라우저에 `<webview>`가 없는 물리적 제약 때문에 `webViews.*`만 Electron 전용이며, Web Host에서는 명시적 오류로 실패하고 나머지 확장 기능은 정상 작동합니다.
+Desktop과 Web Host는 각 페이지, 뷰, 탭을 `sandbox="allow-scripts"`가 설정된 불투명한 출처의 iframe에서 실행합니다. Web Host는 화면 유형과 인스턴스별로 패키지 리소스 접근을 허용하고 경로를 검증한 후 콘텐츠 보안 정책을 적용합니다. 데몬은 요청을 해당 확장에 전달합니다. 네이티브 `webViews.*` 작업에는 Electron이 필요합니다.
 
 확장이 소유한 모달 뷰(`contributes.ui.views`, `host.ui.open` 또는 `spirit/ui/open`으로 열림)는 표준 **MCP Apps**와 별개입니다: MCP Apps는 모든 MCP 서버가 제공하는 `ui://` HTML 리소스로, 확장 UI 뷰를 선언하지 않고도 샌드박스 도구 카드, PiP 창, 전체 화면 또는 작업 공간 **MCP App** 탭 안에 렌더링됩니다. [MCP Apps](../customize/mcp.mdx#mcp-apps)를 참조하세요.
+
+### `contributes.ui.pages`
+
+`manifest.contributes.ui.pages`에 사이드바 항목을 선언하고 `ui` 권한을 요청한 뒤 `supportedHosts`에 `desktop`을 포함하세요. 확장을 활성화하면 Desktop과 Web Host에 항목이 바로 표시됩니다. 비활성화하거나 제거하면 항목과 탐색 기록이 함께 사라집니다. CLI와 ACP에서도 확장 백엔드를 사용할 수 있습니다.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+`@spiritagent/extension-sdk`의 `getSpiritPageBridge()` 또는 `window.spirit.page`를 사용하세요. `ready()`와 `onContextChange()`는 `route`, `locale`, `dir`, `theme`을 포함한 `SpiritDesktopSidebarPageContext`를 제공합니다. 루트 경로는 `""`입니다. `page.navigate(route)`는 탐색 기록을 추가하며 두 번째 인수로 `{ replace: true }`를 전달하면 현재 기록을 대체합니다. `page.forgetRoute(route)`는 삭제된 경로를 기록에서 제거하며 해당 경로가 열려 있으면 루트로 돌아갑니다. `page.openExtensionDetails(extensionId?)`는 지정한 확장의 세부 정보를 엽니다. 기본값은 현재 확장입니다.
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+`page.request(method, params?)`는 소유 확장의 `onPageRequest`를 호출합니다. `host.pages.emit(event, params?)`는 `page.onEvent(({ event, params }) => …)`를 통해 해당 확장의 열려 있는 모든 사이드바 페이지에 알립니다. UI 클라이언트가 없어도 호출할 수 있으며 나중에 열릴 페이지를 위해 이벤트를 보관하지 않습니다.
+
+추가 권한에 따라 다음 필드와 동작을 사용할 수 있습니다.
+
+- `workspaces`는 `workspaceRoot`, `workspaceBinding`, `userHomeDirectory`, `availableWorkspaces`, `canAdd`를 포함한 `workspaces`를 제공합니다. `canAdd`가 참이면 사용자 동작에 따라 `page.addWorkspace()`를 호출해 폴더를 선택하고 기억할 수 있습니다. 브라우저에서 호스트 컴퓨터의 폴더를 선택할 수 없으므로 Web Host에서 `canAdd`는 `false`입니다.
+- `models`는 `activeModel`, `pickerModels`, `pickerModelsLoaded`, `pickerProviders`, `pickerProviderCatalog`를 포함한 `models`를 제공합니다. 공급자 인증 정보는 호스트에 남습니다.
+- `sessions`는 `session.approvalLevel`, `page.openSession(sessionId)`, `page.newThread(composerSeed)`를 제공합니다.
+
+`page.mounted()`를 호출한 뒤 페이지에 포커스가 있고 브라우저의 일시적 사용자 활성화 상태가 유지되는 동안 클릭 또는 키 입력 이벤트 처리기에서 직접 `page.newThread`를 호출하세요. 이 메서드는 입력란을 미리 채우기만 하고 메시지를 보내지 않습니다. 초안에 보내지 않은 텍스트, 첨부 파일 또는 세그먼트가 있으면 호스트는 기존 초안을 그대로 두고 사용자에게 알립니다.
+
+창 전체에 대화상자를 표시하려면 포커스된 페이지에서 사용자가 동작한 뒤 `page.setModal(true)`를 호출하고 닫을 때 `page.setModal(false)`를 호출하세요. 일반 콘텐츠는 `position: absolute; inset: var(--spirit-page-inset, 0px)`로 위치를 유지합니다. 호스트는 제목 표시줄 영역을 확보하고 포커스를 잃거나 페이지를 이동할 때 표시 영역을 복원합니다. CSS 변수 `--spirit-page-chrome-height`, `--spirit-page-window-width`, `--spirit-page-window-height`로 크기를 확인할 수 있습니다.
 
 ### `contributes.cli`
 
@@ -281,9 +332,56 @@ export const mcpServers = {
 - **도구 수준 선언:** `tools/list`의 개별 도구에 `_meta["spirit/provider"] = { "provider": "<providerId>" }`를 지정하여 도구 단위로 노출 범위를 제어할 수 있습니다.
 - **소유권 바인딩 및 활성 인스턴스 컨텍스트:** 확장이 제공한 MCP 서버의 경우 {{product.name|mdx}}가 선언된 `provider`를 소유 확장(`(extensionId, providerId)`)에 바인딩하고 세션별로 `<mcp_catalog>`, Code Mode 및 실행을 필터링하며 `tools/call`에 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`를 첨부해 다중 인스턴스 프로바이더가 활성 인스턴스의 자격 증명과 엔드포인트를 사용하도록 합니다. `spirit/provider`를 선언하지 않은 서버는 계속 모든 프로바이더에서 사용할 수 있습니다.
 
+### 기본 MCP 도구 카드(`spirit/toolCard`)
+
+확장 소유의 서버가 `extension` 전송 방식을 사용하는 경우 `tools/list`의 도구 항목에 `_meta["spirit/toolCard"]`를 설정할 수 있습니다. 클라이언트는 `capabilities.experimental["spirit/toolCard"]`로 지원 여부를 알립니다. SDK는 `SPIRIT_TOOL_CARD_KEY`와 `SpiritMcpToolCard`를 제공합니다.
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+호스트는 현재 단계에 맞게 `action`(`create`, `edit`, `delete`)을 번역하고 작업별로 호출을 묶습니다. `titleArguments`에 지정된 점으로 구분된 입력 경로를 순서대로 확인하고 처음으로 발견한 비어 있지 않은 문자열의 첫 줄을 최대 80자까지 제목으로 사용합니다. 선언이 잘못되었거나 제목이 없으면 표준 MCP 카드를 표시합니다.
+
+선택 사항인 `details`에서는 `when`을 지정한 경우 값이 정확히 일치하고 `parts`를 모두 확인할 수 있는 첫 항목을 사용합니다. 일반 텍스트와 입력 필드를 조합해 최대 160자까지 표시합니다. 음이 아닌 정수에는 0부터 시작하는 인덱스로 레이블을 선택하는 `labels` 또는 앞에 0을 채우는 `minimumDigits`(1~8) 중 하나를 사용합니다. 이 예제에서 `group: 1`, `index: 4`인 페이지는 `B-04`로 표시됩니다. 서식은 로컬에서 적용되며 도구의 식별 정보, 입력 및 승인에는 영향을 주지 않습니다.
+
+기본 템플릿은 `details`에 지정합니다. 같은 `tools/list` 응답에 `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>`를 포함하면 {{product.name|mdx}} UI 언어를 최대 16개까지 지원할 수 있습니다. 키는 UI 로캘이고 값은 `details`와 형식이 같은 템플릿입니다. 예를 들어 `es`에서는 `Página B-04`가 표시됩니다. 입력에서 세부 정보를 얻지 못하면 `resultDetail`에 성공한 응답의 `structuredContent` 내 경로를 `section.label`처럼 점으로 구분해 지정할 수 있습니다.
+
+호스트는 각 언어의 요약을 생성해 호출 기록과 함께 저장합니다. 오프라인에서 이전 세션을 열어도 언어를 바꾸면 카드가 즉시 업데이트됩니다. `tools/list`를 다시 요청할 필요가 없습니다.
+
 ### 확장이 제어하는 승인(`spirit/access`)
 
-모든 MCP 도구는 `_meta["spirit/access"]`를 선언하여 승인 단위를 제어하고 현지화된 승인 문구를 제공할 수 있습니다.
+확장 기능이 소유한 MCP 서버에서 `extension` 전송 방식을 사용하는 경우, 도구에 `_meta["spirit/access"]`를 선언해 승인을 요청할 시점을 정하고 현지화된 승인 문구를 제공할 수 있습니다.
 
 | 선언                                                   | 효과                                                                                                                                                |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -292,7 +390,13 @@ export const mcpServers = {
 | `{ "perCall": true }`                                | 호출할 때마다 확인을 요청합니다(승인 우회가 활성화되었거나 `spirit/access/resolve`가 `{ "skip": true }`를 반환한 경우 제외).                              |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 문자열 또는 문자열 배열 형식의 경로 인수는 `read_file`과 같은 방식으로 승인되며, 정규화된 절대 경로로 전달됩니다.                                   |
 
-확인을 요청하기 전에 {{product.name|mdx}}는 `{ name, arguments, locale }`와 함께 `spirit/access/resolve` 요청을 보냅니다(`sessions` 기능을 선언한 `extension` 전송 서버에는 `_meta["spirit/session"]`도 함께 전달됩니다). 현지화된 승인 문구인 `{ title, body? }`, 확인 없이 허용하는 `{ skip: true }`, 또는 요청이 유효하지 않으면 오류를 반환하세요. 오류를 반환하면 묻지 않고 호출이 실패합니다. 승인은 루트 세션의 메모리에 유지되며 하위 에이전트와 공유됩니다. 한 번에 여러 승인이 필요한 호출(새 리소스와 워크스페이스 외부 파일)은 거부됩니다.
+확인을 요청하기 전에 {{product.name|mdx}}는 `{ name, arguments, locale }`와 함께 `spirit/access/resolve` 요청을 보냅니다(`sessions` 기능을 선언한 `extension` 전송 서버에는 `_meta["spirit/session"]`도 함께 전달됩니다). 현지화된 승인 문구인 `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }`, 확인 없이 허용하는 `{ skip: true }`, 또는 요청이 유효하지 않으면 오류를 반환하세요. 오류를 반환하면 묻지 않고 호출이 실패합니다. 승인은 루트 세션의 메모리에 유지되며 하위 에이전트와 공유됩니다. 한 번에 여러 승인이 필요한 호출(새 리소스와 워크스페이스 외부 파일)은 거부됩니다.
+
+`requestedApprovalLevel`은 새 리소스의 승인 수준(`"default"` 또는 `"bypass-approval"`)을 표시할 뿐 권한을 부여하지 않습니다. `notificationBody`에는 현지화된 짧은 시스템 알림 본문을 지정합니다.
+
+`SpiritMcpAccessResolveResult`에서 승인을 요청하는 경우에만 `approvalToken?: string`을 지정할 수 있습니다. 토큰은 비어 있거나 공백으로만 이루어진 문자열일 수 없습니다. 호스트는 토큰을 해석하지 않고 원래 연결에서 같은 도구를 호출할 때 해당 `tools/call`의 `_meta[SPIRIT_ACCESS_KEY].approvalToken`에 그대로 담아 돌려줍니다. 토큰은 모델 입력이나 승인 화면에 포함되지 않습니다.
+
+`@spiritagent/extension-sdk`의 루트에서 내보내는 `readSpiritApprovalToken(meta: unknown): string | undefined`에 `ctx.mcpReq._meta`를 전달해 토큰을 읽습니다. 승인을 건너뛴 호출에는 보통 토큰이 없습니다. 확장 기능에서 승인 당시의 상태가 여전히 유효한지 직접 확인해야 합니다. 토큰이 만료되었거나 상태가 바뀌었다면 호출을 거부하고 다시 승인을 요청하세요.
 
 ### Desktop 웹 뷰 디버거
 
@@ -317,9 +421,9 @@ export const mcpServers = {
 
 `secretSlots`는 확장 전용 자격 증명 키의 문자열 배열이며 설정에 일반 편집기를 만들지 않습니다. 확장 백엔드만 `secrets.get/has/set/update/delete`로 접근할 수 있습니다. 빈 문자열은 거부되고 나머지 값은 그대로 보존됩니다. 업데이트 시 제거된 슬롯은 삭제되고, 제거 전 선언된 모든 자격 증명이 삭제되며, 비활성화 시에는 유지됩니다.
 
-### `authorizations` 및 `automationTriggers`
+### `authorizations`
 
-`contributes.authorizations[]`는 `scope: "extension"`(기본값 — 확장 상세 페이지의 인증 버튼)과 `scope: "provider-instance"`(상세 페이지에 표시되지 않고 `contributes.providers[].authorization`에서 참조되어 프로바이더 연결 흐름에서 직접 실행; `ProviderImplementation.authorize(ctx)`가 `open-url` / `device-code` 헤드리스 단계를 생성하여 Desktop·Web Host·Rust CLI·ACP `--setup` 모두에서 인스턴스별 자격 증명을 저장)를 지원합니다. 자동화 트리거의 `validate/menu/poll` 계약은 영문 가이드를 참조하세요.
+`contributes.authorizations[]`는 `scope: "extension"`(기본값 — 확장 상세 페이지의 인증 버튼)과 `scope: "provider-instance"`(상세 페이지에 표시되지 않고 `contributes.providers[].authorization`에서 참조되어 프로바이더 연결 흐름에서 직접 실행; `ProviderImplementation.authorize(ctx)`가 `open-url` / `device-code` 헤드리스 단계를 생성하여 Desktop·Web Host·Rust CLI·ACP `--setup` 모두에서 인스턴스별 자격 증명을 저장)를 지원합니다.
 
 ### `contributes.providers`
 
@@ -329,6 +433,125 @@ export const mcpServers = {
 - **런타임 계약(`@spiritagent/provider`):** `activate()`에서 `providers: { [providerId]: ProviderImplementation }`을 반환합니다. 런타임 의존성이 없는 루트 `@spiritagent/provider`에서 계약 타입을 가져오고 필요 시 `@spiritagent/provider/presets/*`(`chat-completions`, `responses`, `messages`, `openai-images`) 또는 `@spiritagent/provider/model-knowledge`를 번들합니다. HTTP 클라이언트/SDK에는 반드시 `ctx.fetch`를 전달하고, 작업 공간 경로를 직접 읽지 말고 `ctx.assets`를 사용하세요.
 - **`onStartup` 금지:** 프로바이더 확장은 `onStartup`을 선언할 수 없으며(빌드/설치 검증에서 거부), 필요할 때만 지연 활성화됩니다.
 - **네이티브 `.node` 애드온 금지 및 자립형 번들:** 데몬의 Node/V8 ABI는 실행 주체에 따라 달라지므로 네이티브 `.node` 바이너리는 금지됩니다. 각 프로바이더 확장은 `node:*`만 external로 둔 축소된 자립형 ESM 번들로 빌드하세요.
+
+### `contributionPoints`
+
+`manifest.contributionPoints`에 마침표로 구분한 소문자 ID를 선언합니다. 다른 확장 기능은 `manifest.contributes`의 같은 키에 데이터를 제공합니다. `list`는 객체 배열을, `declarative`는 `true` 또는 단일 객체를 받습니다. `displayName`과 `description`에는 메시지 참조를 사용합니다. 기본 제공 Automation 확장 기능은 기여 지점과 버전이 지정된 API를 함께 선언합니다.
+
+```json
+{
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
+}
+```
+
+`ctx.contributionPoints.list(id)`는 활성화된 확장 기능의 `{ extensionId, extensionName, value }` 항목을 반환합니다. `onDidChange(id, listener)`로 변경 사항을 구독하고 반환된 함수를 호출해 구독을 취소합니다. 정의는 `getDefinition(id)` 또는 `listDefinitions()`로 확인합니다. 항목의 최상위 `icon`이 파일이면 `await ctx.contributionPoints.resolveIcon(id, extensionId, path)`로 이미지 설명 객체를 가져올 수 있습니다. 파일을 확인할 수 없으면 `undefined`가 반환됩니다.
+
+### `exports`와 `consumes`
+
+`manifest.exports`에 선언한 모든 API를 `activate(ctx)`가 반환하는 객체의 `exports`에 넣습니다. 일반 값은 공유됩니다. 사용하는 확장 기능마다 별도 인스턴스가 필요하면 `ctx.apis.scoped(({ extensionId, signal }) => api)`를 내보냅니다. 호스트는 호출하는 확장 기능의 ID를 제공하며 어느 한쪽이 비활성화되면 `signal`로 중단을 알립니다.
+
+`manifest.consumes`에 각 의존성을 시맨틱 버전 범위 또는 `{ range, optional: true }`로 선언합니다. 호스트는 활성화된 제공자 중 호환되는 버전이 가장 높은 제공자를 먼저 실행합니다. 필수 API가 없으면 이를 사용하는 확장 기능이 실행되지 않습니다. `ctx.apis.get(id)`로 현재 API를, `getVersion(id)`로 버전을 확인합니다. 필요하면 `await ctx.apis.resolve(id)`로 다시 시도합니다.
+
+`ctx.apis.watch(id, listener)`는 현재 API를 즉시 전달하고 이후 변경 사항을 알립니다. 선택적 제공자를 사용할 수 없게 되면 리스너는 `undefined`를 받고 다른 기능은 계속 작동합니다. 호환되는 제공자를 활성화하면 자동으로 다시 연결됩니다. 반환된 함수를 호출하거나 사용 중인 확장 기능을 비활성화하면 구독이 끝납니다.
+
+### `automation.tasks`
+
+`built-in/automation`이 내보내는 v1 API를 `manifest`에 선택적 종속성으로 선언하고 사용할 때 확인하세요. 그러면 자동화를 사용 중지해도 다른 기능은 계속 작동합니다. `@spiritagent/extension-sdk/automation`에서 타입만 가져오면 런타임 종속성이 추가되지 않습니다.
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
+```
+
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+`list()`는 요약 목록을 반환하고 `get(id)`는 `{ definition, runs }` 또는 `undefined`를 반환합니다. `create(input)`, `update(id, patch)`, `delete(id)`로 작업을 관리합니다. 모든 메서드는 비동기입니다.
+
+`create`는 `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`를 받습니다. 작업은 기본적으로 활성화됩니다. 매시간 실행하려면 `{ kind: "time", schedule: { kind: "hourly" } }`를, 등록된 트리거를 사용하려면 `{ kind: "extension:source/name/id", config }`를 전달합니다. 제공자가 `config`를 검증하고 라벨과 상태를 관리합니다.
+
+`toggle(selector, enabled?)`는 `enabled`를 생략하면 현재 상태를 전환합니다. `toggle`과 `run(selector)`는 전체 ID, 고유한 ID 접두사 또는 대소문자 구분 없이 정확히 일치하는 제목을 받습니다. 여러 작업이 일치하거나 같은 작업을 동시에 실행하려 하면 거부됩니다. `run`은 시작 시 `{ automationId, title, runId, sessionId, status: "running" }`을 반환합니다. 결과는 `get(automationId)`로 확인하세요.
+
+예약 작업만 수동으로 실행할 수 있습니다. 이벤트 기반 작업을 활성화된 상태로 만들면 스케줄러가 제공자를 자동으로 폴링해 초기 커서를 설정합니다. 이 작업은 제공자가 실제 이벤트를 보낼 때까지 기다립니다. `run(selector)`를 호출하면 실행 기록이 추가되기 전에 요청이 거부됩니다.
+
+### `automation.triggers`
+
+`@spiritagent/extension-sdk/automation`에서 `AutomationTriggersApi`와 `AutomationTriggerProvider`를 타입으로 가져옵니다.
+
+확장 기능의 버전이 바뀔 때 자동화를 시작하려면 다음 설정을 `manifest`에 추가하고 언어별 메시지 파일에 두 메시지를 정의합니다. `built-in/automation`은 트리거를 `extension:<sourceId>/<extensionName>/update`로 저장합니다. Desktop, Web Host, CLI, ACP 모두에서 폴링과 `create_automation`을 사용할 수 있습니다. Desktop과 Web Host는 관리 페이지도 제공합니다.
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+스케줄러는 실행 기록을 기준으로 중복 이벤트를 걸러 냅니다. 예제에서는 기준점 ID와 변경 순번을 체크포인트에 저장합니다. 같은 변경을 재시도하면 같은 ID를 사용하고, 이전 버전으로 되돌렸다가 다시 업그레이드하면 새 ID를 사용합니다.
+
+`register(id, provider)`는 자신의 확장 기능이 선언한 트리거를 등록하고 등록 해제 함수를 반환합니다. `update(id, { name, icon })`으로 표시 이름과 아이콘을 변경합니다. 모델은 독립적인 JSON 객체 스키마인 `inputSchema`를 받습니다. 도구와 페이지는 모두 저장하기 전에 `validate`를 호출합니다. `config`에 비밀 정보를 넣지 마세요.
+
+`configuration`을 생략하면 페이지가 `{}`를 제출합니다. 선택 메뉴를 제공하려면 `configuration`을 `"menu"`로 설정하고 `menu({ path, query, page, locale, signal })`를 구현합니다. `submenu` 또는 `select` 항목을 담은 `{ items, searchPlaceholder?, hasMore? }`를 반환합니다. 각 항목에는 `id`, `label`, `action`이 필요하며 `select`에는 `config`도 필요합니다. `authorization`으로 인증 항목을 지정한 경우 `isAuthorized(authorizationId)`를 구현하고 로그인 상태가 변경될 때 `update(id)`를 호출합니다.
+
+폴링할 때 `automationId`마다 결과를 하나씩 반환합니다. 첫 폴링에는 `state`가 없으므로 기준이 되는 `checkpoint`를 반환합니다. 이후 각 이벤트에 자동화 내에서 고유하고 변하지 않는 `id`, 영문 `summary`, `checkpoint`를 제공하고 필요하면 JSON 형식의 `context`를 추가합니다. 비동기 작업에서는 `signal`을 확인합니다. 어느 한쪽의 확장 기능을 비활성화하면 등록이 해제되고 진행 중인 호출이 취소됩니다.
 
 ## `activate`
 
@@ -343,7 +566,12 @@ export const mcpServers = {
 | 필드              | 설명                                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                                  |
-| `host`            | 역량 라우팅 역방향 RPC 호스트 API(Desktop과 Web Host에서 `ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` 구현; `webViews.*`는 Desktop/Electron 전용; 미지원 시 명시적 오류) |
+| `product`         | `ctx.product.name`은 호스트 제품 이름입니다.                                                                                                |
+| `locale`          | 현재 UI 언어를 나타내는 BCP 47 태그                                                                                                         |
+| `signal`          | 확장 프로그램을 사용 중지하거나 제거 또는 교체할 때 중단을 알리는 `AbortSignal`                                                             |
+| `contributionPoints` | 활성화된 확장 기능이 제공하는 항목과 정의                                                                                                   |
+| `apis`            | 버전이 지정된 확장 기능 API                                                                                                                 |
+| `host`            | 선언한 기능과 연결된 클라이언트에 따라 사용할 수 있는 데몬 및 UI API                                                                        |
 | `log`             | `(message: string) => void`                                                                                                                 |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                                 |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — 키는 `secretSlots`에서 선언해야 합니다. |
@@ -357,10 +585,36 @@ export const mcpServers = {
 | ----------------- | -------------------------------------------------------------------- |
 | `systemPrompt`    | 정적 시스템 조각                                                     |
 | `getSystemPrompt` | `() => string \| Promise<string>`. `systemPrompt` 대신 사용됩니다.   |
-| `onEvent`         | `(event) => void`                                                    |
+| `onEvent`         | `(event) => void \| Promise<void>`                                   |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | 각각 사이드바 페이지, 대화상자, 작업 영역 탭의 요청을 처리합니다. `SpiritDesktopPageRequestContext`에는 `contributionId`, `instanceId`, `method`, `params`와 호스트에서 결정한 `context`가 포함됩니다. |
 | `mcpServers`      | `extension` 전송 MCP 서버용 팩토리로, 서버 이름을 키로 사용합니다.   |
+| `exports`         | `manifest.exports`의 API ID를 키로 사용하는 런타임 값                |
 | `providers`       | `contributes.providers[].id`를 키로 하는 `ProviderImplementation` 맵 |
-| `dispose`         | `() => void`. 제거 또는 재로드 시 호출됩니다.                        |
+| `dispose`         | `() => void \| Promise<void>`. 호스트는 확장 프로그램을 비활성화할 때 정리 작업이 끝날 때까지 기다립니다. |
+
+### `host.storage`
+
+`host.storage.getDataDirectory()`는 공유 데이터 루트 경로를 동기적으로 반환합니다. 설치 디렉터리와 별도로 이 경로에 전용 하위 디렉터리를 만들어 민감하지 않은 파일만 저장하세요. 비밀 정보는 `ctx.secrets`에 저장합니다.
+
+### `host.models`
+
+`await host.models.getDefault("primary")`는 활성 모델의 `{ modelRef: { providerId, name }, effort? }`를 반환하며 사용할 수 없으면 `undefined`를 반환합니다. `"secondary"`는 설정된 보조 언어 모델, 조건에 맞는 대체 모델, 기본 모델 순서로 찾습니다. 인증 정보는 호스트에 남습니다.
+
+### `host.background`
+
+`const { result } = await host.background.start(request)`는 Desktop, Web Host, CLI, ACP에서 새 영구 세션을 만들고 한 턴을 실행합니다. `sessionId`에 새 소문자 UUID를 지정하고 절대 경로인 `workspaceRoot`, 비어 있지 않은 `title`과 `prompt`, 설정된 `modelRef`를 전달합니다. `effort`, 대화에 표시할 `displayPrompt`, `sessionKind`(`"default"` 또는 `"automation"`), `origin` (`{ automationId?, automationRunId?, sourceSessionId? }`), 취소용 `signal`은 선택 사항입니다.
+
+`approvalLevel`의 기본값은 `"default"`입니다. 승인, 워크스페이스 신뢰 확인 또는 사용자 입력이 필요하면 실행이 차단됩니다. `"bypass-approval"`은 자동으로 승인하고 이번 실행에 한해 신뢰를 허용하며 질문을 건너뜁니다.
+
+요청이 유효하지 않거나 제출에 실패하면 `start`가 거부됩니다. 제출에 성공한 후 반환된 `result` Promise를 기다리면 `{ status: "completed", finalReply }`, `{ status: "blocked" }` 또는 `{ status: "failed", error }`를 받습니다. 제출 후 취소하면 실패로 처리됩니다.
+
+턴이 실행되는 동안 데몬은 계속 작동합니다. 작업을 예약할 때 `host.background.keepAlive()`를 호출하고 예약이 끝나면 반환된 해제 함수를 호출하세요. 여러 번 호출해도 안전합니다. 확장 프로그램이 비활성화되면 남은 작업은 취소되고 핸들은 해제됩니다.
+
+### `host.notifications`
+
+`notifications`를 선언한 후 `await host.notifications.show(notification)`에 `{ title, tag, body? }`를 전달합니다. `title`과 `tag`는 비워 둘 수 없습니다. 같은 확장 프로그램에서 태그를 재사용하면 이전 알림을 대체합니다. 클라이언트가 알림을 수락하면 `true`를 반환합니다. 호환되는 클라이언트가 없거나 Desktop에서 창 포커스나 설정으로 인해 알림을 표시하지 않으면 `false`를 반환합니다.
+
+알림을 클릭하면 확장 프로그램에 선언된 사이드바 페이지가 열리도록 `page: { contributionId, route? }`를 추가합니다. `sessionId`로 세션을 열려면 `sessions`도 필요하며 `sessionId`가 `page`보다 우선합니다.
 
 ### `host.showMessageBox`
 

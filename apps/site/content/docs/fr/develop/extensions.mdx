@@ -123,6 +123,8 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 
 ### Capacités
 
+Déclarez les capacités dans `manifest.requestedCapabilities`. Le démon fournit `host.workspaces`, `host.sessions`, `host.storage`, `host.models` et `host.background` sur tous les hôtes. `host.background` exige `background-sessions`. Tous les hôtes peuvent appeler `host.notifications.show`. L’affichage d’une notification système nécessite un client Desktop connecté.
+
 | Valeur                     | Runtime                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `system-prompt`            | Requis avec `main` pour contribuer un fragment de prompt système                                                   |
@@ -137,7 +139,12 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 | `rules`                    | Doit être associé à `contributes.rules` ; charge `AGENTS.md` à la racine du paquet                                 |
 | `settings`                 | Déclaré uniquement. Les paramètres proviennent de `settingsSchema`                                                 |
 | `secret-storage`           | Utilisé avec `secretSlots`                                                                                         |
-| `automation-triggers`      | Utilisé avec `contributes.automationTriggers`                                                                      |
+| `workspaces`               | `host.workspaces.list()` renvoie les espaces de travail connus sous forme d’objets `{ path, label }`. `host.workspaces.onChange(listener)` renvoie une fonction de désabonnement. |
+| `sessions`                 | `host.sessions.get(id)` lit les métadonnées d’une session active. `host.sessions.moveWorkspace(id, target)` modifie ou supprime son rattachement à un espace de travail. |
+| `storage`                  | Obtenir le chemin du répertoire de données partagé                                                                 |
+| `models`                   | Résoudre les modèles par défaut et leur niveau d’effort                                                            |
+| `background-sessions`      | Exécuter un tour dans une nouvelle session ou maintenir le démon actif                                             |
+| `notifications`            | Demander des notifications système                                                                                 |
 
 `ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` et l'entrée `contributes` correspondante doivent être tous deux présents ou tous deux absents.
 
@@ -145,7 +152,7 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 
 | Événement              | Moment de déclenchement                                   |
 | ---------------------- | --------------------------------------------------------- |
-| `onStartup`            | Échauffement de l'hôte (interdit aux extensions fournisseur) |
+| `onStartup`            | Le démon appelle `activate` pour les extensions activées avant même qu’une interface se connecte. Lors de l’initialisation, l’hôte transmet séparément `detail.workspaceRoot` à `onEvent`. |
 | `onExtensionInstalled` | Une fois l'installation terminée                          |
 | `onSessionOpened`      | La session devient active                                 |
 | `onSessionReset`       | Réinitialisation de la session                            |
@@ -154,7 +161,7 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 | `onToolResult`         | Un résultat d'outil est disponible                        |
 | `onApprovalResolved`   | Une décision d'approbation est résolue                    |
 
-L'hôte appelle `activate` lorsque l'extension répertorie l'événement et possède un `main` lisible. Les extensions fournisseur (`provider`) **ne doivent pas déclarer `onStartup`** — elles s'activent paresseusement à la demande (tour de conversation, actualisation de catalogue, test de connexion, autorisation ou démarrage MCP conditionnel).
+Si l’extension déclare l’événement et dispose d’un `main` lisible, l’hôte appelle `activate` si nécessaire, puis transmet l’événement à `onEvent`. Les extensions fournisseur (`provider`) **ne doivent pas déclarer `onStartup`** — elles s'activent paresseusement à la demande (tour de conversation, actualisation de catalogue, test de connexion, autorisation ou démarrage MCP conditionnel).
 
 ### `contributes.ui`
 
@@ -171,6 +178,10 @@ Requiert `ui`.
 | `views[].width`          | Facultatif. Largeur de la boîte de dialogue                                                                                                                            |
 | `views[].height`         | Facultatif. Hauteur maximale. L'omission épouse le contenu. Au-delà, l'iframe défile.                                                                                  |
 | `views[].chrome`         | Facultatif. Chrome de la boîte de dialogue : `default` (titre + fermer), `close-only` (masquer le titre, garder fermer) ou `none` (masquer les deux). L'omission équivaut à `default`. |
+| `pages[].id`             | Obligatoire. Identifiant en kebab-case, unique dans l'extension                                                                                                        |
+| `pages[].name`           | Obligatoire. Libellé localisé de la barre latérale (`{ message: "pages.notes.name" }`)                                                                                 |
+| `pages[].path`           | Obligatoire. Page HTML (`.html`) relative à la racine du package                                                                                                       |
+| `pages[].icon`           | Obligatoire. `{ type: "spirit", name }` ou `{ type: "file", path, monochrome? }`                                                                                       |
 | `tabs[].id`              | Obligatoire. Identifiant en kebab-case, unique dans l'extension                                                                                                        |
 | `tabs[].name`            | Obligatoire. Nom affiché de l'onglet                                                                                                                                   |
 | `tabs[].path`            | Obligatoire. Page HTML (`.html`) relative à la racine du package                                                                                                       |
@@ -181,11 +192,51 @@ Requiert `ui`.
 | `linkHandlers[].origins` | Obligatoire. Tableau non vide d'origines `http:` ou `https:` exactes (par exemple `["https://github.com"]`)                                                            |
 | `linkHandlers[].tab`     | Obligatoire. `tabs[].id` déclaré dans la même extension pour ouvrir les liens correspondants                                                                           |
 
-Les Views et Tabs sont des pages HTML avec leur propre JavaScript, CSS et dépendances. L’hôte fournit `window.spirit.page` ; les Views se ferment avec `window.spirit.view.close(result)`. Attendez `ready()`, effectuez le rendu, puis appelez `mounted()`. `onContextChange()` transmet les paramètres, la langue et le thème. Aucune import map React n’est fournie. Les onglets qui demandent aussi `composer-attachments` peuvent insérer des diffs ou des extraits directement dans le compositeur du fil actif.
+Les pages de la barre latérale, les Views et les Tabs sont des pages HTML avec leur propre JavaScript, CSS et dépendances. L’hôte fournit `window.spirit.page` ; les Views se ferment avec `window.spirit.view.close(result)`. Attendez `ready()`, effectuez le rendu, puis appelez `mounted()`. `onContextChange()` transmet les paramètres, la langue et le thème. Aucune import map React n’est fournie. Les onglets qui demandent aussi `composer-attachments` peuvent insérer des diffs ou des extraits directement dans le compositeur du fil actif.
 
-**Parité Desktop et Web Host :** **Desktop** et **Web Host** sont tous deux des clients UI d'extension de premier rang. Sur Web Host, `packages/http` sert les ressources de vues, d'onglets et d'icônes d'onglets depuis `{spiritDataDir}/extensions/` dans des iframes à origine opaque `sandbox="allow-scripts"` (sans `allow-same-origin`, avec CSP, protection anti-évasion de chemin et autorisations authentifiées limitées) et relaie les appels de vues, d'onglets et d'actions vers le démon. Le démon achemine les API hôtes (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) par RPC inverse routé selon les capacités vers le client UI initiateur. Seul `webViews.*` est physiquement réservé à Electron (les navigateurs n'ont pas d'équivalent `<webview>`) et échoue explicitement sur Web Host sans affecter le reste de l'extension.
+Desktop et Web Host chargent chaque page, vue ou onglet dans un iframe d’origine opaque avec `sandbox="allow-scripts"`. Web Host autorise l’accès aux ressources du paquet pour un type d’interface et une instance, vérifie les chemins et applique une politique de sécurité du contenu. Le démon transmet les requêtes à l’extension concernée. Les opérations natives `webViews.*` nécessitent Electron.
 
 Les vues modales détenues par une extension (`contributes.ui.views`, ouvertes via `host.ui.open` ou `spirit/ui/open`) sont distinctes des **MCP Apps** standard : les MCP Apps sont des ressources HTML `ui://` servies par n'importe quel serveur MCP et affichées dans des cartes d'outil en bac à sable, des fenêtres PiP, en plein écran ou dans des onglets **MCP App** de l'espace de travail sans déclarer de vue d'interface d'extension. Voir [MCP Apps](../customize/mcp.mdx#mcp-apps).
+
+### `contributes.ui.pages`
+
+Déclarez une entrée dans `manifest.contributes.ui.pages` avec la capacité `ui` et ajoutez `desktop` à `supportedHosts`. Desktop et Web Host affichent cette entrée dans la barre latérale dès l’activation de l’extension. Sa désactivation ou sa désinstallation supprime l’entrée et son historique de navigation. CLI et ACP peuvent aussi utiliser le backend de l’extension.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "pages.notes.name" },
+  "path": "ui/notes.html",
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+Utilisez `getSpiritPageBridge()` de `@spiritagent/extension-sdk` ou `window.spirit.page`. `ready()` et `onContextChange()` fournissent un `SpiritDesktopSidebarPageContext` avec `route`, `locale`, `dir` et `theme`. La route racine est `""`. `page.navigate(route)` ajoute une entrée à l’historique. Passez `{ replace: true }` en deuxième argument pour remplacer l’entrée courante. `page.forgetRoute(route)` retire une route supprimée et revient à la racine si elle était ouverte. `page.openExtensionDetails(extensionId?)` ouvre la fiche de l’extension indiquée ou, par défaut, de l’extension courante.
+
+```ts
+import { getSpiritPageBridge } from "@spiritagent/extension-sdk";
+
+const page = getSpiritPageBridge();
+await page.ready();
+const button = document.querySelector("button")!;
+page.onContextChange(({ route }) => {
+  button.textContent = route || "Notes";
+  button.onclick = () => page.navigate(route ? "" : "details");
+});
+page.mounted();
+```
+
+`page.request(method, params?)` appelle `onPageRequest` de l’extension propriétaire. `host.pages.emit(event, params?)` avertit toutes les pages ouvertes de cette extension via `page.onEvent(({ event, params }) => …)`. L’émission fonctionne même sans client graphique. L’événement n’est pas conservé pour les pages ouvertes plus tard.
+
+Les capacités supplémentaires donnent accès aux champs et actions correspondants.
+
+- `workspaces` ajoute `workspaces` avec `workspaceRoot`, `workspaceBinding`, `userHomeDirectory`, `availableWorkspaces` et `canAdd`. Si `canAdd` vaut vrai, appelez `page.addWorkspace()` en réponse à une action de l’utilisateur pour choisir et mémoriser un dossier. Sur Web Host, `canAdd` vaut `false`, car le navigateur ne peut pas sélectionner un dossier sur la machine hôte.
+- `models` ajoute `models` avec `activeModel`, `pickerModels`, `pickerModelsLoaded`, `pickerProviders` et `pickerProviderCatalog`. Les identifiants du fournisseur restent sur l’hôte.
+- `sessions` ajoute `session.approvalLevel`, `page.openSession(sessionId)` et `page.newThread(composerSeed)`.
+
+Après `page.mounted()`, appelez `page.newThread` directement dans le gestionnaire de clic ou de frappe, tant que la page a le focus et que l’activation transitoire de l’utilisateur est encore valide dans le navigateur. La méthode préremplit le champ de saisie sans envoyer le message. Si le brouillon contient déjà du texte, des pièces jointes ou des segments non envoyés, l’hôte le conserve tel quel et en informe l’utilisateur.
+
+Pour afficher une boîte de dialogue à l’échelle de la fenêtre, appelez `page.setModal(true)` après une action de l’utilisateur dans la page active, puis `page.setModal(false)` à la fermeture. Conservez la position du contenu ordinaire avec `position: absolute; inset: var(--spirit-page-inset, 0px)`. L’hôte réserve la barre de titre et rétablit la zone d’affichage en cas de perte de focus ou de navigation. Les variables CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` et `--spirit-page-window-height` fournissent les dimensions.
 
 ### `contributes.cli`
 
@@ -282,9 +333,56 @@ Un serveur MCP qui ne doit être exposé que lorsqu'un fournisseur précis est a
 - **Déclaration par outil :** définissez `_meta["spirit/provider"] = { "provider": "<providerId>" }` sur un outil individuel dans `tools/list` pour restreindre cet outil indépendamment.
 - **Liaison d'appartenance et instance active :** pour les serveurs MCP fournis par une extension, {{product.name|mdx}} associe le `provider` déclaré à l'extension propriétaire (`(extensionId, providerId)`), filtre `<mcp_catalog>`, le Code Mode et l'exécution par session, et joint `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` à `tools/call` afin que les fournisseurs multi-instances utilisent l'instance active. Les serveurs ne déclarant pas `spirit/provider` restent disponibles pour tous les fournisseurs.
 
+### Cartes natives des outils MCP (`spirit/toolCard`)
+
+Un serveur appartenant à une extension et utilisant le transport `extension` peut définir `_meta["spirit/toolCard"]` sur un outil dans `tools/list`. Le client signale cette prise en charge via `capabilities.experimental["spirit/toolCard"]`. Le SDK exporte `SPIRIT_TOOL_CARD_KEY` et `SpiritMcpToolCard`.
+
+```json
+{
+  "_meta": {
+    "spirit/toolCard": {
+      "action": "create",
+      "titleArguments": ["title", "body"],
+      "details": [
+        {
+          "when": { "argument": "section.kind", "equals": "page" },
+          "parts": [
+            { "argument": "section.group", "labels": ["A", "B"] },
+            "-",
+            { "argument": "section.index", "minimumDigits": 2 }
+          ]
+        }
+      ],
+      "localizedDetails": {
+        "es": [
+          {
+            "when": { "argument": "section.kind", "equals": "page" },
+            "parts": [
+              "Página ",
+              { "argument": "section.group", "labels": ["A", "B"] },
+              "-",
+              { "argument": "section.index", "minimumDigits": 2 }
+            ]
+          }
+        ]
+      },
+      "resultDetail": "section.label"
+    }
+  }
+}
+```
+
+L’hôte traduit `action` (`create`, `edit` ou `delete`) selon la phase en cours et regroupe les appels par action. Il parcourt dans l’ordre les chemins d’entrée de `titleArguments`, dont les segments sont séparés par des points. Le titre correspond à la première ligne de la première chaîne non vide, dans la limite de 80 caractères. Si la déclaration est invalide ou le titre absent, la carte MCP standard reste affichée.
+
+Dans la liste facultative `details`, l’hôte sélectionne la première entrée dont la condition `when`, si elle existe, correspond exactement et dont tous les éléments `parts` sont disponibles. Combinez texte brut et champs d’entrée sur 160 caractères maximum. Pour un entier positif ou nul, utilisez soit `labels` avec un indice commençant à zéro, soit `minimumDigits` (1 à 8) pour ajouter des zéros à gauche. Dans cet exemple, une page avec `group: 1` et `index: 4` s’affiche sous la forme `B-04`. La mise en forme locale conserve l’identité de l’outil, les entrées et le processus d’approbation.
+
+Définissez les modèles par défaut dans `details`. La même réponse à `tools/list` peut inclure `localizedDetails?: Readonly<Record<string, readonly SpiritMcpToolCardDetail[]>>` pour un maximum de 16 langues de l’interface de {{product.name|mdx}}. Chaque clé est un code de langue de l’interface et chaque valeur suit le format de `details`. Par exemple, `es` affiche `Página B-04`. Si les données d’entrée ne fournissent aucun détail, `resultDetail` peut désigner un chemin séparé par des points comme `section.label` dans le champ `structuredContent` d’une réponse réussie.
+
+L’hôte génère les résumés dans les différentes langues et les enregistre avec l’appel. Les cartes s’actualisent dès que vous changez de langue, même dans une session enregistrée que vous rouvrez hors ligne. Aucune nouvelle requête `tools/list` n’est nécessaire.
+
 ### Approbations contrôlées par l'extension (`spirit/access`)
 
-Tout outil MCP peut déclarer `_meta["spirit/access"]` pour contrôler la granularité des approbations et fournir des messages d'approbation localisés :
+Un serveur MCP appartenant à une extension et utilisant le transport `extension` peut déclarer `_meta["spirit/access"]` sur un outil pour définir quand demander une approbation et fournir des messages localisés.
 
 | Déclaration                                            | Effet                                                                                                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -293,7 +391,13 @@ Tout outil MCP peut déclarer `_meta["spirit/access"]` pour contrôler la granul
 | `{ "perCall": true }`                                | Chaque appel demande l'approbation (sauf si le contournement d'approbation est actif ou si `spirit/access/resolve` renvoie `{ "skip": true }`)      |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Les arguments de chemin de type chaîne ou tableau de chaînes sont autorisés comme pour `read_file` et transmis sous forme de chemins absolus canoniques                         |
 
-Avant de demander, {{product.name|mdx}} envoie la requête `spirit/access/resolve` avec `{ name, arguments, locale }` (et `_meta["spirit/session"]` pour les serveurs de transport `extension` déclarant la capacité `sessions`). Répondez `{ title, body? }` avec le texte d'approbation localisé, `{ skip: true }` pour autoriser l'appel sans demander, ou une erreur si la requête est invalide, ce qui fait échouer l'appel sans demander. Les approbations restent en mémoire pour la session racine et sont partagées avec ses sous-agents. Un appel qui nécessiterait plusieurs approbations à la fois (une nouvelle ressource et un fichier hors du workspace) est refusé.
+Avant de demander, {{product.name|mdx}} envoie la requête `spirit/access/resolve` avec `{ name, arguments, locale }` (et `_meta["spirit/session"]` pour les serveurs de transport `extension` déclarant la capacité `sessions`). Répondez `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` avec le texte d'approbation localisé, `{ skip: true }` pour autoriser l'appel sans demander, ou une erreur si la requête est invalide, ce qui fait échouer l'appel sans demander. Les approbations restent en mémoire pour la session racine et sont partagées avec ses sous-agents. Un appel qui nécessiterait plusieurs approbations à la fois (une nouvelle ressource et un fichier hors du workspace) est refusé.
+
+`requestedApprovalLevel` indique le niveau d’approbation de la nouvelle ressource (`"default"` ou `"bypass-approval"`) sans accorder d’autorisation. Utilisez `notificationBody` pour fournir un texte de notification système court et localisé.
+
+Seule la variante de `SpiritMcpAccessResolveResult` qui demande une approbation accepte `approvalToken?: string`. Fournissez un jeton opaque, non vide et ne contenant pas uniquement des espaces. L’hôte le renvoie tel quel dans `_meta[SPIRIT_ACCESS_KEY].approvalToken`, uniquement lors de l’appel `tools/call` correspondant, pour le même outil et sur la connexion d’origine. Le jeton ne figure ni dans l’entrée du modèle ni dans la demande d’approbation.
+
+Le module principal de `@spiritagent/extension-sdk` exporte `readSpiritApprovalToken(meta: unknown): string | undefined`. Passez-lui `ctx.mcpReq._meta` pour lire le jeton. Les appels dispensés d’approbation n’ont généralement pas de jeton. L’extension doit vérifier que l’état approuvé est toujours d’actualité. Si le jeton a expiré ou si l’état a changé, refusez l’appel et demandez une nouvelle approbation.
 
 ### Débogueur de vues web Desktop
 
@@ -318,9 +422,9 @@ Les valeurs sont `string`, `number`, `boolean` ou `null`. `null` efface un régl
 
 `secretSlots` est un tableau de chaînes recensant les clés d'identifiants privées de l'extension ; il ne crée pas d'éditeur générique dans les paramètres. Seul le backend de l'extension peut utiliser `secrets.get/has/set/update/delete`. Les valeurs vides sont rejetées et toutes les autres sont préservées telles quelles. Les emplacements supprimés sont effacés à la mise à jour, les identifiants déclarés sont supprimés avant la désinstallation et la désactivation les conserve.
 
-### `authorizations` et `automationTriggers`
+### `authorizations`
 
-`contributes.authorizations[]` prend en charge `scope: "extension"` (par défaut — bouton sur la page de détail de l'extension) et `scope: "provider-instance"` (masqué sur la page de détail et déclenché directement dans le flux de connexion du fournisseur via `contributes.providers[].authorization`, où `ProviderImplementation.authorize(ctx)` émet des étapes sans interface `open-url` / `device-code` compatibles avec Desktop, Web Host, Rust CLI et ACP `--setup`, et enregistre les identifiants par instance). Consultez le guide anglais pour le contrat complet `validate/menu/poll` des déclencheurs d'automatisation.
+`contributes.authorizations[]` prend en charge `scope: "extension"` (par défaut — bouton sur la page de détail de l'extension) et `scope: "provider-instance"` (masqué sur la page de détail et déclenché directement dans le flux de connexion du fournisseur via `contributes.providers[].authorization`, où `ProviderImplementation.authorize(ctx)` émet des étapes sans interface `open-url` / `device-code` compatibles avec Desktop, Web Host, Rust CLI et ACP `--setup`, et enregistre les identifiants par instance).
 
 ### `contributes.providers`
 
@@ -330,6 +434,125 @@ Requiert la capacité `provider`. Chaque fournisseur de modèles dans {{product.
 - **Contrat d'exécution (`@spiritagent/provider`) :** Exportez `providers: { [providerId]: ProviderImplementation }` depuis `activate()`. Utilisez la racine sans dépendance `@spiritagent/provider` pour les types de contrat, et optionnellement `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) ou `@spiritagent/provider/model-knowledge`. Passez toujours `ctx.fetch` aux clients HTTP/SDK et utilisez `ctx.assets` au lieu de lire des chemins de l'espace de travail.
 - **Interdiction d'`onStartup` :** Les extensions fournisseur ne doivent pas déclarer `onStartup` (rejeté à la compilation et à l'installation) et s'activent paresseusement à la demande.
 - **Aucun module natif `.node` et bundle autonome :** L'ABI Node/V8 du démon dépend du lanceur ; les binaires natifs `.node` sont interdits. Empaquetez chaque extension fournisseur en bundle ESM minifié autonome n'externalisant que `node:*`.
+
+### `contributionPoints`
+
+Déclarez un identifiant en minuscules séparé par des points dans `manifest.contributionPoints`. Les autres extensions utilisent cette clé dans `manifest.contributes`. Le mode `list` accepte un tableau d’objets. Le mode `declarative` accepte `true` ou un seul objet. Utilisez des références de messages pour `displayName` et `description`. L’extension intégrée Automation déclare un point de contribution et une API versionnée.
+
+```json
+{
+  "contributionPoints": [
+    {
+      "id": "automation.triggers",
+      "mode": "list",
+      "displayName": { "message": "contributionPoints.triggers.displayName" }
+    }
+  ],
+  "exports": { "automation.triggers": { "version": "1.0.0" } }
+}
+```
+
+`ctx.contributionPoints.list(id)` renvoie les entrées `{ extensionId, extensionName, value }` des extensions activées. Abonnez-vous aux modifications avec `onDidChange(id, listener)` et appelez la fonction renvoyée pour vous désabonner. Consultez les définitions avec `getDefinition(id)` ou `listDefinitions()`. Si le champ `icon` à la racine d’une entrée désigne un fichier, `await ctx.contributionPoints.resolveIcon(id, extensionId, path)` renvoie un descripteur d’image ou `undefined`.
+
+### `exports` et `consumes`
+
+Dans le champ `exports` de l’objet renvoyé par `activate(ctx)`, fournissez toutes les API déclarées dans `manifest.exports`. Une valeur simple est partagée. Pour créer une instance par extension cliente, exportez `ctx.apis.scoped(({ extensionId, signal }) => api)`. L’hôte fournit l’identifiant de l’extension cliente et déclenche `signal` dès que l’une des deux extensions est désactivée.
+
+Dans `manifest.consumes`, indiquez une plage de versions sémantiques ou `{ range, optional: true }` pour chaque dépendance. L’hôte démarre d’abord le fournisseur activé disposant de la version compatible la plus élevée. L’absence d’une API obligatoire empêche l’activation. Consultez l’API actuelle avec `ctx.apis.get(id)` et sa version avec `getVersion(id)`. Réessayez au besoin avec `await ctx.apis.resolve(id)`.
+
+`ctx.apis.watch(id, listener)` transmet immédiatement l’API actuelle, puis signale les changements. Si un fournisseur facultatif disparaît, la fonction de rappel reçoit `undefined` et les autres fonctionnalités restent disponibles. Activer un fournisseur compatible rétablit la connexion. Appelez la fonction renvoyée pour arrêter le suivi, qui prend aussi fin à la désactivation.
+
+### `automation.tasks`
+
+Déclarez l’API v1 de `built-in/automation` comme facultative dans `manifest`. Résolvez-la au moment de l’utiliser afin que les autres fonctions restent disponibles si l’automatisation est désactivée. L’import de types depuis `@spiritagent/extension-sdk/automation` n’ajoute aucune dépendance à l’exécution.
+
+```json
+{
+  "consumes": { "automation.tasks": { "range": "^1.0.0", "optional": true } }
+}
+```
+
+```ts
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import type { AutomationTasksApi } from "@spiritagent/extension-sdk/automation";
+
+async function listTasks(ctx: SpiritExtensionContext) {
+  const tasks = await ctx.apis.resolve<AutomationTasksApi>("automation.tasks");
+  return tasks?.list();
+}
+```
+
+`list()` renvoie des résumés et `get(id)` renvoie `{ definition, runs }` ou `undefined`. Gérez les tâches avec `create(input)`, `update(id, patch)` et `delete(id)`. Toutes les méthodes sont asynchrones.
+
+`create` attend `{ title, overview, trigger, workspaceRoot, modelRef, approvalLevel, effort?, enabled? }`. Les tâches sont activées par défaut. Utilisez `{ kind: "time", schedule: { kind: "hourly" } }` pour une exécution toutes les heures ou `{ kind: "extension:source/name/id", config }` pour un déclencheur enregistré. Son fournisseur valide `config` et gère le libellé et l’état.
+
+`toggle(selector, enabled?)` inverse l’état si vous omettez `enabled`. `toggle` et `run(selector)` acceptent l’identifiant complet, un préfixe unique ou le titre exact sans distinction de casse. Les correspondances ambiguës et les exécutions simultanées d’une même tâche sont refusées. `run` renvoie `{ automationId, title, runId, sessionId, status: "running" }` au démarrage. Consultez le résultat avec `get(automationId)`.
+
+Seules les tâches planifiées peuvent être lancées manuellement. Lors de la création d’une tâche événementielle activée, le planificateur interroge automatiquement le fournisseur pour établir le curseur initial. La tâche attend un événement réel du fournisseur. Tout appel à `run(selector)` est alors refusé avant l’ajout d’une exécution à l’historique.
+
+### `automation.triggers`
+
+Importez `AutomationTriggersApi` et `AutomationTriggerProvider` en tant que types depuis `@spiritagent/extension-sdk/automation`.
+
+Pour lancer une automatisation lorsque votre extension change de version, ajoutez ce fragment à `manifest` et définissez les deux messages dans les catalogues de langues. `built-in/automation` enregistre le déclencheur sous `extension:<sourceId>/<extensionName>/update`. L’interrogation périodique et `create_automation` fonctionnent sur Desktop, Web Host, CLI et ACP. Desktop et Web Host proposent aussi la page de gestion.
+
+```json
+{
+  "activationEvents": ["onStartup"],
+  "consumes": { "automation.triggers": { "range": "^1.0.0", "optional": true } },
+  "contributes": {
+    "automation.triggers": [
+      {
+        "id": "update",
+        "displayName": { "message": "update.title" },
+        "description": { "message": "update.description" },
+        "icon": { "type": "spirit", "name": "clock" },
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+import { randomUUID } from "node:crypto";
+
+export function activate(ctx) {
+  ctx.apis.watch("automation.triggers", (api) => {
+    api?.register("update", {
+      validate({ config }) {
+        if (Object.keys(config).length) throw new Error("Expected an empty configuration.");
+        return { config, label: ctx.extension.name };
+      },
+      poll({ triggers, signal }) {
+        signal.throwIfAborted();
+        const version = ctx.extension.version;
+        const results = triggers.map(({ automationId, state }) => {
+          if (!state) {
+            const checkpoint = { version, baselineId: randomUUID(), sequence: 0 };
+            return { automationId, checkpoint };
+          }
+          if (state.version === version) return { automationId, checkpoint: state };
+          const sequence = state.sequence + 1;
+          const checkpoint = { ...state, version, sequence };
+          const id = `${state.baselineId}:${sequence}`;
+          const summary = `Extension ${ctx.extension.id} changed to version ${version}.`;
+          return { automationId, events: [{ id, summary, checkpoint }] };
+        });
+        return { results };
+      },
+    });
+  });
+}
+```
+
+Le planificateur élimine les doublons à l’aide de l’historique des exécutions. Dans cet exemple, le point de contrôle contient un identifiant de référence et un compteur de changements. Une nouvelle tentative pour le même changement conserve le même ID. Une mise à niveau après un retour à la version précédente reçoit un nouvel ID.
+
+`register(id, provider)` associe le fournisseur à votre propre déclaration et renvoie une fonction permettant d’annuler l’inscription. Modifiez la présentation avec `update(id, { name, icon })`. Le modèle reçoit `inputSchema`, un schéma autonome d’objet JSON. L’outil et la page appellent `validate` avant l’enregistrement. Ne mettez aucun secret dans `config`.
+
+Sans `configuration`, la page transmet `{}`. Pour proposer un menu, définissez `configuration` sur `"menu"` et implémentez `menu({ path, query, page, locale, signal })`. Renvoyez `{ items, searchPlaceholder?, hasMore? }` avec des entrées `submenu` ou `select`. Chacune doit comporter `id`, `label` et `action`. Ajoutez `config` pour `select`. Si `authorization` désigne une autorisation, implémentez `isAuthorized(authorizationId)` et appelez `update(id)` à chaque changement de l’état de connexion.
+
+Renvoyez un résultat par `automationId` à chaque interrogation. En l’absence de `state`, établissez une référence initiale avec `checkpoint`. Donnez aux événements suivants un `id` stable et unique par automatisation, un `summary` en anglais, un `checkpoint` et, au besoin, un `context` JSON. Surveillez `signal` dans les opérations asynchrones. La désactivation de l’une des deux extensions supprime l’inscription et annule les appels en cours.
 
 ## `activate`
 
@@ -344,7 +567,12 @@ Requiert la capacité `provider`. Chaque fournisseur de modèles dans {{product.
 | Champ             | Description                                                                                                                       |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                        |
-| `host`            | API hôte par RPC inverse routé selon les capacités (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` sur Desktop et Web Host ; `webViews.*` sur Desktop/Electron uniquement ; erreur explicite sinon) |
+| `product`         | `ctx.product.name` contient le nom du produit hôte                                                                                |
+| `locale`          | Langue actuelle de l’interface sous forme de balise BCP 47                                                                        |
+| `signal`          | `AbortSignal` déclenché lors de la désactivation, de la suppression ou du remplacement de l’extension                             |
+| `contributionPoints` | Contributions actives et leurs définitions                                                                                        |
+| `apis`            | API d’extension versionnées                                                                                                       |
+| `host`            | API du démon et de l’interface selon les capacités déclarées et les clients connectés                                             |
 | `log`             | `(message: string) => void`                                                                                                       |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                       |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — les clés doivent être déclarées dans `secretSlots` |
@@ -358,10 +586,36 @@ Renvoie un objet, ou exportez les mêmes champs depuis le module.
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `systemPrompt`    | Fragment système statique                                                               |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Utilisé à la place de `systemPrompt` lorsque présent |
-| `onEvent`         | `(event) => void`                                                                       |
+| `onEvent`         | `(event) => void \| Promise<void>`                                                      |
+| `onPageRequest`, `onViewRequest`, `onTabRequest` | Traitent les requêtes d’une page de la barre latérale, d’une boîte de dialogue ou d’un onglet de l’espace de travail, respectivement. `SpiritDesktopPageRequestContext` contient `contributionId`, `instanceId`, `method`, `params` et le `context` déterminé par l’hôte. |
 | `mcpServers`      | Fabriques des serveurs MCP à transport `extension`, indexées par nom de serveur         |
+| `exports`         | Valeurs d’exécution indexées par les identifiants d’API de `manifest.exports`           |
 | `providers`       | Dictionnaire de `ProviderImplementation` indexé par `contributes.providers[].id`        |
-| `dispose`         | `() => void`. Appelé lors de la suppression ou du rechargement                          |
+| `dispose`         | `() => void \| Promise<void>`. L’hôte attend la fin du nettoyage à la désactivation de l’extension. |
+
+### `host.storage`
+
+`host.storage.getDataDirectory()` renvoie de manière synchrone la racine des données partagées. Créez-y un sous-répertoire propre à votre extension, distinct de l’installation, pour les fichiers non sensibles. Conservez les secrets dans `ctx.secrets`.
+
+### `host.models`
+
+`await host.models.getDefault("primary")` renvoie `{ modelRef: { providerId, name }, effort? }` pour le modèle actif ou `undefined` s’il est indisponible. `"secondary"` essaie le modèle de langage secondaire configuré, puis un modèle de secours compatible et enfin le modèle principal. Les identifiants restent sur l’hôte.
+
+### `host.background`
+
+`const { result } = await host.background.start(request)` exécute un tour dans une nouvelle session persistante sur Desktop, Web Host, CLI et ACP. Fournissez un nouvel UUID en minuscules comme `sessionId`, un chemin absolu pour `workspaceRoot`, des valeurs non vides pour `title` et `prompt` ainsi qu’un `modelRef` configuré. Les champs facultatifs sont `effort`, `displayPrompt` pour le message affiché, `sessionKind` (`"default"` ou `"automation"`), `origin` (`{ automationId?, automationRunId?, sourceSessionId? }`) et un signal d’annulation `signal`.
+
+Avec la valeur par défaut `approvalLevel: "default"`, toute demande d’approbation, de confiance dans l’espace de travail ou de saisie utilisateur bloque l’exécution. `"bypass-approval"` approuve automatiquement, accorde la confiance pour cette exécution et ignore les questions.
+
+La promesse de `start` est rejetée si la requête est invalide ou si l’envoi échoue. Après acceptation, attendez la promesse `result` pour obtenir `{ status: "completed", finalReply }`, `{ status: "blocked" }` ou `{ status: "failed", error }`. Une annulation après l’envoi compte comme un échec.
+
+Le démon reste actif pendant le tour. Pour les tâches planifiées, `host.background.keepAlive()` renvoie une fonction de libération idempotente à appeler à la fin de la planification. La désactivation annule le travail en cours et libère les ressources restantes.
+
+### `host.notifications`
+
+Déclarez `notifications` et transmettez `{ title, tag, body? }` à `await host.notifications.show(notification)`. `title` et `tag` doivent être non vides. Réutilisez une balise pour remplacer la notification précédente de cette extension. Le résultat est `true` en cas d’acceptation et `false` si aucun client compatible n’est connecté ou si Desktop bloque la notification selon les réglages ou le focus de la fenêtre.
+
+Ajoutez `page: { contributionId, route? }` pour qu’un clic ouvre une page de la barre latérale déclarée par votre extension. Pour ouvrir une session, utilisez `sessionId`, qui exige aussi `sessions` et a priorité sur `page`.
 
 ### `host.showMessageBox`
 

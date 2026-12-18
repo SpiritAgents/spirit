@@ -56,9 +56,14 @@ spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|promp
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit automation list [--json]
+spirit automation run <id>
+spirit automation toggle <id> [--enable|--disable]
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
 
 يعرض `spirit session list` الجلسات المحفوظة (المعرّف وآخر نشاط والعنوان ومساحة العمل)؛ مرّر `--json` للحصول على مخرج JSON. ويطبع `spirit session export <id> --json` الجلسة المحفوظة كاملةً بصيغة JSON؛ كما يُقبَل جزء بادئ من المعرّف ما دام غير ملتبس. راجع [الجلسات](./agent/sessions.mdx) لمعرفة كيفية تخزين الجلسات.
+
+استخدم `spirit automation toggle <id> --enable` أو `--disable` لتفعيل [الأتمتة](./customize/automations.mdx) أو إيقافها مؤقتًا. يتيح لك `spirit automation run <id>` تشغيل المهام المجدولة فقط على الفور. أما المهام المرتبطة بأحداث فتنتظر حدثًا جديدًا من المزوّد.
 
 راجع [التحكّم عن بُعد](./customize/remote-control.mdx) لإقران أجهزة المتصفح البعيدة وإدارتها عبر `spirit remote`.
