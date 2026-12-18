@@ -18,6 +18,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { Button, buttonVariants } from "@spiritagent/ui/button";
+import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { isViteDev } from "@/lib/vite-dev";
@@ -140,6 +141,7 @@ export function SettingsSidebarHeader({
           sidebarItemDefaultTextClass,
           sidebarInteractionMotionClass,
           sidebarItemHoverClass(translucency),
+          DESKTOP_INSET_SURFACE_FLUSH,
           narrow ? "size-8" : "h-8 w-full justify-start gap-2",
         )}
         onClick={onBackToSessions}
@@ -184,14 +186,11 @@ export function SettingsSidebarNav({
   return (
     <RovingFocusGroup asChild orientation="vertical" loop defaultCurrentTabStopId={activeTabStopId}>
       <nav
-        className="flex min-w-0 flex-col gap-0.5 p-1.5"
+        className="flex min-w-0 flex-col px-1.5 py-[5px]"
         aria-label={t("threadSidebar.settingsTabsAria")}
       >
         {settingsTabGroups.map((group, groupIndex) => (
-          <div
-            key={group.key}
-            className={cn("flex min-w-0 flex-col gap-0.5", groupIndex > 0 && "mt-3")}
-          >
+          <div key={group.key} className={cn("flex min-w-0 flex-col", groupIndex > 0 && "mt-3")}>
             {group.tabs.map((tab) => {
               const selected = extensionSettingsId === null && tab.id === settingsTab;
               const Icon = tab.icon;
@@ -220,7 +219,7 @@ export function SettingsSidebarNav({
                       selected
                         ? sidebarItemSelectedClass(translucency)
                         : sidebarItemHoverClass(translucency),
-                      narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+                      narrow ? "w-8 h-[34px] shrink-0" : "h-[34px] w-full justify-start gap-2",
                     )}
                   >
                     <Icon className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -268,7 +267,7 @@ export function SettingsSidebarNav({
                       selected
                         ? sidebarItemSelectedClass(translucency)
                         : sidebarItemHoverClass(translucency),
-                      narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+                      narrow ? "w-8 h-[34px] shrink-0" : "h-[34px] w-full justify-start gap-2",
                     )}
                   >
                     <Blocks className="size-3.5" aria-hidden strokeWidth={1.75} />

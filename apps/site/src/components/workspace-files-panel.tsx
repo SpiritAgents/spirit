@@ -6,6 +6,7 @@ import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { Folder } from "lucide-react";
 
 import { useI18n } from "@/i18n/provider";
+import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { workspaceExplorerIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 import type { WorkspaceExplorerEntry, WorkspaceExplorerListResult } from "@/types/spirit-desktop";
@@ -152,7 +153,7 @@ export function WorkspaceFilesPanel({
       return <p className="py-1 ps-1 text-destructive/90">{state.message}</p>;
     }
     return (
-      <ul className="list-none space-y-0.5 p-0">
+      <ul className="list-none p-0">
         {state.entries.map((entry) => {
           const childRel = joinExplorerRel(relativePath, entry.name);
           const isDir = entry.kind === "dir";
@@ -163,7 +164,7 @@ export function WorkspaceFilesPanel({
             return (
               <li key={childRel} className="min-w-0">
                 <div
-                  className="flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-foreground/90"
+                  className="flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-[3px] text-start text-foreground/90"
                   style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
                 >
                   <span className="inline-block w-4 shrink-0" aria-hidden />
@@ -181,8 +182,10 @@ export function WorkspaceFilesPanel({
               <button
                 type="button"
                 className={cn(
-                  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start",
-                  "text-foreground/90 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
+                  DESKTOP_INSET_SURFACE,
+                  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-[3px] text-start",
+                  "text-foreground/90 hover:before:bg-foreground/[0.06] dark:hover:before:bg-foreground/10",
+                  "focus-visible:outline-none focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
                 )}
                 style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
                 aria-expanded={open}
@@ -219,8 +222,10 @@ export function WorkspaceFilesPanel({
       <button
         type="button"
         className={cn(
-          `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-start ${FONT_WEIGHT_NORMAL}`,
-          "text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
+          DESKTOP_INSET_SURFACE,
+          `mb-0.5 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-[5px] text-start ${FONT_WEIGHT_NORMAL}`,
+          "text-foreground hover:before:bg-foreground/[0.06] dark:hover:before:bg-foreground/10",
+          "focus-visible:outline-none focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
         )}
         aria-expanded={rootOpen}
         onClick={() => setRootOpen((open) => !open)}

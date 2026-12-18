@@ -158,8 +158,8 @@ export function ExplorerRow({
 
   const rowClassName = cn(
     EXPLORER_ROW_TRIGGER_CLASS,
-    selected && "bg-canvas-hover",
-    dropHighlight && "bg-primary/15",
+    selected && "before:bg-canvas-hover",
+    dropHighlight && "before:bg-primary/15",
   );
   const labelClassName = cn("min-w-0 truncate", ignored && "text-foreground/60");
   const paddingInlineStart = `${explorerRowPaddingLeft(depth)}px`;

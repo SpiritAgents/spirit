@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@spiritagent/ui/dialog";
-import { DESKTOP_OVERLAY_LIST_ITEM_SELECTED } from "@/lib/desktop-chrome";
+import { DESKTOP_INSET_SURFACE, DESKTOP_OVERLAY_LIST_ITEM_SELECTED } from "@/lib/desktop-chrome";
 import { formatCiDuration } from "@spiritagent/ui/rendering/format-ci-duration";
 import {
   getTaskInstanceLimitPrompt,
@@ -158,8 +158,10 @@ function TaskInstanceLimitRow({
         role="radio"
         aria-checked={selected}
         className={cn(
-          "flex min-w-0 cursor-pointer items-center gap-2 px-3 py-3 outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-          "hover:bg-overlay-hover hover:text-accent-foreground",
+          DESKTOP_INSET_SURFACE,
+          "flex min-w-0 cursor-pointer items-center gap-2 px-3 py-3 outline-none select-none",
+          "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+          "hover:text-accent-foreground hover:before:bg-overlay-hover",
           selected && DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
         )}
         onClick={onSelect}

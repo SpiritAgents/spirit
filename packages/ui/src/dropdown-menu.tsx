@@ -63,7 +63,7 @@ export function DropdownMenuContent({
         className={cn(
           DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          "z-50 overflow-hidden p-1",
+          "z-50 overflow-hidden px-1 py-[3px]",
           radixAnchoredOverlayMotion("dropdown-menu"),
           className,
         )}
@@ -138,8 +138,8 @@ export function DropdownMenuItem({
         className,
         tooltipMenuHighlight?.highlighted &&
           (variant === "destructive"
-            ? "!bg-destructive/10 dark:!bg-destructive/20"
-            : "!bg-overlay-hover text-accent-foreground [&_svg]:text-inherit"),
+            ? "before:!bg-destructive/10 dark:before:!bg-destructive/20"
+            : "before:!bg-overlay-hover text-accent-foreground [&_svg]:text-inherit"),
       )}
       {...props}
     />
@@ -206,7 +206,7 @@ export function DropdownMenuSubTrigger({
       className={cn(
         DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
         DESKTOP_OVERLAY_LIST_SUB_TRIGGER,
-        "data-open:bg-overlay-hover data-open:text-accent-foreground data-open:[&_svg]:text-inherit data-open:[&_[data-slot$='-shortcut']]:text-inherit",
+        "data-open:before:bg-overlay-hover data-open:text-accent-foreground data-open:[&_svg]:text-inherit data-open:[&_[data-slot$='-shortcut']]:text-inherit",
         inset && "ps-8",
         className,
       )}
@@ -230,7 +230,7 @@ export function DropdownMenuSubContent({
         className={cn(
           DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          "z-50 p-1",
+          "z-50 px-1 py-[3px]",
           radixAnchoredOverlayMotion("dropdown-menu"),
           className,
         )}

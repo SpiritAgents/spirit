@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@spiritagent/ui/dropdown-menu";
+import { DESKTOP_OVERLAY_SHORT_LIST_PADDING } from "@/lib/desktop-chrome";
 import type {
   DesktopExtensionAuthorization,
   DesktopMarketplaceCatalogEntry,
@@ -92,7 +93,7 @@ export function MarketplaceInstalledExtensionActions({
           </DropdownMenuTrigger>
         </RovingFocusAction>
         <DropdownMenuContent align="end" className="min-w-40 p-0">
-          <div className="p-1">
+          <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
             {configuredAuthorizations.map((authorization) => {
               const authorizationName = authorization.displayName;
               return (
@@ -118,7 +119,7 @@ export function MarketplaceInstalledExtensionActions({
             </DropdownMenuItem>
           </div>
           <DropdownMenuSeparator />
-          <div className="p-1">
+          <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
             <DropdownMenuItem
               variant="destructive"
               className="gap-2"

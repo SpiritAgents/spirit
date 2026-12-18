@@ -1,11 +1,21 @@
 import type { CSSProperties } from "react";
 
+import { DESKTOP_INSET_SURFACE } from "../chrome.js";
 import { cn } from "../cn.js";
 
 export const SIDEBAR_SCROLL_EDGE_FADE_PX = 32;
 
-export const sidebarSectionHeaderTriggerClass =
-  "group flex w-full min-w-0 items-center overflow-hidden rounded-md px-2.5 py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50";
+export const sidebarRowSurfaceClass = cn(
+  DESKTOP_INSET_SURFACE,
+  "border-0 !bg-transparent hover:!bg-transparent aria-expanded:!bg-transparent",
+  "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+);
+
+export const sidebarSectionHeaderTriggerClass = cn(
+  DESKTOP_INSET_SURFACE,
+  "group flex w-full min-w-0 items-center overflow-hidden rounded-md px-2.5 py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none",
+  "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+);
 
 export const sidebarSectionChevronClass =
   "hidden size-3 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:inline-flex group-focus-visible:inline-flex";
@@ -19,13 +29,19 @@ export const sidebarItemDefaultTextClass = "text-chrome-label";
 
 export const sidebarItemActiveTextClass = "!text-chrome-emphasis";
 
-export const sidebarMenuHoverClass = cn("hover:!bg-canvas-hover hover:!text-chrome-emphasis");
+export const sidebarMenuHoverClass = cn(
+  sidebarRowSurfaceClass,
+  "hover:before:!bg-canvas-hover hover:!text-chrome-emphasis",
+);
 
 export const sidebarMenuSelectedClass = cn(
-  "!bg-canvas-hover hover:!bg-canvas-hover",
+  sidebarRowSurfaceClass,
+  "before:!bg-canvas-hover hover:before:!bg-canvas-hover",
   sidebarItemActiveTextClass,
   "hover:!text-chrome-emphasis",
 );
+
+const sidebarRowRenamingClass = cn(sidebarRowSurfaceClass, "before:!bg-canvas-hover");
 
 export const SIDEBAR_SCROLL_EDGE_THRESHOLD_PX = 1;
 
@@ -75,5 +91,5 @@ export function sessionRowHoverClass(_translucency?: boolean): string {
 }
 
 export function sessionRowRenamingClass(_translucency?: boolean): string {
-  return "!bg-canvas-hover";
+  return sidebarRowRenamingClass;
 }

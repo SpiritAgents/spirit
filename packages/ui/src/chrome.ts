@@ -2,6 +2,10 @@ import { cn } from "./cn.js";
 
 export const instantHoverMotionClass = "!transition-[opacity,transform] duration-150";
 
+export const DESKTOP_INSET_SURFACE = "spirit-inset-surface";
+
+export const DESKTOP_INSET_SURFACE_FLUSH = "[--spirit-inset-surface-y:0px]";
+
 export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
 
 export const DESKTOP_OUTLINE_BORDER = "border border-outline-border transition-none";
@@ -67,7 +71,7 @@ export const DESKTOP_OVERLAY_LIST_CONTENT = "max-h-none overflow-hidden p-0 text
 export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
   "shrink-0 border-b border-outline-border p-1 pe-1.5";
 
-export const DESKTOP_OVERLAY_MENU_SEPARATOR = "mx-1 my-1 h-px bg-outline-border";
+export const DESKTOP_OVERLAY_MENU_SEPARATOR = "mx-1 my-[3px] h-px bg-outline-border";
 
 /** Text fields use the caret for focus. Keep the visible border on the shell for validation. */
 export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL = cn(
@@ -99,9 +103,7 @@ export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
   "flex min-h-0 flex-auto flex-col [&>[data-radix-scroll-area-viewport]]:h-auto [&>[data-radix-scroll-area-viewport]]:min-h-0 [&>[data-radix-scroll-area-viewport]]:flex-auto [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pe-1.5";
-
-export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
+export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "py-[3px] ps-1 pe-1.5";
 
 export const DESKTOP_OVERLAY_LIST_GROUP_LABEL =
   "px-2 py-1.5 text-[11px] font-normal tracking-wide rtl:tracking-normal text-muted-foreground";
@@ -111,13 +113,15 @@ export const DESKTOP_GHOST_SELECT_TRIGGER =
 
 export const DESKTOP_OVERLAY_LIST_DETAIL_LABEL = DESKTOP_OVERLAY_LIST_GROUP_LABEL;
 
-export const DESKTOP_OVERLAY_LIST_ITEM = "px-2 py-1.5";
+export const DESKTOP_OVERLAY_LIST_ITEM = "px-2 py-[7px]";
 
-export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT =
-  "relative flex w-full cursor-pointer select-none items-center gap-1.5 rounded-sm px-2 py-1.5 text-xs outline-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5";
+export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT = cn(
+  DESKTOP_INSET_SURFACE,
+  "relative flex w-full cursor-pointer select-none items-center gap-1.5 rounded-sm px-2 py-[7px] text-xs outline-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+);
 
 export const DESKTOP_OVERLAY_LIST_ITEM_FOCUS =
-  "focus:bg-overlay-hover focus:text-accent-foreground focus:[&_svg]:text-inherit focus:[&_[data-slot$='-shortcut']]:text-inherit focus:[&_[data-slot='kbd']]:text-inherit";
+  "focus:before:bg-overlay-hover focus:text-accent-foreground focus:[&_svg]:text-inherit focus:[&_[data-slot$='-shortcut']]:text-inherit focus:[&_[data-slot='kbd']]:text-inherit";
 
 export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM = cn(
   DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT,
@@ -125,13 +129,13 @@ export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM = cn(
 );
 
 export const DESKTOP_OVERLAY_LIST_ITEM_SELECTED =
-  "bg-overlay-hover text-accent-foreground [&_svg]:text-inherit [&_[data-slot$='-shortcut']]:text-inherit [&_[data-slot='kbd']]:text-inherit";
+  "before:bg-overlay-hover text-accent-foreground [&_svg]:text-inherit [&_[data-slot$='-shortcut']]:text-inherit [&_[data-slot='kbd']]:text-inherit";
 
 export const DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE =
   "text-destructive [&_svg]:text-destructive [&_[data-slot$='-shortcut']]:text-muted-foreground [&_[data-slot='kbd']]:text-muted-foreground data-[variant=destructive]:focus:[&_[data-slot$='-shortcut']]:text-muted-foreground data-[variant=destructive]:focus:[&_[data-slot='kbd']]:text-muted-foreground";
 
 export const DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS =
-  "focus:bg-destructive/10 focus:text-destructive focus:[&_svg]:text-destructive dark:focus:bg-destructive/20";
+  "focus:before:bg-destructive/10 focus:text-destructive focus:[&_svg]:text-destructive dark:focus:before:bg-destructive/20";
 
 export const DESKTOP_SELECT_ITEM = cn(
   DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
@@ -160,16 +164,16 @@ export const DESKTOP_SELECT_TRIGGER = cn(
 export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY =
   "truncate text-xs font-normal text-popover-foreground";
 
-export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
+export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-[7px] text-xs text-popover-foreground";
 
 export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
 
-export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pe-2 text-xs";
+export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-[7px] pe-2 text-xs";
 
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
   "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
-export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "p-1";
+export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "px-1 py-[3px]";
 
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
 

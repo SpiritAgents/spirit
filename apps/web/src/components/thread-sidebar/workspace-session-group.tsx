@@ -11,6 +11,7 @@ import {
   AnimatedCollapseTrigger,
 } from "@spiritagent/ui/animated-collapse";
 import { Button } from "@spiritagent/ui/button";
+import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { RovingFocusAction, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { useOptionalConversationSplit } from "@/contexts/conversation-split-context";
@@ -112,8 +113,8 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
       <AnimatedCollapse open={expanded} onOpenChange={onOpenChange} className="min-w-0">
         <div
           className={cn(
-            "group/workspace-row flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md",
-            "has-[[data-sidebar-row-primary]:focus-visible]:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:ring-ring/50",
+            "group/workspace-row flex h-[34px] w-full min-w-0 items-center overflow-hidden rounded-md",
+            "has-[[data-sidebar-row-primary]:focus-visible]:before:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:before:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:before:ring-ring/50",
             sidebarItemDefaultTextClass,
             isDragging ? sessionRowSelectedClass(translucency) : sessionRowHoverClass(translucency),
             isPressing && !isDragging && "spirit-workspace-group-reorder-grab",
@@ -138,7 +139,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
             <AnimatedCollapseTrigger
               disabled={disabled}
               className={cn(
-                "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
+                "flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
                 "bg-transparent outline-none",
                 sidebarInteractionMotionClass,
               )}
@@ -200,13 +201,14 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     data-workspace-new-thread=""
                     draggable={workspaceNewThreadDragEnabled}
                     className={cn(
-                      "me-0.5 size-6 shrink-0 focus-visible:ring-2 focus-visible:ring-inset",
+                      "me-0.5 size-6 shrink-0",
                       workspaceRowHovered || plusTooltipAnchorLocked
                         ? "pointer-events-auto visible"
                         : "pointer-events-none invisible group-hover/workspace-row:pointer-events-auto group-hover/workspace-row:visible group-focus-within/workspace-row:pointer-events-auto group-focus-within/workspace-row:visible",
                       sidebarItemDefaultTextClass,
                       sidebarInteractionMotionClass,
                       sidebarItemHoverClass(translucency),
+                      DESKTOP_INSET_SURFACE_FLUSH,
                     )}
                     disabled={disabled || newThreadBusy}
                     aria-label={t("threadSidebar.newThreadInWorkspace", { workspace: group.label })}
@@ -238,7 +240,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
 
         <AnimatedCollapseContent className="min-w-0">
           <SessionListGitTooltip>
-            <SessionListGitTooltip.Zone className="mt-0.5 flex min-w-0 flex-col gap-0.5">
+            <SessionListGitTooltip.Zone className="flex min-w-0 flex-col">
               {visibleSessions.map((session) => (
                 <SessionListGitTooltip.Row key={session.sessionId} session={session}>
                   <SessionListRow

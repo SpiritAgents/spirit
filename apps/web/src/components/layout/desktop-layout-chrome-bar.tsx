@@ -29,7 +29,10 @@ import { SessionChromeBreadcrumb } from "@/components/session-chrome-breadcrumb"
 import type { SessionGitTooltipItem } from "@/components/session-list-git-tooltip";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { useWorkspaceToolsChrome } from "@/contexts/workspace-tools-chrome-context";
-import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_CHROME_TOGGLE_ICON_BTN,
+  DESKTOP_OVERLAY_SHORT_LIST_PADDING,
+} from "@/lib/desktop-chrome";
 import {
   isDarwinElectronShell,
   modBackslashShortcutLabel,
@@ -295,7 +298,7 @@ export function DesktopLayoutChromeBar({
           pendingRenameFocusRef.current = false;
         }}
       >
-        <div className="p-1">
+        <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
           {showSideChat ? (
             <DropdownMenuItem className="gap-2" onSelect={() => onSideChat?.()}>
               <MessageCircle className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
@@ -322,7 +325,7 @@ export function DesktopLayoutChromeBar({
         {canRenameTitle ? (
           <>
             <DropdownMenuSeparator />
-            <div className="p-1">
+            <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
               {onTogglePinSession ? (
                 <DropdownMenuItem
                   className="gap-2"
@@ -356,7 +359,7 @@ export function DesktopLayoutChromeBar({
         {showDeleteSession && onDeleteSession && trimmedDeleteSessionId ? (
           <>
             <DropdownMenuSeparator />
-            <div className="p-1">
+            <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
               <DropdownMenuItem
                 variant="destructive"
                 className="gap-2"

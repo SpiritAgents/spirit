@@ -9,7 +9,11 @@ import { Button } from "@spiritagent/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@spiritagent/ui/card";
 import { Input } from "@spiritagent/ui/input";
 import type { QuestionDraft } from "@/hooks/useDesktopRuntime";
-import { DESKTOP_CHROME_TOGGLE_ICON_BTN, instantHoverMotionClass } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_CHROME_TOGGLE_ICON_BTN,
+  DESKTOP_INSET_SURFACE,
+  instantHoverMotionClass,
+} from "@/lib/desktop-chrome";
 import { isMacDesktopPlatform } from "@/lib/desktop-shell";
 import {
   DESKTOP_COMPOSER_EDGE,
@@ -26,8 +30,10 @@ const questionOverlayHoverClass =
   "hover:bg-overlay-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 aria-expanded:bg-overlay-hover aria-expanded:hover:bg-overlay-hover";
 
 const questionOptionSurfaceClass = cn(
-  "rounded-lg border-0 bg-transparent py-1.5",
-  questionOverlayHoverClass,
+  DESKTOP_INSET_SURFACE,
+  "[--spirit-inset-surface-y:2px]",
+  "rounded-lg border-0 bg-transparent py-2",
+  "hover:before:bg-overlay-hover focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50 aria-expanded:before:bg-overlay-hover aria-expanded:hover:before:bg-overlay-hover",
 );
 
 const questionRowIndexClass = "text-muted-foreground [font-variant-numeric:lining-nums]";
@@ -174,7 +180,12 @@ export function PendingQuestionsCard({
           : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
-      <CardHeader className="grid-cols-[minmax(0,1fr)] px-3 pb-[4.75px] pt-2.5">
+      <CardHeader
+        className={cn(
+          "grid-cols-[minmax(0,1fr)] px-3 pt-2.5",
+          question.options.length > 0 ? "pb-[2.75px]" : "pb-[4.75px]",
+        )}
+      >
         <div className="flex min-w-0 items-center gap-2">
           <CardTitle
             className="min-w-0 flex-1 line-clamp-2 break-words text-sm leading-tight"
@@ -240,9 +251,11 @@ export function PendingQuestionsCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-1 px-3 pb-4 pt-0">
+      <CardContent
+        className={cn("grid px-3 pb-4 pt-0", question.options.length > 0 ? "gap-0.5" : "gap-1")}
+      >
         {question.options.length > 0 ? (
-          <div className="grid gap-1">
+          <div className="grid gap-0">
             {question.options.map((option, optionIndex) => {
               const selected = question.allowMultiple
                 ? draft.selectedOptionIds.includes(option.id)
@@ -252,7 +265,7 @@ export function PendingQuestionsCard({
                   key={option.id}
                   type="button"
                   aria-pressed={selected}
-                  className={cn(questionOptionClass, selected && "bg-overlay-hover")}
+                  className={cn(questionOptionClass, selected && "before:bg-overlay-hover")}
                   disabled={questionsBusy}
                   onClick={() =>
                     question.allowMultiple

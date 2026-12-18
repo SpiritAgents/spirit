@@ -230,7 +230,9 @@ export function FilteredOverlayMenu({
             {children}
           </FilteredOverlayMenuList>
         </ScrollArea>
-        {footer ? <div className="shrink-0 border-t border-border/40 p-1">{footer}</div> : null}
+        {footer ? (
+          <div className="shrink-0 border-t border-border/40 px-1 py-[3px]">{footer}</div>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

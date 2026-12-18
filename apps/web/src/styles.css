@@ -848,7 +848,8 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   }
 
   /* During drag reordering: siblings disable hit-testing to avoid wrongly triggering the hover background when FLIP passes under the pointer */
-  [data-workspace-group-id].pointer-events-none .group\/workspace-row {
+  [data-workspace-group-id].pointer-events-none .group\/workspace-row,
+  [data-workspace-group-id].pointer-events-none .group\/workspace-row::before {
     background-color: transparent !important;
   }
 

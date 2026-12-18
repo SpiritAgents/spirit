@@ -33,7 +33,7 @@ export function FlatSessionList({
 }: FlatSessionListProps) {
   return (
     <SessionListGitTooltip>
-      <SessionListGitTooltip.Zone className="flex min-w-0 flex-col gap-0.5">
+      <SessionListGitTooltip.Zone className="flex min-w-0 flex-col">
         {sessions.slice(0, visibleCount).map((session) => (
           <SessionListGitTooltip.Row key={session.sessionId} session={session}>
             <SessionListRow

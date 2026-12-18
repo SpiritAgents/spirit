@@ -24,11 +24,11 @@ test("computeWorkspaceGroupTargetIndexFromLayoutTops uses header midpoints for t
   const order = ["a", "b", "c"];
   const layoutTops = new Map([
     ["a", 194],
-    ["b", 226],
-    ["c", 258],
+    ["b", 228],
+    ["c", 262],
   ]);
-  assert.equal(computeWorkspaceGroupTargetIndexFromLayoutTops(210, order, "c", layoutTops), 1);
-  assert.equal(computeWorkspaceGroupTargetIndexFromLayoutTops(242, order, "c", layoutTops), 2);
+  assert.equal(computeWorkspaceGroupTargetIndexFromLayoutTops(211, order, "c", layoutTops), 1);
+  assert.equal(computeWorkspaceGroupTargetIndexFromLayoutTops(245, order, "c", layoutTops), 2);
 });
 
 test("applyWorkspaceGroupReorderBoundaryTargetIndex advances slot when pinned to top", () => {

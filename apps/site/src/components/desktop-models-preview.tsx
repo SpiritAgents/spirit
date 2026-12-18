@@ -1,6 +1,7 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
 import {
+  DESKTOP_INSET_SURFACE,
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
@@ -559,7 +560,7 @@ export function DesktopModelsPreview({
               />
             </div>
             <ScrollArea className="h-[min(28rem,calc(100dvh-6rem))] rounded-md border border-border/40">
-              <div className="p-1">
+              <div className="px-1 py-[3px]">
                 {filteredProviders.length === 0 ? (
                   <p className="px-2 py-6 text-center text-sm text-muted-foreground">
                     {messages.desktop.models.noMatches}
@@ -570,10 +571,11 @@ export function DesktopModelsPreview({
                       key={row.id}
                       type="button"
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-start text-sm transition-colors hover:bg-muted/60",
+                        DESKTOP_INSET_SURFACE,
+                        "flex w-full items-center gap-2.5 rounded-md px-3 py-[11px] text-start text-sm transition-colors hover:before:bg-muted/60 focus-visible:outline-none focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
                         row.id === DEMO_PROVIDER.id &&
                           isDemoProviderHighlighted &&
-                          "bg-muted/60 text-foreground",
+                          "before:bg-muted/60 text-foreground",
                       )}
                       onClick={() => {
                         pauseDemoForUserInteraction();

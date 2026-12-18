@@ -135,7 +135,7 @@ export function SessionListNav({
   const nav = (
     <RovingFocusGroup asChild orientation="vertical">
       <nav
-        className="flex min-w-0 flex-col gap-0.5"
+        className="flex min-w-0 flex-col"
         aria-label={ariaLabel}
         onContextMenuCapture={canSessionContextMenu ? onSessionContextMenuCapture : undefined}
       >

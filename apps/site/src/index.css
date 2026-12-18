@@ -642,6 +642,14 @@ html[dir="rtl"]
   padding-inline: 0;
 }
 
+@layer utilities {
+  /* Override Fumadocs SidebarViewport's forced *:gap-0.5! so docs sidebar rows sit flush
+     (CSS Cascade Layers invert !important precedence, so this lives in @layer utilities). */
+  [data-docs-layout] #nd-sidebar [data-radix-scroll-area-viewport] > div {
+    gap: 0 !important;
+  }
+}
+
 [data-docs-layout] #nd-sidebar a,
 [data-docs-layout] #nd-sidebar button {
   transition: none !important;

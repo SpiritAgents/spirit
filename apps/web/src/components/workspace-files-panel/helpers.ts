@@ -1,13 +1,16 @@
 import type { DragEvent } from "react";
 
 import { desktopShellPlatform } from "@/lib/desktop-shell";
+import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 
 export const WORKSPACE_ENTRY_DRAG_MIME = "application/spirit-workspace-entry";
 
 export const EXPLORER_ROW_TRIGGER_CLASS = cn(
-  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start",
-  "text-foreground/90 hover:bg-canvas-hover",
+  DESKTOP_INSET_SURFACE,
+  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-[3px] text-start outline-none",
+  "text-foreground/90 hover:before:bg-canvas-hover",
+  "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
 );
 
 export const EXPLORER_ROW_ICON_CLASS = "shrink-0";

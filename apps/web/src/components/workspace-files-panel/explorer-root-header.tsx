@@ -5,6 +5,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
+import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { cn } from "@spiritagent/ui/cn";
@@ -70,19 +71,22 @@ export function ExplorerRootHeader({
   );
 
   return (
-    <div className="mb-1 shrink-0">
+    <div className="mb-0.5 shrink-0">
       <div
         className={cn(
-          "relative flex min-w-0 items-center rounded text-foreground/90",
-          "hover:bg-canvas-hover",
-          rootFocused && "bg-canvas-hover",
+          DESKTOP_INSET_SURFACE,
+          "flex min-w-0 items-center rounded text-foreground/90",
+          "hover:before:bg-canvas-hover",
+          "has-[[data-explorer-root-trigger]:focus-visible]:before:ring-2 has-[[data-explorer-root-trigger]:focus-visible]:before:ring-inset has-[[data-explorer-root-trigger]:focus-visible]:before:ring-ring/50",
+          rootFocused && "before:bg-canvas-hover",
         )}
       >
         <button
           ref={rootTriggerRef}
           type="button"
+          data-explorer-root-trigger=""
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-start",
+            "flex min-w-0 flex-1 items-center gap-1 px-1 py-[3px] text-start outline-none focus-visible:ring-0",
             isElectron && "pe-11",
           )}
           aria-expanded={rootOpen}

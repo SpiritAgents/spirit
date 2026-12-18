@@ -16,6 +16,7 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "../animated-collapse.js";
+import { DESKTOP_INSET_SURFACE } from "../chrome.js";
 import { cn } from "../cn.js";
 import {
   ContextMenu,
@@ -169,10 +170,11 @@ export function SessionListLoadMore({
         event.stopPropagation();
       }}
       className={cn(
+        DESKTOP_INSET_SURFACE,
         "w-full py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none",
         nested ? "pe-2.5 ps-8" : "px-2.5",
         "rounded-md hover:text-chrome-emphasis/75",
-        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+        "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
         disabled && "pointer-events-none opacity-50",
       )}
     >
@@ -282,9 +284,8 @@ export const SessionListRow = memo(function SessionListRow({
 
   const rowClassName = cn(
     "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-start text-sm outline-none",
-    "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
     sidebarInteractionMotionClass,
-    "h-8",
+    "h-[34px]",
     selected
       ? sessionRowSelectedClass(translucency)
       : cn(
@@ -454,7 +455,7 @@ export const WorkspaceSessionGroupShell = memo(function WorkspaceSessionGroupShe
     <AnimatedCollapseTrigger
       disabled={disabled}
       className={cn(
-        "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
+        "flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
         "bg-transparent outline-none",
         sidebarInteractionMotionClass,
       )}
@@ -517,8 +518,8 @@ export const WorkspaceSessionGroupShell = memo(function WorkspaceSessionGroupShe
       <AnimatedCollapse open={expanded} onOpenChange={onOpenChange} className="min-w-0">
         <div
           className={cn(
-            "group/workspace-row flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md",
-            "has-[[data-sidebar-row-primary]:focus-visible]:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:ring-ring/50",
+            "group/workspace-row flex h-[34px] w-full min-w-0 items-center overflow-hidden rounded-md",
+            "has-[[data-sidebar-row-primary]:focus-visible]:before:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:before:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:before:ring-ring/50",
             sidebarItemDefaultTextClass,
             isDragging ? sessionRowSelectedClass(translucency) : sessionRowHoverClass(translucency),
             isPressing && !isDragging && "spirit-workspace-group-reorder-grab",

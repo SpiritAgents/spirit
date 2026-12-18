@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
-/** Session sidebar: fixed gap between the top-bar buttons and the scrollable list below (unrelated to the fade mask / translucency). */
-export const sidebarSessionsScrollTopGapClass = "pt-4";
+/** Session sidebar: fixed gap between the top-bar buttons and the scrollable list below (compensates 3px bottom inset on the top header nav). */
+export const sidebarSessionsScrollTopGapClass = "pt-[13px]";
 
 /**
  * Horizontal left/right edge fade: same algorithm as the thread-sidebar vertical masks

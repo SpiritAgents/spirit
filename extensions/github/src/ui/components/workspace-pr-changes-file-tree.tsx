@@ -4,12 +4,18 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Folder } from "lucide-react";
 
+import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 
 import { cn } from "@spiritagent/ui/cn";
 import type { PrChangedFilesTreeNode } from "../lib/pr-changed-files-tree.js";
 
-const TREE_ROW_HOVER_CLASS = "text-foreground/90 hover:bg-canvas-hover";
+const TREE_ROW_SURFACE_CLASS = cn(
+  DESKTOP_INSET_SURFACE,
+  "flex w-full min-w-0 cursor-pointer items-center rounded px-1 py-[3px] text-start text-xs outline-none",
+  "text-foreground/90 hover:before:bg-canvas-hover",
+  "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+);
 
 export type WorkspacePrChangesFileTreeProps = {
   nodes: PrChangedFilesTreeNode[];
@@ -33,10 +39,7 @@ function PrChangesTreeNodeRow({
       <li role="treeitem" className="min-w-0">
         <button
           type="button"
-          className={cn(
-            "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
-            TREE_ROW_HOVER_CLASS,
-          )}
+          className={cn(TREE_ROW_SURFACE_CLASS, "gap-1.5")}
           style={{ paddingInlineStart: depth * 12 + 4 }}
           onClick={() => onSelectFile(node.path)}
         >
@@ -54,10 +57,7 @@ function PrChangesTreeNodeRow({
     <li role="treeitem" aria-expanded={open} className="min-w-0">
       <button
         type="button"
-        className={cn(
-          "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
-          TREE_ROW_HOVER_CLASS,
-        )}
+        className={cn(TREE_ROW_SURFACE_CLASS, "gap-1")}
         style={{ paddingInlineStart: depth * 12 + 4 }}
         onClick={() => setOpen((value) => !value)}
       >
@@ -76,7 +76,7 @@ function PrChangesTreeNodeRow({
         </span>
       </button>
       {open ? (
-        <ul role="group" className="list-none space-y-0.5 p-0">
+        <ul role="group" className="list-none p-0">
           {node.children.map((child) => (
             <PrChangesTreeNodeRow
               key={child.kind === "dir" ? `dir:${child.path}` : `file:${child.path}`}
@@ -102,7 +102,7 @@ export function WorkspacePrChangesFileTree({
     <ul
       role="tree"
       aria-label={t("workspace.prChangesFileTreeAria")}
-      className={cn("list-none space-y-0.5 p-0 py-1 text-xs", className)}
+      className={cn("list-none p-0 py-[3px] text-xs", className)}
     >
       {nodes.map((node) => (
         <PrChangesTreeNodeRow

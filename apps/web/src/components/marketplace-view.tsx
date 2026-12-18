@@ -50,6 +50,7 @@ import {
 import {
   DESKTOP_FORM_INPUT_INNER,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
+  DESKTOP_OVERLAY_SHORT_LIST_PADDING,
 } from "@/lib/desktop-chrome";
 import {
   CONVERSATION_GUTTER_X,
@@ -835,7 +836,10 @@ export function MarketplaceView({
                           />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="min-w-44 p-1">
+                      <DropdownMenuContent
+                        align="end"
+                        className={cn("min-w-44", DESKTOP_OVERLAY_SHORT_LIST_PADDING)}
+                      >
                         {onGenerateExtensionNavigate ? (
                           <DropdownMenuItem
                             className="gap-2"
@@ -862,7 +866,9 @@ export function MarketplaceView({
                               <Store className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
                               {t("marketplace.addMarketplace")}
                             </DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent className="min-w-44 p-1">
+                            <DropdownMenuSubContent
+                              className={cn("min-w-44", DESKTOP_OVERLAY_SHORT_LIST_PADDING)}
+                            >
                               <DropdownMenuItem className="gap-2" onSelect={handleAddFromDisk}>
                                 <Folder
                                   className="size-3.5 shrink-0"

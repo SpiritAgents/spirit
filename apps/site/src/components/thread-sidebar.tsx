@@ -3,6 +3,7 @@ import { Gear } from "@spiritagent/icons/gear";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { X } from "@spiritagent/icons/x";
 import { Button, buttonVariants } from "@spiritagent/ui/button";
+import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import {
   sidebarInteractionMotionClass,
   sidebarItemDefaultTextClass,
@@ -258,7 +259,7 @@ function SessionListNav({
   const nav = (
     <div
       role="group"
-      className="flex min-w-0 flex-col gap-0.5"
+      className="flex min-w-0 flex-col"
       aria-label={ariaLabel}
       onContextMenuCapture={canDeleteSession ? onSessionContextMenuCapture : undefined}
     >
@@ -694,6 +695,7 @@ function ThreadSidebarInner({
               sidebarItemDefaultTextClass,
               sidebarInteractionMotionClass,
               sidebarItemHoverClass(translucency),
+              DESKTOP_INSET_SURFACE_FLUSH,
               narrow ? "size-8" : "h-8 w-full justify-start gap-2",
             )}
             onClick={onBackToSessions}
@@ -704,7 +706,7 @@ function ThreadSidebarInner({
         </div>
       ) : (
         <div
-          className={cn("flex flex-col gap-1.5 px-1.5 pt-2.5", narrow && "shrink-0 items-center")}
+          className={cn("flex flex-col gap-0 px-1.5 pt-[7px]", narrow && "shrink-0 items-center")}
         >
           <Button
             type="button"
@@ -715,7 +717,8 @@ function ThreadSidebarInner({
               sidebarItemDefaultTextClass,
               sidebarInteractionMotionClass,
               sidebarItemHoverClass(translucency),
-              narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+              "[--spirit-inset-surface-y:3px]",
+              narrow ? "w-8 h-[38px] shrink-0" : "group h-[38px] w-full justify-start gap-2",
             )}
             disabled={disabled || newThreadBusy}
             onClick={onNewThread}
@@ -746,7 +749,8 @@ function ThreadSidebarInner({
                 extensionPage.active
                   ? sidebarItemSelectedClass(translucency)
                   : sidebarItemHoverClass(translucency),
-                narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+                "[--spirit-inset-surface-y:3px]",
+                narrow ? "w-8 h-[38px] shrink-0" : "group h-[38px] w-full justify-start gap-2",
               )}
               disabled={disabled}
               onClick={extensionPage.onOpen}
@@ -768,7 +772,8 @@ function ThreadSidebarInner({
               marketplaceActive
                 ? sidebarItemSelectedClass(translucency)
                 : sidebarItemHoverClass(translucency),
-              narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+              "[--spirit-inset-surface-y:3px]",
+              narrow ? "w-8 h-[38px] shrink-0" : "group h-[38px] w-full justify-start gap-2",
             )}
             disabled={disabled}
             onClick={onOpenMarketplace}
@@ -797,7 +802,7 @@ function ThreadSidebarInner({
           {settingsMode ? (
             <div
               role="group"
-              className="flex min-w-0 flex-col gap-0.5 p-1.5"
+              className="flex min-w-0 flex-col px-1.5 py-[5px]"
               aria-label={messages.desktop.threadSidebar.settingsTabsAria}
             >
               {previewSettingsTabs.map((tab) => {
@@ -822,7 +827,7 @@ function ThreadSidebarInner({
                       selected
                         ? sidebarItemSelectedClass(translucency)
                         : sidebarItemHoverClass(translucency),
-                      narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+                      narrow ? "w-8 h-[34px] shrink-0" : "h-[34px] w-full justify-start gap-2",
                     )}
                   >
                     <Icon className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -878,7 +883,7 @@ function ThreadSidebarInner({
                             setWorkspaceGroupExpanded(group.id, open);
                           }}
                         >
-                          <div className="mt-0.5 flex min-w-0 flex-col gap-0.5">
+                          <div className="flex min-w-0 flex-col">
                             {visibleSessions.map((session) => (
                               <SessionListRow
                                 key={session.path}
@@ -935,7 +940,7 @@ function ThreadSidebarInner({
                     headerClassName="pt-1"
                     onOpenChange={setNoWorkspaceSectionExpandedPersisted}
                   >
-                    <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-col">
                       {unboundSessions.slice(0, unboundVisibleCount).map((session) => (
                         <SessionListRow
                           key={session.path}
@@ -980,6 +985,7 @@ function ThreadSidebarInner({
               sidebarItemDefaultTextClass,
               sidebarInteractionMotionClass,
               sidebarItemHoverClass(translucency),
+              DESKTOP_INSET_SURFACE_FLUSH,
               narrow ? "size-8" : "h-8 w-full justify-start gap-2",
             )}
             onClick={onOpenSettings}

@@ -295,6 +295,25 @@ html.spirit-desktop-native.spirit-desktop-translucency
   }
 }
 
+/* Inset visual surface for stacked zero-gap list/menu items: full-height hit area with
+   an inset ::before paint layer so visual separation never creates hover/click dead zones. */
+@layer components {
+  .spirit-inset-surface {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .spirit-inset-surface::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--spirit-inset-surface-y, 1px);
+    inset-inline: var(--spirit-inset-surface-x, 0px);
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+  }
+}
+
 @layer utilities {
   /* Automatic plus-lighter blending for Spirit's translucent gray text utilities in dark mode.
      :where() keeps specificity at (0,0,0) so an explicit `mix-blend-normal` always overrides it.

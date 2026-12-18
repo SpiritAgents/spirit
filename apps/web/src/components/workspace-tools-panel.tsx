@@ -58,9 +58,9 @@ import { WorkspaceToolsFloatingComposer } from "@/components/workspace-tools-flo
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
 import {
+  DESKTOP_INSET_SURFACE,
   DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
   DESKTOP_OVERLAY_LIST_ITEM,
-  DESKTOP_OVERLAY_LIST_LIST_GAP,
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
   DESKTOP_PANE_SPLIT_LINE_CLASS,
   instantHoverMotionClass,
@@ -144,6 +144,14 @@ const TAB_KIND_META: Record<WorkspaceToolTabKind, { labelKey: string; icon: type
   git: { labelKey: "workspace.gitTab", icon: GitBranch },
   task: { labelKey: "workspace.taskTab", icon: Terminal },
 };
+
+const WORKSPACE_TOOLS_EMPTY_LAUNCHER_BUTTON_CLASS = cn(
+  DESKTOP_INSET_SURFACE,
+  "[--spirit-inset-surface-y:2px]",
+  "h-10 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-start text-sm font-normal text-foreground shadow-none !transition-none",
+  "hover:bg-transparent hover:text-foreground hover:before:bg-canvas-hover aria-expanded:bg-transparent",
+  "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+);
 
 const McpAppWorkspaceTabHost = memo(function McpAppWorkspaceTabHost({
   instanceKey,
@@ -1091,7 +1099,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
               "flex w-max min-w-[11rem] max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
               DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
               DESKTOP_OVERLAY_LIST_LIST_PADDING,
-              DESKTOP_OVERLAY_LIST_LIST_GAP,
             )}
           >
             {(["files", "terminal", "git"] as const).map((kind) => {
@@ -1395,7 +1402,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             <div
               role="group"
               aria-label={t("workspace.newToolTab")}
-              className="flex w-full max-w-xs flex-col gap-1"
+              className="flex w-full max-w-xs flex-col gap-0"
             >
               {(["files", "terminal", "git"] as const).map((kind) => {
                 const meta = TAB_KIND_META[kind];
@@ -1409,7 +1416,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     disabled={terminalDisabled}
                     data-workspace-empty-open-tab={kind}
                     onClick={() => handleAddTab(kind)}
-                    className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-start text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                    className={WORKSPACE_TOOLS_EMPTY_LAUNCHER_BUTTON_CLASS}
                   >
                     <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
@@ -1436,7 +1443,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   variant="ghost"
                   data-workspace-empty-open-extension-tab={`${entry.extension.id}:${entry.contribution.id}`}
                   onClick={() => handleOpenExtensionContribution(entry)}
-                  className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-start text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                  className={WORKSPACE_TOOLS_EMPTY_LAUNCHER_BUTTON_CLASS}
                 >
                   <ExtensionTabIcon
                     extensionId={entry.extension.id}

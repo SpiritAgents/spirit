@@ -91,7 +91,7 @@ export function ExplorerCreateRow({
   return (
     <li className="min-w-0">
       <div
-        className={cn(EXPLORER_ROW_TRIGGER_CLASS, "bg-canvas-hover")}
+        className={cn(EXPLORER_ROW_TRIGGER_CLASS, "before:bg-canvas-hover")}
         style={rowStyle}
         role="treeitem"
       >

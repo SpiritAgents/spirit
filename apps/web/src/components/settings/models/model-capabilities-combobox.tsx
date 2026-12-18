@@ -104,7 +104,7 @@ export function ModelCapabilitiesCombobox({
             checked={selectedSet.has(option.value)}
             onCheckedChange={(checked) => toggleCapability(option.value, checked)}
             onSelect={(event) => event.preventDefault()}
-            className="items-start gap-2 py-2"
+            className="items-start gap-2 py-[9px]"
           >
             <span className="min-w-0 flex-1">
               <span className="block text-sm">

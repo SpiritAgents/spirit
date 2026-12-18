@@ -19,7 +19,6 @@ import {
   DESKTOP_GIT_ACTION_SPLIT,
   DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
   DESKTOP_OVERLAY_LIST_ITEM,
-  DESKTOP_OVERLAY_LIST_LIST_GAP,
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
@@ -189,7 +188,6 @@ export function GitChangesActions({
                 "flex w-max min-w-[11rem] max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
                 DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
                 DESKTOP_OVERLAY_LIST_LIST_PADDING,
-                DESKTOP_OVERLAY_LIST_LIST_GAP,
               )}
             >
               {menuItems.map((item) => (

@@ -1,6 +1,8 @@
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { ProviderIcon } from "@/components/settings/models/provider-icon";
+import { DESKTOP_INSET_SURFACE } from "@/lib/desktop-chrome";
 import { contributionSelectionKey } from "@/lib/provider-model-profiles";
+import { cn } from "@spiritagent/ui/cn";
 import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 
 export type ProviderPickerRow = {
@@ -59,7 +61,12 @@ export function ProviderPickerRowButton({
     <RovingFocusItem asChild tabStopId={row.id}>
       <button
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-start text-sm outline-none hover:bg-overlay-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+        className={cn(
+          DESKTOP_INSET_SURFACE,
+          "flex w-full items-center gap-2.5 rounded-md px-3 py-[11px] text-start text-sm outline-none",
+          "hover:before:bg-overlay-hover",
+          "focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
+        )}
         onClick={() => onSelect(row.contribution)}
       >
         <ProviderIcon

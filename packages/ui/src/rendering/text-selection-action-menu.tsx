@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { DESKTOP_INSET_SURFACE_FLUSH } from "../chrome.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,7 +44,7 @@ export function TextSelectionActionMenu({
         align="center"
         side="top"
         sideOffset={8}
-        className="p-0"
+        className={cn("p-0", DESKTOP_INSET_SURFACE_FLUSH)}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onPointerDownOutside={(event) => event.preventDefault()}
         onFocusOutside={(event) => event.preventDefault()}
@@ -62,7 +63,11 @@ type TextSelectionActionMenuItemProps = {
 
 export function TextSelectionActionMenuItem({ label, onSelect }: TextSelectionActionMenuItemProps) {
   return (
-    <DropdownMenuItem onSelect={onSelect} onMouseDown={(event) => event.preventDefault()}>
+    <DropdownMenuItem
+      onSelect={onSelect}
+      onMouseDown={(event) => event.preventDefault()}
+      className="py-1.5"
+    >
       {label}
     </DropdownMenuItem>
   );
@@ -79,13 +84,15 @@ export function TextSelectionActionMenuSegmentedItems({
   segments: readonly TextSelectionActionMenuSegment[];
 }) {
   return (
-    <div className="flex items-stretch overflow-hidden rounded-sm">
+    <div
+      className={cn("flex items-stretch overflow-hidden rounded-sm", DESKTOP_INSET_SURFACE_FLUSH)}
+    >
       {segments.map((segment, index) => (
         <DropdownMenuItem
           key={segment.label}
           onSelect={segment.onSelect}
           onMouseDown={(event) => event.preventDefault()}
-          className={cn("w-auto rounded-none", index > 0 && "border-border border-s")}
+          className={cn("w-auto rounded-none py-1.5", index > 0 && "border-border border-s")}
         >
           {segment.label}
         </DropdownMenuItem>

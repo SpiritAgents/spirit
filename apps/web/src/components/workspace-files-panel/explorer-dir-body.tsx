@@ -138,7 +138,7 @@ export function ExplorerDirBody({
           : undefined
       }
     >
-      <ul className="list-none space-y-0.5 p-0">
+      <ul className="list-none p-0">
         {creatingHere?.kind === "dir" ? (
           <ExplorerCreateRow
             depth={depth}

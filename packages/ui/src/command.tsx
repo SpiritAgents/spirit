@@ -6,6 +6,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import type { ComponentProps } from "react";
 
 import { Button } from "./button.js";
+import { DESKTOP_INSET_SURFACE } from "./chrome.js";
 import { cn } from "./cn.js";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog.js";
 
@@ -14,7 +15,7 @@ export function Command({ className, ...props }: ComponentProps<typeof CommandPr
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground",
+        "flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover px-1 py-[3px] text-popover-foreground",
         className,
       )}
       {...props}
@@ -68,7 +69,7 @@ export function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="-mx-1 -mt-1 flex h-11 items-center gap-2 border-b border-border/60 px-3"
+      className="-mx-1 -mt-[3px] flex h-11 items-center gap-2 border-b border-border/60 px-3"
     >
       {showBack ? (
         <Button
@@ -101,7 +102,7 @@ export function CommandList({ className, ...props }: ComponentProps<typeof Comma
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-1 outline-none",
+        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-[3px] outline-none",
         className,
       )}
       {...props}
@@ -130,7 +131,7 @@ export function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden py-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-normal **:[[cmdk-group-heading]]:text-muted-foreground",
+        "overflow-hidden py-[3px] text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-normal **:[[cmdk-group-heading]]:text-muted-foreground",
         className,
       )}
       {...props}
@@ -147,7 +148,8 @@ export function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-overlay-hover data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-popover-foreground",
+        DESKTOP_INSET_SURFACE,
+        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-[7px] text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:before:bg-overlay-hover data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-popover-foreground",
         className,
       )}
       {...props}

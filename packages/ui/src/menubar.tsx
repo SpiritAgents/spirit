@@ -67,7 +67,7 @@ export function MenubarContent({
         className={cn(
           DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          "z-50 overflow-hidden p-1",
+          "z-50 overflow-hidden px-1 py-[3px]",
           radixAnchoredOverlayMotion("menubar"),
           className,
         )}

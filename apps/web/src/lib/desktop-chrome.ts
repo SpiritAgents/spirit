@@ -1,19 +1,49 @@
-import { DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { DESKTOP_OVERLAY_LIGHT_SHADOW } from "@/lib/desktop-translucency-surface";
-import { DESKTOP_FORM_INPUT_SHELL } from "@spiritagent/ui/chrome";
+import {
+  DESKTOP_CONTENT_TRANSLUCENT_FILL,
+  DESKTOP_FORM_INPUT_SHELL,
+  instantHoverMotionClass,
+} from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@spiritagent/ui/chrome/chrome-tokens";
 
 export {
+  DESKTOP_CONTENT_TRANSLUCENT_FILL,
   DESKTOP_FORM_INPUT_INNER,
   DESKTOP_FORM_INPUT_SHELL,
   DESKTOP_GHOST_MENU_TRIGGER,
+  DESKTOP_GIT_ACTION_BTN,
+  DESKTOP_GIT_ACTION_MENU_TRIGGER,
+  DESKTOP_GIT_ACTION_SPLIT,
+  DESKTOP_INSET_SURFACE,
+  DESKTOP_INSET_SURFACE_FLUSH,
+  DESKTOP_OUTLINE_BORDER,
+  DESKTOP_OUTLINE_FILL_HOVER,
+  DESKTOP_OVERLAY_LIST_ACTION_ITEM,
+  DESKTOP_OVERLAY_LIST_CONTENT,
+  DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
+  DESKTOP_OVERLAY_LIST_FILTER_HEADER,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_GHOST,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
+  DESKTOP_OVERLAY_LIST_ITEM,
+  DESKTOP_OVERLAY_LIST_ITEM_FOCUS,
+  DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
+  DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
+  DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
+  DESKTOP_OVERLAY_LIST_LIST_PADDING,
+  DESKTOP_OVERLAY_LIST_SCROLL_AREA,
+  DESKTOP_OVERLAY_LIST_SHELL,
+  DESKTOP_OVERLAY_LIST_SUB_TRIGGER,
+  DESKTOP_OVERLAY_LIST_WIDTH,
+  DESKTOP_OVERLAY_MENU_SEPARATOR,
+  DESKTOP_OVERLAY_SHORT_LIST_PADDING,
+  DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
+  DESKTOP_SELECT_TRIGGER,
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
+  instantHoverMotionClass,
+  stopOverlayScrollPropagation,
 } from "@spiritagent/ui/chrome";
 
 export {
@@ -37,8 +67,6 @@ export {
   DESKTOP_ELEVATION_SHADOW_SM,
 } from "@/lib/desktop-translucency-surface";
 
-export const instantHoverMotionClass = "!transition-[opacity,transform] duration-150";
-
 export const DESKTOP_INSTANT_HOVER_OVERLAY = cn(
   "bg-transparent hover:!bg-canvas-hover",
   "aria-expanded:!bg-canvas-hover",
@@ -57,62 +85,18 @@ export const DESKTOP_FILES_EXPLORER_TOOLBAR_ICON_BTN = cn(
   "text-muted-foreground hover:text-muted-foreground focus-visible:text-muted-foreground aria-expanded:text-muted-foreground aria-pressed:text-muted-foreground",
 );
 
-export {
-  DESKTOP_GIT_ACTION_BTN,
-  DESKTOP_GIT_ACTION_SPLIT,
-  DESKTOP_GIT_ACTION_MENU_TRIGGER,
-} from "@spiritagent/ui/chrome";
-
-const DESKTOP_OVERLAY_SHADOW = cn(DESKTOP_OVERLAY_LIGHT_SHADOW, "dark:shadow-md");
-
-const DESKTOP_OVERLAY_EDGE = "border border-border/80 dark:border-border/60";
-
 export const DESKTOP_COMMAND_PALETTE_ITEM_TONE = "opacity-70 dark:opacity-90";
 
-/** Ctrl+P / Ctrl+Shift+P command palette list row: uniform row height so single-line titles don't look cramped */
+/** Ctrl+P / Ctrl+Shift+P command palette list row: 36px visual min-height and 8px visual vertical padding inside the 1px inset surface */
 export const DESKTOP_COMMAND_PALETTE_ITEM_CLASS = cn(
-  "min-h-9 min-w-0 cursor-pointer py-2 [&>svg:last-child]:hidden",
+  "min-h-[38px] min-w-0 cursor-pointer py-[9px] [&>svg:last-child]:hidden",
   instantHoverMotionClass,
 );
-
-export { DESKTOP_OVERLAY_SHORT_LIST_PADDING } from "@spiritagent/ui/chrome";
-
-export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
-
-/** Long list: disable the base class overflow-y-auto so the inner ScrollArea owns scrolling exclusively */
-export const DESKTOP_OVERLAY_LIST_CONTENT = "max-h-none overflow-hidden p-0 text-xs";
-
-export const DESKTOP_OVERLAY_LIST_SHELL = cn("min-w-0 rounded-lg ring-0", DESKTOP_OVERLAY_SHADOW);
-
-export const DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE = cn(
-  DESKTOP_OVERLAY_LIST_SHELL,
-  DESKTOP_OVERLAY_EDGE,
-  "bg-popover p-0 text-xs text-popover-foreground backdrop-blur-sm",
-);
-
-export const DESKTOP_OVERLAY_LIST_WIDTH =
-  "w-max min-w-[max(11rem,var(--radix-dropdown-menu-trigger-width))] max-w-[min(14rem,calc(100vw-1.25rem))]";
-
-export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
-  "shrink-0 border-b border-outline-border p-1 pe-1.5";
-
-export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
-
-export const DESKTOP_OUTLINE_BORDER = "border border-outline-border transition-none";
-
-const DESKTOP_OUTLINE_BORDER_HOVER = "hover:border-outline-border-hover";
-export const DESKTOP_OUTLINE_FILL_HOVER = "hover:bg-outline-fill";
-
-const DESKTOP_OUTLINE_HOVER = cn(DESKTOP_OUTLINE_BORDER_HOVER, DESKTOP_OUTLINE_FILL_HOVER);
-
-const DESKTOP_OUTLINE_FOCUSED = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export const DESKTOP_CANVAS_CARD_SURFACE = cn(
   "rounded-lg border border-border/40 bg-background/80",
   DESKTOP_CONTENT_TRANSLUCENT_FILL,
 );
-
-const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export const DESKTOP_FORM_TEXTAREA_INNER =
   "min-h-8 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-[0.8rem] leading-4 shadow-none dark:bg-transparent";
@@ -126,42 +110,3 @@ export const DESKTOP_FORM_FIELD_TRIGGER_SHELL = cn(
 
 export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
   "h-8 min-h-8 w-full rounded-none border-0 bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
-
-/** Root and viewport share max-h: constraining only the viewport lets Root grow with content and distorts the h-full scrollbar track */
-export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
-  "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
-
-export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pe-1.5";
-
-export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
-
-export const DESKTOP_OVERLAY_LIST_ITEM = "px-2 py-1.5";
-
-export const DESKTOP_OVERLAY_LIST_ITEM_SELECTED =
-  "bg-overlay-hover text-accent-foreground [&_svg]:text-inherit [&_[data-slot$='-shortcut']]:text-inherit [&_[data-slot='kbd']]:text-inherit";
-
-export const DESKTOP_SELECT_TRIGGER = cn(
-  // content-translucent: canvas-only see-through tint under All-mode translucency
-  // (app-shell marker); hover/focus highlights still win over it.
-  "flex h-8 min-h-8 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md bg-background px-2.5 py-1 text-sm outline-none",
-  DESKTOP_CONTENT_TRANSLUCENT_FILL,
-  DESKTOP_OUTLINE_BORDER,
-  DESKTOP_OUTLINE_HOVER,
-  DESKTOP_OUTLINE_FOCUSED,
-  DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT,
-  "disabled:cursor-default disabled:opacity-50",
-  "data-placeholder:text-foreground-subtle [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate",
-);
-
-export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
-
-export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY = DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS;
-
-export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
-
-export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pe-2 text-xs";
-
-/** Prevents the wheel from propagating to the conversation/list behind the overlay */
-export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {
-  event.stopPropagation();
-}

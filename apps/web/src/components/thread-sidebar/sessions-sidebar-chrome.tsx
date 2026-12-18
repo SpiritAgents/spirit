@@ -8,6 +8,7 @@ import { extensionPageKey } from "@/lib/extension-navigation";
 import type { ThreadSidebarProps } from "./types";
 import { SettingsShortcutKbd } from "@/components/layout/desktop-shortcut-kbds";
 import { Button } from "@spiritagent/ui/button";
+import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { useOptionalConversationSplit } from "@/contexts/conversation-split-context";
 import { settingsShortcutLabel, shortcutLabel } from "@/lib/desktop-shell";
@@ -61,7 +62,7 @@ export function SessionsSidebarHeader({
   return (
     <div
       className={cn(
-        "flex min-h-0 max-h-1/2 flex-col gap-1.5 overflow-y-auto px-1.5 pt-2.5 pb-1.5 *:shrink-0",
+        "flex min-h-0 max-h-1/2 flex-col gap-0 overflow-y-auto px-1.5 pt-[7px] pb-[3px] *:shrink-0",
         narrow && "shrink-0 items-center",
       )}
     >
@@ -78,7 +79,8 @@ export function SessionsSidebarHeader({
           newThreadNavActive
             ? sidebarItemSelectedClass(translucency)
             : sidebarItemHoverClass(translucency),
-          narrow ? "size-8 shrink-0" : "group h-8 w-full justify-start gap-2",
+          "[--spirit-inset-surface-y:3px]",
+          narrow ? "w-8 h-[38px] shrink-0" : "group h-[38px] w-full justify-start gap-2",
         )}
         disabled={disabled || (newThreadBusy && !newThreadNavActive)}
         onClick={onNewThread}
@@ -120,7 +122,8 @@ export function SessionsSidebarHeader({
                 active
                   ? sidebarItemSelectedClass(translucency)
                   : sidebarItemHoverClass(translucency),
-                narrow ? "size-8" : "h-8 w-full justify-start gap-2",
+                "[--spirit-inset-surface-y:3px]",
+                narrow ? "w-8 h-[38px]" : "h-[38px] w-full justify-start gap-2",
               )}
               disabled={disabled}
               onClick={() => onOpenExtensionPage(page)}
@@ -147,7 +150,8 @@ export function SessionsSidebarHeader({
           marketplaceActive
             ? sidebarItemSelectedClass(translucency)
             : sidebarItemHoverClass(translucency),
-          narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
+          "[--spirit-inset-surface-y:3px]",
+          narrow ? "w-8 h-[38px] shrink-0" : "h-[38px] w-full justify-start gap-2",
         )}
         disabled={disabled}
         onClick={onOpenMarketplace}
@@ -185,6 +189,7 @@ export function SessionsSidebarFooter({
                 sidebarItemDefaultTextClass,
                 sidebarInteractionMotionClass,
                 sidebarItemHoverClass(translucency),
+                DESKTOP_INSET_SURFACE_FLUSH,
                 "size-8",
               )}
               onClick={onOpenSettings}
@@ -207,6 +212,7 @@ export function SessionsSidebarFooter({
             sidebarItemDefaultTextClass,
             sidebarInteractionMotionClass,
             sidebarItemHoverClass(translucency),
+            DESKTOP_INSET_SURFACE_FLUSH,
             "group h-8 w-full justify-start gap-2",
           )}
           onClick={onOpenSettings}

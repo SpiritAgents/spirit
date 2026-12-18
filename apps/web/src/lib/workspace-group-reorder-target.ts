@@ -1,5 +1,5 @@
-/** Matches the sidebar workspace header row h-8; the probe point is the header row center */
-const WORKSPACE_GROUP_ROW_PROBE_INSET_Y = 16;
+/** Matches the sidebar workspace header row h-[34px]; the probe point is the header row center */
+const WORKSPACE_GROUP_ROW_PROBE_INSET_Y = 17;
 
 export function clampWorkspaceGroupReorderProbeY(
   order: readonly string[],

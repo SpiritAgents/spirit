@@ -7,19 +7,22 @@ import * as Base from "fumadocs-ui/components/sidebar/base";
 
 import { isDocsPathUnder, isSameDocsPath } from "@/lib/docs-nav-active";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
+import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 
 const sidebarItemClass = cn(
-  `flex items-center rounded-sm px-2 py-1.5 text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,
-  "transition-none hover:bg-foreground/5 data-[active=true]:bg-foreground/5 data-[active=true]:text-foreground",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+  DESKTOP_INSET_SURFACE,
+  `flex items-center rounded-sm px-2 py-[7px] text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,
+  "transition-none hover:before:bg-foreground/5 data-[active=true]:before:bg-foreground/5 data-[active=true]:text-foreground",
+  "focus-visible:outline-none focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
 );
 
 const folderTriggerClass = cn(sidebarItemClass, "w-full cursor-pointer [&_[data-icon]]:size-3.5");
 const folderButtonTriggerClass = cn(
-  `flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,
-  "transition-none hover:bg-foreground/5",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+  DESKTOP_INSET_SURFACE,
+  `flex w-full cursor-pointer items-center rounded-sm px-2 py-[7px] text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,
+  "transition-none hover:before:bg-foreground/5",
+  "focus-visible:outline-none focus-visible:ring-0 focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring/50",
   "data-[active=true]:text-foreground [&_[data-icon]]:size-3.5",
 );
 
