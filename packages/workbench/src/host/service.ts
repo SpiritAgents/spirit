@@ -1,6 +1,6 @@
 import type { McpUiOpenRequest, McpUiOpenResult } from "@spiritagent/agent-core";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
-import type { DesktopAutomationTrigger } from "@spiritagent/api/automations";
+import type { CommandPayloads } from "@spiritagent/api/command-payloads";
 import type { HostCommandName } from "@spiritagent/api/commands";
 import type { LocalFileComposerRoute } from "@spiritagent/api/local-file-composer-route";
 import type * as Api from "@spiritagent/api/types";
@@ -29,7 +29,10 @@ import type { HostState } from "./service/service-context.js";
 import { createWorkbenchControllers, type WorkbenchControllers } from "./service/service-wiring.js";
 
 export { setDesktopExtensionHostAdapter };
-export { setDesktopNotificationAdapter } from "./desktop-notifications.js";
+export {
+  setDesktopNotificationAdapter,
+  showExtensionNotification,
+} from "./desktop-notifications.js";
 
 configureServerConnector(connectOrSpawnServer);
 
@@ -137,7 +140,7 @@ export class DesktopHostService {
   }
 
   async shutdown(): Promise<void> {
-    this.controllers.automationsTasks.shutdown();
+    this.controllers.tasks.shutdown();
     this.controllers.extensionsMcp.cancelPendingTimers();
     await this.controllers.runtime.shutdown();
     this.controllers.extensionUiTabs.shutdown();
@@ -152,11 +155,8 @@ export class DesktopHostService {
   subscribeDreamUpdates(listener: (snapshot: Api.DesktopSnapshot) => void): () => void {
     return this.controllers.runtime.subscribeDreamUpdates(listener);
   }
-  subscribeAutomationsUpdates(listener: (snapshot: Api.DesktopSnapshot) => void): () => void {
-    return this.controllers.automationsTasks.subscribeAutomationsUpdates(listener);
-  }
   subscribeTasksUpdates(listener: (items: Api.DesktopTaskMenuItem[]) => void): () => void {
-    return this.controllers.automationsTasks.subscribeTasksUpdates(listener);
+    return this.controllers.tasks.subscribeTasksUpdates(listener);
   }
   subscribeSessionListUpdates(listener: () => void): () => void {
     return this.controllers.runtime.subscribeSessionListUpdates(listener);
@@ -166,8 +166,10 @@ export class DesktopHostService {
   ): () => void {
     return this.controllers.extensionUiTabs.subscribeWorkspaceToolTabsUpdates(listener);
   }
-  subscribeExtensionTabEvents(listener: (event: Api.DesktopExtensionTabEvent) => void): () => void {
-    return this.controllers.extensionUiTabs.subscribeExtensionTabEvents(listener);
+  subscribeExtensionPageEvents(
+    listener: (event: Api.DesktopExtensionPageEvent) => void,
+  ): () => void {
+    return this.controllers.extensionUiTabs.subscribeExtensionPageEvents(listener);
   }
   subscribeExtensionWebViewEvents(
     listener: (event: Api.DesktopExtensionWebViewEvent) => void,
@@ -476,24 +478,6 @@ export class DesktopHostService {
   ): Promise<Api.DesktopSnapshot> {
     return this.controllers.extensionsMcp.updateExtensionSettings(request);
   }
-  resolveExtensionViewFile(
-    extensionId: string,
-    viewId: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.controllers.extensionsMcp.resolveExtensionViewFile(extensionId, viewId);
-  }
-  resolveExtensionTabFile(
-    extensionId: string,
-    contributionId: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.controllers.extensionsMcp.resolveExtensionTabFile(extensionId, contributionId);
-  }
-  resolveExtensionIconFile(
-    extensionId: string,
-    iconPath: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.controllers.extensionsMcp.resolveExtensionIconFile(extensionId, iconPath);
-  }
   resolveExtensionUiAsset(
     request: Api.ResolveExtensionUiAssetRequest,
   ): Promise<Api.ResolvedExtensionUiAsset | null> {
@@ -555,25 +539,18 @@ export class DesktopHostService {
   }): Promise<void> {
     return this.controllers.extensionUiTabs.updateExtensionTab(request);
   }
-  invokeExtensionTabRequest(request: {
-    windowId: string;
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }): Promise<unknown> {
-    return this.controllers.extensionUiTabs.invokeExtensionTabRequest(request);
-  }
-  invokeExtensionViewRequest(
-    request: Api.DesktopExtensionViewRequest & { windowId: string },
+  invokeExtensionPageRequest(
+    request: CommandPayloads["invokeExtensionPageRequest"],
   ): Promise<unknown> {
-    return this.controllers.extensionUiTabs.invokeExtensionViewRequest(request);
+    return this.controllers.extensionUiTabs.invokeExtensionPageRequest(request);
   }
   openExtensionLink(
     request: Api.DesktopExtensionOpenLinkRequest & { windowId: string },
   ): Promise<boolean> {
     return this.controllers.extensionUiTabs.openExtensionLink(request);
+  }
+  emitExtensionPageEvent(extensionId: string, event: string, params?: unknown): void {
+    this.controllers.extensionUiTabs.emitExtensionPageEvent(extensionId, event, params);
   }
   emitExtensionTabEvent(request: {
     windowId: string;
@@ -698,66 +675,25 @@ export class DesktopHostService {
     return this.controllers.gitWorkspace.classifyLocalFileComposerRoute(absolutePath);
   }
 
-  // Automations, dreams & tasks
+  // Dreams & workspace tasks
 
   listDreamsOverview(): Promise<Api.DesktopDreamOverviewItem[]> {
-    return this.controllers.automationsTasks.listDreamsOverview();
-  }
-  listAutomations(): Promise<Api.DesktopAutomationListItem[]> {
-    return this.controllers.automationsTasks.listAutomations();
-  }
-  getAutomation(automationId: string): Promise<Api.DesktopAutomationDetail | undefined> {
-    return this.controllers.automationsTasks.getAutomation(automationId);
-  }
-  createAutomation(request: Api.DesktopCreateAutomationRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.automationsTasks.createAutomation(request);
-  }
-  updateAutomation(
-    automationId: string,
-    patch: Api.DesktopUpdateAutomationRequest,
-  ): Promise<Api.DesktopSnapshot> {
-    return this.controllers.automationsTasks.updateAutomation(automationId, patch);
-  }
-  deleteAutomation(automationId: string): Promise<Api.DesktopSnapshot> {
-    return this.controllers.automationsTasks.deleteAutomation(automationId);
-  }
-  setAutomationEnabled(automationId: string, enabled: boolean): Promise<Api.DesktopSnapshot> {
-    return this.controllers.automationsTasks.setAutomationEnabled(automationId, enabled);
-  }
-  resolveAutomationTriggerMenu(
-    request: Api.ResolveAutomationTriggerMenuRequest,
-  ): Promise<Api.DesktopAutomationTriggerMenuPage> {
-    return this.controllers.automationsTasks.resolveAutomationTriggerMenu(request);
-  }
-  cancelAutomationTriggerMenu(request: Api.CancelAutomationTriggerMenuRequest): Promise<void> {
-    return this.controllers.automationsTasks.cancelAutomationTriggerMenu(request);
-  }
-  validateAutomationTrigger(
-    request: Api.ValidateAutomationTriggerRequest,
-  ): Promise<DesktopAutomationTrigger> {
-    return this.controllers.automationsTasks.validateAutomationTrigger(request);
-  }
-  updateAutomationTriggerContribution(request: {
-    extensionId: string;
-    contributionId: string;
-    patch: { name?: string; icon?: Api.DesktopExtensionDesktopTabRuntimeIcon };
-  }): Promise<void> {
-    return this.controllers.automationsTasks.updateAutomationTriggerContribution(request);
+    return this.controllers.tasks.listDreamsOverview();
   }
   listTaskMenuItems(): Promise<Api.DesktopTaskMenuItem[]> {
-    return this.controllers.automationsTasks.listTaskMenuItems();
+    return this.controllers.tasks.listTaskMenuItems();
   }
   resolveTaskForRun(key: string): Promise<Api.DesktopResolveTaskForRunResult> {
-    return this.controllers.automationsTasks.resolveTaskForRun(key);
+    return this.controllers.tasks.resolveTaskForRun(key);
   }
   resolveTaskByLabel(label: string): Promise<Api.DesktopResolveTaskForRunResult> {
-    return this.controllers.automationsTasks.resolveTaskByLabel(label);
+    return this.controllers.tasks.resolveTaskByLabel(label);
   }
   consumeFolderOpenTaskTriggers(): Promise<string[]> {
-    return this.controllers.automationsTasks.consumeFolderOpenTaskTriggers();
+    return this.controllers.tasks.consumeFolderOpenTaskTriggers();
   }
   refreshTasksFromDisk(): Promise<void> {
-    return this.controllers.automationsTasks.refreshTasksFromDisk();
+    return this.controllers.tasks.refreshTasksFromDisk();
   }
 }
 
@@ -785,14 +721,8 @@ export const refreshDesktopRemoteControlConfig = async (): Promise<void> => {
   await getDesktopHostService().refreshRemoteControlConfig();
 };
 
-export const resolveDesktopExtensionViewFile = (extensionId: string, viewId: string) =>
-  getDesktopHostService().resolveExtensionViewFile(extensionId, viewId);
-
-export const resolveDesktopExtensionTabFile = (extensionId: string, contributionId: string) =>
-  getDesktopHostService().resolveExtensionTabFile(extensionId, contributionId);
-
-export const resolveDesktopExtensionIconFile = (extensionId: string, iconPath: string) =>
-  getDesktopHostService().resolveExtensionIconFile(extensionId, iconPath);
+export const resolveDesktopExtensionUiAsset = (request: Api.ResolveExtensionUiAssetRequest) =>
+  getDesktopHostService().resolveExtensionUiAsset(request);
 
 export const openDesktopHostExtensionUiSession = (
   request: McpUiOpenRequest,
@@ -802,19 +732,9 @@ export const installDesktopWebExtensionHostAdapter = (): void => {
   getDesktopHostService().installWebExtensionHostAdapter();
 };
 
-export const updateDesktopAutomationTriggerContribution = (request: {
-  extensionId: string;
-  contributionId: string;
-  patch: { name?: string; icon?: Api.DesktopExtensionDesktopTabRuntimeIcon };
-}): Promise<void> => getDesktopHostService().updateAutomationTriggerContribution(request);
-
 export const subscribeDesktopDreamUpdates = (
   listener: (snapshot: Api.DesktopSnapshot) => void,
 ): (() => void) => getDesktopHostService().subscribeDreamUpdates(listener);
-
-export const subscribeDesktopAutomationsUpdates = (
-  listener: (snapshot: Api.DesktopSnapshot) => void,
-): (() => void) => getDesktopHostService().subscribeAutomationsUpdates(listener);
 
 export const subscribeDesktopSessionListUpdates = (listener: () => void): (() => void) =>
   getDesktopHostService().subscribeSessionListUpdates(listener);
@@ -845,6 +765,14 @@ export const updateDesktopExtensionTab = (request: {
   patch: Api.DesktopExtensionTabChromePatch;
 }) => getDesktopHostService().updateExtensionTab(request);
 
+export const emitDesktopExtensionPageEvent = (
+  extensionId: string,
+  event: string,
+  params?: unknown,
+): void => {
+  getDesktopHostService().emitExtensionPageEvent(extensionId, event, params);
+};
+
 export const emitDesktopExtensionTabEvent = (request: {
   windowId: string;
   extensionId: string;
@@ -855,9 +783,9 @@ export const emitDesktopExtensionTabEvent = (request: {
   getDesktopHostService().emitExtensionTabEvent(request);
 };
 
-export const subscribeDesktopExtensionTabEvents = (
-  listener: (event: Api.DesktopExtensionTabEvent) => void,
-): (() => void) => getDesktopHostService().subscribeExtensionTabEvents(listener);
+export const subscribeDesktopExtensionPageEvents = (
+  listener: (event: Api.DesktopExtensionPageEvent) => void,
+): (() => void) => getDesktopHostService().subscribeExtensionPageEvents(listener);
 
 export const resolveDesktopExtensionWebViewOwner = (request: {
   extensionId: string;

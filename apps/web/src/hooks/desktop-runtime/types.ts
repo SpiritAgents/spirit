@@ -10,9 +10,9 @@ import type { ComposerLocalFileAttachmentView, RichSegment } from "@spiritagent/
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
 import type { SettingsFormState } from "@/components/settings/types";
 import type { ComposerDraftStore } from "@/hooks/composer-draft-store";
+import type { ComposerDraftEntry } from "@/lib/composer-draft-store";
 import type { HostApi } from "@/host-api";
 import type { DoodleVariantId } from "@/lib/doodle";
-import type { DesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
 import type {
   AbortConversationRequest,
   AddMarketplaceSourceRequest,
@@ -21,7 +21,6 @@ import type {
   BeginSideChatPaneSessionResponse,
   BeginSplitPaneSessionResponse,
   BootstrapRequest,
-  CancelAutomationTriggerMenuRequest,
   CommitChangesRequest,
   CreateRuleRequest,
   CreateSkillRequest,
@@ -31,15 +30,11 @@ import type {
   DeleteRuleRequest,
   DeleteSkillRequest,
   DesktopApprovalDecision,
-  DesktopAutomationDetail,
-  DesktopAutomationListItem,
-  DesktopAutomationTriggerMenuPage,
-  DesktopCreateAutomationRequest,
   DesktopDreamOverviewItem,
   DesktopExtensionOpenLinkRequest,
   DesktopExtensionTabChromePatch,
-  DesktopExtensionTabEvent,
-  DesktopExtensionViewRequest,
+  DesktopExtensionPageEvent,
+  DesktopExtensionPageRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopMarketplaceInstallResult,
@@ -48,7 +43,6 @@ import type {
   DesktopResolveTaskForRunResult,
   DesktopSnapshot,
   DesktopTaskMenuItem,
-  DesktopUpdateAutomationRequest,
   DesktopWorkspaceToolsSnapshot,
   DesktopWorkspaceToolTab,
   ForkSessionIntoSideChatRequest,
@@ -95,7 +89,6 @@ import type {
   ReplyExtensionHostRequest,
   RequestExtensionUiGrantRequest,
   RequestExtensionUiGrantResponse,
-  ResolveAutomationTriggerMenuRequest,
   RewindAndSubmitMessageRequest,
   SaveHookEntryRequest,
   SessionListItem,
@@ -104,7 +97,6 @@ import type {
   SubmitUserTurnRequest,
   UpdateExtensionRequest,
   UpdateExtensionSettingsRequest,
-  ValidateAutomationTriggerRequest,
   WorkLocationKind,
   WorkspaceCapabilityTrustDecision,
   WorkspaceContentSearchRequest,
@@ -170,7 +162,10 @@ export interface DesktopRuntimeCore {
     targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined,
   ) => void;
   resetComposerAfterSend: () => void;
-  applyComposerSeed: (seed: string, targetSnapshot: Pick<DesktopSnapshot, "activeSession">) => void;
+  applyComposerSeed: (
+    seed: string,
+    targetSnapshot: Pick<DesktopSnapshot, "activeSession">,
+  ) => boolean;
 }
 
 export interface DesktopRuntime {
@@ -188,7 +183,7 @@ export interface DesktopRuntime {
   composerLocalFileAttachments: ComposerLocalFileAttachmentView[];
   setComposerSegments: (next: SetStateAction<RichSegment[]>) => void;
   setComposerFromPlain: (text: string) => void;
-  resetComposerAfterSend: () => void;
+  clearSharedComposerDraft: (inherited?: { sessionId: string; draft: ComposerDraftEntry }) => void;
   hostKind: "electron" | "web" | null;
   viewingSessionId: string | null;
   pendingQuestions: DesktopSnapshot["conversation"]["pendingQuestions"] | null;
@@ -196,21 +191,8 @@ export interface DesktopRuntime {
   questionError: string;
   refreshSessions: () => Promise<void>;
   listDreamsOverview: () => Promise<DesktopDreamOverviewItem[]>;
-  resolveAutomationTriggerMenu: (
-    request: ResolveAutomationTriggerMenuRequest,
-  ) => Promise<DesktopAutomationTriggerMenuPage>;
-  cancelAutomationTriggerMenu: (request: CancelAutomationTriggerMenuRequest) => Promise<void>;
-  validateAutomationTrigger: (
-    request: ValidateAutomationTriggerRequest,
-  ) => Promise<DesktopAutomationTrigger>;
-  listAutomations: () => Promise<DesktopAutomationListItem[]>;
   resolveTaskForRun: (key: string) => Promise<DesktopResolveTaskForRunResult>;
   resolveTaskByLabel: (label: string) => Promise<DesktopResolveTaskForRunResult>;
-  getAutomation: (automationId: string) => Promise<DesktopAutomationDetail | undefined>;
-  createAutomation: (request: DesktopCreateAutomationRequest) => Promise<void>;
-  updateAutomation: (automationId: string, patch: DesktopUpdateAutomationRequest) => Promise<void>;
-  deleteAutomation: (automationId: string) => Promise<void>;
-  setAutomationEnabled: (automationId: string, enabled: boolean) => Promise<void>;
   runtimeError: string;
   sessions: SessionListItem[];
   sessionsLoadError: boolean;
@@ -399,21 +381,16 @@ export interface DesktopRuntime {
   subscribeWorkspaceToolTabsUpdates: (
     callback: (snapshot: DesktopWorkspaceToolsSnapshot) => void,
   ) => () => void;
-  invokeExtensionTabRequest: (request: {
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }) => Promise<unknown>;
-  invokeExtensionViewRequest: (request: DesktopExtensionViewRequest) => Promise<unknown>;
+  invokeExtensionPageRequest: (request: DesktopExtensionPageRequest) => Promise<unknown>;
   openExtensionLink: (request: DesktopExtensionOpenLinkRequest) => Promise<boolean>;
   setExtensionTabChrome: (request: {
     extensionId: string;
     instanceId: string;
     patch: DesktopExtensionTabChromePatch;
   }) => Promise<void>;
-  subscribeExtensionTabEvents: (callback: (event: DesktopExtensionTabEvent) => void) => () => void;
+  subscribeExtensionPageEvents: (
+    callback: (event: DesktopExtensionPageEvent) => void,
+  ) => () => void;
   invokeExtensionWebView: (request: DesktopExtensionWebViewRequest) => Promise<unknown>;
   subscribeExtensionWebViewEvents: (
     callback: (event: DesktopExtensionWebViewEvent) => void,

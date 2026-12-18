@@ -22,10 +22,6 @@
       "types": "./dist/host-command-payloads.d.ts",
       "default": "./dist/host-command-payloads.js"
     },
-    "./automations": {
-      "types": "./dist/lib/automation-trigger.d.ts",
-      "default": "./dist/lib/automation-trigger.js"
-    },
     "./work-location": {
       "types": "./dist/work-location.d.ts",
       "default": "./dist/work-location.js"
@@ -103,14 +99,6 @@
       "types": "./dist/lib/composer-chip-navigate-meta.d.ts",
       "default": "./dist/lib/composer-chip-navigate-meta.js"
     },
-    "./lib/automation-schedule": {
-      "types": "./dist/lib/automation-schedule.d.ts",
-      "default": "./dist/lib/automation-schedule.js"
-    },
-    "./lib/automation-trigger": {
-      "types": "./dist/lib/automation-trigger.d.ts",
-      "default": "./dist/lib/automation-trigger.js"
-    },
     "./lib/markdown-plain-text": {
       "types": "./dist/lib/markdown-plain-text.d.ts",
       "default": "./dist/lib/markdown-plain-text.js"
@@ -131,7 +119,6 @@
   },
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
@@ -140,7 +127,6 @@
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",

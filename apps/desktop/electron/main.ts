@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserWindow, app, dialog, shell } from "electron";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
+import type { DesktopNotificationTarget } from "@spiritagent/api/desktop-bridge";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import { resolveDesktopWebHostFromEnv } from "@spiritagent/http/http-host";
@@ -205,9 +206,9 @@ const desktopExtensionHostAdapter: NonNullable<
       throw new Error("Extension identity is not bound to the view API.");
     },
   },
-  automationTriggers: {
-    async update() {
-      throw new Error("Extension identity is not bound to the Automation trigger API.");
+  pages: {
+    emit() {
+      throw new Error("Extension identity is not bound to the page API.");
     },
   },
   tabs: {
@@ -291,23 +292,33 @@ const desktopExtensionHostAdapter: NonNullable<
     };
     return {
       boundExtensionId: extensionId,
+      notifications: {
+        show: (notification) =>
+          runtimeState
+            .requireDesktopHostService()
+            .showExtensionNotification(extensionId, notification),
+      },
       showMessageBox: (request) => desktopExtensionHostAdapter.showMessageBox(request),
       openExternal: (url) => desktopExtensionHostAdapter.openExternal(url),
       ui: {
         async open(viewId, params) {
           const service = runtimeState.requireDesktopHostService();
-          const view = await service.resolveDesktopExtensionViewFile(extensionId, viewId);
+          const view = await service.resolveDesktopExtensionUiAsset({
+            kind: "view",
+            extensionId,
+            id: viewId,
+          });
           if (!view) {
             throw new Error(`Unknown extension view: ${extensionId}/${viewId}`);
           }
           return service.openDesktopHostExtensionUiSession({ extensionId, viewId, params });
         },
       },
-      automationTriggers: {
-        update: (contributionId, patch) =>
+      pages: {
+        emit: (event, params) =>
           runtimeState
             .requireDesktopHostService()
-            .updateDesktopAutomationTriggerContribution({ extensionId, contributionId, patch }),
+            .emitDesktopExtensionPageEvent(extensionId, event, params),
       },
       tabs: {
         list: () =>
@@ -704,9 +715,7 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     resolveManagedGeneratedAssetPath,
     videoPreviewMimeType,
     imagePreviewMimeType,
-    resolveExtensionViewFile: desktopHostService.resolveDesktopExtensionViewFile,
-    resolveExtensionTabFile: desktopHostService.resolveDesktopExtensionTabFile,
-    resolveExtensionIconFile: desktopHostService.resolveDesktopExtensionIconFile,
+    resolveExtensionUiAsset: desktopHostService.resolveDesktopExtensionUiAsset,
     resolveExtensionPageRuntimePath: () =>
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
@@ -734,19 +743,20 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   });
   setNotificationOpenHandler(async (context) => {
     await focusOrCreateSpiritDesktopWindows();
-    if (context.sessionId) {
-      await handleSpiritOpenSessionFromProtocol(context.sessionId);
-      return;
-    }
-    if (context.automationId) {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) {
-          window.webContents.send("desktop:automation-notification", {
-            automationId: context.automationId,
-          });
-        }
-      }
-    }
+    const target: DesktopNotificationTarget | undefined = context.sessionId
+      ? { kind: "session", sessionId: context.sessionId }
+      : context.page
+        ? { kind: "page", ...context.page }
+        : undefined;
+    if (!target) return;
+    // A window may already exist while its preload is still starting. The
+    // renderer owns both session activation and the matching navigation entry.
+    const window =
+      (await pendingMainWindow) ??
+      BrowserWindow.getFocusedWindow() ??
+      BrowserWindow.getAllWindows()[0];
+    if (window && !window.isDestroyed())
+      window.webContents.send("desktop:notification-open", target);
   });
 
   registerHostEventSubscriptions({

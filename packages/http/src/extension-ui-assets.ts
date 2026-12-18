@@ -92,6 +92,7 @@ export async function handleScopedExtensionUiRequest({
   const baseHeaders: Record<string, string> = {
     "Access-Control-Allow-Origin": "*",
     "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   };
   const sendError = (statusCode: number, message: string) => {
@@ -173,7 +174,7 @@ export async function handleScopedExtensionUiRequest({
     return;
   }
 
-  if (parsed.kind === "view" || parsed.kind === "tab") {
+  if (parsed.kind === "page" || parsed.kind === "view" || parsed.kind === "tab") {
     const resolved = (await runHostCommand("resolveExtensionUiAsset", {
       request: {
         kind: parsed.kind,
@@ -237,7 +238,9 @@ export async function handleScopedExtensionUiRequest({
         "Content-Type": extensionAssetMimeType(realFilePath),
         ...(realFilePath.toLowerCase().endsWith(".svg")
           ? { "Content-Security-Policy": "default-src 'none'; script-src 'none'" }
-          : {}),
+          : realFilePath.toLowerCase().endsWith(".html")
+            ? { "Content-Security-Policy": "sandbox; default-src 'none'" }
+            : {}),
       });
       response.end(method === "HEAD" ? undefined : body);
     } catch {
@@ -294,7 +297,9 @@ export async function handleScopedExtensionUiRequest({
         "Content-Type": extensionAssetMimeType(realFilePath),
         ...(realFilePath.toLowerCase().endsWith(".svg")
           ? { "Content-Security-Policy": "default-src 'none'; script-src 'none'" }
-          : {}),
+          : realFilePath.toLowerCase().endsWith(".html")
+            ? { "Content-Security-Policy": "sandbox; default-src 'none'" }
+            : {}),
       });
       response.end(method === "HEAD" ? undefined : body);
     } catch {

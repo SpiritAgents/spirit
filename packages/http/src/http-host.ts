@@ -61,7 +61,9 @@ export type DesktopWorkspaceToolTabsUpdateSubscriber = (
   listener: (windowId: string, snapshot: unknown) => void,
 ) => () => void;
 
-export type DesktopExtensionTabEventSubscriber = (listener: (event: unknown) => void) => () => void;
+export type DesktopExtensionPageEventSubscriber = (
+  listener: (event: unknown) => void,
+) => () => void;
 
 export interface DesktopHttpHostState {
   host: string;
@@ -97,7 +99,7 @@ export interface DesktopHttpHostOptions {
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
-  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
+  subscribeExtensionPageEvents?: DesktopExtensionPageEventSubscriber;
   extensionUiPageRuntimePath?: string;
   extensionUiGrantTtlMs?: number;
   auth: DesktopHttpAuthOptions;
@@ -168,7 +170,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
           onHostCommandResult: options.onHostCommandResult,
           subscribeHostUpdates: options.subscribeHostUpdates,
           subscribeWorkspaceToolTabsUpdates: options.subscribeWorkspaceToolTabsUpdates,
-          subscribeExtensionTabEvents: options.subscribeExtensionTabEvents,
+          subscribeExtensionPageEvents: options.subscribeExtensionPageEvents,
           extensionUiPageRuntimePath: options.extensionUiPageRuntimePath,
           extensionUiGrantTtlMs: options.extensionUiGrantTtlMs,
           grantRegistry,
@@ -285,7 +287,7 @@ export function createDesktopHttpRequestHandler({
   onHostCommandResult,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
-  subscribeExtensionTabEvents,
+  subscribeExtensionPageEvents,
   extensionUiPageRuntimePath,
   extensionUiGrantTtlMs,
   grantRegistry: providedGrantRegistry,
@@ -299,7 +301,7 @@ export function createDesktopHttpRequestHandler({
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
-  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
+  subscribeExtensionPageEvents?: DesktopExtensionPageEventSubscriber;
   extensionUiPageRuntimePath?: string;
   extensionUiGrantTtlMs?: number;
   grantRegistry?: ExtensionUiGrantRegistry;
@@ -393,7 +395,7 @@ export function createDesktopHttpRequestHandler({
           grantRegistry,
           subscribeHostUpdates,
           subscribeWorkspaceToolTabsUpdates,
-          subscribeExtensionTabEvents,
+          subscribeExtensionPageEvents,
           sandboxUrl,
           sharedDeltaCache,
           router: DEFAULT_API_ROUTER,
@@ -440,7 +442,7 @@ async function handleApiRequest({
   grantRegistry,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
-  subscribeExtensionTabEvents,
+  subscribeExtensionPageEvents,
   sandboxUrl,
   sharedDeltaCache,
   router,
@@ -454,7 +456,7 @@ async function handleApiRequest({
   grantRegistry: ExtensionUiGrantRegistry;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
-  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
+  subscribeExtensionPageEvents?: DesktopExtensionPageEventSubscriber;
   sandboxUrl?: string;
   sharedDeltaCache: SharedEventDeltaCache;
   router: ApiRouter;
@@ -489,7 +491,7 @@ async function handleApiRequest({
       auth,
       subscribeHostUpdates,
       subscribeWorkspaceToolTabsUpdates,
-      subscribeExtensionTabEvents,
+      subscribeExtensionPageEvents,
       sandboxUrl,
       sharedDeltaCache,
     });

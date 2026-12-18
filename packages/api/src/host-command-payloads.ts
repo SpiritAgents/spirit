@@ -14,8 +14,6 @@ import type {
   DeleteHookEntryRequest,
   DeleteRuleRequest,
   DeleteSkillRequest,
-  DesktopCreateAutomationRequest,
-  DesktopUpdateAutomationRequest,
   AddMarketplaceSourceRequest,
   ImportExtensionRequest,
   InstallBuiltInExtensionRequest,
@@ -127,17 +125,6 @@ export type CommandPayloads = {
   continueAssistantCompletion: { messageId: number };
   poll: { sessionId?: string } | undefined;
   listDreamsOverview: undefined;
-  resolveAutomationTriggerMenu: {
-    request: import("./types.js").ResolveAutomationTriggerMenuRequest;
-  };
-  cancelAutomationTriggerMenu: { request: import("./types.js").CancelAutomationTriggerMenuRequest };
-  validateAutomationTrigger: { request: import("./types.js").ValidateAutomationTriggerRequest };
-  listAutomations: undefined;
-  getAutomation: { automationId: string };
-  createAutomation: { request: DesktopCreateAutomationRequest };
-  updateAutomation: { automationId: string; patch: DesktopUpdateAutomationRequest };
-  deleteAutomation: { automationId: string };
-  setAutomationEnabled: { automationId: string; enabled: boolean };
   listTaskMenuItems: undefined;
   resolveTaskForRun: { key: string };
   resolveTaskByLabel: { label: string };
@@ -155,18 +142,12 @@ export type CommandPayloads = {
     tabs: import("./types.js").DesktopWorkspaceToolTab[];
     activeTabId: string;
   };
-  invokeExtensionViewRequest: import("./types.js").DesktopExtensionViewRequest & {
+  invokeExtensionPageRequest: import("./types.js").DesktopExtensionPageRequest & {
     windowId: string;
+    /** Web sidebar pages follow the browser's session without changing the desktop foreground. */
+    viewingSessionId?: string;
   };
   openExtensionLink: import("./types.js").DesktopExtensionOpenLinkRequest & { windowId: string };
-  invokeExtensionTabRequest: {
-    windowId: string;
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  };
   setExtensionTabChrome: {
     windowId: string;
     extensionId: string;

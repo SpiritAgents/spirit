@@ -108,6 +108,36 @@ function renderSidebar(overrides: Partial<Parameters<typeof ThreadSidebar>[0]> =
   return render(sidebar(overrides));
 }
 
+test("sidebar page contributions update in place and select their owner in both rail modes", () => {
+  const onOpenExtensionPage = vi.fn();
+  const page = {
+    name: "Notes",
+    extensionId: "personal/demo",
+    contributionId: "notes",
+    icon: { type: "spirit", name: "globe" } as const,
+    version: "1.0.0",
+    path: "notes.html",
+    capabilities: ["ui"],
+  };
+  const { rerender } = renderSidebar({ onOpenExtensionPage });
+  const button = { name: page.name };
+  expect(screen.queryByRole("button", button)).toBeNull();
+  rerender(sidebar({ extensionPages: [page], onOpenExtensionPage }));
+  fireEvent.click(screen.getByRole("button", button));
+  expect(onOpenExtensionPage).toHaveBeenCalledWith(page);
+  rerender(
+    sidebar({
+      narrow: true,
+      extensionPages: [page],
+      activeExtensionPage: { ...page },
+      onOpenExtensionPage,
+    }),
+  );
+  expect(screen.getByRole("button", button).getAttribute("aria-current")).toBe("page");
+  rerender(sidebar({ narrow: true, onOpenExtensionPage }));
+  expect(screen.queryByRole("button", button)).toBeNull();
+});
+
 test.each([
   { section: "Pinned", first: "Pinned Alpha", second: "Pinned Beta", back: "ArrowUp" },
   { section: "No Workspace", first: "Unbound Alpha", second: "Unbound Beta", back: "Home" },

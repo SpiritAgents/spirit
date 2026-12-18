@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "Perf Demo · Lange Konversationsliste",
     "longConversationListDemoDescription": "Lade {{turnCount}} Turns im Threadbereich: Benutzernachrichten, Gedankenblöcke, Prozess-Tool-Gruppen (read/grep/glob/shell/patch) und Assistententext in Markdown (kein Modellaufruf, nicht in Sitzung gespeichert).",
     "approvalPreviewDemoTitle": "UI-Demo · Genehmigungsformulare",
-    "approvalPreviewDemoDescription": "Zeigt die Genehmigungsformulare aller Tools im Threadbereich untereinander mit großzügigem Zeilenabstand: zwei Shell-Befehle, Datei erstellen/bearbeiten/löschen, Apply Patch, Automatisierung erstellen, Web Fetch und Lesen außerhalb des Workspace (kein Modellaufruf, wird nicht in die Sitzung geschrieben).",
+    "approvalPreviewDemoDescription": "Zeigt die Genehmigungsformulare aller Tools im Threadbereich untereinander mit großzügigem Zeilenabstand: zwei Shell-Befehle, Datei erstellen/bearbeiten/löschen, Apply Patch, Web Fetch und Lesen außerhalb des Workspace (kein Modellaufruf, wird nicht in die Sitzung geschrieben).",
     "toolCardPreviewDemoTitle": "UI-Demo · Tool-Karten",
     "toolCardPreviewDemoDescription": "Listet alle Agent-Tool-Karten im Threadbereich auf, standardmäßig zu einer grauen Zusammenfassungszeile eingeklappt; eine Karte aufklappen, um die echten Details zu sehen (kein Modellaufruf, wird nicht in die Sitzung geschrieben).",
     "demoInConversation": "Demo in Konversation",
@@ -366,7 +366,6 @@
     "newThread": "Neuer Thread",
     "newThreadInWorkspace": "Neuer Thread in {{workspace}}",
     "extensions": "Erweiterungen",
-    "automations": "Automatisierungen",
     "workspaces": "Workspaces",
     "noWorkspaceThreads": "Kein Workspace",
     "settingsTabsAria": "Einstellungs-Tabs",
@@ -450,60 +449,6 @@
     "quitApp": "{{appName}} beenden",
     "versionDetail": "Version {{version}}"
   },
-  "automations": {
-    "title": "Automationen",
-    "subtitle": "Automatisieren Sie wiederkehrende Aktionen durch Hintergrund-Agents.",
-    "generate": "Automation generieren",
-    "generateTooltip": "Öffnen Sie einen neuen Thread und füllen Sie einen Prompt vor, um die Automation zu beschreiben",
-    "generateComposerSeed": "Automation erstellen. Anforderungen: ",
-    "create": "Automation erstellen",
-    "empty": "Keine Automationen",
-    "emptyDescription": "Erstellte Automationen werden hier angezeigt.",
-    "detailBack": "Automationen",
-    "detailTabsAria": "Automationsdetail",
-    "tabHistory": "Verlauf",
-    "tabSettings": "Einstellungen",
-    "historyColumnTime": "Zeit",
-    "historyColumnStatus": "Status",
-    "runStatus": {
-      "running": "Läuft",
-      "blocked": "Blockiert",
-      "completed": "Abgeschlossen",
-      "failed": "Fehlgeschlagen"
-    },
-    "noRuns": "Keine Durchläufe",
-    "noRunsDescription": "Bisherige Durchläufe werden hier angezeigt.",
-    "openThread": "Thread öffnen",
-    "listActions": "Automationsaktionen",
-    "deleteAutomation": "Automation löschen",
-    "dialogTitle": "Automation erstellen",
-    "dialogTitlePlaceholder": "Automationstitel",
-    "dialogOverviewPlaceholder": "Kurze Erklärung, was diese Automation tun soll",
-    "trigger": {
-      "time": "Zeit",
-      "triggerLoadFailed": "Triggeroptionen konnten nicht geladen werden",
-      "triggerEmpty": "Keine Triggeroptionen verfügbar",
-      "authorizationRequired": "<authorize>{{name}} autorisieren</authorize>, um Automatisierungen zu erstellen"
-    },
-    "schedule": {
-      "hourly": "Stündlich",
-      "daily": "Täglich",
-      "weekly": "Wöchentlich",
-      "weeklyAt": "Wöchentlich {{weekday}} {{time}}",
-      "weekday": "Wochentag",
-      "hour": "Stunde",
-      "minute": "Minute",
-      "weekday0": "Sonntag",
-      "weekday1": "Montag",
-      "weekday2": "Dienstag",
-      "weekday3": "Mittwoch",
-      "weekday4": "Donnerstag",
-      "weekday5": "Freitag",
-      "weekday6": "Samstag"
-    },
-    "deleteAutomationConfirmTitle": "„{{name}}“ löschen?",
-    "deleteAutomationConfirmDescription": "Dies kann nicht rückgängig gemacht werden."
-  },
   "marketplace": {
     "title": "Erweiterungen",
     "subtitle": "Füge {{product.name}} neue Fähigkeiten hinzu.",
@@ -520,7 +465,6 @@
     "empty": "Keine Erweiterungen",
     "emptyDescription": "Hinzugefügte Erweiterungen werden hier angezeigt.",
     "contributionGroupAuthorization": "Autorisierung",
-    "contributionGroupAutomationTriggers": "Automatisierungs-Trigger",
     "contributionGroupDesktop": "Desktop",
     "contributionGroupContributionPoints": "Erweiterungspunkte",
     "contributionStyleTitle": "Stil",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "Datei außerhalb des Workspace lesen",
       "listDirectory": "{{path}} auflisten",
       "createFile": "Datei erstellen",
-      "createAutomation": "Automatisierung erstellen",
-      "createAutomationHourly": "{{title}} erstellen, das stündlich läuft",
-      "createAutomationDaily": "{{title}} erstellen, das täglich um {{time}} läuft",
-      "createAutomationWeekly": "{{title}} erstellen, das jeden {{weekday}} um {{time}} läuft",
-      "createAutomationWithTrigger": "{{title}} erstellen, um {{trigger}} auszuführen",
       "editFile": "Datei bearbeiten",
       "deleteFile": "Datei löschen",
       "applyPatch": "Patch anwenden",
@@ -931,6 +870,7 @@
     "actionsAria": "Aktionen für Nachricht in Warteschlange"
   },
   "error": {
+    "draftAlreadyExists": "In dieser Unterhaltung gibt es bereits einen Entwurf. Sende oder lösche ihn, bevor du einen neuen beginnst.",
     "runtimeBusy": "Eine Antwort oder Genehmigung wird bereits verarbeitet. Bitte warten.",
     "runtimeBusySkill": "Eine Antwort oder Genehmigung läuft gerade. Bitte versuche, den Skill später hinzuzufügen.",
     "runtimeBusyDeleteSkill": "Eine Antwort oder Genehmigung läuft gerade. Bitte versuche, den Skill später zu löschen.",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "Aufgabe abgeschlossen"
     },
-    "automation": {
-      "blockedTitle": "{{title}} erfordert Aufmerksamkeit",
-      "failedTitle": "{{title}} fehlgeschlagen",
-      "triggerErrorTitle": "{{title}}-Trigger erfordert Aufmerksamkeit"
-    },
     "approval": {
       "returnToApp": "Zurück zur App zur Genehmigung.",
       "reply": "Mit Anleitung antworten",
@@ -1079,7 +1014,6 @@
         "createFileIn": "Darf {{product.name}} {{name}} in {{directory}} erstellen?",
         "editFile": "Darf {{product.name}} {{path}} bearbeiten?",
         "deleteFile": "Darf {{product.name}} {{path}} löschen?",
-        "createAutomation": "Darf {{product.name}} die Automatisierung {{title}} erstellen?",
         "webFetch": "Darf {{product.name}} {{url}} abrufen?",
         "readFile": "Darf {{product.name}} {{path}} lesen?",
         "listDirectory": "Darf {{product.name}} den Inhalt von {{path}} auflisten?",

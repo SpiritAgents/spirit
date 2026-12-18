@@ -78,15 +78,6 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "poll",
   "setSubagentViewerTarget",
   "listDreamsOverview",
-  "resolveAutomationTriggerMenu",
-  "cancelAutomationTriggerMenu",
-  "validateAutomationTrigger",
-  "listAutomations",
-  "getAutomation",
-  "createAutomation",
-  "updateAutomation",
-  "deleteAutomation",
-  "setAutomationEnabled",
   "listTaskMenuItems",
   "resolveTaskForRun",
   "resolveTaskByLabel",
@@ -98,11 +89,10 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "getWorkspaceToolTabs",
   "syncWorkspaceToolTabs",
   "subscribeWorkspaceToolTabsUpdates",
-  "invokeExtensionViewRequest",
+  "invokeExtensionPageRequest",
   "openExtensionLink",
-  "invokeExtensionTabRequest",
   "setExtensionTabChrome",
-  "subscribeExtensionTabEvents",
+  "subscribeExtensionPageEvents",
   "invokeExtensionWebView",
   "subscribeExtensionWebViewEvents",
   "openPathInDefaultApp",
@@ -232,9 +222,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     subscribeDreamUpdates(callback) {
       return bridge.dreamSubscribe(callback);
-    },
-    subscribeAutomationsUpdates(callback) {
-      return bridge.automationsSubscribe(callback);
     },
   } satisfies HostApi;
 }

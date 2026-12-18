@@ -1,4 +1,4 @@
-import type { HostAutomationDefinition, HostAutomationRun } from "@spiritagent/automations";
+import type { SpiritNotification } from "@spiritagent/extension-sdk";
 import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 import {
   approvalNotificationBody,
@@ -12,8 +12,7 @@ export type DesktopNotificationAction =
   | { type: "text"; text: string; placeholder?: string; action: "reply" };
 
 export interface DesktopNotificationContext {
-  automationId?: string;
-  runId?: string;
+  page?: { extensionId: string; contributionId: string; route?: string };
   sessionId?: string;
   requestId?: string;
   questionToolCallId?: string;
@@ -24,7 +23,7 @@ export interface DesktopNotificationPayload {
   title: string;
   body?: string;
   tag: string;
-  kind: "automation" | "task-complete" | "approval" | "ask-questions";
+  kind: "extension" | "task-complete" | "approval" | "ask-questions";
   actions?: DesktopNotificationAction[];
   context: DesktopNotificationContext;
 }
@@ -242,72 +241,30 @@ export async function syncSessionPendingNotifications(
   }
 }
 
-const notifiedTriggerErrors = new Map<string, string>();
-
-export async function notifyAutomationRunFinished(
-  definition: HostAutomationDefinition,
-  run: HostAutomationRun,
-  finalReply: string,
-): Promise<void> {
+export async function showExtensionNotification(
+  extensionId: string,
+  notification: SpiritNotification,
+): Promise<boolean> {
   const target = await notificationAdapterWhenAway();
-  if (!target) {
-    return;
-  }
-  const context = {
-    automationId: definition.id,
-    runId: run.id,
-    sessionId: run.sessionId,
-  };
-  const tag = `spirit-automation-${definition.id}`;
-  if (run.status === "completed") {
-    await target.show({
-      title: definition.title,
-      body: taskCompleteBody(finalReply),
-      tag,
-      kind: "automation",
-      context,
-    });
-    return;
-  }
-  const titleKey =
-    run.status === "blocked"
-      ? "notification.automation.blockedTitle"
-      : "notification.automation.failedTitle";
-  await target.show({
-    title: i18n.t(titleKey, { title: definition.title }),
-    ...(run.error ? { body: run.error } : {}),
-    tag,
-    kind: "automation",
-    context,
+  if (!target) return false;
+  const { title, body, tag, page, sessionId } = notification;
+  const shown = await target.show({
+    title,
+    ...(body !== undefined ? { body } : {}),
+    tag: `spirit-extension-${encodeURIComponent(extensionId)}:${tag}`,
+    kind: "extension",
+    context: {
+      ...(sessionId ? { sessionId } : {}),
+      ...(page
+        ? {
+            page: {
+              contributionId: page.contributionId,
+              ...(page.route !== undefined ? { route: page.route } : {}),
+              extensionId,
+            },
+          }
+        : {}),
+    },
   });
-}
-
-export async function notifyAutomationTriggerError(
-  definition: HostAutomationDefinition,
-  error: string | undefined,
-): Promise<void> {
-  const normalized = error?.trim() || undefined;
-  if (!normalized) {
-    notifiedTriggerErrors.delete(definition.id);
-    return;
-  }
-  if (notifiedTriggerErrors.get(definition.id) === normalized) {
-    return;
-  }
-  const target = await notificationAdapterWhenAway();
-  if (!target) {
-    return;
-  }
-  notifiedTriggerErrors.set(definition.id, normalized);
-  await target.show({
-    title: i18n.t("notification.automation.triggerErrorTitle", { title: definition.title }),
-    body: normalized,
-    tag: `spirit-automation-${definition.id}`,
-    kind: "automation",
-    context: { automationId: definition.id },
-  });
-}
-
-export function resetAutomationTriggerErrorNotification(automationId: string): void {
-  notifiedTriggerErrors.delete(automationId);
+  return shown !== false;
 }

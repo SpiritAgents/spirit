@@ -207,7 +207,7 @@
     "longConversationListDemoTitle": "عرض الأداء · قائمة محادثات طويلة",
     "longConversationListDemoDescription": "تحميل {{turnCount}} جولة في منطقة المحادثة: رسائل المستخدم وكتل التفكير ومجموعات أدوات المعالجة (read/grep/glob/shell/patch) ومحتوى Markdown للمساعد (دون استدعاء النموذج ودون الحفظ في الجلسة).",
     "approvalPreviewDemoTitle": "عرض واجهة · نماذج الموافقة",
-    "approvalPreviewDemoDescription": "عرض جميع نماذج الموافقة على الأدوات في منطقة المحادثة بواقع نموذج في كل صف مع تباعد واضح: أمرا طرفية، إنشاء/تعديل/حذف ملف، تطبيق رقعة، إنشاء أتمتة، جلب ويب، وقراءة خارج مساحة العمل (دون استدعاء النموذج ودون الحفظ في الجلسة).",
+    "approvalPreviewDemoDescription": "عرض جميع نماذج الموافقة على الأدوات في منطقة المحادثة بواقع نموذج في كل صف مع تباعد واضح: أمرا طرفية، إنشاء/تعديل/حذف ملف، تطبيق رقعة، جلب ويب، وقراءة خارج مساحة العمل (دون استدعاء النموذج ودون الحفظ في الجلسة).",
     "toolCardPreviewDemoTitle": "عرض واجهة · بطاقات الأدوات",
     "toolCardPreviewDemoDescription": "عرض جميع بطاقات أدوات الوكيل في منطقة المحادثة مطوية في سطر ملخص رمادي افتراضيًا؛ وسّع أي بطاقة لمعاينة تفاصيلها الفعلية (دون استدعاء النموذج ودون الحفظ في الجلسة).",
     "demoInConversation": "عرض داخل المحادثة",
@@ -378,7 +378,6 @@
     "newThread": "محادثة جديدة",
     "newThreadInWorkspace": "محادثة جديدة في {{workspace}}",
     "extensions": "الإضافات",
-    "automations": "الأتمتة",
     "workspaces": "مساحات العمل",
     "noWorkspaceThreads": "بلا مساحة عمل",
     "settingsTabsAria": "تبويبات الإعدادات",
@@ -469,60 +468,6 @@
     "quitApp": "إنهاء {{appName}}",
     "versionDetail": "الإصدار {{version}}"
   },
-  "automations": {
-    "title": "الأتمتة",
-    "subtitle": "أتمت الإجراءات المتكررة عبر وكلاء يعملون في الخلفية.",
-    "generate": "توليد أتمتة",
-    "generateTooltip": "فتح محادثة جديدة وتعبئة مطالبة مسبقًا لوصف الأتمتة",
-    "generateComposerSeed": "أنشئ أتمتة. المتطلبات: ",
-    "create": "إنشاء أتمتة",
-    "empty": "لا توجد أتمتة",
-    "emptyDescription": "ستظهر الأتمتة التي تنشئها هنا.",
-    "detailBack": "الأتمتة",
-    "detailTabsAria": "تفاصيل الأتمتة",
-    "tabHistory": "السجل",
-    "tabSettings": "الإعدادات",
-    "historyColumnTime": "الوقت",
-    "historyColumnStatus": "الحالة",
-    "runStatus": {
-      "running": "قيد التشغيل",
-      "blocked": "متوقفة بانتظار إجراء",
-      "completed": "مكتملة",
-      "failed": "فشلت"
-    },
-    "noRuns": "لا توجد عمليات تشغيل",
-    "noRunsDescription": "ستظهر عمليات التشغيل السابقة هنا.",
-    "openThread": "فتح المحادثة",
-    "listActions": "إجراءات الأتمتة",
-    "deleteAutomation": "حذف الأتمتة",
-    "dialogTitle": "إنشاء أتمتة",
-    "dialogTitlePlaceholder": "عنوان الأتمتة",
-    "dialogOverviewPlaceholder": "اشرح بإيجاز ما يجب أن تفعله هذه الأتمتة",
-    "trigger": {
-      "time": "الوقت",
-      "triggerLoadFailed": "تعذّر تحميل خيارات المُشغِّل",
-      "triggerEmpty": "لا تتوفر خيارات مُشغِّل",
-      "authorizationRequired": "<authorize>فوّض {{name}}</authorize> لإنشاء الأتمتة"
-    },
-    "schedule": {
-      "hourly": "كل ساعة",
-      "daily": "يوميًا",
-      "weekly": "أسبوعيًا",
-      "weeklyAt": "أسبوعيًا يوم {{weekday}} الساعة {{time}}",
-      "weekday": "يوم الأسبوع",
-      "hour": "الساعة",
-      "minute": "الدقيقة",
-      "weekday0": "الأحد",
-      "weekday1": "الاثنين",
-      "weekday2": "الثلاثاء",
-      "weekday3": "الأربعاء",
-      "weekday4": "الخميس",
-      "weekday5": "الجمعة",
-      "weekday6": "السبت"
-    },
-    "deleteAutomationConfirmTitle": "هل تريد حذف \"{{name}}\"؟",
-    "deleteAutomationConfirmDescription": "لا يمكن التراجع عن هذا الإجراء."
-  },
   "marketplace": {
     "title": "الإضافات",
     "subtitle": "أضف قدرات جديدة إلى {{product.name}}.",
@@ -539,7 +484,6 @@
     "empty": "لا توجد إضافات",
     "emptyDescription": "ستظهر الإضافات المضافة هنا.",
     "contributionGroupAuthorization": "التفويض",
-    "contributionGroupAutomationTriggers": "مُشغِّلات الأتمتة",
     "contributionGroupDesktop": "سطح المكتب",
     "contributionGroupContributionPoints": "نقاط الامتداد",
     "contributionStyleTitle": "النمط",
@@ -748,11 +692,6 @@
       "readFileOutsideWorkspace": "قراءة ملف خارج مساحة العمل",
       "listDirectory": "سرد {{path}}",
       "createFile": "إنشاء ملف",
-      "createAutomation": "إنشاء أتمتة",
-      "createAutomationHourly": "إنشاء {{title}} للتشغيل كل ساعة",
-      "createAutomationDaily": "إنشاء {{title}} للتشغيل يوميًا الساعة {{time}}",
-      "createAutomationWeekly": "إنشاء {{title}} للتشغيل كل {{weekday}} الساعة {{time}}",
-      "createAutomationWithTrigger": "إنشاء {{title}} للتشغيل عبر {{trigger}}",
       "editFile": "تعديل ملف",
       "deleteFile": "حذف ملف",
       "applyPatch": "تطبيق رقعة",
@@ -950,6 +889,7 @@
     "actionsAria": "إجراءات الرسالة في قائمة الانتظار"
   },
   "error": {
+    "draftAlreadyExists": "توجد مسودة في هذه المحادثة. أرسلها أو امسحها قبل بدء مسودة جديدة.",
     "runtimeBusy": "تتم معالجة رد أو موافقة حاليًا. يرجى الانتظار.",
     "runtimeBusySkill": "تتم معالجة رد أو موافقة حاليًا. يرجى محاولة إضافة المهارة لاحقًا.",
     "runtimeBusyDeleteSkill": "تتم معالجة رد أو موافقة حاليًا. يرجى محاولة حذف المهارة لاحقًا.",
@@ -1083,11 +1023,6 @@
     "taskComplete": {
       "fallbackBody": "اكتملت المهمة"
     },
-    "automation": {
-      "blockedTitle": "{{title}} تحتاج إلى انتباهك",
-      "failedTitle": "فشلت {{title}}",
-      "triggerErrorTitle": "مُشغِّل {{title}} يحتاج إلى انتباهك"
-    },
     "approval": {
       "returnToApp": "ارجع إلى التطبيق للتعامل مع الموافقة.",
       "reply": "الرد مع توجيه",
@@ -1098,7 +1033,6 @@
         "createFileIn": "هل تسمح لـ {{product.name}} بإنشاء {{name}} في {{directory}}؟",
         "editFile": "هل تسمح لـ {{product.name}} بتعديل {{path}}؟",
         "deleteFile": "هل تسمح لـ {{product.name}} بحذف {{path}}؟",
-        "createAutomation": "هل تسمح لـ {{product.name}} بإنشاء الأتمتة {{title}}؟",
         "webFetch": "هل تسمح لـ {{product.name}} بجلب {{url}}؟",
         "readFile": "هل تسمح لـ {{product.name}} بقراءة {{path}}؟",
         "listDirectory": "هل تسمح لـ {{product.name}} بسرد {{path}}؟",

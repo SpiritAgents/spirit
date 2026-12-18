@@ -42,9 +42,9 @@ type ContributionItem = Pick<
   | "desktopCss"
   | "desktopSettingsPage"
   | "desktopViews"
+  | "desktopPages"
   | "desktopTabs"
   | "authorizations"
-  | "automationTriggers"
   | "requestedCapabilities"
   | "registeredContributionPoints"
   | "customContributions"
@@ -216,26 +216,6 @@ export function MarketplaceContributionGroups({
     });
   }
 
-  if (item.automationTriggers?.length) {
-    groups.push({
-      key: "automation-triggers",
-      label: t("marketplace.contributionGroupAutomationTriggers"),
-      items: item.automationTriggers.map((trigger) => ({
-        key: `automation-trigger:${trigger.kind}`,
-        icon: Monitor,
-        iconNode: (
-          <ExtensionTabIcon
-            extensionId={item.id}
-            icon={trigger.icon}
-            className="size-4 text-foreground"
-          />
-        ),
-        title: trigger.name,
-        overview: trigger.description,
-      })),
-    });
-  }
-
   const desktopItems: ContributionEntry[] = [];
   if (item.desktopCss?.length) {
     desktopItems.push({
@@ -258,19 +238,24 @@ export function MarketplaceContributionGroups({
       title: t("marketplace.contributionViewsTitle"),
     });
   }
-  for (const tab of item.desktopTabs ?? []) {
-    desktopItems.push({
-      key: `desktop:tab:${tab.id}`,
-      icon: Monitor,
-      iconNode: (
-        <ExtensionTabIcon
-          extensionId={item.id}
-          icon={tab.icon}
-          className="size-4 text-foreground"
-        />
-      ),
-      title: tab.name,
-    });
+  for (const [kind, items] of [
+    ["page", item.desktopPages],
+    ["tab", item.desktopTabs],
+  ] as const) {
+    for (const entry of items ?? []) {
+      desktopItems.push({
+        key: `desktop:${kind}:${entry.id}`,
+        icon: Monitor,
+        iconNode: (
+          <ExtensionTabIcon
+            extensionId={item.id}
+            icon={entry.icon}
+            className="size-4 text-foreground"
+          />
+        ),
+        title: entry.name,
+      });
+    }
   }
   if (desktopItems.length > 0) {
     groups.push({

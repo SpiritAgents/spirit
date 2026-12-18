@@ -55,7 +55,7 @@ function FocusedPaneControlsRegistrar({ controls }: { controls: FocusedPaneCompo
 }
 
 describe("ConversationSessionFocusComposerBridge", () => {
-  test("populates composerAutomationApiRef on mount and clears it to null on unmount", () => {
+  test("populates composerControlsRef on mount and clears it to null on unmount", () => {
     const controls: FocusedPaneComposerControls = {
       focusComposer: vi.fn(() => true),
       setComposerText: vi.fn(),
@@ -73,7 +73,7 @@ describe("ConversationSessionFocusComposerBridge", () => {
           sessionId="session-1"
           surfaceActive
           ready
-          composerAutomationApiRef={apiRef}
+          composerControlsRef={apiRef}
         />
       </ConversationSplitProvider>,
     );
@@ -93,7 +93,7 @@ describe("ConversationSessionFocusComposerBridge", () => {
     expect(apiRef.current).toBeNull();
   });
 
-  test("clears the previous ref when composerAutomationApiRef changes", () => {
+  test("clears the previous ref when composerControlsRef changes", () => {
     const firstRef = createRef<FocusedPaneComposerControls | null>();
     const secondRef = createRef<FocusedPaneComposerControls | null>();
     const runtime = createMockRuntime();
@@ -105,7 +105,7 @@ describe("ConversationSessionFocusComposerBridge", () => {
           sessionId="session-1"
           surfaceActive
           ready
-          composerAutomationApiRef={firstRef}
+          composerControlsRef={firstRef}
         />
       </ConversationSplitProvider>,
     );
@@ -119,7 +119,7 @@ describe("ConversationSessionFocusComposerBridge", () => {
           sessionId="session-1"
           surfaceActive
           ready
-          composerAutomationApiRef={secondRef}
+          composerControlsRef={secondRef}
         />
       </ConversationSplitProvider>,
     );

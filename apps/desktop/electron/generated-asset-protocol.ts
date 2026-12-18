@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import type {
+  ResolveExtensionUiAssetRequest,
+  ResolvedExtensionUiAsset,
+} from "@spiritagent/api/types";
 import { net, protocol } from "electron";
 import {
   buildMcpAppSandboxOuterCsp,
@@ -11,7 +15,7 @@ import {
 import { product } from "@spiritagent/product";
 
 import {
-  assertResolvedViewFilePath,
+  assertResolvedViewFilePathReal,
   injectExtensionPageRuntime,
   extensionAssetMimeType,
   EXTENSION_PAGE_CSP,
@@ -109,36 +113,20 @@ export type ResolveManagedGeneratedAssetPath = (reference: string) => Promise<st
 export type VideoPreviewMimeType = (extension: string) => string | null | undefined;
 export type ImagePreviewMimeType = (extension: string) => string | null | undefined;
 
-type ResolvedExtensionFile = { filePath: string; extensionRoot: string };
-
-export interface ExtensionUiHandlerDeps {
+interface ExtensionUiHandlerDeps {
   resolveExtensionPageRuntimePath: () => string;
-  resolveExtensionViewFile: (
-    extensionId: string,
-    viewId: string,
-  ) => Promise<ResolvedExtensionFile | null>;
-  resolveExtensionTabFile: (
-    extensionId: string,
-    contributionId: string,
-  ) => Promise<ResolvedExtensionFile | null>;
-  resolveExtensionIconFile: (
-    extensionId: string,
-    iconPath: string,
-  ) => Promise<ResolvedExtensionFile | null>;
+  resolveExtensionUiAsset: (
+    request: ResolveExtensionUiAssetRequest,
+  ) => Promise<ResolvedExtensionUiAsset | null>;
 }
 
-export function installSpiritGeneratedAssetProtocolHandler(deps: {
-  resolveManagedGeneratedAssetPath: ResolveManagedGeneratedAssetPath;
-  videoPreviewMimeType: VideoPreviewMimeType;
-  imagePreviewMimeType: ImagePreviewMimeType;
-  resolveExtensionViewFile: (
-    extensionId: string,
-    viewId: string,
-  ) => Promise<{ filePath: string; extensionRoot: string } | null>;
-  resolveExtensionPageRuntimePath: () => string;
-  resolveExtensionTabFile: ExtensionUiHandlerDeps["resolveExtensionTabFile"];
-  resolveExtensionIconFile: ExtensionUiHandlerDeps["resolveExtensionIconFile"];
-}): void {
+export function installSpiritGeneratedAssetProtocolHandler(
+  deps: ExtensionUiHandlerDeps & {
+    resolveManagedGeneratedAssetPath: ResolveManagedGeneratedAssetPath;
+    videoPreviewMimeType: VideoPreviewMimeType;
+    imagePreviewMimeType: ImagePreviewMimeType;
+  },
+): void {
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
     if (url.hostname === SPIRIT_EXTENSION_UI_HOST) {
@@ -187,22 +175,12 @@ export function installSpiritGeneratedAssetProtocolHandler(deps: {
   });
 }
 
-async function handleExtensionUiRequest(
-  url: URL,
-  deps: {
-    resolveExtensionPageRuntimePath: () => string;
-    resolveExtensionViewFile: (
-      extensionId: string,
-      viewId: string,
-    ) => Promise<ResolvedExtensionFile | null>;
-    resolveExtensionTabFile: ExtensionUiHandlerDeps["resolveExtensionTabFile"];
-    resolveExtensionIconFile: ExtensionUiHandlerDeps["resolveExtensionIconFile"];
-  },
-): Promise<Response> {
+async function handleExtensionUiRequest(url: URL, deps: ExtensionUiHandlerDeps): Promise<Response> {
   const parsed = parseExtensionUiUrl(url);
   const headers = {
     "Access-Control-Allow-Origin": "*",
     "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   };
 
@@ -220,18 +198,20 @@ async function handleExtensionUiRequest(
       });
     }
 
-    if (parsed.kind === "tab" || parsed.kind === "view") {
-      const resolve =
-        parsed.kind === "tab" ? deps.resolveExtensionTabFile : deps.resolveExtensionViewFile;
-      const resolved = await resolve(parsed.extensionId, parsed.contributionId);
+    if (parsed.kind === "page" || parsed.kind === "tab" || parsed.kind === "view") {
+      const resolved = await deps.resolveExtensionUiAsset({
+        kind: parsed.kind,
+        extensionId: parsed.extensionId,
+        id: parsed.contributionId,
+      });
       if (!resolved) {
         return new Response("Not Found", { status: 404, headers });
       }
-      const filePath =
+      const candidate =
         parsed.assetPath === "index.html"
           ? resolved.filePath
           : path.join(path.dirname(resolved.filePath), ...parsed.assetPath.split("/"));
-      assertResolvedViewFilePath(filePath, resolved.extensionRoot);
+      const filePath = await assertResolvedViewFilePathReal(candidate, resolved.extensionRoot);
       if (parsed.assetPath === "index.html") {
         const body = injectExtensionPageRuntime(await readFile(filePath, "utf8"));
         return new Response(body, {
@@ -249,16 +229,28 @@ async function handleExtensionUiRequest(
         headers: {
           ...headers,
           "Content-Type": extensionAssetMimeType(filePath),
+          ...(filePath.toLowerCase().endsWith(".svg")
+            ? { "Content-Security-Policy": "default-src 'none'; script-src 'none'" }
+            : filePath.toLowerCase().endsWith(".html")
+              ? { "Content-Security-Policy": "sandbox; default-src 'none'" }
+              : {}),
         },
       });
     }
 
     if (parsed.kind === "tab-icon") {
-      const resolved = await deps.resolveExtensionIconFile(parsed.extensionId, parsed.iconPath);
+      const resolved = await deps.resolveExtensionUiAsset({
+        kind: "icon",
+        extensionId: parsed.extensionId,
+        path: parsed.iconPath,
+      });
       if (!resolved) {
         return new Response("Not Found", { status: 404, headers });
       }
-      const filePath = assertResolvedViewFilePath(resolved.filePath, resolved.extensionRoot);
+      const filePath = await assertResolvedViewFilePathReal(
+        resolved.filePath,
+        resolved.extensionRoot,
+      );
       const body = await readFile(filePath);
       return new Response(body, {
         status: 200,

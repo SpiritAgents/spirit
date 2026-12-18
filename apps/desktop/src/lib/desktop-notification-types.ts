@@ -3,7 +3,7 @@ export type DesktopNotificationKind =
   | "approval"
   | "ask-questions"
   | "generic"
-  | "automation";
+  | "extension";
 
 export type DesktopNotificationAction =
   | {
@@ -23,7 +23,6 @@ export type DesktopNotificationContext = {
   approvalId?: string;
   questionToolCallId?: string;
   questionId?: string;
-  automationId?: string;
-  runId?: string;
+  page?: { extensionId: string; contributionId: string; route?: string };
   sessionId?: string;
 };

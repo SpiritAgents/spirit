@@ -1,3 +1,4 @@
+import type { ExtensionPageLocation } from "@/lib/extension-navigation";
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
 
 export type AppNavigationHistoryEntry =
@@ -6,13 +7,7 @@ export type AppNavigationHistoryEntry =
       /** Persisted session ID, or `null` for an empty / New Thread conversation. */
       sessionId: string | null;
     }
-  | {
-      surface: "automations";
-    }
-  | {
-      surface: "automation-detail";
-      automationId: string;
-    }
+  | ({ surface: "extension-page" } & ExtensionPageLocation)
   | {
       surface: "marketplace";
       /** Extension ID when viewing a detail page, or `null` for the Extensions list. */
@@ -48,10 +43,13 @@ export function areNavigationHistoryEntriesEqual(
   switch (a.surface) {
     case "conversation":
       return b.surface === "conversation" && a.sessionId === b.sessionId;
-    case "automations":
-      return true;
-    case "automation-detail":
-      return b.surface === "automation-detail" && a.automationId === b.automationId;
+    case "extension-page":
+      return (
+        b.surface === "extension-page" &&
+        a.extensionId === b.extensionId &&
+        a.contributionId === b.contributionId &&
+        a.route === b.route
+      );
     case "marketplace":
       return b.surface === "marketplace" && a.extensionId === b.extensionId;
     case "settings":

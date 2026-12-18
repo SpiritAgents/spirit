@@ -10,19 +10,21 @@ import {
   shouldBlockExtensionTabNavigation,
 } from "@spiritagent/extensions/ui-protocol";
 
-test("tab protocol resolves encoded identities and packaged assets", () => {
-  assert.deepEqual(
-    parseExtensionUiUrl(
-      new URL("spirit://extension-ui/tab/personal%2Fdemo/notes/instance-1/assets/app.js"),
-    ),
-    {
-      kind: "tab",
-      extensionId: "personal/demo",
-      contributionId: "notes",
-      instanceId: "instance-1",
-      assetPath: "assets/app.js",
-    },
-  );
+test("page protocol resolves encoded identities and packaged assets", () => {
+  for (const kind of ["page", "tab", "view"]) {
+    assert.deepEqual(
+      parseExtensionUiUrl(
+        new URL(`spirit://extension-ui/${kind}/personal%2Fdemo/notes/instance-1/assets/app.js`),
+      ),
+      {
+        kind,
+        extensionId: "personal/demo",
+        contributionId: "notes",
+        instanceId: "instance-1",
+        assetPath: "assets/app.js",
+      },
+    );
+  }
   assert.deepEqual(
     parseExtensionUiUrl(new URL("spirit://extension-ui/tab-icon/personal%2Fdemo/assets/icon.svg")),
     { kind: "tab-icon", extensionId: "personal/demo", iconPath: "assets/icon.svg" },
@@ -68,10 +70,12 @@ test("HTML receives the external runtime without inline host privileges", () => 
 });
 
 test("extension documents cannot navigate away to a remote or different local document", () => {
-  const current = `${product.urlProtocol}://extension-ui/tab/personal%2Fdemo/notes/instance-1/index.html`;
-  assert.equal(shouldBlockExtensionTabNavigation(current, "http://127.0.0.1:4173"), true);
-  assert.equal(shouldBlockExtensionTabNavigation(current, `${current}#section`), true);
-  assert.equal(shouldBlockExtensionTabNavigation(current, current), false);
+  for (const kind of ["page", "tab", "view"]) {
+    const current = `${product.urlProtocol}://extension-ui/${kind}/personal%2Fdemo/notes/instance-1/index.html`;
+    assert.equal(shouldBlockExtensionTabNavigation(current, "http://127.0.0.1:4173"), true);
+    assert.equal(shouldBlockExtensionTabNavigation(current, `${current}#section`), true);
+    assert.equal(shouldBlockExtensionTabNavigation(current, current), false);
+  }
   assert.equal(
     shouldBlockExtensionTabNavigation("http://127.0.0.1:1420", "http://127.0.0.1:4173"),
     false,

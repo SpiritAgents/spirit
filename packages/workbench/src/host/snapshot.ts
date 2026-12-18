@@ -1,7 +1,6 @@
 import type {
   ActiveSessionSnapshot,
   ConversationSnapshot,
-  DesktopAutomationListItem,
   DesktopDreamCollectorSnapshot,
   DesktopExtensionCssLayer,
   DesktopExtensionListItem,
@@ -64,7 +63,6 @@ export interface BuildDesktopSnapshotInput {
   conversation: ConversationSnapshot;
   activeSession?: ActiveSessionSnapshot;
   subagentViewer?: DesktopSnapshot["subagentViewer"];
-  automationsList: DesktopAutomationListItem[];
   paneSessions?: DesktopSnapshot["paneSessions"];
   pendingWorkspaceCapabilityTrust?: DesktopSnapshot["pendingWorkspaceCapabilityTrust"];
   pendingExtensionUi?: DesktopSnapshot["pendingExtensionUi"];
@@ -130,7 +128,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(paneSessions ? { paneSessions } : {}),
     ...(input.activeSession ? { activeSession: memoizeShallowObject(input.activeSession) } : {}),
     ...(input.subagentViewer ? { subagentViewer: input.subagentViewer } : {}),
-    automationsList: memoizeShallowArray(input.automationsList),
     ...(input.pendingWorkspaceCapabilityTrust
       ? { pendingWorkspaceCapabilityTrust: input.pendingWorkspaceCapabilityTrust }
       : {}),

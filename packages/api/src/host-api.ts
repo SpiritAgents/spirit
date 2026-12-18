@@ -16,13 +16,9 @@ import type {
   DeleteMcpServerRequest,
   DeleteHookEntryRequest,
   DeleteRuleRequest,
-  DesktopAutomationDetail,
-  DesktopAutomationListItem,
   DesktopResolveTaskForRunResult,
   DesktopTaskMenuItem,
-  DesktopCreateAutomationRequest,
   DesktopDreamOverviewItem,
-  DesktopUpdateAutomationRequest,
   DeleteSkillRequest,
   DesktopMcpServerInspection,
   McpAppCallToolRequest,
@@ -200,31 +196,12 @@ export interface HostApi {
   poll(request?: import("./types.js").PollRequest): Promise<DesktopSnapshot>;
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot>;
   listDreamsOverview(): Promise<DesktopDreamOverviewItem[]>;
-  resolveAutomationTriggerMenu(
-    request: import("./types.js").ResolveAutomationTriggerMenuRequest,
-  ): Promise<import("./types.js").DesktopAutomationTriggerMenuPage>;
-  cancelAutomationTriggerMenu(
-    request: import("./types.js").CancelAutomationTriggerMenuRequest,
-  ): Promise<void>;
-  validateAutomationTrigger(
-    request: import("./types.js").ValidateAutomationTriggerRequest,
-  ): Promise<import("./lib/automation-trigger.js").DesktopAutomationTrigger>;
-  listAutomations(): Promise<DesktopAutomationListItem[]>;
-  getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
-  createAutomation(request: DesktopCreateAutomationRequest): Promise<DesktopSnapshot>;
-  updateAutomation(
-    automationId: string,
-    patch: DesktopUpdateAutomationRequest,
-  ): Promise<DesktopSnapshot>;
-  deleteAutomation(automationId: string): Promise<DesktopSnapshot>;
-  setAutomationEnabled(automationId: string, enabled: boolean): Promise<DesktopSnapshot>;
   subscribeDreamUpdates(
     callback: (update: DesktopLiveUpdate) => void,
     onError?: (error: unknown) => void,
   ): () => void;
   /** Optional stream connectivity indicator for remote hosts; enables fallback polling only while disconnected. */
   subscribeEventStreamHealth?(callback: (healthy: boolean) => void): () => void;
-  subscribeAutomationsUpdates(callback: (snapshot: DesktopSnapshot) => void): () => void;
   listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
   resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;
   resolveTaskByLabel(label: string): Promise<DesktopResolveTaskForRunResult>;
@@ -253,26 +230,19 @@ export interface HostApi {
   subscribeWorkspaceToolTabsUpdates(
     callback: (snapshot: import("./types.js").DesktopWorkspaceToolsSnapshot) => void,
   ): () => void;
-  invokeExtensionViewRequest(
-    request: import("./types.js").DesktopExtensionViewRequest,
+  invokeExtensionPageRequest(
+    request: import("./types.js").DesktopExtensionPageRequest,
   ): Promise<unknown>;
   openExtensionLink(
     request: import("./types.js").DesktopExtensionOpenLinkRequest,
   ): Promise<boolean>;
-  invokeExtensionTabRequest(request: {
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }): Promise<unknown>;
   setExtensionTabChrome(request: {
     extensionId: string;
     instanceId: string;
     patch: import("./types.js").DesktopExtensionTabChromePatch;
   }): Promise<void>;
-  subscribeExtensionTabEvents(
-    callback: (event: import("./types.js").DesktopExtensionTabEvent) => void,
+  subscribeExtensionPageEvents(
+    callback: (event: import("./types.js").DesktopExtensionPageEvent) => void,
   ): () => void;
   invokeExtensionWebView(
     request: import("./types.js").DesktopExtensionWebViewRequest,

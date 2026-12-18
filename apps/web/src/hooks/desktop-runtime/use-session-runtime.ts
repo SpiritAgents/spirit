@@ -215,6 +215,7 @@ export function useSessionRuntime({
         return false;
       }
 
+      const navGeneration = sessionNavigationGenerationRef.current;
       const paneSendKey = targetSessionId ? targetSessionId : null;
       if (paneSendKey) {
         setPaneSendBusySessionId(paneSendKey);
@@ -236,23 +237,27 @@ export function useSessionRuntime({
             : {}),
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
         });
-        if (isRemoteWebHostClient(api.kind)) {
-          syncWebViewingSessionId(next.activeSession?.sessionId ?? targetSessionId);
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          if (isRemoteWebHostClient(api.kind)) {
+            syncWebViewingSessionId(next.activeSession?.sessionId ?? targetSessionId);
+          }
+          applySnapshot(next);
+          if (!targetSessionId) {
+            resetComposerAfterSend();
+          }
+          setRuntimeError("");
         }
-        applySnapshot(next);
-        if (!targetSessionId) {
-          resetComposerAfterSend();
-        }
-        setRuntimeError("");
         void refreshSessions();
         return true;
       } catch (error) {
-        setRuntimeError(describeError(error));
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          setRuntimeError(describeError(error));
+        }
         return false;
       } finally {
         if (paneSendKey) {
-          setPaneSendBusySessionId(null);
-        } else {
+          setPaneSendBusySessionId((current) => (current === paneSendKey ? null : current));
+        } else if (navGeneration === sessionNavigationGenerationRef.current) {
           setBusyAction("");
         }
       }
@@ -264,6 +269,7 @@ export function useSessionRuntime({
       pendingSessionNavigationRef,
       refreshSessions,
       resetComposerAfterSend,
+      sessionNavigationGenerationRef,
       setBusyAction,
       setPaneSendBusySessionId,
       setRuntimeError,
@@ -1018,10 +1024,9 @@ export function useSessionRuntime({
           restoreSessionUi(next);
           commitDoodleNavigation(navGeneration, next.activeSession?.sessionId ?? "");
           setNavigationDoodleVariant(null);
-          if (options?.composerSeed !== undefined) {
-            applyComposerSeed(options.composerSeed, next);
-          }
-          setRuntimeError("");
+          const draftBlocked =
+            options?.composerSeed !== undefined && !applyComposerSeed(options.composerSeed, next);
+          setRuntimeError(draftBlocked ? i18n.t("error.draftAlreadyExists") : "");
           void refreshSessions();
           return true;
         } catch (error) {

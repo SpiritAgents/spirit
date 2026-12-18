@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "Demo de rendimiento · Lista de conversación larga",
     "longConversationListDemoDescription": "Carga {{turnCount}} turnos en el área de hilo: mensajes de usuario, bloques de pensamiento, grupos de herramientas de proceso (read/grep/glob/shell/patch) y markdown del cuerpo del asistente (sin llamada a modelo, no se guarda en sesión).",
     "approvalPreviewDemoTitle": "Demo de UI · Formularios de aprobación",
-    "approvalPreviewDemoDescription": "Apila los formularios de aprobación de cada herramienta en el área de hilo, uno por fila con espacio amplio: dos comandos shell, crear/editar/eliminar archivo, apply patch, crear automatización, web fetch y lectura fuera del espacio de trabajo (sin llamada a modelo, no se guarda en la sesión).",
+    "approvalPreviewDemoDescription": "Apila los formularios de aprobación de cada herramienta en el área de hilo, uno por fila con espacio amplio: dos comandos shell, crear/editar/eliminar archivo, apply patch, web fetch y lectura fuera del espacio de trabajo (sin llamada a modelo, no se guarda en la sesión).",
     "toolCardPreviewDemoTitle": "Demo de UI · Tarjetas de herramientas",
     "toolCardPreviewDemoDescription": "Enumera las tarjetas de herramientas del agente en el área de hilo, contraídas a una línea gris de resumen; expande una tarjeta para ver sus detalles reales (sin llamada a modelo, no se guarda en la sesión).",
     "demoInConversation": "Demo en conversación",
@@ -366,7 +366,6 @@
     "newThread": "Nuevo hilo",
     "newThreadInWorkspace": "Nuevo hilo en {{workspace}}",
     "extensions": "Extensiones",
-    "automations": "Automatizaciones",
     "workspaces": "Workspaces",
     "noWorkspaceThreads": "Sin Workspace",
     "settingsTabsAria": "Pestañas de configuración",
@@ -450,60 +449,6 @@
     "quitApp": "Salir de {{appName}}",
     "versionDetail": "Versión {{version}}"
   },
-  "automations": {
-    "title": "Automatizaciones",
-    "subtitle": "Automatiza acciones repetitivas mediante agentes en segundo plano.",
-    "generate": "Generar automatización",
-    "generateTooltip": "Abre un nuevo hilo y prellena un prompt para describir la automatización",
-    "generateComposerSeed": "Crear una automatización. Requisitos: ",
-    "create": "Crear automatización",
-    "empty": "Sin automatizaciones",
-    "emptyDescription": "Las automatizaciones creadas aparecerán aquí.",
-    "detailBack": "Automatizaciones",
-    "detailTabsAria": "Detalle de automatización",
-    "tabHistory": "Historial",
-    "tabSettings": "Configuración",
-    "historyColumnTime": "Hora",
-    "historyColumnStatus": "Estado",
-    "runStatus": {
-      "running": "Ejecutando",
-      "blocked": "Bloqueada",
-      "completed": "Completada",
-      "failed": "Fallida"
-    },
-    "noRuns": "Sin ejecuciones",
-    "noRunsDescription": "Las ejecuciones anteriores aparecerán aquí.",
-    "openThread": "Abrir hilo",
-    "listActions": "Acciones de automatización",
-    "deleteAutomation": "Eliminar automatización",
-    "dialogTitle": "Crear automatización",
-    "dialogTitlePlaceholder": "Título de la automatización",
-    "dialogOverviewPlaceholder": "Explica brevemente qué debe hacer esta automatización",
-    "trigger": {
-      "time": "Hora",
-      "triggerLoadFailed": "No se pudieron cargar las opciones del disparador",
-      "triggerEmpty": "No hay opciones de disparador disponibles",
-      "authorizationRequired": "<authorize>Autoriza {{name}}</authorize> para crear automatizaciones"
-    },
-    "schedule": {
-      "hourly": "Cada hora",
-      "daily": "Diario",
-      "weekly": "Semanal",
-      "weeklyAt": "Semanal {{weekday}} {{time}}",
-      "weekday": "Día de la semana",
-      "hour": "Hora",
-      "minute": "Minuto",
-      "weekday0": "Domingo",
-      "weekday1": "Lunes",
-      "weekday2": "Martes",
-      "weekday3": "Miércoles",
-      "weekday4": "Jueves",
-      "weekday5": "Viernes",
-      "weekday6": "Sábado"
-    },
-    "deleteAutomationConfirmTitle": "¿Eliminar \"{{name}}\"?",
-    "deleteAutomationConfirmDescription": "Esta acción no se puede deshacer."
-  },
   "marketplace": {
     "title": "Extensiones",
     "subtitle": "Añade nuevas capacidades a {{product.name}}.",
@@ -520,7 +465,6 @@
     "empty": "Sin extensiones",
     "emptyDescription": "Las extensiones añadidas aparecerán aquí.",
     "contributionGroupAuthorization": "Autorización",
-    "contributionGroupAutomationTriggers": "Disparadores de automatización",
     "contributionGroupDesktop": "Escritorio",
     "contributionGroupContributionPoints": "Puntos de extensión",
     "contributionStyleTitle": "Estilo",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "Leer archivo fuera del espacio de trabajo",
       "listDirectory": "Listar {{path}}",
       "createFile": "Crear archivo",
-      "createAutomation": "Crear automatización",
-      "createAutomationHourly": "Crear {{title}} que se ejecuta cada hora",
-      "createAutomationDaily": "Crear {{title}} que se ejecuta a diario a las {{time}}",
-      "createAutomationWeekly": "Crear {{title}} que se ejecuta cada {{weekday}} a las {{time}}",
-      "createAutomationWithTrigger": "Crear {{title}} para ejecutar {{trigger}}",
       "editFile": "Editar archivo",
       "deleteFile": "Eliminar archivo",
       "applyPatch": "Aplicar parche",
@@ -931,6 +870,7 @@
     "actionsAria": "Acciones de mensajes en cola"
   },
   "error": {
+    "draftAlreadyExists": "Ya hay un borrador en esta conversación. Envíalo o bórralo antes de empezar otro.",
     "runtimeBusy": "Ya se está procesando una respuesta o aprobación. Por favor, espera.",
     "runtimeBusySkill": "Hay una respuesta o aprobación en curso. Intenta añadir la Skill más tarde.",
     "runtimeBusyDeleteSkill": "Hay una respuesta o aprobación en curso. Intenta eliminar la Skill más tarde.",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "Tarea completada"
     },
-    "automation": {
-      "blockedTitle": "{{title}} requiere atención",
-      "failedTitle": "{{title}} falló",
-      "triggerErrorTitle": "El disparador de {{title}} requiere atención"
-    },
     "approval": {
       "returnToApp": "Vuelve a la app para gestionar la aprobación.",
       "reply": "Responder con instrucciones",
@@ -1079,7 +1014,6 @@
         "createFileIn": "¿Permitir a {{product.name}} crear {{name}} en {{directory}}?",
         "editFile": "¿Permitir a {{product.name}} editar {{path}}?",
         "deleteFile": "¿Permitir a {{product.name}} eliminar {{path}}?",
-        "createAutomation": "¿Permitir a {{product.name}} crear la automatización {{title}}?",
         "webFetch": "¿Permitir a {{product.name}} obtener {{url}}?",
         "readFile": "¿Permitir a {{product.name}} leer {{path}}?",
         "listDirectory": "¿Permitir a {{product.name}} listar {{path}}?",

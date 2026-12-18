@@ -1,5 +1,4 @@
 import type { ModelRef, ProviderEntry } from "@spiritagent/config";
-import type { JsonObject } from "@spiritagent/agent-core";
 import type {
   EffortToken,
   ModelCapability,
@@ -11,6 +10,7 @@ export * from "./provider-types.js";
 import type {
   BackgroundTaskRecord,
   BackgroundTaskOutputPreview,
+  LazyToolGatewayToolRequest,
   McpAppResourcePayload,
   ToolExecutionHostUi,
   ToolExecutionMcpAppUi,
@@ -20,7 +20,6 @@ import type {
 import type { ToolExecutionFileChangeDiff } from "@spiritagent/agent-core";
 
 import type { ComposerLocalFileAttachmentView, RichSegment } from "./composer.js";
-import type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 import type { TranslucencyPreference } from "./lib/translucency.js";
 
 import type { WorkspaceFileReferenceSuggestionsResult } from "./workspace-file-reference-query.js";
@@ -440,12 +439,12 @@ export interface DesktopMarketplaceCatalogEntry {
   iconUrl?: string;
   supportedHosts: DesktopExtensionHostKind[];
   authorizations?: DesktopExtensionAuthorization[];
-  automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];
+  desktopPages?: DesktopExtensionDesktopPage[];
   desktopTabs?: DesktopExtensionDesktopTab[];
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
@@ -536,10 +535,13 @@ export type DesktopExtensionDesktopTabRuntimeIcon =
   | DesktopExtensionDesktopTabIcon
   | { type: "image"; dataUrl: string; monochrome?: boolean };
 
-export interface DesktopExtensionViewRequest {
+export type DesktopExtensionPageKind = "page" | "view" | "tab";
+
+export interface DesktopExtensionPageRequest {
+  kind: DesktopExtensionPageKind;
   extensionId: string;
-  viewId: string;
-  requestId: string;
+  contributionId: string;
+  instanceId: string;
   method: string;
   params?: unknown;
 }
@@ -553,11 +555,14 @@ export interface DesktopExtensionLinkHandler {
   tab: string;
 }
 
-export interface DesktopExtensionDesktopTab {
+export interface DesktopExtensionDesktopPage {
   id: string;
   name: string;
   path: string;
   icon: DesktopExtensionDesktopTabIcon;
+}
+
+export interface DesktopExtensionDesktopTab extends DesktopExtensionDesktopPage {
   defaultScope: DesktopExtensionDesktopTabScope;
   authorization?: string;
 }
@@ -633,6 +638,10 @@ export interface DesktopExtensionTabEvent {
   event: string;
   params?: unknown;
 }
+
+export type DesktopExtensionPageEvent =
+  | { kind: "page"; extensionId: string; event: string; params?: unknown }
+  | (DesktopExtensionTabEvent & { kind: "tab" });
 
 export interface DesktopExtensionWebViewBounds {
   x: number;
@@ -796,18 +805,6 @@ export interface DesktopExtensionAuthor {
   url?: string;
 }
 
-export interface DesktopExtensionAutomationTrigger {
-  kind: string;
-  extensionId: string;
-  contributionId: string;
-  name: string;
-  description: string;
-  icon: DesktopExtensionDesktopTabRuntimeIcon;
-  configuration: "menu" | "none";
-  inputSchema: JsonObject;
-  authorization?: { id: string; action: string; configured?: boolean };
-}
-
 export interface DesktopExtensionAuthorization {
   id: string;
   displayName: string;
@@ -826,12 +823,12 @@ export interface DesktopExtensionListItem {
   main?: string;
   supportedHosts: DesktopExtensionHostKind[];
   authorizations?: DesktopExtensionAuthorization[];
-  automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];
+  desktopPages?: DesktopExtensionDesktopPage[];
   desktopTabs?: DesktopExtensionDesktopTab[];
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
@@ -1000,8 +997,7 @@ export interface ResolveExtensionUiRequest {
 }
 
 export type ResolveExtensionUiAssetRequest =
-  | { kind: "view"; extensionId: string; id: string }
-  | { kind: "tab"; extensionId: string; id: string }
+  | { kind: DesktopExtensionPageKind; extensionId: string; id: string }
   | { kind: "icon"; extensionId: string; path: string };
 
 export interface ResolvedExtensionUiAsset {
@@ -1011,7 +1007,7 @@ export interface ResolvedExtensionUiAsset {
 
 export type RequestExtensionUiGrantRequest =
   | {
-      kind: "view" | "tab";
+      kind: DesktopExtensionPageKind;
       extensionId: string;
       contributionId: string;
       instanceId: string;
@@ -1403,7 +1399,6 @@ export interface DesktopSnapshot {
   activeSession?: ActiveSessionSnapshot;
   /** Active SubAgent viewer overlay; present while renderer has a tool card open in viewer mode. */
   subagentViewer?: SubagentViewerSnapshot;
-  automationsList: DesktopAutomationListItem[];
   /** Workspace hooks trust gate; blocks sessionStart workspace hooks until the user decides. */
   pendingWorkspaceCapabilityTrust?: WorkspaceCapabilityTrustRequest;
   pendingExtensionUi?: DesktopPendingExtensionUi;
@@ -1581,124 +1576,12 @@ export interface DesktopDreamOverviewItem {
   updatedAtUnixMs: number;
 }
 
-export type DesktopAutomationTriggerMenuItem =
-  | {
-      action: "submenu";
-      id: string;
-      label: string;
-      description?: string;
-      icon?: DesktopExtensionDesktopTabRuntimeIcon;
-      disabled?: boolean;
-    }
-  | {
-      action: "select";
-      id: string;
-      label: string;
-      description?: string;
-      icon?: DesktopExtensionDesktopTabRuntimeIcon;
-      disabled?: boolean;
-      config: JsonObject;
-    };
-
-export interface DesktopAutomationTriggerMenuPage {
-  items: DesktopAutomationTriggerMenuItem[];
-  searchPlaceholder?: string;
-  hasMore?: boolean;
-}
-
-export interface ResolveAutomationTriggerMenuRequest {
-  kind: string;
-  sessionId: string;
-  path: string[];
-  query?: string;
-  page: number;
-}
-
-export interface CancelAutomationTriggerMenuRequest {
-  sessionId: string;
-}
-
-export interface ValidateAutomationTriggerRequest {
-  kind: string;
-  config: JsonObject;
-}
-
-export interface DesktopAutomationListItem {
-  id: string;
-  title: string;
-  scheduleLabel: string;
-  trigger: DesktopAutomationTrigger;
-  enabled: boolean;
-  triggerError?: string;
-  lastRunAtUnixMs?: number;
-  updatedAtUnixMs: number;
-}
-
-export type { DesktopAutomationSchedule } from "./lib/automation-schedule.js";
-export type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
-
 export type DesktopTaskMenuItem = TaskMenuItem;
 
 export type DesktopResolveTaskForRunResult =
   | { status: "ok"; task: ResolvedTask; defaultShell: TaskShellDefinition }
   | { status: "notFound" }
   | { status: "unsupported" };
-
-export type DesktopAutomationRunStatus = "running" | "blocked" | "completed" | "failed";
-
-export interface DesktopAutomationRun {
-  id: string;
-  automationId: string;
-  sessionId: string;
-  status: DesktopAutomationRunStatus;
-  startedAtUnixMs: number;
-  triggerEventId?: string;
-  completedAtUnixMs?: number;
-  error?: string;
-}
-
-export interface DesktopAutomationDefinition {
-  id: string;
-  title: string;
-  overview: string;
-  trigger: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  effort?: EffortToken;
-  approvalLevel: ApprovalLevel;
-  enabled: boolean;
-  createdAtUnixMs: number;
-  updatedAtUnixMs: number;
-  lastFiredAtUnixMs?: number;
-  triggerError?: string;
-}
-
-export interface DesktopAutomationDetail {
-  definition: DesktopAutomationDefinition;
-  runs: DesktopAutomationRun[];
-}
-
-export interface DesktopCreateAutomationRequest {
-  title: string;
-  overview: string;
-  trigger: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  effort?: EffortToken;
-  approvalLevel: ApprovalLevel;
-  enabled?: boolean;
-}
-
-export interface DesktopUpdateAutomationRequest {
-  title?: string;
-  overview?: string;
-  trigger?: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
-  workspaceRoot?: string;
-  modelRef?: ModelRef;
-  effort?: EffortToken;
-  approvalLevel?: ApprovalLevel;
-  enabled?: boolean;
-}
 
 export type WorkspaceContentInvalidationReason = "agent-file-change" | "git-working-tree";
 
@@ -1947,6 +1830,10 @@ export interface ToolBlockSnapshot {
   suppressExpand?: boolean;
   /** Declared provider tool entry label carried via `hostUi.providerTool`; the card renders the MCP-style Calling/Called line with it. */
   providerToolLabel?: string;
+  /** Semantic progress verb of an extension-hosted MCP tool. The call remains a tool_call. */
+  mcpToolAction?: NonNullable<LazyToolGatewayToolRequest["mcpToolCard"]>["action"];
+  /** Resolved input details by UI locale, available even when replaying offline. */
+  mcpToolDetails?: Record<string, string>;
   /** Interactive MCP App (`io.modelcontextprotocol/ui`) metadata and result payload for inline/PiP/fullscreen rendering. */
   mcpApp?: ToolExecutionMcpAppUi;
 }
@@ -1987,8 +1874,8 @@ export interface PendingToolApprovalSnapshot {
   fileContentPreview?: FileContentPreviewPayload;
   /** Hook-gated approvals surface the hook's message as its own row above the content. */
   hookMessage?: string;
-  /** Automation approvals carry the configured run approval level for the note line below the body. */
-  automationApprovalLevel?: ApprovalLevel;
+  /** Approval level requested by the operation, shown as a note below the body. */
+  requestedApprovalLevel?: ApprovalLevel;
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
 }

@@ -90,7 +90,6 @@ describe("useLiveUpdates", () => {
         return () => {};
       }),
       subscribeDreamUpdates: vi.fn(() => () => {}),
-      subscribeAutomationsUpdates: vi.fn(() => () => {}),
       syncLocale: vi.fn(async () => idleSnap),
       providerListCatalog: vi.fn(async () => ({ items: [] })),
       providerListInstances: vi.fn(async () => ({ instances: [] })),
@@ -192,7 +191,6 @@ describe("useLiveUpdates", () => {
           dreamListener1 = undefined;
         };
       }),
-      subscribeAutomationsUpdates: vi.fn(() => () => {}),
     } as unknown as HostApi;
 
     const api2 = {
@@ -204,7 +202,6 @@ describe("useLiveUpdates", () => {
           dreamListener2 = undefined;
         };
       }),
-      subscribeAutomationsUpdates: vi.fn(() => () => {}),
     } as unknown as HostApi;
 
     const appliedSnapshots: DesktopSnapshot[] = [];
@@ -297,7 +294,6 @@ describe("useLiveUpdates", () => {
       kind: "electron",
       poll: vi.fn(async () => makeSnapshot()),
       subscribeDreamUpdates: vi.fn(() => () => {}),
-      subscribeAutomationsUpdates: vi.fn(() => () => {}),
       syncLocale: vi.fn(() => syncLocaleDeferred.promise),
       providerListCatalog: vi.fn(async () => ({ items: [] })),
       providerListInstances: vi.fn(async () => ({ instances: [] })),

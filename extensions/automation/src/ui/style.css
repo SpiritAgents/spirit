@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@spiritagent/ui/theme.css";
+@import "@spiritagent/ui/native-interactions.css";
+@source "../../../../packages/ui/src";
+@custom-variant motion-reduce (&:is(html.spirit-reduce-motion *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  html.spirit-font-smoothing {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    margin: 0;
+    color: var(--foreground);
+    background: transparent;
+  }
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The host can expand the frame to center a dialog over the window. Keep
+   the underlying list in its original bounds while the portal uses the viewport. */
+#root {
+  position: absolute;
+  inset: var(--spirit-page-inset, 0px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}

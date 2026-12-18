@@ -55,7 +55,7 @@ export function AppGlobalOverlays({
         sessionKey={snapshot?.activeSession?.sessionId}
         hostRequest={snapshot?.pendingExtensionUi}
         onHostResult={runtime.resolveExtensionUi}
-        onRequest={runtime.invokeExtensionViewRequest}
+        onRequest={runtime.invokeExtensionPageRequest}
       />
 
       <ExtensionMessageBoxHost

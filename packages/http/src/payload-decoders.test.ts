@@ -4,7 +4,6 @@ import {
   BadRequestError,
   decodeApprovalDecision,
   decodeAskQuestionsResult,
-  decodeAutomationTrigger,
   decodeClientHost,
   decodeExtensionSettingValues,
   decodeJsonObject,
@@ -172,7 +171,7 @@ describe("domain payload decoders", () => {
     );
   });
 
-  it("decodes approval decisions, question results, automation triggers, and client host", () => {
+  it("decodes approval decisions, question results, and client host", () => {
     expect(decodeApprovalDecision({ kind: "allow", remember: "session" })).toEqual({
       kind: "allow",
       remember: "session",
@@ -198,76 +197,6 @@ describe("domain payload decoders", () => {
       answers: [{ questionId: "q1", selectedOptionIds: ["opt-1"] }],
     });
     expectBadRequest(() => decodeAskQuestionsResult({ status: "bad" }));
-
-    expect(
-      decodeAutomationTrigger({ kind: "time", schedule: { kind: "daily", hour: 9, minute: 30 } }),
-    ).toEqual({ kind: "time", schedule: { kind: "daily", hour: 9, minute: 30 } });
-    expect(
-      decodeAutomationTrigger({
-        kind: "extension:demo/hook",
-        config: { branch: "main" },
-        label: "On push",
-      }),
-    ).toEqual({
-      kind: "extension:demo/hook",
-      config: { branch: "main" },
-      label: "On push",
-    });
-    expectBadRequest(() =>
-      decodeAutomationTrigger({
-        kind: "time",
-        schedule: { kind: "weekly", weekday: 9, hour: 0, minute: 0 },
-      }),
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "daily", hour: 24, minute: 0 },
-        }),
-      /hour/,
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "daily", hour: -1, minute: 0 },
-        }),
-      /hour/,
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "daily", hour: 9.5, minute: 0 },
-        }),
-      /hour/,
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 60 },
-        }),
-      /minute/,
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "weekly", weekday: 1, hour: 9, minute: -1 },
-        }),
-      /minute/,
-    );
-    expectBadRequest(
-      () =>
-        decodeAutomationTrigger({
-          kind: "time",
-          schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 30.5 },
-        }),
-      /minute/,
-    );
-    expectBadRequest(() => decodeAutomationTrigger({ kind: "unknown" }));
 
     expect(decodeClientHost({ kind: "web", pageUrl: "http://127.0.0.1:7788/" })).toEqual({
       kind: "web",

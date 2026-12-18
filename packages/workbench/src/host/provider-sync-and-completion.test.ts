@@ -346,7 +346,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
       },
     } as unknown as WorkbenchServiceContext;
     const controller = new ExtensionUiTabsController(ctx, {
-      resolveExtensionViewFile: async () => null,
+      resolveExtensionUiAsset: async () => null,
       enableWebExtensionHostCapabilities: () => {},
     });
 

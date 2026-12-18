@@ -48,7 +48,7 @@ export class BootstrapController {
       notifyWorkspaceStartup: (workspaceRoot) =>
         this.ctx.extensions.notifyWorkspaceStartup(workspaceRoot),
       evaluateWorkspaceTasksTrust: (reason) => {
-        void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust(reason);
+        void this.ctx.tasks.evaluateWorkspaceTasksTrust(reason);
       },
       clearCodeCompletionState: (workspaceRoot) =>
         this.ctx.providers.clearCodeCompletionState(workspaceRoot),
@@ -90,11 +90,7 @@ export class BootstrapController {
         await this.ctx.extensions.relocalizeExtensionsForLocale();
         this.ctx.runtime.emitLiveSnapshotUpdate();
       }
-      this.ctx.automationsTasks.startDreamCollectorMonitorIfNeeded();
-      this.ctx.automationsTasks.startAutomationSchedulerMonitorIfNeeded();
-      if (!wasInitialized) {
-        await this.ctx.automationsTasks.refreshAutomationsListCache();
-      }
+      this.ctx.tasks.startDreamCollectorMonitorIfNeeded();
       if (request?.isolateSession) {
         this.ctx.runtime.clearSubagentViewerTarget();
         const state = this.ctx.requireState();

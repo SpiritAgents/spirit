@@ -1,19 +1,27 @@
-import { OPEN_EXTENSION_DETAILS_EVENT } from "@/lib/extension-navigation";
+import {
+  OPEN_EXTENSION_DETAILS_EVENT,
+  extensionPageKey,
+  listExtensionPages,
+  type ExtensionPageLocation,
+  type ExtensionPageTarget,
+} from "@/lib/extension-navigation";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MutableRefObject,
 } from "react";
-import type { TFunction } from "i18next";
 
+import { getElectronShellBridge } from "@/adapters/electron";
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import {
+  areNavigationHistoryEntriesEqual,
   canGoBack as canGoBackHistory,
   canGoForward as canGoForwardHistory,
   createEmptyNavigationHistory,
@@ -33,16 +41,12 @@ import {
 } from "@/lib/conversation-navigation-pending";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import { sameWorkspacePath } from "@spiritagent/ui/chrome/workspace-display-label";
+import type { DesktopNotificationTarget } from "@spiritagent/api/desktop-bridge";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
-export type AppSurface =
-  | "conversation"
-  | "settings"
-  | "marketplace"
-  | "automations"
-  | "automation-detail";
+export type AppSurface = AppNavigationHistoryEntry["surface"];
 
-export type NonSettingsSurface = "conversation" | "marketplace" | "automations";
+export type NonSettingsSurface = Exclude<AppSurface, "settings">;
 
 type PendingSessionNav = SessionNavTarget & {
   fromSurface: AppSurface;
@@ -73,7 +77,7 @@ type NavHistorySyncState = {
    */
   emptyDraftSessionId: string | null;
   seenSessionIds: ReadonlySet<string>;
-  seenAutomationIds: ReadonlySet<string>;
+  availablePageKeys: ReadonlySet<string> | null;
   pendingHistorySession: PendingHistorySession | null;
   lastSyncSignature: ConversationSyncSignature;
 };
@@ -82,12 +86,12 @@ type ReconcileNavSyncInputs = {
   hasSnapshot: boolean;
   sessions: DesktopRuntime["sessions"];
   sessionsLoadError: boolean;
-  automationsList: DesktopSnapshot["automationsList"] | undefined;
+  availablePageKeys: ReadonlySet<string> | null;
   activeSurface: AppSurface;
   settingsTab: SettingsSidebarTab;
   extensionSettingsId: string | null;
   selectedMarketplaceExtensionId: string | null;
-  selectedAutomationId: string | null;
+  selectedPage: ExtensionPageLocation | null;
   currentConversationSessionId: string | null;
   effectiveActiveSessionId: string | null;
   isEmptySession: boolean;
@@ -111,7 +115,7 @@ function createInitialNavHistorySyncState(): NavHistorySyncState {
     history: createEmptyNavigationHistory(),
     emptyDraftSessionId: null,
     seenSessionIds: EMPTY_ID_SET,
-    seenAutomationIds: EMPTY_ID_SET,
+    availablePageKeys: null,
     pendingHistorySession: null,
     lastSyncSignature: INITIAL_SYNC_SIGNATURE,
   };
@@ -165,6 +169,15 @@ function diffSeenIds<T>(
   return { changed: true, nextSeen, deletedIds: null };
 }
 
+function samePageKeys(previous: ReadonlySet<string> | null, current: ReadonlySet<string> | null) {
+  if (previous === current) return true;
+  if (!previous || !current || previous.size !== current.size) return false;
+  for (const key of current) {
+    if (!previous.has(key)) return false;
+  }
+  return true;
+}
+
 function buildSurfaceHistoryEntry(inputs: ReconcileNavSyncInputs): AppNavigationHistoryEntry {
   if (inputs.activeSurface === "settings") {
     return {
@@ -179,14 +192,8 @@ function buildSurfaceHistoryEntry(inputs: ReconcileNavSyncInputs): AppNavigation
       extensionId: inputs.selectedMarketplaceExtensionId,
     };
   }
-  if (inputs.activeSurface === "automations") {
-    return { surface: "automations" };
-  }
-  if (inputs.activeSurface === "automation-detail" && inputs.selectedAutomationId) {
-    return {
-      surface: "automation-detail",
-      automationId: inputs.selectedAutomationId,
-    };
+  if (inputs.activeSurface === "extension-page" && inputs.selectedPage) {
+    return { surface: "extension-page", ...inputs.selectedPage };
   }
   return {
     surface: "conversation",
@@ -213,7 +220,6 @@ function reconcileNavHistorySyncState(
 ): NavHistorySyncState {
   let nextHistory = prev.history;
   let nextSeenSessionIds = prev.seenSessionIds;
-  let nextSeenAutomationIds = prev.seenAutomationIds;
   let nextPendingHistorySession = prev.pendingHistorySession;
 
   if (!inputs.sessionsLoadError) {
@@ -239,24 +245,19 @@ function reconcileNavHistorySyncState(
     }
   }
 
-  if (inputs.hasSnapshot) {
-    const automationDiff = diffSeenIds(
-      prev.seenAutomationIds,
-      inputs.automationsList ?? [],
-      (automation) => automation.id,
-    );
-    if (automationDiff.changed) {
-      nextSeenAutomationIds = automationDiff.nextSeen;
-      if (automationDiff.deletedIds !== null) {
-        const deletedIds = automationDiff.deletedIds;
-        nextHistory = pruneAndReseedHistory(
-          nextHistory,
-          inputs.hasSnapshot,
-          inputs,
-          (entry) => entry.surface !== "automation-detail" || !deletedIds.has(entry.automationId),
-        );
-      }
+  const pageKeys = inputs.availablePageKeys;
+  const pagesChanged = !samePageKeys(prev.availablePageKeys, pageKeys);
+  if (pageKeys && pagesChanged) {
+    const isAvailable = (entry: AppNavigationHistoryEntry) =>
+      entry.surface !== "extension-page" || pageKeys.has(extensionPageKey(entry));
+    const currentEntry = getCurrentNavigationHistoryEntry(nextHistory);
+    if (currentEntry && !isAvailable(currentEntry)) {
+      nextHistory = replaceCurrentNavigationHistoryEntry(nextHistory, {
+        surface: "conversation",
+        sessionId: inputs.currentConversationSessionId,
+      });
     }
+    nextHistory = pruneAndReseedHistory(nextHistory, inputs.hasSnapshot, inputs, isAvailable);
   }
 
   const currentSignature: ConversationSyncSignature = {
@@ -329,7 +330,7 @@ function reconcileNavHistorySyncState(
     nextHistory === prev.history &&
     nextEmptyDraftSessionId === prev.emptyDraftSessionId &&
     nextSeenSessionIds === prev.seenSessionIds &&
-    nextSeenAutomationIds === prev.seenAutomationIds &&
+    !pagesChanged &&
     nextPendingHistorySession === prev.pendingHistorySession &&
     !syncSignatureChanged
   ) {
@@ -340,7 +341,7 @@ function reconcileNavHistorySyncState(
     history: nextHistory,
     emptyDraftSessionId: nextEmptyDraftSessionId,
     seenSessionIds: nextSeenSessionIds,
-    seenAutomationIds: nextSeenAutomationIds,
+    availablePageKeys: inputs.availablePageKeys,
     pendingHistorySession: nextPendingHistorySession,
     lastSyncSignature: syncSignatureChanged ? currentSignature : prev.lastSyncSignature,
   };
@@ -357,8 +358,7 @@ export type UseAppSurfaceNavigationOptions = {
   approvalPreviewDemoActive: boolean;
   toolCardPreviewDemoActive: boolean;
   newThreadBusy: boolean;
-  t: TFunction;
-  composerAutomationApiRef?: MutableRefObject<FocusedPaneComposerControls | null>;
+  composerControlsRef?: MutableRefObject<FocusedPaneComposerControls | null>;
   onBeforeNewThreadNavigation?: () => void;
 };
 
@@ -373,8 +373,7 @@ export function useAppSurfaceNavigation({
   approvalPreviewDemoActive,
   toolCardPreviewDemoActive,
   newThreadBusy,
-  t,
-  composerAutomationApiRef,
+  composerControlsRef,
   onBeforeNewThreadNavigation,
 }: UseAppSurfaceNavigationOptions) {
   const [activeSurface, setActiveSurface] = useState<AppSurface>("conversation");
@@ -395,11 +394,40 @@ export function useAppSurfaceNavigation({
   }, []);
   const [lastNonSettingsSurface, setLastNonSettingsSurface] =
     useState<NonSettingsSurface>("conversation");
-  const [selectedAutomationId, setSelectedAutomationId] = useState<string | null>(null);
-  const selectedAutomationIdRef = useRef(selectedAutomationId);
+  const [navSync, setNavSync] = useState<NavHistorySyncState>(createInitialNavHistorySyncState);
+  const extensionPages = useMemo(
+    () => listExtensionPages(snapshot?.extensionsList ?? []),
+    [snapshot?.extensionsList],
+  );
+  // Later warmups also set extensionsLoading. Only the initial empty discovery
+  // snapshot can leave a notification target unconfirmed.
+  const pagesReady =
+    snapshot !== null &&
+    (!snapshot.extensionsLoading ||
+      snapshot.extensionsList.length > 0 ||
+      navSync.availablePageKeys !== null);
+  const availablePageKeys = useMemo(
+    () => (pagesReady ? new Set(extensionPages.map(extensionPageKey)) : null),
+    [extensionPages, pagesReady],
+  );
+  const [selectedPage, setSelectedPage] = useState<ExtensionPageLocation | null>(null);
+  const selectedPageRef = useRef(selectedPage);
+  const availablePageKeysRef = useRef(availablePageKeys);
   useLayoutEffect(() => {
-    selectedAutomationIdRef.current = selectedAutomationId;
-  }, [selectedAutomationId]);
+    selectedPageRef.current = selectedPage;
+    availablePageKeysRef.current = availablePageKeys;
+  }, [selectedPage, availablePageKeys]);
+  const activePage =
+    activeSurface === "extension-page" && selectedPage
+      ? extensionPages.find((page) => extensionPageKey(page) === extensionPageKey(selectedPage))
+      : undefined;
+
+  // Disabling a page owner must also retire its settings return target.
+  if (selectedPage && availablePageKeys && !availablePageKeys.has(extensionPageKey(selectedPage))) {
+    setSelectedPage(null);
+    if (activeSurface === "extension-page") setActiveSurface("conversation");
+    if (lastNonSettingsSurface === "extension-page") setLastNonSettingsSurface("conversation");
+  }
   const [selectedMarketplaceExtensionId, setSelectedMarketplaceExtensionId] = useState<
     string | null
   >(null);
@@ -407,7 +435,6 @@ export function useAppSurfaceNavigation({
   useLayoutEffect(() => {
     selectedMarketplaceExtensionIdRef.current = selectedMarketplaceExtensionId;
   }, [selectedMarketplaceExtensionId]);
-  const [createAutomationDialogOpen, setCreateAutomationDialogOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsSidebarTab>("models");
   const settingsTabRef = useRef(settingsTab);
   useLayoutEffect(() => {
@@ -420,7 +447,6 @@ export function useAppSurfaceNavigation({
   }, [extensionSettingsId]);
   const threadSidebarChromeApiRef = useRef<ThreadSidebarChromeApi | null>(null);
 
-  const [navSync, setNavSync] = useState<NavHistorySyncState>(createInitialNavHistorySyncState);
   const historyState = navSync.history;
   const historyStateRef = useRef(historyState);
   const historyTraversalIdRef = useRef(0);
@@ -444,10 +470,11 @@ export function useAppSurfaceNavigation({
   }, []);
 
   const recordHistoryEntry = useCallback(
-    (entry: AppNavigationHistoryEntry) => {
+    (entry: AppNavigationHistoryEntry, replace = false) => {
       historyTraversalIdRef.current += 1;
       setPendingHistorySession(null);
-      commitHistoryState(pushNavigationHistory(historyStateRef.current, entry));
+      const record = replace ? replaceCurrentNavigationHistoryEntry : pushNavigationHistory;
+      commitHistoryState(record(historyStateRef.current, entry));
     },
     [commitHistoryState, setPendingHistorySession],
   );
@@ -480,8 +507,6 @@ export function useAppSurfaceNavigation({
 
   const settingsMode = activeSurface === "settings";
   const marketplaceMode = activeSurface === "marketplace";
-  const automationsMode = activeSurface === "automations" || activeSurface === "automation-detail";
-  const automationDetailMode = activeSurface === "automation-detail";
   // Settings hides the conversation tree instead of unmounting it. Remounting
   // ConversationView reloads the PR tools panel into its skeleton. Returning
   // still focuses the composer; that path keys off surface re-entry, not a remount.
@@ -531,14 +556,8 @@ export function useAppSurfaceNavigation({
         extensionId: selectedMarketplaceExtensionIdRef.current,
       };
     }
-    if (surface === "automations") {
-      return { surface: "automations" };
-    }
-    if (surface === "automation-detail" && selectedAutomationIdRef.current) {
-      return {
-        surface: "automation-detail",
-        automationId: selectedAutomationIdRef.current,
-      };
+    if (surface === "extension-page" && selectedPageRef.current) {
+      return { surface: "extension-page", ...selectedPageRef.current };
     }
     return {
       surface: "conversation",
@@ -565,12 +584,12 @@ export function useAppSurfaceNavigation({
     hasSnapshot: snapshot !== null,
     sessions: runtime.sessions,
     sessionsLoadError: runtime.sessionsLoadError,
-    automationsList: snapshot?.automationsList,
+    availablePageKeys,
     activeSurface,
     settingsTab,
     extensionSettingsId,
     selectedMarketplaceExtensionId,
-    selectedAutomationId,
+    selectedPage,
     currentConversationSessionId,
     effectiveActiveSessionId,
     isEmptySession,
@@ -587,42 +606,59 @@ export function useAppSurfaceNavigation({
     pendingHistorySessionRef.current = navSync.pendingHistorySession;
   }, [navSync.history, navSync.pendingHistorySession]);
 
+  const startNewThread = useCallback(
+    async (composerSeed?: string) => {
+      if (runtimeBusyAction === "reset") return;
+      if (composerSeed !== undefined) onBeforeNewThreadNavigation?.();
+      requestComposerFocus();
+      updateSessionNavTarget(null);
+      const traversalId = ++historyTraversalIdRef.current;
+      setPendingHistorySession({ traversalId, sessionId: null });
+      setLastNonSettingsSurface("conversation");
+      setActiveSurface("conversation");
+      let resetOk = false;
+      try {
+        resetOk = await (composerSeed === undefined
+          ? runtimeResetSession()
+          : runtimeResetSession({ composerSeed }));
+      } finally {
+        if (pendingHistorySessionRef.current?.traversalId === traversalId) {
+          setPendingHistorySession(null);
+        }
+        if (historyTraversalIdRef.current === traversalId) {
+          if (resetOk) {
+            recordHistoryEntry({ surface: "conversation", sessionId: null });
+            if (composerSeed !== undefined) {
+              composerControlsRef?.current?.setSlashSelectedIndex(-1);
+              queueMicrotask(() => {
+                if (activeSurfaceRef.current === "conversation") {
+                  composerControlsRef?.current?.focusComposer();
+                }
+              });
+            }
+          } else if (activeSurfaceRef.current === "conversation") {
+            recordHistoryEntry({
+              surface: "conversation",
+              sessionId: currentConversationSessionIdRef.current,
+            });
+          }
+        }
+      }
+    },
+    [
+      composerControlsRef,
+      onBeforeNewThreadNavigation,
+      recordHistoryEntry,
+      requestComposerFocus,
+      runtimeBusyAction,
+      runtimeResetSession,
+      setPendingHistorySession,
+      updateSessionNavTarget,
+    ],
+  );
   const handleNewThread = useCallback(() => {
-    if (runtimeBusyAction === "reset") {
-      return;
-    }
-    requestComposerFocus();
-    updateSessionNavTarget(null);
-    const traversalId = ++historyTraversalIdRef.current;
-    setPendingHistorySession({ traversalId, sessionId: null });
-    setLastNonSettingsSurface("conversation");
-    setActiveSurface("conversation");
-    void runtimeResetSession().then((resetOk) => {
-      if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-        setPendingHistorySession(null);
-      }
-      if (historyTraversalIdRef.current !== traversalId) {
-        return;
-      }
-      if (resetOk) {
-        recordHistoryEntry({ surface: "conversation", sessionId: null });
-        return;
-      }
-      if (activeSurfaceRef.current === "conversation") {
-        recordHistoryEntry({
-          surface: "conversation",
-          sessionId: currentConversationSessionIdRef.current,
-        });
-      }
-    });
-  }, [
-    recordHistoryEntry,
-    requestComposerFocus,
-    runtimeBusyAction,
-    runtimeResetSession,
-    setPendingHistorySession,
-    updateSessionNavTarget,
-  ]);
+    void startNewThread();
+  }, [startNewThread]);
 
   const handleNewThreadInWorkspace = useCallback(
     async (workspaceRoot: string) => {
@@ -825,65 +861,17 @@ export function useAppSurfaceNavigation({
         sessionId: currentConversationSessionIdRef.current,
       });
       queueMicrotask(() => {
-        composerAutomationApiRef?.current?.prefillSkillChip(skillName);
+        composerControlsRef?.current?.prefillSkillChip(skillName);
       });
     },
-    [composerAutomationApiRef, recordHistoryEntry],
+    [composerControlsRef, recordHistoryEntry],
   );
-
-  const handleGenerateAutomation = useCallback(async () => {
-    updateSessionNavTarget(null);
-    const traversalId = ++historyTraversalIdRef.current;
-    setPendingHistorySession({ traversalId, sessionId: null });
-    setLastNonSettingsSurface("conversation");
-    setActiveSurface("conversation");
-    const seed = t("automations.generateComposerSeed");
-    let resetOk = false;
-    try {
-      resetOk = await runtimeResetSession({ composerSeed: seed });
-    } finally {
-      if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-        setPendingHistorySession(null);
-      }
-      if (historyTraversalIdRef.current === traversalId) {
-        if (resetOk) {
-          recordHistoryEntry({ surface: "conversation", sessionId: null });
-        } else if (activeSurfaceRef.current === "conversation") {
-          recordHistoryEntry({
-            surface: "conversation",
-            sessionId: currentConversationSessionIdRef.current,
-          });
-        }
-      }
-    }
-    if (!resetOk) {
-      return;
-    }
-    const composerApi = composerAutomationApiRef?.current;
-    composerApi?.setSlashSelectedIndex(-1);
-    queueMicrotask(() => {
-      composerApi?.focusComposer();
-    });
-  }, [
-    composerAutomationApiRef,
-    recordHistoryEntry,
-    runtimeResetSession,
-    setPendingHistorySession,
-    t,
-    updateSessionNavTarget,
-  ]);
 
   const handleOpenSettings = useCallback(() => {
     threadSidebarChromeApiRef.current?.openSidebar();
     const current = activeSurfaceRef.current;
     if (current !== "settings") {
-      setLastNonSettingsSurface(
-        current === "marketplace"
-          ? "marketplace"
-          : current === "automations" || current === "automation-detail"
-            ? "automations"
-            : "conversation",
-      );
+      setLastNonSettingsSurface(current);
     }
     setActiveSurface("settings");
     recordHistoryEntry({
@@ -905,10 +893,11 @@ export function useAppSurfaceNavigation({
       });
       return;
     }
-    if (lastNonSettingsSurface === "automations") {
-      setSelectedAutomationId(null);
-      setActiveSurface("automations");
-      recordHistoryEntry({ surface: "automations" });
+    if (lastNonSettingsSurface === "extension-page" && selectedPageRef.current) {
+      const page = { ...selectedPageRef.current, route: "" };
+      setSelectedPage(page);
+      setActiveSurface("extension-page");
+      recordHistoryEntry({ surface: "extension-page", ...page });
       return;
     }
     setActiveSurface("conversation");
@@ -952,30 +941,74 @@ export function useAppSurfaceNavigation({
     recordHistoryEntry({ surface: "marketplace", extensionId: null });
   }, [recordHistoryEntry]);
 
-  const handleOpenAutomations = useCallback(() => {
-    threadSidebarChromeApiRef.current?.openSidebar();
-    setLastNonSettingsSurface("automations");
-    setSelectedAutomationId(null);
-    setActiveSurface("automations");
-    recordHistoryEntry({ surface: "automations" });
-  }, [recordHistoryEntry]);
+  const cancelSessionNavigationForPage = useCallback(() => {
+    const direction = sessionNavTargetRef.current?.direction;
+    if (direction && activeSurfaceRef.current === "extension-page") {
+      // Back/Forward moves the history cursor before the session opens. A page
+      // action should push or replace relative to the route still on screen.
+      const visible = buildCurrentSurfaceHistoryEntry();
+      const reverse = direction === "back" ? "forward" : "back";
+      let step = stepNavigationHistory(historyStateRef.current, reverse);
+      while (step && !areNavigationHistoryEntriesEqual(step.target, visible)) {
+        step = stepNavigationHistory(step.state, reverse);
+      }
+      if (step) commitHistoryState(step.state);
+    }
+    updateSessionNavTarget(null);
+  }, [buildCurrentSurfaceHistoryEntry, commitHistoryState, updateSessionNavTarget]);
 
-  const handleOpenAutomationDetail = useCallback(
-    (automationId: string) => {
-      setLastNonSettingsSurface("automations");
-      setSelectedAutomationId(automationId);
-      setActiveSurface("automation-detail");
-      recordHistoryEntry({ surface: "automation-detail", automationId });
+  const handleOpenExtensionPage = useCallback(
+    ({ extensionId, contributionId, route = "" }: ExtensionPageTarget) => {
+      const page = { extensionId, contributionId, route };
+      const keys = availablePageKeysRef.current;
+      if (keys && !keys.has(extensionPageKey(page))) return;
+      cancelSessionNavigationForPage();
+      setLastNonSettingsSurface("extension-page");
+      setSelectedPage(page);
+      setActiveSurface("extension-page");
+      recordHistoryEntry({ surface: "extension-page", ...page });
     },
-    [recordHistoryEntry],
+    [cancelSessionNavigationForPage, recordHistoryEntry],
   );
 
-  const handleBackToAutomations = useCallback(() => {
-    setLastNonSettingsSurface("automations");
-    setSelectedAutomationId(null);
-    setActiveSurface("automations");
-    recordHistoryEntry({ surface: "automations" });
-  }, [recordHistoryEntry]);
+  const openNotification = useEffectEvent((target: DesktopNotificationTarget) => {
+    if (target.kind === "session") beginSessionNavigation(target.sessionId);
+    else handleOpenExtensionPage(target);
+  });
+  const hasSnapshot = snapshot !== null;
+  useEffect(() => {
+    // Leave cold-start clicks buffered in preload until openSession is usable.
+    if (hasSnapshot) return getElectronShellBridge()?.subscribeNotificationOpen(openNotification);
+  }, [hasSnapshot]);
+
+  const handleNavigateExtensionPage = useCallback(
+    (route: string, replace = false) => {
+      const selected = selectedPageRef.current;
+      if (activeSurfaceRef.current !== "extension-page" || !selected) return;
+      cancelSessionNavigationForPage();
+      const page = { ...selected, route };
+      setSelectedPage(page);
+      recordHistoryEntry({ surface: "extension-page", ...page }, replace);
+    },
+    [cancelSessionNavigationForPage, recordHistoryEntry],
+  );
+
+  const handleForgetExtensionPageRoute = useCallback(
+    (route: string) => {
+      const selected = selectedPageRef.current;
+      if (activeSurfaceRef.current !== "extension-page" || !selected || !route) return;
+      if (selected.route === route) handleNavigateExtensionPage("", true);
+      const key = extensionPageKey(selected);
+      commitPrunedHistory(
+        historyStateRef.current,
+        (entry) =>
+          entry.surface !== "extension-page" ||
+          entry.route !== route ||
+          extensionPageKey(entry) !== key,
+      );
+    },
+    [commitPrunedHistory, handleNavigateExtensionPage],
+  );
 
   const handleSettingsTabChange = useCallback(
     (tab: SettingsSidebarTab) => {
@@ -1057,19 +1090,16 @@ export function useAppSurfaceNavigation({
           });
           return;
         }
-        case "automations":
+        case "extension-page":
           updateSessionNavTarget(null);
           setPendingHistorySession(null);
-          setSelectedAutomationId(null);
-          setLastNonSettingsSurface("automations");
-          setActiveSurface("automations");
-          return;
-        case "automation-detail":
-          updateSessionNavTarget(null);
-          setPendingHistorySession(null);
-          setSelectedAutomationId(target.automationId);
-          setLastNonSettingsSurface("automations");
-          setActiveSurface("automation-detail");
+          setSelectedPage({
+            extensionId: target.extensionId,
+            contributionId: target.contributionId,
+            route: target.route,
+          });
+          setLastNonSettingsSurface("extension-page");
+          setActiveSurface("extension-page");
           return;
         case "marketplace":
           updateSessionNavTarget(null);
@@ -1133,22 +1163,20 @@ export function useAppSurfaceNavigation({
     activeSurfaceRef,
     beginSessionNavigation,
     lastNonSettingsSurface,
-    selectedAutomationId,
-    createAutomationDialogOpen,
-    setCreateAutomationDialogOpen,
+    extensionPages,
+    activePage,
+    pageRoute: selectedPage?.route ?? "",
     settingsTab,
     extensionSettingsId,
     threadSidebarChromeApiRef,
     settingsMode,
     marketplaceMode,
-    automationsMode,
-    automationDetailMode,
     preserveConversationSurface,
     isEmptySession,
     composerFocusRequestId,
     handleNewThread,
     handleNewThreadInWorkspace,
-    handleGenerateAutomation,
+    handleNewThreadWithDraft: startNewThread,
     handlePrefillComposerSkillChip,
     handleOpenSettings,
     handleCloseSettings,
@@ -1156,9 +1184,9 @@ export function useAppSurfaceNavigation({
     handleOpenMarketplace,
     handleOpenMarketplaceDetail,
     handleCloseMarketplaceDetail,
-    handleOpenAutomations,
-    handleOpenAutomationDetail,
-    handleBackToAutomations,
+    handleOpenExtensionPage,
+    handleNavigateExtensionPage,
+    handleForgetExtensionPageRoute,
     handleSettingsTabChange,
     handleExtensionSettingsChange,
     extensionSettingsItems,

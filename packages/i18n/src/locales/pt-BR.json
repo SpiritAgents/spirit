@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "Demo de Performance · Lista Longa de Conversas",
     "longConversationListDemoDescription": "Carrega {{turnCount}} turnos na área de thread: mensagens do usuário, blocos de pensamento, grupos de ferramentas de processo (read/grep/glob/shell/patch) e corpo do assistente em markdown (sem chamada de modelo, não gravado na sessão).",
     "approvalPreviewDemoTitle": "Demo de UI · Formulários de Aprovação",
-    "approvalPreviewDemoDescription": "Empilha os formulários de aprovação de cada ferramenta na área de thread, um por linha com espaçamento generoso: dois comandos shell, criar/editar/excluir arquivo, apply patch, criar automação, web fetch e leitura fora do workspace (sem chamada de modelo, não é gravado na sessão).",
+    "approvalPreviewDemoDescription": "Empilha os formulários de aprovação de cada ferramenta na área de thread, um por linha com espaçamento generoso: dois comandos shell, criar/editar/excluir arquivo, apply patch, web fetch e leitura fora do workspace (sem chamada de modelo, não é gravado na sessão).",
     "toolCardPreviewDemoTitle": "Demo de UI · Cartões de Ferramentas",
     "toolCardPreviewDemoDescription": "Lista os cartões de ferramentas do agente na área de thread, recolhidos em uma linha cinza de resumo; expanda um cartão para ver os detalhes reais (sem chamada de modelo, não é gravado na sessão).",
     "demoInConversation": "Demo na Conversa",
@@ -366,7 +366,6 @@
     "newThread": "Nova thread",
     "newThreadInWorkspace": "Nova thread em {{workspace}}",
     "extensions": "Extensões",
-    "automations": "Automações",
     "workspaces": "Workspaces",
     "noWorkspaceThreads": "Sem Workspace",
     "settingsTabsAria": "Abas de Configurações",
@@ -450,60 +449,6 @@
     "quitApp": "Sair do {{appName}}",
     "versionDetail": "Versão {{version}}"
   },
-  "automations": {
-    "title": "Automações",
-    "subtitle": "Automatize ações repetitivas com agentes em segundo plano.",
-    "generate": "Gerar automação",
-    "generateTooltip": "Abrir uma nova thread e preencher um prompt para descrever a automação",
-    "generateComposerSeed": "Criar uma automação. Requisitos: ",
-    "create": "Criar automação",
-    "empty": "Sem automações",
-    "emptyDescription": "As automações criadas aparecerão aqui.",
-    "detailBack": "Automações",
-    "detailTabsAria": "Detalhe da automação",
-    "tabHistory": "Histórico",
-    "tabSettings": "Configurações",
-    "historyColumnTime": "Horário",
-    "historyColumnStatus": "Status",
-    "runStatus": {
-      "running": "Executando",
-      "blocked": "Bloqueado",
-      "completed": "Concluído",
-      "failed": "Falhou"
-    },
-    "noRuns": "Sem execuções",
-    "noRunsDescription": "As execuções anteriores aparecerão aqui.",
-    "openThread": "Abrir thread",
-    "listActions": "Ações da automação",
-    "deleteAutomation": "Excluir automação",
-    "dialogTitle": "Criar automação",
-    "dialogTitlePlaceholder": "Título da automação",
-    "dialogOverviewPlaceholder": "Explique brevemente o que esta automação deve fazer",
-    "trigger": {
-      "time": "Horário",
-      "triggerLoadFailed": "Falha ao carregar opções do gatilho",
-      "triggerEmpty": "Nenhuma opção de gatilho disponível",
-      "authorizationRequired": "<authorize>Autorize {{name}}</authorize> para criar automações"
-    },
-    "schedule": {
-      "hourly": "A cada hora",
-      "daily": "Diário",
-      "weekly": "Semanal",
-      "weeklyAt": "Semanal {{weekday}} {{time}}",
-      "weekday": "Dia da semana",
-      "hour": "Hora",
-      "minute": "Minuto",
-      "weekday0": "Domingo",
-      "weekday1": "Segunda-feira",
-      "weekday2": "Terça-feira",
-      "weekday3": "Quarta-feira",
-      "weekday4": "Quinta-feira",
-      "weekday5": "Sexta-feira",
-      "weekday6": "Sábado"
-    },
-    "deleteAutomationConfirmTitle": "Excluir \"{{name}}\"?",
-    "deleteAutomationConfirmDescription": "Esta ação não pode ser desfeita."
-  },
   "marketplace": {
     "title": "Extensões",
     "subtitle": "Adicione novas capacidades ao {{product.name}}.",
@@ -520,7 +465,6 @@
     "empty": "Sem extensões",
     "emptyDescription": "As extensões adicionadas aparecerão aqui.",
     "contributionGroupAuthorization": "Autorização",
-    "contributionGroupAutomationTriggers": "Gatilhos de automação",
     "contributionGroupDesktop": "Desktop",
     "contributionGroupContributionPoints": "Pontos de Extensão",
     "contributionStyleTitle": "Estilo",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "Ler arquivo fora do workspace",
       "listDirectory": "Listar {{path}}",
       "createFile": "Criar arquivo",
-      "createAutomation": "Criar automação",
-      "createAutomationHourly": "Criar {{title}} para executar a cada hora",
-      "createAutomationDaily": "Criar {{title}} para executar diariamente às {{time}}",
-      "createAutomationWeekly": "Criar {{title}} para executar cada {{weekday}} às {{time}}",
-      "createAutomationWithTrigger": "Criar {{title}} para executar {{trigger}}",
       "editFile": "Editar arquivo",
       "deleteFile": "Excluir arquivo",
       "applyPatch": "Aplicar patch",
@@ -931,6 +870,7 @@
     "actionsAria": "Ações da mensagem na fila"
   },
   "error": {
+    "draftAlreadyExists": "Esta conversa já tem um rascunho. Envie ou apague o rascunho antes de começar outro.",
     "runtimeBusy": "Uma resposta ou aprovação já está sendo processada. Por favor, aguarde.",
     "runtimeBusySkill": "Uma resposta ou aprovação está em andamento. Tente adicionar Skill mais tarde.",
     "runtimeBusyDeleteSkill": "Uma resposta ou aprovação está em andamento. Tente excluir Skill mais tarde.",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "Tarefa concluída"
     },
-    "automation": {
-      "blockedTitle": "{{title}} requer atenção",
-      "failedTitle": "{{title}} falhou",
-      "triggerErrorTitle": "O gatilho de {{title}} requer atenção"
-    },
     "approval": {
       "returnToApp": "Volte ao aplicativo para lidar com a aprovação.",
       "reply": "Responder com orientação",
@@ -1079,7 +1014,6 @@
         "createFileIn": "Permitir ao {{product.name}} criar {{name}} em {{directory}}?",
         "editFile": "Permitir ao {{product.name}} editar {{path}}?",
         "deleteFile": "Permitir ao {{product.name}} excluir {{path}}?",
-        "createAutomation": "Permitir ao {{product.name}} criar a automação {{title}}?",
         "webFetch": "Permitir ao {{product.name}} buscar {{url}}?",
         "readFile": "Permitir ao {{product.name}} ler {{path}}?",
         "listDirectory": "Permitir ao {{product.name}} listar {{path}}?",

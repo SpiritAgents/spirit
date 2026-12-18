@@ -1,14 +1,16 @@
 import path from "node:path";
 
 import type { McpUiOpenRequest, McpUiOpenResult } from "@spiritagent/agent-core";
+import type { CommandPayloads } from "@spiritagent/api/command-payloads";
 import { DomainError } from "@spiritagent/api/errors";
 import type {
   DesktopExtensionListItem,
   DesktopExtensionOpenLinkRequest,
   DesktopExtensionTabChromePatch,
-  DesktopExtensionTabEvent,
+  DesktopExtensionPageEvent,
   DesktopExtensionTabOpenRequest,
-  DesktopExtensionViewRequest,
+  ResolveExtensionUiAssetRequest,
+  ResolvedExtensionUiAsset,
   DesktopExtensionWebViewEvent,
   DesktopPendingExtensionHostRequest,
   DesktopPendingExtensionUi,
@@ -32,6 +34,7 @@ import {
   type DesktopExtensionViewSession,
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import type { DesktopExtensionWebViewOwner } from "@spiritagent/sessions/host/extension-web-view-contracts";
+import { resolvePaneWorkspaceProjection } from "@spiritagent/sessions/host/host-pane-workspace";
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 import { WorkspaceToolTabsStore } from "@spiritagent/sessions/host/workspace-tool-tabs-store";
@@ -39,10 +42,9 @@ import { WorkspaceToolTabsStore } from "@spiritagent/sessions/host/workspace-too
 import type { WorkbenchServiceContext } from "./service-context.js";
 
 export interface ExtensionUiBridgePort {
-  resolveExtensionViewFile(
-    extensionId: string,
-    viewId: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null>;
+  resolveExtensionUiAsset(
+    request: ResolveExtensionUiAssetRequest,
+  ): Promise<ResolvedExtensionUiAsset | null>;
   enableWebExtensionHostCapabilities(): void;
 }
 
@@ -53,12 +55,8 @@ export class ExtensionUiTabsController {
   private readonly extensionWebViewEventListeners = new Set<
     (event: DesktopExtensionWebViewEvent) => void
   >();
-  private readonly extensionPageRequests = new Map<
-    string,
-    { windowId: string; instanceId: string; controller: AbortController }
-  >();
-  private readonly extensionTabEventListeners = new Set<
-    (event: DesktopExtensionTabEvent) => void
+  private readonly extensionPageEventListeners = new Set<
+    (event: DesktopExtensionPageEvent) => void
   >();
   private pendingExtensionUiState: DesktopPendingExtensionUi | undefined;
   private pendingExtensionUiWaiter:
@@ -163,7 +161,6 @@ export class ExtensionUiTabsController {
     if (this.pendingExtensionUiWaiter?.requestId !== requestId) {
       return false;
     }
-    this.abortExtensionPageRequests(requestId);
     this.pendingExtensionUiState = undefined;
     this.pendingExtensionUiWaiter.resolve(result);
     this.pendingExtensionUiWaiter = undefined;
@@ -316,7 +313,11 @@ export class ExtensionUiTabsController {
             if (!boundExtensionId) {
               throw new Error("Extension identity is not bound to the view API.");
             }
-            const view = await this.bridge.resolveExtensionViewFile(boundExtensionId, viewId);
+            const view = await this.bridge.resolveExtensionUiAsset({
+              kind: "view",
+              extensionId: boundExtensionId,
+              id: viewId,
+            });
             if (!view) {
               throw new Error(`Unknown extension view: ${boundExtensionId}/${viewId}`);
             }
@@ -327,16 +328,12 @@ export class ExtensionUiTabsController {
             });
           },
         },
-        automationTriggers: {
-          update: async (contributionId, patch) => {
+        pages: {
+          emit: (event, params) => {
             if (!boundExtensionId) {
-              throw new Error("Extension identity is not bound to the Automation trigger API.");
+              throw new Error("Extension identity is not bound to the page API.");
             }
-            await this.ctx.automationsTasks.updateAutomationTriggerContribution({
-              extensionId: boundExtensionId,
-              contributionId,
-              patch,
-            });
+            this.emitExtensionPageEvent(boundExtensionId, event, params);
           },
         },
         tabs: {
@@ -422,18 +419,7 @@ export class ExtensionUiTabsController {
     activeTabId: string;
   }): Promise<DesktopWorkspaceToolsSnapshot> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
-    const snapshot = await this.workspaceToolTabs.setSnapshot(request);
-    for (const operation of this.extensionPageRequests.values()) {
-      if (
-        operation.windowId === request.windowId &&
-        !snapshot.tabs.some(
-          (tab) => tab.kind === "extension" && tab.instanceId === operation.instanceId,
-        )
-      ) {
-        operation.controller.abort();
-      }
-    }
-    return snapshot;
+    return this.workspaceToolTabs.setSnapshot(request);
   }
 
   subscribeWorkspaceToolTabsUpdates(
@@ -535,7 +521,6 @@ export class ExtensionUiTabsController {
     instanceId: string;
   }): Promise<void> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
-    this.abortExtensionPageRequests(request.instanceId);
     await this.workspaceToolTabs.closeExtensionTab(request);
   }
 
@@ -575,77 +560,98 @@ export class ExtensionUiTabsController {
     });
   }
 
-  async invokeExtensionTabRequest(request: {
-    windowId: string;
-    extensionId: string;
-    contributionId: string;
-    instanceId: string;
-    method: string;
-    params?: unknown;
-  }): Promise<unknown> {
+  async invokeExtensionPageRequest(
+    request: CommandPayloads["invokeExtensionPageRequest"],
+  ): Promise<unknown> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
+    const { kind, windowId, instanceId, extensionId, contributionId } = request;
     const method = request.method.trim();
     if (!method) {
-      throw new Error("Extension tab request method is required.");
+      throw new Error("Extension page request method is required.");
     }
-    const snapshot = await this.workspaceToolTabs.getSnapshot(request.windowId);
-    const tab = snapshot.tabs.find(
-      (candidate) => candidate.kind === "extension" && candidate.instanceId === request.instanceId,
-    );
-    if (
-      !tab ||
-      tab.kind !== "extension" ||
-      tab.extensionId !== request.extensionId ||
-      tab.contributionId !== request.contributionId
-    ) {
-      throw new Error("Extension tab identity does not match a live instance.");
+    let scope: DesktopWorkspaceExtensionToolTabScope | undefined;
+    if (kind === "tab") {
+      const { tabs } = await this.workspaceToolTabs.getSnapshot(windowId);
+      const tab = tabs.find(
+        (candidate) => candidate.kind === "extension" && candidate.instanceId === instanceId,
+      );
+      if (
+        tab?.kind !== "extension" ||
+        tab.extensionId !== extensionId ||
+        tab.contributionId !== contributionId
+      ) {
+        throw new Error("Extension tab identity does not match a live instance.");
+      }
+      await this.requireExtensionTabContribution(extensionId, contributionId);
+      scope = tab.scope;
+    } else {
+      if (kind === "view") {
+        const pending = this.pendingExtensionUiState;
+        if (
+          !pending ||
+          pending.requestId !== instanceId ||
+          pending.extensionId !== extensionId ||
+          pending.viewId !== contributionId
+        ) {
+          throw new Error("Extension view identity does not match a live instance.");
+        }
+      } else if (kind !== "page") {
+        throw new Error("Invalid extension page kind.");
+      }
+      if (!(await this.bridge.resolveExtensionUiAsset({ kind, extensionId, id: contributionId }))) {
+        throw new Error(`The extension ${kind} is unavailable.`);
+      }
     }
-    await this.requireExtensionTabContribution(request.extensionId, request.contributionId);
-    const host = requireDesktopExtensionHostAdapter().forExtension(
-      request.extensionId,
-      request.windowId,
+    const context = this.extensionPageContext(
+      scope,
+      kind === "page" ? request.viewingSessionId : undefined,
     );
     if (method === "host.openExternal") {
       const url = (request.params as { url?: unknown } | undefined)?.url;
       if (typeof url !== "string") throw new Error("A URL is required.");
-      return host.openExternal(url);
+      return requireDesktopExtensionHostAdapter()
+        .forExtension(extensionId, windowId)
+        .openExternal(url);
     }
-    return this.runExtensionPageRequest(request.windowId, request.instanceId, () =>
-      this.ctx.extensions.callDaemonExtensionRpc("host.invokeExtensionTabRequest", {
-        windowId: request.windowId,
-        extensionId: request.extensionId,
-        contributionId: request.contributionId,
-        instanceId: request.instanceId,
-        method,
-        ...(request.params !== undefined ? { params: request.params } : {}),
-        context: this.extensionPageContext(tab.scope),
-      }),
-    );
+    // Requests run in the daemon under the owner's lifecycle signal. A closing
+    // frame rejects its outstanding promises without cancelling unrelated work.
+    return this.ctx.extensions.callDaemonExtensionRpc("host.invokeExtensionPageRequest", {
+      kind,
+      windowId,
+      extensionId,
+      contributionId,
+      instanceId,
+      method,
+      ...(request.params !== undefined ? { params: request.params } : {}),
+      context,
+    });
   }
 
-  private async runExtensionPageRequest(
-    windowId: string,
-    instanceId: string,
-    run: (signal: AbortSignal) => Promise<unknown>,
-  ): Promise<unknown> {
-    const id = crypto.randomUUID();
-    const controller = new AbortController();
-    this.extensionPageRequests.set(id, { windowId, instanceId, controller });
-    try {
-      return await run(controller.signal);
-    } finally {
-      this.extensionPageRequests.delete(id);
-    }
-  }
-
-  private abortExtensionPageRequests(instanceId: string): void {
-    for (const operation of this.extensionPageRequests.values()) {
-      if (operation.instanceId === instanceId) operation.controller.abort();
-    }
-  }
-
-  private extensionPageContext(scope?: DesktopWorkspaceExtensionToolTabScope) {
+  private extensionPageContext(
+    scope?: DesktopWorkspaceExtensionToolTabScope,
+    viewingSessionId?: string,
+  ) {
     const state = this.ctx.requireState();
+    if (viewingSessionId !== undefined) {
+      const bundle = this.ctx.sessionRegistry.get(viewingSessionId);
+      if (!bundle) throw new Error("The viewed session is no longer available.");
+      const { workspaceRoot, git } =
+        resolvePaneWorkspaceProjection({
+          bundle,
+          state,
+          isForegroundActive: bundle === this.ctx.activeBundle(),
+        }) ?? state;
+      return {
+        workspaceRoot,
+        sessionKey: bundle.id,
+        branch:
+          bundle.pendingGitBranch?.trim() ||
+          git.selectedBranch?.trim() ||
+          git.branch?.trim() ||
+          bundle.worktreeBranch?.trim() ||
+          "",
+      };
+    }
     return {
       workspaceRoot: scope?.kind === "workspace" ? scope.workspaceRoot : state.workspaceRoot,
       sessionKey: scope?.kind === "session" ? scope.sessionKey : this.ctx.activeBundle().id,
@@ -654,44 +660,6 @@ export class ExtensionUiTabsController {
           ? ""
           : state.git.selectedBranch?.trim() || state.git.branch?.trim() || "",
     };
-  }
-
-  async invokeExtensionViewRequest(
-    request: DesktopExtensionViewRequest & { windowId: string },
-  ): Promise<unknown> {
-    await this.ctx.ensureInitialized(undefined, { fastPath: true });
-    const pending = this.pendingExtensionUiState;
-    if (
-      !pending ||
-      pending.requestId !== request.requestId ||
-      pending.extensionId !== request.extensionId ||
-      pending.viewId !== request.viewId
-    ) {
-      throw new Error("Extension view identity does not match a live instance.");
-    }
-    if (!(await this.bridge.resolveExtensionViewFile(request.extensionId, request.viewId))) {
-      throw new Error("The extension view is unavailable.");
-    }
-    const host = requireDesktopExtensionHostAdapter().forExtension(
-      request.extensionId,
-      request.windowId,
-    );
-    if (request.method === "host.openExternal") {
-      const url = (request.params as { url?: unknown } | undefined)?.url;
-      if (typeof url !== "string") throw new Error("A URL is required.");
-      return host.openExternal(url);
-    }
-    return this.runExtensionPageRequest(request.windowId, request.requestId, () =>
-      this.ctx.extensions.callDaemonExtensionRpc("host.invokeExtensionViewRequest", {
-        windowId: request.windowId,
-        extensionId: request.extensionId,
-        viewId: request.viewId,
-        requestId: request.requestId,
-        method: request.method,
-        ...(request.params !== undefined ? { params: request.params } : {}),
-        context: this.extensionPageContext(),
-      }),
-    );
   }
 
   async openExtensionLink(
@@ -706,6 +674,15 @@ export class ExtensionUiTabsController {
       ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
       windowId: request.windowId,
     });
+  }
+
+  emitExtensionPageEvent(extensionId: string, event: string, params?: unknown): void {
+    if (params !== undefined) {
+      assertHostExtensionJsonValue(params, "event.params");
+    }
+    for (const listener of this.extensionPageEventListeners) {
+      listener({ kind: "page", extensionId, event, ...(params !== undefined ? { params } : {}) });
+    }
   }
 
   emitExtensionTabEvent(request: {
@@ -732,7 +709,8 @@ export class ExtensionUiTabsController {
         if (!tab || tab.kind !== "extension" || tab.extensionId !== request.extensionId) {
           throw new Error("Extension tab event target is not owned by the caller.");
         }
-        const event: DesktopExtensionTabEvent = {
+        const event: DesktopExtensionPageEvent = {
+          kind: "tab",
           windowId: request.windowId,
           extensionId: tab.extensionId,
           contributionId: tab.contributionId,
@@ -741,7 +719,7 @@ export class ExtensionUiTabsController {
           event: eventName,
           ...(request.params === undefined ? {} : { params: request.params }),
         };
-        for (const listener of this.extensionTabEventListeners) {
+        for (const listener of this.extensionPageEventListeners) {
           listener(event);
         }
       })
@@ -750,9 +728,9 @@ export class ExtensionUiTabsController {
       });
   }
 
-  subscribeExtensionTabEvents(listener: (event: DesktopExtensionTabEvent) => void): () => void {
-    this.extensionTabEventListeners.add(listener);
-    return () => this.extensionTabEventListeners.delete(listener);
+  subscribeExtensionPageEvents(listener: (event: DesktopExtensionPageEvent) => void): () => void {
+    this.extensionPageEventListeners.add(listener);
+    return () => this.extensionPageEventListeners.delete(listener);
   }
 
   async resolveExtensionWebViewOwner(request: {

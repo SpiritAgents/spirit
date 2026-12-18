@@ -491,8 +491,8 @@ export class SessionsController {
     return setSessionPinnedCommand(this.sessionPinContext(), sessionId, pinned);
   }
 
-  /** Shows what an automation run stored in a session this host has loaded without a runtime. */
-  async reloadAutomationSession(sessionId: string): Promise<void> {
+  /** Shows what a background turn stored in a session this host has loaded without a runtime. */
+  async reloadBackgroundSession(sessionId: string): Promise<void> {
     const bundle = this.ctx.sessionRegistry.get(sessionId);
     if (!bundle || bundle.runtime) {
       return;

@@ -27,9 +27,8 @@ export function setDesktopNotificationAdapter() {}
 export function setDesktopMcpAppSandboxUrlProvider() {}
 const subscribe = () => () => {};
 export {
-  subscribe as subscribeDesktopExtensionTabEvents,
+  subscribe as subscribeDesktopExtensionPageEvents,
   subscribe as subscribeDesktopExtensionWebViewEvents,
-  subscribe as subscribeDesktopAutomationsUpdates,
   subscribe as subscribeDesktopDreamUpdates,
   subscribe as subscribeDesktopSessionListUpdates,
   subscribe as subscribeDesktopTasksUpdates,

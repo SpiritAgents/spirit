@@ -3,6 +3,7 @@ import { clipboard, contextBridge, ipcRenderer, webFrame, webUtils } from "elect
 import type { CommandPayloads } from "@spiritagent/api/command-payloads";
 import type { HostCommandName } from "@spiritagent/api/commands";
 import type {
+  DesktopNotificationTarget,
   DesktopPlatform,
   EditCommand,
   EditCommandState,
@@ -166,12 +167,24 @@ function parseOpenUrlPayload(value: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
-function parseAutomationNotificationPayload(value: unknown): { automationId: string } | null {
-  if (!value || typeof value !== "object") {
-    return null;
+function parseNotificationTarget(value: unknown): DesktopNotificationTarget | null {
+  if (!value || typeof value !== "object") return null;
+  const { kind, sessionId, extensionId, contributionId, route } = value as Record<string, unknown>;
+  if (kind === "session") {
+    return typeof sessionId === "string" && sessionId.trim()
+      ? { kind, sessionId: sessionId.trim() }
+      : null;
   }
-  const automationId = (value as { automationId?: unknown }).automationId;
-  return typeof automationId === "string" ? { automationId } : null;
+  if (
+    kind !== "page" ||
+    typeof extensionId !== "string" ||
+    !extensionId.trim() ||
+    typeof contributionId !== "string" ||
+    !contributionId.trim() ||
+    (route !== undefined && typeof route !== "string")
+  )
+    return null;
+  return { kind, extensionId, contributionId, ...(route !== undefined ? { route } : {}) };
 }
 
 function isUiLayoutZoomAction(value: unknown): value is UiLayoutZoomAction {
@@ -188,9 +201,9 @@ const subscribeNewSession = createBufferedSignalChannel("desktop:new-session");
 const subscribeOpenSettings = createBufferedSignalChannel("desktop:open-settings");
 const subscribeNotifyRefresh = createBufferedSignalChannel("desktop:notify-refresh");
 const subscribeOpenUrl = createBufferedParsedChannel("desktop:open-url", parseOpenUrlPayload);
-const subscribeAutomationNotification = createBufferedParsedChannel(
-  "desktop:automation-notification",
-  parseAutomationNotificationPayload,
+const subscribeNotificationOpen = createBufferedParsedChannel(
+  "desktop:notification-open",
+  parseNotificationTarget,
 );
 const subscribeUiLayoutZoom = createBufferedValueChannel(
   "desktop:ui-layout-zoom",
@@ -248,10 +261,6 @@ const REQUEST_WRAPPED_COMMANDS = [
   "reorderQueuedUserTurn",
   "sendQueuedUserTurnNow",
   "removeQueuedUserTurn",
-  "resolveAutomationTriggerMenu",
-  "cancelAutomationTriggerMenu",
-  "validateAutomationTrigger",
-  "createAutomation",
   "replyPendingApproval",
   "replyPendingQuestions",
   "replyWorkspaceCapabilityTrust",
@@ -283,7 +292,6 @@ const VOID_COMMANDS = [
   "pushGitBranch",
   "refreshGitSnapshot",
   "listDreamsOverview",
-  "listAutomations",
   "listTaskMenuItems",
   "consumeFolderOpenTaskTriggers",
   "resetSession",
@@ -299,9 +307,8 @@ const DIRECT_PAYLOAD_COMMANDS = [
   "checkoutGitBranch",
   "poll",
   "syncWorkspaceToolTabs",
-  "invokeExtensionViewRequest",
+  "invokeExtensionPageRequest",
   "openExtensionLink",
-  "invokeExtensionTabRequest",
   "setExtensionTabChrome",
 ] as const satisfies readonly DirectPayloadCommand[];
 
@@ -366,18 +373,6 @@ const spiritDesktopApi = {
   },
   setSubagentViewerTarget(parentToolCallId) {
     return invokeDesktopCommand("setSubagentViewerTarget", { parentToolCallId });
-  },
-  getAutomation(automationId) {
-    return invokeDesktopCommand("getAutomation", { automationId });
-  },
-  updateAutomation(automationId, patch) {
-    return invokeDesktopCommand("updateAutomation", { automationId, patch });
-  },
-  deleteAutomation(automationId) {
-    return invokeDesktopCommand("deleteAutomation", { automationId });
-  },
-  setAutomationEnabled(automationId, enabled) {
-    return invokeDesktopCommand("setAutomationEnabled", { automationId, enabled });
   },
   resolveTaskForRun(key) {
     return invokeDesktopCommand("resolveTaskForRun", { key });
@@ -448,14 +443,11 @@ const spiritDesktopApi = {
   dreamSubscribe(callback) {
     return subscribeIpcChannel("desktop:dream-updated", callback);
   },
-  automationsSubscribe(callback) {
-    return subscribeIpcChannel("desktop:automations-updated", callback);
-  },
   subscribeExtensionWebViewEvents(callback) {
     return subscribeIpcChannel("desktop:extension-web-view-event", callback);
   },
-  subscribeExtensionTabEvents(callback) {
-    return subscribeIpcChannel("desktop:extension-tab-event", callback);
+  subscribeExtensionPageEvents(callback) {
+    return subscribeIpcChannel("desktop:extension-page-event", callback);
   },
   subscribeWorkspaceToolTabsUpdates(callback) {
     return subscribeIpcChannel("desktop:workspace-tool-tabs-updated", callback);
@@ -582,7 +574,7 @@ const spiritDesktopApi = {
     });
   },
   subscribeNotifyRefresh,
-  subscribeAutomationNotification,
+  subscribeNotificationOpen,
   subscribeNewSession,
   subscribeOpenSettings,
   subscribeUiLayoutZoom,

@@ -1,8 +1,11 @@
 import { Compose } from "@spiritagent/icons/compose";
 import { Gear } from "@spiritagent/icons/gear";
-import { Blocks, Clock } from "lucide-react";
+import { Blocks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { ExtensionTabIcon } from "@/components/extension-tab-icon";
+import { extensionPageKey } from "@/lib/extension-navigation";
+import type { ThreadSidebarProps } from "./types";
 import { SettingsShortcutKbd } from "@/components/layout/desktop-shortcut-kbds";
 import { Button } from "@spiritagent/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
@@ -29,10 +32,11 @@ type SessionsSidebarHeaderProps = {
   disabled?: boolean;
   newThreadBusy: boolean;
   newThreadNavActive: boolean;
-  automationsActive: boolean;
+  activeExtensionPage?: ThreadSidebarProps["activeExtensionPage"];
   marketplaceActive: boolean;
   onNewThread: () => void;
-  onOpenAutomations?: () => void;
+  extensionPages: NonNullable<ThreadSidebarProps["extensionPages"]>;
+  onOpenExtensionPage?: ThreadSidebarProps["onOpenExtensionPage"];
   onOpenMarketplace?: () => void;
 };
 
@@ -42,10 +46,11 @@ export function SessionsSidebarHeader({
   disabled,
   newThreadBusy,
   newThreadNavActive,
-  automationsActive,
+  activeExtensionPage,
   marketplaceActive,
   onNewThread,
-  onOpenAutomations,
+  extensionPages,
+  onOpenExtensionPage,
   onOpenMarketplace,
 }: SessionsSidebarHeaderProps) {
   const { t } = useTranslation();
@@ -56,7 +61,7 @@ export function SessionsSidebarHeader({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1.5 pb-1.5 px-1.5 pt-2.5",
+        "flex min-h-0 max-h-1/2 flex-col gap-1.5 overflow-y-auto px-1.5 pt-2.5 pb-1.5 *:shrink-0",
         narrow && "shrink-0 items-center",
       )}
     >
@@ -96,29 +101,39 @@ export function SessionsSidebarHeader({
           </span>
         )}
       </Button>
-      {onOpenAutomations ? (
-        <Button
-          type="button"
-          variant={sidebarNavButtonVariant(translucency, automationsActive)}
-          size={narrow ? "icon" : "sm"}
-          title={narrow ? t("threadSidebar.automations") : undefined}
-          aria-current={automationsActive ? "page" : undefined}
-          className={cn(
-            "text-xs",
-            sidebarItemDefaultTextClass,
-            sidebarInteractionMotionClass,
-            automationsActive
-              ? sidebarItemSelectedClass(translucency)
-              : sidebarItemHoverClass(translucency),
-            narrow ? "size-8 shrink-0" : "h-8 w-full justify-start gap-2",
-          )}
-          disabled={disabled}
-          onClick={onOpenAutomations}
-        >
-          <Clock className="size-3.5" aria-hidden strokeWidth={1.75} />
-          <span className={cn(narrow && "sr-only")}>{t("threadSidebar.automations")}</span>
-        </Button>
-      ) : null}
+      {onOpenExtensionPage &&
+        extensionPages.map((page) => {
+          const key = extensionPageKey(page);
+          const active = activeExtensionPage && extensionPageKey(activeExtensionPage) === key;
+          return (
+            <Button
+              key={key}
+              type="button"
+              variant={sidebarNavButtonVariant(translucency, active)}
+              size={narrow ? "icon" : "sm"}
+              title={narrow ? page.name : undefined}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "shrink-0 text-xs",
+                sidebarItemDefaultTextClass,
+                sidebarInteractionMotionClass,
+                active
+                  ? sidebarItemSelectedClass(translucency)
+                  : sidebarItemHoverClass(translucency),
+                narrow ? "size-8" : "h-8 w-full justify-start gap-2",
+              )}
+              disabled={disabled}
+              onClick={() => onOpenExtensionPage(page)}
+            >
+              <ExtensionTabIcon
+                extensionId={page.extensionId}
+                icon={page.icon}
+                className="size-3.5"
+              />
+              <span className={narrow ? "sr-only" : "truncate"}>{page.name}</span>
+            </Button>
+          );
+        })}
       <Button
         type="button"
         variant={sidebarNavButtonVariant(translucency, marketplaceActive)}

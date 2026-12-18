@@ -268,20 +268,6 @@ export function useLiveUpdates({
     };
   }, [api]);
 
-  const onAutomationsUpdate = useEffectEvent((next: DesktopSnapshot) => {
-    applySnapshot(next);
-    void refreshSessions();
-  });
-
-  useEffect(() => {
-    if (!api) {
-      return;
-    }
-    return api.subscribeAutomationsUpdates((next) => {
-      onAutomationsUpdate(next);
-    });
-  }, [api]);
-
   const beginLocaleSwitchInFlight = useEffectEvent(() => {
     localeSwitchInFlightRef.current += 1;
   });

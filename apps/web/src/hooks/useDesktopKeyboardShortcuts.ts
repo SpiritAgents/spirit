@@ -14,6 +14,7 @@ import {
   isModShortcutPressed,
 } from "@/lib/desktop-shell";
 import {
+  hasOpenDialogInDocument,
   isNativeMenuShortcutOwnerPlatform,
   parseModDigitIndex,
   resolveModBackslashSplitShortcutAction,
@@ -102,6 +103,51 @@ export function useDesktopKeyboardShortcuts({
     useWorkspaceToolsChromeActions();
   const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
 
+  // Only these global actions may cross a page boundary. Never replay a
+  // KeyboardEvent from a sandbox into the document or conversation commands.
+  function runGlobalShortcut(action: unknown): boolean {
+    if (typeof action === "number" && Number.isInteger(action) && action >= 1 && action <= 9) {
+      const session = resolveVisibleSidebarSessionsForDigitShortcut()[action - 1];
+      if (!session) return false;
+      handleSelectSession(session.sessionId);
+      return true;
+    }
+    switch (action) {
+      case "toggle-sidebar":
+        threadSidebarChromeApiRef.current?.toggle();
+        return true;
+      case "action-picker":
+        setActionPickerOpen(true);
+        return true;
+      case "file-picker":
+        setFilePickerOpen(true);
+        return true;
+      case "back":
+        return handleGoBack();
+      case "forward":
+        return handleGoForward();
+    }
+    if (isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) return false;
+    switch (action) {
+      case "new-session":
+        handleNewThread();
+        return true;
+      case "open-settings":
+        handleOpenSettings();
+        return true;
+      case "zoom-in":
+      case "zoom-out":
+      case "zoom-reset":
+        applyUiLayoutZoomAction(
+          action === "zoom-in" ? "in" : action === "zoom-out" ? "out" : "reset",
+          uiLayoutScaleApi,
+        );
+        return true;
+      default:
+        return false;
+    }
+  }
+
   // Capture-phase shortcuts:
   // - Cmd/Ctrl+B must run in capture because Lexical's $handleKeyDown preventDefaults exact
   //   Mod+B (bold) on the editor root before any window bubble listener can toggle.
@@ -114,7 +160,11 @@ export function useDesktopKeyboardShortcuts({
 
     if (!event.altKey && isModShortcutPressed(event) && event.key.toLowerCase() === "b") {
       const backgroundTarget = moveBackgroundShortcutTargetRef?.current;
-      if (backgroundTarget?.eligible && backgroundTarget.toolCallId) {
+      if (
+        activeSurfaceRef.current === "conversation" &&
+        backgroundTarget?.eligible &&
+        backgroundTarget.toolCallId
+      ) {
         event.preventDefault();
         event.stopPropagation();
         void runtime.moveToBackground(backgroundTarget.toolCallId);
@@ -122,7 +172,7 @@ export function useDesktopKeyboardShortcuts({
       }
       event.preventDefault();
       event.stopPropagation();
-      threadSidebarChromeApiRef.current?.toggle();
+      runGlobalShortcut("toggle-sidebar");
       return;
     }
 
@@ -251,7 +301,7 @@ export function useDesktopKeyboardShortcuts({
       });
       if (newSessionAction) {
         event.preventDefault();
-        handleNewThread();
+        runGlobalShortcut(newSessionAction);
         return;
       }
 
@@ -268,7 +318,7 @@ export function useDesktopKeyboardShortcuts({
       );
       if (settingsAction) {
         event.preventDefault();
-        handleOpenSettings();
+        runGlobalShortcut(settingsAction);
         return;
       }
     }
@@ -284,11 +334,7 @@ export function useDesktopKeyboardShortcuts({
     });
     if (historyAction) {
       event.preventDefault();
-      if (historyAction === "back") {
-        handleGoBack();
-        return;
-      }
-      handleGoForward();
+      runGlobalShortcut(historyAction);
       return;
     }
 
@@ -310,11 +356,7 @@ export function useDesktopKeyboardShortcuts({
     });
     if (pickerAction) {
       event.preventDefault();
-      if (pickerAction === "action-picker") {
-        setActionPickerOpen(true);
-        return;
-      }
-      setFilePickerOpen(true);
+      runGlobalShortcut(pickerAction);
       return;
     }
 
@@ -347,12 +389,7 @@ export function useDesktopKeyboardShortcuts({
       event.preventDefault();
       return;
     }
-    const session = resolveVisibleSidebarSessionsForDigitShortcut()[index - 1];
-    if (!session) {
-      return;
-    }
-    handleSelectSession(session.sessionId);
-    event.preventDefault();
+    if (runGlobalShortcut(index)) event.preventDefault();
   });
 
   const onElectronNewSession = useEffectEvent(() => {
@@ -406,4 +443,10 @@ export function useDesktopKeyboardShortcuts({
       unsubscribeUiLayoutZoom();
     };
   }, [disabled]);
+
+  return (action: unknown) => {
+    if (disabled || activeSurfaceRef.current !== "extension-page" || hasOpenDialogInDocument())
+      return;
+    runGlobalShortcut(action);
+  };
 }

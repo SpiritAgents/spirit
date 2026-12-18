@@ -2,26 +2,35 @@
 
 import { StrictMode, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
-import type { TFunction } from "i18next";
 import { describe, expect, test, vi } from "vitest";
 
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
+import type { DesktopNotificationTarget } from "@spiritagent/api/desktop-bridge";
 import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
-const t = ((key: string) => key) as unknown as TFunction;
+const page = { extensionId: "demo/notes", contributionId: "notes" };
+const noteExtension = {
+  id: page.extensionId,
+  displayName: "Notes",
+  enabled: true,
+  version: "1.0.0",
+  supportedHosts: ["desktop"],
+  desktopPages: [
+    {
+      id: page.contributionId,
+      name: "Notes",
+      path: "notes.html",
+      icon: { type: "spirit", name: "file" },
+    },
+  ],
+} satisfies DesktopSnapshot["extensionsList"][number];
 
 function makeSnapshot(
   sessionId: string,
   options?: {
     hasMessages?: boolean;
-    automations?: Array<{ id: string }>;
-    extensionsList?: Array<{
-      id: string;
-      displayName: string;
-      enabled: boolean;
-      desktopSettingsPage?: { title?: string };
-    }>;
+    extensionsList?: DesktopSnapshot["extensionsList"];
   },
 ): DesktopSnapshot {
   const hasMessages = options?.hasMessages ?? true;
@@ -30,8 +39,7 @@ function makeSnapshot(
     conversation: {
       messages: hasMessages ? ([{ id: "m1", role: "user", text: "hi" }] as never[]) : [],
     },
-    automationsList: (options?.automations ?? []) as never[],
-    extensionsList: (options?.extensionsList ?? []) as never[],
+    extensionsList: options?.extensionsList ?? [noteExtension],
     workspaceBinding: "project",
     workspaceRoot: "/workspace",
   } as unknown as DesktopSnapshot;
@@ -49,7 +57,60 @@ function makeRuntime(overrides?: Partial<DesktopRuntime>): DesktopRuntime {
   } as unknown as DesktopRuntime;
 }
 
+function renderPageNavigation(runtime: DesktopRuntime, initialSnapshot: DesktopSnapshot | null) {
+  return renderHook(
+    (snapshot: DesktopSnapshot | null) =>
+      useAppSurfaceNavigation({
+        runtime,
+        snapshot,
+        sessionMessages: snapshot?.conversation.messages ?? [],
+        subagentViewActive: false,
+        compactionDemoActive: false,
+        longConversationListDemoActive: false,
+        approvalPreviewDemoActive: false,
+        toolCardPreviewDemoActive: false,
+        newThreadBusy: false,
+      }),
+    { initialProps: initialSnapshot },
+  );
+}
+
 describe("useAppSurfaceNavigation history", () => {
+  test("notification clicks enter the requested page or session once the renderer is ready", async () => {
+    const runtime = makeRuntime();
+    let open: ((target: DesktopNotificationTarget) => void) | undefined;
+    const subscribeNotificationOpen = vi.fn(
+      (listener: (target: DesktopNotificationTarget) => void) => {
+        open = listener;
+        return () => {
+          open = undefined;
+        };
+      },
+    );
+    vi.stubGlobal("spiritDesktop", { subscribeNotificationOpen });
+    try {
+      const { result, rerender, unmount } = renderPageNavigation(runtime, null);
+      expect(subscribeNotificationOpen).not.toHaveBeenCalled();
+      rerender(makeSnapshot("session-a"));
+      act(() => open?.({ kind: "page", ...page, route: "note-1" }));
+      expect(result.current.pageRoute).toBe("note-1");
+      expect(result.current.activeSurface).toBe("extension-page");
+      await act(async () => open?.({ kind: "session", sessionId: "session-b" }));
+      rerender(makeSnapshot("session-b"));
+      expect(result.current.activeSurface).toBe("conversation");
+      act(() => result.current.handleOpenMarketplace());
+      act(() => result.current.handleOpenSettings());
+      act(() => open?.({ kind: "session", sessionId: "session-b" }));
+      expect(result.current.activeSurface).toBe("conversation");
+      expect(runtime.openSession).toHaveBeenCalledExactlyOnceWith("session-b");
+      expect(subscribeNotificationOpen).toHaveBeenCalledOnce();
+      unmount();
+      expect(open).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("records full-granularity page switches and steps back/forward without forcing sidebar open", async () => {
     const openSession = vi.fn(async () => true);
     const openSidebar = vi.fn();
@@ -75,7 +136,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snapshot: currentSnapshot, runtime: currentRuntime } },
     );
@@ -88,18 +148,18 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(false);
     expect(result.current.canGoForward).toBe(false);
 
-    // Navigate: session-a -> automations -> automation-detail -> marketplace -> marketplace detail -> settings(models) -> settings(appearance)
+    // Each route is independently addressable across marketplace and settings visits.
     act(() => {
-      result.current.handleOpenAutomations();
+      result.current.handleOpenExtensionPage(page);
     });
-    expect(result.current.activeSurface).toBe("automations");
+    expect(result.current.activeSurface).toBe("extension-page");
     expect(result.current.canGoBack).toBe(true);
 
     act(() => {
-      result.current.handleOpenAutomationDetail("auto-1");
+      result.current.handleNavigateExtensionPage("note-1");
     });
-    expect(result.current.activeSurface).toBe("automation-detail");
-    expect(result.current.selectedAutomationId).toBe("auto-1");
+    expect(result.current.activeSurface).toBe("extension-page");
+    expect(result.current.pageRoute).toBe("note-1");
 
     act(() => {
       result.current.handleOpenMarketplace();
@@ -147,14 +207,14 @@ describe("useAppSurfaceNavigation history", () => {
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
-    expect(result.current.activeSurface).toBe("automation-detail");
-    expect(result.current.selectedAutomationId).toBe("auto-1");
+    expect(result.current.activeSurface).toBe("extension-page");
+    expect(result.current.pageRoute).toBe("note-1");
 
     act(() => {
       expect(result.current.goBack()).toBe(true);
     });
-    expect(result.current.activeSurface).toBe("automations");
-    expect(result.current.selectedAutomationId).toBeNull();
+    expect(result.current.activeSurface).toBe("extension-page");
+    expect(result.current.pageRoute).toBe("");
 
     act(() => {
       expect(result.current.goBack()).toBe(true);
@@ -169,12 +229,49 @@ describe("useAppSurfaceNavigation history", () => {
       expect(result.current.goForward()).toBe(true);
       expect(result.current.goForward()).toBe(true);
     });
-    expect(result.current.activeSurface).toBe("automation-detail");
-    expect(result.current.selectedAutomationId).toBe("auto-1");
+    expect(result.current.activeSurface).toBe("extension-page");
+    expect(result.current.pageRoute).toBe("note-1");
 
     rerender({ snapshot: currentSnapshot, runtime: currentRuntime });
-    expect(result.current.activeSurface).toBe("automation-detail");
+    expect(result.current.activeSurface).toBe("extension-page");
   });
+
+  test.each([
+    { replace: false, back: false },
+    { replace: true, back: false },
+    { replace: false, back: true },
+    { replace: true, back: true },
+  ])(
+    "returning from page detail supersedes a slow session navigation (replace $replace, back $back)",
+    async ({ replace, back }) => {
+      const pending = Promise.withResolvers<boolean>();
+      const runtime = makeRuntime({ openSession: vi.fn(() => pending.promise) });
+      const { result, rerender } = renderPageNavigation(runtime, makeSnapshot("session-a"));
+      act(() => result.current.handleOpenExtensionPage({ ...page, route: "note-1" }));
+      if (back) {
+        rerender(makeSnapshot("session-b"));
+        act(() => {
+          result.current.goBack();
+        });
+      } else {
+        act(() => result.current.beginSessionNavigation("session-b"));
+      }
+      expect(runtime.openSession).toHaveBeenCalledOnce();
+      act(() => result.current.handleNavigateExtensionPage("", replace));
+      await act(async () => pending.resolve(true));
+      rerender(makeSnapshot(back ? "session-a" : "session-b"));
+      expect(result.current.activeSurface).toBe("extension-page");
+      expect(result.current.pageRoute).toBe("");
+      expect(result.current.canGoBack).toBe(true);
+      expect(result.current.canGoForward).toBe(false);
+      if (!replace) {
+        act(() => {
+          result.current.goBack();
+        });
+        expect(result.current.pageRoute).toBe("note-1");
+      }
+    },
+  );
 
   test("preserves forward history when traversing back to another session asynchronously", async () => {
     let resolveOpen: ((opened: boolean) => void) | null = null;
@@ -205,7 +302,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -263,7 +359,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -303,7 +398,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: emptySnapshot } },
     );
@@ -338,7 +432,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: emptySnapshot } },
     );
@@ -387,7 +480,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -464,7 +556,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -558,7 +649,6 @@ describe("useAppSurfaceNavigation history", () => {
         approvalPreviewDemoActive: false,
         toolCardPreviewDemoActive: false,
         newThreadBusy: false,
-        t,
       }),
     );
 
@@ -602,7 +692,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -673,7 +762,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -742,7 +830,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -775,11 +862,17 @@ describe("useAppSurfaceNavigation history", () => {
       await Promise.resolve();
     });
     expect(result.current.composerFocusRequestId).toBe(3);
+
+    act(() => result.current.handleOpenExtensionPage(page));
+    await act(async () => result.current.handleNewThreadWithDraft("Summarize these notes"));
+    expect(resetSession).toHaveBeenLastCalledWith({ composerSeed: "Summarize these notes" });
+    expect(result.current.activeSurface).toBe("conversation");
+    expect(result.current.composerFocusRequestId).toBe(4);
   });
 
-  test("prunes deleted sessions and automations synchronously without a stale intermediate commit", async () => {
+  test("prunes deleted sessions and uninstalled pages synchronously without a stale intermediate commit", async () => {
     const openSession = vi.fn(async () => true);
-    let snapshot = makeSnapshot("session-a", { automations: [{ id: "auto-1" }] });
+    let snapshot = makeSnapshot("session-a");
     let runtime = makeRuntime({
       openSession,
       sessions: [
@@ -788,9 +881,9 @@ describe("useAppSurfaceNavigation history", () => {
       ],
     });
     const observedCanGoBackAfterSessionDelete: boolean[] = [];
-    const observedCanGoForwardAfterAutomationDelete: boolean[] = [];
+    const observedCanGoForwardAfterPageRemoval: boolean[] = [];
     let recordingSessionDelete = false;
-    let recordingAutomationDelete = false;
+    let recordingPageRemoval = false;
 
     const { result, rerender } = renderHook(
       ({ snap, rt }: { snap: DesktopSnapshot; rt: DesktopRuntime }) => {
@@ -805,13 +898,12 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         });
         if (recordingSessionDelete) {
           observedCanGoBackAfterSessionDelete.push(nav.canGoBack);
         }
-        if (recordingAutomationDelete) {
-          observedCanGoForwardAfterAutomationDelete.push(nav.canGoForward);
+        if (recordingPageRemoval) {
+          observedCanGoForwardAfterPageRemoval.push(nav.canGoForward);
         }
         return nav;
       },
@@ -821,7 +913,7 @@ describe("useAppSurfaceNavigation history", () => {
     act(() => {
       result.current.beginSessionNavigation("session-b");
     });
-    snapshot = makeSnapshot("session-b", { automations: [{ id: "auto-1" }] });
+    snapshot = makeSnapshot("session-b");
     await act(async () => {
       await Promise.resolve();
     });
@@ -840,25 +932,90 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.canGoBack).toBe(false);
     expect(observedCanGoBackAfterSessionDelete.at(-1)).toBe(false);
 
-    // Navigate to automations -> automation-detail("auto-1"), then go back so "auto-1" is in forward history.
+    act(() => result.current.handleOpenExtensionPage(page));
+    act(() => result.current.handleNavigateExtensionPage("note-1"));
     act(() => {
-      result.current.handleOpenAutomations();
-      result.current.handleOpenAutomationDetail("auto-1");
       result.current.goBack();
     });
-    expect(result.current.activeSurface).toBe("automations");
+    expect(result.current.activeSurface).toBe("extension-page");
     expect(result.current.canGoForward).toBe(true);
 
-    snapshot = makeSnapshot("session-b", { automations: [{ id: "auto-1" }] });
+    snapshot = makeSnapshot("session-b");
     rerender({ snap: snapshot, rt: runtime });
     expect(result.current.canGoForward).toBe(true);
 
-    recordingAutomationDelete = true;
-    snapshot = makeSnapshot("session-b", { automations: [] });
+    recordingPageRemoval = true;
+    snapshot = { ...makeSnapshot("session-b", { extensionsList: [] }), extensionsLoading: true };
     rerender({ snap: snapshot, rt: runtime });
-    recordingAutomationDelete = false;
+    recordingPageRemoval = false;
     expect(result.current.canGoForward).toBe(false);
-    expect(observedCanGoForwardAfterAutomationDelete.at(-1)).toBe(false);
+    expect(observedCanGoForwardAfterPageRemoval.at(-1)).toBe(false);
+    expect(result.current.activeSurface).toBe("conversation");
+    expect(result.current.extensionPages).toHaveLength(0);
+    expect(result.current.canGoBack).toBe(false);
+
+    rerender({ snap: makeSnapshot("session-b"), rt: runtime });
+    expect(result.current.extensionPages).toHaveLength(1);
+    expect(result.current.activeSurface).toBe("conversation");
+  });
+
+  test("keeps deleted routes and disabled pages out of history across owners and cold starts", () => {
+    const runtime = makeRuntime();
+    const other = { ...noteExtension, id: "demo/other" };
+    const loaded = makeSnapshot("session-a", { extensionsList: [noteExtension, other] });
+    const loading: DesktopSnapshot = { ...loaded, extensionsList: [], extensionsLoading: true };
+    const { result, rerender } = renderHook(
+      (snapshot: DesktopSnapshot) =>
+        useAppSurfaceNavigation({
+          runtime,
+          // Streaming snapshots can carry fresh arrays with the same enabled pages.
+          snapshot: { ...snapshot, extensionsList: [...snapshot.extensionsList] },
+          sessionMessages: snapshot.conversation.messages,
+          subagentViewActive: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          newThreadBusy: false,
+        }),
+      { initialProps: loading },
+    );
+    act(() => result.current.handleOpenExtensionPage({ ...page, route: "note-1" }));
+    rerender({ ...loaded, extensionsLoading: true });
+    expect(result.current.activePage?.extensionId).toBe(page.extensionId);
+    expect(result.current.pageRoute).toBe("note-1");
+    act(() =>
+      result.current.handleOpenExtensionPage({ ...page, extensionId: other.id, route: "note-1" }),
+    );
+    act(() => result.current.handleNavigateExtensionPage("note-2", true));
+    act(() => result.current.handleForgetExtensionPageRoute("note-2"));
+    expect(result.current.pageRoute).toBe("");
+    act(() => {
+      result.current.goBack();
+    });
+    expect(result.current.activePage?.extensionId).toBe(page.extensionId);
+    expect(result.current.pageRoute).toBe("note-1");
+    act(() => result.current.handleOpenSettings());
+    rerender({
+      ...makeSnapshot("session-a", {
+        extensionsList: [{ ...noteExtension, enabled: false }, other],
+      }),
+      extensionsLoading: true,
+    });
+    expect(result.current.extensionPages.map((item) => item.extensionId)).toEqual([other.id]);
+    act(() => result.current.handleCloseSettings());
+    act(() => result.current.handleOpenExtensionPage(page));
+    expect(result.current.activeSurface).toBe("conversation");
+    rerender(loaded);
+    expect(result.current.activeSurface).toBe("conversation");
+    act(() => {
+      result.current.goBack();
+    });
+    expect(result.current.activeSurface).toBe("settings");
+    act(() => {
+      result.current.goBack();
+    });
+    expect(result.current.activeSurface).toBe("conversation");
   });
 
   test("promotes draft session in place and pushes external switches cleanly under StrictMode", () => {
@@ -884,7 +1041,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       {
         initialProps: { snap: makeSnapshot("draft-1", { hasMessages: false }) },
@@ -932,7 +1088,6 @@ describe("useAppSurfaceNavigation history", () => {
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
           newThreadBusy: false,
-          t,
         }),
       );
 

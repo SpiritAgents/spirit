@@ -67,7 +67,7 @@ test("trusted activation arms folderOpen tasks and consumption clears them", asy
     ]);
     await trustPermanently(workspaceRoot, spiritDataDir);
 
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     assert.equal(service.controllers.conversation.pendingWorkspaceCapabilityTrust(), undefined);
     const key = `${path.join(workspaceRoot, ".spirit", "tasks.json")}#on-open`;
     assert.deepEqual(await service.consumeFolderOpenTaskTriggers(), [key]);
@@ -80,14 +80,14 @@ test("untrusted workspace arms nothing until the prompt is allowed (deferred fol
   await withService(async ({ service, workspaceRoot }) => {
     await writeSpiritTasks(workspaceRoot, [FOLDER_OPEN_TASK]);
 
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     await flushPromptQueue();
     assert.deepEqual(await service.consumeFolderOpenTaskTriggers(), []);
     const pending = service.controllers.conversation.pendingWorkspaceCapabilityTrust();
     assert.ok(pending);
     assert.equal(pending.tasks.items.length, 1);
 
-    await service.controllers.automationsTasks.applyTasksCapabilityTrustDecision(
+    await service.controllers.tasks.applyTasksCapabilityTrustDecision(
       { workspaceRoot, contentHash: pending.tasks.contentHash },
       "allowOnce",
     );
@@ -100,11 +100,11 @@ test("untrusted workspace arms nothing until the prompt is allowed (deferred fol
 test("deny never arms, including after refresh cycles", async () => {
   await withService(async ({ service, workspaceRoot }) => {
     await writeSpiritTasks(workspaceRoot, [FOLDER_OPEN_TASK]);
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     await flushPromptQueue();
     const pending = service.controllers.conversation.pendingWorkspaceCapabilityTrust();
     assert.ok(pending);
-    await service.controllers.automationsTasks.applyTasksCapabilityTrustDecision(
+    await service.controllers.tasks.applyTasksCapabilityTrustDecision(
       { workspaceRoot, contentHash: pending.tasks.contentHash },
       "deny",
     );
@@ -120,7 +120,7 @@ test("watcher refreshes never re-arm, and same-root re-adopt does not double-fir
     await writeSpiritTasks(workspaceRoot, [FOLDER_OPEN_TASK]);
     await trustPermanently(workspaceRoot, spiritDataDir);
 
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     assert.equal((await service.consumeFolderOpenTaskTriggers()).length, 1);
 
     // Watcher-driven refresh after the round is consumed: no re-arm.
@@ -133,7 +133,7 @@ test("watcher refreshes never re-arm, and same-root re-adopt does not double-fir
     assert.deepEqual(await service.consumeFolderOpenTaskTriggers(), []);
 
     // Re-adopting the same root within the stay does not re-arm.
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     assert.deepEqual(await service.consumeFolderOpenTaskTriggers(), []);
   });
 });
@@ -142,7 +142,7 @@ test("adopting a different root starts a new round", async () => {
   await withService(async ({ service, workspaceRoot, spiritDataDir }) => {
     await writeSpiritTasks(workspaceRoot, [FOLDER_OPEN_TASK]);
     await trustPermanently(workspaceRoot, spiritDataDir);
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     assert.equal((await service.consumeFolderOpenTaskTriggers()).length, 1);
 
     const otherRoot = await mkdtemp(path.join(tmpdir(), "spirit-tasks-fopen-other-"));
@@ -157,7 +157,7 @@ test("adopting a different root starts a new round", async () => {
         ),
       );
       service.state = { workspaceRoot: otherRoot };
-      await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+      await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
       assert.equal((await service.consumeFolderOpenTaskTriggers()).length, 1);
     } finally {
       await rm(otherRoot, { recursive: true, force: true });
@@ -172,7 +172,7 @@ test("user-level folderOpen tasks arm without any workspace file", async () => {
       JSON.stringify({ schemaVersion: 1, tasks: [FOLDER_OPEN_TASK] }),
       "utf8",
     );
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("adopt");
     const keys = await service.consumeFolderOpenTaskTriggers();
     assert.equal(keys.length, 1);
     assert.ok(keys[0].endsWith("#on-open"));

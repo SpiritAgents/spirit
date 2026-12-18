@@ -9,6 +9,13 @@ import type { WorkbenchServiceContext } from "./service/service-context.js";
 function createControllerFixture() {
   const opened: string[] = [];
   const rpcCalls: Array<{ method: string; params: unknown }> = [];
+  const foreground = { id: "session-1", workspaceRoot: "/tmp/workspace" };
+  const background = {
+    id: "session-2",
+    workspaceRoot: "/tmp/other",
+    workspaceBinding: "project",
+    scopedGit: { branch: "other" },
+  };
   const tab = {
     kind: "extension" as const,
     id: "tab",
@@ -24,7 +31,10 @@ function createControllerFixture() {
       workspaceRoot: "/tmp/workspace",
       git: { branch: "main" },
     }),
-    activeBundle: () => ({ id: "session-1" }),
+    activeBundle: () => foreground,
+    sessionRegistry: {
+      get: (id: string) => [foreground, background].find((bundle) => bundle.id === id),
+    },
     extensions: {
       listInstalledExtensionsMetadata: async () => [
         {
@@ -44,6 +54,12 @@ function createControllerFixture() {
         if (method === "host.openExtensionLink") {
           return true;
         }
+        if (
+          method === "host.invokeExtensionPageRequest" &&
+          (params as { method: string }).method === "notes.list"
+        ) {
+          return (params as { context: unknown }).context;
+        }
         return assert.fail("Host external links must not enter the extension backend");
       },
     },
@@ -53,7 +69,12 @@ function createControllerFixture() {
   } as unknown as WorkbenchServiceContext;
 
   const controller = new ExtensionUiTabsController(ctx, {
-    resolveExtensionViewFile: async () => null,
+    resolveExtensionUiAsset: async (request) =>
+      request.kind === "page" &&
+      request.extensionId === tab.extensionId &&
+      request.id === "overview"
+        ? { filePath: "/extensions/demo.html", extensionRoot: "/extensions" }
+        : null,
     enableWebExtensionHostCapabilities: () => {},
   });
   (
@@ -77,6 +98,7 @@ function createControllerFixture() {
   } as never);
 
   const request = {
+    kind: "tab" as const,
     windowId: "window",
     extensionId: tab.extensionId,
     contributionId: tab.contributionId,
@@ -91,22 +113,64 @@ test("only a live tab with a valid URL can invoke the host opener", async () => 
   const { controller, request, opened } = createControllerFixture();
   try {
     await assert.rejects(
-      controller.invokeExtensionTabRequest({
+      controller.invokeExtensionPageRequest({
         ...request,
         instanceId: "forged",
       }),
       /identity/,
     );
     await assert.rejects(
-      controller.invokeExtensionTabRequest({
+      controller.invokeExtensionPageRequest({
         ...request,
         params: { url: 12 },
       }),
       /URL/,
     );
     assert.deepEqual(opened, []);
-    await controller.invokeExtensionTabRequest(request);
+    await controller.invokeExtensionPageRequest(request);
     assert.deepEqual(opened, [request.params.url]);
+  } finally {
+    setDesktopExtensionHostAdapter(undefined);
+  }
+});
+
+test("sidebar pages may open links only for a currently available contribution", async () => {
+  const { controller, request, opened } = createControllerFixture();
+  try {
+    await assert.rejects(
+      controller.invokeExtensionPageRequest({ ...request, kind: "page" }),
+      /unavailable/,
+    );
+    await controller.invokeExtensionPageRequest({
+      ...request,
+      kind: "page",
+      contributionId: "overview",
+    });
+    assert.deepEqual(opened, [request.params.url]);
+  } finally {
+    setDesktopExtensionHostAdapter(undefined);
+  }
+});
+
+test("sidebar page RPC follows each Web viewer without changing the desktop foreground", async () => {
+  const { controller, request } = createControllerFixture();
+  try {
+    const page = {
+      ...request,
+      kind: "page" as const,
+      contributionId: "overview",
+      method: "notes.list",
+      params: { sessionId: "session-1" },
+    };
+    const view = (viewingSessionId: string) =>
+      controller.invokeExtensionPageRequest({ ...page, windowId: "web", viewingSessionId });
+    const first = { sessionKey: "session-1", workspaceRoot: "/tmp/workspace", branch: "main" };
+    assert.deepEqual(await Promise.all([view("session-1"), view("session-2")]), [
+      first,
+      { sessionKey: "session-2", workspaceRoot: "/tmp/other", branch: "other" },
+    ]);
+    await assert.rejects(view("unloaded"), /session/);
+    assert.deepEqual(await controller.invokeExtensionPageRequest(page), first);
   } finally {
     setDesktopExtensionHostAdapter(undefined);
   }

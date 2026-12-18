@@ -38,7 +38,6 @@
     "@shikijs/themes": "3.23.0",
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/api": "workspace:*",
-    "@spiritagent/automations": "workspace:*",
     "@spiritagent/brand": "workspace:*",
     "@spiritagent/code-completion": "workspace:*",
     "@spiritagent/config": "workspace:*",

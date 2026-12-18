@@ -1,3 +1,4 @@
+import type { ExtensionPageDescriptor, ExtensionPageTarget } from "@/lib/extension-navigation";
 import type { SessionListItem } from "@spiritagent/api/types";
 
 export type SettingsSidebarTab =
@@ -27,11 +28,12 @@ export type ThreadSidebarProps = {
   onNewThread: () => void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
   onOpenMarketplace?: () => void;
-  onOpenAutomations?: () => void;
+  extensionPages?: readonly ExtensionPageDescriptor[];
+  onOpenExtensionPage?: (page: ExtensionPageTarget) => void;
   onOpenSettings: () => void;
   onBackToSessions?: () => void;
   marketplaceActive?: boolean;
-  automationsActive?: boolean;
+  activeExtensionPage?: ExtensionPageDescriptor;
   settingsTab?: SettingsSidebarTab;
   extensionSettingsId?: string | null;
   extensionSettingsItems?: Array<{

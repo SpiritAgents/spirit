@@ -39,6 +39,7 @@ describe("Web Host extension UI grants", () => {
       "<!doctype html><html><head><title>Demo</title></head><body><h1>Hello</h1></body></html>",
       "utf8",
     );
+    await writeFile(path.join(assetsDir, "template.html"), "<!doctype html><main></main>", "utf8");
     await writeFile(appJsPath, "export const ok = true;\n", "utf8");
     await writeFile(iconSvgPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', "utf8");
     await writeFile(runtimePath, "window.__spiritPageRuntimeLoaded = true;\n", "utf8");
@@ -70,7 +71,10 @@ describe("Web Host extension UI grants", () => {
           request: { kind: string; extensionId: string; id?: string; path?: string };
         };
         if (request.extensionId !== view.extensionId) return null;
-        if (request.kind === "view" && request.id === view.contributionId) {
+        if (
+          (request.kind === "view" || request.kind === "page") &&
+          request.id === view.contributionId
+        ) {
           return { filePath: indexPath, extensionRoot: extRoot };
         }
         if (request.kind === "icon" && request.path === "icons/logo.svg") {
@@ -152,6 +156,24 @@ describe("Web Host extension UI grants", () => {
     expect(await assetRes.text()).toContain("export const ok = true");
   });
 
+  it("serves a sidebar page and its assets only through that page's grant", async () => {
+    const { url } = await grant({ ...view, kind: "page", channelId: "channel" });
+    const pageUrl = new URL(url, baseUrl);
+    expect(pageUrl.searchParams.get("channelId")).toBe("channel");
+    const page = await fetch(pageUrl);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
+    expect(await page.text()).toContain("page-runtime.js");
+    const template = await fetch(new URL("assets/template.html", pageUrl));
+    expect(template.status).toBe(200);
+    expect(template.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+    const asset = await fetch(new URL("assets/app.js", pageUrl));
+    expect(asset.status).toBe(200);
+    const viewAttempt = await fetch(pageUrl.href.replace("/page/", "/view/"));
+    expect(viewAttempt.status).toBe(403);
+  });
+
   it("binds grants to one extension, contribution, instance and kind", async () => {
     const { token } = await grant(view);
     for (const path of [
@@ -159,6 +181,7 @@ describe("Web Host extension UI grants", () => {
       "view/personal%2Fdemo/other/inst-1",
       "view/personal%2Fdemo/setup/inst-2",
       "tab/personal%2Fdemo/setup/inst-1",
+      "page/personal%2Fdemo/setup/inst-1",
     ]) {
       const response = await fetch(`${baseUrl}/api/extension-ui/s/${token}/${path}/index.html`);
       expect(response.status, path).toBe(403);

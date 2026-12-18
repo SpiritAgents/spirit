@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import type { DesktopExtensionPageKind } from "@spiritagent/api/types";
 import type { ExtensionUiProtocolRequest } from "@spiritagent/extensions/ui-protocol";
 
 export const DEFAULT_EXTENSION_UI_GRANT_TTL_MS = 15 * 60 * 1000;
@@ -7,7 +8,7 @@ export const EXTENSION_UI_SCOPED_PREFIX = "/api/extension-ui/s/";
 
 export type ExtensionUiGrantScope =
   | {
-      kind: "view" | "tab";
+      kind: DesktopExtensionPageKind;
       extensionId: string;
       contributionId: string;
       instanceId: string;
@@ -131,9 +132,9 @@ export function matchesExtensionUiGrantScope(
   request: ExtensionUiProtocolRequest,
 ): boolean {
   if (request.kind === "page-runtime") {
-    return grant.scope.kind === "view" || grant.scope.kind === "tab";
+    return grant.scope.kind !== "tab-icon";
   }
-  if (request.kind === "view" || request.kind === "tab") {
+  if (request.kind === "page" || request.kind === "view" || request.kind === "tab") {
     return (
       grant.scope.kind === request.kind &&
       grant.scope.extensionId === request.extensionId &&

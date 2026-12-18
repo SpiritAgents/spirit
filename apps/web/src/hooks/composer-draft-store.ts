@@ -7,11 +7,19 @@ import {
   type RichSegment,
 } from "@spiritagent/ui/composer";
 
+type PaneDraft = {
+  sessionId: string;
+  hasDraft(): boolean;
+  seed(segments: RichSegment[]): void;
+};
+
 export interface ComposerDraftStore {
   getSegments(): RichSegment[];
   getPlainText(): string;
   setSegments(next: SetStateAction<RichSegment[]>): void;
   subscribe(listener: () => void): () => void;
+  trySeedPane(sessionId: string, segments: RichSegment[]): boolean;
+  registerPane(pane: PaneDraft): () => void;
 }
 
 const EMPTY_SEGMENTS_SNAPSHOT: RichSegment[] = emptySegments();
@@ -26,6 +34,7 @@ export function createComposerDraftStore(
   let segments = initialSegments;
   let plainTextCache: { segments: RichSegment[]; plain: string } | undefined;
   const listeners = new Set<() => void>();
+  const panes = new Set<PaneDraft>();
 
   return {
     getSegments() {
@@ -54,6 +63,19 @@ export function createComposerDraftStore(
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    trySeedPane(sessionId, segments) {
+      // Mounted panes may have edits that have not reached storage yet.
+      const targets = [...panes].filter((pane) => pane.sessionId === sessionId);
+      if (targets.some((pane) => pane.hasDraft())) return false;
+      for (const pane of targets) pane.seed(segments);
+      return true;
+    },
+    registerPane(pane) {
+      panes.add(pane);
+      return () => {
+        panes.delete(pane);
       };
     },
   };

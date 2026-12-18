@@ -1,6 +1,19 @@
 import { instantHoverMotionClass } from "../chrome.js";
 import { cn } from "../cn.js";
-import { FONT_WEIGHT_NORMAL } from "../typography.js";
+import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "../typography.js";
+
+export { DESKTOP_MENU_TRIGGER_TEXT_CLASS, FONT_WEIGHT_MEDIUM } from "../typography.js";
+
+export const DESKTOP_PAGE_TITLE_CLASS = cn(
+  "text-xl",
+  FONT_WEIGHT_MEDIUM,
+  "tracking-tight text-foreground",
+);
+
+/** An embedded page shares the host's window width even when its frame excludes the sidebar. */
+export const DESKTOP_PAGE_MAX_WIDTH =
+  "max-w-[min(calc(var(--spirit-page-window-width,100vw)*0.9),48rem)]";
+export const DESKTOP_PAGE_GUTTER_X = "px-4 sm:px-5";
 
 export const DESKTOP_SIDEBAR_TEXT_CLASS = cn("text-xs", FONT_WEIGHT_NORMAL);
 

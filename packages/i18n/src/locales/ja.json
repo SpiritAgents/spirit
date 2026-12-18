@@ -195,7 +195,7 @@
     "longConversationListDemoTitle": "パフォーマンスデモ · 長い会話リスト",
     "longConversationListDemoDescription": "スレッド領域に{{turnCount}}ターンを読み込み：ユーザーメッセージ、思考ブロック、プロセスツールグループ（read/grep/glob/shell/patch）、アシスタント本文マークダウン（モデル呼び出しなし、セッションに書き込みなし）。",
     "approvalPreviewDemoTitle": "UI デモ · 承認フォーム",
-    "approvalPreviewDemoDescription": "各ツールの承認フォームをスレッドエリアに 1 行ずつゆったりと縦に並べます：シェルコマンド 2 件、ファイルの作成/編集/削除、apply patch、自動化の作成、web fetch、ワークスペース外の読み取り（モデル呼び出しなし、セッションには保存されません）。",
+    "approvalPreviewDemoDescription": "各ツールの承認フォームをスレッドエリアに 1 行ずつゆったりと縦に並べます：シェルコマンド 2 件、ファイルの作成/編集/削除、apply patch、web fetch、ワークスペース外の読み取り（モデル呼び出しなし、セッションには保存されません）。",
     "toolCardPreviewDemoTitle": "UI デモ · ツールカード",
     "toolCardPreviewDemoDescription": "各エージェントツールのカードをスレッドエリアに一覧表示します。デフォルトでは灰色の要約 1 行に折りたたまれており、展開すると実際の詳細を確認できます（モデル呼び出しなし、セッションには保存されません）。",
     "demoInConversation": "会話内でデモ",
@@ -366,7 +366,6 @@
     "newThread": "新規スレッド",
     "newThreadInWorkspace": "{{workspace}}に新規スレッド",
     "extensions": "拡張機能",
-    "automations": "自動化",
     "workspaces": "ワークスペース",
     "noWorkspaceThreads": "ワークスペースなし",
     "settingsTabsAria": "設定タブ",
@@ -450,60 +449,6 @@
     "quitApp": "{{appName}}を終了",
     "versionDetail": "バージョン{{version}}"
   },
-  "automations": {
-    "title": "オートメーション",
-    "subtitle": "バックグラウンドエージェントで繰り返し作業を自動化します。",
-    "generate": "オートメーションを生成",
-    "generateTooltip": "新しいスレッドを開き、オートメーションを説明するプロンプトをプリフィルします",
-    "generateComposerSeed": "オートメーションを作成。要件: ",
-    "create": "オートメーションを作成",
-    "empty": "オートメーションなし",
-    "emptyDescription": "作成したオートメーションがここに表示されます。",
-    "detailBack": "オートメーション",
-    "detailTabsAria": "オートメーション詳細",
-    "tabHistory": "履歴",
-    "tabSettings": "設定",
-    "historyColumnTime": "時刻",
-    "historyColumnStatus": "ステータス",
-    "runStatus": {
-      "running": "実行中",
-      "blocked": "ブロック中",
-      "completed": "完了",
-      "failed": "失敗"
-    },
-    "noRuns": "実行履歴なし",
-    "noRunsDescription": "これまでの実行がここに表示されます。",
-    "openThread": "スレッドを開く",
-    "listActions": "オートメーションアクション",
-    "deleteAutomation": "オートメーションを削除",
-    "dialogTitle": "オートメーションを作成",
-    "dialogTitlePlaceholder": "オートメーションのタイトル",
-    "dialogOverviewPlaceholder": "このオートメーションが行うことを簡単に説明してください",
-    "trigger": {
-      "time": "時刻",
-      "triggerLoadFailed": "トリガーオプションを読み込めませんでした",
-      "triggerEmpty": "利用可能なトリガーオプションがありません",
-      "authorizationRequired": "自動化を作成するには、<authorize>{{name}}を認可</authorize>してください"
-    },
-    "schedule": {
-      "hourly": "毎時",
-      "daily": "毎日",
-      "weekly": "毎週",
-      "weeklyAt": "毎週{{weekday}} {{time}}",
-      "weekday": "平日",
-      "hour": "時間",
-      "minute": "分",
-      "weekday0": "日曜日",
-      "weekday1": "月曜日",
-      "weekday2": "火曜日",
-      "weekday3": "水曜日",
-      "weekday4": "木曜日",
-      "weekday5": "金曜日",
-      "weekday6": "土曜日"
-    },
-    "deleteAutomationConfirmTitle": "「{{name}}」を削除しますか？",
-    "deleteAutomationConfirmDescription": "この操作は元に戻せません。"
-  },
   "marketplace": {
     "title": "拡張機能",
     "subtitle": "{{product.name}}に新しい機能を追加。",
@@ -520,7 +465,6 @@
     "empty": "拡張機能なし",
     "emptyDescription": "追加した拡張機能がここに表示されます。",
     "contributionGroupAuthorization": "認可",
-    "contributionGroupAutomationTriggers": "オートメーショントリガー",
     "contributionGroupDesktop": "デスクトップ",
     "contributionGroupContributionPoints": "拡張ポイント",
     "contributionStyleTitle": "スタイル",
@@ -729,11 +673,6 @@
       "readFileOutsideWorkspace": "ワークスペース外のファイルの読み取り",
       "listDirectory": "{{path}}を一覧表示",
       "createFile": "ファイルの作成",
-      "createAutomation": "自動化の作成",
-      "createAutomationHourly": "毎時間実行する{{title}}の作成",
-      "createAutomationDaily": "毎日{{time}}に実行する{{title}}の作成",
-      "createAutomationWeekly": "毎週{{weekday}} {{time}}に実行する{{title}}の作成",
-      "createAutomationWithTrigger": "{{title}}を作成して{{trigger}}を実行",
       "editFile": "ファイルの編集",
       "deleteFile": "ファイルの削除",
       "applyPatch": "パッチの適用",
@@ -931,6 +870,7 @@
     "actionsAria": "キューに入ったメッセージの操作"
   },
   "error": {
+    "draftAlreadyExists": "この会話には下書きがあります。新しい下書きを作成する前に、今の下書きを送信するか消去してください。",
     "runtimeBusy": "応答または承認が既に処理中です。お待ちください。",
     "runtimeBusySkill": "応答または承認が現在進行中です。スキルの追加は後でお試しください。",
     "runtimeBusyDeleteSkill": "応答または承認が現在進行中です。スキルの削除は後でお試しください。",
@@ -1064,11 +1004,6 @@
     "taskComplete": {
       "fallbackBody": "タスク完了"
     },
-    "automation": {
-      "blockedTitle": "{{title}}は対応が必要です",
-      "failedTitle": "{{title}}は失敗しました",
-      "triggerErrorTitle": "{{title}}のトリガーは対応が必要です"
-    },
     "approval": {
       "returnToApp": "アプリに戻って承認を処理してください。",
       "reply": "ガイダンスを返信",
@@ -1079,7 +1014,6 @@
         "createFileIn": "{{product.name}}に{{directory}}への{{name}}の作成を許可しますか？",
         "editFile": "{{product.name}}に{{path}}の編集を許可しますか？",
         "deleteFile": "{{product.name}}に{{path}}の削除を許可しますか？",
-        "createAutomation": "{{product.name}}に自動化{{title}}の作成を許可しますか？",
         "webFetch": "{{product.name}}に{{url}}の取得を許可しますか？",
         "readFile": "{{product.name}}に{{path}}の読み取りを許可しますか？",
         "listDirectory": "{{product.name}}に{{path}}の一覧表示を許可しますか？",

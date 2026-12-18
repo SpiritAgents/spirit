@@ -18,6 +18,11 @@ import type { StaticApiRoute } from "./router.js";
 export const sessionRoutes: readonly StaticApiRoute[] = [
   {
     method: "GET",
+    path: "/api/dreams",
+    handler: ({ runHostCommand }) => runHostCommand("listDreamsOverview"),
+  },
+  {
+    method: "GET",
     path: "/api/sessions",
     handler: ({ runHostCommand }) => runHostCommand("listSessions"),
   },

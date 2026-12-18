@@ -111,7 +111,7 @@ describe("ConversationController capability trust queue", () => {
         emitLiveSnapshotUpdate: emitSpy,
         emitCapabilityTrustSnapshotUpdate: () => {},
       },
-      automationsTasks: {
+      tasks: {
         applyTasksCapabilityTrustDecision: async () => {},
       },
       extensions: {
@@ -276,7 +276,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
       },
-      automationsTasks: {
+      tasks: {
         syncTasksWatcher: syncTasksSpy,
         evaluateWorkspaceTasksTrust: evalTasksSpy,
       },
@@ -417,7 +417,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
       },
-      automationsTasks: {
+      tasks: {
         syncTasksWatcher: () => {},
         evaluateWorkspaceTasksTrust: async () => {},
       },
@@ -537,7 +537,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
       },
-      automationsTasks: {
+      tasks: {
         syncTasksWatcher: () => {},
         evaluateWorkspaceTasksTrust: async () => {},
       },
@@ -651,7 +651,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       extensions: {
         notifyWorkspaceStartup: vi.fn(),
       },
-      automationsTasks: {
+      tasks: {
         syncTasksWatcher: () => {},
         evaluateWorkspaceTasksTrust: async () => {},
       },

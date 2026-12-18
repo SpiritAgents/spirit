@@ -7,8 +7,15 @@ import { memo, useCallback, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useComposerDraftSegments } from "@/hooks/composer-draft-store";
+import { useComposerDraftState } from "@/hooks/composer/use-composer-draft-state";
 import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import { useDesktopRuntime, type DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import {
+  buildPaneComposerDraftKey,
+  readComposerDraft,
+  resolvePaneComposerDraft,
+  writeComposerDraft,
+} from "@/lib/composer-draft-store";
 import { useFocusedPaneComposerInsertCallbacks } from "@/lib/focused-pane-composer-insert";
 import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
@@ -86,7 +93,6 @@ function createBaseSnapshot(): DesktopSnapshot {
       kind: "stored",
       readOnly: false,
     },
-    automationsList: [],
   } as unknown as DesktopSnapshot;
 }
 
@@ -110,7 +116,6 @@ const fakeApiBase = {
   resetSession: vi.fn<() => Promise<DesktopSnapshot>>(),
   listSessions: vi.fn(async () => initialSessions),
   listDreamsOverview: vi.fn(async () => []),
-  listAutomations: vi.fn(async () => []),
   listTaskMenuItems: vi.fn(async () => []),
   consumeFolderOpenTaskTriggers: vi.fn(async () => []),
   subscribeDreamUpdates: vi.fn((cb: (update: DesktopLiveUpdate) => void) => {
@@ -119,10 +124,9 @@ const fakeApiBase = {
       liveListeners.delete(cb);
     };
   }),
-  subscribeAutomationsUpdates: vi.fn(() => () => {}),
   subscribeTasksUpdates: vi.fn(() => () => {}),
   subscribeWorkspaceToolTabsUpdates: vi.fn(() => () => {}),
-  subscribeExtensionTabEvents: vi.fn(() => () => {}),
+  subscribeExtensionPageEvents: vi.fn(() => () => {}),
   syncLocale: vi.fn(async () => initialSnapshot),
   poll: vi.fn(async () => initialSnapshot),
 };
@@ -185,6 +189,192 @@ test("a live push before React commits a new thread keeps the accepted draft in 
   expect(result.current.snapshot?.conversation.messages).toEqual([]);
 });
 
+test.each(["existing-draft", "fresh-draft"])(
+  "an extension's new-thread text reaches only the target pane when the host returns %s",
+  async (targetId) => {
+    const draft = createBaseSnapshot();
+    draft.activeSession = { ...draft.activeSession!, sessionId: "existing-draft", draft: true };
+    draft.conversation = { ...draft.conversation, revision: 0, isBusy: false, messages: [] };
+    const page = { extensionId: "demo/notes", contributionId: "notes" };
+    draft.extensionsList = [
+      {
+        id: page.extensionId,
+        displayName: "Notes",
+        enabled: true,
+        version: "1.0.0",
+        supportedHosts: ["desktop"],
+        desktopPages: [
+          {
+            id: page.contributionId,
+            name: "Notes",
+            path: "notes.html",
+            icon: { type: "spirit", name: "file" },
+          },
+        ],
+      },
+    ];
+    fakeApiBase.bootstrap.mockResolvedValueOnce(draft);
+    fakeApiBase.resetSession.mockResolvedValueOnce({
+      ...draft,
+      activeSession: { ...draft.activeSession, sessionId: targetId },
+    });
+    const { result, unmount } = renderHook(() => {
+      const runtime = useDesktopRuntime();
+      const { snapshot } = runtime;
+      const activeSessionId = snapshot?.activeSession?.sessionId;
+      const navigation = useAppSurfaceNavigation({
+        runtime,
+        snapshot,
+        activeSessionId: activeSessionId ?? null,
+        sessionMessages: snapshot?.conversation.messages ?? EMPTY_MESSAGES,
+        subagentViewActive: false,
+        compactionDemoActive: false,
+        longConversationListDemoActive: false,
+        approvalPreviewDemoActive: false,
+        toolCardPreviewDemoActive: false,
+        newThreadBusy: runtime.busyAction === "reset",
+      });
+      const options = { runtime, pendingQuestions: null, subscribeComposerDraft: true };
+      const pane = useComposerDraftState({ ...options, paneSessionId: activeSessionId });
+      const other = useComposerDraftState({ ...options, paneSessionId: "other-draft" });
+      return { navigation, pane, other, activeSessionId };
+    });
+    await waitFor(() => expect(result.current.activeSessionId).toBe("existing-draft"));
+    act(() => {
+      result.current.other.setComposerText("Keep this draft");
+      result.current.navigation.handleOpenExtensionPage(page);
+    });
+    expect(result.current.navigation.activeSurface).toBe("extension-page");
+    const text = "Summarize these notes. Requirements: ";
+    await act(async () => result.current.navigation.handleNewThreadWithDraft(text));
+    expect(result.current.navigation.activeSurface).toBe("conversation");
+    expect(result.current.activeSessionId).toBe(targetId);
+    expect(result.current.pane.composerText).toBe(text);
+    expect(result.current.other.composerText).toBe("Keep this draft");
+    act(() => result.current.pane.resetComposerAfterSend());
+    unmount();
+    expect(resolvePaneComposerDraft(buildPaneComposerDraftKey(targetId), targetId)).toBeUndefined();
+    localStorage.clear();
+  },
+);
+
+test.each(["shared text", "pane attachment", "unsaved pane skill"])(
+  "a seeded reset preserves %s when the workspace reuses a draft",
+  async (source) => {
+    const draft = createBaseSnapshot();
+    const sessionId = "reused-draft";
+    const paneKey = buildPaneComposerDraftKey(sessionId);
+    draft.activeSession = { ...draft.activeSession!, sessionId, draft: true };
+    draft.conversation = { ...draft.conversation, revision: 0, isBusy: false, messages: [] };
+    if (source === "shared text") {
+      writeComposerDraft(sessionId, {
+        segments: [{ kind: "text", value: "My draft" }],
+        localFilePaths: [],
+      });
+    } else if (source === "pane attachment") {
+      writeComposerDraft(paneKey, { segments: [], localFilePaths: ["/repo/notes.txt"] });
+    }
+    fakeApiBase.bootstrap.mockResolvedValueOnce(draft);
+    fakeApiBase.resetSession.mockResolvedValueOnce(draft);
+    const { result, unmount } = renderHook(() => {
+      const runtime = useDesktopRuntime();
+      const pane = useComposerDraftState({
+        runtime,
+        pendingQuestions: null,
+        paneSessionId: runtime.snapshot?.activeSession?.sessionId,
+        subscribeComposerDraft: true,
+      });
+      return { runtime, pane };
+    });
+    try {
+      await waitFor(() => expect(result.current.runtime.snapshot).toBe(draft));
+      if (source === "unsaved pane skill") {
+        act(() => result.current.pane.setComposerSegments([{ kind: "skill", alias: "notes" }]));
+        expect(readComposerDraft(paneKey)).toBeUndefined();
+      }
+      const { composerSegments, composerLocalFileAttachments } = result.current.pane;
+      await act(async () => {
+        await result.current.runtime.resetSession({ composerSeed: "Extension draft" });
+      });
+      expect(result.current.runtime.runtimeError).toBeTruthy();
+      expect(result.current.pane.composerSegments).toEqual(composerSegments);
+      expect(result.current.pane.composerLocalFileAttachments).toEqual(
+        composerLocalFileAttachments,
+      );
+      if (source === "shared text") {
+        act(() => result.current.pane.setComposerText(""));
+        fakeApiBase.resetSession.mockResolvedValueOnce(draft);
+        await act(async () => {
+          await result.current.runtime.resetSession({ composerSeed: "Extension draft" });
+        });
+        expect(result.current.pane.composerText).toBe("Extension draft");
+        unmount();
+        return;
+      }
+      unmount();
+      const saved = resolvePaneComposerDraft(paneKey, sessionId);
+      expect(saved?.segments).toEqual(composerSegments);
+      expect(saved?.localFilePaths).toEqual(composerLocalFileAttachments.map((item) => item.path));
+    } finally {
+      localStorage.clear();
+    }
+  },
+);
+
+test.each([
+  { independentEdit: false, expected: "Extension draft" },
+  { independentEdit: true, expected: "Separate work" },
+])(
+  "clearing an inherited draft after a page visit leaves $expected in the composer",
+  async ({ independentEdit, expected }) => {
+    const draft = createBaseSnapshot();
+    const sessionId = "inherited-draft";
+    draft.activeSession = { ...draft.activeSession!, sessionId, draft: true };
+    draft.conversation = { ...draft.conversation, revision: 0, isBusy: false, messages: [] };
+    writeComposerDraft(sessionId, {
+      segments: [{ kind: "text", value: "Original" }],
+      localFilePaths: [],
+    });
+    fakeApiBase.bootstrap.mockResolvedValueOnce(draft);
+    const { result: host, unmount } = renderHook(() => useDesktopRuntime());
+    const mount = (paneSessionId: string) =>
+      renderHook(() =>
+        useComposerDraftState({
+          runtime: host.current,
+          pendingQuestions: null,
+          paneSessionId,
+          subscribeComposerDraft: true,
+        }),
+      );
+    try {
+      await waitFor(() => expect(host.current.snapshot).toBe(draft));
+      const other = mount("other-draft");
+      expect(other.result.current.composerText).toBe("");
+      other.unmount();
+      const pane = mount(sessionId);
+      expect(pane.result.current.composerText).toBe("Original");
+      if (independentEdit) act(() => host.current.setComposerFromPlain("Separate work"));
+      act(() => pane.result.current.setComposerText("Revised"));
+      pane.unmount();
+      const restored = mount(sessionId);
+      expect(restored.result.current.composerText).toBe("Revised");
+      act(() => restored.result.current.setComposerText(""));
+      restored.unmount();
+
+      fakeApiBase.resetSession.mockResolvedValueOnce(draft);
+      await act(async () => {
+        await host.current.resetSession({ composerSeed: "Extension draft" });
+      });
+      const reopened = mount(sessionId);
+      expect(reopened.result.current.composerText).toBe(expected);
+      reopened.unmount();
+    } finally {
+      unmount();
+      localStorage.clear();
+    }
+  },
+);
+
 test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streaming or composer typing", async () => {
   let appRenders = 0;
   let sidebarRenders = 0;
@@ -233,7 +423,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
   });
 
   let typeSegments: ((text: string) => void) | null = null;
-  const noopT = ((k: string) => k) as unknown as import("i18next").TFunction;
   const noopGetFocused = () => null;
 
   function RootHarness() {
@@ -252,7 +441,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
       approvalPreviewDemoActive: false,
       toolCardPreviewDemoActive: false,
       newThreadBusy: runtime.busyAction === "reset",
-      t: noopT,
     });
 
     const handleSelectSession = useCallback(

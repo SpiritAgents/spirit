@@ -10,7 +10,6 @@ import type {
 } from "@spiritagent/agent-core";
 import type {
   DesktopApprovalDecision,
-  DesktopAutomationListItem,
   DesktopDreamCollectorSnapshot,
   DesktopExtensionCssLayer,
   DesktopExtensionListItem,
@@ -228,7 +227,7 @@ export interface WorkbenchServiceContext {
     runtimeActivationSignature(bundle: SessionBundle): string;
     openSession(sessionId: string): Promise<DesktopSnapshot>;
     listSessions(): Promise<import("@spiritagent/api/types").SessionListItem[]>;
-    reloadAutomationSession(sessionId: string): Promise<void>;
+    reloadBackgroundSession(sessionId: string): Promise<void>;
   };
 
   // Conversation, turns & capability trust operations
@@ -349,31 +348,11 @@ export interface WorkbenchServiceContext {
     forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   };
 
-  // Automations, dreams & tasks operations
-  automationsTasks: {
+  // Dreams & workspace tasks operations
+  tasks: {
     dreamCollectorStatus(): DesktopDreamCollectorSnapshot;
-    automationsListCache(): DesktopAutomationListItem[];
     startDreamCollectorIfNeeded(): void;
     startDreamCollectorMonitorIfNeeded(): void;
-    startAutomationSchedulerMonitorIfNeeded(): void;
-    refreshAutomationsListCache(): Promise<void>;
-    emitAutomationUpdate(): void;
-    validateAutomationTrigger(
-      request: import("@spiritagent/api/types").ValidateAutomationTriggerRequest,
-    ): Promise<import("@spiritagent/api/automations").DesktopAutomationTrigger>;
-    updateAutomationTriggerContribution(request: {
-      extensionId: string;
-      contributionId: string;
-      patch: {
-        name?: string;
-        icon?: import("@spiritagent/api/types").DesktopExtensionDesktopTabRuntimeIcon;
-      };
-    }): Promise<void>;
-    withAutomationTriggerOverrides(
-      items: readonly DesktopExtensionListItem[],
-    ): DesktopExtensionListItem[];
-    applyAutomationTriggerOverrides(): void;
-    abortAutomationTriggerPolls(ownerId?: string): void;
     syncTasksWatcher(): void;
     evaluateWorkspaceTasksTrust(reason: string): Promise<void>;
     applyTasksCapabilityTrustDecision(

@@ -1,5 +1,6 @@
 import { product } from "@spiritagent/product";
 import type {
+  DesktopExtensionPageKind,
   RequestExtensionUiGrantRequest,
   RequestExtensionUiGrantResponse,
 } from "@spiritagent/api/types";
@@ -15,6 +16,8 @@ export const EXTENSION_PAGE_EVENT = "spirit-extension-page-event";
 export const EXTENSION_PAGE_CLOSED = "spirit-extension-page-closed";
 export const EXTENSION_PAGE_CLOSE = "spirit-extension-page-close";
 export const EXTENSION_PAGE_SIZE = "spirit-extension-page-size";
+export const EXTENSION_PAGE_MODAL = "spirit-extension-page-modal";
+export const EXTENSION_PAGE_VIEWPORT = "spirit-extension-page-viewport";
 
 export interface ExtensionPageIdentity {
   extensionId: string;
@@ -23,13 +26,16 @@ export interface ExtensionPageIdentity {
   channelId: string;
 }
 
-export function extensionPageUrl(kind: "tab" | "view", identity: ExtensionPageIdentity): string {
+export function extensionPageUrl(
+  kind: DesktopExtensionPageKind,
+  identity: ExtensionPageIdentity,
+): string {
   const { extensionId, contributionId, instanceId, channelId } = identity;
   return `${SPIRIT_EXTENSION_UI_ORIGIN}/${kind}/${encodeURIComponent(extensionId)}/${encodeURIComponent(contributionId)}/${encodeURIComponent(instanceId)}/index.html?channelId=${encodeURIComponent(channelId)}`;
 }
 
 export async function resolveExtensionPageUrl(
-  kind: "tab" | "view",
+  kind: DesktopExtensionPageKind,
   identity: ExtensionPageIdentity,
   requestGrant?: (
     request: RequestExtensionUiGrantRequest,

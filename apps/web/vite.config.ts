@@ -89,11 +89,11 @@ export function workspaceSourceAliases() {
     "workspace",
     "permissions",
     "process",
-    "automations",
     "mcp",
     "github",
     "code-completion",
     "extensions",
+    "extension-sdk",
     "remote-control",
   ]) {
     const workspaceDir = pkgName === "github" ? "extensions" : "packages";

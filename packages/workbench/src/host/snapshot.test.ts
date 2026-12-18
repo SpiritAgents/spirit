@@ -121,9 +121,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
         isForegroundActive: false,
       },
     },
-    automationsList: [
-      { id: "auto-1", title: "Daily", enabled: true },
-    ] as unknown as BuildDesktopSnapshotInput["automationsList"],
   };
 }
 
@@ -149,7 +146,6 @@ describe("buildDesktopSnapshot structural sharing and active pane deduplication"
     assert.equal(second.marketplaceSources, first.marketplaceSources);
     assert.equal(second.marketplaceCatalogs, first.marketplaceCatalogs);
     assert.equal(second.marketplaceCatalogAll, first.marketplaceCatalogAll);
-    assert.equal(second.automationsList, first.automationsList);
     assert.equal(second.git, first.git);
     assert.equal(second.activeSession, first.activeSession);
     assert.equal(second.paneSessions, first.paneSessions);

@@ -67,7 +67,7 @@ test("full chain: edit -> gate re-evaluates -> prompt enqueued -> allow -> menu 
     assert.equal(pending.tasks.items.length, 1);
     assert.equal(pending.tasks.items[0].label, "ws-task");
 
-    await service.controllers.automationsTasks.applyTasksCapabilityTrustDecision(
+    await service.controllers.tasks.applyTasksCapabilityTrustDecision(
       { workspaceRoot, contentHash: pending.tasks.contentHash },
       "alwaysTrust",
     );
@@ -151,7 +151,7 @@ test("merged prompt: one reply applies the tasks decision while the hooks sectio
       ],
     };
 
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("test");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("test");
     const pending = service.controllers.conversation.pendingWorkspaceCapabilityTrustState;
     assert.equal(pending.hooks.length, 1);
     assert.equal(pending.tasks.items.length, 1);
@@ -263,7 +263,7 @@ test("a trust prompt never emits the launch's first live snapshot; it rides the 
 
     // Launch phase: no live snapshot has been emitted yet. The prompt is
     // registered in state but must not push one of its own.
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("startup");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("startup");
     await flushPromptQueue();
     assert.equal(emitCalls, 0);
     assert.ok(service.controllers.conversation.pendingWorkspaceCapabilityTrustState);
@@ -280,7 +280,7 @@ test("a trust prompt never emits the launch's first live snapshot; it rides the 
       service.controllers.conversation.pendingWorkspaceCapabilityTrustState,
     );
     await writeSpiritTasks(workspaceRoot, "make all");
-    await service.controllers.automationsTasks.evaluateWorkspaceTasksTrust("startup");
+    await service.controllers.tasks.evaluateWorkspaceTasksTrust("startup");
     await flushPromptQueue();
     assert.equal(emitCalls, 2);
   });
