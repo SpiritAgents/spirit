@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "hugging-face": {
+      "displayName": "Hugging Face",
+      "transport": {
+        "type": "http",
+        "url": "https://huggingface.co/mcp?bouquet=ptc",
+        "headers": {
+          "Authorization": "Bearer ${extension-secret?:oauthCredentials:accessToken}"
+        }
+      }
+    }
+  }
+}

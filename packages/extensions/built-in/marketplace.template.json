@@ -33,6 +33,12 @@
       "defaultInstalled": false
     },
     {
+      "name": "hugging-face",
+      "source": "./extensions/hugging-face",
+      "icon": "./extensions/hugging-face/icon.svg",
+      "defaultInstalled": false
+    },
+    {
       "name": "linear",
       "source": "./extensions/linear",
       "icon": "./extensions/linear/icon.svg",
