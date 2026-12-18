@@ -10,6 +10,9 @@ import { createHostAutomationStore } from "@spiritagent/automations";
 import { createSessionId } from "@spiritagent/sessions/session-id";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
+import { BackgroundSessions } from "../src/background-sessions.js";
+import { ExtensionHostBridge } from "../src/extension-host-bridge.js";
+import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
 import { HostService } from "../src/host-service.js";
 import type {
   SessionLifecycleEvent,
@@ -25,7 +28,27 @@ function freshDir(prefix: string): string {
   return dir;
 }
 
-afterEach(() => {
+const runtimes: DaemonExtensionRuntime[] = [];
+
+function automationHost(dataDir: string, manager: SessionManager) {
+  const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir: dataDir });
+  runtimes.push(extensionRuntime);
+  const extensionHostBridge = new ExtensionHostBridge();
+  extensionHostBridge.setDomainHost({
+    storage: { getDataDirectory: () => dataDir },
+    background: new BackgroundSessions({
+      sessions: manager,
+      exists: () => false,
+      release: (id) => manager.closeSession(id),
+      keepAlive: () => () => {},
+      changed: () => {},
+    }),
+  });
+  return new HostService(dataDir, manager, undefined, { extensionRuntime, extensionHostBridge });
+}
+
+afterEach(async () => {
+  for (const runtime of runtimes.splice(0)) await runtime.dispose();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -62,6 +85,8 @@ function createStubSessionHarness(overrides?: Partial<SessionManager>): StubSess
     createSession: async (params: { sessionId?: string }) => ({
       sessionId: params.sessionId ?? "sess_test",
     }),
+    runSessionStart: async () => {},
+    abort: async () => {},
     submitUserTurn: async () => ({ accepted: true }),
     closeSession: async (sessionId: string) => {
       closedSessions.push(sessionId);
@@ -151,7 +176,7 @@ describe("HostService parity RPCs", () => {
         return { accepted: true };
       }) as unknown as SessionManager["submitUserTurn"],
     });
-    const host = new HostService(dataDir, harness.manager);
+    const host = automationHost(dataDir, harness.manager);
 
     const listed = (await host.handle("host.listAutomations", {})) as {
       items: Array<{ id: string; title: string; enabled: boolean }>;
@@ -242,7 +267,7 @@ describe("HostService parity RPCs", () => {
         throw new Error("provider unavailable");
       }) as unknown as SessionManager["submitUserTurn"],
     });
-    const host = new HostService(dataDir, harness.manager);
+    const host = automationHost(dataDir, harness.manager);
 
     await assert.rejects(
       () => host.handle("host.runAutomation", { id: created.id }),
@@ -272,7 +297,7 @@ describe("HostService parity RPCs", () => {
     });
 
     const harness = createStubSessionHarness();
-    const host = new HostService(dataDir, harness.manager);
+    const host = automationHost(dataDir, harness.manager);
     const run = (await host.handle("host.runAutomation", { id: created.id })) as {
       runId: string;
       sessionId: string;
@@ -331,7 +356,7 @@ describe("HostService parity RPCs", () => {
       }),
     );
 
-    const host = new HostService(dataDir, createStubSessionManager());
+    const host = automationHost(dataDir, createStubSessionManager());
     await assert.rejects(
       () => host.handle("host.toggleAutomation", { id: "../config" }),
       /Automation not found/,

@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "Automatisation",
+    "description": "Automatiser les tâches récurrentes.",
+    "keywords": {
+      "automation": "automatisation",
+      "schedule": "planification",
+      "trigger": "déclencheur"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "Automatisation"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "Automatisations"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "Déclencheurs d’automatisation",
+      "description": "Lancer des automatisations lors d’un événement."
+    }
+  },
+  "automations": {
+    "title": "Automatisations",
+    "subtitle": "Automatisez les actions répétitives via des agents en arrière-plan.",
+    "generate": "Générer une automatisation",
+    "generateTooltip": "Ouvrir un nouveau fil et préremplir une invite pour décrire l'automatisation",
+    "generateComposerSeed": "Créer une automatisation. Exigences : ",
+    "create": "Créer une automatisation",
+    "empty": "Aucune automatisation",
+    "emptyDescription": "Les automatisations créées s’affichent ici.",
+    "detailBack": "Automatisations",
+    "detailTabsAria": "Détail de l'automatisation",
+    "tabHistory": "Historique",
+    "tabSettings": "Paramètres",
+    "historyColumnTime": "Heure",
+    "historyColumnStatus": "Statut",
+    "runStatus": {
+      "running": "En cours",
+      "blocked": "Bloqué",
+      "completed": "Terminé",
+      "failed": "Échoué"
+    },
+    "noRuns": "Aucune exécution",
+    "noRunsDescription": "Les exécutions passées s’affichent ici.",
+    "openThread": "Ouvrir le fil",
+    "listActions": "Actions d'automatisation",
+    "deleteAutomation": "Supprimer l'automatisation",
+    "dialogTitle": "Créer une automatisation",
+    "dialogTitlePlaceholder": "Titre de l'automatisation",
+    "dialogOverviewPlaceholder": "Expliquez brièvement ce que doit faire cette automatisation",
+    "trigger": {
+      "time": "Horaire",
+      "triggerLoadFailed": "Échec du chargement des options de déclencheur",
+      "triggerEmpty": "Aucune option de déclencheur disponible",
+      "authorizationRequired": "<authorize>Autorisez {{name}}</authorize> pour créer des automatisations"
+    },
+    "schedule": {
+      "hourly": "Toutes les heures",
+      "daily": "Quotidien",
+      "weekly": "Hebdomadaire",
+      "weeklyAt": "Hebdomadaire {{weekday}} {{time}}",
+      "weekday": "Jour de semaine",
+      "hour": "Heure",
+      "minute": "Minute",
+      "weekday0": "Dimanche",
+      "weekday1": "Lundi",
+      "weekday2": "Mardi",
+      "weekday3": "Mercredi",
+      "weekday4": "Jeudi",
+      "weekday5": "Vendredi",
+      "weekday6": "Samedi"
+    },
+    "deleteAutomationConfirmTitle": "Supprimer « {{name}} » ?",
+    "deleteAutomationConfirmDescription": "Cette action est irréversible.",
+    "disabled": "Désactivée"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "Création d'automatisation",
+      "createAutomationHourly": "Création de {{title}} exécutée toutes les heures",
+      "createAutomationDaily": "Création de {{title}} exécutée chaque jour à {{time}}",
+      "createAutomationWeekly": "Création de {{title}} exécutée chaque {{weekday}} à {{time}}",
+      "createAutomationWithTrigger": "Créer {{title}} pour exécuter {{trigger}}"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} nécessite une intervention",
+      "failedTitle": "{{title}} a échoué",
+      "triggerErrorTitle": "Le déclencheur de {{title}} nécessite une intervention"
+    },
+    "taskComplete": {
+      "fallbackBody": "Tâche terminée"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "Autoriser {{product.name}} à créer l'automatisation {{title}} ?"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "Le modèle de langue secondaire n'est pas disponible."
+  }
+}

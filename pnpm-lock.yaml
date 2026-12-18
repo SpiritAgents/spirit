@@ -472,9 +472,6 @@ importers:
       '@spiritagent/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@spiritagent/automations':
-        specifier: workspace:*
-        version: link:../../packages/automations
       '@spiritagent/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -680,6 +677,112 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
 
+  extensions/automation:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@radix-ui/react-scroll-area':
+        specifier: 1.2.18
+        version: 1.2.18(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@spiritagent/api':
+        specifier: workspace:*
+        version: link:../../packages/api
+      '@spiritagent/automations':
+        specifier: workspace:*
+        version: link:../../packages/automations
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
+      '@spiritagent/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@spiritagent/icons':
+        specifier: workspace:*
+        version: link:../../packages/icons
+      '@spiritagent/product':
+        specifier: workspace:*
+        version: link:../../packages/product
+      '@spiritagent/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-table':
+        specifier: 8.21.3
+        version: 8.21.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      class-variance-authority:
+        specifier: 0.7.1
+        version: 0.7.1
+      clsx:
+        specifier: 2.1.1
+        version: 2.1.1
+      cmdk:
+        specifier: 1.1.1
+        version: 1.1.1(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      i18next:
+        specifier: 26.7.2
+        version: 26.7.2(typescript@7.0.2)
+      lucide-react:
+        specifier: 1.28.0
+        version: 1.28.0(react@19.2.8)
+      radix-ui:
+        specifier: 1.6.7
+        version: 1.6.7(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      react:
+        specifier: 19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
+      react-i18next:
+        specifier: 17.0.8
+        version: 17.0.8(i18next@26.7.2(typescript@7.0.2))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2)
+      sonner:
+        specifier: 2.0.7
+        version: 2.0.7(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      tailwind-merge:
+        specifier: 3.6.0
+        version: 3.6.0
+      tw-animate-css:
+        specifier: 1.4.0
+        version: 1.4.0
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: 4.3.3
+        version: 4.3.3(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+      '@testing-library/dom':
+        specifier: ^10.4.1
+        version: 10.4.1
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.1)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: 19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 19.2.4
+        version: 19.2.4(@types/react@19.2.18)
+      '@vitejs/plugin-react':
+        specifier: 6.3.0
+        version: 6.3.0(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+      jsdom:
+        specifier: 30.0.1
+        version: 30.0.1(@noble/hashes@2.2.0)
+      tailwindcss:
+        specifier: 4.3.3
+        version: 4.3.3
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/browser:
     dependencies:
       '@modelcontextprotocol/server':
@@ -834,9 +937,6 @@ importers:
 
   extensions/github:
     dependencies:
-      '@spiritagent/automations':
-        specifier: workspace:*
-        version: link:../../packages/automations
       '@spiritagent/extension-sdk':
         specifier: workspace:*
         version: link:../../packages/extension-sdk
@@ -2443,9 +2543,6 @@ importers:
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@spiritagent/automations':
-        specifier: workspace:*
-        version: link:../automations
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
@@ -2483,6 +2580,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../extension-sdk
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../provider
@@ -2656,12 +2756,12 @@ importers:
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@spiritagent/automations':
-        specifier: workspace:*
-        version: link:../automations
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../extension-sdk
       '@spiritagent/extension-toolkit':
         specifier: workspace:*
         version: link:../extension-toolkit
@@ -2687,6 +2787,9 @@ importers:
         specifier: 8.1.3
         version: 8.1.3
     devDependencies:
+      '@spiritagent/automation':
+        specifier: workspace:*
+        version: link:../../extensions/automation
       '@spiritagent/browser':
         specifier: workspace:*
         version: link:../../extensions/browser
@@ -3163,6 +3266,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../extension-sdk
       '@spiritagent/extensions':
         specifier: workspace:*
         version: link:../extensions
@@ -3236,6 +3342,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../extension-sdk
       '@spiritagent/extensions':
         specifier: workspace:*
         version: link:../extensions
@@ -3501,6 +3610,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../extension-sdk
       '@spiritagent/extensions':
         specifier: workspace:*
         version: link:../extensions

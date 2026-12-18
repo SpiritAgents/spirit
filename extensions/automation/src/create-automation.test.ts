@@ -7,7 +7,7 @@ import {
   parseCreateAutomationTrigger,
   parseCreateAutomationTriggerInput,
   previewCreateAutomationFromArguments,
-} from "./automation-host-tool.js";
+} from "./create-automation.js";
 
 const kind = "extension:personal/demo/activity";
 
@@ -23,7 +23,7 @@ test("time triggers require a valid schedule", () => {
 
 test("only an explicit bypass setting skips approval", () => {
   assert.equal(parseCreateAutomationApprovalLevel(undefined), "default");
-  assert.equal(parseCreateAutomationApprovalLevel("unsupported"), "default");
+  assert.throws(() => parseCreateAutomationApprovalLevel("unsupported"), /approval_level/);
   assert.equal(parseCreateAutomationApprovalLevel("bypass-approval"), "bypass-approval");
 });
 

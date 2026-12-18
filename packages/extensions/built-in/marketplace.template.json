@@ -15,6 +15,12 @@
       "defaultInstalled": true
     },
     {
+      "name": "automation",
+      "source": "./extensions/automation",
+      "icon": "./extensions/automation/icon.svg",
+      "defaultInstalled": true
+    },
+    {
       "name": "browser",
       "source": "./extensions/browser",
       "icon": "./extensions/browser/icon.svg",

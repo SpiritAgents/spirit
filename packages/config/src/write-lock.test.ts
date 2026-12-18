@@ -34,9 +34,37 @@ import { emptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION } from "./schema.js";
 import { createConfigStore } from "./store.js";
 import {
   spiritConfigLockPath,
+  tryAcquireFileLease,
   withFileWriteLock,
   withSpiritConfigWriteLock,
 } from "./write-lock.js";
+
+test("a live process retains its lease across long jobs, and a dead owner can be replaced", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "resource-lease-"));
+  const path = join(dir, "worker.lock");
+  try {
+    await writeFile(path, JSON.stringify({ pid: process.ppid, token: "peer" }));
+    const before = new Date(Date.now() - 120_000);
+    await utimes(path, before, before);
+    assert.equal(await tryAcquireFileLease(path), undefined);
+
+    await writeFile(path, JSON.stringify({ pid: 999_999_991, token: "abandoned" }));
+    const release = await tryAcquireFileLease(path);
+    assert.ok(release);
+    try {
+      assert.equal(await tryAcquireFileLease(path), undefined);
+    } finally {
+      await release();
+    }
+    const next = await tryAcquireFileLease(path);
+    assert.ok(next);
+    await release();
+    assert.equal(await tryAcquireFileLease(path), undefined);
+    await next();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("serializes config writers across the shared lock", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spirit-config-lock-"));

@@ -1,23 +1,23 @@
 import assert from "node:assert/strict";
 import { onTestFinished, test, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   automationFilePath,
   createHostAutomationStore,
-  type HostAutomationCreateInput,
+  type ValidatedAutomationCreateInput,
   mostRecentDueAt,
   normalizeAutomationTrigger,
   shouldFireNow,
 } from "./automations.js";
 
-async function createAutomation(overrides: Partial<HostAutomationCreateInput> = {}) {
+async function createAutomation(overrides: Partial<ValidatedAutomationCreateInput> = {}) {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-automations-"));
   onTestFinished(() => rm(spiritDataDir, { recursive: true, force: true }));
   const store = createHostAutomationStore(spiritDataDir);
-  const input: HostAutomationCreateInput = {
+  const input: ValidatedAutomationCreateInput = {
     title: "Activity digest",
     overview: "Check for updates",
     trigger: { kind: "time", schedule: { kind: "hourly" } },
@@ -37,11 +37,11 @@ test("store listings skip malformed files and reflect enablement and deletion", 
   await writeFile(automationFilePath(spiritDataDir, "malformed"), "null");
 
   assert.deepEqual(
-    (await store.listEnabledDefinitions()).map((item) => item.id),
+    (await store.scanSchedule()).definitions.map((item) => item.id),
     [created.id],
   );
   await store.update(created.id, { enabled: false, title: "Renamed" });
-  assert.deepEqual(await store.listEnabledDefinitions(), []);
+  assert.deepEqual((await store.scanSchedule()).definitions, []);
   const summaries = await store.listSummaries();
   assert.equal(summaries.length, 1);
   assert.equal(summaries[0]?.title, "Renamed");
@@ -53,33 +53,31 @@ test("store listings skip malformed files and reflect enablement and deletion", 
 
 test("only running automation runs count as active", async () => {
   const { store, created } = await createAutomation({ approvalLevel: "bypass-approval" });
-  const run = await store.addRun(created.id, {
-    id: "run-1",
-    automationId: created.id,
-    sessionId: "/tmp/session.json",
-    status: "running",
-    startedAtUnixMs: Date.now(),
-  });
-  assert.equal((await store.getActiveRun(created.id))?.id, run.id);
-
-  await store.updateRun(created.id, run.id, {
+  const first = await store.startRun(created, { kind: "manual" });
+  assert.ok(first);
+  assert.deepEqual((await store.get(created.id))?.runs, [first.run]);
+  assert.equal(await store.startRun(created, { kind: "manual" }), undefined);
+  await store.updateRun(created.id, first.run.id, {
     status: "completed",
     completedAtUnixMs: Date.now(),
   });
-  assert.equal(await store.getActiveRun(created.id), undefined);
+  await first.release();
+  const second = await store.startRun(created, { kind: "manual" });
+  assert.ok(second);
+  await store.updateRun(created.id, second.run.id, { status: "blocked" });
+  await second.release();
+  assert.deepEqual(
+    (await store.get(created.id))?.runs.map((run) => run.status),
+    ["completed", "blocked"],
+  );
+});
 
-  await store.addRun(created.id, {
-    id: "run-2",
-    automationId: created.id,
-    sessionId: "/tmp/session-2.json",
-    status: "blocked",
-    startedAtUnixMs: Date.now(),
-  });
-  assert.equal(await store.getActiveRun(created.id), undefined);
-
-  const loaded = await store.get(created.id);
-  assert.equal(loaded?.runs[0]?.status, "completed");
-  assert.equal(loaded?.runs[1]?.status, "blocked");
+test("ids from a page cannot escape the automation store", async () => {
+  const { store, spiritDataDir } = await createAutomation();
+  const file = join(spiritDataDir, "config.json");
+  await writeFile(file, "{}");
+  await assert.rejects(store.delete("../config"), /Invalid automation ID/);
+  assert.equal(await readFile(file, "utf8"), "{}");
 });
 
 test("daily schedules catch up missed runs once, including a wakeup after the due minute", () => {
@@ -133,27 +131,45 @@ test("daily and weekly due times use the target day's local clock across a DST g
   }
 });
 
-test("concurrent run additions all survive reload", async () => {
+test("concurrent ticks and a restart cannot consume one scheduled slot twice", async () => {
   const { spiritDataDir, store, created } = await createAutomation();
-  const ids = Array.from({ length: 10 }, (_, index) => "run-" + index);
-  await Promise.all(
-    ids.map((id) =>
-      store.addRun(created.id, {
-        id,
-        automationId: created.id,
-        sessionId: join(spiritDataDir, id + ".json"),
-        status: "completed",
-        startedAtUnixMs: Date.now(),
-      }),
-    ),
+  const due = { kind: "schedule" as const, now: created.createdAtUnixMs + 3_600_000 };
+  const reservations = await Promise.all(
+    Array.from({ length: 10 }, () => store.startRun(created, due)),
   );
-
-  const loaded = await createHostAutomationStore(spiritDataDir).get(created.id);
-  assert.deepEqual(loaded?.runs.map((run) => run.id).sort(), ids);
+  assert.equal(reservations.filter(Boolean).length, 1);
+  const loaded = createHostAutomationStore(spiritDataDir);
+  const active = reservations.find(Boolean)!;
+  await store.updateRun(created.id, active.run.id, { status: "completed" });
+  await active.release();
+  assert.equal(await loaded.startRun(created, due), undefined);
+  assert.equal((await loaded.get(created.id))?.runs.length, 1);
 });
 
 const kind = "extension:personal/demo/activity";
 const extensionTrigger = { kind, config: {}, label: "Spirit activity" } as const;
+
+test("startup recovery skips a live owner and fails abandoned work after it exits", async () => {
+  const { store, created, spiritDataDir } = await createAutomation();
+  const peer = createHostAutomationStore(spiritDataDir);
+  const reservation = await store.startRun(created, { kind: "manual" });
+  assert.ok(reservation);
+  try {
+    assert.equal((await peer.scanSchedule()).recovered, false);
+    assert.deepEqual((await peer.get(created.id))?.runs, [reservation.run]);
+    assert.equal(await peer.startRun(created, { kind: "manual" }), undefined);
+  } finally {
+    await reservation.release();
+  }
+  assert.equal((await peer.scanSchedule()).recovered, true);
+  assert.equal((await peer.get(created.id))?.runs[0]?.status, "failed");
+});
+
+test("an event task needs a provider event before it can reserve a session", async () => {
+  const { store, created } = await createAutomation({ trigger: extensionTrigger });
+  await assert.rejects(store.startRun(created, { kind: "manual" }), /requires an event/);
+  assert.deepEqual((await store.get(created.id))?.runs, []);
+});
 
 test("only provider updates set trigger state and only config changes reset it", async () => {
   assert.equal(normalizeAutomationTrigger({ ...extensionTrigger, label: "" }), undefined);
@@ -169,8 +185,9 @@ test("only provider updates set trigger state and only config changes reset it",
   assert.equal((await store.listSummaries())[0]?.scheduleLabel, trigger.label);
   assert.equal("state" in created.trigger, false);
 
-  await store.updateAutomationTriggerState(created.id, { cursor: 4 });
-  await store.setTriggerError(created.id, "temporary failure");
+  const polled = await store.recordPoll(created, { checkpoint: { cursor: 4 } });
+  assert.ok(polled);
+  await store.recordPoll(polled.definition, { error: "temporary failure" });
   const renamed = await store.update(created.id, { title: "Renamed" });
   assert.equal(renamed.trigger.kind, kind);
   assert.deepEqual(renamed.trigger.state, { cursor: 4 });
@@ -197,48 +214,32 @@ test("only provider updates set trigger state and only config changes reset it",
 
 test("event consumption atomically stores the run and checkpoint and dedupes after reload", async () => {
   const { spiritDataDir, store, created } = await createAutomation({ trigger: extensionTrigger });
-  const input = {
-    id: "run-1",
-    automationId: created.id,
-    sessionId: "/tmp/run-1.json",
-    status: "running" as const,
-    startedAtUnixMs: 1,
-  };
-  const first = await store.consumeAutomationTriggerEvent(created.id, input, {
-    eventId: "event-1",
-    checkpoint: { cursor: 1 },
-  });
-  assert.equal(first.created, true);
+  const source = { kind: "event" as const, eventId: "event-1", checkpoint: { cursor: 1 } };
+  const first = await store.startRun(created, source);
+  assert.ok(first);
   assert.equal(first.run.triggerEventId, "event-1");
   const afterFirst = await store.get(created.id);
   assert.deepEqual(first.run, afterFirst?.runs[0]);
   assert.equal(afterFirst?.definition.trigger.kind, kind);
   assert.deepEqual(afterFirst.definition.trigger.state, { cursor: 1 });
-
-  const duplicate = await store.consumeAutomationTriggerEvent(
-    created.id,
-    { ...input, id: "run-duplicate" },
-    { eventId: "event-1", checkpoint: { cursor: 1 } },
-  );
-  assert.equal(duplicate.created, false);
-  assert.equal(duplicate.run.id, "run-1");
-
-  const second = await store.consumeAutomationTriggerEvent(
-    created.id,
-    { ...input, id: "run-2" },
-    { eventId: "event-2", checkpoint: { cursor: 2 } },
-  );
-  assert.equal(second.created, true);
-
+  await store.updateRun(created.id, first.run.id, { status: "completed" });
+  await first.release();
   const reloaded = createHostAutomationStore(spiritDataDir);
-  const duplicateAfterReload = await reloaded.consumeAutomationTriggerEvent(
-    created.id,
-    { ...input, id: "run-3" },
-    { eventId: "event-2", checkpoint: { cursor: 2 } },
-  );
-  assert.equal(duplicateAfterReload.created, false);
-  assert.equal(duplicateAfterReload.run.id, "run-2");
-  assert.equal((await reloaded.get(created.id))?.runs.length, 2);
+  assert.equal(await reloaded.startRun(afterFirst.definition, source), undefined);
+  assert.equal((await reloaded.get(created.id))?.runs.length, 1);
+});
+
+test("a late provider response cannot overwrite a changed trigger or run a paused task", async () => {
+  const { store, created } = await createAutomation({ trigger: extensionTrigger });
+  const changed = await store.update(created.id, {
+    trigger: { ...extensionTrigger, config: { key: "updated" } },
+  });
+  const source = { kind: "event" as const, eventId: "event-1", checkpoint: { cursor: 1 } };
+  assert.equal(await store.recordPoll(created, source), undefined);
+  assert.equal(await store.startRun(created, source), undefined);
+  await store.toggle(changed.id, false);
+  assert.equal(await store.startRun(changed, source), undefined);
+  assert.equal((await store.get(created.id))?.runs.length, 0);
 });
 
 test("effort survives unrelated updates and resets when switching models without an effort", async () => {
@@ -264,4 +265,18 @@ test("effort survives unrelated updates and resets when switching models without
   const invalid = { effort: "invalid" as never };
   await assert.rejects(() => store.create({ ...input, ...invalid }), /valid effort token/);
   await assert.rejects(() => store.update(created.id, invalid), /valid effort token/);
+});
+
+test("two concurrent toggles flip the persisted state twice without losing other edits", async () => {
+  const { store, created } = await createAutomation();
+  const [first, second] = await Promise.all([
+    store.toggle(created.id),
+    store.toggle(created.id),
+    store.update(created.id, { title: "New title" }),
+  ]);
+  assert.equal(first.enabled, false);
+  assert.equal(second.enabled, true);
+  const saved = await store.get(created.id);
+  assert.equal(saved?.definition.enabled, true);
+  assert.equal(saved?.definition.title, "New title");
 });

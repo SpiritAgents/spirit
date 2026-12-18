@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "الأتمتة",
+    "description": "أتمت المهام المتكررة.",
+    "keywords": {
+      "automation": "أتمتة",
+      "schedule": "جدولة",
+      "trigger": "مُشغِّل"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "الأتمتة"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "الأتمتة"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "مُشغِّلات الأتمتة",
+      "description": "ابدأ الأتمتة عند وقوع الأحداث."
+    }
+  },
+  "automations": {
+    "title": "الأتمتة",
+    "subtitle": "أتمت الإجراءات المتكررة عبر وكلاء يعملون في الخلفية.",
+    "generate": "توليد أتمتة",
+    "generateTooltip": "فتح محادثة جديدة وتعبئة مطالبة مسبقًا لوصف الأتمتة",
+    "generateComposerSeed": "أنشئ أتمتة. المتطلبات: ",
+    "create": "إنشاء أتمتة",
+    "empty": "لا توجد أتمتة",
+    "emptyDescription": "ستظهر الأتمتة التي تنشئها هنا.",
+    "detailBack": "الأتمتة",
+    "detailTabsAria": "تفاصيل الأتمتة",
+    "tabHistory": "السجل",
+    "tabSettings": "الإعدادات",
+    "historyColumnTime": "الوقت",
+    "historyColumnStatus": "الحالة",
+    "runStatus": {
+      "running": "قيد التشغيل",
+      "blocked": "متوقفة بانتظار إجراء",
+      "completed": "مكتملة",
+      "failed": "فشلت"
+    },
+    "noRuns": "لا توجد عمليات تشغيل",
+    "noRunsDescription": "ستظهر عمليات التشغيل السابقة هنا.",
+    "openThread": "فتح المحادثة",
+    "listActions": "إجراءات الأتمتة",
+    "deleteAutomation": "حذف الأتمتة",
+    "dialogTitle": "إنشاء أتمتة",
+    "dialogTitlePlaceholder": "عنوان الأتمتة",
+    "dialogOverviewPlaceholder": "اشرح بإيجاز ما يجب أن تفعله هذه الأتمتة",
+    "trigger": {
+      "time": "الوقت",
+      "triggerLoadFailed": "تعذّر تحميل خيارات المُشغِّل",
+      "triggerEmpty": "لا تتوفر خيارات مُشغِّل",
+      "authorizationRequired": "<authorize>فوّض {{name}}</authorize> لإنشاء الأتمتة"
+    },
+    "schedule": {
+      "hourly": "كل ساعة",
+      "daily": "يوميًا",
+      "weekly": "أسبوعيًا",
+      "weeklyAt": "أسبوعيًا يوم {{weekday}} الساعة {{time}}",
+      "weekday": "يوم الأسبوع",
+      "hour": "الساعة",
+      "minute": "الدقيقة",
+      "weekday0": "الأحد",
+      "weekday1": "الاثنين",
+      "weekday2": "الثلاثاء",
+      "weekday3": "الأربعاء",
+      "weekday4": "الخميس",
+      "weekday5": "الجمعة",
+      "weekday6": "السبت"
+    },
+    "deleteAutomationConfirmTitle": "هل تريد حذف \"{{name}}\"؟",
+    "deleteAutomationConfirmDescription": "لا يمكن التراجع عن هذا الإجراء.",
+    "disabled": "معطّلة"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "إنشاء أتمتة",
+      "createAutomationHourly": "إنشاء {{title}} للتشغيل كل ساعة",
+      "createAutomationDaily": "إنشاء {{title}} للتشغيل يوميًا الساعة {{time}}",
+      "createAutomationWeekly": "إنشاء {{title}} للتشغيل كل {{weekday}} الساعة {{time}}",
+      "createAutomationWithTrigger": "إنشاء {{title}} للتشغيل عبر {{trigger}}"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} تحتاج إلى انتباهك",
+      "failedTitle": "فشلت {{title}}",
+      "triggerErrorTitle": "مُشغِّل {{title}} يحتاج إلى انتباهك"
+    },
+    "taskComplete": {
+      "fallbackBody": "اكتملت المهمة"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "هل تسمح لـ {{product.name}} بإنشاء الأتمتة {{title}}؟"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "النموذج اللغوي الثانوي غير متاح."
+  }
+}

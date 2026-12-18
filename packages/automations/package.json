@@ -26,6 +26,7 @@
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/extension-sdk": "workspace:*",
     "@spiritagent/provider": "workspace:*"
   },
   "devDependencies": {

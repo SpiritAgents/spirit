@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "自動化",
+    "description": "自動執行重複性工作。",
+    "keywords": {
+      "automation": "自動化",
+      "schedule": "排程",
+      "trigger": "觸發器"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "自動化"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "自動化"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "自動化觸發器",
+      "description": "事件發生時啟動自動化。"
+    }
+  },
+  "automations": {
+    "title": "自動化",
+    "subtitle": "透過背景智慧體自動執行重複性操作。",
+    "generate": "產生自動化",
+    "generateTooltip": "開啟新執行緒，並預先填入提示以描述自動化",
+    "generateComposerSeed": "建立自動化。需求：",
+    "create": "建立自動化",
+    "empty": "無自動化",
+    "emptyDescription": "已建立的自動化將在此處顯示。",
+    "detailBack": "自動化",
+    "detailTabsAria": "自動化詳細資料",
+    "tabHistory": "歷史記錄",
+    "tabSettings": "設定",
+    "historyColumnTime": "時間",
+    "historyColumnStatus": "狀態",
+    "runStatus": {
+      "running": "執行",
+      "blocked": "等待處理",
+      "completed": "完成",
+      "failed": "失敗"
+    },
+    "noRuns": "無執行記錄",
+    "noRunsDescription": "歷次執行將在此處顯示。",
+    "openThread": "開啟執行緒",
+    "listActions": "自動化操作",
+    "deleteAutomation": "刪除自動化",
+    "dialogTitle": "建立自動化",
+    "dialogTitlePlaceholder": "自動化標題",
+    "dialogOverviewPlaceholder": "簡短說明此自動化應執行的動作",
+    "trigger": {
+      "time": "時間",
+      "triggerLoadFailed": "載入觸發程序選項失敗",
+      "triggerEmpty": "沒有可用的觸發程序選項",
+      "authorizationRequired": "<authorize>授權{{name}}</authorize>以建立自動化"
+    },
+    "schedule": {
+      "hourly": "每小時",
+      "daily": "每日",
+      "weekly": "每週",
+      "weeklyAt": "每週{{weekday}} {{time}}",
+      "weekday": "平日",
+      "hour": "小時",
+      "minute": "分鐘",
+      "weekday0": "星期日",
+      "weekday1": "星期一",
+      "weekday2": "星期二",
+      "weekday3": "星期三",
+      "weekday4": "星期四",
+      "weekday5": "星期五",
+      "weekday6": "星期六"
+    },
+    "deleteAutomationConfirmTitle": "刪除「{{name}}」？",
+    "deleteAutomationConfirmDescription": "此操作無法復原。",
+    "disabled": "已停用"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "建立自動化",
+      "createAutomationHourly": "建立每小時執行的{{title}}",
+      "createAutomationDaily": "建立每天{{time}}執行的{{title}}",
+      "createAutomationWeekly": "建立每{{weekday}} {{time}}執行的{{title}}",
+      "createAutomationWithTrigger": "建立「{{title}}」以執行{{trigger}}"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}}需要處理",
+      "failedTitle": "{{title}}執行失敗",
+      "triggerErrorTitle": "{{title}}觸發程序需要處理"
+    },
+    "taskComplete": {
+      "fallbackBody": "任務完成"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "是否允許{{product.name}}建立自動化{{title}}？"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "次要語言模型不可用。"
+  }
+}

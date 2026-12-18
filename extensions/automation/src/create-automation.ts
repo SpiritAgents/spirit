@@ -1,20 +1,17 @@
+import { fromJsonSchema } from "@modelcontextprotocol/server";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import {
-  LAZY_BUILT_IN_SERVER_DESKTOP,
-  type BuiltInLazyToolIndexEntry,
-  type ToolDefinition,
-  type JsonObject,
-} from "@spiritagent/agent-core";
+  normalizeAutomationTrigger,
+  type AutomationExtensionTrigger,
+  type AutomationTrigger,
+  type AutomationTriggerInput,
+} from "@spiritagent/automations";
 
-import type { HostAutomationTrigger } from "./automations.js";
-import { normalizeAutomationTrigger } from "./automations.js";
-
+type JsonObject = AutomationExtensionTrigger["config"];
 export type CreateAutomationApprovalLevel = "default" | "bypass-approval";
-export type AutomationTriggerToolInput =
-  | HostAutomationTrigger
-  | { kind: `extension:${string}`; config: JsonObject };
 export type AutomationTriggerValidator = (
-  input: AutomationTriggerToolInput,
-) => Promise<HostAutomationTrigger>;
+  input: AutomationTriggerInput,
+) => Promise<AutomationTrigger>;
 export type AutomationTriggerToolContribution = {
   kind: string;
   inputSchema: JsonObject;
@@ -39,20 +36,12 @@ export function deriveAutomationTitle(overview: string, explicitTitle?: string):
 }
 
 export function parseCreateAutomationApprovalLevel(value: unknown): CreateAutomationApprovalLevel {
-  if (value === undefined) {
-    return "default";
-  }
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error("Invalid approval_level for create_automation.");
-  }
-  const trimmed = value.trim();
-  if (trimmed === "bypass-approval") {
-    return "bypass-approval";
-  }
-  return "default";
+  if (value === undefined || value === "default") return "default";
+  if (value === "bypass-approval") return value;
+  throw new Error("Invalid approval_level for create_automation.");
 }
 
-export function parseCreateAutomationTrigger(value: unknown): AutomationTriggerToolInput {
+export function parseCreateAutomationTrigger(value: unknown): AutomationTriggerInput {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const candidate = value as Record<string, unknown>;
     if (
@@ -88,7 +77,7 @@ export function parseCreateAutomationTrigger(value: unknown): AutomationTriggerT
 
 export function parseCreateAutomationTriggerInput(
   parsed: Record<string, unknown>,
-): AutomationTriggerToolInput {
+): AutomationTriggerInput {
   if (parsed.trigger === undefined) {
     throw new Error("create_automation is missing trigger.");
   }
@@ -98,38 +87,27 @@ export function parseCreateAutomationTriggerInput(
 export type CreateAutomationPreviewInput = {
   title: string;
   overview: string;
-  trigger: AutomationTriggerToolInput;
+  trigger: AutomationTrigger;
   approval_level: CreateAutomationApprovalLevel;
 };
 
 export async function previewCreateAutomationFromArguments(
   args: Record<string, unknown>,
-  validate?: AutomationTriggerValidator,
+  validate: AutomationTriggerValidator,
 ): Promise<CreateAutomationPreviewInput> {
   const overview = typeof args.overview === "string" ? args.overview : "";
   if (!overview.trim()) {
     throw new Error("create_automation requires a non-empty overview or title.");
   }
+  const approvalLevel = parseCreateAutomationApprovalLevel(args.approval_level);
   const explicitTitle = typeof args.title === "string" ? args.title : undefined;
   const input = parseCreateAutomationTriggerInput(args);
-  const trigger = validate ? await validate(input) : (normalizeAutomationTrigger(input) ?? input);
+  const trigger = await validate(input);
   return {
     title: deriveAutomationTitle(overview, explicitTitle),
     overview: overview.trim(),
     trigger,
-    approval_level: parseCreateAutomationApprovalLevel(args.approval_level),
-  };
-}
-
-export function toBuiltInLazyToolIndexEntry(
-  definition: ToolDefinition,
-  server = LAZY_BUILT_IN_SERVER_DESKTOP,
-): BuiltInLazyToolIndexEntry {
-  return {
-    server,
-    toolName: definition.name,
-    description: definition.description,
-    inputSchema: definition.inputSchema,
+    approval_level: approvalLevel,
   };
 }
 
@@ -155,11 +133,11 @@ const TIME_TRIGGER_SCHEMA: JsonObject = {
 
 export function createAutomationContributedTool(
   contributions: readonly AutomationTriggerToolContribution[] = [],
-): ToolDefinition {
+) {
   return {
     name: CREATE_AUTOMATION_TOOL_NAME,
     description:
-      "Create a Desktop automation that runs an agent turn with your prompt on the current workspace. " +
+      "Create an automation that runs an agent turn with your prompt on the current workspace. " +
       "Triggers may be time-based or provided by installed extensions. Use when the user asks to automate recurring work or react to trigger events.",
     inputSchema: {
       type: "object",
@@ -185,7 +163,6 @@ export function createAutomationContributedTool(
           description: "Trigger definition. Use one of the listed kinds and its matching schema.",
           oneOf: [
             TIME_TRIGGER_SCHEMA,
-
             ...contributions.map((contribution) => ({
               type: "object",
               properties: {
@@ -202,4 +179,15 @@ export function createAutomationContributedTool(
       additionalProperties: false,
     } satisfies JsonObject,
   };
+}
+
+// The SDK's default Ajv instance retains every compiled schema. Each version
+// should live only as long as its registered tool and any calls in flight.
+export function compileAutomationSchema(
+  schema: ReturnType<typeof createAutomationContributedTool>["inputSchema"],
+) {
+  return fromJsonSchema<Record<string, unknown>>(
+    schema as Parameters<typeof fromJsonSchema>[0],
+    new AjvJsonSchemaValidator(),
+  );
 }

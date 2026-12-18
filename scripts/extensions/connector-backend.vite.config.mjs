@@ -6,6 +6,8 @@ const extensionRoot = process.cwd();
 
 export default defineConfig({
   root: extensionRoot,
+  // The Vite client environment otherwise resolves browser-only exports even for a Node bundle.
+  resolve: { conditions: ["module", "node", "development|production"], mainFields: ["module", "main"] },
   build: {
     target: "node24",
     outDir: path.join(extensionRoot, "dist/extension"),

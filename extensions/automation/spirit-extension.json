@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "automation",
+  "version": "1.0.0",
+  "defaultLocale": "en-US",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": ".spirit/icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "productivity",
+  "keywords": [
+    {
+      "message": "metadata.keywords.automation"
+    },
+    {
+      "message": "metadata.keywords.schedule"
+    },
+    {
+      "message": "metadata.keywords.trigger"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": ["onStartup"],
+    "requestedCapabilities": [
+      "ui",
+      "mcp",
+      "workspaces",
+      "sessions",
+      "models",
+      "background-sessions",
+      "storage",
+      "notifications"
+    ],
+    "contributionPoints": [
+      {
+        "id": "automation.triggers",
+        "mode": "list",
+        "displayName": {
+          "message": "contributionPoints.triggers.displayName"
+        },
+        "description": {
+          "message": "contributionPoints.triggers.description"
+        },
+        "icon": {
+          "type": "spirit",
+          "name": "clock"
+        }
+      }
+    ],
+    "exports": {
+      "automation.triggers": {
+        "version": "1.0.0"
+      },
+      "automation.tasks": {
+        "version": "1.0.0"
+      }
+    },
+    "contributes": {
+      "mcp": [
+        {
+          "name": "automation",
+          "displayName": {
+            "message": "mcp.automation.displayName"
+          },
+          "transport": "extension"
+        }
+      ],
+      "ui": {
+        "pages": [
+          {
+            "id": "automations",
+            "name": {
+              "message": "pages.automations.name"
+            },
+            "icon": {
+              "type": "spirit",
+              "name": "clock"
+            },
+            "path": "ui/automations.html"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "metadata": {
+    "displayName": "Automation",
+    "description": "Automate recurring tasks.",
+    "keywords": {
+      "automation": "automation",
+      "schedule": "schedule",
+      "trigger": "trigger"
+    }
+  },
+  "mcp": {
+    "automation": {
+      "displayName": "Automation"
+    }
+  },
+  "pages": {
+    "automations": {
+      "name": "Automations"
+    }
+  },
+  "contributionPoints": {
+    "triggers": {
+      "displayName": "Automation Triggers",
+      "description": "Start automations when events occur."
+    }
+  },
+  "automations": {
+    "title": "Automations",
+    "subtitle": "Automate repetitive actions through background agents.",
+    "generate": "Generate Automation",
+    "generateTooltip": "Open a new thread and prefill a prompt to describe the automation",
+    "generateComposerSeed": "Create an automation. Requirements: ",
+    "create": "Create Automation",
+    "empty": "No Automations",
+    "emptyDescription": "Created automations will appear here.",
+    "detailBack": "Automations",
+    "detailTabsAria": "Automation detail",
+    "tabHistory": "History",
+    "tabSettings": "Settings",
+    "historyColumnTime": "Time",
+    "historyColumnStatus": "Status",
+    "runStatus": {
+      "running": "Running",
+      "blocked": "Blocked",
+      "completed": "Completed",
+      "failed": "Failed"
+    },
+    "noRuns": "No Runs",
+    "noRunsDescription": "Past runs will appear here.",
+    "openThread": "Open Thread",
+    "listActions": "Automation Actions",
+    "deleteAutomation": "Delete Automation",
+    "dialogTitle": "Create Automation",
+    "dialogTitlePlaceholder": "Automation title",
+    "dialogOverviewPlaceholder": "Briefly explain what this automation should do",
+    "trigger": {
+      "time": "Time",
+      "triggerLoadFailed": "Failed to load trigger options",
+      "triggerEmpty": "No trigger options available",
+      "authorizationRequired": "<authorize>Authorize {{name}}</authorize> to create automations"
+    },
+    "schedule": {
+      "hourly": "Hourly",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "weeklyAt": "Weekly {{weekday}} {{time}}",
+      "weekday": "Weekday",
+      "hour": "Hour",
+      "minute": "Minute",
+      "weekday0": "Sunday",
+      "weekday1": "Monday",
+      "weekday2": "Tuesday",
+      "weekday3": "Wednesday",
+      "weekday4": "Thursday",
+      "weekday5": "Friday",
+      "weekday6": "Saturday"
+    },
+    "deleteAutomationConfirmTitle": "Delete \"{{name}}\"?",
+    "deleteAutomationConfirmDescription": "This cannot be undone.",
+    "disabled": "Disabled"
+  },
+  "approval": {
+    "title": {
+      "createAutomation": "Create Automation",
+      "createAutomationHourly": "Create {{title}} to run hourly",
+      "createAutomationDaily": "Create {{title}} to run daily at {{time}}",
+      "createAutomationWeekly": "Create {{title}} to run every {{weekday}} at {{time}}",
+      "createAutomationWithTrigger": "Create {{title}} to run with {{trigger}}"
+    }
+  },
+  "notification": {
+    "automation": {
+      "blockedTitle": "{{title}} needs attention",
+      "failedTitle": "{{title}} failed",
+      "triggerErrorTitle": "{{title}} trigger needs attention"
+    },
+    "taskComplete": {
+      "fallbackBody": "Task completed"
+    },
+    "approval": {
+      "body": {
+        "createAutomation": "Allow {{product.name}} to create the automation {{title}}?"
+      }
+    }
+  },
+  "error": {
+    "secondaryLanguageModelNotConfigured": "Secondary language model is not available."
+  }
+}

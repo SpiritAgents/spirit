@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "automation": {
+      "displayName": "Automation",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}
