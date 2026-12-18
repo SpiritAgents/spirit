@@ -380,6 +380,8 @@ Geben Sie die Standardvorlagen in `details` an. Die gleiche Antwort auf `tools/l
 
 Der Host erzeugt die Zusammenfassungen für alle Sprachen und speichert sie mit dem Aufruf. Bei einem Sprachwechsel aktualisieren sich die Karten sofort, auch wenn Sie eine gespeicherte Sitzung offline öffnen. Eine erneute Anfrage an `tools/list` entfällt.
 
+Für eigene Verben jenseits von `create`, `edit` oder `delete` lassen sich statt `action` die Felder `headline` (`{ default, running?, succeeded? }`) und optional `localizedHeadlines` angeben; `titleArguments` ist dann optional und unterstützt Array-Indizes wie `queries.0`. Bei Fehlern zeigt der Host `default` zusammen mit dem nativen Fehlerstatus an. Provider-Erweiterungen können dieselben lokalisierten Überschriften und `detailArguments` unter `contributes.providers[].builtinTools` in `spirit-extension.json` deklarieren.
+
 ### Erweiterungsgesteuerte Genehmigungen (`spirit/access`)
 
 Ein MCP-Server einer Erweiterung kann beim Transport `extension` für ein Tool `_meta["spirit/access"]` deklarieren. Damit legt er fest, wann eine Genehmigung nötig ist, und stellt lokalisierte Texte für die Anfrage bereit.

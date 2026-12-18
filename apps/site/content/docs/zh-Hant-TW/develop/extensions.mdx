@@ -379,6 +379,8 @@ export const mcpServers = {
 
 主機會解析各語言的摘要，並隨呼叫記錄一併儲存。切換語言後卡片會立即更新，即使離線開啟舊工作階段也能切換，無須再次請求 `tools/list`。
 
+如果工具動作超出 `create`、`edit`、`delete`，可改用 `headline`（`{ default, running?, succeeded? }`）與選用的 `localizedHeadlines` 替代 `action`；此時 `titleArguments` 為選用項目，並支援 `queries.0` 這類陣列索引路徑。呼叫失敗時，宿主會顯示 `default` 文案並附帶原生次要字色的「失敗」標記。提供商擴充功能可在 `spirit-extension.json` 的 `contributes.providers[].builtinTools` 中以相同結構宣告內建工具的多語言標題與 `detailArguments`。
+
 ### 擴充功能控制的核准（`spirit/access`）
 
 擴充功能自有的 MCP 伺服器若使用 `extension` 傳輸，可在工具上宣告 `_meta["spirit/access"]`，控制何時要求核准並提供在地化的核准提示。

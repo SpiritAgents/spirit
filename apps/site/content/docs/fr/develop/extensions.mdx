@@ -380,6 +380,8 @@ Définissez les modèles par défaut dans `details`. La même réponse à `tools
 
 L’hôte génère les résumés dans les différentes langues et les enregistre avec l’appel. Les cartes s’actualisent dès que vous changez de langue, même dans une session enregistrée que vous rouvrez hors ligne. Aucune nouvelle requête `tools/list` n’est nécessaire.
 
+Pour des verbes personnalisés au-delà de `create`, `edit` ou `delete`, déclarez `headline` (`{ default, running?, succeeded? }`) et éventuellement `localizedHeadlines` à la place de `action` ; `titleArguments` devient alors facultatif et prend en charge les index de tableau comme `queries.0`. En cas d’échec, l’hôte affiche `default` suivi de son indicateur d’échec natif. Les extensions de fournisseur peuvent déclarer les mêmes titres localisés et `detailArguments` sous `contributes.providers[].builtinTools` dans `spirit-extension.json`.
+
 ### Approbations contrôlées par l'extension (`spirit/access`)
 
 Un serveur MCP appartenant à une extension et utilisant le transport `extension` peut déclarer `_meta["spirit/access"]` sur un outil pour définir quand demander une approbation et fournir des messages localisés.

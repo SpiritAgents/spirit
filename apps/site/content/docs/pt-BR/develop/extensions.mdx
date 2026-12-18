@@ -380,6 +380,8 @@ Defina os modelos padrão em `details`. Na mesma resposta de `tools/list`, você
 
 O host gera os resumos nos vários idiomas e os salva com a chamada. Os cartões são atualizados assim que você muda o idioma, mesmo ao reabrir uma sessão salva sem conexão. Não é preciso solicitar `tools/list` novamente.
 
+Para verbos além de `create`, `edit` ou `delete`, declare `headline` (`{ default, running?, succeeded? }`) e opcionalmente `localizedHeadlines` em vez de `action`; nesse caso, `titleArguments` é opcional e aceita índices de array como `queries.0`. Em caso de falha, o host exibe `default` seguido do indicador nativo de falha. Extensões de provedor podem declarar os mesmos títulos localizados e `detailArguments` em `contributes.providers[].builtinTools` no arquivo `spirit-extension.json`.
+
 ### Aprovações controladas pela extensão (`spirit/access`)
 
 Um servidor MCP que pertence a uma extensão e usa o transporte `extension` pode declarar `_meta["spirit/access"]` em uma ferramenta para definir quando pedir aprovação e fornecer mensagens localizadas.

@@ -380,6 +380,8 @@ Use `details` for the default templates. In the same `tools/list` response, you 
 
 The host resolves and saves the summaries with the call. Switching languages immediately updates cards, even in saved sessions opened offline. No further `tools/list` request is needed.
 
+For custom verbs beyond `create`, `edit` or `delete`, declare `headline` (`{ default, running?, succeeded? }`) and optional `localizedHeadlines` instead of `action`; `titleArguments` is then optional and supports array index segments such as `queries.0`. On failure, the host displays `default` followed by its native Failed badge. Provider extensions can declare the same localized phase-aware copy and `detailArguments` under `contributes.providers[].builtinTools` in `spirit-extension.json`.
+
 ### Extension-controlled approvals (`spirit/access`)
 
 An extension-owned MCP server using the `extension` transport can declare `_meta["spirit/access"]` on a tool to set when to ask for approval and provide localized prompts.

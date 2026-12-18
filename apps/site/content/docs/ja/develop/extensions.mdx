@@ -379,6 +379,8 @@ export const mcpServers = {
 
 ホストは各言語の要約を生成し、呼び出しの記録とともに保存します。オフラインで過去のセッションを開いた場合も、言語を切り替えるとすぐにカードの表示が更新されます。`tools/list` の再リクエストは不要です。
 
+`create`、`edit`、`delete` 以外の動詞には、`action` の代わりに `headline`（`{ default, running?, succeeded? }`）と任意の `localizedHeadlines` を宣言できます。この場合 `titleArguments` は任意となり、`queries.0` のような配列インデックス経路も使用できます。失敗時は `default` に続いてホスト標準の失敗ラベルが表示されます。プロバイダー拡張機能は `spirit-extension.json` の `contributes.providers[].builtinTools` で同様に多言語見出しと `detailArguments` を宣言できます。
+
 ### 拡張機能が制御する承認（`spirit/access`）
 
 拡張機能が所有する MCP サーバーで `extension` トランスポートを使用する場合、ツールに `_meta["spirit/access"]` を宣言すると、承認を求めるタイミングと各言語の承認メッセージを指定できます。

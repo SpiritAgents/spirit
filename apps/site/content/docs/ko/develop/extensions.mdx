@@ -379,6 +379,8 @@ export const mcpServers = {
 
 호스트는 각 언어의 요약을 생성해 호출 기록과 함께 저장합니다. 오프라인에서 이전 세션을 열어도 언어를 바꾸면 카드가 즉시 업데이트됩니다. `tools/list`를 다시 요청할 필요가 없습니다.
 
+`create`, `edit`, `delete` 외의 동작에는 `action` 대신 `headline`(`{ default, running?, succeeded? }`)과 선택적 `localizedHeadlines`를 선언할 수 있으며, 이 경우 `titleArguments`는 선택 사항이고 `queries.0` 같은 배열 인덱스 경로도 지원합니다. 실패 시 호스트는 `default` 문구 뒤에 기본 실패 표시를 붙입니다. 제공자 확장은 `spirit-extension.json`의 `contributes.providers[].builtinTools`에서 동일한 방식으로 다국어 제목과 `detailArguments`를 선언할 수 있습니다.
+
 ### 확장이 제어하는 승인(`spirit/access`)
 
 확장 기능이 소유한 MCP 서버에서 `extension` 전송 방식을 사용하는 경우, 도구에 `_meta["spirit/access"]`를 선언해 승인을 요청할 시점을 정하고 현지화된 승인 문구를 제공할 수 있습니다.

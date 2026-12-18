@@ -379,6 +379,8 @@ export const mcpServers = {
 
 ينشئ المضيف الملخّصات بمختلف اللغات ويحفظها مع سجل الاستدعاء. تتحدّث البطاقات فور تغيير اللغة حتى عند إعادة فتح جلسة محفوظة من دون اتصال. لا حاجة إلى طلب `tools/list` مجددًا.
 
+للأفعال المخصصة بخلاف `create` أو `edit` أو `delete`، يمكن إعلان `headline` (`{ default, running?, succeeded? }`) و`localizedHeadlines` الاختيارية بدلاً من `action`؛ وعندها يصبح `titleArguments` اختيارياً ويدعم فهارس المصفوفات مثل `queries.0`. وعند الفشل يعرض المضيف النص `default` متبوعاً بشارة الفشل الأصلية. كما يمكن لإضافات المزودين إعلان العناوين المترجمة نفسها وحقل `detailArguments` ضمن `contributes.providers[].builtinTools` في `spirit-extension.json`.
+
 ### الموافقات التي تتحكم بها الإضافة (`spirit/access`)
 
 يمكن لخادم MCP تابع لإضافة ويستخدم وسيلة النقل `extension` أن يعلن `_meta["spirit/access"]` على مستوى الأداة لتحديد متى تُطلب الموافقة وتوفير رسائل موافقة مترجمة.
