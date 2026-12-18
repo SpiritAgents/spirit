@@ -21,6 +21,7 @@ import type { ReadLocalImagePreview, ReadLocalVideoPreview } from "./media-types
 import { useWorkspaceMarkdownLinkClick } from "./workspace-markdown-link-context.js";
 import {
   createMarkdownMessageComponents,
+  MarkdownBlockDirectionContext,
   MarkdownStreamingContext,
   markdownMessageRootClassName,
   type MarkdownLinkComponentProps,
@@ -87,9 +88,16 @@ const StreamdownBlockComponentContext = createContext<ComponentType<BlockProps>>
 function DirectionAwareStreamdownBlock(props: BlockProps) {
   const inheritedDir = useDirection();
   const innerBlock = useContext(StreamdownBlockComponentContext);
+  // Strip `dir` before handing off to Streamdown's Block so it does not wrap each block in a
+  // `<div dir="..." style="display: contents">` shell, which collapses inter-block margins by
+  // making every block its own `:first-child` and `:last-child`. Instead, forward the resolved
+  // direction directly to Radix primitives and markdown block elements via context.
+  const { dir: blockDir, ...blockProps } = props;
   return (
-    <DirectionProvider dir={props.dir ?? inheritedDir}>
-      {createElement(innerBlock, props)}
+    <DirectionProvider dir={blockDir ?? inheritedDir}>
+      <MarkdownBlockDirectionContext.Provider value={blockDir}>
+        {createElement(innerBlock, blockProps)}
+      </MarkdownBlockDirectionContext.Provider>
     </DirectionProvider>
   );
 }

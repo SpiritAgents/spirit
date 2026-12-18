@@ -43,6 +43,13 @@ export type MarkdownLinkComponent = ComponentType<MarkdownLinkComponentProps>;
  */
 export const MarkdownStreamingContext = createContext<boolean | undefined>(undefined);
 
+/**
+ * Propagates per-block text direction directly onto rendered block elements in streaming mode
+ * instead of letting Streamdown wrap each block in `<div dir="..." style="display: contents">`,
+ * which disables container spacing and causes every block to match `:first-child` and `:last-child`.
+ */
+export const MarkdownBlockDirectionContext = createContext<"ltr" | "rtl" | undefined>(undefined);
+
 export function createMarkdownMessageComponents(
   readManagedImagePreviewDataUrl?: ReadManagedImagePreviewDataUrl,
   tone: MarkdownTone = "default",
@@ -120,10 +127,12 @@ export function createMarkdownMessageComponents(
       </LinkComponent>
     );
   }
-  return {
-    h1: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+  function MarkdownH1({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h1
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn(
@@ -146,10 +155,14 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h1>
-    ),
-    h2: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+    );
+  }
+  function MarkdownH2({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h2
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn(
@@ -172,10 +185,14 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h2>
-    ),
-    h3: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+    );
+  }
+  function MarkdownH3({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h3
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn("mt-2 mb-1 text-sm first:mt-0", FONT_WEIGHT_MEDIUM)
@@ -189,10 +206,14 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h3>
-    ),
-    h4: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+    );
+  }
+  function MarkdownH4({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h4
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn("mt-2 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
@@ -206,10 +227,14 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h4>
-    ),
-    h5: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+    );
+  }
+  function MarkdownH5({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h5
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn("mt-1.5 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
@@ -223,10 +248,14 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h5>
-    ),
-    h6: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+    );
+  }
+  function MarkdownH6({ className, children, dir, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <h6
         id={slugifyMarkdownHeadingChildren(children)}
+        dir={dir ?? blockDir}
         className={cn(
           compact
             ? cn("mt-1.5 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
@@ -238,27 +267,39 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h6>
-    ),
-    p: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
-      <p className={cn("mb-2 last:mb-0", bodyText, className)} {...props} />
-    ),
-    ul: ({ className, ...props }: HTMLAttributes<HTMLUListElement>) => (
+    );
+  }
+  function MarkdownParagraph({ className, dir, ...props }: HTMLAttributes<HTMLParagraphElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
+      <p dir={dir ?? blockDir} className={cn("mb-2 last:mb-0", bodyText, className)} {...props} />
+    );
+  }
+  function MarkdownUnorderedList({ className, dir, ...props }: HTMLAttributes<HTMLUListElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <ul
+        dir={dir ?? blockDir}
         className={cn("mb-2 list-disc space-y-1 ps-5 last:mb-0", bodyText, className)}
         {...props}
       />
-    ),
-    ol: ({ className, ...props }: HTMLAttributes<HTMLOListElement>) => (
+    );
+  }
+  function MarkdownOrderedList({ className, dir, ...props }: HTMLAttributes<HTMLOListElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <ol
+        dir={dir ?? blockDir}
         className={cn("mb-2 list-decimal space-y-1 ps-5 last:mb-0", bodyText, className)}
         {...props}
       />
-    ),
-    li: ({ className, ...props }: HTMLAttributes<HTMLLIElement>) => (
-      <li className={cn("break-words", className)} {...props} />
-    ),
-    blockquote: ({ className, ...props }: HTMLAttributes<HTMLQuoteElement>) => (
+    );
+  }
+  function MarkdownBlockquote({ className, dir, ...props }: HTMLAttributes<HTMLQuoteElement>) {
+    const blockDir = useContext(MarkdownBlockDirectionContext);
+    return (
       <blockquote
+        dir={dir ?? blockDir}
         data-spirit-no-plus-lighter=""
         className={cn(
           "mb-2 border-s-2 border-muted-foreground/35 py-0.5 ps-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
@@ -266,7 +307,22 @@ export function createMarkdownMessageComponents(
         )}
         {...props}
       />
+    );
+  }
+  return {
+    h1: MarkdownH1,
+    h2: MarkdownH2,
+    h3: MarkdownH3,
+    h4: MarkdownH4,
+    h5: MarkdownH5,
+    h6: MarkdownH6,
+    p: MarkdownParagraph,
+    ul: MarkdownUnorderedList,
+    ol: MarkdownOrderedList,
+    li: ({ className, ...props }: HTMLAttributes<HTMLLIElement>) => (
+      <li className={cn("break-words", className)} {...props} />
     ),
+    blockquote: MarkdownBlockquote,
     hr: ({ className, ...props }: HTMLAttributes<HTMLHRElement>) => (
       <hr className={cn("my-4 border-border/60", className)} {...props} />
     ),

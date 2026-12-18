@@ -432,6 +432,51 @@ describe("JS geometric RTL helpers", () => {
     expect(tables[1]?.closest('[data-slot="scroll-area"]')?.getAttribute("dir")).toBe("rtl");
   });
 
+  it("SpiritStreamdownMarkdown streaming keeps blocks as direct siblings without display:contents wrappers while applying per-block dir", () => {
+    const content = [
+      "مرحبا بالعالم",
+      "",
+      "Second paragraph in English.",
+      "",
+      "## عنوان القسم",
+      "",
+      "- English item",
+      "",
+      "> اقتباس عربي",
+      "",
+      "Final paragraph.",
+    ].join("\n");
+
+    const host = render(
+      <DirectionProvider dir="rtl">
+        <SpiritStreamdownMarkdown resolvedDark={false} content={content} streaming />
+      </DirectionProvider>,
+    );
+
+    const streamdownRoot = host.querySelector("[data-spirit-markdown-root]")?.firstElementChild;
+    expect(streamdownRoot).not.toBeNull();
+
+    const directChildren = Array.from(streamdownRoot!.children);
+    expect(directChildren.map((el) => el.tagName)).toEqual([
+      "P",
+      "P",
+      "H2",
+      "UL",
+      "BLOCKQUOTE",
+      "P",
+    ]);
+    expect(directChildren.map((el) => el.getAttribute("dir"))).toEqual([
+      "rtl",
+      "ltr",
+      "rtl",
+      "ltr",
+      "rtl",
+      "ltr",
+    ]);
+    expect(directChildren.filter((el) => el.matches(":first-child"))).toHaveLength(1);
+    expect(directChildren.filter((el) => el.matches(":last-child"))).toHaveLength(1);
+  });
+
   it("ComposerRichInput commits RTL root-direction sync discretely without dropping subsequent user edits", async () => {
     let capturedEditor: LexicalEditor | null = null;
     function CaptureEditorPlugin() {
