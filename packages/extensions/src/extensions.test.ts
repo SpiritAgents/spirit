@@ -122,6 +122,33 @@ async function writeViewPackage(dir: string, views: unknown[], files: Record<str
   });
 }
 
+test("sidebar pages localize their names and reject invalid or duplicate entries", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const page = {
+    id: "notes",
+    name: "Notes",
+    path: "ui/notes.html",
+    icon: { type: "spirit", name: "globe" },
+  };
+  const install = async (name: string, pages: unknown[]) => {
+    const directory = join(preparedRoot, name);
+    await writePreparedExtension(directory, {
+      name,
+      manifest: { requestedCapabilities: ["ui"], contributes: { ui: { pages } } },
+      files: { "ui/notes.html": "<!doctype html>" },
+    });
+    return installPreparedExtensionDirectory(
+      { spiritDataDir },
+      { preparedDirectoryPath: directory },
+    );
+  };
+  const installed = await install("pages", [page]);
+  assert.deepEqual(installed.manifest.contributes?.ui?.pages, [page]);
+  await assert.rejects(install("duplicate", [page, page]), /duplicate page id/);
+  await assert.rejects(install("invalid", [{ ...page, path: "ui/notes.js" }]), /HTML page/);
+  await assert.rejects(install("escape", [{ ...page, path: "../notes.html" }]));
+});
+
 test("desktop views-only contributions parse and reject illegal view paths", async () => {
   const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
   const viewsOnlyDir = join(preparedRoot, "views-only");

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { parseHooksConfigFile, parseMcpConfigFile, type JsonObject } from "@spiritagent/agent-core";
+import { parseHooksConfigFile, parseMcpConfigFile } from "@spiritagent/agent-core";
 import {
   assertDeclaredInstructionContributionFiles as assertToolkitDeclaredInstructionContributionFiles,
   assertNoSelfConsumption,
@@ -48,7 +48,6 @@ import {
   SUPPORTED_HOST_EXTENSION_SETTING_TYPES,
   type HostExtensionActivationEventName,
   type HostExtensionAuthorizationDefinition,
-  type HostExtensionAutomationTriggerDefinition,
   type HostExtensionCliContributionSet,
   type HostExtensionCliUiHookDefinition,
   type HostExtensionCliUiHookTokens,
@@ -62,7 +61,7 @@ import {
   type HostExtensionDesktopCssDefinition,
   type HostExtensionDesktopLinkHandlerDefinition,
   type HostExtensionDesktopSettingsPageDefinition,
-  type HostExtensionDesktopTabDefinition,
+  type HostExtensionDesktopPageDefinition,
   type HostExtensionDesktopTabIcon,
   type HostExtensionDesktopViewDefinition,
   type HostExtensionJsonSchema,
@@ -273,12 +272,6 @@ async function parseExtensionManifestFields(
   if (requiresExtensionSecretStorage && !requestedCapabilities.includes("secret-storage")) {
     throw new Error("Authorization contributions require the secret-storage capability.");
   }
-  if (
-    (contributes?.automationTriggers?.length ?? 0) > 0 &&
-    !requestedCapabilities.includes("automation-triggers")
-  ) {
-    throw new Error("Automation trigger contributions require the automation-triggers capability.");
-  }
   const hasProviderContribution = (contributes?.providers?.length ?? 0) > 0;
   const hasProviderCapability = requestedCapabilities.includes("provider");
   if (hasProviderContribution && !hasProviderCapability) {
@@ -309,16 +302,6 @@ async function parseExtensionManifestFields(
       !contributes?.authorizations?.some((item) => item.id === tab.authorization)
     )
       throw new Error(`Tab ${tab.id} references an undeclared authorization.`);
-  }
-  for (const trigger of contributes?.automationTriggers ?? []) {
-    if (
-      trigger.authorization &&
-      !contributes?.authorizations?.some((entry) => entry.id === trigger.authorization)
-    ) {
-      throw new Error(
-        `Automation trigger ${trigger.id} references an unknown authorization: ${trigger.authorization}`,
-      );
-    }
   }
   for (const provider of contributes?.providers ?? []) {
     if (provider.setupView) {
@@ -460,11 +443,6 @@ async function optionalContributionSetField(
     `${fieldPrefix}.authorizations`,
     text,
   );
-  const automationTriggers = optionalAutomationTriggersField(
-    value.automationTriggers,
-    `${fieldPrefix}.automationTriggers`,
-    text,
-  );
   const ui = optionalDesktopContributionSetField(value.ui, `${fieldPrefix}.ui`, text);
   const cli = await optionalCliContributionSetField(value.cli, options, `${fieldPrefix}.cli`);
   const providers = optionalProvidersField(value.providers, `${fieldPrefix}.providers`, text);
@@ -487,7 +465,6 @@ async function optionalContributionSetField(
   const custom = optionalCustomContributionsField(value, fieldPrefix, text);
   if (
     authorizations.length === 0 &&
-    automationTriggers.length === 0 &&
     !ui &&
     !cli &&
     providers.length === 0 &&
@@ -502,7 +479,6 @@ async function optionalContributionSetField(
 
   return {
     ...(authorizations.length > 0 ? { authorizations } : {}),
-    ...(automationTriggers.length > 0 ? { automationTriggers } : {}),
     ...(ui ? { ui } : {}),
     ...(cli ? { cli } : {}),
     ...(providers.length > 0 ? { providers } : {}),
@@ -670,53 +646,6 @@ export function collectManifestContributionPointFileIcons(
     }
   }
   return icons;
-}
-
-function optionalAutomationTriggersField(
-  value: unknown,
-  fieldPrefix: string,
-  text: ExtensionLocalizedField,
-): HostExtensionAutomationTriggerDefinition[] {
-  if (value === undefined) {
-    return [];
-  }
-  if (!Array.isArray(value)) {
-    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
-  }
-  const triggers = value.map((entry, index) => {
-    const field = `${fieldPrefix}[${index}]`;
-    if (!isRecord(entry)) {
-      throw new Error(`Extension field ${field} must be an object.`);
-    }
-    const id = stringField(entry.id, `${field}.id`);
-    if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
-      throw new Error(`Extension field ${field}.id is invalid.`);
-    }
-    const configuration = entry.configuration;
-    if (configuration !== undefined && configuration !== "menu") {
-      throw new Error(`Extension field ${field}.configuration must be "menu" when present.`);
-    }
-    const inputSchema = schemaField(entry.inputSchema, `${field}.inputSchema`) as JsonObject;
-    if (inputSchema.type !== "object") {
-      throw new Error(`Extension field ${field}.inputSchema.type must be "object".`);
-    }
-    assertNoSchemaReferences(inputSchema, `${field}.inputSchema`);
-    return {
-      id,
-      name: text(entry.name, `${field}.name`),
-      description: text(entry.description, `${field}.description`),
-      icon: parseDesktopTabIcon(entry.icon, `${field}.icon`),
-      ...(configuration === "menu" ? { configuration: "menu" as const } : {}),
-      inputSchema,
-      ...(entry.authorization === undefined
-        ? {}
-        : { authorization: stringField(entry.authorization, `${field}.authorization`) }),
-    };
-  });
-  if (new Set(triggers.map((entry) => entry.id)).size !== triggers.length) {
-    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
-  }
-  return triggers;
 }
 
 function assertNoSchemaReferences(value: unknown, fieldName: string): void {
@@ -1230,7 +1159,8 @@ function optionalDesktopContributionSetField(
     text,
   );
   const views = optionalDesktopViewDefinitionsField(value.views, `${fieldPrefix}.views`, text);
-  const tabs = optionalDesktopTabDefinitionsField(value.tabs, `${fieldPrefix}.tabs`, text);
+  const pages = parseDesktopPages(value.pages, `${fieldPrefix}.pages`, "page", text);
+  const tabs = parseDesktopPages(value.tabs, `${fieldPrefix}.tabs`, "tab", text);
   const linkHandlers: HostExtensionDesktopLinkHandlerDefinition[] = Array.isArray(
     value.linkHandlers,
   )
@@ -1261,6 +1191,7 @@ function optionalDesktopContributionSetField(
     css.length === 0 &&
     !settingsPage &&
     views.length === 0 &&
+    pages.length === 0 &&
     tabs.length === 0 &&
     linkHandlers.length === 0
   ) {
@@ -1271,6 +1202,7 @@ function optionalDesktopContributionSetField(
     ...(css.length > 0 ? { css } : {}),
     ...(settingsPage ? { settingsPage } : {}),
     ...(views.length > 0 ? { views } : {}),
+    ...(pages.length > 0 ? { pages } : {}),
     ...(tabs.length > 0 ? { tabs } : {}),
     ...(linkHandlers.length > 0 ? { linkHandlers } : {}),
   };
@@ -1445,64 +1377,56 @@ function optionalCliUiHookTokensField(
   };
 }
 
-function optionalDesktopTabDefinitionsField(
+function parseDesktopPages(
   value: unknown,
   fieldPrefix: string,
+  kind: "page" | "tab",
   text: ExtensionLocalizedField,
-): HostExtensionDesktopTabDefinition[] {
+): HostExtensionDesktopPageDefinition[] {
+  if (value === undefined) return [];
   if (!Array.isArray(value)) {
-    return [];
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
   }
-
-  const tabs = value.map((entry, index) =>
-    parseDesktopTabDefinition(entry, index, fieldPrefix, text),
-  );
   const seen = new Set<string>();
-  for (const tab of tabs) {
-    if (seen.has(tab.id)) {
-      throw new Error(`Extension field ${fieldPrefix} has a duplicate tab id: ${tab.id}`);
+  return value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
     }
-    seen.add(tab.id);
-  }
-  return tabs;
-}
-
-function parseDesktopTabDefinition(
-  value: unknown,
-  index: number,
-  fieldPrefix: string,
-  text: ExtensionLocalizedField,
-): HostExtensionDesktopTabDefinition {
-  if (!isRecord(value)) {
-    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
-  }
-
-  const id = stringField(value.id, `${fieldPrefix}[${index}].id`);
-  if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
-    throw new Error(`Invalid extension tab id: ${id}`);
-  }
-  const name = text(value.name, `${fieldPrefix}[${index}].name`);
-  const authorization = optionalStringField(value.authorization);
-  const tabPath = stringField(value.path, `${fieldPrefix}[${index}].path`);
-  assertSafeRelativePath(tabPath, `${fieldPrefix}[${index}].path`);
-  if (!tabPath.toLowerCase().endsWith(".html")) {
-    throw new Error(`Extension field ${fieldPrefix}[${index}].path must be an HTML page.`);
-  }
-  const icon = parseDesktopTabIcon(value.icon, `${fieldPrefix}[${index}].icon`);
-  const defaultScope = optionalEnumField(
-    value.defaultScope,
-    `${fieldPrefix}[${index}].defaultScope`,
-    SUPPORTED_HOST_EXTENSION_DESKTOP_TAB_SCOPES,
-  );
-
-  return {
-    id,
-    name,
-    path: tabPath,
-    icon,
-    ...(defaultScope ? { defaultScope } : {}),
-    ...(authorization ? { authorization } : {}),
-  };
+    const id = stringField(entry.id, `${field}.id`);
+    if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+      throw new Error(`Invalid extension ${kind} id: ${id}`);
+    }
+    if (seen.has(id)) {
+      throw new Error(`Extension field ${fieldPrefix} has a duplicate ${kind} id: ${id}`);
+    }
+    seen.add(id);
+    const pagePath = stringField(entry.path, `${field}.path`);
+    assertSafeRelativePath(pagePath, `${field}.path`);
+    if (!pagePath.toLowerCase().endsWith(".html")) {
+      throw new Error(`Extension field ${field}.path must be an HTML page.`);
+    }
+    const page = {
+      id,
+      name: text(entry.name, `${field}.name`),
+      path: pagePath,
+      icon: parseDesktopTabIcon(entry.icon, `${field}.icon`),
+    };
+    if (kind === "page") {
+      return page;
+    }
+    const authorization = optionalStringField(entry.authorization);
+    const defaultScope = optionalEnumField(
+      entry.defaultScope,
+      `${field}.defaultScope`,
+      SUPPORTED_HOST_EXTENSION_DESKTOP_TAB_SCOPES,
+    );
+    return {
+      ...page,
+      ...(defaultScope ? { defaultScope } : {}),
+      ...(authorization ? { authorization } : {}),
+    };
+  });
 }
 
 function parseDesktopTabIcon(value: unknown, fieldPrefix: string): HostExtensionDesktopTabIcon {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { join } from "node:path";
+import { getEventListeners } from "node:events";
 import { test, vi } from "vitest";
 import * as installation from "./install.js";
 import { strToU8, zipSync } from "fflate";
@@ -279,14 +280,182 @@ test("optional dependencies degrade to undefined and support late resolve() afte
     assert.deepEqual(lateResult, { ping: "pong", syncPresent: true, version: "1.1.0" });
 
     await manager.setEnabled(providerId, false);
+    const unavailable = await manager.invokeAction({
+      extensionId: consumerId,
+      actionId: "late",
+      host: {},
+    });
+    assert.deepEqual(unavailable, { ping: undefined, syncPresent: false, version: undefined });
     assert.deepEqual(trace, [
       "activate:consumer-opt:undefined:undefined",
       "activate:provider-opt",
-      "dispose:consumer-opt",
       "dispose:provider-opt",
     ]);
   });
 });
+
+test("watched optional APIs reconnect per consumer without disposing unrelated features", async () => {
+  await withWorkspace(async ({ manager, trace, install }) => {
+    const consumerId = await install({
+      name: "watcher",
+      manifest: {
+        ...actionManifest("count"),
+        consumes: { "shared.events": { range: "^1.0.0", optional: true } },
+      },
+      mainCode: `export function activate(context) {
+        let count = 0;
+        context.apis.watch("shared.events", (api) => {
+          count++;
+          globalThis.${RUNTIME_TRACE_GLOBAL}.push(api ? "bound:" + api.id : "unavailable");
+        });
+        return { actions: { count: () => count } };
+      }`,
+    });
+    const count = () =>
+      manager.invokeAction({ extensionId: consumerId, actionId: "count", host: {} });
+    assert.equal(await count(), 1);
+    const provider = (version: string): ExtensionPackageSpec => ({
+      name: "source",
+      version,
+      manifest: { exports: { "shared.events": { version }, "shared.info": { version } } },
+      mainCode: `export function activate(context) {
+        return { exports: {
+          "shared.events": context.apis.scoped(({ extensionId, signal }) => {
+            signal.addEventListener("abort", () => globalThis.${RUNTIME_TRACE_GLOBAL}.push("aborted"));
+            return { id: extensionId };
+          }),
+          "shared.info": { version: "${version}" },
+        } };
+      }`,
+    });
+    const providerId = await install(provider("1.0.0"));
+    assert.equal(await count(), 2);
+    assert.equal(await manager.resolveApi("shared.events", "^1.0.0", {}), undefined);
+    assert.deepEqual(await manager.resolveApi("shared.info", "^1.0.0", {}), { version: "1.0.0" });
+    await manager.setEnabled(providerId, false);
+    assert.equal(await count(), 3);
+    assert.equal(await manager.resolveApi("shared.info", "^1.0.0", {}), undefined);
+    await manager.setEnabled(providerId, true);
+    await manager.refreshContributionPoints();
+    assert.equal(await count(), 4);
+    await install(provider("1.1.0"), true);
+    assert.equal(await count(), 6);
+    await manager.remove(consumerId);
+    assert.deepEqual(trace, [
+      "unavailable",
+      "bound:personal/watcher",
+      "aborted",
+      "unavailable",
+      "bound:personal/watcher",
+      "aborted",
+      "unavailable",
+      "bound:personal/watcher",
+      "aborted",
+    ]);
+  });
+});
+
+test("a provider installed during consumer activation reaches late subscribers", async () => {
+  await withWorkspace(async ({ manager, trace, install }) => {
+    const gate = createExecutionGate();
+    const consumerId = await install({
+      name: "subscriber",
+      manifest: { consumes: { "graph.source": { range: "^1.0.0", optional: true } } },
+      mainCode: `export async function activate(context) {
+        await context.host.wait();
+        context.apis.watch("graph.source", (api) => {
+          globalThis.${RUNTIME_TRACE_GLOBAL}.push(api ? "bound" : "unavailable");
+        });
+      }`,
+    });
+    const activation = manager.run({ id: consumerId, host: { wait: gate.wait } });
+    await gate.entered;
+    await install(graphNode("source"));
+    gate.release();
+    await activation;
+    assert.deepEqual(trace, ["unavailable", "activate:source", "bound"]);
+  });
+});
+
+test.each([
+  { state: "active", cancel: "refresh" },
+  { state: "activating", cancel: "refresh" },
+  { state: "activating", cancel: "startup" },
+])(
+  "cancelling $cancel aborts a late provider for an $state consumer and allows retry",
+  async ({ state, cancel }) => {
+    await withWorkspace(async ({ manager, spiritDataDir, preparedRoot, trace, install }) => {
+      const subscriber = createExecutionGate();
+      const provider = createExecutionGate();
+      const startup = new AbortController();
+      const catalog = new AbortController();
+      const id = await install({
+        name: "subscriber",
+        manifest: {
+          ...actionManifest("retry"),
+          consumes: { "graph.source": { range: "^1.0.0", optional: true } },
+        },
+        mainCode: `export async function activate(context) {
+          await context.host.wait();
+          context.apis.watch("graph.source", api => globalThis.${RUNTIME_TRACE_GLOBAL}.push(api ?? "missing"));
+          return { actions: { retry: () => context.apis.resolve("graph.source") } };
+        }`,
+      });
+      let providerSignal: AbortSignal | undefined;
+      const activation = manager.run({
+        id,
+        signal: startup.signal,
+        host: {
+          wait: subscriber.wait,
+          waitForAbort(signal: AbortSignal) {
+            providerSignal = signal;
+            signal.addEventListener("abort", provider.release, { once: true });
+            return provider.wait();
+          },
+        },
+      });
+      await subscriber.entered;
+      if (state === "active") {
+        subscriber.release();
+        await activation;
+        startup.abort();
+      }
+
+      // Marketplace installation changes the catalog before the manager is refreshed.
+      const preparedDirectoryPath = await writePreparedExtension(join(preparedRoot, "source"), {
+        name: "source",
+        manifest: { exports: { "graph.source": { version: "1.0.0" } } },
+        mainCode: `export async function activate(context) {
+          await context.host.waitForAbort(context.signal);
+          return {
+            exports: { "graph.source": "bound" },
+            dispose() { globalThis.${RUNTIME_TRACE_GLOBAL}.push("disposed"); }
+          };
+        }`,
+      });
+      await installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath });
+      const refresh = manager.refreshContributionPoints(catalog.signal);
+      if (state === "activating") {
+        await refresh;
+        subscriber.release();
+      }
+      await provider.entered;
+      try {
+        if (cancel === "refresh") catalog.abort();
+        else startup.abort();
+        assert.ok(providerSignal?.aborted);
+      } finally {
+        provider.release();
+        await Promise.all([refresh, activation]);
+      }
+      assert.deepEqual(trace, ["missing", "disposed"]);
+      startup.abort();
+      const retry = await manager.invokeAction({ extensionId: id, actionId: "retry", host: {} });
+      assert.equal(retry, "bound");
+      assert.deepEqual(trace, ["missing", "disposed", "bound"]);
+    });
+  },
+);
 
 test("optional provider activation failure logs warning and degrades to undefined", async () => {
   await withWorkspace(async ({ manager, install, trace }) => {
@@ -323,9 +492,138 @@ test("optional provider activation failure logs warning and degrades to undefine
   });
 });
 
-test("undeclared API lookup throws loudly on get, getVersion, and resolve", async () => {
+test("watchers recover when an optional provider retries without a manifest change", async () => {
+  await withWorkspace(async ({ manager, install, trace }) => {
+    const provider = await install({
+      name: "recoverable",
+      manifest: { exports: { "graph.source": { version: "1.0.0" } } },
+      mainCode: `export function activate(context) {
+        if (!context.host.ready) throw new Error("Not ready");
+        return { exports: { "graph.source": "bound" } };
+      }`,
+    });
+    const subscriber = await install({
+      name: "observer",
+      manifest: { consumes: { "graph.source": { range: "^1.0.0", optional: true } } },
+      mainCode: `export function activate(context) {
+        context.apis.watch("graph.source", (value) => globalThis.${RUNTIME_TRACE_GLOBAL}.push(value ?? "missing"));
+      }`,
+    });
+    await manager.run({ id: subscriber, host: {} });
+    assert.deepEqual(trace, ["missing"]);
+    await manager.run({ id: provider, host: { ready: true } });
+    await vi.waitFor(() => assert.deepEqual(trace, ["missing", "bound"]));
+  });
+});
+
+test("work scheduled during activation can re-enter the provider once activation has finished", async () => {
   await withWorkspace(async ({ manager, install }) => {
-    const actions = ["try-get", "try-version", "try-resolve"];
+    const id = await install({
+      name: "reentrant",
+      manifest: { exports: { "graph.source": { version: "1.0.0" } } },
+      mainCode: `export function activate(context) {
+        context.host.schedule();
+        return { exports: { "graph.source": "ready" } };
+      }`,
+    });
+    const gate = createExecutionGate();
+    let result: Promise<unknown> | undefined;
+    await manager.run({
+      id,
+      host: {
+        schedule() {
+          result = gate.wait().then(() => manager.resolveApi("graph.source", "^1.0.0", {}));
+        },
+      },
+    });
+    gate.release();
+    assert.equal(await result, "ready");
+  });
+});
+
+test("aborting startup cancels the pending dependency and disposes its resources", async () => {
+  await withWorkspace(async ({ manager, install, trace }) => {
+    const controller = new AbortController();
+    const gate = createExecutionGate();
+    await install({
+      name: "delayed",
+      manifest: { exports: { "graph.wait": { version: "1.0.0" } } },
+      mainCode: `export async function activate(context) {
+        context.host.entered();
+        await new Promise(resolve => context.signal.addEventListener("abort", resolve, {once:true}));
+        return {
+          exports: { "graph.wait": {} },
+          dispose() { globalThis.${RUNTIME_TRACE_GLOBAL}.push("disposed"); }
+        };
+      }`,
+    });
+    const id = await install(graphNode("startup", { "graph.wait": "^1.0.0" }));
+    const run = manager.run({ id, host: { entered: gate.wait }, signal: controller.signal });
+    await gate.entered;
+    controller.abort();
+    await assert.rejects(run, { name: "AbortError" });
+    await assert.rejects(manager.run({ id, host: {}, signal: controller.signal }), {
+      name: "AbortError",
+    });
+    assert.deepEqual(trace, ["disposed"]);
+  });
+});
+
+test("cancelling during module import skips activation after top-level await", async () => {
+  await withWorkspace(async ({ manager, install, trace }) => {
+    const gate = createExecutionGate();
+    const controller = new AbortController();
+    const id = await install({
+      name: "delayed-import",
+      mainCode: `await globalThis.__spiritWaitForModuleImport();
+        export function activate() {
+          globalThis.${RUNTIME_TRACE_GLOBAL}.push("activated");
+        }`,
+    });
+    vi.stubGlobal("__spiritWaitForModuleImport", gate.wait);
+    try {
+      const run = manager.run({ id, host: {}, signal: controller.signal });
+      await gate.entered;
+      controller.abort();
+      gate.release();
+      await assert.rejects(run, { name: "AbortError" });
+      assert.deepEqual(trace, []);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+test("a cancelled startup waiter leaves the original activation in service", async () => {
+  await withWorkspace(async ({ manager, install, trace }) => {
+    const gate = createExecutionGate();
+    const id = await install({
+      name: "shared",
+      mainCode: `export async function activate(context) {
+        await context.host.wait();
+        globalThis.${RUNTIME_TRACE_GLOBAL}.push("ready");
+      }`,
+    });
+    const owner = manager.run({ id, host: { wait: gate.wait } });
+    await gate.entered;
+    const controller = new AbortController();
+    const waiter = manager.run({ id, host: {}, signal: controller.signal });
+    try {
+      await vi.waitFor(() => assert.ok(getEventListeners(controller.signal, "abort").length));
+      controller.abort();
+      await assert.rejects(waiter, { name: "AbortError" });
+    } finally {
+      gate.release();
+      await owner;
+    }
+    await manager.run({ id, host: {} });
+    assert.deepEqual(trace, ["ready"]);
+  });
+});
+
+test("undeclared API lookup throws on access and subscription", async () => {
+  await withWorkspace(async ({ manager, install }) => {
+    const actions = ["try-get", "try-version", "try-resolve", "try-watch"];
     const extId = await install({
       name: "undeclared-reader",
       manifest: actionManifest(...actions),
@@ -335,6 +633,7 @@ test("undeclared API lookup throws loudly on get, getVersion, and resolve", asyn
             "try-get": (ctx) => ctx.apis.get("acme.secret"),
             "try-version": (ctx) => ctx.apis.getVersion("acme.secret"),
             "try-resolve": (ctx) => ctx.apis.resolve("acme.secret"),
+            "try-watch": (ctx) => ctx.apis.watch("acme.secret", () => {}),
           },
         };
       }`,

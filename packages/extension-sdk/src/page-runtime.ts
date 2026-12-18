@@ -1,4 +1,5 @@
 import type {
+  SpiritDesktopSidebarPageApi,
   SpiritDesktopTabPageApi,
   SpiritDesktopViewPageApi,
   SpiritDesktopWebViewsPageApi,
@@ -16,6 +17,14 @@ export function getSpiritBridge<TBridge = SpiritDesktopWindowBridge>(
     throw new Error("Spirit desktop bridge (window.spirit) is not available.");
   }
   return bridge as TBridge;
+}
+
+export function getSpiritPageBridge(target?: unknown): SpiritDesktopSidebarPageApi {
+  const { page } = getSpiritBridge<{ page?: SpiritDesktopSidebarPageApi }>(target);
+  if (!page || typeof page.navigate !== "function") {
+    throw new Error("Spirit sidebar page bridge (window.spirit.page) is not available.");
+  }
+  return page;
 }
 
 export function getSpiritViewBridge(target?: unknown): SpiritDesktopViewPageApi {

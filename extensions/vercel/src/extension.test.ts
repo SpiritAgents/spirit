@@ -64,6 +64,7 @@ function fixture() {
       onDidChange: () => () => {},
       getDefinition: () => undefined,
       listDefinitions: () => [],
+      resolveIcon: async () => undefined,
     },
     apis: {} as SpiritExtensionContext["apis"],
     signal: controller.signal,
@@ -102,7 +103,11 @@ function fixture() {
         async update() {},
         emit() {},
       },
-      automationTriggers: { async update() {} },
+      storage: {} as never,
+      background: {} as never,
+      models: {} as never,
+      notifications: {} as never,
+      pages: { emit() {} },
     },
     secrets: {
       async get(key) {

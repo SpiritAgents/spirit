@@ -6,6 +6,10 @@ import {
   writePreparedExtension,
 } from "./test-fixtures/prepared-extension.js";
 
+import type {
+  SpiritDesktopActionHost,
+  SpiritBackgroundSessionRequest,
+} from "@spiritagent/extension-sdk";
 import { product } from "@spiritagent/product";
 import { collectEnabledExtensionInstructionContributions } from "./extension-contributions.js";
 import { createHostExtensionManager } from "./extensions.js";
@@ -281,6 +285,104 @@ test("strips forExtension from extension-facing host objects so undeclared exten
     });
     assert.ok(boundExtensionCalls.includes(unauthorized.id));
     assert.ok(boundExtensionCalls.includes(authorized.id));
+  } finally {
+    await manager.deactivateAll();
+  }
+});
+
+test("daemon capabilities are enforced on activation and MCP hosts, and expire on disable", async () => {
+  const { spiritDataDir } = await createExtensionWorkspace();
+  const manager = createHostExtensionManager({ spiritDataDir });
+  const signals: AbortSignal[] = [];
+  let holds = 0;
+  const proxy = {
+    models: { getDefault: async () => ({ modelRef: { providerId: "local", name: "primary" } }) },
+    storage: { getDataDirectory: () => spiritDataDir },
+    notifications: { show: async () => true },
+    background: {
+      start: async (request: SpiritBackgroundSessionRequest) => {
+        assert.ok(request.signal);
+        signals.push(request.signal);
+        return { result: Promise.resolve({ status: "completed" as const, finalReply: "Done." }) };
+      },
+      keepAlive() {
+        holds++;
+        return () => {
+          holds--;
+        };
+      },
+    },
+  };
+  const request: SpiritBackgroundSessionRequest = {
+    sessionId: "scheduled",
+    workspaceRoot: spiritDataDir,
+    modelRef: { providerId: "local", name: "primary" },
+    title: "Review",
+    prompt: "Review changes.",
+  };
+  const message = { title: "Review", tag: "review" };
+  async function connect(name: string, capabilities: string[]) {
+    const installed = await installTestExtension(manager, {
+      name,
+      requestedCapabilities: ["mcp", ...capabilities],
+      mainCode: `export function activate(ctx) {
+        return {mcpServers:{ "${name}": (mcp) => ({ async connect() {}, async close() {}, hosts:[ctx.host,mcp.host] }) }};
+      }`,
+    });
+    const { hosts } = (await manager.createMcpServer({
+      extensionId: installed.id,
+      server: name,
+      host: proxy,
+    })) as unknown as { hosts: SpiritDesktopActionHost[] };
+    return { id: installed.id, hosts };
+  }
+  try {
+    for (const host of (await connect("restricted", [])).hosts) {
+      await assert.rejects(host.models.getDefault("primary"), /"models" capability/);
+      assert.throws(() => host.storage.getDataDirectory(), /"storage" capability/);
+      await assert.rejects(host.notifications.show(message), /"notifications" capability/);
+      await assert.rejects(host.background.start(request), /"background-sessions" capability/);
+      assert.throws(() => host.background.keepAlive(), /"background-sessions" capability/);
+    }
+    assert.equal(signals.length, 0);
+    const allowed = await connect("worker", [
+      "models",
+      "storage",
+      "background-sessions",
+      "notifications",
+    ]);
+    for (const host of allowed.hosts) {
+      assert.deepEqual((await host.models.getDefault("secondary"))?.modelRef, request.modelRef);
+      assert.equal(host.storage.getDataDirectory(), spiritDataDir);
+      assert.equal(await host.notifications.show(message), true);
+      await assert.rejects(
+        host.notifications.show({ ...message, sessionId: "session" }),
+        /"sessions" capability/,
+      );
+      await assert.rejects(
+        host.notifications.show({ ...message, page: { contributionId: "unknown" } }),
+        /declared page/,
+      );
+      const release = host.background.keepAlive();
+      release();
+      release();
+      const controller = new AbortController();
+      await host.background.start({ ...request, signal: controller.signal });
+      controller.abort();
+      assert.equal(signals.at(-1)?.aborted, true);
+      host.background.keepAlive();
+      await host.background.start(request);
+      assert.equal(signals.at(-1)?.aborted, false);
+    }
+    assert.equal(holds, 2);
+    await manager.setEnabled(allowed.id, false);
+    assert.equal(holds, 0);
+    assert.ok(signals.every((signal) => signal.aborted));
+    for (const host of allowed.hosts) {
+      await assert.rejects(host.background.start(request), { name: "AbortError" });
+      assert.throws(() => host.background.keepAlive(), { name: "AbortError" });
+      await assert.rejects(host.notifications.show(message), { name: "AbortError" });
+    }
   } finally {
     await manager.deactivateAll();
   }

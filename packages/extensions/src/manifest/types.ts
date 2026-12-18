@@ -3,14 +3,7 @@ import {
   MCP_CONFIG_FILE_NAME,
   type JsonObject,
 } from "@spiritagent/agent-core";
-import type {
-  AutomationTriggerContributionDefinition,
-  AutomationTriggerMenuPage,
-  AutomationTriggerPollOutput,
-  AutomationTriggerPollTarget,
-  AutomationTriggerProvider,
-  AutomationTriggerValidation,
-} from "@spiritagent/automations/trigger-provider";
+import type { SpiritExtensionApiConsumer, SpiritExtensionApis } from "@spiritagent/extension-sdk";
 import { EXTENSION_RULE_FILE_NAME } from "@spiritagent/extension-toolkit";
 import { SKILLS_DIR_NAME } from "@spiritagent/instructions/skill-paths";
 import type {
@@ -45,7 +38,6 @@ export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
   "system-prompt",
   "settings",
   "secret-storage",
-  "automation-triggers",
   "ui",
   "composer-attachments",
   "desktop-webview-display",
@@ -58,8 +50,12 @@ export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
   "hooks",
   "skills",
   "rules",
+  "models",
   "workspaces",
   "sessions",
+  "background-sessions",
+  "notifications",
+  "storage",
 ] as const;
 
 export const SUPPORTED_HOST_EXTENSION_SETTING_TYPES = [
@@ -145,10 +141,6 @@ export interface HostExtensionProviderContribution {
   catalogTtl?: string | number;
 }
 
-export interface HostExtensionAutomationTriggerDefinition extends AutomationTriggerContributionDefinition {
-  icon: HostExtensionDesktopTabIcon;
-}
-
 export type HostExtensionContributionPointMode = "list" | "declarative";
 
 export interface HostExtensionContributionPointDefinition {
@@ -188,10 +180,15 @@ export interface HostExtensionContributionPointsRegistry {
   ): () => void;
   getDefinition(pointId: string): HostExtensionContributionPointRegistryDefinition | undefined;
   listDefinitions(): readonly HostExtensionContributionPointRegistryDefinition[];
+  /** Reads only a top-level file icon declared by this contributor on the named point. */
+  resolveIcon(
+    pointId: string,
+    extensionId: string,
+    path: string,
+  ): Promise<{ type: "image"; dataUrl: string; monochrome?: boolean } | undefined>;
 }
 
 export interface HostExtensionContributionSet {
-  automationTriggers?: HostExtensionAutomationTriggerDefinition[];
   authorizations?: HostExtensionAuthorizationDefinition[];
   ui?: HostExtensionUiContributionSet;
   cli?: HostExtensionCliContributionSet;
@@ -282,11 +279,14 @@ export interface HostExtensionDesktopLinkHandlerDefinition {
   tab: string;
 }
 
-export interface HostExtensionDesktopTabDefinition {
+export interface HostExtensionDesktopPageDefinition {
   id: string;
   name: string;
   path: string;
   icon: HostExtensionDesktopTabIcon;
+}
+
+export interface HostExtensionDesktopTabDefinition extends HostExtensionDesktopPageDefinition {
   defaultScope?: HostExtensionDesktopTabScope;
   authorization?: string;
 }
@@ -294,6 +294,7 @@ export interface HostExtensionDesktopTabDefinition {
 export interface HostExtensionUiContributionSet {
   css?: HostExtensionDesktopCssDefinition[];
   settingsPage?: HostExtensionDesktopSettingsPageDefinition;
+  pages?: HostExtensionDesktopPageDefinition[];
   views?: HostExtensionDesktopViewDefinition[];
   tabs?: HostExtensionDesktopTabDefinition[];
   linkHandlers?: HostExtensionDesktopLinkHandlerDefinition[];
@@ -495,6 +496,8 @@ export interface InstallPreparedExtensionDirectoryRequest {
 
 export interface RunExtensionRequest<THostApi> {
   id: string;
+  /** Cancels work started by this activation request, including pending dependencies. */
+  signal?: AbortSignal;
   host: THostApi;
   logger?: Pick<Console, "error" | "log">;
 }
@@ -530,11 +533,8 @@ export interface HostExtensionSecretsAccessor {
   delete(key: string): Promise<void>;
 }
 
-export interface HostExtensionApisAccessor {
-  get<T = unknown>(apiId: string): T | undefined;
-  resolve<T = unknown>(apiId: string): Promise<T | undefined>;
-  getVersion(apiId: string): string | undefined;
-}
+export type HostExtensionApiConsumer = SpiritExtensionApiConsumer;
+export type HostExtensionApisAccessor = SpiritExtensionApis;
 
 export interface HostExtensionActivationContext<THostApi> {
   signal: AbortSignal;
@@ -567,7 +567,7 @@ export interface HostExtensionPageContext {
   branch: string;
 }
 
-export interface HostExtensionTabRequestContext<THostApi> {
+export interface HostExtensionPageRequestContext<THostApi> {
   signal: AbortSignal;
   extension: HostExtensionRuntimeInfo;
   product: HostExtensionProductInfo;
@@ -585,7 +585,8 @@ export interface HostExtensionTabRequestContext<THostApi> {
   log(message: string): void;
 }
 
-export interface InvokeExtensionTabRequest<THostApi> {
+export interface InvokeExtensionPageRequest<THostApi> {
+  kind: "page" | "tab" | "view";
   signal?: AbortSignal;
   context: HostExtensionPageContext;
   extensionId: string;
@@ -645,36 +646,6 @@ export interface InvokeExtensionActionRequest<THostApi> {
   logger?: Pick<Console, "error" | "log">;
 }
 
-export interface InvokeExtensionAutomationTriggerRequest<THostApi> {
-  locale?: string;
-  extensionId: string;
-  contributionId: string;
-  host: THostApi;
-  logger?: Pick<Console, "error" | "log">;
-}
-
-export interface ValidateExtensionAutomationTriggerRequest<
-  THostApi,
-> extends InvokeExtensionAutomationTriggerRequest<THostApi> {
-  config: JsonObject;
-}
-
-export interface InvokeExtensionAutomationTriggerMenuRequest<
-  THostApi,
-> extends InvokeExtensionAutomationTriggerRequest<THostApi> {
-  path: string[];
-  query?: string;
-  page: number;
-  signal: AbortSignal;
-}
-
-export interface InvokeExtensionAutomationTriggerPollRequest<
-  THostApi,
-> extends InvokeExtensionAutomationTriggerRequest<THostApi> {
-  triggers: AutomationTriggerPollTarget[];
-  signal: AbortSignal;
-}
-
 export interface HostExtensionOpenLinkContext<
   THostApi,
 > extends HostExtensionActionExecutionContext<THostApi> {
@@ -706,17 +677,19 @@ export interface HostExtensionProviderInstancesAccessor {
 }
 
 export interface HostActivatedExtension {
+  onPageRequest?<THostApi>(
+    request: HostExtensionPageRequestContext<THostApi>,
+  ): Promise<unknown> | unknown;
   onViewRequest?<THostApi>(
-    request: HostExtensionTabRequestContext<THostApi>,
+    request: HostExtensionPageRequestContext<THostApi>,
   ): Promise<unknown> | unknown;
   onOpenLink?<THostApi>(
     request: HostExtensionOpenLinkContext<THostApi>,
   ): Promise<boolean> | boolean;
   actions?: Record<string, HostExtensionActionHandler<unknown>>;
-  automationTriggers?: Record<string, AutomationTriggerProvider<unknown>>;
   onWebViewEvent?(event: HostExtensionWebViewEvent): Promise<void> | void;
   onTabRequest?<THostApi>(
-    request: HostExtensionTabRequestContext<THostApi>,
+    request: HostExtensionPageRequestContext<THostApi>,
   ): Promise<unknown> | unknown;
   systemPrompt?: string;
   getSystemPrompt?(): Promise<string | undefined> | string | undefined;
@@ -822,7 +795,10 @@ export interface DispatchExtensionEventRequest<THostApi> {
 
 export interface HostExtensionManager {
   readonly contributionPoints: HostExtensionContributionPointsRegistry;
-  refreshContributionPoints(): Promise<void>;
+  /** Cancels provider activation started while reconnecting watched APIs. */
+  refreshContributionPoints(signal?: AbortSignal): Promise<void>;
+  /** Resolve a compatible plain export for a host command. Scoped APIs require an extension consumer. */
+  resolveApi<T>(apiId: string, range: string, host: unknown): Promise<T | undefined>;
   getPaths(): ExtensionPaths;
   list(options?: { locale?: string }): Promise<readonly HostInstalledExtension[]>;
   get(id: string, options?: { locale?: string }): Promise<HostInstalledExtension | undefined>;
@@ -833,8 +809,7 @@ export interface HostExtensionManager {
   remove(id: string): Promise<void>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   run<THostApi>(request: RunExtensionRequest<THostApi>): Promise<void>;
-  invokeTabRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
-  invokeViewRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
+  invokePageRequest<THostApi>(request: InvokeExtensionPageRequest<THostApi>): Promise<unknown>;
   /** Activates the extension and creates one instance of an extension-hosted MCP server. */
   createMcpServer<THostApi>(
     request: CreateExtensionMcpServerRequest<THostApi>,
@@ -848,15 +823,6 @@ export interface HostExtensionManager {
   ): Promise<boolean>;
   invokeAction<THostApi>(request: InvokeExtensionActionRequest<THostApi>): Promise<unknown>;
   getAuthorizationConfigurations(id: string): Promise<Record<string, boolean>>;
-  validateAutomationTrigger<THostApi>(
-    request: ValidateExtensionAutomationTriggerRequest<THostApi>,
-  ): Promise<AutomationTriggerValidation>;
-  invokeAutomationTriggerMenu<THostApi>(
-    request: InvokeExtensionAutomationTriggerMenuRequest<THostApi>,
-  ): Promise<AutomationTriggerMenuPage>;
-  invokeAutomationTriggerPoll<THostApi>(
-    request: InvokeExtensionAutomationTriggerPollRequest<THostApi>,
-  ): Promise<AutomationTriggerPollOutput>;
   getSettingsValues(id: string): Promise<HostExtensionSettingsValues>;
   setSettingsValues(request: UpdateExtensionSettingsRequest): Promise<HostExtensionSettingsValues>;
   collectSystemPromptContributions<THostApi>(

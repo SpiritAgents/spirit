@@ -114,7 +114,7 @@ export interface NormalizedExtensionConsumeDeclaration {
 
 /**
  * Registry-entry manifest (the runtime declaration). Deep per-field parsing
- * of ui (css, settingsPage, views, tabs) / cli / providers / settingsSchema / secretSlots runs at install
+ * of ui (css, settingsPage, pages, views, tabs) / cli / providers / settingsSchema / secretSlots runs at install
  * time in the host; the toolkit validates structure and declaration
  * consistency so registry CI can gate obviously broken entries.
  */
@@ -1000,14 +1000,6 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
   if (isRecord(value.contributes)) {
     const contributes = value.contributes;
     forEachRecord(
-      contributes.automationTriggers,
-      `${fieldName}.contributes.automationTriggers`,
-      (entry, field) => {
-        parseLocalizableText(entry.name, `${field}.name`);
-        parseLocalizableText(entry.description, `${field}.description`);
-      },
-    );
-    forEachRecord(
       contributes.authorizations,
       `${fieldName}.contributes.authorizations`,
       (entry, field) => {
@@ -1027,6 +1019,9 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
         if (entry.title !== undefined) {
           parseLocalizableText(entry.title, `${field}.title`);
         }
+      });
+      forEachRecord(ui.pages, `${fieldName}.contributes.ui.pages`, (entry, field) => {
+        parseLocalizableText(entry.name, `${field}.name`);
       });
       forEachRecord(ui.tabs, `${fieldName}.contributes.ui.tabs`, (entry, field) => {
         parseLocalizableText(entry.name, `${field}.name`);

@@ -12,7 +12,8 @@ Options:
   --description <text>     One-line description
   --capabilities <list>    Comma-separated capability ids: skills, rules, mcp,
                            hooks, desktop-css, desktop-settings-page,
-                           desktop-views, desktop-tabs, desktop-composer-attachments,
+                           desktop-pages, desktop-views, desktop-tabs,
+                           desktop-composer-attachments,
                            authorization, automation-triggers, system-prompt
   -y, --yes                Skip the confirmation prompt
   -h, --help               Show this help

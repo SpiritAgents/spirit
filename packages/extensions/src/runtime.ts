@@ -1,13 +1,9 @@
+import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type {
-  AutomationTriggerMenuPage,
-  AutomationTriggerPollOutput,
-  AutomationTriggerValidation,
-} from "@spiritagent/automations/trigger-provider";
 import {
   compareMarketplaceVersions,
   parseMarketplaceVersion,
@@ -19,7 +15,6 @@ import {
   createScopedContributionPointsRegistry,
   type HostExtensionContributionPointStore,
 } from "./contribution-points.js";
-import { assertHostExtensionJsonValue } from "./extension-tab-values.js";
 import {
   listInstalledExtensions,
   requireEnabledExtension,
@@ -37,6 +32,7 @@ import {
   type HostActivatedExtension,
   type HostExtensionActivationContext,
   type HostExtensionActivationEventName,
+  type HostExtensionApiConsumer,
   type HostExtensionApisAccessor,
   type HostExtensionConsumeDeclaration,
   type HostExtensionContributionPointsRegistry,
@@ -50,12 +46,8 @@ import {
   type HostExtensionSystemPromptContribution,
   type HostInstalledExtension,
   type InvokeExtensionActionRequest,
-  type InvokeExtensionAutomationTriggerMenuRequest,
-  type InvokeExtensionAutomationTriggerPollRequest,
-  type InvokeExtensionAutomationTriggerRequest,
-  type InvokeExtensionTabRequest,
+  type InvokeExtensionPageRequest,
   type RunExtensionRequest,
-  type ValidateExtensionAutomationTriggerRequest,
 } from "./manifest/types.js";
 import { createSecretsAccessor, createSettingsAccessor } from "./settings-secrets.js";
 import type { ExtensionManagementContext, ExtensionStateStore } from "./storage.js";
@@ -70,6 +62,16 @@ function resolveRuntimeLocale(localeSource: ExtensionManagementContext["locale"]
 
 const activationStackStorage = new AsyncLocalStorage<readonly string[]>();
 
+// Timers and promises created by activate() retain their async context. Once
+// that specific activation has settled they no longer form a dependency chain.
+function liveActivationStack(activatedExtensions: Map<string, ActivatedExtensionCacheEntry>) {
+  const stack = activationStackStorage.getStore();
+  const owner = stack?.at(-1);
+  return owner && activatedExtensions.get(owner)?.currentActivationStack === stack
+    ? stack
+    : undefined;
+}
+
 class CircularExtensionDependencyError extends Error {
   constructor(message: string) {
     super(message);
@@ -80,9 +82,15 @@ class CircularExtensionDependencyError extends Error {
 export interface ResolvedConsumedExtensionApi {
   providerId: string;
   providerEntry: ActivatedExtensionCacheEntry;
+  optional: boolean;
+  scope?: AbortController;
   version: string;
   api: unknown;
 }
+
+// Export values are otherwise opaque, including ordinary functions. Only an object
+// returned by apis.scoped() can request a host-bound consumer identity.
+const scopedApiFactories = new WeakMap<object, (consumer: HostExtensionApiConsumer) => unknown>();
 
 export interface ActivatedExtensionCacheEntry {
   lifecycle: AbortController;
@@ -99,8 +107,13 @@ export interface ActivatedExtensionCacheEntry {
   activationEvents: readonly HostExtensionActivationEventName[];
   runtimeInfo: HostExtensionRuntimeInfo;
   consumedApis: Map<string, ResolvedConsumedExtensionApi>;
+  apiWatchers: Map<string, Set<(api: unknown) => void>>;
+  pendingApiRefresh?: { signal: AbortSignal | undefined };
   dependents: Set<string>;
-  apis: HostExtensionApisAccessor;
+  apiBindings: {
+    accessor: HostExtensionApisAccessor;
+    resolve(apiId: string, signal?: AbortSignal): Promise<unknown>;
+  };
   activatedExtension?: HostActivatedExtension;
   onEvent?: HostActivatedExtension["onEvent"];
   dispose?: HostActivatedExtension["dispose"];
@@ -113,9 +126,11 @@ export async function runInstalledExtension<THostApi>(
   contributionPoints: HostExtensionContributionPointStore,
   request: RunExtensionRequest<THostApi>,
 ): Promise<void> {
+  request.signal?.throwIfAborted();
   const target = await requireEnabledExtension(context, request.id);
   await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    activationSignal: request.signal,
     contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
@@ -151,7 +166,7 @@ export async function createExtensionMcpServer<THostApi>(
     throw new Error(`The extension does not export mcpServers.${request.server}: ${target.id}`);
   }
   return factory({
-    host: bindHostForExtension(request.host, target),
+    host: bindHostForExtension(request.host, target, entry),
     product: EXTENSION_PRODUCT_INFO,
     get locale() {
       return resolveRuntimeLocale(context.locale);
@@ -225,12 +240,12 @@ export async function openExtensionLink<THostApi>(
     get locale() {
       return resolveRuntimeLocale(context.locale);
     },
-    host: bindHostForExtension(request.host, target),
+    host: bindHostForExtension(request.host, target, entry),
     contributionPoints: createScopedContributionPointsRegistry(
       contributionPoints,
       entry.lifecycle.signal,
     ),
-    apis: entry.apis,
+    apis: entry.apiBindings.accessor,
     actionId: request.actionId,
     url: request.url,
     ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
@@ -238,158 +253,6 @@ export async function openExtensionLink<THostApi>(
     secrets: createSecretsAccessor(target, stateStore, entry.lifecycle.signal),
     log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
   });
-}
-
-async function requireAutomationTriggerProvider<THostApi>(
-  context: ExtensionManagementContext,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  contributionPoints: HostExtensionContributionPointStore,
-  request: InvokeExtensionAutomationTriggerRequest<THostApi>,
-) {
-  const target = await requireEnabledExtension(context, request.extensionId);
-  const contribution = target.manifest.contributes?.automationTriggers?.find(
-    (entry) => entry.id === request.contributionId,
-  );
-  if (!contribution) {
-    throw new Error(
-      `The extension does not declare the Automation trigger: ${request.contributionId}`,
-    );
-  }
-  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
-    host: request.host,
-    contributionPoints,
-    locale: context.locale,
-    ...(request.logger ? { logger: request.logger } : {}),
-    log: (message) => {
-      request.logger?.log(`[extension:${target.id}] ${message}`);
-    },
-  });
-  const provider = entry.activatedExtension?.automationTriggers?.[request.contributionId];
-  if (!provider) {
-    throw new Error(
-      `The extension does not export the Automation trigger provider: ${request.contributionId}`,
-    );
-  }
-  return { target, entry, provider };
-}
-
-function automationTriggerBaseContext<THostApi>(
-  target: HostInstalledExtension,
-  entry: ActivatedExtensionCacheEntry,
-  stateStore: ExtensionStateStore,
-  request: InvokeExtensionAutomationTriggerRequest<THostApi>,
-) {
-  return {
-    ...(request.locale ? { locale: request.locale } : {}),
-    extension: entry.runtimeInfo,
-    host: bindHostForExtension(request.host, target),
-    contributionId: request.contributionId,
-    settings: createSettingsAccessor(target, stateStore),
-    secrets: createSecretsAccessor(target, stateStore, entry.lifecycle.signal),
-  };
-}
-
-export async function validateExtensionAutomationTrigger<THostApi>(
-  context: ExtensionManagementContext,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  contributionPoints: HostExtensionContributionPointStore,
-  request: ValidateExtensionAutomationTriggerRequest<THostApi>,
-): Promise<AutomationTriggerValidation> {
-  assertHostExtensionJsonValue(request.config, "Automation trigger config");
-  if (Array.isArray(request.config)) {
-    throw new Error("Automation trigger config must be an object.");
-  }
-  const { target, entry, provider } = await requireAutomationTriggerProvider(
-    context,
-    activatedExtensions,
-    stateStore,
-    contributionPoints,
-    request,
-  );
-  const validation = await provider.validate({
-    ...automationTriggerBaseContext(target, entry, stateStore, request),
-    config: request.config,
-  });
-  if (!isRecord(validation) || typeof validation.label !== "string" || !validation.label.trim()) {
-    throw new Error("Automation trigger validation must return a non-empty label.");
-  }
-  assertHostExtensionJsonValue(validation.config, "Validated Automation trigger config");
-  if (Array.isArray(validation.config)) {
-    throw new Error("Validated Automation trigger config must be an object.");
-  }
-  return { config: validation.config, label: validation.label.trim() };
-}
-
-export async function invokeExtensionAutomationTriggerMenu<THostApi>(
-  context: ExtensionManagementContext,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  contributionPoints: HostExtensionContributionPointStore,
-  request: InvokeExtensionAutomationTriggerMenuRequest<THostApi>,
-): Promise<AutomationTriggerMenuPage> {
-  if (!Number.isInteger(request.page) || request.page < 1) {
-    throw new Error("Automation trigger menu page must be a positive integer.");
-  }
-  if (request.path.some((entry) => !entry.trim())) {
-    throw new Error("Automation trigger menu path ids must not be empty.");
-  }
-  const { target, entry, provider } = await requireAutomationTriggerProvider(
-    context,
-    activatedExtensions,
-    stateStore,
-    contributionPoints,
-    request,
-  );
-  if (!provider.menu) {
-    throw new Error(`The Automation trigger does not provide a menu: ${request.contributionId}`);
-  }
-  const page = await provider.menu({
-    ...automationTriggerBaseContext(target, entry, stateStore, request),
-    path: request.path,
-    ...(request.query === undefined ? {} : { query: request.query }),
-    page: request.page,
-    signal: request.signal,
-  });
-  if (!isRecord(page) || !Array.isArray(page.items)) {
-    throw new Error("Automation trigger menu must return an items array.");
-  }
-  return page;
-}
-
-export async function invokeExtensionAutomationTriggerPoll<THostApi>(
-  context: ExtensionManagementContext,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  contributionPoints: HostExtensionContributionPointStore,
-  request: InvokeExtensionAutomationTriggerPollRequest<THostApi>,
-): Promise<AutomationTriggerPollOutput> {
-  for (const trigger of request.triggers) {
-    if (!trigger.automationId.trim()) {
-      throw new Error("Automation trigger poll targets require an automation id.");
-    }
-    assertHostExtensionJsonValue(trigger.config, "Automation trigger poll config");
-    if (trigger.state !== undefined) {
-      assertHostExtensionJsonValue(trigger.state, "Automation trigger poll state");
-    }
-  }
-  const { target, entry, provider } = await requireAutomationTriggerProvider(
-    context,
-    activatedExtensions,
-    stateStore,
-    contributionPoints,
-    request,
-  );
-  const output = await provider.poll({
-    ...automationTriggerBaseContext(target, entry, stateStore, request),
-    triggers: request.triggers,
-    signal: request.signal,
-  });
-  if (!isRecord(output) || !Array.isArray(output.results)) {
-    throw new Error("Automation trigger poll must return a results array.");
-  }
-  return output;
 }
 
 export async function invokeExtensionAction<THostApi>(
@@ -424,12 +287,12 @@ export async function invokeExtensionAction<THostApi>(
     get locale() {
       return resolveRuntimeLocale(context.locale);
     },
-    host: bindHostForExtension(request.host, target),
+    host: bindHostForExtension(request.host, target, entry),
     contributionPoints: createScopedContributionPointsRegistry(
       contributionPoints,
       entry.lifecycle.signal,
     ),
-    apis: entry.apis,
+    apis: entry.apiBindings.accessor,
     actionId,
     ...(request.params === undefined ? {} : { params: request.params }),
     log: (message) => {
@@ -445,13 +308,13 @@ export async function invokeExtensionPageRequest<THostApi>(
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
   contributionPoints: HostExtensionContributionPointStore,
-  request: InvokeExtensionTabRequest<THostApi>,
-  kind: "tab" | "view",
+  request: InvokeExtensionPageRequest<THostApi>,
 ): Promise<unknown> {
+  const { kind } = request;
   const target = await requireEnabledExtension(context, request.extensionId);
-  const contribution = (
-    kind === "tab" ? target.manifest.contributes?.ui?.tabs : target.manifest.contributes?.ui?.views
-  )?.find((entry) => entry.id === request.contributionId);
+  const ui = target.manifest.contributes?.ui;
+  const contributions = kind === "tab" ? ui?.tabs : kind === "view" ? ui?.views : ui?.pages;
+  const contribution = contributions?.find((entry) => entry.id === request.contributionId);
   if (!contribution) {
     throw new Error(`The extension does not declare the ${kind}: ${request.contributionId}`);
   }
@@ -467,7 +330,9 @@ export async function invokeExtensionPageRequest<THostApi>(
   const handler =
     kind === "tab"
       ? entry.activatedExtension?.onTabRequest
-      : entry.activatedExtension?.onViewRequest;
+      : kind === "view"
+        ? entry.activatedExtension?.onViewRequest
+        : entry.activatedExtension?.onPageRequest;
   if (!handler) {
     throw new Error(`The extension does not export a ${kind} request handler: ${target.id}`);
   }
@@ -475,19 +340,19 @@ export async function invokeExtensionPageRequest<THostApi>(
     ? AbortSignal.any([request.signal, entry.lifecycle.signal])
     : entry.lifecycle.signal;
   signal.throwIfAborted();
-  return handler({
+  const result = await handler({
     signal,
     extension: entry.runtimeInfo,
     product: EXTENSION_PRODUCT_INFO,
     get locale() {
       return resolveRuntimeLocale(context.locale);
     },
-    host: bindHostForExtension(request.host, target),
+    host: bindHostForExtension(request.host, target, entry),
     contributionPoints: createScopedContributionPointsRegistry(
       contributionPoints,
       entry.lifecycle.signal,
     ),
-    apis: entry.apis,
+    apis: entry.apiBindings.accessor,
     contributionId: request.contributionId,
     instanceId: request.instanceId,
     method: request.method,
@@ -497,6 +362,8 @@ export async function invokeExtensionPageRequest<THostApi>(
     log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
     ...(request.params === undefined ? {} : { params: request.params }),
   });
+  signal.throwIfAborted();
+  return result;
 }
 
 export async function dispatchExtensionEvent<THostApi>(
@@ -678,6 +545,10 @@ export async function deactivateExtensionById(
         }
         for (const dependentId of pendingDependents) {
           try {
+            const dependent = activatedExtensions.get(dependentId);
+            if (dependent && detachOptionalBindings(dependent, entry)) {
+              continue;
+            }
             await deactivateExtensionById(activatedExtensions, dependentId, visiting);
           } catch (error) {
             firstError ??= error;
@@ -696,7 +567,7 @@ export async function deactivateExtensionById(
         firstError ??= error;
       }
     } finally {
-      detachConsumedApis(entry, activatedExtensions);
+      detachConsumedApis(entry);
       entry.dependents.clear();
       if (activatedExtensions.get(normalizedId) === entry) {
         activatedExtensions.delete(normalizedId);
@@ -711,18 +582,38 @@ export async function deactivateExtensionById(
   await runDeactivation;
 }
 
-function detachConsumedApis(
-  consumerEntry: ActivatedExtensionCacheEntry,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-): void {
+function notifyApiWatchers(entry: ActivatedExtensionCacheEntry, apiId: string, api: unknown): void {
+  const watchers = entry.apiWatchers.get(apiId);
+  if (!watchers || entry.deactivating) return;
+  // A listener can unsubscribe or subscribe another watcher while receiving this change.
+  const listeners = [...watchers];
+  for (const listener of listeners) {
+    if (watchers.has(listener)) listener(api);
+  }
+}
+
+/** A single required binding to this provider still requires ordered teardown. */
+function detachOptionalBindings(
+  consumer: ActivatedExtensionCacheEntry,
+  provider: ActivatedExtensionCacheEntry,
+): boolean {
+  const bindings = [...consumer.consumedApis].filter(([, api]) => api.providerEntry === provider);
+  if (bindings.some(([, api]) => !api.optional)) return false;
+  for (const [apiId, api] of bindings) {
+    consumer.consumedApis.delete(apiId);
+    api.scope?.abort();
+  }
+  for (const [apiId] of bindings) notifyApiWatchers(consumer, apiId, undefined);
+  return true;
+}
+
+function detachConsumedApis(consumerEntry: ActivatedExtensionCacheEntry): void {
   for (const resolved of consumerEntry.consumedApis.values()) {
+    resolved.scope?.abort();
     resolved.providerEntry.dependents.delete(consumerEntry.id);
-    const current = activatedExtensions.get(resolved.providerId);
-    if (current === resolved.providerEntry) {
-      current.dependents.delete(consumerEntry.id);
-    }
   }
   consumerEntry.consumedApis.clear();
+  consumerEntry.apiWatchers.clear();
 }
 
 function bindConsumedApi(
@@ -730,8 +621,9 @@ function bindConsumedApi(
   apiId: string,
   providerEntry: ActivatedExtensionCacheEntry,
   version: string,
-  api: unknown,
-): void {
+  exported: unknown,
+  optional: boolean,
+): unknown {
   if (consumerEntry.deactivating || consumerEntry.lifecycle.signal.aborted) {
     consumerEntry.lifecycle.signal.throwIfAborted();
     throw new Error(`Extension "${consumerEntry.id}" is being deactivated.`);
@@ -741,16 +633,41 @@ function bindConsumedApi(
     throw new Error(`Extension "${providerEntry.id}" is being deactivated.`);
   }
   const previous = consumerEntry.consumedApis.get(apiId);
-  if (previous && previous.providerEntry !== providerEntry) {
-    previous.providerEntry.dependents.delete(consumerEntry.id);
+  // Two resolves can await the same activation. Keep a single binding and
+  // registration even if both continuations resume in the same microtask turn.
+  if (previous) return previous.api;
+  const factory = scopedApiFactories.get(exported as object);
+  const scope = factory ? new AbortController() : undefined;
+  let api = exported;
+  if (factory && scope) {
+    try {
+      api = factory(
+        Object.freeze({
+          extensionId: consumerEntry.id,
+          signal: AbortSignal.any([
+            scope.signal,
+            consumerEntry.lifecycle.signal,
+            providerEntry.lifecycle.signal,
+          ]),
+        }),
+      );
+      if (api === undefined) throw new Error(`Scoped extension API "${apiId}" returned undefined.`);
+    } catch (error) {
+      scope.abort();
+      throw error;
+    }
   }
   consumerEntry.consumedApis.set(apiId, {
     providerId: providerEntry.id,
     providerEntry,
+    optional,
+    ...(scope ? { scope } : {}),
     version,
     api,
   });
   providerEntry.dependents.add(consumerEntry.id);
+  notifyApiWatchers(consumerEntry, apiId, api);
+  return api;
 }
 
 function assertDeclaredConsume(
@@ -812,36 +729,24 @@ function findActivatingDependencyCycle(
   return dfs(startId, [startId]);
 }
 
-async function resolveSingleConsumedApi<THostApi>(
-  context: ExtensionManagementContext,
-  consumerTarget: HostInstalledExtension,
-  consumerEntry: ActivatedExtensionCacheEntry,
+function selectApiProvider(
+  installed: readonly HostInstalledExtension[],
   apiId: string,
-  consumeDecl: HostExtensionConsumeDeclaration,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  options: {
-    host: THostApi;
-    contributionPoints: HostExtensionContributionPointStore;
-    locale?: ExtensionManagementContext["locale"];
-    logger?: Pick<Console, "error" | "log">;
-  },
-  activatingStack: readonly string[],
-): Promise<unknown> {
-  const installed = await listInstalledExtensions(context);
+  range: string,
+  consumerId?: string,
+  optional = false,
+): HostInstalledExtension | undefined {
   const allProviders = installed.filter(
     (candidate) =>
       candidate.enabled &&
       !candidate.loadError &&
-      candidate.id !== consumerTarget.id &&
+      candidate.id !== consumerId &&
       candidate.manifest.exports !== undefined &&
       Object.prototype.hasOwnProperty.call(candidate.manifest.exports, apiId),
   );
 
   const compatibleProviders = allProviders
-    .filter((candidate) =>
-      satisfiesSemverRange(candidate.manifest.exports![apiId]!.version, consumeDecl.range),
-    )
+    .filter((candidate) => satisfiesSemverRange(candidate.manifest.exports![apiId]!.version, range))
     .sort((left, right) => {
       const byVersion = compareMarketplaceVersions(
         parseMarketplaceVersion(right.manifest.exports![apiId]!.version),
@@ -854,12 +759,12 @@ async function resolveSingleConsumedApi<THostApi>(
     });
 
   if (compatibleProviders.length === 0) {
-    if (consumeDecl.optional) {
+    if (!consumerId || optional) {
       return undefined;
     }
     if (allProviders.length === 0) {
       throw new Error(
-        `Missing required extension API "${apiId}" (range "${consumeDecl.range}") for extension "${consumerTarget.id}".`,
+        `Missing required extension API "${apiId}" (range "${range}") for extension "${consumerId}".`,
       );
     }
     const available = allProviders
@@ -867,11 +772,100 @@ async function resolveSingleConsumedApi<THostApi>(
       .sort((left, right) => left.localeCompare(right, "en"))
       .join(", ");
     throw new Error(
-      `Incompatible version for required extension API "${apiId}" (required "${consumeDecl.range}", available: ${available}) for extension "${consumerTarget.id}".`,
+      `Incompatible version for required extension API "${apiId}" (required "${range}", available: ${available}) for extension "${consumerId}".`,
     );
   }
 
-  const chosen = compatibleProviders[0]!;
+  return compatibleProviders[0];
+}
+
+/** Resolve a plain export for an internal host command, without fabricating an extension identity. */
+export async function resolveHostApi<T>(
+  context: ExtensionManagementContext,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
+  apiId: string,
+  range: string,
+  host: unknown,
+): Promise<T | undefined> {
+  const provider = selectApiProvider(await listInstalledExtensions(context), apiId, range);
+  if (!provider) return undefined;
+  const entry = await ensureActivatedExtension(context, provider, activatedExtensions, stateStore, {
+    host,
+    contributionPoints,
+    locale: context.locale,
+    ...(context.logger ? { logger: context.logger } : {}),
+    log: (message) => context.logger?.log(`[extension:${provider.id}] ${message}`),
+  });
+  const api = entry.activatedExtension?.exports?.[apiId];
+  return scopedApiFactories.has(api as object) ? undefined : (api as T | undefined);
+}
+
+/** Called after the new contribution set is visible so late registrations see their own entries. */
+export async function refreshWatchedApis(
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  installed: readonly HostInstalledExtension[],
+  signal?: AbortSignal,
+): Promise<void> {
+  const consumers = [...activatedExtensions.values()];
+  for (const entry of consumers) {
+    if (signal?.aborted) return;
+    if (entry.deactivating) continue;
+    if (!entry.activationSettled) {
+      // A catalog change may arrive between resolving dependencies and the consumer
+      // subscribing. Waiting for the activation here could deadlock a nested install.
+      entry.pendingApiRefresh = { signal };
+      continue;
+    }
+    await refreshMissingBindings(entry, signal, installed);
+  }
+}
+
+async function refreshMissingBindings(
+  entry: ActivatedExtensionCacheEntry,
+  signal?: AbortSignal,
+  installed?: readonly HostInstalledExtension[],
+): Promise<void> {
+  const subscriptions = [...entry.apiWatchers.keys()];
+  for (const apiId of subscriptions) {
+    if (signal?.aborted) return;
+    if (entry.deactivating || entry.consumedApis.has(apiId)) continue;
+    if (installed && !installed.some((item) => item.enabled && item.manifest.exports?.[apiId]))
+      continue;
+    await entry.apiBindings.resolve(apiId, signal).catch(() => {
+      // A consumer may disappear or a cycle may be detected during this refresh.
+      // Optional integrations must not break the extension management operation.
+    });
+  }
+}
+
+async function resolveSingleConsumedApi<THostApi>(
+  context: ExtensionManagementContext,
+  consumerTarget: HostInstalledExtension,
+  consumerEntry: ActivatedExtensionCacheEntry,
+  apiId: string,
+  consumeDecl: HostExtensionConsumeDeclaration,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  options: {
+    activationSignal?: AbortSignal | undefined;
+    host: THostApi;
+    contributionPoints: HostExtensionContributionPointStore;
+    locale?: ExtensionManagementContext["locale"];
+    logger?: Pick<Console, "error" | "log">;
+  },
+  activatingStack: readonly string[],
+): Promise<unknown> {
+  const chosen = selectApiProvider(
+    await listInstalledExtensions(context),
+    apiId,
+    consumeDecl.range,
+    consumerTarget.id,
+    consumeDecl.optional,
+  );
+  consumerEntry.lifecycle.signal.throwIfAborted();
+  if (!chosen) return undefined;
   const chosenVersion = chosen.manifest.exports![apiId]!.version;
   consumerEntry.activatingDependencies.add(chosen.id);
   try {
@@ -882,6 +876,7 @@ async function resolveSingleConsumedApi<THostApi>(
       stateStore,
       {
         host: options.host,
+        activationSignal: options.activationSignal,
         contributionPoints: options.contributionPoints,
         locale: options.locale,
         ...(options.logger ? { logger: options.logger } : {}),
@@ -899,12 +894,18 @@ async function resolveSingleConsumedApi<THostApi>(
         `Extension "${chosen.id}" declares exported API "${apiId}" in its manifest, but activate() did not return exports["${apiId}"].`,
       );
     }
-    const api = runtimeExports[apiId];
-    bindConsumedApi(consumerEntry, apiId, providerEntry, chosenVersion, api);
-    return api;
+    return bindConsumedApi(
+      consumerEntry,
+      apiId,
+      providerEntry,
+      chosenVersion,
+      runtimeExports[apiId],
+      consumeDecl.optional,
+    );
   } catch (error) {
     if (
       error instanceof CircularExtensionDependencyError ||
+      options.activationSignal?.aborted ||
       consumerEntry.deactivating ||
       consumerEntry.lifecycle.signal.aborted
     ) {
@@ -923,20 +924,49 @@ async function resolveSingleConsumedApi<THostApi>(
   }
 }
 
-function createApisAccessor<THostApi>(
+function createApiBindings<THostApi>(
   context: ExtensionManagementContext,
   target: HostInstalledExtension,
   entry: ActivatedExtensionCacheEntry,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
   options: {
+    activationSignal?: AbortSignal | undefined;
     host: THostApi;
     contributionPoints: HostExtensionContributionPointStore;
     locale?: ExtensionManagementContext["locale"];
     logger?: Pick<Console, "error" | "log">;
   },
-): HostExtensionApisAccessor {
-  return {
+): ActivatedExtensionCacheEntry["apiBindings"] {
+  const accessor: HostExtensionApisAccessor = {
+    scoped(create) {
+      const token = Object.freeze({});
+      scopedApiFactories.set(token, create);
+      return token;
+    },
+    watch<T>(apiId: string, listener: (api: T | undefined) => void) {
+      assertDeclaredConsume(target, apiId);
+      if (entry.deactivating || entry.lifecycle.signal.aborted) return () => {};
+      const watchers = entry.apiWatchers.get(apiId) ?? new Set<(api: unknown) => void>();
+      entry.apiWatchers.set(apiId, watchers);
+      const logFailure = (error: unknown): void => {
+        options.logger?.error(`[extension:${target.id}] watch("${apiId}") failed`, error);
+      };
+      const emit = (api: unknown) => {
+        try {
+          void Promise.resolve(listener(api as T | undefined)).catch(logFailure);
+        } catch (error) {
+          logFailure(error);
+        }
+      };
+      watchers.add(emit);
+      const current = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
+      emit(current?.api);
+      if (!current && entry.activationSettled) void resolve(apiId).catch(logFailure);
+      return () => {
+        if (watchers.delete(emit) && watchers.size === 0) entry.apiWatchers.delete(apiId);
+      };
+    },
     get<T = unknown>(apiId: string): T | undefined {
       assertDeclaredConsume(target, apiId);
       const resolved = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
@@ -947,95 +977,201 @@ function createApisAccessor<THostApi>(
       const resolved = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
       return resolved?.version;
     },
-    async resolve<T = unknown>(apiId: string): Promise<T | undefined> {
-      const consumeDecl = assertDeclaredConsume(target, apiId);
-      entry.lifecycle.signal.throwIfAborted();
-      if (entry.deactivating) {
-        throw new Error(`Extension "${target.id}" is being deactivated.`);
-      }
-      const existing = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
-      if (existing) {
-        return existing.api as T;
-      }
-      const liveStack = activationStackStorage.getStore();
-      const stack = liveStack
-        ? liveStack[liveStack.length - 1] === target.id
-          ? liveStack
-          : [...liveStack, target.id]
-        : (entry.currentActivationStack ?? [target.id]);
-      const api = await resolveSingleConsumedApi(
-        context,
-        target,
-        entry,
-        apiId,
-        consumeDecl,
-        activatedExtensions,
-        stateStore,
-        options,
-        stack,
-      );
-      return api as T | undefined;
+    resolve<T = unknown>(apiId: string): Promise<T | undefined> {
+      return resolve<T>(apiId, entry.activationSettled ? undefined : options.activationSignal);
     },
   };
+  async function resolve<T = unknown>(
+    apiId: string,
+    activationSignal?: AbortSignal,
+  ): Promise<T | undefined> {
+    const consumeDecl = assertDeclaredConsume(target, apiId);
+    entry.lifecycle.signal.throwIfAborted();
+    if (entry.deactivating) {
+      throw new Error(`Extension "${target.id}" is being deactivated.`);
+    }
+    const existing = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
+    if (existing) {
+      return existing.api as T;
+    }
+    const liveStack = liveActivationStack(activatedExtensions);
+    const stack = liveStack
+      ? liveStack[liveStack.length - 1] === target.id
+        ? liveStack
+        : [...liveStack, target.id]
+      : (entry.currentActivationStack ?? [target.id]);
+    const api = await resolveSingleConsumedApi(
+      context,
+      target,
+      entry,
+      apiId,
+      consumeDecl,
+      activatedExtensions,
+      stateStore,
+      { ...options, activationSignal },
+      stack,
+    );
+    return api as T | undefined;
+  }
+  return { accessor, resolve };
 }
 
-type BindableExtensionHost = {
+type BindableExtensionHost = Partial<SpiritDesktopActionHost> & {
   boundExtensionId?: string;
   forExtension?: (extensionId: string) => unknown;
-  workspaces?: unknown;
-  sessions?: unknown;
 };
 
-function createCapabilityDeniedProxy(extensionId: string, capability: "workspaces" | "sessions") {
-  const deny = (): never => {
-    throw new Error(
-      `Extension "${extensionId}" must declare the "${capability}" capability to use host.${capability}.`,
-    );
-  };
-  if (capability === "workspaces") {
-    return {
-      list: async () => deny(),
-      onChange: () => deny(),
-    };
-  }
-  return {
-    get: async () => deny(),
-    moveWorkspace: async () => deny(),
-  };
-}
-
-function bindHostForExtension<THostApi>(host: THostApi, target: HostInstalledExtension): THostApi {
+/** Never hand out the host's rebinding hook or a background handle that outlives its activation. */
+function bindHostForExtension<THostApi>(
+  host: THostApi,
+  target: HostInstalledExtension,
+  entry: ActivatedExtensionCacheEntry,
+): THostApi {
+  const signal = entry.lifecycle.signal;
   const candidate = host as BindableExtensionHost;
   const bound =
     candidate &&
-    typeof candidate === "object" &&
     candidate.boundExtensionId !== target.id &&
     typeof candidate.forExtension === "function"
-      ? (candidate.forExtension(target.id) as THostApi)
-      : host;
-  if (!bound || typeof bound !== "object") {
-    return bound;
-  }
+      ? (candidate.forExtension(target.id) as BindableExtensionHost)
+      : candidate;
+  if (!bound || typeof bound !== "object") return bound as THostApi;
+
   const capabilities = target.manifest.requestedCapabilities ?? [];
-  const boundRecord = bound as Record<string, unknown>;
-  const hasForExtension = "forExtension" in boundRecord;
-  const gateWorkspaces =
-    "workspaces" in boundRecord &&
-    boundRecord.workspaces !== undefined &&
-    !capabilities.includes("workspaces");
-  const gateSessions =
-    "sessions" in boundRecord &&
-    boundRecord.sessions !== undefined &&
-    !capabilities.includes("sessions");
-  if (!hasForExtension && !gateWorkspaces && !gateSessions) {
-    return bound;
+  const denyWorkspaces = bound.workspaces && !capabilities.includes("workspaces");
+  const denySessions = bound.sessions && !capabilities.includes("sessions");
+  if (
+    !("forExtension" in bound) &&
+    !denyWorkspaces &&
+    !denySessions &&
+    !bound.models &&
+    !bound.storage &&
+    !bound.notifications &&
+    !bound.pages &&
+    !bound.background
+  )
+    return bound as THostApi;
+  const { forExtension: _forExtension, ...scoped } = bound;
+  const deny = (capability: string): never => {
+    throw new Error(`Extension "${target.id}" must declare the "${capability}" capability.`);
+  };
+  if (denyWorkspaces) {
+    scoped.workspaces = {
+      list: async () => deny("workspaces"),
+      onChange: () => deny("workspaces"),
+    };
   }
-  const { forExtension: _forExtension, ...rest } = boundRecord;
-  return {
-    ...rest,
-    ...(gateWorkspaces ? { workspaces: createCapabilityDeniedProxy(target.id, "workspaces") } : {}),
-    ...(gateSessions ? { sessions: createCapabilityDeniedProxy(target.id, "sessions") } : {}),
-  } as THostApi;
+  if (denySessions) {
+    scoped.sessions = {
+      get: async () => deny("sessions"),
+      moveWorkspace: async () => deny("sessions"),
+    };
+  }
+  if (bound.models) {
+    const models = bound.models;
+    scoped.models = {
+      async getDefault(role) {
+        signal.throwIfAborted();
+        if (!capabilities.includes("models")) deny("models");
+        if (role !== "primary" && role !== "secondary") throw new Error("Invalid model role.");
+        return models.getDefault(role);
+      },
+    };
+  }
+  if (bound.pages) {
+    const pages = bound.pages;
+    scoped.pages = {
+      emit(event, params) {
+        if (!capabilities.includes("ui")) deny("ui");
+        // Optional consumers can unregister before the provider's signal aborts.
+        // Do not send page requests back to an extension already being torn down.
+        if (!entry.deactivating && !signal.aborted) pages.emit(event, params);
+      },
+    };
+  }
+  if (bound.storage) {
+    const storage = bound.storage;
+    scoped.storage = {
+      getDataDirectory() {
+        signal.throwIfAborted();
+        if (!capabilities.includes("storage")) deny("storage");
+        return storage.getDataDirectory();
+      },
+    };
+  }
+  if (bound.notifications) {
+    const notifications = bound.notifications;
+    scoped.notifications = {
+      async show(notification) {
+        signal.throwIfAborted();
+        if (!capabilities.includes("notifications")) deny("notifications");
+        if (
+          typeof notification?.title !== "string" ||
+          !notification.title.trim() ||
+          typeof notification.tag !== "string" ||
+          !notification.tag.trim() ||
+          (notification.body !== undefined && typeof notification.body !== "string") ||
+          (notification.sessionId !== undefined &&
+            (typeof notification.sessionId !== "string" || !notification.sessionId.trim())) ||
+          (notification.page?.route !== undefined && typeof notification.page.route !== "string")
+        ) {
+          throw new Error("Invalid notification.");
+        }
+        if (notification.sessionId && !capabilities.includes("sessions")) deny("sessions");
+        const page = notification.page;
+        if (
+          page &&
+          !target.manifest.contributes?.ui?.pages?.some((item) => item.id === page.contributionId)
+        ) {
+          throw new Error("Notification target must be a declared page.");
+        }
+        return notifications.show(notification);
+      },
+    };
+  }
+  if (bound.background) {
+    const background = bound.background;
+    scoped.background = {
+      async start(request) {
+        signal.throwIfAborted();
+        if (!capabilities.includes("background-sessions")) deny("background-sessions");
+        return background.start({
+          ...request,
+          signal: request.signal ? AbortSignal.any([signal, request.signal]) : signal,
+        });
+      },
+      keepAlive() {
+        signal.throwIfAborted();
+        if (!capabilities.includes("background-sessions")) deny("background-sessions");
+        const release = background.keepAlive();
+        let released = false;
+        const dispose = () => {
+          if (released) return;
+          released = true;
+          signal.removeEventListener("abort", dispose);
+          release();
+        };
+        signal.addEventListener("abort", dispose, { once: true });
+        return dispose;
+      },
+    };
+  }
+  return scoped as THostApi;
+}
+
+// A caller joining someone else's activation may stop waiting without aborting
+// the shared owner. This also lets shutdown drain its own startup requests.
+async function waitForSharedActivation(
+  activation: Promise<void> | undefined,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (!signal || !activation) return activation;
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void activation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 async function ensureActivatedExtension<THostApi>(
@@ -1044,6 +1180,7 @@ async function ensureActivatedExtension<THostApi>(
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
   options: {
+    activationSignal?: AbortSignal | undefined;
     host: THostApi;
     contributionPoints: HostExtensionContributionPointStore;
     locale?: ExtensionManagementContext["locale"];
@@ -1053,10 +1190,11 @@ async function ensureActivatedExtension<THostApi>(
   },
   activatingStack: readonly string[] = [],
 ): Promise<ActivatedExtensionCacheEntry> {
+  options.activationSignal?.throwIfAborted();
   if (!options.contributionPoints.initialized) {
     options.contributionPoints.sync(await listInstalledExtensions(context));
   }
-  const inheritedStack = activationStackStorage.getStore();
+  const inheritedStack = liveActivationStack(activatedExtensions);
   const effectiveStack = activatingStack.length > 0 ? activatingStack : (inheritedStack ?? []);
 
   if (effectiveStack.includes(target.id)) {
@@ -1068,6 +1206,7 @@ async function ensureActivatedExtension<THostApi>(
   }
 
   while (true) {
+    options.activationSignal?.throwIfAborted();
     const cached = activatedExtensions.get(target.id);
     if (!cached) {
       break;
@@ -1089,7 +1228,8 @@ async function ensureActivatedExtension<THostApi>(
           );
         }
       }
-      await cached.activation;
+      await waitForSharedActivation(cached.activation, options.activationSignal);
+      options.activationSignal?.throwIfAborted();
       if (cached.deactivating || activatedExtensions.get(target.id) !== cached) {
         cached.lifecycle.signal.throwIfAborted();
         continue;
@@ -1118,11 +1258,13 @@ async function ensureActivatedExtension<THostApi>(
     activatingDependencies: new Set<string>(),
     currentActivationStack: nextStack,
     consumedApis: new Map<string, ResolvedConsumedExtensionApi>(),
+    apiWatchers: new Map(),
     dependents: new Set<string>(),
-    apis: undefined as unknown as HostExtensionApisAccessor,
+    apiBindings: undefined as unknown as ActivatedExtensionCacheEntry["apiBindings"],
   };
-  entry.apis = createApisAccessor(context, target, entry, activatedExtensions, stateStore, {
+  entry.apiBindings = createApiBindings(context, target, entry, activatedExtensions, stateStore, {
     host: options.host,
+    activationSignal: options.activationSignal,
     contributionPoints: options.contributionPoints,
     locale: options.locale,
     ...(options.logger ? { logger: options.logger } : {}),
@@ -1130,6 +1272,10 @@ async function ensureActivatedExtension<THostApi>(
 
   // Publish the lifetime before awaiting module activation so disable/remove can cancel it.
   activatedExtensions.set(target.id, entry);
+  const abortActivation = () => {
+    if (!entry.activationSettled) entry.lifecycle.abort(options.activationSignal?.reason);
+  };
+  options.activationSignal?.addEventListener("abort", abortActivation, { once: true });
   entry.activation = activationStackStorage.run(nextStack, async () => {
     if (target.manifest.consumes) {
       for (const [apiId, consumeDecl] of Object.entries(target.manifest.consumes)) {
@@ -1144,6 +1290,7 @@ async function ensureActivatedExtension<THostApi>(
           stateStore,
           {
             host: options.host,
+            activationSignal: options.activationSignal,
             contributionPoints: options.contributionPoints,
             locale: options.locale,
             ...(options.logger ? { logger: options.logger } : {}),
@@ -1155,12 +1302,12 @@ async function ensureActivatedExtension<THostApi>(
 
     entry.lifecycle.signal.throwIfAborted();
     const activated = await activateExtension(target, mainFilePath, {
-      host: bindHostForExtension(options.host, target),
+      host: bindHostForExtension(options.host, target, entry),
       contributionPoints: createScopedContributionPointsRegistry(
         options.contributionPoints,
         entry.lifecycle.signal,
       ),
-      apis: entry.apis,
+      apis: entry.apiBindings.accessor,
       locale: options.locale,
       ...(options.logger ? { logger: options.logger } : {}),
       log: options.log,
@@ -1204,15 +1351,36 @@ async function ensureActivatedExtension<THostApi>(
   });
   try {
     await entry.activation;
+    if (target.manifest.exports && !entry.lifecycle.signal.aborted) {
+      // A provider can recover on direct activation without a catalog change.
+      // Do not await consumers here: one may still be waiting for this provider.
+      activationStackStorage.exit(() => {
+        void refreshWatchedApis(activatedExtensions, [target], options.activationSignal);
+      });
+    }
+    if (entry.pendingApiRefresh) {
+      const { signal } = entry.pendingApiRefresh;
+      delete entry.pendingApiRefresh;
+      // Either the catalog refresh or the startup waiting for this catch-up can end first.
+      const activationSignal = options.activationSignal;
+      await refreshMissingBindings(
+        entry,
+        signal && activationSignal
+          ? AbortSignal.any([signal, activationSignal])
+          : (signal ?? activationSignal),
+      );
+    }
     return entry;
   } catch (error) {
     entry.activationSettled = true;
     entry.currentActivationStack = undefined;
     entry.activatingDependencies.clear();
-    detachConsumedApis(entry, activatedExtensions);
+    detachConsumedApis(entry);
     entry.lifecycle.abort();
     if (activatedExtensions.get(target.id) === entry) activatedExtensions.delete(target.id);
     throw error;
+  } finally {
+    options.activationSignal?.removeEventListener("abort", abortActivation);
   }
 }
 
@@ -1265,6 +1433,7 @@ async function activateExtension<THostApi>(
   },
 ): Promise<HostActivatedExtension | undefined> {
   const loadedModule = await loadExtensionModule(target, mainFilePath, options.logger);
+  options.signal.throwIfAborted();
   const activate = resolveActivateHandler<THostApi>(loadedModule);
   if (!activate) {
     throw new Error(
@@ -1333,7 +1502,6 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   }
 
   const actions = resolveActivatedExtensionActions(value.actions);
-  const automationTriggers = resolveActivatedAutomationTriggers(value.automationTriggers);
   const systemPrompt =
     typeof value.systemPrompt === "string" && value.systemPrompt.trim()
       ? value.systemPrompt
@@ -1343,6 +1511,7 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
       ? (value.getSystemPrompt as HostActivatedExtension["getSystemPrompt"])
       : undefined;
   const onEvent = typeof value.onEvent === "function" ? value.onEvent : undefined;
+  const onPageRequest = typeof value.onPageRequest === "function" ? value.onPageRequest : undefined;
   const onViewRequest = typeof value.onViewRequest === "function" ? value.onViewRequest : undefined;
   const onOpenLink = typeof value.onOpenLink === "function" ? value.onOpenLink : undefined;
   const onTabRequest = typeof value.onTabRequest === "function" ? value.onTabRequest : undefined;
@@ -1357,11 +1526,11 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
     !providers &&
     !exportsMap &&
     !actions &&
-    !automationTriggers &&
     !systemPrompt &&
     !getSystemPrompt &&
     !onEvent &&
     !onTabRequest &&
+    !onPageRequest &&
     !onViewRequest &&
     !onOpenLink &&
     !onWebViewEvent &&
@@ -1373,10 +1542,12 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   return Object.assign(
     {},
     actions ? { actions } : {},
-    automationTriggers ? { automationTriggers } : {},
     systemPrompt ? { systemPrompt } : {},
     getSystemPrompt ? { getSystemPrompt } : {},
     onEvent ? { onEvent: onEvent as HostActivatedExtension["onEvent"] } : {},
+    onPageRequest
+      ? { onPageRequest: onPageRequest as HostActivatedExtension["onPageRequest"] }
+      : {},
     onViewRequest
       ? { onViewRequest: onViewRequest as HostActivatedExtension["onViewRequest"] }
       : {},
@@ -1420,23 +1591,6 @@ function resolveActivatedMcpServers(value: unknown): HostActivatedExtension["mcp
   const entries = Object.entries(value).filter(([, factory]) => typeof factory === "function");
   return entries.length > 0
     ? (Object.fromEntries(entries) as HostActivatedExtension["mcpServers"])
-    : undefined;
-}
-
-function resolveActivatedAutomationTriggers(
-  value: unknown,
-): HostActivatedExtension["automationTriggers"] | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const entries = Object.entries(value).filter(([, provider]) => {
-    if (!isRecord(provider)) {
-      return false;
-    }
-    return typeof provider.validate === "function" && typeof provider.poll === "function";
-  });
-  return entries.length > 0
-    ? (Object.fromEntries(entries) as HostActivatedExtension["automationTriggers"])
     : undefined;
 }
 

@@ -10,6 +10,7 @@ import type {
 import {
   createPageI18n,
   getSpiritBridge,
+  getSpiritPageBridge,
   getSpiritTabBridge,
   getSpiritViewBridge,
   resolvePageDirection,
@@ -17,7 +18,7 @@ import {
   type PageI18nInstance,
 } from "./page-runtime.js";
 
-test("getSpiritBridge, getSpiritViewBridge, and getSpiritTabBridge resolve bridges and throw when missing", () => {
+test("page bridge helpers identify their own surface and reject mismatches", () => {
   assert.throws(() => getSpiritBridge({}), /window\.spirit.*not available/);
 
   const page = {} as SpiritDesktopPageApi;
@@ -30,6 +31,9 @@ test("getSpiritBridge, getSpiritViewBridge, and getSpiritTabBridge resolve bridg
   assert.throws(() => getSpiritViewBridge(baseTarget), /window\.spirit\.view.*not available/);
   assert.throws(() => getSpiritTabBridge(baseTarget), /window\.spirit\.tab.*not available/);
 
+  const sidebar = { navigate() {} };
+  assert.equal(getSpiritPageBridge({ spirit: { page: sidebar } }), sidebar);
+  assert.throws(() => getSpiritPageBridge(baseTarget), /window\.spirit\.page.*not available/);
   const viewTarget = { spirit: { page, view } };
   assert.equal(getSpiritViewBridge(viewTarget), view);
 

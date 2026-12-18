@@ -22,6 +22,7 @@ export function localizedTestFields(displayName = "Demo", description = "Demo ex
             fixture: { title: "Fixture" },
             authorize: { title: "Authorize" },
           },
+          pages: { main: { name: displayName } },
           tabs: {
             main: { name: displayName },
             notes: { name: "Notes" },
@@ -94,12 +95,11 @@ function localizeManifest(manifest: Record<string, unknown>) {
 function isLocalizedPath(path: string[]): boolean {
   const value = path.join(".");
   return (
-    /^contributes\.automationTriggers\.\d+\.(name|description)$/.test(value) ||
     /^contributes\.authorizations\.\d+\.displayName$/.test(value) ||
     /^contributes\.(mcp|hooks|skills)\.\d+\.(displayName|summary)$/.test(value) ||
     /^contributes\.rules\.(displayName|summary)$/.test(value) ||
     /^contributes\.ui\.views\.\d+\.title$/.test(value) ||
-    /^contributes\.ui\.tabs\.\d+\.name$/.test(value) ||
+    /^contributes\.ui\.(tabs|pages)\.\d+\.name$/.test(value) ||
     /^contributes\.ui\.settingsPage\.title$/.test(value) ||
     /^contributes\.providers\.\d+\.displayName$/.test(value) ||
     /^contributes\.providers\.\d+\.connectForm\.fields\.\d+\.(label|description|placeholder)$/.test(

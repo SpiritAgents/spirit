@@ -32,6 +32,7 @@ test("scaffolds all capabilities into a valid dump and parseable artifacts", asy
       "rules",
       "desktop-css",
       "desktop-settings-page",
+      "desktop-pages",
       "desktop-views",
       "desktop-tabs",
       "system-prompt",
@@ -57,7 +58,6 @@ test("scaffolds all capabilities into a valid dump and parseable artifacts", asy
     "mcp",
     "hooks",
     "secret-storage",
-    "automation-triggers",
   ]);
   const contributes = dump.manifest.contributes;
   assert.ok(contributes?.skills?.length === 1);
@@ -66,12 +66,16 @@ test("scaffolds all capabilities into a valid dump and parseable artifacts", asy
   assert.ok(ui && typeof ui === "object");
   assert.ok("css" in ui && Array.isArray(ui.css) && ui.css.length === 1);
   assert.ok("settingsPage" in ui && Boolean(ui.settingsPage));
+  assert.ok("pages" in ui && Array.isArray(ui.pages) && ui.pages.length === 1);
   assert.ok("views" in ui && Array.isArray(ui.views) && ui.views.length >= 1);
   assert.ok("tabs" in ui && Array.isArray(ui.tabs) && ui.tabs.length === 1);
   assert.ok(Array.isArray(contributes?.authorizations) && contributes.authorizations.length === 1);
-  assert.ok(
-    Array.isArray(contributes?.automationTriggers) && contributes.automationTriggers.length === 1,
-  );
+  const triggers = contributes?.["automation.triggers"];
+  assert.ok(Array.isArray(triggers) && triggers.length === 1);
+  assert.deepEqual(dump.manifest.consumes?.["automation.triggers"], {
+    range: "^1.0.0",
+    optional: true,
+  });
 
   if (process.platform !== "win32") {
     const config = JSON.parse(await readFile(path.join(dir, "hooks.json"), "utf8"));

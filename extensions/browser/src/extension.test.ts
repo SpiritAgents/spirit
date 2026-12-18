@@ -57,7 +57,6 @@ function createHarness() {
       ui: { open: vi.fn() },
       tabs,
       openExternal: vi.fn(async () => undefined),
-      automationTriggers: { update: vi.fn(async () => undefined) },
     },
     signal: new AbortController().signal,
     log: () => undefined,

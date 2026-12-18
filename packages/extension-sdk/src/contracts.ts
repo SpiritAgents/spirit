@@ -169,6 +169,78 @@ export interface SpiritDesktopViewPageContext {
   theme: SpiritDesktopTabPageContext["theme"];
 }
 
+export interface SpiritModelRef {
+  providerId: string;
+  name: string;
+}
+
+export type SpiritModelEffort =
+  | "default"
+  | "none"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
+/** Provider-neutral display data suitable for the shared model picker. */
+export interface SpiritPageModels {
+  activeModel: SpiritModelRef;
+  pickerModelsLoaded: boolean;
+  pickerModels: {
+    providerId: string;
+    ref: SpiritModelRef;
+    name: string;
+    displayName?: string;
+    effort?: SpiritModelEffort;
+    profile?: {
+      displayName?: string;
+      description?: string;
+      capabilities?: readonly string[];
+      contextLength?: number;
+      outputLimit?: number;
+      effort?: { values: readonly SpiritModelEffort[]; default?: SpiritModelEffort };
+    };
+  }[];
+  pickerProviders: {
+    id: string;
+    label?: string;
+    displayName?: string;
+    iconDataUrl?: string;
+    iconMonochrome?: boolean;
+    status?: "ready" | "unavailable";
+  }[];
+  pickerProviderCatalog: {
+    id: string;
+    label: string;
+    featured?: boolean;
+    iconDataUrl?: string;
+    iconMonochrome?: boolean;
+  }[];
+}
+
+/** Context for a main surface declared in `contributes.ui.pages`. */
+export interface SpiritDesktopSidebarPageContext extends Omit<
+  SpiritDesktopViewPageContext,
+  "params"
+> {
+  /** The page's own location in host history. The empty string is the root. */
+  route: string;
+  /** Present with the "workspaces" capability. */
+  workspaces?: {
+    workspaceRoot: string;
+    workspaceBinding: "project" | "none";
+    userHomeDirectory: string;
+    availableWorkspaces: SpiritWorkspaceEntry[];
+    canAdd: boolean;
+  };
+  /** Present with the "models" capability. Does not include credentials or provider configuration. */
+  models?: SpiritPageModels;
+  /** Present with the "sessions" capability. */
+  session?: { approvalLevel: "default" | "bypass-approval" };
+}
+
 /** Common document bridge; bundle application dependencies with the extension page. */
 export interface SpiritDesktopPageApi<TContext = SpiritDesktopTabPageContext> {
   ready(): Promise<TContext>;
@@ -224,6 +296,23 @@ export interface SpiritDesktopViewPageApi extends SpiritDesktopPageApi<SpiritDes
   close(result?: unknown): void;
 }
 
+export interface SpiritDesktopSidebarPageApi extends SpiritDesktopPageApi<SpiritDesktopSidebarPageContext> {
+  /** Push a route into host navigation history, or replace the current entry. */
+  navigate(route: string, options?: { replace?: boolean }): Promise<void>;
+  /** Center a modal over the whole window. Keep non-modal content inside --spirit-page-inset. */
+  setModal(open: boolean): void;
+  /** Remove a deleted route from this page's history, returning to the root if necessary. */
+  forgetRoute(route: string): Promise<void>;
+  /** Start an unsent draft in a new thread. Requires "sessions". */
+  newThread(composerSeed: string): Promise<void>;
+  /** Open a conversation by its session ID. Requires "sessions". */
+  openSession(sessionId: string): Promise<void>;
+  /** Open the native folder chooser when workspaces.canAdd is true. Requires "workspaces". */
+  addWorkspace(): Promise<void>;
+  /** Open a marketplace entry. Defaults to this extension. */
+  openExtensionDetails(extensionId?: string): Promise<void>;
+}
+
 export interface SpiritDesktopWebViewPageApi {
   viewId: string;
   navigate(url: string): Promise<SpiritDesktopWebViewState>;
@@ -264,13 +353,6 @@ export interface SpiritDesktopViewSession {
 
 export interface SpiritDesktopViewHost {
   open(viewId: string, params?: unknown): Promise<SpiritDesktopViewSession>;
-}
-
-export interface SpiritDesktopAutomationTriggerHost {
-  update(
-    contributionId: string,
-    patch: { name?: string; icon?: SpiritDesktopTabIcon },
-  ): Promise<void>;
 }
 
 export interface SpiritExtensionProductInfo {
@@ -332,12 +414,70 @@ export interface SpiritHostSessions {
   ): Promise<SpiritMoveSessionWorkspaceResult>;
 }
 
+export interface SpiritHostModels {
+  /** Resolve a configured language model and its effort without exposing credentials. Requires "models". */
+  getDefault(
+    role: "primary" | "secondary",
+  ): Promise<{ modelRef: SpiritModelRef; effort?: SpiritModelEffort } | undefined>;
+}
+
+export interface SpiritBackgroundSessionRequest {
+  /** A fresh UUID for this run. Existing sessions cannot be reused. */
+  sessionId: string;
+  workspaceRoot: string;
+  title: string;
+  prompt: string;
+  /** Optional short user message to show in the conversation instead of the expanded prompt. */
+  displayPrompt?: string;
+  modelRef: SpiritModelRef;
+  effort?: SpiritModelEffort;
+  approvalLevel?: "default" | "bypass-approval";
+  sessionKind?: "default" | "automation";
+  origin?: { automationId?: string; automationRunId?: string; sourceSessionId?: string };
+  signal?: AbortSignal;
+}
+
+export type SpiritBackgroundSessionResult =
+  | { status: "completed"; finalReply: string }
+  | { status: "blocked" }
+  | { status: "failed"; error: string };
+
+export interface SpiritHostBackground {
+  /** Run one turn in a new persisted session. Interactive requests block a default-policy run. */
+  start(
+    request: SpiritBackgroundSessionRequest,
+  ): Promise<{ result: Promise<SpiritBackgroundSessionResult> }>;
+  /** Keep the daemon alive while work is scheduled. Returns an idempotent release function. */
+  keepAlive(): () => void;
+}
+
+export interface SpiritNotification {
+  title: string;
+  body?: string;
+  /** Replace an earlier notification with this tag from the same extension. */
+  tag: string;
+  /** Open a session when selected. Requires "sessions" and takes precedence over page. */
+  sessionId?: string;
+  /** Open one of this extension's sidebar pages when the notification is selected. */
+  page?: { contributionId: string; route?: string };
+}
+
 export interface SpiritDesktopActionHost {
+  /** Requires "storage". The shared data root is independent of the installation directory. */
+  storage: { getDataDirectory(): string };
+  /** Requires "background-sessions". Work and keep-alive handles end on deactivation. */
+  background: SpiritHostBackground;
+  models: SpiritHostModels;
+  /** Requires "notifications". Resolves false when no client can display a notification. */
+  notifications: { show(notification: SpiritNotification): Promise<boolean> };
   ui: SpiritDesktopViewHost;
+  pages: {
+    /** Broadcast a JSON event to this extension's open sidebar pages. Safe with no UI attached. */
+    emit(event: string, params?: unknown): void;
+  };
   tabs: SpiritDesktopTabsHost;
   webViews: SpiritDesktopWebViewsHost;
   openExternal(url: string): Promise<void>;
-  automationTriggers: SpiritDesktopAutomationTriggerHost;
   workspaces: SpiritHostWorkspaces;
   sessions: SpiritHostSessions;
 }
@@ -373,6 +513,19 @@ export interface SpiritContributionPointsRegistry {
   ): () => void;
   getDefinition(pointId: string): SpiritContributionPointDefinition | undefined;
   listDefinitions(): readonly SpiritContributionPointDefinition[];
+  /** Reads only a top-level file icon declared by this contributor on the named point. */
+  resolveIcon(
+    pointId: string,
+    extensionId: string,
+    path: string,
+  ): Promise<{ type: "image"; dataUrl: string; monochrome?: boolean } | undefined>;
+}
+
+export interface SpiritExtensionApiConsumer {
+  /** Identity of the consuming extension, supplied by Spirit. */
+  readonly extensionId: string;
+  /** Aborted when either side of this binding is deactivated. */
+  readonly signal: AbortSignal;
 }
 
 /** Accessor for versioned runtime APIs declared under `manifest.consumes`. */
@@ -395,6 +548,14 @@ export interface SpiritExtensionApis {
    * Throws if `apiId` is not declared in `manifest.consumes`.
    */
   getVersion(apiId: string): string | undefined;
+  /**
+   * Delivers the current binding immediately, then watches it across extension changes.
+   * An optional API becomes undefined when its provider goes away. The subscription
+   * ends when the consumer is deactivated or the returned function is called.
+   */
+  watch<T = unknown>(apiId: string, listener: (api: T | undefined) => void): () => void;
+  /** Return this value in activate().exports to create a separate API for each consumer. */
+  scoped<T>(create: (consumer: SpiritExtensionApiConsumer) => T): object;
 }
 
 export interface SpiritExtensionContext {
