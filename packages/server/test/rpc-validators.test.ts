@@ -8,7 +8,6 @@ import {
   parseArchiveAssistantAux,
   parseArchiveMessages,
   parseAskQuestionsResult,
-  parseAutomationTriggerPollTargets,
   parseChatArchive,
   parseConnectProviderInstanceRequest,
   parseConversationMessageSnapshots,
@@ -474,16 +473,6 @@ describe("daemon RPC boundary validators", () => {
 
     expect(parseHostExtensionEvent({ type: "onStartup" })).toEqual({ type: "onStartup" });
     expectInvalidParams(() => parseHostExtensionEvent({ type: "onBogus" }), /event\.type/);
-
-    expect(
-      parseAutomationTriggerPollTargets([
-        { automationId: "a1", config: { branch: "main" }, state: { cursor: "1" } },
-      ]),
-    ).toHaveLength(1);
-    expectInvalidParams(
-      () => parseAutomationTriggerPollTargets([{ automationId: "a1", config: "bad" }]),
-      /config/,
-    );
 
     expect(
       parseSaveHookEntryRequest({

@@ -59,6 +59,9 @@ export class HostCapabilityUnavailableError extends DomainError {
 }
 
 export interface DaemonExtensionDomainHost {
+  models?: NonNullable<DesktopExtensionHostAdapter["models"]>;
+  storage?: NonNullable<DesktopExtensionHostAdapter["storage"]>;
+  background?: NonNullable<DesktopExtensionHostAdapter["background"]>;
   workspaces?: DesktopExtensionHostWorkspaces;
   sessions?: DesktopExtensionHostSessions;
 }
@@ -173,38 +176,38 @@ export class ExtensionHostBridge {
     };
   }
 
-  private createDaemonWorkspacesProxy(): DesktopExtensionHostWorkspaces {
-    const requireWorkspaces = (): DesktopExtensionHostWorkspaces => {
-      if (!this.domainHost.workspaces) {
-        throw new DomainError(
-          "HOST_CAPABILITY_UNAVAILABLE",
-          'Daemon domain host does not provide the "workspaces" capability.',
-          { capability: "workspaces" },
-        );
-      }
-      return this.domainHost.workspaces;
-    };
-    return {
-      list: async () => requireWorkspaces().list(),
-      onChange: (listener) => requireWorkspaces().onChange(listener),
-    };
+  private requireDomain<K extends keyof DaemonExtensionDomainHost>(
+    capability: K,
+  ): NonNullable<DaemonExtensionDomainHost[K]> {
+    const domain = this.domainHost[capability];
+    if (!domain) {
+      throw new DomainError(
+        "HOST_CAPABILITY_UNAVAILABLE",
+        `Daemon domain host does not provide the "${capability}" capability.`,
+        { capability },
+      );
+    }
+    return domain;
   }
 
-  private createDaemonSessionsProxy(): DesktopExtensionHostSessions {
-    const requireSessions = (): DesktopExtensionHostSessions => {
-      if (!this.domainHost.sessions) {
-        throw new DomainError(
-          "HOST_CAPABILITY_UNAVAILABLE",
-          'Daemon domain host does not provide the "sessions" capability.',
-          { capability: "sessions" },
-        );
-      }
-      return this.domainHost.sessions;
-    };
+  // Some proxies exist before the SessionManager. Look up services when the method runs.
+  private domainProxy(): Required<DaemonExtensionDomainHost> {
     return {
-      get: async (sessionId) => requireSessions().get(sessionId),
-      moveWorkspace: async (sessionId, target) =>
-        requireSessions().moveWorkspace(sessionId, target),
+      workspaces: {
+        list: async () => this.requireDomain("workspaces").list(),
+        onChange: (listener) => this.requireDomain("workspaces").onChange(listener),
+      },
+      sessions: {
+        get: async (id) => this.requireDomain("sessions").get(id),
+        moveWorkspace: async (id, target) =>
+          this.requireDomain("sessions").moveWorkspace(id, target),
+      },
+      storage: { getDataDirectory: () => this.requireDomain("storage").getDataDirectory() },
+      models: { getDefault: async (role) => this.requireDomain("models").getDefault(role) },
+      background: {
+        start: async (request) => this.requireDomain("background").start(request),
+        keepAlive: () => this.requireDomain("background").keepAlive(),
+      },
     };
   }
 
@@ -232,6 +235,26 @@ export class ExtensionHostBridge {
       capabilities: validCapabilities,
       sequence: this.attachSequence,
     });
+  }
+
+  notifyExtensionsChanged(originClientId?: string): void {
+    this.broadcastUiEvent({ kind: "extensions.changed" }, originClientId);
+  }
+
+  private broadcastUiEvent(
+    event: { kind: string; [key: string]: unknown },
+    originClientId?: string,
+  ): void {
+    for (const [clientId, { channel, capabilities }] of this.clients) {
+      if (clientId === originClientId || !capabilities.has("ui")) continue;
+      try {
+        channel.notify(EXTENSION_HOST_EVENT, event);
+      } catch (error) {
+        this.log(
+          `[extension-host-bridge] ${event.kind} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
 
   detachClient(clientId: string, expectedChannel?: ExtensionHostClientChannel): void {
@@ -447,6 +470,16 @@ export class ExtensionHostBridge {
 
     const proxy: DesktopExtensionHostAdapter = {
       boundExtensionId: extensionId,
+      notifications: {
+        show: async (notification) => {
+          try {
+            return await call<boolean>("notifications", "notifications.show", { notification });
+          } catch (error) {
+            if (error instanceof HostCapabilityUnavailableError) return false;
+            throw error;
+          }
+        },
+      },
 
       showMessageBox: (request: DesktopExtensionMessageBoxRequest) =>
         call<void>("showMessageBox", "showMessageBox", { request }),
@@ -521,11 +554,21 @@ export class ExtensionHostBridge {
         },
       },
 
-      automationTriggers: {
-        update: (contributionId, patch) =>
-          call<void>("automationTriggers", "automationTriggers.update", { contributionId, patch }),
+      pages: {
+        emit: (event, params) => {
+          if (typeof event !== "string" || !event.trim()) {
+            throw new Error("Extension page event name is required.");
+          }
+          // A backend can outlive any one window. A broadcast reaches all UI clients,
+          // including windows attached after activation, without requiring a focused one.
+          this.broadcastUiEvent({
+            kind: "pages.emit",
+            extensionId,
+            event,
+            ...(params !== undefined ? { params } : {}),
+          });
+        },
       },
-
       tabs: {
         list: () =>
           call<Array<DesktopWorkspaceExtensionToolTab & { windowId: string; active: boolean }>>(
@@ -721,8 +764,7 @@ export class ExtensionHostBridge {
           call<void>("webViews", "webViews.removeCss", { viewId, cssKey }),
       },
 
-      workspaces: this.createDaemonWorkspacesProxy(),
-      sessions: this.createDaemonSessionsProxy(),
+      ...this.domainProxy(),
 
       forExtension: (nextExtensionId: string, nextWindowId?: string) =>
         this.createHostProxy(nextExtensionId, preferredClientId, nextWindowId ?? windowId),
@@ -766,7 +808,7 @@ export class ExtensionHostBridge {
         );
       },
       ui: { open: async () => unboundError("view") },
-      automationTriggers: { update: async () => unboundError("automation trigger") },
+      pages: { emit: () => unboundError("page") },
       tabs: {
         list: async () => unboundError("tab"),
         open: async () => unboundError("tab"),
@@ -789,8 +831,7 @@ export class ExtensionHostBridge {
         insertCss: async () => unboundError("WebView"),
         removeCss: async () => unboundError("WebView"),
       },
-      workspaces: this.createDaemonWorkspacesProxy(),
-      sessions: this.createDaemonSessionsProxy(),
+      ...this.domainProxy(),
       forExtension: (extensionId, nextWindowId) =>
         this.createHostProxy(extensionId, preferredClientId, nextWindowId ?? windowId),
     };

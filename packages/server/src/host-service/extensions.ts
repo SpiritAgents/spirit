@@ -1,10 +1,9 @@
 import path from "node:path";
 
-import { mergeEnabledExtensionSystemPrompts, type JsonObject } from "@spiritagent/agent-core";
+import { mergeEnabledExtensionSystemPrompts } from "@spiritagent/agent-core";
 import {
   addMarketplaceSource,
   ALL_MARKETPLACE_SOURCE_ID,
-  collectAutomationTriggerContributions,
   collectManifestContributionPointFileIcons,
   extensionExposesModelContext,
   installBuiltInExtension,
@@ -19,7 +18,6 @@ import {
 } from "@spiritagent/extensions";
 
 import {
-  parseAutomationTriggerPollTargets,
   parseHostExtensionEvent,
   parseHostExtensionWebViewEvent,
 } from "../daemon/rpc-validators.js";
@@ -31,10 +29,8 @@ import {
 } from "../host-serializers.js";
 import {
   decodeExtensionPageContext,
-  optionalFiniteNumber,
   optionalLocale,
   optionalNonEmptyString,
-  optionalString,
   optionalStringArray,
   requireBoolean,
   requireEnum,
@@ -43,7 +39,8 @@ import {
 } from "./params.js";
 import type { HostHandlerContext, HostRpcHandlerMap } from "./types.js";
 
-const EXTENSION_UI_ASSET_KINDS = ["view", "tab", "icon"] as const;
+const EXTENSION_PAGE_KINDS = ["page", "view", "tab"] as const;
+const EXTENSION_UI_ASSET_KINDS = [...EXTENSION_PAGE_KINDS, "icon"] as const;
 
 async function refreshHostExtensions(ctx: HostHandlerContext): Promise<void> {
   const runtime = ctx.getExtensionRuntime();
@@ -57,26 +54,13 @@ async function refreshHostExtensions(ctx: HostHandlerContext): Promise<void> {
   await runtime.manager.refreshContributionPoints();
 }
 
-async function resolveAutomationTriggerTarget(
-  params: Record<string, unknown>,
-  ctx: HostHandlerContext,
-): Promise<{ extensionId: string; contributionId: string }> {
-  const extensionId = optionalNonEmptyString(params, "extensionId");
-  const contributionId = optionalNonEmptyString(params, "contributionId");
-  if (extensionId && contributionId) {
-    return { extensionId, contributionId };
+async function refreshAfterInventoryChange(ctx: HostHandlerContext): Promise<void> {
+  try {
+    await refreshHostExtensions(ctx);
+  } finally {
+    // The caller refreshes its own snapshot. Other UI clients share this installation.
+    ctx.getExtensionHostBridge().notifyExtensionsChanged(ctx.caller?.clientId);
   }
-  const kind = requireNonEmptyString(params, "kind");
-  const contribution = collectAutomationTriggerContributions(
-    await ctx.getExtensionRuntime().manager.list(),
-  ).find((entry) => entry.kind === kind);
-  if (!contribution) {
-    throw new Error(`Unknown Automation trigger contribution: ${kind}`);
-  }
-  return {
-    extensionId: contribution.extensionId,
-    contributionId: contribution.contributionId,
-  };
 }
 
 export const extensionHandlers: HostRpcHandlerMap = {
@@ -100,7 +84,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
         ...(fileName ? { fileName } : {}),
       });
     } finally {
-      await ctx.sessions?.refreshExtensions?.();
+      await refreshAfterInventoryChange(ctx);
     }
     return serializeListedHostExtension(item);
   },
@@ -110,7 +94,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     try {
       await ctx.getExtensionRuntime().manager.remove(id);
     } finally {
-      await ctx.sessions?.refreshExtensions?.();
+      await refreshAfterInventoryChange(ctx);
     }
     return { id };
   },
@@ -121,7 +105,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     try {
       await ctx.getExtensionRuntime().manager.setEnabled(id, enabled);
     } finally {
-      await ctx.sessions?.refreshExtensions?.();
+      await refreshAfterInventoryChange(ctx);
     }
     return { id, enabled };
   },
@@ -172,7 +156,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     try {
       await ctx.getExtensionRuntime().manager.deactivate(item.id);
     } finally {
-      await refreshHostExtensions(ctx);
+      await refreshAfterInventoryChange(ctx);
     }
     return serializeListedHostExtension(item);
   },
@@ -211,7 +195,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     try {
       await ctx.getExtensionRuntime().manager.deactivate(item.id);
     } finally {
-      await refreshHostExtensions(ctx);
+      await refreshAfterInventoryChange(ctx);
     }
     return { status: "installed", extension: await serializeListedHostExtension(item) };
   },
@@ -228,7 +212,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     try {
       await ctx.getExtensionRuntime().manager.deactivate(updated.id);
     } finally {
-      await refreshHostExtensions(ctx);
+      await refreshAfterInventoryChange(ctx);
     }
     return { status: "updated", extension: await serializeListedHostExtension(updated) };
   },
@@ -251,35 +235,15 @@ export const extensionHandlers: HostRpcHandlerMap = {
     return result;
   },
 
-  "host.invokeExtensionViewRequest": (params, ctx) => {
-    const extensionId = requireNonEmptyString(params, "extensionId");
-    const contributionId =
-      optionalNonEmptyString(params, "contributionId") ?? requireNonEmptyString(params, "viewId");
-    const instanceId =
-      optionalNonEmptyString(params, "instanceId") ?? requireNonEmptyString(params, "requestId");
-    const requestMethod = requireNonEmptyString(params, "method");
-    const windowId = optionalNonEmptyString(params, "windowId");
-    return ctx.getExtensionRuntime().manager.invokeViewRequest({
-      extensionId,
-      contributionId,
-      instanceId,
-      method: requestMethod,
-      ...(params["params"] !== undefined ? { params: params["params"] } : {}),
-      context: decodeExtensionPageContext(params["context"]),
-      host: ctx
-        .getExtensionHostBridge()
-        .createHostProxy(extensionId, ctx.caller?.clientId, windowId),
-      logger: console,
-    });
-  },
-
-  "host.invokeExtensionTabRequest": (params, ctx) => {
+  "host.invokeExtensionPageRequest": (params, ctx) => {
+    const kind = requireEnum(params, "kind", EXTENSION_PAGE_KINDS, "invalid extension page kind");
     const extensionId = requireNonEmptyString(params, "extensionId");
     const contributionId = requireNonEmptyString(params, "contributionId");
     const instanceId = requireNonEmptyString(params, "instanceId");
     const requestMethod = requireNonEmptyString(params, "method");
     const windowId = optionalNonEmptyString(params, "windowId");
-    return ctx.getExtensionRuntime().manager.invokeTabRequest({
+    return ctx.getExtensionRuntime().manager.invokePageRequest({
+      kind,
       extensionId,
       contributionId,
       instanceId,
@@ -381,7 +345,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
       params,
       "kind",
       EXTENSION_UI_ASSET_KINDS,
-      'invalid kind (expected "view" | "tab" | "icon")',
+      'invalid kind (expected "page" | "view" | "tab" | "icon")',
     );
     const extensionId = requireNonEmptyString(params, "extensionId");
     const listed = await ctx.getExtensionRuntime().manager.list();
@@ -390,19 +354,16 @@ export const extensionHandlers: HostRpcHandlerMap = {
       return null;
     }
     let relativePath: string | undefined;
-    if (kind === "view") {
-      const viewId = requireNonEmptyString(params, "id");
-      relativePath = item.manifest.contributes?.ui?.views?.find(
-        (entry) => entry.id === viewId,
-      )?.path;
-    } else if (kind === "tab") {
-      const tabId = requireNonEmptyString(params, "id");
-      relativePath = item.manifest.contributes?.ui?.tabs?.find((entry) => entry.id === tabId)?.path;
+    if (kind !== "icon") {
+      const id = requireNonEmptyString(params, "id");
+      const ui = item.manifest.contributes?.ui;
+      const entries = kind === "page" ? ui?.pages : kind === "view" ? ui?.views : ui?.tabs;
+      relativePath = entries?.find((entry) => entry.id === id)?.path;
     } else {
       const iconPath = requireNonEmptyString(params, "path");
       const icons = [
+        ...(item.manifest.contributes?.ui?.pages ?? []).map((page) => page.icon),
         ...(item.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
-        ...(item.manifest.contributes?.automationTriggers ?? []).map((trigger) => trigger.icon),
         ...(item.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
         ...collectManifestContributionPointFileIcons(item.manifest),
       ];
@@ -468,56 +429,5 @@ export const extensionHandlers: HostRpcHandlerMap = {
   "host.getExtensionAuthorizations": (params, ctx) => {
     const id = optionalNonEmptyString(params, "id") ?? requireNonEmptyString(params, "extensionId");
     return ctx.getExtensionRuntime().manager.getAuthorizationConfigurations(id);
-  },
-
-  "host.validateExtensionAutomationTrigger": async (params, ctx) => {
-    const locale = optionalLocale(params);
-    const target = await resolveAutomationTriggerTarget(params, ctx);
-    const config = requireRecord(params, "config", "missing config");
-    return ctx.getExtensionRuntime().manager.validateAutomationTrigger({
-      ...(locale ? { locale } : {}),
-      extensionId: target.extensionId,
-      contributionId: target.contributionId,
-      config: config as JsonObject,
-      host: ctx.getExtensionHostBridge().createHostProxy(target.extensionId, ctx.caller?.clientId),
-      logger: console,
-    });
-  },
-
-  "host.invokeExtensionAutomationTriggerMenu": async (params, ctx) => {
-    const locale = optionalLocale(params);
-    const target = await resolveAutomationTriggerTarget(params, ctx);
-    const menuPath = optionalStringArray(params, "path") ?? [];
-    const query = optionalString(params, "query");
-    const page = optionalFiniteNumber(params, "page") ?? 0;
-    const controller = new AbortController();
-    return ctx.getExtensionRuntime().manager.invokeAutomationTriggerMenu({
-      ...(locale ? { locale } : {}),
-      extensionId: target.extensionId,
-      contributionId: target.contributionId,
-      path: menuPath,
-      ...(query !== undefined ? { query } : {}),
-      page,
-      signal: controller.signal,
-      host: ctx.getExtensionHostBridge().createHostProxy(target.extensionId, ctx.caller?.clientId),
-      logger: console,
-    });
-  },
-
-  "host.invokeExtensionAutomationTriggerPoll": (params, ctx) => {
-    const locale = optionalLocale(params);
-    const extensionId = requireNonEmptyString(params, "extensionId");
-    const contributionId = requireNonEmptyString(params, "contributionId");
-    const triggers = parseAutomationTriggerPollTargets(params["triggers"]);
-    const controller = new AbortController();
-    return ctx.getExtensionRuntime().manager.invokeAutomationTriggerPoll({
-      ...(locale ? { locale } : {}),
-      extensionId,
-      contributionId,
-      triggers,
-      signal: controller.signal,
-      host: ctx.getExtensionHostBridge().createHostProxy(extensionId, ctx.caller?.clientId),
-      logger: console,
-    });
   },
 };

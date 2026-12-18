@@ -20,6 +20,76 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it.each(["Page 03", undefined])(
+    "replays native cards with input detail %s or a result fallback and preserves the MCP input and parent",
+    (detail) => {
+      const target = {
+        provider: "mcp",
+        server: "drafts",
+        tool: "create_document",
+        arguments: { body: "Draft\nSecond line", page: 3 },
+      };
+      const call = {
+        toolCallId: "inner",
+        toolName: "tool_call",
+        request: {
+          kind: "lazyToolGateway",
+          name: "tool_call",
+          argumentsJson: JSON.stringify(target),
+          mcpToolCard: {
+            action: "create",
+            title: "Draft",
+            ...(detail ? { detail, localizedDetails: { es: "Página 03" } } : {}),
+          },
+        },
+      };
+      const projected = projectConversationMessagesFromSession({
+        timeline: [],
+        llmHistory: [],
+        presentationEntries: [
+          { kind: "user", sequence: 1, text: "Draft a page" },
+          {
+            kind: "runtime",
+            sequence: 2,
+            event: { kind: "tool-call-started", ...call, parentToolCallId: "outer" },
+          },
+          {
+            kind: "runtime",
+            sequence: 3,
+            event: {
+              kind: "tool-execution-finished",
+              execution: {
+                ...call,
+                output: "done",
+                failed: false,
+                hostUi: { mcpToolResultDetail: "Appendix" },
+              },
+            },
+          },
+        ],
+      });
+      const hydrated = projectConversationMessagesFromSession({
+        timeline: persistedTimelineTurns(projected),
+        llmHistory: [],
+      });
+      for (const messages of [projected, hydrated]) {
+        const tool = messages.find((message) => message.tool)?.tool;
+        expect(tool).toMatchObject({
+          toolCallId: "inner",
+          parentToolCallId: "outer",
+          toolName: "tool_call",
+          phase: "succeeded",
+          mcpToolAction: "create",
+          headlineDetail: "Draft",
+          resultDetail: detail ?? "Appendix",
+          outputExcerpt: "done",
+        });
+        expect(tool?.mcpToolDetails).toEqual(detail ? { es: "Página 03" } : undefined);
+        expect(JSON.parse(tool?.argsExcerpt ?? "{}")).toEqual(target);
+      }
+    },
+  );
+
   it("hydrates stored timeline messages while preserving message ids, tool metadata, and aux", () => {
     const turns = persistedTimelineTurns([
       { id: 4, role: "user", content: "Inspect file", pending: false },

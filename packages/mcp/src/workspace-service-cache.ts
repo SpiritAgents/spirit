@@ -6,7 +6,7 @@ import type {
   McpService,
 } from "@spiritagent/agent-core";
 
-import { createHostMcpService } from "./mcp-config-source.js";
+import { createHostMcpService, type WorkspaceMcpTrustScope } from "./mcp-config-source.js";
 
 /** Per-workspace cache of host `McpService` instances (distinct from agent-core's server status store). */
 export class WorkspaceMcpServiceCache {
@@ -20,19 +20,29 @@ export class WorkspaceMcpServiceCache {
 
   forWorkspace(
     workspaceRoot: string,
-    options?: { enableMcpApps?: boolean; includeWorkspace?: boolean },
+    options?: {
+      enableMcpApps?: boolean;
+      includeWorkspace?: boolean;
+      trust?: WorkspaceMcpTrustScope;
+    },
   ): McpService {
     const resolvedRoot = path.resolve(workspaceRoot);
     const enableMcpApps = options?.enableMcpApps === true;
     const includeWorkspace = options?.includeWorkspace !== false;
-    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}|${includeWorkspace ? "ws" : "no-ws"}`;
+    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}|${includeWorkspace ? "ws" : "no-ws"}\0${options?.trust?.sessionId ?? ""}`;
     let service = this.cache.get(key);
     if (!service) {
-      service = createHostMcpService(resolvedRoot, this.spiritDataDir, includeWorkspace, {
-        ...(this.extraConfigs ? { extraConfigs: this.extraConfigs } : {}),
-        ...(this.extensionTransports ? { extensionTransports: this.extensionTransports } : {}),
-        enableMcpApps,
-      });
+      service = createHostMcpService(
+        resolvedRoot,
+        this.spiritDataDir,
+        includeWorkspace,
+        {
+          ...(this.extraConfigs ? { extraConfigs: this.extraConfigs } : {}),
+          ...(this.extensionTransports ? { extensionTransports: this.extensionTransports } : {}),
+          enableMcpApps,
+        },
+        options?.trust,
+      );
       this.cache.set(key, service);
     }
     return service;
@@ -69,9 +79,17 @@ export class WorkspaceMcpServiceCache {
 
   async disposeWorkspace(workspaceRoot: string): Promise<void> {
     const prefix = `${path.resolve(workspaceRoot)}|`;
+    await this.disposeMatching((key) => key.startsWith(prefix));
+  }
+
+  async disposeSession(sessionId: string): Promise<void> {
+    await this.disposeMatching((key) => key.endsWith(`\0${sessionId}`));
+  }
+
+  private async disposeMatching(matches: (key: string) => boolean): Promise<void> {
     const toDispose: McpService[] = [];
     for (const [key, service] of this.cache.entries()) {
-      if (key.startsWith(prefix)) {
+      if (matches(key)) {
         this.cache.delete(key);
         toDispose.push(service);
       }

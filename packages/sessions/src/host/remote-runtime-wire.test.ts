@@ -1,6 +1,79 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
-import { parseSessionTurnFinishedNotification } from "./remote-runtime.js";
+import {
+  closeSharedDesktopServerClient,
+  openRemoteDesktopRuntime,
+  parseSessionTurnFinishedNotification,
+} from "./remote-runtime.js";
+import { configureServerConnector, resetServerConnectorForTests } from "./server-connector.js";
+
+it("preserves a managed turn's model and revoked approval on attach, then syncs when idle", async () => {
+  let locked = true;
+  const replacements: unknown[] = [];
+  const approvals: unknown[] = [];
+  const sessionId = "session";
+  const workspaceRoot = "/workspace";
+  const archive = { messages: [], assistantAux: [], llmHistory: [] };
+  const call = (method: string, params?: unknown) => {
+    const snapshot = { isBusy: locked, approvalLevel: "default", childSessions: [] };
+    switch (method) {
+      case "session.create":
+        return { sessionId };
+      case "session.attach":
+        return {
+          session: { sessionId, workspaceRoot, configLocked: locked, model: "running" },
+          snapshot,
+        };
+      case "session.exportArchive":
+        return archive;
+      case "session.replaceConfig":
+        replacements.push(params);
+        return { ok: true };
+      case "session.setApprovalLevel":
+        approvals.push(params);
+        return { ok: true };
+      case "session.poll":
+        return { snapshot };
+      default:
+        return {};
+    }
+  };
+  configureServerConnector(async () => ({
+    client: {
+      call: async <T>(method: string, params?: unknown) => call(method, params) as T,
+      onDisconnect: () => () => {},
+      onNotification: () => () => {},
+      close: () => {},
+    },
+  }));
+  onTestFinished(async () => {
+    await closeSharedDesktopServerClient();
+    resetServerConnectorForTests();
+  });
+  const modelRef = { providerId: "fixture", name: "selected" };
+  const attach = () =>
+    openRemoteDesktopRuntime({
+      dataDir: "/data",
+      sessionId,
+      workspaceRoot,
+      archive,
+      modelRef,
+      approvalLevel: "bypass-approval",
+      refreshDaemonConfig: true,
+    });
+  const viewer = await attach();
+  expect(viewer.isBusy()).toBe(true);
+  expect(replacements).toEqual([]);
+  expect(approvals).toEqual([]);
+  await viewer.setApprovalLevel("bypass-approval");
+  expect(approvals).toEqual([{ sessionId, approvalLevel: "bypass-approval" }]);
+  await viewer.close();
+  locked = false;
+  const idle = await attach();
+  expect(replacements).toEqual([{ sessionId, modelRef }]);
+  expect(approvals).toHaveLength(2);
+  await idle.close();
+});
 
 describe("parseSessionTurnFinishedNotification", () => {
   it("parses valid completed, failed, and cancelled notifications", () => {

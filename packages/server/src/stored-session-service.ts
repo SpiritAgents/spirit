@@ -84,6 +84,10 @@ function loadDocument(
     desktopMessageTimelineRevision: timeline?.revision ?? 0,
     projectedMessages: projectConversationMessagesFromSession({
       timeline: timeline?.turns,
+      // A crash can leave the journal acknowledgement behind the saved timeline.
+      presentationEntries: store
+        .readPresentation(sessionId)
+        .entries.filter((entry) => entry.sequence > (timeline?.presentationSequence ?? 0)),
       llmHistory: archive.llmHistory,
       taskNotifications: archive.backgroundTaskNotifications,
     }),

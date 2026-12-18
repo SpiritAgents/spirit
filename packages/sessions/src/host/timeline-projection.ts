@@ -20,7 +20,12 @@ import {
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "./chat-schema.js";
-import { normalizeMessageAuxSnapshot, normalizeToolBlockSnapshot } from "./message-ordering.js";
+import {
+  applyToolCallSummaryCopy,
+  normalizeMessageAuxSnapshot,
+  normalizeToolBlockSnapshot,
+  toolCallSummaryForPhase,
+} from "./message-ordering.js";
 
 export interface ProjectSessionConversationInput {
   timeline?: unknown[] | undefined;
@@ -267,49 +272,47 @@ function buildToolSnapshotFromCall(input: {
   parentToolCallId?: string;
   toolName: string;
   argumentsJson: string;
+  request?: unknown;
+  mcpToolResultDetail?: string;
   outputText?: string;
   failed?: boolean;
   providerToolLabel?: string;
   suppressExpand?: boolean;
 }): ToolBlockSnapshot {
-  const headline = formatToolHeadline(input.toolName, input.argumentsJson);
   const argsExcerpt = input.argumentsJson.trim() || undefined;
-  if (input.outputText === undefined) {
-    return {
-      ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
-      ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
-      toolName: input.toolName,
-      ...(input.providerToolLabel ? { providerToolLabel: input.providerToolLabel } : {}),
-      phase: "preview",
-      headline,
-      detailLines: [],
-      ...(argsExcerpt ? { argsExcerpt } : {}),
-      ...(input.suppressExpand !== undefined ? { suppressExpand: input.suppressExpand } : {}),
-    };
-  }
-
-  let outputExcerpt = input.outputText.trim() || undefined;
+  const preview = input.outputText === undefined;
+  let outputExcerpt = input.outputText?.trim() || undefined;
   let failed = Boolean(input.failed);
-  if (input.toolName === "shell") {
+  if (input.toolName === "shell" && input.outputText !== undefined) {
     const parsed = normalizeShellOutputText(input.outputText);
-    if (parsed.failed) {
-      failed = true;
-    }
+    failed ||= parsed.failed;
     outputExcerpt = parsed.text.trim() || outputExcerpt;
   }
 
-  return {
+  const snapshot: ToolBlockSnapshot = {
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
     ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
     toolName: input.toolName,
     ...(input.providerToolLabel ? { providerToolLabel: input.providerToolLabel } : {}),
-    phase: failed ? "failed" : "succeeded",
-    headline,
+    phase: preview ? "preview" : failed ? "failed" : "succeeded",
+    headline: formatToolHeadline(input.toolName, input.argumentsJson),
     detailLines: [],
     ...(argsExcerpt ? { argsExcerpt } : {}),
     ...(outputExcerpt ? { outputExcerpt } : {}),
-    ...(!failed && input.suppressExpand === true ? { suppressExpand: true } : {}),
+    ...(input.suppressExpand !== undefined && (preview || (!failed && input.suppressExpand))
+      ? { suppressExpand: input.suppressExpand }
+      : {}),
   };
+  if (input.toolName === "tool_call" && input.request !== undefined) {
+    const summary = toolCallSummaryForPhase(
+      preview ? "running" : snapshot.phase,
+      input.toolName,
+      input.request,
+    );
+    if (summary.mcpToolAction)
+      return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
+  }
+  return snapshot;
 }
 
 const BACKGROUND_TASK_DEFAULT_COPY: Record<string, string> = {
@@ -717,6 +720,7 @@ function replayPresentationEntries(
             parentToolCallId,
             toolName,
             argumentsJson: reqJson,
+            request: event["request"],
           }),
           phase: "running",
         });
@@ -747,6 +751,8 @@ function replayPresentationEntries(
             parentToolCallId,
             toolName,
             argumentsJson: reqJson,
+            request: execution["request"],
+            mcpToolResultDetail: readNonEmptyString(hostUi?.["mcpToolResultDetail"]),
             outputText,
             failed,
             providerToolLabel: readNonEmptyString(providerTool?.["label"]),
@@ -792,7 +798,15 @@ export function projectConversationMessagesFromSession(
 
   if (timeline.length > 0 || presentationEntries.length > 0) {
     const hydrated = hydrateTimelineMessages(timeline);
-    if (hydrated.length > 0 || (presentationEntries.length > 0 && llmHistory.length === 0)) {
+    // A fresh background session can have an expanded model prompt and a separate user-facing
+    // message. Prefer its complete journal, while preserving earlier turns for partial journals.
+    const firstUser = presentationEntries.find((entry) => isRecord(entry) && entry.kind === "user");
+    const completeJournal = isRecord(firstUser) && firstUser.startsConversation === true;
+    if (
+      hydrated.length > 0 ||
+      completeJournal ||
+      (presentationEntries.length > 0 && llmHistory.length === 0)
+    ) {
       const combined = replayPresentationEntries(hydrated, presentationEntries);
       if (combined.length > 0) {
         return combined;

@@ -15,9 +15,15 @@ import { evaluateWorkspaceCapabilityTrustGate } from "@spiritagent/config/worksp
 
 import type { LoadedHooksConfig } from "./loader.js";
 
+export interface WorkspaceCapabilityTrustReply {
+  decision: WorkspaceCapabilityTrustDecision;
+  /** A host policy or lack of a recipient never constitutes a user trust decision. */
+  synthetic?: boolean;
+}
+
 export type RequestWorkspaceCapabilityTrust = (
   request: WorkspaceCapabilityTrustRequest,
-) => Promise<WorkspaceCapabilityTrustDecision>;
+) => Promise<WorkspaceCapabilityTrustReply>;
 
 export function listWorkspaceHookTrustEntries(
   loaded: LoadedHooksConfig,

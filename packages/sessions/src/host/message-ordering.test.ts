@@ -2,7 +2,34 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
-import { normalizeToolBlockSnapshot } from "./message-ordering.js";
+import { normalizeToolBlockSnapshot, toolCallSummaryForPhase } from "./message-ordering.js";
+
+describe("MCP tool progress", () => {
+  it("uses daemon presentation metadata throughout approval and execution while ignoring input fields", () => {
+    const target = {
+      provider: "mcp",
+      server: "drafts",
+      tool: "edit_document",
+      arguments: { mcpToolCard: { action: "delete", title: "Untrusted" } },
+    };
+    const request = {
+      kind: "lazyToolGateway",
+      name: "tool_call",
+      argumentsJson: JSON.stringify(target),
+    };
+    for (const phase of ["pending-approval", "running", "failed"] as const) {
+      const generic = toolCallSummaryForPhase(phase, "tool_call", request);
+      assert.equal(generic.mcpToolAction, undefined);
+      const display = toolCallSummaryForPhase(phase, "tool_call", {
+        ...request,
+        mcpToolCard: { action: "edit", title: "Document" },
+      });
+      assert.equal(display.mcpToolAction, "edit");
+      assert.equal(display.headlineDetail, "Document");
+      assert.deepEqual(JSON.parse(display.argsExcerpt ?? "{}"), target);
+    }
+  });
+});
 
 describe("normalizeToolBlockSnapshot mcpApp handling", () => {
   it("preserves valid mcpApp metadata and drops invalid non-ui:// schemes", () => {

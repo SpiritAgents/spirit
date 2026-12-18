@@ -158,6 +158,38 @@ describe("daemon extracted helpers", () => {
     }
   });
 
+  it("keeps a disconnected daemon alive until all background holds have been released", () => {
+    vi.useFakeTimers();
+    try {
+      const onTrigger = vi.fn();
+      const controller = new IdleExitController({
+        graceMs: 10,
+        hasActiveConnections: () => false,
+        onTrigger,
+        log: () => {},
+      });
+      controller.schedule();
+      const first = controller.keepAlive();
+      const second = controller.keepAlive();
+      first();
+      first();
+      vi.advanceTimersByTime(100);
+      assert.equal(onTrigger.mock.calls.length, 0);
+      second();
+      vi.advanceTimersByTime(10);
+      assert.equal(onTrigger.mock.calls.length, 1);
+
+      const reconnected = controller.keepAlive();
+      controller.schedule();
+      controller.cancel();
+      reconnected();
+      vi.advanceTimersByTime(20);
+      assert.equal(onTrigger.mock.calls.length, 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("DaemonConnectionRegistry tracks attachments and routes session broadcasts", () => {
     const registry = new DaemonConnectionRegistry();
     const first = createFakeConnection();

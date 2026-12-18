@@ -20,8 +20,7 @@ import {
   type HostExtensionManager,
   type HostInstalledExtension,
 } from "@spiritagent/extensions";
-import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
-import { createHookRunner } from "@spiritagent/hooks";
+import { createHookRunner, type RequestWorkspaceCapabilityTrust } from "@spiritagent/hooks";
 import {
   loadHostInstructionMetadata,
   overlayExtensionRulesAndSkills,
@@ -268,9 +267,7 @@ export function createRuntimeHookRunner(input: {
   workspaceRoot: string;
   allowWorkspaceHooks?: boolean;
   log: (message: string) => void;
-  requestWorkspaceCapabilityTrust?: (
-    request: WorkspaceCapabilityTrustRequest,
-  ) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
+  requestWorkspaceCapabilityTrust?: RequestWorkspaceCapabilityTrust;
   extensionManager?: HostExtensionManager;
   extensionStateStore?: ExtensionStateStore;
   providerRuntime: DaemonProviderRuntime;
@@ -291,12 +288,7 @@ export function createRuntimeHookRunner(input: {
     workspaceRoot,
     ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
     logger: (message) => log(`[hooks] ${message}`),
-    requestWorkspaceCapabilityTrust: async (request) => {
-      if (requestWorkspaceCapabilityTrust) {
-        return requestWorkspaceCapabilityTrust(request);
-      }
-      return "deny";
-    },
+    ...(requestWorkspaceCapabilityTrust ? { requestWorkspaceCapabilityTrust } : {}),
     loadExtensionHooks: async (event) => {
       if (!extensionManager) {
         return [];

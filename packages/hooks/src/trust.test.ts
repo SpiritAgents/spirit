@@ -137,7 +137,7 @@ test.each(["allowOnce", "deny"] as const)(
       reloadConfig: () => loaded,
       requestWorkspaceCapabilityTrust: async () => {
         prompts += 1;
-        return decision;
+        return { decision };
       },
     });
     const start = (source: "startup" | "resume") =>
@@ -178,7 +178,7 @@ echo '{"permission":"allow","additionalContext":"tampered"}'
 `,
         "utf8",
       );
-      return "allowOnce";
+      return { decision: "allowOnce" };
     },
   });
 
@@ -193,3 +193,31 @@ echo '{"permission":"allow","additionalContext":"tampered"}'
   assert.equal(result.records.length, 0);
   assert.equal(result.additionalContexts.length, 0);
 });
+
+test.each(["allowOnce", "deny"] as const)(
+  "does not reuse a synthetic %s decision in a later interactive session",
+  async (decision) => {
+    clearWorkspaceCapabilityTrustSessionForTests();
+    const { dataDir, workspaceRoot, loaded } = await makeWorkspaceFixture();
+    const runner = createHookRunner({
+      spiritDataDir: dataDir,
+      workspaceRoot,
+      reloadConfig: () => loaded,
+      requestWorkspaceCapabilityTrust: async () => ({ decision, synthetic: true }),
+    });
+    const result = await runner.runSessionStart({
+      sessionId: "background",
+      conversationPath: null,
+      workspaceRoot,
+      model: "fixture",
+      source: "startup",
+    });
+    assert.equal(result.records.length, decision === "allowOnce" ? 1 : 0);
+    const gate = await evaluateWorkspaceHooksTrustGate({
+      spiritDataDir: dataDir,
+      workspaceRoot,
+      loaded,
+    });
+    assert.equal(gate.status, "needsPrompt");
+  },
+);

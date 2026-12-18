@@ -30,7 +30,7 @@ import {
 } from "@spiritagent/agent-core";
 import { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
-import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
+import type { RequestWorkspaceCapabilityTrust } from "@spiritagent/hooks";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { ModelRef } from "@spiritagent/config";
 import { createNestedAgentsTracker } from "@spiritagent/instructions";
@@ -140,9 +140,7 @@ export interface ServerRuntimeOptions {
    * Workspace capability trust prompt (hooks and/or workspace MCP). The session manager routes
    * this to connected clients; when no client can answer, the caller's fallback applies (deny).
    */
-  requestWorkspaceCapabilityTrust?: (
-    request: WorkspaceCapabilityTrustRequest,
-  ) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
+  requestWorkspaceCapabilityTrust?: RequestWorkspaceCapabilityTrust;
   /** Tool-written file changes — broadcast to clients for rewind bookkeeping. */
   onFileChange?: (change: unknown) => void;
   /** Bound to the owning session for the lifetime of the runtime. */

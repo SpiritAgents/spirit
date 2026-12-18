@@ -2,7 +2,14 @@ import type { RuntimeEvent } from "@spiritagent/agent-core";
 
 export type RuntimePresentationPayload =
   | { kind: "runtime"; event: RuntimeEvent<unknown> }
-  | { kind: "user"; text: string; explicitWorkspaceFiles?: unknown[]; clientTurnId?: string };
+  | {
+      kind: "user";
+      text: string;
+      /** This journal contains the first turn of a fresh conversation. */
+      startsConversation?: true;
+      explicitWorkspaceFiles?: unknown[];
+      clientTurnId?: string;
+    };
 
 export type RuntimePresentationEntry = RuntimePresentationPayload & { sequence: number };
 

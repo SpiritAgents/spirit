@@ -26,6 +26,8 @@ export const SESSION_ATTACH = "session.attach";
 export const SESSION_DETACH = "session.detach";
 /** RPC: list live sessions. */
 export const SESSION_LIST = "session.list";
+/** Notification: a daemon-owned background session entered or left a turn. */
+export const SESSION_BACKGROUND_CHANGED = "session.backgroundChanged";
 /** Close the live session for every attached client. */
 export const SESSION_CLOSE = "session.close";
 /** RPC: submit a user turn; streaming arrives via `runtime.event`. */
@@ -105,8 +107,8 @@ export const EXTENSION_HOST_CAPABILITIES = [
   "ui",
   "tabs",
   "showMessageBox",
+  "notifications",
   "openExternal",
-  "automationTriggers",
   "webViews",
 ] as const;
 

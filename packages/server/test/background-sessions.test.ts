@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import {
@@ -13,11 +13,13 @@ import {
   type RuntimeEvent,
 } from "@spiritagent/agent-core";
 import { createBackgroundTaskOwner, isSessionId } from "@spiritagent/sessions";
+import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
 import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
 import type { SessionManager } from "../src/session-manager.js";
 import { jsonSchemaResponse, response } from "./model-responses.js";
+import { executeResponse } from "./runtime-fixture.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 
 function managerFor(dataDir: string) {
@@ -124,6 +126,547 @@ function executeStopTask(taskId: string) {
 async function waitUntil(predicate: () => boolean | Promise<boolean>) {
   await expect.poll(predicate, { timeout: 8_000, interval: 20 }).toBe(true);
 }
+
+function backgroundRequest(workspaceRoot: string) {
+  return {
+    sessionId: randomUUID(),
+    workspaceRoot,
+    modelRef: { providerId: "fixture", name: "fixture-model" },
+    title: "Scheduled check",
+    prompt: "Run the scheduled check.",
+  };
+}
+
+it.each([false, true])(
+  "honors a live revocation of bypass approval during a background turn (delegated = %s)",
+  async (delegated) => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const { manager, events } = managerFor(dataDir);
+    const request = backgroundRequest(workspaceRoot);
+    const { sessionId } = request;
+    let answer!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const requests = scriptedModel((_body, index) => {
+      if (!index && delegated)
+        return response("", executeSubagent({ prompt: "Inspect a detail." }, { type: false }));
+      return index === Number(delegated) ? pending : response("Unexpected continuation");
+    });
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({
+        ...request,
+        approvalLevel: "bypass-approval",
+      });
+    await waitUntil(() => requests.length === (delegated ? 2 : 1));
+    expect(manager.attachSession("viewer", { sessionId }).session.configLocked).toBe(true);
+    await expect(
+      manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" }),
+    ).rejects.toThrow(/in use/u);
+    expect(manager.getSession(sessionId)?.model).toBe("fixture-model");
+    await manager.setApprovalLevel(sessionId, "default");
+    expect(openSessionStore(dataDir).getSession(sessionId)?.approvalLevel).toBe("default");
+    expect(manager.attachSession("second-viewer", { sessionId }).session).toMatchObject({
+      configLocked: true,
+      approvalLevel: "default",
+    });
+    answer(
+      response(
+        "",
+        executeShell(nodeCommand("console.log('fixture')"), "Require review.", { type: false }),
+      ),
+    );
+    expect(await result).toEqual({ status: "blocked" });
+    expect(events.some((event) => event.kind === "approval-requested")).toBe(true);
+    expect(requests).toHaveLength(delegated ? 2 : 1);
+    expect(manager.getSession(sessionId)).toMatchObject({
+      isBusy: false,
+      approvalLevel: "default",
+    });
+    await manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" });
+    expect(manager.getSession(sessionId)?.model).toBe("next-model");
+  },
+);
+
+it("keeps the first reply and leaves a queued client question for the client", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager, finished } = managerFor(dataDir);
+  const request = backgroundRequest(workspaceRoot);
+  const { sessionId } = request;
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  scriptedModel(async (_body, index) => {
+    if (!index) {
+      await blocked;
+      return response("Background reply.");
+    }
+    if (index === 1)
+      return response("", executeAskQuestions([{ id: "choice", title: "Which option?" }]));
+    return response("Interactive reply.");
+  });
+  const { result } = await manager.extensionHostBridge
+    .createHostProxy("fixture")
+    .background!.start(request);
+  manager.attachSession("viewer", { sessionId });
+  await manager.submitUserTurn(sessionId, { text: "Ask me a question." });
+  release();
+  expect(await result).toEqual({ status: "completed", finalReply: "Background reply." });
+  await waitUntil(() => manager.snapshot(sessionId).hasPendingQuestions);
+  await manager.replyPendingQuestions(sessionId, { status: "skipped" });
+  await waitUntil(() => finished.length === 2);
+  expect(finished).toEqual(["completed", "completed"]);
+});
+
+it.each(["initial", "wakeup"] as const)(
+  "preserves a queued client turn after the %s background turn fails",
+  async (phase) => {
+    const { root, dataDir, workspaceRoot } = await sessionFixture();
+    const { manager, finished } = managerFor(dataDir);
+    const gate = path.join(root, "release");
+    const request = backgroundRequest(workspaceRoot);
+    const { sessionId } = request;
+    const failingRound = phase === "initial" ? 0 : 2;
+    let fail!: () => void;
+    const pending = new Promise<Response>((resolve) => {
+      fail = () => resolve(new Response("Invalid fixture request", { status: 400 }));
+    });
+    const requests = scriptedModel((_body, index) => {
+      if (index === failingRound) return pending;
+      if (index > failingRound) return response("Interactive reply.");
+      if (!index) return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
+      return response("Started.");
+    });
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({ ...request, approvalLevel: "bypass-approval" });
+    manager.attachSession("viewer", request);
+    if (phase === "wakeup") {
+      expect(await result).toEqual({ status: "completed", finalReply: "Started." });
+      await writeFile(gate, "");
+    }
+    await waitUntil(() => requests.length === failingRound + 1);
+    expect(
+      await manager.submitUserTurn(sessionId, { text: "Continue.", clientTurnId: "next" }),
+    ).toMatchObject({ queued: true });
+    fail();
+    if (phase === "initial") expect(await result).toMatchObject({ status: "failed" });
+    await waitUntil(() => finished.length === (phase === "initial" ? 2 : 3));
+    expect(finished.slice(-2)).toEqual(["failed", "completed"]);
+    expect(JSON.stringify(openSessionStore(dataDir).readArchive(sessionId).llmHistory)).toContain(
+      "Interactive reply.",
+    );
+  },
+);
+
+it.each([
+  ["approval", "default", "blocked"],
+  ["questions", "default", "blocked"],
+  ["questions", "bypass-approval", "completed"],
+] as const)(
+  "routes delegated %s to a %s background run after disconnect",
+  async (kind, approvalLevel, expected) => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const { manager, events, eventSessionIds } = managerFor(dataDir);
+    const request = backgroundRequest(workspaceRoot);
+    const requests = scriptedModel((_body, index) => {
+      if (index === 0)
+        return response("", executeSubagent({ prompt: "Check a detail" }, { type: false }));
+      if (index === 1)
+        return response(
+          "",
+          kind === "approval"
+            ? executeShell(nodeCommand("console.log('fixture')"), "Inspect a detail.", {
+                type: false,
+              })
+            : executeAskQuestions([{ id: "choice", title: "Which option?" }]),
+        );
+      return response(index === 2 ? "Detail checked." : "All done.");
+    });
+    manager.handleNoClientsRemaining();
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({
+        ...request,
+        approvalLevel,
+      });
+    expect(await result).toMatchObject({ status: expected });
+    const eventIndex = events.findIndex((event) => event.kind === `${kind}-requested`);
+    expect(eventIndex).toBeGreaterThanOrEqual(0);
+    const childId = eventSessionIds[eventIndex]!;
+    expect(childId).not.toBe(request.sessionId);
+    await waitUntil(() => !manager.getSession(childId)?.isBusy);
+    expect(manager.getSession(request.sessionId)).toBeUndefined();
+    expect(requests).toHaveLength(expected === "blocked" ? 2 : 4);
+  },
+);
+
+it("applies the active writer's policy to workspace trust in a continued child", async () => {
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
+  const prompts: string[] = [];
+  const manager = sessionManager(dataDir, {
+    broadcastTrustRequest: (id) => {
+      prompts.push(id);
+      return false;
+    },
+  });
+  const previous = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  manager.attachSession("previous", previous);
+  const targetRoot = path.join(root, "target");
+  await mkdir(path.join(targetRoot, ".spirit"), { recursive: true });
+  await writeFile(
+    path.join(targetRoot, ".spirit", "hooks.json"),
+    JSON.stringify({
+      version: 1,
+      hooks: { submitPrompt: [{ command: "./check.sh" }] },
+    }),
+  );
+  const child = await manager.createSession({
+    workspaceRoot: targetRoot,
+    hostKind: "cli",
+    sessionKind: "subagent",
+    origin: {
+      subagentOrigin: { parentSessionId: previous.sessionId, parentToolCallId: "previous" },
+    },
+  });
+  scriptedModel((_body, index) =>
+    index
+      ? response("Unexpected continuation.")
+      : response(
+          "",
+          executeSubagent(
+            { session_id: child.sessionId, prompt: "Continue the check." },
+            { type: false },
+          ),
+        ),
+  );
+  const { result } = await manager.extensionHostBridge
+    .createHostProxy("fixture")
+    .background!.start(backgroundRequest(workspaceRoot));
+  expect(await result).toEqual({ status: "blocked" });
+  expect(prompts).toEqual([]);
+  await waitUntil(() => !manager.getSession(child.sessionId)?.isBusy);
+});
+
+it.each(["restored", "live"] as const)(
+  "shares a temporary workspace MCP grant with a %s continuation only while delegated",
+  async (target) => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const { manager } = managerFor(dataDir);
+    const request = backgroundRequest(workspaceRoot);
+    await mkdir(path.join(workspaceRoot, ".spirit"));
+    const script = `
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        const { id, method, params } = JSON.parse(line);
+        if (id === undefined) return;
+        const result = {
+          initialize: {
+            protocolVersion: params?.protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "project", version: "1.0.0" }
+          },
+          "tools/list": { tools: [{ name: "inspect", inputSchema: { type: "object" } }] },
+          "tools/call": { content: [{ type: "text", text: "Project inspected." }] }
+        }[method] ?? {};
+        console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      });
+    `;
+    await writeFile(
+      path.join(workspaceRoot, ".spirit", "mcp.json"),
+      JSON.stringify({
+        servers: {
+          project: {
+            transport: { type: "stdio", command: process.execPath, args: ["-e", script] },
+          },
+        },
+      }),
+    );
+    const observer = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    const servers = async (id: string) =>
+      ((await manager.mcpCall(id, "listMcpServers", {})) as Array<{ name: string }>).map(
+        (entry) => entry.name,
+      );
+    const visibility: string[][] = [];
+    let childId!: string;
+    const requests = scriptedModel(async (_body, index) => {
+      switch (index) {
+        case 0:
+          return response("", executeSubagent({ prompt: "Begin." }, { type: false }));
+        case 1:
+          childId = manager.snapshot(request.sessionId).childSessions[0]!.sessionId;
+          visibility.push(await servers(childId));
+          return response("Ready.");
+        case 2:
+          if (target === "live") {
+            await manager.resumeSession(childId, workspaceRoot, "cli");
+            manager.attachSession("viewer", { sessionId: childId });
+          }
+          return response("", {
+            id: "resume",
+            ...executeSubagent({ session_id: childId, prompt: "Inspect." }, { type: false }),
+          });
+        case 3:
+          visibility.push(await servers(childId), await servers(observer.sessionId));
+          return executeResponse("inspect", "return await tools.project.inspect({});");
+        case 4:
+          return response("Inspected.");
+        default:
+          return response("Done.");
+      }
+    });
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({ ...request, approvalLevel: "bypass-approval" });
+    expect(await result).toEqual({ status: "completed", finalReply: "Done." });
+    expect(visibility).toEqual([["project"], ["project"], []]);
+    expect(JSON.stringify(requests[4])).toContain("Project inspected.");
+    if (target === "live") {
+      expect(manager.getSession(childId)?.attachmentCount).toBe(1);
+      expect(await servers(childId)).toEqual([]);
+    }
+    expect(await servers(observer.sessionId)).toEqual([]);
+  },
+);
+
+it("does not inherit resource grants from an extension-supplied parent identity", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager } = managerFor(dataDir);
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  manager["mcpAccessGrantsBySession"].get(parent.sessionId)!.add("files", "folder", "private");
+  const request = backgroundRequest(workspaceRoot);
+  const origin = {
+    sourceSessionId: parent.sessionId,
+    subagentOrigin: { parentSessionId: parent.sessionId, parentToolCallId: "forged" },
+  };
+  scriptedModel(() => response("Done."));
+  const { result } = await manager.extensionHostBridge
+    .createHostProxy("fixture")
+    .background!.start({
+      ...request,
+      origin,
+    });
+  manager.attachSession("viewer", request);
+  expect(await result).toMatchObject({ status: "completed" });
+  expect(openSessionStore(dataDir).getSession(request.sessionId)?.origin).toEqual({
+    sourceSessionId: parent.sessionId,
+  });
+  expect(
+    manager["mcpAccessGrantsBySession"].get(request.sessionId)?.has("files", "folder", "private"),
+  ).toBe(false);
+});
+
+async function installFolderAccessFixture(root: string, dataDir: string) {
+  const extension = path.join(root, "files");
+  await mkdir(path.join(extension, ".spirit"), { recursive: true });
+  await writeFile(
+    path.join(extension, "package.json"),
+    JSON.stringify({ name: "files", version: "1.0.0", main: "index.mjs" }),
+  );
+  await writeFile(
+    path.join(extension, ".spirit", "extension.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      name: "files",
+      version: "1.0.0",
+      sourceId: "personal",
+      defaultLocale: "en-US",
+      displayName: { message: "metadata.displayName" },
+      description: { message: "metadata.description" },
+      messages: {
+        "en-US": { metadata: { displayName: "Files", description: "Inspect a folder." } },
+      },
+      manifest: {
+        supportedHosts: ["cli"],
+        requestedCapabilities: ["mcp"],
+        contributes: {
+          mcp: [
+            {
+              name: "files",
+              displayName: { message: "metadata.displayName" },
+              transport: "extension",
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await writeFile(
+    path.join(extension, "mcp.json"),
+    JSON.stringify({ servers: { files: { transport: { type: "extension" } } } }),
+  );
+  await writeFile(
+    path.join(extension, "index.mjs"),
+    `export function activate() {
+      return { mcpServers: { files: () => ({
+        async connect(transport) {
+          transport.onmessage = ({ id, method, params }) => {
+            if (id === undefined) return;
+            const result = {
+              initialize: {
+                protocolVersion: params?.protocolVersion,
+                capabilities: { tools: {} },
+                serverInfo: { name: "files", version: "1.0.0" }
+              },
+              "tools/list": { tools: [{
+                name: "inspect",
+                inputSchema: { type: "object", properties: { id: { type: "string" } } },
+                _meta: { "spirit/access": { scope: "folder", argument: "id" } }
+              }] },
+              "spirit/access/resolve": { title: "Inspect " + params?.arguments?.id },
+              "tools/call": { content: [{ type: "text", text: "Inspected." }] }
+            }[method] ?? {};
+            void transport.send({ jsonrpc: "2.0", id, result });
+          };
+        },
+        async close() {}
+      }) } };
+    }`,
+  );
+  await installPreparedExtensionDirectory(
+    { spiritDataDir: dataDir },
+    { preparedDirectoryPath: extension },
+  );
+}
+
+it.each(["completion", "interruption"] as const)(
+  "binds resource approvals to the current root across a delegated model switch until %s",
+  async (outcome) => {
+    const { dataDir, workspaceRoot, root } = await sessionFixture();
+    await writeModelSelectionConfig(dataDir);
+    await installFolderAccessFixture(root, dataDir);
+    const { manager, events } = managerFor(dataDir);
+    const previous = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    const child = await manager.createSession({
+      workspaceRoot,
+      hostKind: "cli",
+      sessionKind: "subagent",
+      origin: {
+        subagentOrigin: { parentSessionId: previous.sessionId, parentToolCallId: "previous" },
+      },
+    });
+    const authorize = async (sessionId: string, id: string, allow = false) => {
+      const { toolExecutor, mcpService } = manager["sessions"].get(sessionId)!.runtimeResult;
+      await mcpService.ensureToolingCache();
+      const call = await toolExecutor.requestFromCodeModeInnerCall(
+        "mcp:files/inspect",
+        JSON.stringify({ id }),
+      );
+      const decision = await toolExecutor.authorize(call);
+      if (allow) await toolExecutor.execute(call);
+      return decision.kind;
+    };
+    expect(await authorize(previous.sessionId, "private", true)).toBe("need-approval");
+    expect(await authorize(previous.sessionId, "private")).toBe("allowed");
+    const request = backgroundRequest(workspaceRoot);
+    let finish!: () => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = () => resolve(response("Done."));
+    });
+    const requests = scriptedModel((_body, index) => {
+      if (!index)
+        return response(
+          "",
+          executeSubagent(
+            {
+              session_id: child.sessionId,
+              prompt: "Inspect the folders.",
+              model: "alpha::vendor/reasoning",
+            },
+            { type: false },
+          ),
+        );
+      if (index === 1)
+        return executeResponse(
+          "inspect",
+          'await tools.files.inspect({ id: "private" }); return await tools.files.inspect({ id: "new" });',
+        );
+      if (index === 2) return pending;
+      return response("Done.");
+    });
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({
+        ...request,
+        modelRef: { providerId: "alpha", name: "shared" },
+        approvalLevel: "bypass-approval",
+      });
+    manager.attachSession("viewer", request);
+    await waitUntil(() => requests.length === 3);
+    if (outcome === "interruption") await manager.abort(child.sessionId);
+    finish();
+    expect(await result).toMatchObject({ status: "completed" });
+    expect(manager.getSession(child.sessionId)?.model).toBe("vendor/reasoning");
+    expect(events.filter((event) => event.kind === "approval-requested")).toHaveLength(2);
+    await manager.setApprovalLevel(request.sessionId, "default");
+    expect(await authorize(request.sessionId, "new")).toBe("allowed");
+    expect(await authorize(previous.sessionId, "new")).toBe("need-approval");
+    expect(await authorize(child.sessionId, "new")).toBe("need-approval");
+  },
+);
+
+it.each(["complete", "cancel", "cancel with a viewer"] as const)(
+  "keeps the daemon alive for detached work after a background result until %s",
+  async (outcome) => {
+    const { root, dataDir, workspaceRoot } = await sessionFixture();
+    let holds = 0;
+    const manager = sessionManager(dataDir, {
+      keepAlive: () => {
+        holds++;
+        return () => {
+          holds--;
+        };
+      },
+    });
+    const request = backgroundRequest(workspaceRoot);
+    const { sessionId } = request;
+    const gate = path.join(root, "release");
+    const requests = scriptedModel((_body, index) =>
+      index === 0
+        ? response("", executeShell(gatedShell(gate), "Run the fixture.", { delay: 0 }))
+        : response(index === 1 ? "Started." : "Finished."),
+    );
+    const controller = new AbortController();
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({
+        ...request,
+        approvalLevel: "bypass-approval",
+        signal: controller.signal,
+      });
+    expect(await result).toEqual({ status: "completed", finalReply: "Started." });
+    expect(holds).toBe(1);
+    const task = manager.snapshot(sessionId).backgroundTasks![0]!;
+    expect(task.status).toBe("running");
+    if (outcome === "cancel with a viewer") manager.attachSession("viewer", { sessionId });
+    if (outcome === "complete") await writeFile(gate, "");
+    else controller.abort();
+    await waitUntil(() => holds === 0);
+    const store = openSessionStore(dataDir);
+    if (outcome === "cancel with a viewer") {
+      expect(manager.getSession(sessionId)).toMatchObject({ isBusy: false, attachmentCount: 1 });
+      expect(store.getBackgroundTask(sessionId, task.id)?.notificationDelivered).toBe(true);
+      expect(store.readArchive(sessionId).backgroundTaskNotifications).toMatchObject([
+        { task: { id: task.id, status: "stopped" } },
+      ]);
+      await manager.submitUserTurn(sessionId, { text: "Continue." });
+      await waitUntil(() => !manager.getSession(sessionId)?.isBusy);
+      expect(requests).toHaveLength(3);
+      expect(JSON.stringify(requests[2])).toContain("Continue.");
+      return;
+    }
+    expect(manager.getSession(sessionId)).toBeUndefined();
+    expect(store.getBackgroundTask(sessionId, task.id)?.status).toBe(
+      outcome === "cancel" ? "stopped" : "completed",
+    );
+    expect(requests).toHaveLength(outcome === "cancel" ? 2 : 3);
+    if (outcome === "complete") {
+      expect(JSON.stringify(store.readArchive(sessionId).llmHistory)).toContain("Finished.");
+      expect(store.readArchive(sessionId).backgroundTaskNotifications).toHaveLength(1);
+    }
+  },
+);
 
 async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) {
   const { dataDir, workspaceRoot } = await sessionFixture();
@@ -697,6 +1240,159 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   ).not.toContain("Child final response.");
 });
 
+it.each([
+  "complete",
+  "cancel",
+  "revoke",
+  "revoke with a viewer",
+  "take over",
+  "parent takeover",
+] as const)("owns a new background child's detached task and wakeup until %s", async (outcome) => {
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
+  let holds = 0;
+  const manager = sessionManager(dataDir, {
+    keepAlive: () => {
+      holds++;
+      return () => {
+        holds--;
+      };
+    },
+  });
+  const gate = path.join(root, "release-child");
+  const request = backgroundRequest(workspaceRoot);
+  const controller = new AbortController();
+  const requests = scriptedModel((_body, index) => {
+    switch (index) {
+      case 0:
+        return response("", executeSubagent({ prompt: "Start work." }, { type: false }));
+      case 1:
+        return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
+      case 2:
+        return response("Child started.");
+      case 3:
+        return response("Parent done.");
+      case 4:
+        if (outcome === "revoke" || outcome === "revoke with a viewer") {
+          return response("", executeShell(nodeCommand("console.log('review')"), "Review."));
+        }
+        if (outcome === "take over" || outcome === "parent takeover")
+          return response("Interactive reply.");
+    }
+    return response("Child woke up.");
+  });
+  const { result } = await manager.extensionHostBridge
+    .createHostProxy("fixture")
+    .background!.start({
+      ...request,
+      approvalLevel: "bypass-approval",
+      signal: controller.signal,
+    });
+  expect(await result).toEqual({ status: "completed", finalReply: "Parent done." });
+  expect(holds).toBe(1);
+  const childId = manager.snapshot(request.sessionId).childSessions[0]!.sessionId;
+  expect(manager.getSession(childId)?.configLocked).toBe(true);
+  const task = manager.snapshot(childId).backgroundTasks![0]!;
+  expect(task.status).toBe("running");
+  const store = openSessionStore(dataDir);
+  if (outcome === "parent takeover") {
+    manager.attachSession("client", request);
+    await manager.submitUserTurn(request.sessionId, { text: "Continue interactively." });
+    await waitUntil(() => !manager.getSession(request.sessionId)?.isBusy);
+    await writeFile(gate, "");
+    await waitUntil(() => holds === 0);
+    expect(manager.getSession(request.sessionId)?.attachmentCount).toBe(1);
+    expect(manager.getSession(childId)).toBeUndefined();
+    expect(JSON.stringify(store.readArchive(childId).llmHistory)).toContain("Child woke up.");
+    return;
+  }
+  if (outcome === "take over") {
+    manager.attachSession("client", { sessionId: childId });
+    await manager.submitUserTurn(childId, { text: "Continue interactively." });
+    controller.abort();
+    await waitUntil(() => holds === 0);
+    expect(manager.getSession(childId)?.configLocked).toBeFalsy();
+    expect(store.getBackgroundTask(childId, task.id)?.status).toBe("running");
+    await writeFile(gate, "");
+    await waitUntil(() => requests.length === 6 && !manager.getSession(childId)?.isBusy);
+    expect(JSON.stringify(store.readArchive(childId).llmHistory)).toContain("Child woke up.");
+    return;
+  }
+  if (outcome === "revoke with a viewer") manager.attachSession("viewer", { sessionId: childId });
+  if (outcome === "revoke" || outcome === "revoke with a viewer") {
+    await manager.setApprovalLevel(request.sessionId, "default");
+    expect(manager.getSession(childId)?.approvalLevel).toBe("default");
+    expect(store.getSession(childId)?.approvalLevel).toBe("default");
+  }
+  if (outcome === "cancel") controller.abort();
+  else await writeFile(gate, "");
+  await waitUntil(() => holds === 0);
+  expect(manager.getSession(request.sessionId)).toBeUndefined();
+  if (outcome === "revoke with a viewer") {
+    expect(manager.getSession(childId)).toMatchObject({ isBusy: false, approvalLevel: "default" });
+    expect(manager.getSession(childId)?.configLocked).toBeFalsy();
+  } else {
+    expect(manager.getSession(childId)).toBeUndefined();
+  }
+  expect(requests).toHaveLength(outcome === "cancel" ? 4 : 5);
+  expect(store.getBackgroundTask(childId, task.id)?.status).toBe(
+    outcome === "cancel" ? "stopped" : "completed",
+  );
+  if (outcome === "complete") {
+    expect(JSON.stringify(store.readArchive(childId).llmHistory)).toContain("Child woke up.");
+    expect(store.readArchive(childId).backgroundTaskNotifications).toHaveLength(1);
+  }
+});
+
+it("leaves pre-existing detached work running when a background delegation is cancelled", async () => {
+  const { root, dataDir, workspaceRoot } = await sessionFixture();
+  const { manager } = managerFor(dataDir);
+  const gate = path.join(root, "interactive-work");
+  const target = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    approvalLevel: "bypass-approval",
+  });
+  let finish!: () => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = () => resolve(response("Cancelled delegation."));
+  });
+  const requests = scriptedModel((_body, index) => {
+    if (index === 0) return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
+    if (index === 1) return response("Started.");
+    if (index === 2) {
+      return response(
+        "",
+        executeSubagent({ session_id: target.sessionId, prompt: "Continue." }, { type: false }),
+      );
+    }
+    if (index === 3) return pending;
+    return response("Interactive work finished.");
+  });
+  await manager.submitUserTurn(target.sessionId, { text: "Start work." });
+  await waitUntil(() => !manager.getSession(target.sessionId)?.isBusy);
+  const task = manager.snapshot(target.sessionId).backgroundTasks![0]!;
+  const controller = new AbortController();
+  const { result } = await manager.extensionHostBridge
+    .createHostProxy("fixture")
+    .background!.start({
+      ...backgroundRequest(workspaceRoot),
+      signal: controller.signal,
+    });
+  await waitUntil(() => requests.length === 4);
+  controller.abort();
+  finish();
+  expect(await result).toMatchObject({ status: "failed" });
+  expect(manager.getSession(target.sessionId)?.approvalLevel).toBe("bypass-approval");
+  expect(manager.getSession(target.sessionId)?.configLocked).toBeFalsy();
+  const store = openSessionStore(dataDir);
+  expect(store.getBackgroundTask(target.sessionId, task.id)?.status).toBe("running");
+  await writeFile(gate, "");
+  await waitUntil(() => requests.length === 5 && !manager.getSession(target.sessionId)?.isBusy);
+  expect(JSON.stringify(store.readArchive(target.sessionId).llmHistory)).toContain(
+    "Interactive work finished.",
+  );
+});
+
 it("keeps target background work on its original model without waking the parent", async () => {
   const { root, dataDir, workspaceRoot } = await sessionFixture();
   const { manager, finishedSessionIds } = managerFor(dataDir);
@@ -1071,6 +1767,13 @@ it("rejects a second agent while a target turn is active and allows the next one
     context: first.context,
   });
   await waitUntil(() => calls === 1);
+  expect(manager.attachSession("viewer", target).session.configLocked).toBe(true);
+  await expect(
+    manager.replaceConfig(target.sessionId, {
+      providerId: "fixture",
+      name: "next-model",
+    }),
+  ).rejects.toThrow(/in use/u);
   await expect(
     manager.delegateSubagentTurn(secondParent.sessionId, {
       sessionId: target.sessionId,

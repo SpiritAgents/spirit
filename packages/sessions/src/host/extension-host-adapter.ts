@@ -1,3 +1,4 @@
+import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
 import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionTabOpenRequest,
@@ -26,16 +27,6 @@ export interface DesktopExtensionViewSession {
 
 export interface DesktopExtensionHostUi {
   open(viewId: string, params?: unknown): Promise<DesktopExtensionViewSession>;
-}
-
-export interface DesktopExtensionHostAutomationTriggers {
-  update(
-    contributionId: string,
-    patch: {
-      name?: string;
-      icon?: import("@spiritagent/api/types").DesktopExtensionDesktopTabRuntimeIcon;
-    },
-  ): Promise<void>;
 }
 
 export interface DesktopExtensionHostTabs {
@@ -95,12 +86,17 @@ export interface DesktopExtensionHostSessions {
 }
 
 export interface DesktopExtensionHostAdapter {
+  /** Only daemon-backed hosts implement these capabilities. */
+  background?: SpiritDesktopActionHost["background"];
+  storage?: SpiritDesktopActionHost["storage"];
+  models?: SpiritDesktopActionHost["models"];
+  notifications?: SpiritDesktopActionHost["notifications"];
   /** Set on extension-bound adapters; the extension manager preserves per-request window binding. */
   readonly boundExtensionId?: string;
   showMessageBox(request: DesktopExtensionMessageBoxRequest): Promise<void>;
   openExternal(url: string): Promise<void>;
   ui: DesktopExtensionHostUi;
-  automationTriggers: DesktopExtensionHostAutomationTriggers;
+  pages: { emit(event: string, params?: unknown): void };
   tabs: DesktopExtensionHostTabs;
   webViews: DesktopExtensionWebViews;
   /** Daemon-side workspace catalog API; always present on Daemon host proxies. */

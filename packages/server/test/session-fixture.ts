@@ -5,8 +5,11 @@ import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { SessionManager, type SessionManagerCallbacks } from "../src/session-manager.js";
 import { closeSessionStore, createDaemonData } from "./daemon-data.js";
 
-export async function sessionFixture(providerConfig?: Record<string, unknown> | null) {
-  const fixture = await createDaemonData(providerConfig);
+export async function sessionFixture(
+  providerConfig?: Record<string, unknown> | null,
+  options?: { fullCatalog?: boolean },
+) {
+  const fixture = await createDaemonData(providerConfig, options);
   const { root, dataDir } = fixture;
   onTestFinished(async () => {
     setLlmFetchTransportOverrideForTests(undefined);

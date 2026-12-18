@@ -8,10 +8,31 @@ export interface IdleExitControllerOptions {
 export class IdleExitController {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private holds = 0;
+  private waiting = false;
 
   constructor(private readonly options: IdleExitControllerOptions) {}
 
+  /** A scheduled exit resumes only after the last background owner releases its hold. */
+  keepAlive(): () => void {
+    if (this.closed) throw new Error("The daemon is shutting down.");
+    this.holds++;
+    this.clearTimer();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds--;
+      if (!this.holds && this.waiting) this.schedule();
+    };
+  }
+
   cancel(): void {
+    this.waiting = false;
+    this.clearTimer();
+  }
+
+  private clearTimer(): void {
     if (this.timer === undefined) {
       return;
     }
@@ -28,10 +49,13 @@ export class IdleExitController {
     if (this.options.graceMs === null || this.closed) {
       return;
     }
-    this.cancel();
+    this.clearTimer();
+    this.waiting = true;
+    if (this.holds) return;
     const graceMs = Math.max(0, this.options.graceMs);
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      this.waiting = false;
       if (this.closed || this.options.hasActiveConnections()) {
         return;
       }

@@ -131,6 +131,7 @@ export class ExtensionsMcpController {
   /** Host locale of the last completed extension/marketplace projection. */
   private lastRelocalizedExtensionsLocaleState: string | undefined;
   private readonly extensionStateStore;
+  private extensionsRevision = 0;
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
   private extensionHostCapabilities: readonly ExtensionHostCapability[] =
     ALL_EXTENSION_HOST_CAPABILITIES;
@@ -171,6 +172,7 @@ export class ExtensionsMcpController {
     this.extensionHostBridgeClient = new ExtensionHostBridgeClient({
       capabilities: () => this.extensionHostCapabilities,
       resolveAdapter: () => getDesktopExtensionHostAdapter(),
+      onExtensionsChanged: () => this.refreshAfterPeerExtensionChange(),
       log: (message) => console.error(message),
     });
     this.stopExtensionHostBridge = onSharedDesktopServerClientConnected((client) => {
@@ -208,6 +210,22 @@ export class ExtensionsMcpController {
       .catch((error: unknown) => {
         console.error("[extensions] failed to attach Web Host to extension host bridge", error);
       });
+  }
+
+  private refreshAfterPeerExtensionChange(): void {
+    void this.ctx
+      .runSerialized(async () => {
+        if (!this.ctx.state()) return;
+        // The daemon has already refreshed the shared runtime. Keep this read local
+        // so a slow marketplace cannot delay removing a disabled page.
+        await this.refreshExtensionsList({ offlineOnly: true });
+        this.ctx.runtime.emitLiveSnapshotUpdate();
+        await this.refreshExtensionSystemPromptsCache();
+        await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
+      }, "extension-peer-refresh")
+      .catch((error) =>
+        console.error("[extensions] failed to apply extension changes from another client", error),
+      );
   }
 
   private scheduleCoalescedExtensionSecretRefresh(extensionId: string): void {
@@ -600,14 +618,10 @@ export class ExtensionsMcpController {
   }
 
   async deleteExtension(request: DeleteExtensionRequest): Promise<DesktopSnapshot> {
-    this.ctx.automationsTasks.abortAutomationTriggerPolls(request.id);
     return deleteExtensionCommand(this.extensionCommandContext(), request);
   }
 
   async setExtensionEnabled(request: SetExtensionEnabledRequest): Promise<DesktopSnapshot> {
-    if (!request.enabled) {
-      this.ctx.automationsTasks.abortAutomationTriggerPolls(request.id);
-    }
     return setExtensionEnabledCommand(this.extensionCommandContext(), request);
   }
 
@@ -744,46 +758,13 @@ export class ExtensionsMcpController {
     };
   }
 
-  async resolveExtensionViewFile(
-    extensionId: string,
-    viewId: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
-      "host.resolveExtensionUiAsset",
-      { kind: "view", extensionId, id: viewId },
-    );
-  }
-
-  async resolveExtensionTabFile(
-    extensionId: string,
-    contributionId: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
-      "host.resolveExtensionUiAsset",
-      { kind: "tab", extensionId, id: contributionId },
-    );
-  }
-
-  async resolveExtensionIconFile(
-    extensionId: string,
-    iconPath: string,
-  ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
-      "host.resolveExtensionUiAsset",
-      { kind: "icon", extensionId, path: iconPath },
-    );
-  }
-
   async resolveExtensionUiAsset(
     request: ResolveExtensionUiAssetRequest,
   ): Promise<ResolvedExtensionUiAsset | null> {
-    if (request.kind === "view") {
-      return this.resolveExtensionViewFile(request.extensionId, request.id);
-    }
-    if (request.kind === "tab") {
-      return this.resolveExtensionTabFile(request.extensionId, request.id);
-    }
-    return this.resolveExtensionIconFile(request.extensionId, request.path);
+    return this.callDaemonExtensionRpc<ResolvedExtensionUiAsset | null>(
+      "host.resolveExtensionUiAsset",
+      request,
+    );
   }
 
   private async refreshExtensionAuthorizationState(extensionId: string): Promise<void> {
@@ -800,15 +781,11 @@ export class ExtensionsMcpController {
     state.extensionsList = state.extensionsList.map((item) =>
       item.id === extensionId ? updated : item,
     );
-    this.ctx.automationsTasks.applyAutomationTriggerOverrides();
     const patch = (item: DesktopMarketplaceCatalogEntry) =>
       item.id === extensionId
         ? {
             ...item,
             ...(updated.authorizations ? { authorizations: updated.authorizations } : {}),
-            ...(updated.automationTriggers
-              ? { automationTriggers: updated.automationTriggers }
-              : {}),
           }
         : item;
     state.marketplaceCatalogs = Object.fromEntries(
@@ -839,10 +816,12 @@ export class ExtensionsMcpController {
     const state = this.ctx.requireState();
     const cachedIconUrls = this.collectCachedMarketplaceIconUrls();
     const extensions = await this.listInstalledExtensionsMetadata(locale);
-    const nextExtensionsList = this.ctx.automationsTasks.withAutomationTriggerOverrides(
-      await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), extensions, {
+    const nextExtensionsList = await buildDesktopExtensionListItems(
+      this.daemonExtensionStateReader(),
+      extensions,
+      {
         previousItems: state.extensionsList,
-      }),
+      },
     );
     let rawBySource = this.lastMarketplaceCatalogItemsBySource;
     if (!rawBySource) {
@@ -930,17 +909,22 @@ export class ExtensionsMcpController {
     this.lastRelocalizedExtensionsLocaleState = locale;
   }
 
-  private async loadExtensionsListData(options?: { metadataOnly?: boolean }) {
+  private async loadExtensionsListData(options?: {
+    metadataOnly?: boolean;
+    offlineOnly?: boolean;
+  }) {
     const locale = i18n.language;
     const extensions = await this.listInstalledExtensionsMetadata(locale);
-    const nextExtensionsList = this.ctx.automationsTasks.withAutomationTriggerOverrides(
-      await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), extensions, options),
+    const nextExtensionsList = await buildDesktopExtensionListItems(
+      this.daemonExtensionStateReader(),
+      extensions,
+      options,
     );
 
     const marketplaceContext = {
       spiritDataDir: spiritDataDir(),
       locale: () => locale,
-      ...(options?.metadataOnly === true ? { offlineOnly: true } : {}),
+      ...(options?.metadataOnly || options?.offlineOnly ? { offlineOnly: true } : {}),
     };
     const sources = await listAllMarketplaceSources(marketplaceContext);
     const nextMarketplaceSources = sources.map((source) => ({
@@ -1027,6 +1011,7 @@ export class ExtensionsMcpController {
     if (!state) {
       return;
     }
+    this.extensionsRevision++;
     state.extensionsList = loaded.extensionsList;
     state.marketplaceSources = loaded.marketplaceSources;
     this.lastMarketplaceCatalogItemsBySource = loaded.rawItemsBySource;
@@ -1039,7 +1024,10 @@ export class ExtensionsMcpController {
     await this.ctx.extensions.reconcileWorkspaceToolTabs(state.extensionsList);
   }
 
-  async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
+  async refreshExtensionsList(options?: {
+    metadataOnly?: boolean;
+    offlineOnly?: boolean;
+  }): Promise<void> {
     this.ctx.requireState();
     const loaded = await this.loadExtensionsListData(options);
     await this.applyExtensionsListData(loaded);
@@ -1082,11 +1070,11 @@ export class ExtensionsMcpController {
       collectSystemPrompts: () => this.collectExtensionSystemPrompts(),
       refreshExtensionsListFull: async () => {
         // Keep marketplace I/O outside the queue so workspace switches can proceed.
+        const revision = this.extensionsRevision;
         const loaded = await this.loadExtensionsListData();
-        await this.ctx.runSerialized(
-          () => this.applyExtensionsListData(loaded),
-          "extension-warmup-refresh",
-        );
+        await this.ctx.runSerialized(async () => {
+          if (revision === this.extensionsRevision) await this.applyExtensionsListData(loaded);
+        }, "extension-warmup-refresh");
       },
       dispatchEvent: (event) => this.dispatchExtensionEvent(event),
       // The daemon resolves extension prompts and MCP when creating the session.
