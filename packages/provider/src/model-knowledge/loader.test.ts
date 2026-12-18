@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { describeModelFromKnowledge } from "./profile-from-knowledge.js";
 import {
   loadModelKnowledgeRecords,
   loadModelKnowledgeSource,
@@ -191,4 +192,18 @@ test("loadModelKnowledgeRecords rejects unknown keys inside thinking config obje
       }),
     ModelKnowledgeLoadError,
   );
+});
+
+test("bundled Gemini knowledge matches gemini-helium with minimal..xhigh efforts and avoids broad matches", () => {
+  for (const id of ["gemini-helium", "google/gemini-helium-preview", "gemini-helium_001"]) {
+    const profile = describeModelFromKnowledge(id);
+    assert.deepEqual(profile?.effort?.values, ["minimal", "low", "medium", "high", "xhigh"]);
+    assert.deepEqual(
+      profile?.serviceTiers?.map((tier) => tier.id),
+      ["default", "flex", "priority"],
+    );
+  }
+
+  const nonMatching = describeModelFromKnowledge("gemini-helium2");
+  assert.deepEqual(nonMatching?.effort?.values, ["none", "low", "medium", "high"]);
 });

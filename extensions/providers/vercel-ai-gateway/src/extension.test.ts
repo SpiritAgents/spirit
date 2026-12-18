@@ -5,7 +5,11 @@ import { describe, it } from "vitest";
 import type { ProviderStreamEvent } from "@spiritagent/provider";
 
 import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
-import { activate, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./extension.js";
+import {
+  activate,
+  buildVercelGatewayProviderOptions,
+  VERCEL_AI_GATEWAY_PROVIDER_ID,
+} from "./extension.js";
 
 describe("vercel-ai-gateway provider extension", () => {
   const { startServer, createTestContext } = providerFixture(
@@ -452,5 +456,25 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(doneLabelFor("tc_pplx"), "Perplexity Search");
     assert.equal(doneLabelFor("tc_pplx_alias"), "Perplexity Search");
     assert.equal(doneLabelFor("tc_pplx_gateway"), "Perplexity Search");
+  });
+
+  it("maps unversioned google/gemini-helium efforts to thinkingLevel", () => {
+    const buildFor = (effort: "minimal" | "xhigh") =>
+      buildVercelGatewayProviderOptions({
+        purpose: "agent",
+        model: { name: "google/gemini-helium", profile: undefined },
+        knobs: { effort },
+        system: [],
+        messages: [],
+        tools: [],
+        signal: new AbortController().signal,
+      });
+
+    assert.deepEqual(buildFor("minimal"), {
+      google: { thinkingConfig: { thinkingLevel: "minimal" } },
+    });
+    assert.deepEqual(buildFor("xhigh"), {
+      google: { thinkingConfig: { thinkingLevel: "xhigh", includeThoughts: true } },
+    });
   });
 });

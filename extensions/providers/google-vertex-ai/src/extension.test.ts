@@ -159,6 +159,14 @@ describe("google-vertex-ai provider extension", () => {
       thinkingLevel: "high",
       includeThoughts: true,
     });
+    assert.deepEqual(
+      buildGeminiThinkingConfigForEffort("publishers/google/models/gemini-helium", "minimal"),
+      { thinkingLevel: "minimal" },
+    );
+    assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-helium", "xhigh"), {
+      thinkingLevel: "xhigh",
+      includeThoughts: true,
+    });
 
     const parsed = parseVertexCatalogPayload({
       publisherModels: [{ name: "publishers/google/models/gemini-2.5-pro" }],
@@ -200,6 +208,9 @@ describe("google-vertex-ai provider extension", () => {
     });
     assert.deepEqual(turnFor("gemini-4-neon", "code-completion"), {
       vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
+    });
+    assert.deepEqual(turnFor("gemini-helium", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingLevel: "minimal" } },
     });
 
     const assistantWithSig = {

@@ -1,6 +1,18 @@
 {
   "models": [
     {
+      "match": "gemini-helium(?:$|[-_.])",
+      "declare": {
+        "supportedReasoningEfforts": ["minimal", "low", "medium", "high", "xhigh"],
+        "serviceTiers": {
+          "default": { "body": { "serviceTier": "standard" } },
+          "flex": { "body": { "serviceTier": "flex" } },
+          "priority": { "body": { "serviceTier": "priority" } }
+        }
+      },
+      "note": "Gemini Helium (no major version number) supports thinkingLevel minimal/low/medium/high/xhigh across standard, flex, and priority tiers."
+    },
+    {
       "match": "gemini-4-neon(?:$|[-_.])",
       "declare": {
         "supportedReasoningEfforts": ["low", "medium", "high", "xhigh"],

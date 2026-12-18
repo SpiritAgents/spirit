@@ -69,7 +69,7 @@ function buildGeminiThinkingConfig(
   const bare = model.trim().toLowerCase().split("/").at(-1) ?? "";
   const match = /^gemini-(\d+)/u.exec(bare);
   const major = match ? Number(match[1]) : undefined;
-  if (major !== undefined && major >= 3) {
+  if ((major !== undefined && major >= 3) || /^gemini-helium(?:$|[-_.])/u.test(bare)) {
     if (effort === "minimal") return { thinkingLevel: "minimal" };
     if (effort === "low" || effort === "medium" || effort === "high" || effort === "xhigh") {
       return { thinkingLevel: effort, includeThoughts: true };

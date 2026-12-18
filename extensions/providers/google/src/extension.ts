@@ -117,10 +117,14 @@ export function googleNativeModelsListUrl(
   return url.toString();
 }
 
-export function parseGeminiMajorVersion(model: string): number | undefined {
+function extractBareGeminiModelId(model: string): string {
   const normalized = model.trim().toLowerCase();
   const slashIndex = normalized.lastIndexOf("/");
-  const bareId = slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+  return slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+}
+
+export function parseGeminiMajorVersion(model: string): number | undefined {
+  const bareId = extractBareGeminiModelId(model);
   const match = /^gemini-(\d+)/u.exec(bareId);
   if (!match) {
     return undefined;
@@ -129,9 +133,17 @@ export function parseGeminiMajorVersion(model: string): number | undefined {
   return Number.isInteger(major) ? major : undefined;
 }
 
+function usesGeminiThinkingLevel(model: string): boolean {
+  const major = parseGeminiMajorVersion(model);
+  if (major !== undefined && major >= 3) {
+    return true;
+  }
+  return /^gemini-helium(?:$|[-_.])/u.test(extractBareGeminiModelId(model));
+}
+
 /**
- * Gemini thinking configuration: Gemini 3+ uses `thinkingLevel`, earlier generations use
- * `thinkingBudget`. `effort` passes through verbatim from host-resolved knobs.
+ * Gemini thinking configuration: Gemini 3+ and unversioned Gemini Helium use `thinkingLevel`;
+ * earlier generations use `thinkingBudget`. `effort` passes through verbatim from host-resolved knobs.
  */
 export function buildGeminiThinkingConfigForEffort(
   model: string,
@@ -141,8 +153,7 @@ export function buildGeminiThinkingConfigForEffort(
     return undefined;
   }
 
-  const major = parseGeminiMajorVersion(model);
-  if (major !== undefined && major >= 3) {
+  if (usesGeminiThinkingLevel(model)) {
     switch (effort) {
       case "minimal":
         return { thinkingLevel: "minimal" };

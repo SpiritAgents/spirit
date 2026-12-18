@@ -26,10 +26,14 @@ import {
   type ExtractProviderStateInput,
 } from "@spiritagent/provider/presets/stream-bridge";
 
-function parseGeminiMajorVersion(model: string): number | undefined {
+function extractBareGeminiModelId(model: string): string {
   const normalized = model.trim().toLowerCase();
   const slashIndex = normalized.lastIndexOf("/");
-  const bareId = slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+  return slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+}
+
+function parseGeminiMajorVersion(model: string): number | undefined {
+  const bareId = extractBareGeminiModelId(model);
   const match = /^gemini-(\d+)/u.exec(bareId);
   if (!match) {
     return undefined;
@@ -38,9 +42,17 @@ function parseGeminiMajorVersion(model: string): number | undefined {
   return Number.isInteger(major) ? major : undefined;
 }
 
+function usesGeminiThinkingLevel(model: string): boolean {
+  const major = parseGeminiMajorVersion(model);
+  if (major !== undefined && major >= 3) {
+    return true;
+  }
+  return /^gemini-helium(?:$|[-_.])/u.test(extractBareGeminiModelId(model));
+}
+
 /**
- * Gemini thinking configuration: Gemini 3+ speaks `thinkingLevel`, earlier generations speak
- * `thinkingBudget`.
+ * Gemini thinking configuration: Gemini 3+ and unversioned Gemini Helium speak `thinkingLevel`;
+ * earlier generations speak `thinkingBudget`.
  */
 export function buildGeminiThinkingConfigForEffort(
   model: string,
@@ -50,8 +62,7 @@ export function buildGeminiThinkingConfigForEffort(
     return undefined;
   }
 
-  const major = parseGeminiMajorVersion(model);
-  if (major !== undefined && major >= 3) {
+  if (usesGeminiThinkingLevel(model)) {
     switch (effort) {
       case "minimal":
         return { thinkingLevel: "minimal" };

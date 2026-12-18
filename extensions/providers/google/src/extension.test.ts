@@ -141,6 +141,13 @@ describe("google provider extension", () => {
       thinkingLevel: "xhigh",
       includeThoughts: true,
     });
+    assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-helium", "minimal"), {
+      thinkingLevel: "minimal",
+    });
+    assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-helium-preview", "xhigh"), {
+      thinkingLevel: "xhigh",
+      includeThoughts: true,
+    });
     assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-2.5-flash", "none"), {
       thinkingBudget: 0,
     });
@@ -201,6 +208,7 @@ describe("google provider extension", () => {
     await run("code-completion", "gemini-3.7-flash");
     await run("code-completion", "gemini-3.1-pro-preview");
     await run("code-completion", "gemini-4-neon");
+    await run("code-completion", "gemini-helium");
 
     assert.equal(generateBodies[0]?.serviceTier, "priority");
     assert.equal(generateBodies[1]?.serviceTier, "standard");
@@ -217,6 +225,8 @@ describe("google provider extension", () => {
     assert.deepEqual(thinkingOf(4), { thinkingLevel: "low", includeThoughts: true });
     assert.deepEqual(thinkingOf(5), { thinkingLevel: "low", includeThoughts: true });
     assert.deepEqual(thinkingOf(6), { thinkingLevel: "low", includeThoughts: true });
+    // Unversioned Gemini Helium supports thinkingLevel=minimal
+    assert.deepEqual(thinkingOf(7), { thinkingLevel: "minimal" });
   });
 
   it("distinguishes empty pages from invalid responses and rejects pagination cycles", async () => {
