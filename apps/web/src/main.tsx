@@ -24,10 +24,6 @@ import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
 import { desktopModelPickerLabels } from "@/lib/ui-labels";
 import { useTranslation } from "react-i18next";
 import { AppearanceProvider } from "./hooks/useAppearance";
-import {
-  applyClickablePointerCursorToDocument,
-  getStoredClickablePointerCursor,
-} from "./lib/clickable-pointer-cursor";
 import { applyDesktopNativeChromeToDocument } from "./lib/desktop-shell";
 import { applyFontToDocument, getStoredFont } from "./lib/font";
 import { applyFontSmoothingToDocument, getStoredFontSmoothing } from "./lib/font-smoothing";
@@ -49,7 +45,6 @@ if (typeof document !== "undefined") {
   applyDesktopNativeChromeToDocument();
   applyFontToDocument(getStoredFont());
   applyFontSmoothingToDocument(getStoredFontSmoothing());
-  applyClickablePointerCursorToDocument(getStoredClickablePointerCursor());
   applyReduceMotionToDocument(getStoredReduceMotion());
   startReduceMotionSystemListener();
   installScrollHoverKeepalive();

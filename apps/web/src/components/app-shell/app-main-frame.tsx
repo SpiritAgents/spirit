@@ -60,8 +60,6 @@ export interface AppMainFrameProps {
   sessionMutationBusy: boolean;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
-  clickablePointerCursor: boolean;
-  onClickablePointerCursorChange: (next: boolean) => void;
   fontSmoothing: boolean;
   onFontSmoothingChange: (next: boolean) => void;
   composerControlsRef: MutableRefObject<FocusedPaneComposerControls | null>;
@@ -131,8 +129,6 @@ export function AppMainFrame({
   sessionMutationBusy,
   font,
   onFontChange,
-  clickablePointerCursor,
-  onClickablePointerCursorChange,
   fontSmoothing,
   onFontSmoothingChange,
   composerControlsRef,
@@ -292,8 +288,6 @@ export function AppMainFrame({
                     surfaceNav={surfaceNav}
                     font={font}
                     onFontChange={onFontChange}
-                    clickablePointerCursor={clickablePointerCursor}
-                    onClickablePointerCursorChange={onClickablePointerCursorChange}
                     fontSmoothing={fontSmoothing}
                     onFontSmoothingChange={onFontSmoothingChange}
                     compactionDemo={compactionDemo}

@@ -120,8 +120,6 @@
     "translucencyOff": "关",
     "translucencySidebar": "侧栏",
     "translucencyAll": "全部",
-    "clickablePointerCursor": "使用指针光标",
-    "clickablePointerCursorDescription": "开启后，悬停在按钮、链接等可点击元素上时显示手型光标。",
     "motionSection": "动态效果",
     "reduceMotion": "减弱动态效果",
     "reduceMotionDescription": "减弱用户界面的动态效果。",

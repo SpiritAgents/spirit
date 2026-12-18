@@ -120,8 +120,6 @@
     "translucencyOff": "オフ",
     "translucencySidebar": "サイドバー",
     "translucencyAll": "すべて",
-    "clickablePointerCursor": "ポインターカーソルを使用",
-    "clickablePointerCursorDescription": "ボタン、リンク、その他のクリック可能なコントロール上で手のカーソルを表示します。",
     "motionSection": "モーション",
     "reduceMotion": "視覚効果を減らす",
     "reduceMotionDescription": "ユーザーインターフェイスの動きを減らします。",

@@ -120,8 +120,6 @@
     "translucencyOff": "Désactivé",
     "translucencySidebar": "Barre latérale",
     "translucencyAll": "Tout",
-    "clickablePointerCursor": "Utiliser les curseurs pointer",
-    "clickablePointerCursorDescription": "Afficher un curseur main sur les boutons, liens et autres contrôles cliquables.",
     "motionSection": "Mouvement",
     "reduceMotion": "Réduire les animations",
     "reduceMotionDescription": "Réduire les animations de l'interface utilisateur.",

@@ -120,8 +120,6 @@
     "translucencyOff": "إيقاف",
     "translucencySidebar": "الشريط الجانبي",
     "translucencyAll": "الكل",
-    "clickablePointerCursor": "استخدام مؤشر اليد للعناصر القابلة للنقر",
-    "clickablePointerCursorDescription": "إظهار مؤشر اليد فوق الأزرار والروابط وعناصر التحكم القابلة للنقر.",
     "motionSection": "الحركة",
     "reduceMotion": "تقليل الحركة",
     "reduceMotionDescription": "تقليل الحركة في واجهة المستخدم.",

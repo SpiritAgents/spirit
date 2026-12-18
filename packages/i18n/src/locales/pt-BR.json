@@ -120,8 +120,6 @@
     "translucencyOff": "Desativado",
     "translucencySidebar": "Barra lateral",
     "translucencyAll": "Tudo",
-    "clickablePointerCursor": "Usar Cursores de Ponteiro",
-    "clickablePointerCursorDescription": "Mostra um cursor de mão sobre botões, links e outros controles clicáveis.",
     "motionSection": "Movimento",
     "reduceMotion": "Reduzir movimento",
     "reduceMotionDescription": "Reduz o movimento da interface do usuário.",

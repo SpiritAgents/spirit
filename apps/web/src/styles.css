@@ -326,13 +326,6 @@ html.spirit-reduce-motion
   pointer-events: auto;
 }
 
-[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"]
-  [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"],
-[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"]
-  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"] {
-  cursor: pointer;
-}
-
 [data-spirit-surface="workspace-tools-floating-composer"]
   [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"],
 [data-spirit-surface="workspace-tools-floating-composer"]
@@ -815,8 +808,7 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
 
   /* Chips are atomic, non-text objects embedded in the composer's cursor-text chrome: they must
      never show the inherited text cursor. A navigable chip is one clickable unit (icon + label):
-     it upgrades to the pointer cursor only when the preference is enabled (rule above), and the
-     hover underline stays on the label text only. */
+     it uses the native default cursor, and the hover underline stays on the label text only. */
   [data-spirit-chip] {
     cursor: default;
   }
@@ -825,7 +817,7 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     text-decoration: underline;
   }
 
-  /* Workspace group drag reordering: independent of the "pointer cursor" setting, always grab/grabbing */
+  /* Workspace group drag reordering: always grab/grabbing */
   .spirit-workspace-group-reorder-grab,
   .spirit-workspace-group-reorder-grab button:not(:disabled) {
     cursor: grab !important;
@@ -1185,11 +1177,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
       animation: none !important;
     }
   }
-}
-
-html.spirit-clickable-pointer :is(.workspace-terminal-xterm, .shell-tool-xterm) .xterm-link {
-  cursor: pointer;
-  text-decoration: underline;
 }
 
 :is(.workspace-terminal-xterm, .shell-tool-xterm) .xterm-viewport {

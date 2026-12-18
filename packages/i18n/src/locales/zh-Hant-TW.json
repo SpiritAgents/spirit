@@ -120,8 +120,6 @@
     "translucencyOff": "關",
     "translucencySidebar": "側欄",
     "translucencyAll": "全部",
-    "clickablePointerCursor": "使用指標游標",
-    "clickablePointerCursorDescription": "按鈕、連結和其他可點擊的控制項上顯示手型游標。",
     "motionSection": "動態效果",
     "reduceMotion": "減弱動態效果",
     "reduceMotionDescription": "減弱使用者介面的動態效果。",

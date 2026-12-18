@@ -27,8 +27,6 @@ export interface AppSettingsSurfaceProps {
   surfaceNav: SurfaceNav;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
-  clickablePointerCursor: boolean;
-  onClickablePointerCursorChange: (next: boolean) => void;
   fontSmoothing: boolean;
   onFontSmoothingChange: (next: boolean) => void;
   compactionDemo: ReturnType<typeof useCompactionUiDemo>;
@@ -46,8 +44,6 @@ export function AppSettingsSurface({
   surfaceNav,
   font,
   onFontChange,
-  clickablePointerCursor,
-  onClickablePointerCursorChange,
   fontSmoothing,
   onFontSmoothingChange,
   compactionDemo,
@@ -71,8 +67,6 @@ export function AppSettingsSurface({
           extensionSettingsId={surfaceNav.extensionSettingsId}
           font={font}
           onFontChange={onFontChange}
-          clickablePointerCursor={clickablePointerCursor}
-          onClickablePointerCursorChange={onClickablePointerCursorChange}
           fontSmoothing={fontSmoothing}
           onFontSmoothingChange={onFontSmoothingChange}
           settings={runtime.settings}

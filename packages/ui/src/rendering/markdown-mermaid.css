@@ -180,14 +180,6 @@
     background-color 150ms ease;
 }
 
-html.spirit-clickable-pointer
-  [data-streamdown="mermaid-block"]
-  [data-streamdown="mermaid"]
-  .spirit-mermaid-pan-zoom-controls
-  > button:not(:disabled) {
-  cursor: pointer;
-}
-
 [data-streamdown="mermaid-block"]
   [data-streamdown="mermaid"]
   .spirit-mermaid-pan-zoom-controls
@@ -262,13 +254,6 @@ html.spirit-clickable-pointer
   transition:
     color 150ms ease,
     background-color 150ms ease;
-}
-
-html.spirit-clickable-pointer
-  [data-spirit-mermaid-preview]
-  .spirit-mermaid-pan-zoom-controls
-  > button:not(:disabled) {
-  cursor: pointer;
 }
 
 [data-spirit-mermaid-preview] .spirit-mermaid-pan-zoom-controls > button:hover:not(:disabled) {

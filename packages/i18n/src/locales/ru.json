@@ -120,8 +120,6 @@
     "translucencyOff": "Выкл.",
     "translucencySidebar": "Боковая панель",
     "translucencyAll": "Всё",
-    "clickablePointerCursor": "Использовать курсоры-указатели",
-    "clickablePointerCursorDescription": "Показывать курсор-руку над кнопками, ссылками и другими кликабельными элементами.",
     "motionSection": "Анимация",
     "reduceMotion": "Уменьшить движение",
     "reduceMotionDescription": "Уменьшает анимацию интерфейса.",

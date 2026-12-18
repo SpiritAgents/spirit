@@ -30,7 +30,6 @@ import { useSettledSidebarActiveSessionId } from "@/hooks/use-settled-sidebar-ac
 import { useAppearanceSetter } from "@/hooks/useAppearance";
 import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
-import { useClickablePointerCursor } from "@/hooks/useClickablePointerCursor";
 import { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import { useComposerController } from "@/hooks/useComposerController";
 import { useConversationViewState } from "@/hooks/useConversationViewState";
@@ -74,7 +73,6 @@ export default function App() {
   useAppearanceSetter();
   const composerLabels = useMemo(() => desktopComposerLabels(t), [t]);
   const { font, setFont } = useFont();
-  const { clickablePointerCursor, setClickablePointerCursor } = useClickablePointerCursor();
   const { fontSmoothing, setFontSmoothing } = useFontSmoothing();
   const uiLayoutScale = useUiLayoutScale();
   const runtime = useDesktopRuntime();
@@ -494,8 +492,6 @@ export default function App() {
                             sessionMutationBusy={sessionMutationBusy}
                             font={font}
                             onFontChange={setFont}
-                            clickablePointerCursor={clickablePointerCursor}
-                            onClickablePointerCursorChange={setClickablePointerCursor}
                             fontSmoothing={fontSmoothing}
                             onFontSmoothingChange={setFontSmoothing}
                             composerControlsRef={composerControlsRef}

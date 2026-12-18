@@ -1,6 +1,6 @@
 /*
- * Native workbench and packaged extension pages share this interaction policy.
- * The Host mirrors spirit-clickable-pointer into each page document in real time.
+ * Native workbench and packaged extension pages share this interaction policy:
+ * chrome stays unselectable and clickable controls use the native default arrow cursor.
  */
 html {
   -webkit-user-select: none;
@@ -21,33 +21,8 @@ html
   user-select: text;
 }
 
-/*
- * Base roles opt into the pointer preference without replacing intentional
- * utility cursors, such as grab/grabbing and resize handles.
- */
-@layer base {
-  html.spirit-clickable-pointer
-    :is(
-      button,
-      [role="button"],
-      [role="menuitem"],
-      [role="option"],
-      [role="tab"],
-      [role="switch"],
-      [role="checkbox"],
-      [role="radio"],
-      [role="combobox"],
-      label[for],
-      summary,
-      a[href],
-      [data-spirit-chip][data-chip-navigable]
-    ):not(:disabled):not([aria-disabled="true"]):not([data-disabled]:not([data-disabled="false"])) {
-    cursor: pointer;
-  }
-}
-
-/* Override pointer utilities and UA link cursors only while the preference is off. */
-html:not(.spirit-clickable-pointer)
+/* Override pointer utilities and UA link cursors so clickable controls always use the native arrow cursor. */
+html
   :is(a[href], .cursor-pointer, [class*="cursor-pointer"]):not(:disabled):not(
     [aria-disabled="true"]
   ):not([data-disabled]:not([data-disabled="false"])) {

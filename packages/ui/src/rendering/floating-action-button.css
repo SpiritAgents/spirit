@@ -25,10 +25,6 @@
   }
 }
 
-html.spirit-clickable-pointer .spirit-floating-action-button:not(:disabled) {
-  cursor: pointer;
-}
-
 :is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button {
   border-color: color-mix(in oklab, white 12%, transparent);
   background: color-mix(in oklab, var(--input) 30%, transparent);

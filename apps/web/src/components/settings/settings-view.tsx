@@ -32,8 +32,6 @@ export function SettingsView({
   extensionSettingsId = null,
   font,
   onFontChange,
-  clickablePointerCursor,
-  onClickablePointerCursorChange,
   fontSmoothing,
   onFontSmoothingChange,
   settings,
@@ -217,8 +215,6 @@ export function SettingsView({
                 onAppearanceChange={onAppearanceChange}
                 font={font}
                 onFontChange={onFontChange}
-                clickablePointerCursor={clickablePointerCursor}
-                onClickablePointerCursorChange={onClickablePointerCursorChange}
                 fontSmoothing={fontSmoothing}
                 onFontSmoothingChange={onFontSmoothingChange}
                 settings={settings}

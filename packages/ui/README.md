@@ -12,9 +12,9 @@ Shared React primitives for Spirit desktop and the marketing site. Apps supply t
 
 Workbench and Native extension pages import `@spiritagent/ui/native-interactions.css`
 alongside their own Tailwind stylesheet. This keeps chrome unselectable by default
-and makes clickable controls follow the Host's live `spirit-clickable-pointer`
-document class instead of utility or browser defaults. Disabled controls retain
-their disabled cursor; drag and resize cursors remain independent.
+and keeps clickable controls on the native default arrow cursor instead of utility
+or browser hand-pointer defaults. Disabled controls retain their default cursor;
+drag and resize cursors remain independent.
 
 Editable fields, Markdown, and diff code remain selectable. Other copyable content
 opts in with `data-spirit-selectable="text"`. Do not mark entire pages or UI panels

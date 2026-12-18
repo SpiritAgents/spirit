@@ -120,8 +120,6 @@
     "translucencyOff": "Aus",
     "translucencySidebar": "Seitenleiste",
     "translucencyAll": "Alles",
-    "clickablePointerCursor": "Zeigercursor verwenden",
-    "clickablePointerCursorDescription": "Zeigt einen Handcursor über Schaltflächen, Links und anderen klickbaren Steuerelementen an.",
     "motionSection": "Bewegung",
     "reduceMotion": "Bewegung reduzieren",
     "reduceMotionDescription": "Bewegungen in der Benutzeroberfläche reduzieren.",

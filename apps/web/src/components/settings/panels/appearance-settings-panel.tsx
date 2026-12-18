@@ -32,22 +32,13 @@ export function AppearanceSettingsPanel({
   onAppearanceChange,
   font,
   onFontChange,
-  clickablePointerCursor,
-  onClickablePointerCursorChange,
   fontSmoothing,
   onFontSmoothingChange,
   settings,
   onSavePatch,
 }: Pick<
   SettingsViewProps,
-  | "font"
-  | "onFontChange"
-  | "clickablePointerCursor"
-  | "onClickablePointerCursorChange"
-  | "fontSmoothing"
-  | "onFontSmoothingChange"
-  | "settings"
-  | "onSavePatch"
+  "font" | "onFontChange" | "fontSmoothing" | "onFontSmoothingChange" | "settings" | "onSavePatch"
 > & {
   appearance: AppearancePreference;
   onAppearanceChange: (value: AppearancePreference) => void;
@@ -87,20 +78,6 @@ export function AppearanceSettingsPanel({
           ) : (
             <p className="text-sm text-muted-foreground sm:text-end">—</p>
           )}
-        </SettingsRow>
-
-        <SettingsRow
-          label={t("settings.clickablePointerCursor")}
-          description={t("settings.clickablePointerCursorDescription")}
-          htmlFor="settings-clickable-pointer-cursor"
-        >
-          <div className="flex justify-end">
-            <Switch
-              id="settings-clickable-pointer-cursor"
-              checked={clickablePointerCursor}
-              onCheckedChange={(value) => onClickablePointerCursorChange(value === true)}
-            />
-          </div>
         </SettingsRow>
       </div>
 

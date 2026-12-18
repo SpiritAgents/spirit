@@ -120,8 +120,6 @@
     "translucencyOff": "Off",
     "translucencySidebar": "Sidebar",
     "translucencyAll": "All",
-    "clickablePointerCursor": "Use Pointer Cursors",
-    "clickablePointerCursorDescription": "Show a hand cursor over buttons, links, and other clickable controls.",
     "motionSection": "Motion",
     "reduceMotion": "Reduce Motion",
     "reduceMotionDescription": "Reduce motion in the user interface.",

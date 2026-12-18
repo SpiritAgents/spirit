@@ -76,8 +76,8 @@ export function ComposerSuggestionDropdown({
 }: ComposerSuggestionDropdownProps) {
   const [mounted, setMounted] = useState(false);
   const [radixOpen, setRadixOpen] = useState(false);
-  // Temporarily force a text cursor until the open animation lands, avoiding a pointer-cursor flash
-  // when the menu expands under the pointer; afterwards restore the settings-page pointer/default rules
+  // Temporarily force a text cursor until the open animation lands, avoiding a default-cursor flash
+  // when the menu expands under the pointer; afterwards restore the default arrow cursor
   const [openCursorSettling, setOpenCursorSettling] = useState(false);
   const [stickyAnchor, setStickyAnchor] = useState<DOMRect | null>(anchor);
   const [frozenChildren, setFrozenChildren] = useState<ReactNode>(children);
