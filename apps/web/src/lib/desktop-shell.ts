@@ -98,6 +98,20 @@ export function applyDesktopNativeChromeToDocument(): void {
   root.classList.toggle("spirit-launch-splash-active", native);
 }
 
+export const FONT_SMOOTHING_CLASS = "spirit-font-smoothing" as const;
+
+/**
+ * Enables antialiased font smoothing automatically on macOS desktop hosts.
+ * Other platforms (Windows, Linux, iOS, iPadOS) stay unaffected: iOS / iPadOS already use
+ * grayscale antialiasing, and Windows / Linux keep their native subpixel/hinting pipeline.
+ */
+export function applyHostFontSmoothingToDocument(): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  document.documentElement.classList.toggle(FONT_SMOOTHING_CLASS, isMacDesktopPlatform());
+}
+
 export type ShellOverlayPhase = "running" | "leaving" | "gone";
 
 /** Syncs the fullscreen overlay (LaunchSplash / OOBE) phase to the html class (called from a single point in App based on both overlay phases; components must not call it themselves, to avoid cleanup races). */

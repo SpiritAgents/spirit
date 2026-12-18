@@ -111,8 +111,6 @@
     "typographySection": "타이포그래피",
     "translucency": "반투명",
     "fontDescription": "기본값은 시스템 글꼴입니다.",
-    "fontSmoothing": "글꼴 다듬기",
-    "fontSmoothingDescription": "macOS 고유 안티앨리어싱을 사용합니다.",
     "fontSystem": "시스템",
     "appearanceDescription": "즉시 적용됩니다.",
     "translucencyDescription": "시스템 반투명 재질을 창의 어디에 적용할지 선택합니다.",

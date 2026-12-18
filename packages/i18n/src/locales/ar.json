@@ -111,8 +111,6 @@
     "typographySection": "الخطوط والطباعة",
     "translucency": "الشفافية",
     "fontDescription": "يُستخدم خط النظام افتراضيًا.",
-    "fontSmoothing": "تنعيم الخط",
-    "fontSmoothingDescription": "استخدام تنعيم الحواف الأصلي في macOS.",
     "fontSystem": "النظام",
     "appearanceDescription": "يُطبّق فورًا.",
     "translucencyDescription": "اختر مقدار استخدام النافذة للخلفية الشفافة الخاصة بالنظام.",

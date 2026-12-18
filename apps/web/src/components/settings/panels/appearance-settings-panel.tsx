@@ -5,12 +5,11 @@ import { SettingsRow } from "@/components/settings/settings-row";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { AppearancePreviewPicker } from "@/components/appearance-preview-picker";
-import { Switch } from "@spiritagent/ui/switch";
 import { Toggle } from "@spiritagent/ui/toggle";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { isMacDesktopPlatform, isNativeTranslucencySupported } from "@/lib/desktop-shell";
+import { isNativeTranslucencySupported } from "@/lib/desktop-shell";
 import type { ReduceMotionPreference } from "@/lib/reduce-motion";
 import type { AppearancePreference } from "@/lib/appearance";
 import { cn } from "@spiritagent/ui/cn";
@@ -32,14 +31,9 @@ export function AppearanceSettingsPanel({
   onAppearanceChange,
   font,
   onFontChange,
-  fontSmoothing,
-  onFontSmoothingChange,
   settings,
   onSavePatch,
-}: Pick<
-  SettingsViewProps,
-  "font" | "onFontChange" | "fontSmoothing" | "onFontSmoothingChange" | "settings" | "onSavePatch"
-> & {
+}: Pick<SettingsViewProps, "font" | "onFontChange" | "settings" | "onSavePatch"> & {
   appearance: AppearancePreference;
   onAppearanceChange: (value: AppearancePreference) => void;
 }) {
@@ -147,22 +141,6 @@ export function AppearanceSettingsPanel({
               triggerClassName={appearanceSelectTriggerClassName}
             />
           </SettingsRow>
-          {/* macOS desktop only: iOS / iPadOS already use grayscale AA, so this CSS toggle is a no-op. */}
-          {isMacDesktopPlatform() ? (
-            <SettingsRow
-              label={t("settings.fontSmoothing")}
-              description={t("settings.fontSmoothingDescription")}
-              htmlFor="settings-font-smoothing"
-            >
-              <div className="flex justify-end">
-                <Switch
-                  id="settings-font-smoothing"
-                  checked={fontSmoothing}
-                  onCheckedChange={(value) => onFontSmoothingChange(value === true)}
-                />
-              </div>
-            </SettingsRow>
-          ) : null}
         </div>
       </div>
     </div>

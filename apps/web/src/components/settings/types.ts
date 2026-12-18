@@ -62,8 +62,6 @@ export type SettingsViewProps = {
   extensionSettingsId?: string | null;
   font: FontPreference;
   onFontChange: (value: FontPreference) => void;
-  fontSmoothing: boolean;
-  onFontSmoothingChange: (enabled: boolean) => void;
   settings: SettingsFormState;
   snapshot: DesktopSnapshot | null;
   providerCatalog: readonly ProviderContributionSummaryDto[];

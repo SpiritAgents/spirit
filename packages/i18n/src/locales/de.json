@@ -111,8 +111,6 @@
     "typographySection": "Typografie",
     "translucency": "Transluzenz",
     "fontDescription": "Standardmäßig die Systemschriftart.",
-    "fontSmoothing": "Schriftglättung",
-    "fontSmoothingDescription": "Natives macOS-Antialiasing verwenden.",
     "fontSystem": "System",
     "appearanceDescription": "Wird sofort übernommen.",
     "translucencyDescription": "Legen Sie fest, wo das Fenster das systemeigene durchscheinende Material verwendet.",

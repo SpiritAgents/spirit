@@ -32,8 +32,6 @@ export function SettingsView({
   extensionSettingsId = null,
   font,
   onFontChange,
-  fontSmoothing,
-  onFontSmoothingChange,
   settings,
   snapshot,
   providerCatalog,
@@ -215,8 +213,6 @@ export function SettingsView({
                 onAppearanceChange={onAppearanceChange}
                 font={font}
                 onFontChange={onFontChange}
-                fontSmoothing={fontSmoothing}
-                onFontSmoothingChange={onFontSmoothingChange}
                 settings={settings}
                 onSavePatch={onSavePatch}
               />

@@ -37,7 +37,6 @@ import { useDesktopKeyboardShortcuts } from "@/hooks/useDesktopKeyboardShortcuts
 import { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useDesktopShellEffects } from "@/hooks/useDesktopShellEffects";
 import { useFont } from "@/hooks/useFont";
-import { useFontSmoothing } from "@/hooks/useFontSmoothing";
 import { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
 import { useMessageRewind } from "@/hooks/useMessageRewind";
 import { useSubagentViewer } from "@/hooks/useSubagentViewer";
@@ -73,7 +72,6 @@ export default function App() {
   useAppearanceSetter();
   const composerLabels = useMemo(() => desktopComposerLabels(t), [t]);
   const { font, setFont } = useFont();
-  const { fontSmoothing, setFontSmoothing } = useFontSmoothing();
   const uiLayoutScale = useUiLayoutScale();
   const runtime = useDesktopRuntime();
   const snapshot = runtime.snapshot;
@@ -492,8 +490,6 @@ export default function App() {
                             sessionMutationBusy={sessionMutationBusy}
                             font={font}
                             onFontChange={setFont}
-                            fontSmoothing={fontSmoothing}
-                            onFontSmoothingChange={setFontSmoothing}
                             composerControlsRef={composerControlsRef}
                             conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
                             onMoveBackgroundShortcutTargetChange={

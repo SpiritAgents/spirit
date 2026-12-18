@@ -27,8 +27,6 @@ export interface AppSettingsSurfaceProps {
   surfaceNav: SurfaceNav;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
-  fontSmoothing: boolean;
-  onFontSmoothingChange: (next: boolean) => void;
   compactionDemo: ReturnType<typeof useCompactionUiDemo>;
   longConversationListDemo: ReturnType<typeof useLongConversationListDemo>;
   approvalPreviewDemo: ReturnType<typeof useApprovalPreviewDemo>;
@@ -44,8 +42,6 @@ export function AppSettingsSurface({
   surfaceNav,
   font,
   onFontChange,
-  fontSmoothing,
-  onFontSmoothingChange,
   compactionDemo,
   longConversationListDemo,
   approvalPreviewDemo,
@@ -67,8 +63,6 @@ export function AppSettingsSurface({
           extensionSettingsId={surfaceNav.extensionSettingsId}
           font={font}
           onFontChange={onFontChange}
-          fontSmoothing={fontSmoothing}
-          onFontSmoothingChange={onFontSmoothingChange}
           settings={runtime.settings}
           snapshot={snapshot}
           providerCatalog={runtime.providerCatalog}

@@ -111,8 +111,6 @@
     "typographySection": "Типографика",
     "translucency": "Полупрозрачность",
     "fontDescription": "По умолчанию — системный шрифт.",
-    "fontSmoothing": "Сглаживание шрифта",
-    "fontSmoothingDescription": "Использовать встроенное сглаживание macOS.",
     "fontSystem": "Системный",
     "appearanceDescription": "Применяется сразу.",
     "translucencyDescription": "Выберите, какая часть окна использует системный полупрозрачный материал.",

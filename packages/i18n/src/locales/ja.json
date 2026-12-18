@@ -111,8 +111,6 @@
     "typographySection": "タイポグラフィ",
     "translucency": "半透明",
     "fontDescription": "デフォルトはシステムフォントです。",
-    "fontSmoothing": "フォントスムージング",
-    "fontSmoothingDescription": "macOS ネイティブのアンチエイリアスを使用します。",
     "fontSystem": "システム",
     "appearanceDescription": "すぐに適用されます。",
     "translucencyDescription": "ウィンドウのどこまでシステム半透明素材を使うかを選びます。",

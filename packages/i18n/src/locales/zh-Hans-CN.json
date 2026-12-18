@@ -111,8 +111,6 @@
     "typographySection": "排版",
     "translucency": "半透明",
     "fontDescription": "默认系统字体。",
-    "fontSmoothing": "字体平滑",
-    "fontSmoothingDescription": "使用 macOS 原生抗锯齿。",
     "fontSystem": "跟随系统",
     "appearanceDescription": "立即生效。",
     "translucencyDescription": "选择窗口使用系统半透明材质的范围。",

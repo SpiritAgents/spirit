@@ -60,8 +60,6 @@ export interface AppMainFrameProps {
   sessionMutationBusy: boolean;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
-  fontSmoothing: boolean;
-  onFontSmoothingChange: (next: boolean) => void;
   composerControlsRef: MutableRefObject<FocusedPaneComposerControls | null>;
   conversationAbortShortcutTargetRef: MutableRefObject<ConversationAbortShortcutTarget>;
   onMoveBackgroundShortcutTargetChange: (target: MoveBackgroundShortcutTarget) => void;
@@ -129,8 +127,6 @@ export function AppMainFrame({
   sessionMutationBusy,
   font,
   onFontChange,
-  fontSmoothing,
-  onFontSmoothingChange,
   composerControlsRef,
   conversationAbortShortcutTargetRef,
   onMoveBackgroundShortcutTargetChange,
@@ -288,8 +284,6 @@ export function AppMainFrame({
                     surfaceNav={surfaceNav}
                     font={font}
                     onFontChange={onFontChange}
-                    fontSmoothing={fontSmoothing}
-                    onFontSmoothingChange={onFontSmoothingChange}
                     compactionDemo={compactionDemo}
                     longConversationListDemo={longConversationListDemo}
                     approvalPreviewDemo={approvalPreviewDemo}

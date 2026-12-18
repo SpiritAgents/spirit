@@ -111,8 +111,6 @@
     "typographySection": "Tipografia",
     "translucency": "Translucidez",
     "fontDescription": "Padrão: fonte do sistema.",
-    "fontSmoothing": "Suavização de Fonte",
-    "fontSmoothingDescription": "Usar o anti-aliasing nativo do macOS.",
     "fontSystem": "Sistema",
     "appearanceDescription": "Aplicado imediatamente.",
     "translucencyDescription": "Escolha quanto da janela usa o material translúcido do sistema.",

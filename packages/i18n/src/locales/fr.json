@@ -111,8 +111,6 @@
     "typographySection": "Typographie",
     "translucency": "Translucidité",
     "fontDescription": "Par défaut, la police système.",
-    "fontSmoothing": "Lissage des polices",
-    "fontSmoothingDescription": "Utiliser l'anticrénelage natif de macOS.",
     "fontSystem": "Système",
     "appearanceDescription": "Appliqué immédiatement.",
     "translucencyDescription": "Choisissez quelle partie de la fenêtre utilise le matériau translucide du système.",
