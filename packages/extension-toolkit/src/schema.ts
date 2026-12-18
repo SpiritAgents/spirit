@@ -1061,6 +1061,21 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
           },
         );
       }
+      if (isRecord(entry.builtinTools)) {
+        for (const [toolName, rawTool] of Object.entries(entry.builtinTools)) {
+          const toolPath = `${field}.builtinTools.${toolName}`;
+          if (!isRecord(rawTool) || !isRecord(rawTool.headline)) {
+            continue;
+          }
+          parseLocalizableText(rawTool.headline.default, `${toolPath}.headline.default`);
+          if (rawTool.headline.running !== undefined) {
+            parseLocalizableText(rawTool.headline.running, `${toolPath}.headline.running`);
+          }
+          if (rawTool.headline.succeeded !== undefined) {
+            parseLocalizableText(rawTool.headline.succeeded, `${toolPath}.headline.succeeded`);
+          }
+        }
+      }
     });
   }
   if (Array.isArray(value.settingsSchema)) {

@@ -527,4 +527,106 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       },
     ]);
   });
+
+  it("streams provider-typed extraTools as provider-tool events with live argumentsJson", async () => {
+    const ctx = createTestContext();
+    const requestBase = {
+      purpose: "agent" as const,
+      model: { name: "mock-1", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "search" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    };
+    const model = createMockModel(() => {}, [
+      { type: "tool-input-start", id: "call-gw-1", toolName: "web_search" },
+      { type: "tool-input-delta", id: "call-gw-1", delta: '{"query":"spir' },
+      { type: "tool-input-delta", id: "call-gw-1", delta: 'it release"}' },
+      { type: "tool-input-end", id: "call-gw-1" },
+      {
+        type: "tool-call",
+        toolCallId: "call-gw-1",
+        toolName: "web_search",
+        input: '{"query":"spirit release"}',
+        providerExecuted: true,
+        dynamic: true,
+      },
+      {
+        type: "tool-result",
+        toolCallId: "call-gw-1",
+        toolName: "web_search",
+        result: { results: [{ title: "Spirit" }] },
+        dynamic: true,
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "stop", raw: "end_turn" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        },
+      },
+    ]);
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const ev of streamAiSdkTurn({
+      ctx,
+      model,
+      request: requestBase,
+      extraTools: {
+        web_search: { type: "provider", id: "demo.web_search", args: {} } as never,
+      },
+    })) {
+      events.push(ev);
+    }
+
+    expect(events.some((ev) => ev.type === "tool-call-preview")).toBe(false);
+    const providerToolEvents = events.filter(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "provider-tool" }> =>
+        ev.type === "provider-tool",
+    );
+    expect(providerToolEvents).toEqual([
+      {
+        type: "provider-tool",
+        id: "call-gw-1",
+        name: "web_search",
+        phase: "start",
+      },
+      {
+        type: "provider-tool",
+        id: "call-gw-1",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"spir',
+      },
+      {
+        type: "provider-tool",
+        id: "call-gw-1",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"spirit release"}',
+      },
+      {
+        type: "provider-tool",
+        id: "call-gw-1",
+        name: "web_search",
+        phase: "start",
+        input: { query: "spirit release" },
+      },
+      {
+        type: "provider-tool",
+        id: "call-gw-1",
+        name: "web_search",
+        phase: "done",
+        input: { query: "spirit release" },
+        output: { results: [{ title: "Spirit" }] },
+        expandable: true,
+      },
+    ]);
+    const finish = events.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    expect(finish?.result.assistant.toolCalls).toBeUndefined();
+  });
 });

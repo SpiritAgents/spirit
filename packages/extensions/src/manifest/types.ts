@@ -10,6 +10,7 @@ import type {
   ConnectFormFieldKind,
   ConnectFormVisibleWhen,
   JsonPrimitive,
+  ProviderBuiltinToolDeclaration,
   ProviderConfigSchema,
   ProviderCredentialSlotDeclaration,
   ProviderImplementation,
@@ -136,6 +137,7 @@ export interface HostExtensionProviderContribution {
   credentialSlots: ProviderCredentialSlotDeclaration[];
   configSchema?: ProviderConfigSchema;
   connectForm: HostExtensionConnectForm;
+  builtinTools?: Record<string, ProviderBuiltinToolDeclaration>;
   authorization?: string;
   setupView?: string;
   catalogTtl?: string | number;

@@ -436,3 +436,122 @@ test("contributes.providers rejects malformed configSchema properties and requir
     );
   }
 });
+
+test("contributes.providers parses and localizes builtinTools across all declared locales", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const messages = {
+    "en-US": {
+      metadata: { displayName: "Demo", description: "Demo.", keyword: "demo" },
+      provider: {
+        displayName: "Demo AI",
+        tools: {
+          webSearch: {
+            default: "Search",
+            running: "Searching",
+            succeeded: "Searched",
+          },
+        },
+      },
+    },
+    "zh-Hans-CN": {
+      metadata: { displayName: "演示", description: "演示。", keyword: "演示" },
+      provider: {
+        displayName: "演示 AI",
+        tools: {
+          webSearch: {
+            default: "搜索",
+            running: "搜索",
+            succeeded: "搜索",
+          },
+        },
+      },
+    },
+  };
+
+  const validDir = path.join(preparedRoot, "builtin-tools-provider");
+  await writePreparedExtension(validDir, {
+    name: "builtin-tools-provider",
+    messages,
+    manifest: {
+      supportedHosts: ["cli", "desktop"],
+      requestedCapabilities: ["provider"],
+      contributes: {
+        providers: [
+          {
+            id: "demo-ai",
+            displayName: { message: "provider.displayName" },
+            icon: { type: "file", path: "icon.svg" },
+            capabilities: ["chat"],
+            models: { catalog: false, manual: true },
+            credentialSlots: [],
+            configSchema: { type: "object", properties: {}, additionalProperties: false },
+            connectForm: { fields: [] },
+            builtinTools: {
+              web_search: {
+                headline: {
+                  default: { message: "provider.tools.webSearch.default" },
+                  running: { message: "provider.tools.webSearch.running" },
+                  succeeded: { message: "provider.tools.webSearch.succeeded" },
+                },
+                detailArguments: ["query", "queries.0"],
+                matchPrefix: true,
+              },
+            },
+          },
+        ],
+      },
+    },
+    files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+  });
+
+  const installed = await installPreparedExtensionDirectory(
+    { spiritDataDir },
+    { preparedDirectoryPath: validDir },
+  );
+  const builtinTool = installed.manifest.contributes?.providers?.[0]?.builtinTools?.web_search;
+  assert.deepEqual(builtinTool, {
+    headlines: {
+      "en-US": { default: "Search", running: "Searching", succeeded: "Searched" },
+      "zh-Hans-CN": { default: "搜索" },
+    },
+    detailArguments: ["query", "queries.0"],
+    matchPrefix: true,
+  });
+
+  const invalidDir = path.join(preparedRoot, "invalid-builtin-tools-provider");
+  await writePreparedExtension(invalidDir, {
+    name: "invalid-builtin-tools-provider",
+    messages,
+    manifest: {
+      supportedHosts: ["cli", "desktop"],
+      requestedCapabilities: ["provider"],
+      contributes: {
+        providers: [
+          {
+            id: "demo-ai",
+            displayName: { message: "provider.displayName" },
+            icon: { type: "file", path: "icon.svg" },
+            capabilities: ["chat"],
+            models: { catalog: false, manual: true },
+            credentialSlots: [],
+            configSchema: { type: "object", properties: {}, additionalProperties: false },
+            connectForm: { fields: [] },
+            builtinTools: {
+              web_search: {
+                headline: {
+                  default: { message: "provider.tools.webSearch.default" },
+                },
+                detailArguments: ["bad path!"],
+              },
+            },
+          },
+        ],
+      },
+    },
+    files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+  });
+  await assert.rejects(
+    installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: invalidDir }),
+    /detailArguments/,
+  );
+});

@@ -28,10 +28,13 @@ import {
   type ConnectFormVisibleWhen,
   type JsonPrimitive,
   type JsonValue,
+  type LocalizedToolCardHeadlines,
+  type ProviderBuiltinToolDeclaration,
   type ProviderConfigSchema,
   type ProviderConfigSchemaProperty,
   type ProviderCredentialSlotDeclaration,
   type ProviderManifestCapability,
+  type ToolCardHeadlineCopy,
 } from "@spiritagent/provider";
 
 import { localizeExtensionText } from "../localization.js";
@@ -85,6 +88,7 @@ interface HostExtensionManifestParseOptions {
 }
 
 type ExtensionLocalizedField = (value: unknown, fieldName: string) => string;
+type ExtensionAllLocalesField = (value: unknown, fieldName: string) => Record<string, string>;
 
 export function normalizeArchivePath(filePath: string): string {
   return filePath.replace(/\\/gu, "/").replace(/^\.\//u, "");
@@ -231,6 +235,18 @@ async function parseExtensionManifestFields(
 ): Promise<HostExtensionManifest> {
   const text = (value: unknown, fieldName: string): string =>
     localizeExtensionText(dump, parseLocalizableText(value, fieldName), locale);
+  const allLocaleTexts: ExtensionAllLocalesField = (
+    value: unknown,
+    fieldName: string,
+  ): Record<string, string> => {
+    const reference = parseLocalizableText(value, fieldName);
+    const locales = new Set<string>([dump.defaultLocale, ...Object.keys(dump.messages ?? {})]);
+    const resolved: Record<string, string> = {};
+    for (const targetLocale of locales) {
+      resolved[targetLocale] = localizeExtensionText(dump, reference, targetLocale);
+    }
+    return resolved;
+  };
   const activationEvents = optionalActivationEventsField(
     dump.manifest.activationEvents,
     "manifest.activationEvents",
@@ -252,6 +268,7 @@ async function parseExtensionManifestFields(
     options,
     "manifest.contributes",
     text,
+    allLocaleTexts,
   );
   const settingsSchema = optionalSettingsSchemaField(
     dump.manifest.settingsSchema,
@@ -430,6 +447,7 @@ async function optionalContributionSetField(
   options: HostExtensionManifestParseOptions,
   fieldPrefix: string,
   text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
 ): Promise<HostExtensionContributionSet | undefined> {
   if (value === undefined) {
     return undefined;
@@ -445,7 +463,12 @@ async function optionalContributionSetField(
   );
   const ui = optionalDesktopContributionSetField(value.ui, `${fieldPrefix}.ui`, text);
   const cli = await optionalCliContributionSetField(value.cli, options, `${fieldPrefix}.cli`);
-  const providers = optionalProvidersField(value.providers, `${fieldPrefix}.providers`, text);
+  const providers = optionalProvidersField(
+    value.providers,
+    `${fieldPrefix}.providers`,
+    text,
+    allLocaleTexts,
+  );
   const mcp =
     value.mcp === undefined
       ? []
@@ -714,6 +737,7 @@ function optionalProvidersField(
   value: unknown,
   fieldPrefix: string,
   text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
 ): HostExtensionProviderContribution[] {
   if (value === undefined || value === null) {
     return [];
@@ -722,7 +746,7 @@ function optionalProvidersField(
     throw new Error(`Extension field ${fieldPrefix} must be an array.`);
   }
   const providers = value.map((entry, index) =>
-    parseProviderContribution(entry, `${fieldPrefix}[${index}]`, text),
+    parseProviderContribution(entry, `${fieldPrefix}[${index}]`, text, allLocaleTexts),
   );
   if (new Set(providers.map((entry) => entry.id)).size !== providers.length) {
     throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
@@ -730,10 +754,99 @@ function optionalProvidersField(
   return providers;
 }
 
+const PROVIDER_BUILTIN_TOOL_PATH_PATTERN = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/u;
+
+function parseProviderBuiltinTools(
+  value: unknown,
+  fieldPrefix: string,
+  allLocaleTexts: ExtensionAllLocalesField,
+): Record<string, ProviderBuiltinToolDeclaration> | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an object.`);
+  }
+  const result: Record<string, ProviderBuiltinToolDeclaration> = {};
+  let count = 0;
+  for (const [toolName, rawEntry] of Object.entries(value)) {
+    const trimmedName = toolName.trim();
+    if (!trimmedName || !EXTENSION_SECRET_SLOT_KEY_PATTERN.test(trimmedName)) {
+      throw new Error(`Extension field ${fieldPrefix} has invalid tool name: ${toolName}`);
+    }
+    const entryField = `${fieldPrefix}.${trimmedName}`;
+    if (!isRecord(rawEntry)) {
+      throw new Error(`Extension field ${entryField} must be an object.`);
+    }
+    if (!isRecord(rawEntry.headline)) {
+      throw new Error(`Extension field ${entryField}.headline must be an object.`);
+    }
+    const defaultByLocale = allLocaleTexts(
+      rawEntry.headline.default,
+      `${entryField}.headline.default`,
+    );
+    const runningByLocale =
+      rawEntry.headline.running === undefined
+        ? undefined
+        : allLocaleTexts(rawEntry.headline.running, `${entryField}.headline.running`);
+    const succeededByLocale =
+      rawEntry.headline.succeeded === undefined
+        ? undefined
+        : allLocaleTexts(rawEntry.headline.succeeded, `${entryField}.headline.succeeded`);
+
+    const headlines: LocalizedToolCardHeadlines = {};
+    for (const [loc, defaultText] of Object.entries(defaultByLocale)) {
+      const base = defaultText.trim();
+      if (!base) {
+        throw new Error(
+          `Extension field ${entryField}.headline.default must be non-empty for locale ${loc}.`,
+        );
+      }
+      const running = runningByLocale?.[loc]?.trim();
+      const succeeded = succeededByLocale?.[loc]?.trim();
+      const copy: ToolCardHeadlineCopy = {
+        default: base,
+        ...(running && running !== base ? { running } : {}),
+        ...(succeeded && succeeded !== base ? { succeeded } : {}),
+      };
+      headlines[loc] = copy;
+    }
+
+    let detailArguments: string[] | undefined;
+    if (rawEntry.detailArguments !== undefined) {
+      if (!Array.isArray(rawEntry.detailArguments)) {
+        throw new Error(`Extension field ${entryField}.detailArguments must be an array.`);
+      }
+      detailArguments = rawEntry.detailArguments.map((item, idx) => {
+        const pathValue = stringField(item, `${entryField}.detailArguments[${idx}]`);
+        if (!PROVIDER_BUILTIN_TOOL_PATH_PATTERN.test(pathValue)) {
+          throw new Error(
+            `Extension field ${entryField}.detailArguments[${idx}] is invalid: ${pathValue}`,
+          );
+        }
+        return pathValue;
+      });
+    }
+
+    if (rawEntry.matchPrefix !== undefined && typeof rawEntry.matchPrefix !== "boolean") {
+      throw new Error(`Extension field ${entryField}.matchPrefix must be a boolean.`);
+    }
+
+    result[trimmedName] = {
+      headlines,
+      ...(detailArguments && detailArguments.length > 0 ? { detailArguments } : {}),
+      ...(rawEntry.matchPrefix === true ? { matchPrefix: true } : {}),
+    };
+    count += 1;
+  }
+  return count > 0 ? result : undefined;
+}
+
 function parseProviderContribution(
   value: unknown,
   field: string,
   text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
 ): HostExtensionProviderContribution {
   if (!isRecord(value)) {
     throw new Error(`Extension field ${field} must be an object.`);
@@ -786,6 +899,11 @@ function parseProviderContribution(
       : undefined;
 
   const connectForm = parseProviderConnectForm(value.connectForm, `${field}.connectForm`, text);
+  const builtinTools = parseProviderBuiltinTools(
+    value.builtinTools,
+    `${field}.builtinTools`,
+    allLocaleTexts,
+  );
   const authorization = optionalStringField(value.authorization);
   const setupView = optionalStringField(value.setupView);
   const catalogTtl = parseCatalogTtlField(value.catalogTtl, `${field}.catalogTtl`);
@@ -800,6 +918,7 @@ function parseProviderContribution(
     credentialSlots,
     ...(configSchema ? { configSchema } : {}),
     connectForm,
+    ...(builtinTools ? { builtinTools } : {}),
     ...(authorization ? { authorization } : {}),
     ...(setupView ? { setupView } : {}),
     ...(catalogTtl !== undefined ? { catalogTtl } : {}),

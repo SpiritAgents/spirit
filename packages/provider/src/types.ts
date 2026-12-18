@@ -1,3 +1,5 @@
+import type { LocalizedToolCardHeadlines } from "./tool-card.js";
+
 export type JsonPrimitive = string | number | boolean | null;
 
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
@@ -70,6 +72,8 @@ export interface ProviderToolPart {
   id: string;
   name: string;
   label?: string;
+  headlines?: LocalizedToolCardHeadlines;
+  detail?: string;
   status: "done" | "error";
   input?: JsonValue;
   output?: JsonValue;
@@ -174,6 +178,9 @@ export interface ProviderBuiltinToolEvent {
   id: string;
   name: string;
   label?: string;
+  headlines?: LocalizedToolCardHeadlines;
+  detail?: string;
+  argumentsJson?: string;
   phase: "start" | "done" | "error";
   input?: JsonValue;
   output?: JsonValue;

@@ -108,6 +108,9 @@ function isLocalizedPath(path: string[]): boolean {
     /^contributes\.providers\.\d+\.connectForm\.fields\.\d+\.options\.\d+\.(label|description)$/.test(
       value,
     ) ||
+    /^contributes\.providers\.\d+\.builtinTools\.[^.]+\.headline\.(default|running|succeeded)$/.test(
+      value,
+    ) ||
     /^settingsSchema\.\d+\.(title|description|placeholder)$/.test(value) ||
     /^settingsSchema\.\d+\.options\.\d+\.(label|description)$/.test(value)
   );

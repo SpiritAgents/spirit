@@ -5,3 +5,4 @@ export * from "./error.js";
 export * from "./contract.js";
 export * from "./provider-tool-replay.js";
 export * from "./mcp-contract.js";
+export * from "./tool-card.js";

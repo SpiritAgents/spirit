@@ -182,6 +182,7 @@ interface StreamTurnState {
   textBuffer: string;
   reasoningBuffer: string;
   toolPreviewBuffers: Map<string, { toolName: string; argsJson: string }>;
+  providerToolInputBuffers: Map<string, { toolName: string; argsJson: string }>;
   toolCalls: ProviderToolCall[];
   toolCallMetadata: Map<string, unknown>;
   seenToolCallIds: Set<string>;
@@ -194,6 +195,7 @@ interface StreamTurnState {
 
 interface StreamPartContext {
   hostToolNames: ReadonlySet<string>;
+  providerToolNames: ReadonlySet<string>;
   signal: AbortSignal;
   nonRetryableCodes?: ReadonlySet<string>;
   defaultErrorMessage?: string;
@@ -210,6 +212,7 @@ function createStreamTurnState(): StreamTurnState {
     textBuffer: "",
     reasoningBuffer: "",
     toolPreviewBuffers: new Map(),
+    providerToolInputBuffers: new Map(),
     toolCalls: [],
     toolCallMetadata: new Map(),
     seenToolCallIds: new Set(),
@@ -253,6 +256,17 @@ function classifyTurnError(error: unknown, ctx: StreamPartContext): ProviderErro
   });
 }
 
+function isProviderBuiltinTool(
+  toolName: string,
+  providerExecuted: unknown,
+  ctx: StreamPartContext,
+): boolean {
+  if (ctx.hostToolNames.has(toolName)) {
+    return false;
+  }
+  return providerExecuted === true || ctx.providerToolNames.has(toolName);
+}
+
 function handleToolInputStart(
   part: Record<string, unknown>,
   state: StreamTurnState,
@@ -263,8 +277,8 @@ function handleToolInputStart(
   if (!id || !toolName) {
     return {};
   }
-  const isBuiltin = !ctx.hostToolNames.has(toolName) && part.providerExecuted === true;
-  if (isBuiltin) {
+  if (isProviderBuiltinTool(toolName, part.providerExecuted, ctx)) {
+    state.providerToolInputBuffers.set(id, { toolName, argsJson: "" });
     const label = ctx.providerBuiltinToolLabel?.(toolName);
     return {
       event: {
@@ -291,11 +305,30 @@ function handleToolInputStart(
 function handleToolInputDelta(
   part: Record<string, unknown>,
   state: StreamTurnState,
+  ctx: StreamPartContext,
 ): StreamPartOutcome {
   const id = String(part.id ?? part.toolCallId ?? "");
   const delta = String(part.delta ?? part.argsTextDelta ?? "");
+  if (!id || delta.length === 0) {
+    return {};
+  }
+  const providerExisting = state.providerToolInputBuffers.get(id);
+  if (providerExisting) {
+    providerExisting.argsJson += delta;
+    const label = ctx.providerBuiltinToolLabel?.(providerExisting.toolName);
+    return {
+      event: {
+        type: "provider-tool",
+        id,
+        name: providerExisting.toolName,
+        ...(label ? { label } : {}),
+        phase: "start",
+        argumentsJson: providerExisting.argsJson,
+      },
+    };
+  }
   const existing = state.toolPreviewBuffers.get(id);
-  if (!existing || delta.length === 0) {
+  if (!existing) {
     return {};
   }
   existing.argsJson += delta;
@@ -315,6 +348,9 @@ function handleToolInputEnd(
   state: StreamTurnState,
 ): StreamPartOutcome {
   const id = String(part.id ?? part.toolCallId ?? "");
+  if (state.providerToolInputBuffers.has(id)) {
+    return {};
+  }
   const existing = state.toolPreviewBuffers.get(id);
   if (!existing) {
     return {};
@@ -344,6 +380,7 @@ function handleToolCallPart(
   const isBuiltin = !ctx.hostToolNames.has(toolName) && part.providerExecuted === true;
   if (isBuiltin) {
     state.toolPreviewBuffers.delete(toolCallId);
+    state.providerToolInputBuffers.delete(toolCallId);
     const label = ctx.providerBuiltinToolLabel?.(toolName);
     state.providerToolParts.set(toolCallId, {
       type: "provider-tool",
@@ -369,7 +406,10 @@ function handleToolCallPart(
     if (part.providerMetadata !== undefined) {
       state.toolCallMetadata.set(toolCallId, part.providerMetadata);
     }
-    const rawArgs = state.toolPreviewBuffers.get(toolCallId)?.argsJson;
+    const rawArgs =
+      state.toolPreviewBuffers.get(toolCallId)?.argsJson ??
+      state.providerToolInputBuffers.get(toolCallId)?.argsJson;
+    state.providerToolInputBuffers.delete(toolCallId);
     state.toolCalls.push({
       id: toolCallId,
       name: toolName,
@@ -406,6 +446,7 @@ function handleToolResultPart(
   if (!isProviderToolOutcomePart(part, toolCallId, toolName, state, ctx)) {
     return {};
   }
+  state.providerToolInputBuffers.delete(toolCallId);
   const label = ctx.providerBuiltinToolLabel?.(toolName);
   const output = toJsonValue(part.output ?? part.result);
   const prev = state.providerToolParts.get(toolCallId);
@@ -444,6 +485,7 @@ function handleToolErrorPart(
   if (!isProviderToolOutcomePart(part, toolCallId, toolName, state, ctx)) {
     return {};
   }
+  state.providerToolInputBuffers.delete(toolCallId);
   const label = ctx.providerBuiltinToolLabel?.(toolName);
   const errOutput = toJsonValue(part.error ?? "Provider tool failed");
   const prev = state.providerToolParts.get(toolCallId);
@@ -493,7 +535,7 @@ function processStreamPart(
     case "tool-input-start":
       return handleToolInputStart(part, state, ctx);
     case "tool-input-delta":
-      return handleToolInputDelta(part, state);
+      return handleToolInputDelta(part, state, ctx);
     case "tool-input-end":
       return handleToolInputEnd(part, state);
     case "tool-call":
@@ -605,8 +647,14 @@ export async function* streamAiSdkTurn(
   options: StreamAiSdkTurnOptions,
 ): AsyncIterable<ProviderStreamEvent> {
   const { ctx, request } = options;
+  const providerToolNames = new Set(
+    Object.entries(options.extraTools ?? {})
+      .filter(([, def]) => (def as { type?: unknown } | undefined)?.type === "provider")
+      .map(([name]) => name),
+  );
   const partCtx: StreamPartContext = {
     hostToolNames: new Set(request.tools.map((t) => t.name)),
+    providerToolNames,
     signal: request.signal,
     ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
     ...(options.defaultErrorMessage ? { defaultErrorMessage: options.defaultErrorMessage } : {}),
