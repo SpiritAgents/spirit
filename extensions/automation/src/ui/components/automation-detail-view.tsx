@@ -227,7 +227,7 @@ export function AutomationDetailView({
 
           <AutomationDetailTabs activeTab={activeTab} onTabChange={setActiveTab}>
             {activeTab === "history" ? (
-              <div className={cn("flex min-h-0 flex-1", loading && "opacity-70")}>
+              <div className={cn("flex min-h-0 flex-1 flex-col", loading && "opacity-70")}>
                 <AutomationHistoryTable runs={detail?.runs ?? []} onOpenSession={onOpenSession} />
               </div>
             ) : null}
