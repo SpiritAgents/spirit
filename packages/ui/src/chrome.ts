@@ -105,13 +105,15 @@ export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
 
 export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "py-[3px] ps-1 pe-1.5";
 
-export const DESKTOP_OVERLAY_LIST_GROUP_LABEL =
-  "px-2 py-1.5 text-[11px] font-normal tracking-wide rtl:tracking-normal text-muted-foreground";
+const DESKTOP_OVERLAY_LIST_LABEL_BASE =
+  "px-2 text-[11px] font-normal tracking-wide rtl:tracking-normal text-muted-foreground";
+
+export const DESKTOP_OVERLAY_LIST_GROUP_LABEL = cn(DESKTOP_OVERLAY_LIST_LABEL_BASE, "pt-1.5 pb-1");
 
 export const DESKTOP_GHOST_SELECT_TRIGGER =
   "min-h-0 w-auto rounded-full border-0 bg-transparent px-2 py-0 text-xs shadow-none hover:border-transparent [&_span]:justify-end [&_svg]:size-3";
 
-export const DESKTOP_OVERLAY_LIST_DETAIL_LABEL = DESKTOP_OVERLAY_LIST_GROUP_LABEL;
+export const DESKTOP_OVERLAY_LIST_DETAIL_LABEL = cn(DESKTOP_OVERLAY_LIST_LABEL_BASE, "py-1.5");
 
 export const DESKTOP_OVERLAY_LIST_ITEM = "px-2 py-[7px]";
 
