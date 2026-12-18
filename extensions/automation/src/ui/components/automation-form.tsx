@@ -300,37 +300,19 @@ export function AutomationForm(props: AutomationFormProps) {
     </div>
   );
 
-  if (props.definition) {
-    return (
-      <div className="flex flex-col gap-4">
-        {fields}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {controls}
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0"
-            disabled={!canSubmit}
-            onClick={() => void handleSubmit()}
-          >
-            {t("common.save")}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 pt-6 pb-4">{fields}</div>
       <DialogFooter layout="split" inset>
         {controls}
         <DialogFooterActions>
-          <Button type="button" variant="outline" onClick={props.onCancel} disabled={submitting}>
-            {t("common.cancel")}
-          </Button>
+          {!props.definition ? (
+            <Button type="button" variant="outline" onClick={props.onCancel} disabled={submitting}>
+              {t("common.cancel")}
+            </Button>
+          ) : null}
           <Button type="button" disabled={!canSubmit} onClick={() => void handleSubmit()}>
-            {t("common.create")}
+            {props.definition ? t("common.save") : t("common.create")}
           </Button>
         </DialogFooterActions>
       </DialogFooter>

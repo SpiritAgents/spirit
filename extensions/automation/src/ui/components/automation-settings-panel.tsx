@@ -23,7 +23,7 @@ export function AutomationSettingsPanel({
   const [revision, setRevision] = useState(0);
 
   return (
-    <div className="rounded-lg border border-border/40 bg-background/60 p-4">
+    <div className="min-h-0 overflow-y-auto rounded-xl border border-border/40 bg-background/60">
       {definition?.id === automationId ? (
         <AutomationForm
           key={`${automationId}:${revision}`}
@@ -35,7 +35,7 @@ export function AutomationSettingsPanel({
           }}
         />
       ) : (
-        <p className="py-8 text-sm text-muted-foreground">{t("common.loading")}</p>
+        <p className="px-6 py-12 text-sm text-muted-foreground">{t("common.loading")}</p>
       )}
     </div>
   );
