@@ -1602,7 +1602,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
-  extensions/providers/hugging-face:
+  extensions/providers/hugging-face-provider:
     dependencies:
       '@ai-sdk/huggingface':
         specifier: 2.0.67
@@ -2676,7 +2676,7 @@ importers:
         version: link:../../extensions/providers/groq
       '@spiritagent/provider-hugging-face':
         specifier: workspace:*
-        version: link:../../extensions/providers/hugging-face
+        version: link:../../extensions/providers/hugging-face-provider
       '@spiritagent/provider-kimi-code':
         specifier: workspace:*
         version: link:../../extensions/providers/kimi-code

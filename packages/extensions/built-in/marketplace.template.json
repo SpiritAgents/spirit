@@ -153,9 +153,9 @@
       "defaultInstalled": true
     },
     {
-      "name": "hugging-face",
-      "source": "./extensions/hugging-face",
-      "icon": "./extensions/hugging-face/icon.svg",
+      "name": "hugging-face-provider",
+      "source": "./extensions/hugging-face-provider",
+      "icon": "./extensions/hugging-face-provider/icon.svg",
       "defaultInstalled": true
     },
     {

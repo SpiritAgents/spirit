@@ -33,7 +33,13 @@ async function exists(targetPath) {
 async function resolveBuiltInSourceDir(name) {
   const featurePath = path.join(extensionProjectsRoot, name, "dist/extension");
   const providerPath = path.join(providerProjectsRoot, name, "dist/extension");
-  const [hasFeature, hasProvider] = await Promise.all([exists(featurePath), exists(providerPath)]);
+  // A moved or removed project can leave an ignored dist/extension behind.
+  const [hasFeature, hasProvider] = await Promise.all(
+    [featurePath, providerPath].map(
+      async (dir) =>
+        (await exists(path.resolve(dir, "../../spirit-extension.json"))) && (await exists(dir)),
+    ),
+  );
   if (hasFeature && hasProvider) {
     throw new Error(
       `Built-in extension name collision: "${name}" exists in both extensions/ and extensions/providers/.`,

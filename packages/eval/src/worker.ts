@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { isBackgroundTaskTerminal } from "@spiritagent/agent-core";
@@ -11,7 +11,7 @@ import {
 import { validateSpiritConfig } from "@spiritagent/config/schema";
 import { createServerRuntime } from "@spiritagent/server/runtime-factory";
 
-import { computeRoundCostUsd, resolveModelSpec } from "./models.js";
+import { computeRoundCostUsd, resolveEvalProvider, resolveModelSpec } from "./models.js";
 import { writeEvalSandboxProfile } from "./sandbox.js";
 import { buildMcpConfigForScenario, EVAL_SCENARIOS } from "./scenarios/index.js";
 import type {
@@ -117,17 +117,23 @@ async function main(): Promise<void> {
 
   const effectiveModelName = modelSpec.modelName ?? modelSpec.id;
   const providerId = args.dryRun ? "eval-dry-run" : modelSpec.providerId;
+  const provider = args.dryRun ? undefined : resolveEvalProvider(resolvedRepoRoot, providerId);
+  if (!args.dryRun && !provider) {
+    throw new Error(`No built-in extension contributes provider "${providerId}".`);
+  }
   const providerToolsEnabled = Boolean(args.enableProviderTools || scenario.enableProviderTools);
-  const providerToolConfig = args.dryRun
-    ? {}
-    : await resolveProviderToolConfig(resolvedRepoRoot, providerId, providerToolsEnabled);
+  const providerToolConfig = resolveProviderToolConfig(
+    provider?.configProperties,
+    providerId,
+    providerToolsEnabled,
+  );
   const effectiveProviderToolsEnabled =
     providerToolConfig.webSearchEnabled === true ||
     providerToolConfig.perplexitySearchEnabled === true
       ? true
       : providerToolsEnabled;
 
-  const providerConfig = args.dryRun
+  const providerConfig = !provider
     ? {
         id: providerId,
         extensionId: "built-in/custom",
@@ -149,7 +155,7 @@ async function main(): Promise<void> {
       }
     : {
         id: providerId,
-        extensionId: `built-in/${providerId}`,
+        extensionId: provider.extensionId,
         provider: providerId,
         config: {
           ...(args.site ? { site: args.site } : {}),
@@ -491,40 +497,11 @@ async function main(): Promise<void> {
  * Always honor `providerToolsEnabled` explicitly so manifest defaults (such as Perplexity search)
  * never turn external search on during isolated default-matrix runs.
  */
-async function resolveProviderToolConfig(
-  repoRoot: string,
+function resolveProviderToolConfig(
+  properties: Record<string, unknown> | undefined,
   providerId: string,
   providerToolsEnabled: boolean,
-): Promise<Record<string, boolean>> {
-  const manifestPath = path.join(
-    repoRoot,
-    "extensions",
-    "providers",
-    providerId,
-    "spirit-extension.json",
-  );
-  let manifest: {
-    manifest?: {
-      contributes?: {
-        providers?: Array<{
-          id?: string;
-          configSchema?: {
-            properties?: Record<string, { default?: unknown }>;
-          };
-        }>;
-      };
-    };
-  };
-  try {
-    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as typeof manifest;
-  } catch {
-    return {};
-  }
-  const providers = manifest.manifest?.contributes?.providers;
-  const entry = Array.isArray(providers)
-    ? providers.find((item) => item.id === providerId)
-    : undefined;
-  const properties = entry?.configSchema?.properties;
+): Record<string, boolean> {
   if (!properties || typeof properties !== "object") {
     return {};
   }

@@ -126,10 +126,20 @@ function listBuiltInProviderIds(repoRoot) {
   if (!existsSync(builtInProvidersRoot)) {
     return [];
   }
-  return readdirSync(builtInProvidersRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-    .map((entry) => entry.name)
-    .sort();
+  const ids = new Set();
+  for (const entry of readdirSync(builtInProvidersRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const dir = join(builtInProvidersRoot, entry.name);
+    const declarationPath = join(dir, "spirit-extension.json");
+    // Renamed packages can leave untracked build output behind.
+    if (!existsSync(declarationPath) && !existsSync(join(dir, "package.json"))) continue;
+    const declaration = JSON.parse(readFileSync(declarationPath, "utf8"));
+    ids.add(declaration.name);
+    for (const provider of declaration.manifest.contributes.providers) {
+      ids.add(provider.id);
+    }
+  }
+  return [...ids].sort();
 }
 
 function collectSourceFiles(rootDir) {
@@ -299,6 +309,6 @@ if (isExecutedDirectly()) {
     process.exit(1);
   }
   console.log(
-    `check-no-vendor-runtime: clean (${result.packageCount} packages, ${result.scannedFiles} source files, ${result.providerIdCount} built-in provider ids checked).`,
+    `check-no-vendor-runtime: clean (${result.packageCount} packages, ${result.scannedFiles} source files, ${result.providerIdCount} built-in extension and provider IDs checked).`,
   );
 }
