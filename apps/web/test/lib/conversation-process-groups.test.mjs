@@ -83,29 +83,79 @@ test("isProcessEligibleMetaMessage accepts tools and standalone thinking", () =>
   );
 });
 
-test("buildConversationRenderItems keeps unsealed meta rows exposed at turn end", () => {
-  const messages = [
-    { id: 1, role: "user", content: "hi", pending: false },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      pending: true,
-      aux: { thinking: "plan" },
-    },
-    {
-      id: 3,
-      role: "assistant",
-      content: "",
-      pending: true,
-      tool: { toolName: "read_file", phase: "running", headline: "Viewing", detailLines: [] },
-    },
+test("live function tools group in timeline order from the first preview through body text", () => {
+  const start = [
+    { id: 1, role: "user", content: "Explore", pending: false },
+    { id: 2, role: "assistant", content: "", pending: true, aux: { thinking: "plan" } },
   ];
-  const items = buildConversationRenderItems(messages, scopeKey);
-  assert.deepEqual(
-    items.map((item) => item.kind),
-    ["message", "message", "message"],
+  const initial = buildConversationRenderItems(start, scopeKey, { isBusy: true });
+  assert.deepEqual(initial[1], { kind: "message", messageIndex: 1 });
+
+  const beforeTools = [start[0], { ...start[1], pending: false }];
+  const preview = buildConversationRenderItems(
+    [...beforeTools, toolMessage(3, { toolName: "web_search", phase: "preview" })],
+    scopeKey,
   );
+  assert.equal(preview[1].kind, "process-group");
+  assert.equal(preview[1].running, true);
+  assert.deepEqual(preview[1].messageIndices, [1, 2]);
+
+  const functions = [
+    ...beforeTools,
+    toolMessage(3, { toolName: "web_search" }),
+    toolMessage(4, { toolName: "lookup", phase: "running" }),
+  ];
+  const items = buildConversationRenderItems(functions, scopeKey);
+  assert.equal(items.length, 2);
+  assert.equal(items[1].groupId, preview[1].groupId);
+  assert.deepEqual(items[1].messageIndices, [1, 2, 3]);
+  assert.equal(items[1].toolCounts.explore, 1);
+  assert.equal(items[1].toolCounts.other, 1);
+
+  const mixed = [
+    ...functions.slice(0, -1),
+    toolMessage(4, { toolName: "lookup" }),
+    toolMessage(5, { toolName: "execute", toolCallId: "exec" }),
+    toolMessage(6, { toolName: "shell", parentToolCallId: "exec" }),
+    toolMessage(7, { toolName: "web_search" }),
+  ];
+  const waiting = buildConversationRenderItems(mixed, scopeKey, { isBusy: true });
+  assert.equal(waiting[1].groupId, preview[1].groupId);
+  assert.deepEqual(waiting[1].messageIndices, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(waiting[1].elidedMessageIndices, [4]);
+  assert.equal(waiting[1].awaitingModel, true);
+  assert.equal(waiting[1].running, undefined);
+
+  const answered = buildConversationRenderItems(
+    [...mixed, { id: 8, role: "assistant", content: "Here", pending: true }],
+    scopeKey,
+    { isBusy: true },
+  );
+  assert.equal(answered[1].groupId, preview[1].groupId);
+  assert.equal(answered[1].sealed, true);
+  assert.equal(answered[1].awaitingModel, undefined);
+  assert.deepEqual(answered[2], { kind: "message", messageIndex: 7 });
+});
+
+test("only the active tail group waits for model output across queued prompts and standalone cards", () => {
+  const tools = [
+    toolMessage(1, { toolName: "read_file" }),
+    toolMessage(2, { toolName: "subagent" }),
+    toolMessage(3, { toolName: "edit_file" }),
+  ];
+  const queued = { id: 4, role: "user", content: "Next", pending: false, queued: true };
+  const live = buildConversationRenderItems([...tools, queued], scopeKey, { isBusy: true });
+  assert.equal(live[0].awaitingModel, undefined);
+  assert.equal(live[2].awaitingModel, true);
+  assert.equal(buildConversationRenderItems(tools, scopeKey)[2].awaitingModel, undefined);
+
+  const compacting = buildConversationRenderItems(
+    [...tools, { id: 5, role: "assistant", content: "", pending: true }],
+    scopeKey,
+    { isBusy: true, pendingAuxKind: "compacting" },
+  );
+  assert.equal(compacting[2].awaitingModel, undefined);
+  assert.deepEqual(compacting[3], { kind: "message", messageIndex: 3 });
 });
 
 test("buildConversationRenderItems seals meta run before assistant body text", () => {
@@ -582,7 +632,7 @@ test("adjacent foreground executes and interleaved thoughts merge into one proce
   assert.equal(group.toolCounts.other, 0);
 });
 
-test("live foreground executes merge before body text and keep trailing pending thinking visible", () => {
+test("live foreground executes retain streaming reasoning in the same group", () => {
   const messages = [
     { id: 1, role: "user", content: "Explore", pending: false },
     { id: 2, role: "assistant", content: "", pending: false, aux: { thinking: "step 1" } },
@@ -612,7 +662,6 @@ test("live foreground executes merge before body text and keep trailing pending 
   assert.equal(liveGroup.activeExecuteToolCallId, "exec-2");
   assert.equal(liveGroup.toolCounts.explore, 2);
 
-  // When exec-2 finishes and a live Thinking row streams next, keep Thinking visible below the group.
   const thinkingNext = [
     ...messages.slice(0, 4),
     toolMessage(5, { toolName: "execute", toolCallId: "exec-2", phase: "succeeded" }),
@@ -622,13 +671,23 @@ test("live foreground executes merge before body text and keep trailing pending 
       parentToolCallId: "exec-2",
       phase: "succeeded",
     }),
-    { id: 7, role: "assistant", content: "", pending: true, aux: { thinking: "synthesizing..." } },
+    {
+      id: 7,
+      role: "assistant",
+      content: "",
+      pending: true,
+      aux: { thinking: "synthesizing results" },
+    },
   ];
   const withPendingThinking = buildConversationRenderItems(thinkingNext, scopeKey);
   assert.deepEqual(
     withPendingThinking.map((item) => (item.kind === "message" ? item.messageIndex : item.kind)),
-    [0, "process-group", 6],
+    [0, "process-group"],
   );
+  assert.equal(withPendingThinking[1].groupId, liveGroup.groupId);
+  assert.deepEqual(withPendingThinking[1].messageIndices, [1, 2, 3, 4, 5, 6]);
+  assert.equal(withPendingThinking[1].awaitingModel, true);
+  assert.equal(withPendingThinking[1].activeExecuteToolCallId, undefined);
 });
 
 test("backgrounded execute stays standalone, splits foreground groups, and absorbs later inner calls", () => {

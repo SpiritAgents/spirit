@@ -75,6 +75,19 @@ function createPendingAuxStabilizer() {
   };
 }
 
+// A post-tool placeholder can disappear before the next tool preview arrives. Treating that
+// as a rewind would remount the group, losing its open state and restarting the shimmer.
+function historyLengthForRemount(messages: readonly ConversationMessageSnapshot[]): number {
+  let count = messages.length;
+  while (messages[count - 1]?.queued) {
+    count -= 1;
+  }
+  const tail = messages[count - 1];
+  return tail?.role === "assistant" && tail.pending && !tail.tool && !tail.content.trim()
+    ? count - 1
+    : count;
+}
+
 function createRemountEpochTracker(initialCount: number) {
   let committedCount = initialCount;
   let committedEpoch = 0;
@@ -242,10 +255,6 @@ export function useConversationViewState({
     toolCardPreviewDemoActive: toolCardPreviewDemo.active,
   });
   const executeChildTools = useMemo(() => collectExecuteChildTools(messages), [messages]);
-  const conversationRenderItems = useMemo(
-    () => buildConversationRenderItems(messages, conversationListScopeKey, executeChildTools),
-    [conversationListScopeKey, executeChildTools, messages],
-  );
   const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
     (groupId: string) => `${conversationViewKey}:${groupId}`,
@@ -265,11 +274,28 @@ export function useConversationViewState({
     pendingAuxStabilizer.commit(conversationPendingAuxState);
   }, [conversationPendingAuxState, pendingAuxStabilizer]);
 
-  const [remountEpochTracker] = useState(() => createRemountEpochTracker(sessionMessages.length));
-  const conversationListRemountEpoch = remountEpochTracker.resolve(sessionMessages.length);
+  const isTurnBusy = subagentViewActive
+    ? snapshot?.subagentViewer?.status === "running"
+    : !compactionDemo.active &&
+      !longConversationListDemo.active &&
+      snapshot?.conversation.isBusy === true;
+  const pendingAuxKind = conversationPendingAuxState?.kind;
+  const conversationRenderItems = useMemo(
+    () =>
+      buildConversationRenderItems(messages, conversationListScopeKey, {
+        executeChildTools,
+        isBusy: isTurnBusy,
+        pendingAuxKind,
+      }),
+    [conversationListScopeKey, executeChildTools, isTurnBusy, messages, pendingAuxKind],
+  );
+
+  const historyLength = historyLengthForRemount(sessionMessages);
+  const [remountEpochTracker] = useState(() => createRemountEpochTracker(historyLength));
+  const conversationListRemountEpoch = remountEpochTracker.resolve(historyLength);
   useLayoutEffect(() => {
-    remountEpochTracker.commit(sessionMessages.length, conversationListRemountEpoch);
-  }, [conversationListRemountEpoch, remountEpochTracker, sessionMessages.length]);
+    remountEpochTracker.commit(historyLength, conversationListRemountEpoch);
+  }, [conversationListRemountEpoch, historyLength, remountEpochTracker]);
 
   const shouldPlayProcessSealAnimation = useProcessSealAnimationGate({
     conversationViewKey,

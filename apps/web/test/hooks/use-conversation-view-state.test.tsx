@@ -2,7 +2,7 @@
 
 import "../components/setup";
 
-import { render } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
 import { StrictMode, useLayoutEffect } from "react";
 import { expect, test, vi } from "vitest";
 
@@ -137,6 +137,63 @@ test("useConversationViewState renders once per streaming snapshot while preserv
     <Host snapshot={makeSnapshot([{ id: 1, role: "user", content: "Hello", pending: false }])} />,
   );
   expect(latestState!.conversationListRemountEpoch).toBe(1);
+});
+
+test("removing a post-tool placeholder keeps the open group mounted until the next preview", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  const tool: ConversationMessageSnapshot = {
+    id: 1,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: { toolName: "web_search", phase: "succeeded", headline: "Searched", detailLines: [] },
+  };
+  const queued: ConversationMessageSnapshot = {
+    id: 3,
+    role: "user",
+    content: "Next",
+    pending: false,
+    queued: true,
+  };
+  const initialProps = makeSnapshot(
+    [tool, { id: 2, role: "assistant", content: "", pending: true }, queued],
+    { kind: "thinking", statusText: "" },
+  );
+  const { result, rerender } = renderHook(
+    (snapshot: DesktopSnapshot) =>
+      useConversationViewState({
+        runtime,
+        snapshot,
+        subagentViewActive: false,
+        subagentViewer: subagentViewer as never,
+        compactionDemo: noopDemo as never,
+        longConversationListDemo: noopDemo as never,
+        approvalPreviewDemo: noopDemo as never,
+        toolCardPreviewDemo: noopDemo as never,
+        t,
+        language: "en-US",
+      }),
+    { initialProps },
+  );
+  const epoch = result.current.conversationListRemountEpoch;
+  expect(result.current.conversationRenderItems[0]).toMatchObject({
+    messageIndices: [0, 1],
+    awaitingModel: true,
+  });
+  rerender(makeSnapshot([tool, queued]));
+  expect(result.current.conversationListRemountEpoch).toBe(epoch);
+  expect(result.current.conversationRenderItems[0]).toMatchObject({
+    messageIndices: [0],
+    awaitingModel: true,
+  });
+  rerender(
+    makeSnapshot([tool, { ...tool, id: 4, tool: { ...tool.tool!, phase: "preview" } }, queued]),
+  );
+  expect(result.current.conversationListRemountEpoch).toBe(epoch);
+  expect(result.current.conversationRenderItems[0]).toMatchObject({
+    messageIndices: [0, 1],
+    running: true,
+  });
 });
 
 test("conversationListRemountEpoch increments synchronously on the rewind commit under StrictMode", () => {

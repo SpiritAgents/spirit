@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import { useTranslation } from "react-i18next";
 
 import { MoveToBackgroundButton } from "@/components/minimal-tool-call-card";
-import { ProcessGroupThinkingBlock } from "@/components/process-group-blocks";
+import { AssistantThinkingCollapsible } from "@/components/conversation/conversation-thinking-collapsibles";
 import {
   TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HOVER_REVEAL_CLASS,
@@ -22,7 +22,10 @@ import { isForegroundExecuteTool } from "@/lib/execute-tool-group";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
-import { isAssistantReasoningLive } from "@/lib/conversation-thinking-ui";
+import {
+  isAssistantReasoningLive,
+  shouldCollapseThinkingDuringToolPreview,
+} from "@/lib/conversation-thinking-ui";
 import { isGenericPendingThinkingStatusText } from "@/lib/subagent-display";
 import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
@@ -41,6 +44,7 @@ export function ProcessCardCollapsible({
   toolCounts,
   pendingAuxState,
   running = false,
+  awaitingModel = false,
   failed = false,
   awaitsUser = false,
   activeExecuteToolCallId,
@@ -64,6 +68,7 @@ export function ProcessCardCollapsible({
   toolCounts: ProcessToolCounts;
   pendingAuxState?: PendingAssistantAux;
   running?: boolean;
+  awaitingModel?: boolean;
   failed?: boolean;
   awaitsUser?: boolean;
   activeExecuteToolCallId?: string;
@@ -182,7 +187,7 @@ export function ProcessCardCollapsible({
     <span
       className={cn(
         "min-w-0 truncate text-[13px] font-normal tracking-wide",
-        running ? "spirit-thinking-shimmer-text" : "text-muted-foreground",
+        running || awaitingModel ? "spirit-thinking-shimmer-text" : "text-muted-foreground",
       )}
     >
       {summary}
@@ -250,17 +255,24 @@ export function ProcessCardCollapsible({
                 return null;
               }
 
-              const thinkingText = message.aux?.thinking?.trim() ?? "";
+              const thinkingText = message.aux?.thinking?.trim();
+              // A provider tool can still be marked running when later reasoning starts streaming.
+              const reasoningLive = isAssistantReasoningLive(
+                message,
+                pendingAuxState,
+                messages,
+                messageIndex,
+              );
               const thinkingNode =
-                thinkingText && !isGenericPendingThinkingStatusText(thinkingText) ? (
-                  <ProcessGroupThinkingBlock
+                reasoningLive ||
+                (thinkingText && !isGenericPendingThinkingStatusText(thinkingText)) ? (
+                  <AssistantThinkingCollapsible
                     message={message}
-                    thinkingActive={isAssistantReasoningLive(
-                      message,
-                      pendingAuxState,
-                      messages,
-                      messageIndex,
-                    )}
+                    reasoningLive={reasoningLive}
+                    collapseDuringToolPreview={
+                      reasoningLive &&
+                      shouldCollapseThinkingDuringToolPreview(messages, messageIndex)
+                    }
                     readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                     readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
                     readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}

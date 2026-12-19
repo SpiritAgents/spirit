@@ -10,7 +10,11 @@ import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import i18n from "@/lib/i18n";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
+import type {
+  ConversationMessageSnapshot,
+  PendingAssistantAux,
+  ToolBlockSnapshot,
+} from "@spiritagent/api/types";
 
 vi.mock("@/hooks/useAppearance", () => ({
   useAppearance: () => ({ resolvedDark: false }),
@@ -61,13 +65,13 @@ function renderMergedGroup(
   messages: ConversationMessageSnapshot[],
   onMoveToBackground?: (toolCallId: string) => void,
 ) {
-  const items = buildConversationRenderItems(messages, "main");
-  const group = items.find((item) => item.kind === "process-group");
-  if (!group || group.kind !== "process-group") {
-    throw new Error("Expected a process-group item");
-  }
-  const view = (nextMessages: ConversationMessageSnapshot[]) => {
-    const nextItems = buildConversationRenderItems(nextMessages, "main");
+  const view = (
+    nextMessages: ConversationMessageSnapshot[],
+    pendingAuxState?: PendingAssistantAux,
+  ) => {
+    const nextItems = buildConversationRenderItems(nextMessages, "main", {
+      pendingAuxKind: pendingAuxState?.kind,
+    });
     const nextGroup = nextItems.find((item) => item.kind === "process-group");
     if (!nextGroup || nextGroup.kind !== "process-group") {
       throw new Error("Expected a process-group item on rerender");
@@ -81,6 +85,8 @@ function renderMergedGroup(
           messages={nextMessages}
           toolCounts={nextGroup.toolCounts}
           running={nextGroup.running}
+          awaitingModel={nextGroup.awaitingModel}
+          pendingAuxState={pendingAuxState}
           failed={nextGroup.failed}
           awaitsUser={nextGroup.awaitsUser}
           activeExecuteToolCallId={nextGroup.activeExecuteToolCallId}
@@ -94,10 +100,71 @@ function renderMergedGroup(
   };
   const rendered = render(view(messages));
   return {
-    rerender: (nextMessages: ConversationMessageSnapshot[]) =>
-      rendered.rerender(view(nextMessages)),
+    rerender: (
+      nextMessages: ConversationMessageSnapshot[],
+      pendingAuxState?: PendingAssistantAux,
+    ) => rendered.rerender(view(nextMessages, pendingAuxState)),
   };
 }
+
+test("expanded function group transitions from a placeholder to live reasoning to a reviewable thought", () => {
+  const base = [toolMessage(1, { toolName: "web_search", headline: "Searched docs" })];
+  const pending: ConversationMessageSnapshot = {
+    id: 2,
+    role: "assistant",
+    content: "",
+    pending: true,
+  };
+  const { rerender } = renderMergedGroup(base);
+  rerender([...base, pending], { kind: "thinking", statusText: "Thinking…" });
+  expect(screen.queryByText("Thinking")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("Thinking")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Thinking" })).toBeNull();
+
+  const text = "Check the examples next.";
+  const streaming = { ...pending, aux: { thinking: text } };
+  rerender([...base, streaming], { kind: "thinking", statusText: "Thinking…", detailText: text });
+  expect(
+    screen.getByText("Thinking").closest("[data-conversation-message-id]")?.textContent,
+  ).toContain(text);
+
+  rerender([
+    ...base,
+    { ...streaming, pending: false },
+    toolMessage(3, { toolName: "read_file", phase: "preview", headline: "Reading examples" }),
+  ]);
+  expect(screen.queryByText("Thinking")).toBeNull();
+  const thought = screen.getByRole("button", { name: "Thought", expanded: false });
+  expect(
+    screen.getByText("Searched docs").compareDocumentPosition(thought) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    thought.compareDocumentPosition(screen.getByText("Reading examples")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(thought);
+  expect(screen.getByText(text)).toBeTruthy();
+});
+
+test("reasoning after an unfinished provider tool streams until the next preview", () => {
+  const messages: ConversationMessageSnapshot[] = [
+    toolMessage(1, { toolName: "web_search", phase: "running" }),
+    {
+      id: 2,
+      role: "assistant",
+      content: "",
+      pending: true,
+      aux: { thinking: "Checking results." },
+    },
+  ];
+  const { rerender } = renderMergedGroup(messages);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("Thinking")).toBeTruthy();
+  rerender([...messages, toolMessage(3, { toolName: "lookup", phase: "preview" })]);
+  expect(screen.getByRole("button", { name: "Thought", expanded: false })).toBeTruthy();
+});
 
 test("merged foreground executes summarize and expand their children together", () => {
   const messages: ConversationMessageSnapshot[] = [

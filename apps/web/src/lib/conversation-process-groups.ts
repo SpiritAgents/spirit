@@ -14,19 +14,25 @@ import {
   isRunningForegroundExecuteTool,
 } from "@/lib/execute-tool-group";
 import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
+import type {
+  ConversationMessageSnapshot,
+  PendingAssistantAux,
+  ToolBlockSnapshot,
+} from "@spiritagent/api/types";
 
 export type ConversationProcessGroupRenderItem = {
   kind: "process-group";
   groupId: string;
   messageIndices: number[];
   toolCounts: ProcessToolCounts;
-  /** False for live unsealed Code Mode foreground groups; true once sealed by assistant body text. */
+  /** True once assistant body text follows the group in this turn. */
   sealed: boolean;
   /** Message indices of unwrapped foreground execute shells hidden inside the expanded list. */
   elidedMessageIndices?: number[];
   /** True while an active foreground execute or visible tool in this group is still in-flight. */
   running?: boolean;
+  /** The tool batch settled, but the model is still working in this group. */
+  awaitingModel?: boolean;
   /** Active foreground execute toolCallId eligible for Move to Background on this group. */
   activeExecuteToolCallId?: string;
   awaitsUser?: boolean;
@@ -47,6 +53,7 @@ export function isAssistantBodyTextMessage(
 export function isProcessEligibleMetaMessage(
   message: ConversationMessageSnapshot | undefined,
   standaloneExecuteChildTools?: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
+  pendingAuxKind?: PendingAssistantAux["kind"],
 ): boolean {
   if (!message || message.role !== "assistant") {
     return false;
@@ -71,7 +78,13 @@ export function isProcessEligibleMetaMessage(
     }
     return !isProcessGroupExcludedToolName(message.tool.toolName);
   }
-  return Boolean(message.aux?.thinking?.trim());
+  // Before the first reasoning chunk the host supplies an empty pending row and a separate status.
+  if (message.aux?.compaction?.trim() || (message.pending && pendingAuxKind === "compacting")) {
+    return false;
+  }
+  return Boolean(
+    message.aux?.thinking?.trim() || (message.pending && pendingAuxKind === "thinking"),
+  );
 }
 
 function lastUserMessageIndex(messages: readonly ConversationMessageSnapshot[]): number {
@@ -188,18 +201,6 @@ function buildProcessGroupId(scopeKey: string, runStart: number): string {
   return `${scopeKey}:process:${runStart}`;
 }
 
-function isPendingAuxOnlyThinkingMessage(
-  message: ConversationMessageSnapshot | undefined,
-): boolean {
-  return Boolean(
-    message?.role === "assistant" &&
-    !message.tool &&
-    !message.content.trim() &&
-    message.pending &&
-    message.aux?.thinking?.trim(),
-  );
-}
-
 function collectForegroundExecuteContext(
   messages: readonly ConversationMessageSnapshot[],
   standaloneExecuteChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
@@ -250,9 +251,15 @@ function collectForegroundExecuteContext(
 export function buildConversationRenderItems(
   messages: readonly ConversationMessageSnapshot[],
   scopeKey: string,
-  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = collectExecuteChildTools(
-    messages,
-  ),
+  {
+    executeChildTools = collectExecuteChildTools(messages),
+    isBusy = false,
+    pendingAuxKind,
+  }: {
+    executeChildTools?: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
+    isBusy?: boolean;
+    pendingAuxKind?: PendingAssistantAux["kind"];
+  } = {},
 ): ConversationRenderItem[] {
   const {
     unwrappedForegroundExecuteIds,
@@ -282,20 +289,6 @@ export function buildConversationRenderItems(
   const isIgnoredToolIndex = (messageIndex: number): boolean =>
     isElidedShellIndex(messageIndex) || isSkippedChildMessage(messages[messageIndex]);
 
-  const runHasCodeModeActivity = (messageIndices: readonly number[]): boolean =>
-    messageIndices.some((messageIndex) => {
-      const tool = messages[messageIndex]?.tool;
-      if (!tool) {
-        return false;
-      }
-      if (isForegroundExecuteTool(tool)) {
-        return true;
-      }
-      return Boolean(
-        tool.parentToolCallId && unwrappedForegroundExecuteIds.has(tool.parentToolCallId),
-      );
-    });
-
   const runHasNonElidedExecute = (messageIndices: readonly number[]): boolean =>
     messageIndices.some((messageIndex) => {
       const tool = messages[messageIndex]?.tool;
@@ -315,7 +308,10 @@ export function buildConversationRenderItems(
     );
 
   const runHasToolActivity = (messageIndices: readonly number[]): boolean =>
-    hasAnyToolCount(collectToolCountsForIndices(messages, messageIndices)) ||
+    messageIndices.some((index) => {
+      const tool = messages[index]?.tool;
+      return tool && isCountableProcessTool(tool);
+    }) ||
     runHasNonElidedExecute(messageIndices) ||
     runContainsRunningForegroundExecute(messageIndices);
 
@@ -352,7 +348,7 @@ export function buildConversationRenderItems(
       index += 1;
       continue;
     }
-    if (!isProcessEligibleMetaMessage(message, executeChildTools)) {
+    if (!isProcessEligibleMetaMessage(message, executeChildTools, pendingAuxKind)) {
       // Standalone tool rows (subagent, background execute, …) cannot absorb earlier aux-only runs,
       // so those are flushed in place to keep thoughts in chronological order around them.
       if (message?.tool && pendingAuxIndices.length === 1) {
@@ -379,7 +375,7 @@ export function buildConversationRenderItems(
         index += 1;
         continue;
       }
-      if (!isProcessEligibleMetaMessage(candidate, executeChildTools)) {
+      if (!isProcessEligibleMetaMessage(candidate, executeChildTools, pendingAuxKind)) {
         break;
       }
       messageIndices.push(index);
@@ -388,48 +384,17 @@ export function buildConversationRenderItems(
 
     const sealed = hasAssistantBodyTextLaterInTurn(messages, runStart);
 
-    if (!sealed) {
-      if (!runHasCodeModeActivity(messageIndices)) {
-        pendingAuxIndices = [];
-        for (const messageIndex of messageIndices) {
+    if (!runHasToolActivity(messageIndices)) {
+      const visibleAuxIndices = messageIndices.filter(
+        (messageIndex) => !isElidedShellIndex(messageIndex),
+      );
+      if (!sealed) {
+        // Until the first visible tool arrives, reasoning keeps its standalone presentation.
+        for (const messageIndex of visibleAuxIndices) {
           items.push({ kind: "message", messageIndex });
         }
         continue;
       }
-
-      // Keep trailing live-streaming Thinking visible below the active Code Mode group until
-      // finalized by a subsequent execute call or assistant body text.
-      const trailingPendingThinking: number[] = [];
-      while (
-        messageIndices.length > 0 &&
-        isPendingAuxOnlyThinkingMessage(messages[messageIndices[messageIndices.length - 1]!])
-      ) {
-        trailingPendingThinking.unshift(messageIndices.pop()!);
-      }
-
-      const combinedIndices = [...pendingAuxIndices, ...messageIndices];
-      pendingAuxIndices = [];
-      if (combinedIndices.length > 0 && runHasToolActivity(combinedIndices)) {
-        pushProcessGroup(combinedIndices, combinedIndices[0]!, false);
-      } else {
-        for (const messageIndex of combinedIndices) {
-          if (!isElidedShellIndex(messageIndex)) {
-            items.push({ kind: "message", messageIndex });
-          }
-        }
-      }
-      for (const messageIndex of trailingPendingThinking) {
-        items.push({ kind: "message", messageIndex });
-      }
-      continue;
-    }
-
-    const auxOnly = !runHasToolActivity(messageIndices);
-
-    if (auxOnly) {
-      const visibleAuxIndices = messageIndices.filter(
-        (messageIndex) => !isElidedShellIndex(messageIndex),
-      );
       if (visibleAuxIndices.length === 0) {
         continue;
       }
@@ -451,7 +416,7 @@ export function buildConversationRenderItems(
 
     const combinedIndices = [...pendingAuxIndices, ...messageIndices];
     pendingAuxIndices = [];
-    pushProcessGroup(combinedIndices, runStart, true);
+    pushProcessGroup(combinedIndices, runStart, sealed);
   }
 
   if (
@@ -543,6 +508,22 @@ export function buildConversationRenderItems(
       ...(awaitsUser ? { awaitsUser: true } : {}),
       ...(failed ? { failed: true } : {}),
     });
+  }
+
+  // Queued prompts are appended by the host without starting a new turn. Only the last
+  // visible group can bridge the gap between a tool result and the next model event.
+  for (let i = finalizedItems.length - 1; i >= 0; i -= 1) {
+    const tail = finalizedItems[i]!;
+    if (tail.kind === "message" && messages[tail.messageIndex]?.queued) {
+      continue;
+    }
+    if (tail.kind === "process-group" && !tail.running && !tail.sealed) {
+      const lastMessage = messages[tail.messageIndices[tail.messageIndices.length - 1]!];
+      if (isBusy || lastMessage?.pending) {
+        tail.awaitingModel = true;
+      }
+    }
+    break;
   }
 
   return finalizedItems;

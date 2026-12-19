@@ -204,7 +204,9 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       id={renderItem.groupId}
       data-spirit-surface="message-row"
       data-spirit-message-role="assistant"
-      data-spirit-message-pending={renderItem.running ? "true" : "false"}
+      data-spirit-message-pending={
+        renderItem.running || renderItem.awaitingModel ? "true" : "false"
+      }
       data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
       onPointerEnter={assistantTurnStart === null ? undefined : handlePointerEnter}
       onPointerLeave={assistantTurnStart === null ? undefined : handlePointerLeave}
@@ -219,6 +221,7 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
           toolCounts={renderItem.toolCounts}
           pendingAuxState={pendingAuxState}
           running={renderItem.running}
+          awaitingModel={renderItem.awaitingModel}
           failed={renderItem.failed}
           awaitsUser={renderItem.awaitsUser}
           activeExecuteToolCallId={renderItem.activeExecuteToolCallId}
@@ -286,6 +289,7 @@ function areProcessGroupRenderItemsEqual(
     prev.groupId !== next.groupId ||
     prev.sealed !== next.sealed ||
     prev.running !== next.running ||
+    prev.awaitingModel !== next.awaitingModel ||
     prev.failed !== next.failed ||
     prev.awaitsUser !== next.awaitsUser ||
     prev.activeExecuteToolCallId !== next.activeExecuteToolCallId ||
@@ -877,7 +881,7 @@ export function ConversationList({
         <ProcessGroupRow
           renderItem={renderItem}
           messages={messages}
-          pendingAuxState={renderItem.running ? conversationPendingAuxState : undefined}
+          pendingAuxState={renderItem.awaitingModel ? conversationPendingAuxState : undefined}
           assistantTurnStart={assistantTurnStart}
           turnActionsHoverRevealed={turnActionsHoverRevealed}
           showProcessGroupContinue={showProcessGroupContinue}
