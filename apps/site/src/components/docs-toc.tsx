@@ -256,7 +256,7 @@ export function DocsTOCPopover({ container }: TOCPopoverProps) {
         container?.className,
       )}
     >
-      <div className="bg-background/95 backdrop-blur-sm">
+      <div className="bg-background">
         <button
           ref={triggerRef}
           type="button"
