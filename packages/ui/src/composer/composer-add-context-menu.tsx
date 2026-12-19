@@ -1,7 +1,8 @@
+import { Paperclip } from "@spiritagent/icons/paperclip";
 import { Plus } from "@spiritagent/icons/plus";
 import { useCallback, useRef, useState } from "react";
 
-import { AtSign, File } from "lucide-react";
+import { AtSign, Slash } from "lucide-react";
 
 import { Button } from "../button.js";
 import {
@@ -16,7 +17,6 @@ import {
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
   instantHoverMotionClass,
 } from "../chrome.js";
-import { FONT_WEIGHT_MEDIUM } from "../typography.js";
 import { useComposerLabels } from "./labels.js";
 import { cn } from "../cn.js";
 
@@ -31,19 +31,6 @@ type ComposerAddContextMenuProps = {
 type PendingAddContextAction = "files" | "mentions" | "commands";
 
 const menuItemClassName = "gap-2 py-[5px] text-start";
-
-function SlashBadge() {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-4 shrink-0 items-center justify-center rounded-sm bg-muted/65 text-[10px]",
-        FONT_WEIGHT_MEDIUM,
-      )}
-    >
-      /
-    </span>
-  );
-}
 
 export function ComposerAddContextMenu({
   disabled = false,
@@ -138,7 +125,7 @@ export function ComposerAddContextMenu({
             pendingActionRef.current = "files";
           }}
         >
-          <File className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+          <Paperclip className="size-3.5" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.files}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -147,7 +134,7 @@ export function ComposerAddContextMenu({
             pendingActionRef.current = "mentions";
           }}
         >
-          <AtSign className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+          <AtSign className="size-3.5" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.mentions}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -156,7 +143,7 @@ export function ComposerAddContextMenu({
             pendingActionRef.current = "commands";
           }}
         >
-          <SlashBadge />
+          <Slash className="size-3.5 scale-75 -rotate-[25deg]" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.commands}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>

@@ -73,6 +73,10 @@
       "types": "./dist/icons/loader-circle.d.ts",
       "default": "./dist/icons/loader-circle.js"
     },
+    "./paperclip": {
+      "types": "./dist/icons/paperclip.d.ts",
+      "default": "./dist/icons/paperclip.js"
+    },
     "./pencil": {
       "types": "./dist/icons/pencil.d.ts",
       "default": "./dist/icons/pencil.js"
