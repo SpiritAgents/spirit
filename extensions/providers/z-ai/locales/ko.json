@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "Z.ai",
     "fields": {
-      "billingPlan": {
-        "label": "요금제",
-        "description": "표준 엔드포인트와 GLM Coding Plan 중 선택합니다.",
-        "options": {
-          "standard": "표준 (api.z.ai/api/paas/v4)",
-          "glmCodingPlan": "GLM Coding Plan (api.z.ai/api/coding/paas/v4)"
-        }
-      },
       "apiKey": {
         "label": "API 키",
         "description": "Z.ai API 키를 입력하세요.",

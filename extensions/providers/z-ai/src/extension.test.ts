@@ -101,12 +101,12 @@ describe("z-ai provider extension", () => {
     };
     assert.ok(createZAiSearchMcpServer({ providerInstances: accessor }));
     const out = await executeZAiWebSearch(
-      { query: "GLM Coding Plan", max_results: 6 },
+      { query: "latest release notes", max_results: 6 },
       { providerInstances: accessor },
     );
     assert.deepEqual(seenBody, {
       search_engine: "search-prime",
-      search_query: "GLM Coding Plan",
+      search_query: "latest release notes",
       count: 6,
     });
     assert.deepEqual(out.structuredContent, {

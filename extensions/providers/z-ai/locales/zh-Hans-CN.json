@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "Z.ai",
     "fields": {
-      "billingPlan": {
-        "label": "计费方案",
-        "description": "选择标准按量计费端点或 GLM Coding Plan。",
-        "options": {
-          "standard": "标准方案（api.z.ai/api/paas/v4）",
-          "glmCodingPlan": "GLM Coding Plan（api.z.ai/api/coding/paas/v4）"
-        }
-      },
       "apiKey": {
         "label": "API 密钥",
         "description": "你的 Z.ai API 密钥。",

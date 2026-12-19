@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "Z.ai",
     "fields": {
-      "billingPlan": {
-        "label": "خطة الفوترة",
-        "description": "اختر نقاط النهاية القياسية بنظام الدفع حسب الاستخدام أو GLM Coding Plan.",
-        "options": {
-          "standard": "قياسي (api.z.ai/api/paas/v4)",
-          "glmCodingPlan": "GLM Coding Plan (api.z.ai/api/coding/paas/v4)"
-        }
-      },
       "apiKey": {
         "label": "مفتاح API",
         "description": "مفتاح Z.ai API الخاص بك.",

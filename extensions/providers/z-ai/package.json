@@ -2,7 +2,7 @@
   "name": "@spiritagent/provider-z-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "Z.ai provider extension with Standard and GLM Coding Plan routing, live model catalog, and Z.ai Search MCP",
+  "description": "Z.ai Chat Completions provider extension with live model catalog and Z.ai Search MCP",
   "license": "MIT",
   "type": "module",
   "scripts": {

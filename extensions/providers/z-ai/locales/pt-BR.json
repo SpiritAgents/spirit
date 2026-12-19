@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "Z.ai",
     "fields": {
-      "billingPlan": {
-        "label": "Plano de Cobrança",
-        "description": "Escolha entre os endpoints padrão e o GLM Coding Plan.",
-        "options": {
-          "standard": "Padrão (api.z.ai/api/paas/v4)",
-          "glmCodingPlan": "GLM Coding Plan (api.z.ai/api/coding/paas/v4)"
-        }
-      },
       "apiKey": {
         "label": "Chave de API",
         "description": "Sua chave de API da Z.ai.",

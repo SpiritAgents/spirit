@@ -1,6 +1,6 @@
 # Zhipu AI Provider
 
-Built-in Spirit provider extension for Zhipu AI supporting Standard and GLM Coding Plan billing plans, live model catalog discovery, and the `zhipu-ai-search` extension MCP server.
+Built-in Spirit provider extension for Zhipu AI using OpenAI Chat Completions, live model catalog discovery, and the `zhipu-ai-search` extension MCP server.
 
 ## Capabilities
 

@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "Zhipu AI",
     "fields": {
-      "billingPlan": {
-        "label": "Offre de Facturation",
-        "description": "Choisissez entre les points de terminaison standard et GLM Coding Plan.",
-        "options": {
-          "standard": "Standard (open.bigmodel.cn/api/paas/v4)",
-          "glmCodingPlan": "GLM Coding Plan (open.bigmodel.cn/api/coding/paas/v4)"
-        }
-      },
       "apiKey": {
         "label": "Clé API",
         "description": "Votre clé API Zhipu AI.",

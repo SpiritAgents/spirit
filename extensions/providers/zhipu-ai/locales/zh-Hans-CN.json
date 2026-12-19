@@ -11,14 +11,6 @@
   "provider": {
     "displayName": "智谱 AI",
     "fields": {
-      "billingPlan": {
-        "label": "计费方案",
-        "description": "选择标准按量计费端点或 GLM Coding Plan。",
-        "options": {
-          "standard": "标准方案（open.bigmodel.cn/api/paas/v4）",
-          "glmCodingPlan": "GLM Coding Plan（open.bigmodel.cn/api/coding/paas/v4）"
-        }
-      },
       "apiKey": {
         "label": "API 密钥",
         "description": "你的智谱 AI API 密钥。",

@@ -1,6 +1,6 @@
 # Z.ai Provider
 
-Built-in Spirit provider extension for Z.ai supporting Standard and GLM Coding Plan billing plans, live model catalog discovery, and the `z-ai-search` extension MCP server.
+Built-in Spirit provider extension for Z.ai using OpenAI Chat Completions, live model catalog discovery, and the `z-ai-search` extension MCP server.
 
 ## Capabilities
 
