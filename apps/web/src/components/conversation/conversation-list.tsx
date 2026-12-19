@@ -210,7 +210,7 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       onPointerLeave={assistantTurnStart === null ? undefined : handlePointerLeave}
       className="scroll-mt-4 flex w-full justify-start"
     >
-      <div data-spirit-surface="message-assistant" className="min-w-0 w-full space-y-2">
+      <div data-spirit-surface="message-assistant" className="min-w-0 w-full">
         <ProcessCardCollapsible
           groupId={renderItem.groupId}
           messageIndices={renderItem.messageIndices}

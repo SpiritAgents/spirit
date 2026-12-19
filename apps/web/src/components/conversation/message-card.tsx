@@ -266,7 +266,6 @@ function MessageCardImpl({
         data-spirit-surface={isUser ? "message-user" : "message-assistant"}
         className={cn(
           "min-w-0",
-          isUser ? "space-y-2" : "space-y-3",
           isUser
             ? rewindSelected
               ? "ms-auto w-full max-w-[min(100%,36rem)]"
@@ -274,140 +273,142 @@ function MessageCardImpl({
             : "w-full",
         )}
       >
-        {rewindSelected && isUser ? (
-          <ComposerSurface
-            key={`rewind-composer-${message.id}`}
-            richInputRef={rewindRichInputRef}
-            segments={rewindSegments}
-            onSegmentsChange={onRewindSegmentsChange}
-            browserElementAttachments={rewindBrowserElementAttachments}
-            onElementAttachmentsChange={() => {}}
-            localFileAttachments={rewindLocalFileAttachments}
-            onSubmit={onRewindSubmit}
-            placeholder={t("app.typeMessage")}
-            models={models}
-            providers={providers}
-            providerCatalog={providerCatalog}
-            activeModel={activeModel}
-            onModelSelect={onModelSelect}
-            onModelEffortSelect={onModelEffortSelect}
-            onModelModeSelect={onModelModeSelect}
-            onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
-            onModelServiceTierSelect={onModelServiceTierSelect}
-            canSend={rewindCanSubmit}
-            busy={rewindBusy}
-            showAddContextButton
-            canPickLocalFile={canPickLocalFile}
-            onPickLocalFile={onRewindPickLocalFile}
-            onRemoveLocalFileAttachment={onRewindRemoveLocalFileAttachment}
-            onPaste={onRewindPaste}
-            onDragOver={onRewindDragOver}
-            onDrop={onRewindDrop}
-            saveLocalImageAs={saveLocalImageAs}
-          />
-        ) : null}
-        {showThinkingCollapsible ? (
-          <AssistantThinkingCollapsible
-            message={message}
-            reasoningLive={thinkingReasoningLive}
-            collapseDuringToolPreview={collapseThinkingDuringToolPreview}
-            readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-            readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-            localImageBaseDir={workspaceRoot}
-            localImageAllowedRootDir={workspaceRoot}
-          />
-        ) : null}
-        {showCompactionCollapsible ? (
-          <AssistantCompactionCollapsible
-            message={message}
-            pendingAuxState={pendingAuxState}
-            readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-            readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-            localImageBaseDir={workspaceRoot}
-            localImageAllowedRootDir={workspaceRoot}
-          />
-        ) : null}
-        {isUser && !rewindSelected ? (
-          isQueuedUser && message.queueId && onQueueMoveUp && onQueueSendNow && onQueueDelete ? (
-            <QueuedUserMessageActions
-              queueId={message.queueId}
-              canMoveUp={queuedCanMoveUp}
-              busy={queueActionBusy}
-              onMoveUp={onQueueMoveUp}
-              onSendNow={onQueueSendNow}
-              onDelete={onQueueDelete}
-            >
+        <div className={cn("min-w-0", isUser ? "space-y-2" : "space-y-3")}>
+          {rewindSelected && isUser ? (
+            <ComposerSurface
+              key={`rewind-composer-${message.id}`}
+              richInputRef={rewindRichInputRef}
+              segments={rewindSegments}
+              onSegmentsChange={onRewindSegmentsChange}
+              browserElementAttachments={rewindBrowserElementAttachments}
+              onElementAttachmentsChange={() => {}}
+              localFileAttachments={rewindLocalFileAttachments}
+              onSubmit={onRewindSubmit}
+              placeholder={t("app.typeMessage")}
+              models={models}
+              providers={providers}
+              providerCatalog={providerCatalog}
+              activeModel={activeModel}
+              onModelSelect={onModelSelect}
+              onModelEffortSelect={onModelEffortSelect}
+              onModelModeSelect={onModelModeSelect}
+              onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
+              onModelServiceTierSelect={onModelServiceTierSelect}
+              canSend={rewindCanSubmit}
+              busy={rewindBusy}
+              showAddContextButton
+              canPickLocalFile={canPickLocalFile}
+              onPickLocalFile={onRewindPickLocalFile}
+              onRemoveLocalFileAttachment={onRewindRemoveLocalFileAttachment}
+              onPaste={onRewindPaste}
+              onDragOver={onRewindDragOver}
+              onDrop={onRewindDrop}
+              saveLocalImageAs={saveLocalImageAs}
+            />
+          ) : null}
+          {showThinkingCollapsible ? (
+            <AssistantThinkingCollapsible
+              message={message}
+              reasoningLive={thinkingReasoningLive}
+              collapseDuringToolPreview={collapseThinkingDuringToolPreview}
+              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+              readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+              localImageBaseDir={workspaceRoot}
+              localImageAllowedRootDir={workspaceRoot}
+            />
+          ) : null}
+          {showCompactionCollapsible ? (
+            <AssistantCompactionCollapsible
+              message={message}
+              pendingAuxState={pendingAuxState}
+              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+              readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+              localImageBaseDir={workspaceRoot}
+              localImageAllowedRootDir={workspaceRoot}
+            />
+          ) : null}
+          {isUser && !rewindSelected ? (
+            isQueuedUser && message.queueId && onQueueMoveUp && onQueueSendNow && onQueueDelete ? (
+              <QueuedUserMessageActions
+                queueId={message.queueId}
+                canMoveUp={queuedCanMoveUp}
+                busy={queueActionBusy}
+                onMoveUp={onQueueMoveUp}
+                onSendNow={onQueueSendNow}
+                onDelete={onQueueDelete}
+              >
+                <UserMessageBubble
+                  message={message}
+                  userBubbleClassName={userBubble}
+                  canStartRewind={false}
+                  queued
+                  onRewindStart={() => onRewindStart(message, listIndex)}
+                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                  saveLocalImageAs={saveLocalImageAs}
+                />
+              </QueuedUserMessageActions>
+            ) : (
               <UserMessageBubble
                 message={message}
                 userBubbleClassName={userBubble}
-                canStartRewind={false}
-                queued
+                canStartRewind={canStartRewind}
+                queued={message.queued === true}
                 onRewindStart={() => onRewindStart(message, listIndex)}
                 readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                 saveLocalImageAs={saveLocalImageAs}
               />
-            </QueuedUserMessageActions>
-          ) : (
-            <UserMessageBubble
-              message={message}
-              userBubbleClassName={userBubble}
-              canStartRewind={canStartRewind}
-              queued={message.queued === true}
-              onRewindStart={() => onRewindStart(message, listIndex)}
-              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-              saveLocalImageAs={saveLocalImageAs}
-            />
-          )
-        ) : null}
-        {!isUser && message.content.trim() ? (
-          turnErrorSurface ? (
-            <TurnErrorMessageCard
-              content={message.content}
-              detail={message.aux?.turnErrorDetail}
-              retry={message.aux?.turnErrorRetry}
-            />
-          ) : subagentStatusSurface ? (
-            <p
-              data-spirit-selectable="text"
-              className="text-sm leading-relaxed text-muted-foreground"
-            >
-              {message.content}
-            </p>
-          ) : (
-            <div data-spirit-surface="message-bubble">
-              <AgentMarkdownMessage
+            )
+          ) : null}
+          {!isUser && message.content.trim() ? (
+            turnErrorSurface ? (
+              <TurnErrorMessageCard
                 content={message.content}
-                streaming={message.pending}
-                className="font-sans"
-                readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-                readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-                readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                localImageBaseDir={workspaceRoot}
-                localImageAllowedRootDir={workspaceRoot}
+                detail={message.aux?.turnErrorDetail}
+                retry={message.aux?.turnErrorRetry}
               />
-            </div>
-          )
-        ) : null}
-        {!isUser && message.tool ? (
-          <ToolCallCollapsible
-            tool={message.tool}
-            workspaceRoot={workspaceRoot}
-            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-            readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-            saveLocalImageAs={saveLocalImageAs}
-            onOpenSubagentViewer={onOpenSubagentViewer}
-            onOpenReadFile={onOpenReadFile}
-            onAbortShell={onAbortShell}
-            onMoveToBackground={onMoveToBackground}
-            moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
-          />
-        ) : null}
+            ) : subagentStatusSurface ? (
+              <p
+                data-spirit-selectable="text"
+                className="text-sm leading-relaxed text-muted-foreground"
+              >
+                {message.content}
+              </p>
+            ) : (
+              <div data-spirit-surface="message-bubble">
+                <AgentMarkdownMessage
+                  content={message.content}
+                  streaming={message.pending}
+                  className="font-sans"
+                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                  readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                  localImageBaseDir={workspaceRoot}
+                  localImageAllowedRootDir={workspaceRoot}
+                />
+              </div>
+            )
+          ) : null}
+          {!isUser && message.tool ? (
+            <ToolCallCollapsible
+              tool={message.tool}
+              workspaceRoot={workspaceRoot}
+              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+              readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+              saveLocalImageAs={saveLocalImageAs}
+              onOpenSubagentViewer={onOpenSubagentViewer}
+              onOpenReadFile={onOpenReadFile}
+              onAbortShell={onAbortShell}
+              onMoveToBackground={onMoveToBackground}
+              moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
+            />
+          ) : null}
+        </div>
         {showTurnActions ? (
           <MessageTurnActions
             showCopy={canCopy}

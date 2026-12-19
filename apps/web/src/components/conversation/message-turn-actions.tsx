@@ -127,7 +127,7 @@ export function MessageTurnActions({
   return (
     <div
       className={cn(
-        "group/turn-actions flex items-center justify-start gap-0.5 pt-1",
+        "group/turn-actions mt-2 flex items-center justify-start gap-0.5",
         hasActionButtons && "-ms-1.5",
       )}
       onFocus={() => setFocusWithin(true)}
