@@ -7,8 +7,6 @@ description: 开源 AI 智能体，多提供商接入。
 
 {{product.name|mdx}} 不直接提供模型服务。你可以接入 OpenAI、Anthropic、SpaceXSI、网关或区域提供商。无论接哪一家，都走同一套 Harness：工具、审批、会话和工作区行为保持一致。
 
-密钥写入系统钥匙串，服务名为 `{{product.name}}`，不会写入 `config.json`。
-
 ## 一个智能体，两个宿主
 
 Desktop 与 CLI 共用本机守护进程。会话、模型、审批和凭证在同一数据目录，你可以在应用里开工，再在终端里接着做。

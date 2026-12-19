@@ -7,8 +7,6 @@ description: Ein Open-Source-KI-Agent mit Zugriff auf mehrere Anbieter.
 
 {{product.name|mdx}} bietet keine Modelldienste direkt an. Sie können OpenAI, Anthropic, SpaceXSI, ein Gateway oder einen regionalen Anbieter verbinden. Jeder Anbieter läuft auf derselben Plattform: Tools, Genehmigungen, Sitzungen und Workspace-Verhalten bleiben konsistent.
 
-Schlüssel werden im System-Schlüsselbund unter dem Dienst `{{product.name}}` gespeichert. Sie werden nicht in `config.json` abgelegt.
-
 ## Ein Agent, zwei Hosts
 
 Desktop und CLI teilen sich einen lokalen Daemon. Sitzungen, Modelle, Genehmigungen und Anmeldeinformationen befinden sich im selben Datenverzeichnis, sodass Sie eine Aufgabe in der App starten und im Terminal fortsetzen können.
