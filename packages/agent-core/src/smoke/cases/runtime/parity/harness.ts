@@ -33,7 +33,6 @@ import {
 import { isJsonObject } from "../../../../json-guards.js";
 import {
   HostExecutor,
-  SubagentTransport,
   appendScriptedToolResult,
   appendScriptedUserLlmMessage,
   appendScriptedUserMessage,
@@ -58,7 +57,6 @@ const MOCK_COMPACT_SUMMARY_BLOCK = wrapCompactSummaryBlock(MOCK_COMPACTED_HISTOR
 
 export {
   HostExecutor,
-  SubagentTransport,
   appendScriptedToolResult,
   appendScriptedUserLlmMessage,
   appendScriptedUserMessage,

@@ -43,7 +43,6 @@ export const SESSIONS_DATABASE_FILE_NAME = "sessions.db";
 export const SESSION_FILES_DIR_NAME = "sessions";
 export const SESSION_BLOBS_DIR_NAME = "blobs";
 export const SESSION_TRANSCRIPT_FILE_NAME = "transcript.jsonl";
-export const SESSION_SUBAGENT_TRANSCRIPTS_DIR_NAME = "subagents";
 export const SESSION_TASK_OUTPUTS_DIR_NAME = "tasks";
 export const SESSION_TOOL_OUTPUTS_DIR_NAME = "tool-outputs";
 
@@ -63,13 +62,6 @@ export function sessionFilesDir(spiritDataDir: string, sessionId: string): strin
 
 export function sessionTranscriptPath(spiritDataDir: string, sessionId: string): string {
   return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TRANSCRIPT_FILE_NAME);
-}
-
-export function sessionSubagentTranscriptsDir(spiritDataDir: string, sessionId: string): string {
-  return path.join(
-    sessionFilesDir(spiritDataDir, sessionId),
-    SESSION_SUBAGENT_TRANSCRIPTS_DIR_NAME,
-  );
 }
 
 export function sessionTaskOutputsDir(spiritDataDir: string, sessionId: string): string {

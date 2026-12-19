@@ -12,7 +12,6 @@ import { formatUserMessageContentForLlm } from "./runtime/user-turn-timestamp.js
 import type { NestedAgentsNotification } from "./nested-agents.js";
 import type {
   AskQuestionsResult,
-  SubagentRequest,
   AssistantAuxArchiveEntry,
   ChatArchive,
   JsonValue,
@@ -42,9 +41,14 @@ import {
 import type { ToolAgentActiveSkill } from "./tool-agent.js";
 import { prepareSubmittedUserTurn as prepareSubmittedUserTurnInternal } from "./runtime/context.js";
 import {
+  appendHookAdditionalContexts,
+  resolveHookRunner,
   runSubmitPromptHook,
   resolveHookSessionContext,
   SubmitPromptHookDeniedError,
+  throwIfHookDenied,
+  type SubagentEndHookInput,
+  type SubagentStartHookInput,
 } from "./hooks/index.js";
 import {
   continuePendingManualToolApproval as continuePendingManualToolApprovalInternal,
@@ -89,17 +93,6 @@ import {
   continueRejectedFormalApproval as continueRejectedFormalApprovalInternal,
   type ApprovalContinuationRuntime,
 } from "./runtime/approval-continuation.js";
-import {
-  continuePendingSubagentApproval as continuePendingSubagentApprovalInternal,
-  executeManagedSubagent as executeManagedSubagentInternal,
-  findPendingSubagentBySessionId as findPendingSubagentBySessionIdInternal,
-  findPendingSubagentWithApproval as findPendingSubagentWithApprovalInternal,
-  findPendingSubagentWithQuestions as findPendingSubagentWithQuestionsInternal,
-  refreshChildSessionRecord as refreshChildSessionRecordInternal,
-  serializeRuntimeLlmMessageForArchive,
-  type ManagedSubagentEntry,
-  type SubagentRunnerRuntime,
-} from "./runtime/subagent-runner.js";
 import { ApprovalQueueController } from "./runtime/state/approval-queue.js";
 import { BackgroundToolSlot } from "./runtime/state/background-tool-slot.js";
 import { CodeModeRuntimeState } from "./runtime/state/code-mode-state.js";
@@ -149,9 +142,6 @@ import type { StreamingRuntime } from "./runtime/streaming.js";
 import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
 
 export { pendingWorkspaceFilesFromInput } from "./runtime/helpers.js";
-export { buildSubagentUserTurn } from "./runtime/subagent-runner.js";
-export { buildParentSubagentToolResultText } from "./runtime/subagent-parent-tool-result.js";
-export { prependSubagentWorktreeMeta } from "./runtime/subagent-worktree-meta.js";
 export type {
   AgentRuntimeOptions,
   PendingAssistantAux,
@@ -165,10 +155,14 @@ export type {
   RuntimePendingQuestions,
   RuntimeToolExecution,
   RuntimeTurnResult,
-  SubagentSessionDelegate,
-  SubagentSessionExecutionRequest,
-  SubagentWorkspaceBootstrap,
 } from "./runtime/types.js";
+
+type SubagentHookTask = Pick<
+  SubagentStartHookInput,
+  "subagentSessionId" | "subagentType" | "task"
+> & {
+  workspaceRoot?: string | undefined;
+};
 
 export class AgentRuntime<Config, State, ToolRequest> {
   private options: AgentRuntimeOptions<Config, State, ToolRequest>;
@@ -194,11 +188,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private completedManualHistoryCompactionResultStore:
     | RuntimeManualHistoryCompactionResult
     | undefined;
-  private readonly runtimeDepthStore: number;
-  private childSessionCounterStore: number;
   private baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
-  private baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
-  private readonly managedSubagents = new Map<string, ManagedSubagentEntry<State, ToolRequest>>();
   private lastSubmittedUserInputStore = "";
   private readonly pendingTaskHookContexts: LlmMessage[] = [];
   private taskNotificationsStore: import("./background-tasks.js").BackgroundTaskNotification[] = [];
@@ -212,10 +202,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   constructor(
     options: AgentRuntimeOptions<Config, State, ToolRequest>,
     initialHistory: LlmMessage[] = [],
-    runtimeDepth = 0,
   ) {
     this.baseToolExecutor = options.toolExecutor;
-    this.baseLlmTransport = options.llmTransport;
     this.options = this.configureOptions(options);
     this.historyStore = cloneHistory(initialHistory);
     this.requestTraceStore = [];
@@ -224,8 +212,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.pendingMcpResourcesStore = [];
     this.pendingMcpAppContextsStore = new Map();
     this.childSessionsStore = [];
-    this.runtimeDepthStore = runtimeDepth;
-    this.childSessionCounterStore = 0;
     this.restoreLastUserInput();
   }
 
@@ -243,7 +229,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const backgroundTasks = this.options.backgroundTasks;
     const previousNestedAgentsState = this.options.nestedAgentsTracker?.snapshotState();
     this.baseToolExecutor = options.toolExecutor;
-    this.baseLlmTransport = options.llmTransport;
     this.options = this.configureOptions({
       ...options,
       ...(backgroundTasks ? { backgroundTasks } : {}),
@@ -276,7 +261,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
           this.executeManagedCodeMode(request, toolCallId, context, {
             options: configured,
             baseToolExecutor: options.toolExecutor,
-            baseLlmTransport: options.llmTransport,
           }),
       }),
       llmTransport: new Proxy(options.llmTransport, {
@@ -500,6 +484,48 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return { text, senderThreadId, additionalContexts: hook.additionalContexts };
   }
 
+  private subagentHookInput(task: SubagentHookTask) {
+    const context = resolveHookSessionContext(this.options);
+    return {
+      ...context,
+      workspaceRoot: task.workspaceRoot ?? context.workspaceRoot,
+      subagentSessionId: task.subagentSessionId,
+      subagentType: task.subagentType,
+      task: task.task,
+    };
+  }
+
+  async runSubagentStartHook(task: SubagentHookTask): Promise<void> {
+    const runner = resolveHookRunner(this.options);
+    if (!runner) return;
+    const result = await runner.runSubagentStart(this.subagentHookInput(task));
+    appendHookAdditionalContexts(
+      (role, content) => this.recordContextMessage(role, content),
+      result.additionalContexts,
+    );
+    throwIfHookDenied("subagentStart", result);
+  }
+
+  async runSubagentEndHook(
+    task: SubagentHookTask &
+      Pick<SubagentEndHookInput, "status"> &
+      Partial<Pick<SubagentEndHookInput, "summary" | "modifiedFiles">>,
+  ): Promise<void> {
+    const runner = resolveHookRunner(this.options);
+    if (!runner) return;
+    const result = await runner.runSubagentEnd({
+      ...this.subagentHookInput(task),
+      status: task.status,
+      summary: task.summary,
+      modifiedFiles: task.modifiedFiles,
+    });
+    // Only explicit hook context belongs in the parent. Follow-ups must use thread messaging.
+    appendHookAdditionalContexts(
+      (role, content) => this.recordContextMessage(role, content),
+      result.additionalContexts,
+    );
+  }
+
   private drainRuntimeDeferredGuidances(): DeferredUserGuidance[] {
     const deferred = this.codeMode.drainDeferredGuidances();
     if (!hasUnansweredAssistantToolCalls(this.historyStore)) {
@@ -591,7 +617,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...(entry.backgroundTaskNotifications
         ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
         : {}),
-      llmHistory: entry.llmHistory.map((message) => serializeRuntimeLlmMessageForArchive(message)),
+      llmHistory: structuredClone(entry.llmHistory),
     }));
   }
 
@@ -608,39 +634,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...(entry.backgroundTaskNotifications
         ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
         : {}),
-      llmHistory: entry.llmHistory.map((message) => serializeRuntimeLlmMessageForArchive(message)),
+      llmHistory: structuredClone(entry.llmHistory),
     };
-  }
-
-  drainActiveChildSessionEvents(): Array<{
-    sessionId: string;
-    parentToolCallId: string;
-    events: RuntimeEvent<ToolRequest>[];
-  }> {
-    const drains: Array<{
-      sessionId: string;
-      parentToolCallId: string;
-      events: RuntimeEvent<ToolRequest>[];
-    }> = [];
-
-    for (const pending of this.managedSubagents.values()) {
-      drains.push({
-        sessionId: pending.childRecord.summary.sessionId,
-        parentToolCallId: pending.childRecord.summary.parentToolCallId,
-        events: pending.childRuntime.drainEvents(),
-      });
-    }
-
-    return drains;
-  }
-
-  childSessionPendingAuxState(sessionId: string): PendingAssistantAux | undefined {
-    const pending = this.findPendingSubagentBySessionId(sessionId);
-    if (!pending) {
-      return undefined;
-    }
-
-    return pending.childRuntime.pendingAuxState();
   }
 
   drainEvents(): RuntimeEvent<ToolRequest>[] {
@@ -716,16 +711,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
   hasPendingApproval(): boolean {
     return (
       this.approvals.pendingApproval !== undefined ||
-      this.approvals.pendingManualApproval !== undefined ||
-      this.findPendingSubagentWithApproval() !== undefined
+      this.approvals.pendingManualApproval !== undefined
     );
   }
 
   hasPendingQuestions(): boolean {
-    return (
-      this.approvals.pendingQuestions !== undefined ||
-      this.findPendingSubagentWithQuestions() !== undefined
-    );
+    return this.approvals.pendingQuestions !== undefined;
   }
 
   currentPendingApproval(requestId?: string): RuntimePendingApproval<ToolRequest> | undefined {
@@ -757,18 +748,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       };
     }
 
-    const pendingSubagent = this.findPendingSubagentWithApproval(requestId);
-    if (pendingSubagent) {
-      const approval = pendingSubagent.childRuntime.currentPendingApproval(requestId);
-      if (approval) {
-        return {
-          ...approval,
-          subagentSessionId: pendingSubagent.childRecord.summary.sessionId,
-          subagentTitle: pendingSubagent.childRecord.summary.title,
-        };
-      }
-    }
-
     return undefined;
   }
 
@@ -785,30 +764,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       };
     }
 
-    const pendingSubagent = this.findPendingSubagentWithQuestions(requestId);
-    if (pendingSubagent) {
-      return pendingSubagent.childRuntime.currentPendingQuestions(requestId);
-    }
-
     return undefined;
-  }
-
-  private findPendingSubagentBySessionId(
-    sessionId: string,
-  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
-    return findPendingSubagentBySessionIdInternal(this.managedSubagents, sessionId);
-  }
-
-  private findPendingSubagentWithApproval(
-    requestId?: string,
-  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
-    return findPendingSubagentWithApprovalInternal(this.managedSubagents, requestId);
-  }
-
-  private findPendingSubagentWithQuestions(
-    requestId?: string,
-  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
-    return findPendingSubagentWithQuestionsInternal(this.managedSubagents, requestId);
   }
 
   readOutstandingToolTurnFlags(): {
@@ -951,8 +907,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.promoteNextCodeModeApproval();
     }
     this.approvals.pendingManualApproval = undefined;
-    this.childSessionsStore =
-      options.retainBackgroundHistory === false ? [] : this.retainedTaskChildSessions();
+    this.childSessionsStore = [];
     this.options.nestedAgentsTracker?.resetForCompaction();
     this.restoreLastUserInput();
   }
@@ -965,7 +920,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ),
       ).values(),
     ];
-    const retainedChildren = this.retainedTaskChildSessions();
     this.historyStore = this.mergeRetainedTaskMessages(
       repairMissingToolResultsInHistory(
         archive.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
@@ -993,21 +947,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
         : {}),
       llmHistory: entry.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
     }));
-    for (const record of retainedChildren) {
-      const index = this.childSessionsStore.findIndex(
-        (entry) => entry.summary.sessionId === record.summary.sessionId,
-      );
-      if (index < 0) this.childSessionsStore.push(record);
-      else this.childSessionsStore[index] = record;
-    }
     this.options.nestedAgentsTracker?.restoreState(archive.nestedAgentsSeen ?? {});
     this.restoreLastUserInput();
-  }
-
-  private retainedTaskChildSessions(): RuntimeSubagentSessionArchiveEntry[] {
-    return this.childSessionsStore.filter((entry) =>
-      this.managedSubagents.has(entry.summary.sessionId),
-    );
   }
 
   private mergeRetainedTaskMessages(history: LlmMessage[]): LlmMessage[] {
@@ -1049,19 +990,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       });
       return undefined;
     }
-  }
-
-  private resolveSubagentTranscriptPath(subagentSessionId: string): string | undefined {
-    const resolve = this.options.resolveSubagentTranscriptPath;
-    if (!resolve) {
-      return undefined;
-    }
-    const sessionId = resolveHookSessionContext(this.options).sessionId;
-    const resolved = resolve({
-      subagentSessionId,
-      ...(sessionId !== undefined ? { sessionId } : {}),
-    })?.trim();
-    return resolved || undefined;
   }
 
   toArchive(
@@ -1420,8 +1348,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
     const pending = this.approvals.pendingApproval;
     if (!pending || (requestId !== undefined && pending.requestId !== requestId)) {
-      await this.continuePendingSubagentApproval(decision, requestId);
-      return;
+      throw new Error(
+        requestId !== undefined
+          ? "This approval is no longer pending. Refresh the pending request."
+          : "There is no pending tool call to confirm.",
+      );
     }
 
     this.approvals.pendingApproval = undefined;
@@ -1553,19 +1484,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
       !this.approvals.pendingQuestions ||
       (requestId !== undefined && this.approvals.pendingQuestions.requestId !== requestId)
     ) {
-      const pendingSubagent = this.findPendingSubagentWithQuestions(requestId);
-      if (!pendingSubagent) {
-        throw new Error(
-          requestId !== undefined
-            ? "This question form is no longer pending. Refresh the pending request."
-            : "There is no pending question form to answer.",
-        );
-      }
-
-      this.completedTurnResultStore = undefined;
-      await pendingSubagent.childRuntime.continuePendingQuestions(result, requestId);
-      this.refreshChildSessionRecord(pendingSubagent.childRecord, pendingSubagent.childRuntime);
-      return;
+      throw new Error(
+        requestId !== undefined
+          ? "This question form is no longer pending. Refresh the pending request."
+          : "There is no pending question form to answer.",
+      );
     }
 
     const pending = this.approvals.pendingQuestions;
@@ -2104,9 +2027,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.pendingUserTurnStore = undefined;
     }
     this.completedTurnResultStore = result;
-    if (this.runtimeDepthStore === 0) {
-      void this.syncSessionTranscriptFromHistory();
-    }
+    void this.syncSessionTranscriptFromHistory();
   }
 
   async waitForCompletedTurnResult(): Promise<RuntimeTurnResult<State, ToolRequest>> {
@@ -2344,7 +2265,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     launchSnapshot?: {
       readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
       readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
-      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
     },
   ): Promise<SessionTaskResult> {
     let pinned:
@@ -2355,11 +2275,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             State,
             ToolRequest
           >["toolExecutor"];
-          readonly baseLlmTransport: AgentRuntimeOptions<
-            Config,
-            State,
-            ToolRequest
-          >["llmTransport"];
         }
       | undefined;
     let unsubscribeHandoff: (() => void) | undefined;
@@ -2367,14 +2282,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
       pinned = launchSnapshot ?? {
         options: this.options,
         baseToolExecutor: this.baseToolExecutor,
-        baseLlmTransport: this.baseLlmTransport,
       };
     } else if (context?.onBackgroundHandoff) {
       unsubscribeHandoff = context.onBackgroundHandoff(() => {
         pinned ??= {
           options: this.options,
           baseToolExecutor: this.baseToolExecutor,
-          baseLlmTransport: this.baseLlmTransport,
         };
       });
     }
@@ -2399,11 +2312,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             State,
             ToolRequest
           >["toolExecutor"];
-          readonly baseLlmTransport: AgentRuntimeOptions<
-            Config,
-            State,
-            ToolRequest
-          >["llmTransport"];
         }
       | undefined,
   ): CodeModeRuntimeHost<ToolRequest> {
@@ -2421,11 +2329,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             State,
             ToolRequest
           >["toolExecutor"];
-          readonly baseLlmTransport: AgentRuntimeOptions<
-            Config,
-            State,
-            ToolRequest
-          >["llmTransport"];
         }
       | undefined,
   ): CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
@@ -2442,11 +2345,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             State,
             ToolRequest
           >["toolExecutor"];
-          readonly baseLlmTransport: AgentRuntimeOptions<
-            Config,
-            State,
-            ToolRequest
-          >["llmTransport"];
         }
       | undefined,
   ): CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
@@ -2467,13 +2365,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
         runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
       pumpApprovalQueues: () => runtime.pumpApprovalQueues(),
-      executeManagedSubagent: (request, parentToolCallId, context) =>
-        runtime.executeManagedSubagent(
-          request,
-          parentToolCallId,
-          context,
-          getPinnedEnvironment?.(),
-        ),
     };
   }
 
@@ -2493,95 +2384,5 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const contexts = [...this.pendingMcpAppContextsStore.values()];
     this.pendingMcpAppContextsStore.clear();
     return contexts;
-  }
-
-  private createSubagentRunnerContext(pinned?: {
-    readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
-    readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
-    readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
-  }): SubagentRunnerRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildSubagentRunnerContext(this, pinned);
-  }
-
-  private static buildSubagentRunnerContext<Config, State, ToolRequest>(
-    runtime: AgentRuntime<Config, State, ToolRequest>,
-    pinned?: {
-      readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
-      readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
-      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
-    },
-  ): SubagentRunnerRuntime<Config, State, ToolRequest> {
-    return {
-      get options() {
-        return pinned?.options ?? runtime.options;
-      },
-      get baseToolExecutor() {
-        return pinned?.baseToolExecutor ?? runtime.baseToolExecutor;
-      },
-      get baseLlmTransport() {
-        return pinned?.baseLlmTransport ?? runtime.baseLlmTransport;
-      },
-      get runtimeDepthStore() {
-        return runtime.runtimeDepthStore;
-      },
-      get childSessionsStore() {
-        return runtime.childSessionsStore;
-      },
-      managedSubagents: runtime.managedSubagents,
-      get completedTurnResultStore() {
-        return runtime.completedTurnResultStore;
-      },
-      set completedTurnResultStore(value) {
-        runtime.completedTurnResultStore = value;
-      },
-      nextChildSessionId: () => runtime.nextChildSessionId(),
-      emitEvent: (event) => runtime.emitEvent(event),
-      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
-      resolveSubagentTranscriptPath: (subagentSessionId) =>
-        runtime.resolveSubagentTranscriptPath(subagentSessionId),
-      createChildRuntimeInstance: (options, initialHistory, runtimeDepth) =>
-        new AgentRuntime<Config, State, ToolRequest>(options, initialHistory, runtimeDepth),
-    };
-  }
-
-  private refreshChildSessionRecord(
-    record: RuntimeSubagentSessionArchiveEntry,
-    childRuntime: ManagedSubagentEntry<State, ToolRequest>["childRuntime"],
-  ): void {
-    refreshChildSessionRecordInternal(record, childRuntime);
-  }
-
-  private async continuePendingSubagentApproval(
-    decision: RuntimeApprovalDecision,
-    requestId?: string,
-  ): Promise<void> {
-    return continuePendingSubagentApprovalInternal(
-      this.createSubagentRunnerContext(),
-      decision,
-      requestId,
-    );
-  }
-
-  private async executeManagedSubagent(
-    request: SubagentRequest,
-    parentToolCallId: string,
-    context: SessionTaskContext,
-    pinned?: {
-      readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
-      readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
-      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
-    },
-  ): Promise<SessionTaskResult> {
-    return executeManagedSubagentInternal(
-      this.createSubagentRunnerContext(pinned),
-      request,
-      parentToolCallId,
-      context,
-    );
-  }
-
-  private nextChildSessionId(): string {
-    this.childSessionCounterStore += 1;
-    return `subagent-${Date.now()}-${this.childSessionCounterStore}`;
   }
 }

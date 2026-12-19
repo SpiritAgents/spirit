@@ -35,7 +35,6 @@ export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set
   "glob",
   "grep",
   "shell",
-  "subagent",
   "ask_questions",
   "web_fetch",
   "fetch_mcp_resource",

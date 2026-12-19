@@ -168,20 +168,6 @@ export function parseFunctionCallRequest<QuestionSpec = HostAskQuestionsQuestion
         ...(multiline !== undefined ? { multiline } : {}),
       };
     }
-    case "subagent": {
-      const model = optionalStringStrict(parsed, "model");
-      const worktree = optionalBoolean(parsed, "worktree");
-      const sessionId = optionalStringStrict(parsed, "session_id");
-      const background = parseBackgroundOptions(parsed.background);
-      return {
-        name,
-        prompt: requiredString(parsed, "prompt"),
-        ...(model !== undefined ? { model } : {}),
-        ...(sessionId !== undefined ? { sessionId } : {}),
-        ...(worktree === true ? { worktree: true } : {}),
-        ...(background !== undefined ? { background } : {}),
-      };
-    }
     case "generate_image": {
       const size = optionalStringStrict(parsed, "size");
       const count = optionalPositiveInt(parsed, "count");

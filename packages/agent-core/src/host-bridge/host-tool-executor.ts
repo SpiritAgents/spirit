@@ -28,7 +28,6 @@ import {
   filterStandardHostFileToolDefinitions,
 } from "../apply-patch-eligibility.js";
 import {
-  applySubagentLanguageModelSelectors,
   buildBuiltinHostToolDefinitions,
   type BuiltinHostToolDefinitionEnvironment,
 } from "../host-tools.js";
@@ -104,7 +103,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private dreamOnlyToolSurface = false;
   private hostToolDefinitionsLoaded = false;
   private backgroundTasksEnabled = false;
-  private subagentEnabled = true;
   private builtInLazyToolsCache: BuiltInLazyToolIndexEntry[] = [];
   private codeModeToolDescriptorsCache: CodeModeToolDescriptor[] = [];
   private toolDefinitionsCache: ToolDefinition[] = [];
@@ -118,8 +116,8 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     | import("@spiritagent/provider").ResolvedModelProfile
     | undefined;
   private webFetchEnabledOverride: boolean | undefined;
-  private subagentLanguageModelSelectorResolver: (() => readonly string[]) | undefined;
-  private subagentLanguageModelSelectors: readonly string[] = [];
+  private languageModelSelectorResolver: (() => readonly string[]) | undefined;
+  private languageModelSelectors: readonly string[] = [];
   private mcpCatalogRevision = -1;
   private mcpUiOpener: McpUiOpener | undefined;
   private activeProvider: ActiveMcpProviderContext | undefined;
@@ -168,7 +166,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   codeModeToolDescriptors(): readonly CodeModeToolDescriptor[] {
-    this.refreshSubagentLanguageModelSelectors();
+    this.refreshLanguageModelSelectors();
     if (this.mcp.catalogRevision() !== this.mcpCatalogRevision) {
       this.refreshMergedToolDefinitions();
     }
@@ -176,9 +174,9 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   /** Resolve the current provider catalog whenever model-visible tool definitions are read. */
-  setSubagentLanguageModelSelectorResolver(resolver: (() => readonly string[]) | undefined): void {
-    this.subagentLanguageModelSelectorResolver = resolver;
-    this.refreshSubagentLanguageModelSelectors();
+  setLanguageModelSelectorResolver(resolver: (() => readonly string[]) | undefined): void {
+    this.languageModelSelectorResolver = resolver;
+    this.refreshLanguageModelSelectors();
   }
 
   setLocalHostService(service: LocalHostToolService | undefined): void {
@@ -206,11 +204,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   setBackgroundTaskExposure(enabled: boolean): void {
     this.backgroundTasksEnabled = enabled;
-    this.hostToolDefinitionsLoaded = false;
-  }
-
-  setSubagentExposure(enabled: boolean): void {
-    this.subagentEnabled = enabled;
     this.hostToolDefinitionsLoaded = false;
   }
 
@@ -263,7 +256,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
               await this.peer.call<JsonValue>("host.builtinToolDefinitionEnvironment"),
             )),
         backgroundTasksEnabled: this.backgroundTasksEnabled,
-        subagentEnabled: this.subagentEnabled,
       });
       this.hostToolDefinitionsLoaded = true;
     }
@@ -273,7 +265,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   toolDefinitionsJson(): readonly ToolDefinition[] {
-    this.refreshSubagentLanguageModelSelectors();
+    this.refreshLanguageModelSelectors();
     if (this.mcp.catalogRevision() !== this.mcpCatalogRevision) {
       this.refreshMergedToolDefinitions();
     }
@@ -974,10 +966,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       ];
       return;
     }
-    let hostDefinitions = applySubagentLanguageModelSelectors(
-      this.hostToolDefinitionsCache,
-      this.subagentLanguageModelSelectors,
-    );
+    let hostDefinitions = this.hostToolDefinitionsCache;
     hostDefinitions = filterToolDefinitionByName(hostDefinitions, "generate_image");
     hostDefinitions = filterToolDefinitionByName(hostDefinitions, "generate_video");
     const webFetchDisabled = this.webFetchEnabledOverride === false;
@@ -1006,7 +995,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
     this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: localSandboxDefinitions,
-      languageModels: this.subagentLanguageModelSelectors,
+      languageModels: this.languageModelSelectors,
       mcpToolIndex: this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }),
       builtInLazyTools: this.builtInLazyToolsCache,
     });
@@ -1022,16 +1011,16 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     ];
   }
 
-  private refreshSubagentLanguageModelSelectors(): void {
-    const resolved = this.subagentLanguageModelSelectorResolver?.() ?? [];
+  private refreshLanguageModelSelectors(): void {
+    const resolved = this.languageModelSelectorResolver?.() ?? [];
     const next = [...new Set(resolved.map((selector) => selector.trim()).filter(Boolean))].sort();
     if (
-      next.length === this.subagentLanguageModelSelectors.length &&
-      next.every((selector, index) => selector === this.subagentLanguageModelSelectors[index])
+      next.length === this.languageModelSelectors.length &&
+      next.every((selector, index) => selector === this.languageModelSelectors[index])
     ) {
       return;
     }
-    this.subagentLanguageModelSelectors = next;
+    this.languageModelSelectors = next;
     this.refreshMergedToolDefinitions();
   }
 

@@ -67,6 +67,18 @@ function scriptedModel(
   return requests;
 }
 
+function threadRequest(body: Record<string, unknown>, parentId: string) {
+  const messages = body.messages as { role: string; content: unknown }[];
+  const initialPrompt = messages.find((message) => message.role === "user");
+  return {
+    child: JSON.stringify(initialPrompt?.content ?? "").includes(
+      `<dispatched_from_thread_id>${parentId}</dispatched_from_thread_id>`,
+    ),
+    results: messages.filter((message) => message.role === "tool").length,
+    lastMessage: messages.at(-1),
+  };
+}
+
 const nodeCommand = (script: string) =>
   `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
 
@@ -141,17 +153,18 @@ it.each([false, true])(
   "honors a live revocation of bypass approval during a background turn (delegated = %s)",
   async (delegated) => {
     const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
-    const { manager, events } = managerFor(dataDir);
+    const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
     const { sessionId } = request;
     let answer!: (value: Response) => void;
     const pending = new Promise<Response>((resolve) => {
       answer = resolve;
     });
-    const requests = scriptedModel((_body, index) => {
-      if (!index && delegated)
-        return response("", executeSubagent({ prompt: "Inspect a detail." }, { type: false }));
-      return index === Number(delegated) ? pending : new Promise<Response>(() => {});
+    const requests = scriptedModel((body) => {
+      const { child, results } = threadRequest(body, sessionId);
+      if (!delegated || child) return pending;
+      if (results) return new Promise<Response>(() => {});
+      return response("", executeSubagent({ prompt: "Inspect a detail." }, { type: false }));
     });
     const { result } = await manager.extensionHostBridge
       .createHostProxy("fixture")
@@ -159,7 +172,9 @@ it.each([false, true])(
         ...request,
         approvalLevel: "bypass-approval",
       });
-    await waitUntil(() => requests.length >= (delegated ? 2 : 1));
+    await waitUntil(() =>
+      requests.some((body) => threadRequest(body, sessionId).child === delegated),
+    );
     expect(manager.attachSession("viewer", { sessionId }).session.configLocked).toBe(true);
     await expect(
       manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" }),
@@ -178,7 +193,9 @@ it.each([false, true])(
       ),
     );
     expect(await result).toEqual({ status: "blocked" });
-    expect(events.some((event) => event.kind === "approval-requested")).toBe(true);
+    const approval = events.findIndex((event) => event.kind === "approval-requested");
+    expect(approval).toBeGreaterThanOrEqual(0);
+    expect(eventSessionIds[approval] !== sessionId).toBe(delegated);
     expect(manager.getSession(sessionId)).toMatchObject({
       isBusy: false,
       approvalLevel: "default",
@@ -270,20 +287,23 @@ it.each([
     const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
     const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
-    const requests = scriptedModel((_body, index) => {
-      if (index === 0)
-        return response("", executeSubagent({ prompt: "Check a detail" }, { type: false }));
-      if (index === 1)
-        return response(
-          "",
-          kind === "approval"
-            ? executeShell(nodeCommand("console.log('fixture')"), "Inspect a detail.", {
-                type: false,
-              })
-            : executeAskQuestions([{ id: "choice", title: "Which option?" }]),
-        );
-      if (expected === "blocked") return new Promise<Response>(() => {});
-      return response("All done.");
+    const requests = scriptedModel((body) => {
+      const { child, results } = threadRequest(body, request.sessionId);
+      if (!child) {
+        if (!results)
+          return response("", executeSubagent({ prompt: "Check a detail" }, { type: false }));
+        // Keep the first turn open when the delegated input must block it.
+        return expected === "blocked" ? new Promise<Response>(() => {}) : response("All done.");
+      }
+      if (results) return response("Detail checked.");
+      return response(
+        "",
+        kind === "approval"
+          ? executeShell(nodeCommand("console.log('fixture')"), "Inspect a detail.", {
+              type: false,
+            })
+          : executeAskQuestions([{ id: "choice", title: "Which option?" }]),
+      );
     });
     manager.handleNoClientsRemaining();
     const { result } = await manager.extensionHostBridge
@@ -293,13 +313,18 @@ it.each([
         approvalLevel,
       });
     expect(await result).toMatchObject({ status: expected });
+    // The parent's result can precede the child's input request.
+    await waitUntil(() => events.some((event) => event.kind === `${kind}-requested`));
     const eventIndex = events.findIndex((event) => event.kind === `${kind}-requested`);
     expect(eventIndex).toBeGreaterThanOrEqual(0);
     const childId = eventSessionIds[eventIndex]!;
     expect(childId).not.toBe(request.sessionId);
-    await waitUntil(() => !manager.getSession(childId)?.isBusy);
-    expect(manager.getSession(request.sessionId)).toBeUndefined();
-    expect(requests.length).toBeGreaterThanOrEqual(2);
+    await waitUntil(
+      () => !manager.getSession(childId)?.isBusy && !manager.getSession(request.sessionId),
+    );
+    expect(requests.filter((body) => threadRequest(body, request.sessionId).child)).toHaveLength(
+      expected === "blocked" ? 1 : 2,
+    );
   },
 );
 
@@ -397,11 +422,7 @@ async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) 
   const { manager, events, eventSessionIds } = managerFor(dataDir);
   let inputRequests = 0;
   scriptedModel((body) => {
-    const messages = body["messages"] as { role: string; content: unknown }[];
-    const child = JSON.stringify(
-      messages.find((message) => message.role === "user")?.content,
-    ).includes("Parallel child");
-    const results = messages.filter((message) => message.role === "tool").length;
+    const { child, results } = threadRequest(body, sessionId);
     if (!child) {
       return results
         ? response("Parent response.")
@@ -846,8 +867,61 @@ it("retains an imported UI baseline and offline replies before the first checkpo
   expect(requests).toHaveLength(1);
 });
 
-it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+it("reopens an archived child once for concurrent viewing and messaging with its saved approval level", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager, finishedSessionIds } = managerFor(dataDir);
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  const child = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    sessionKind: "subagent",
+    approvalLevel: "bypass-approval",
+    origin: {
+      threadRootId: parent.sessionId,
+      subagentOrigin: { parentSessionId: parent.sessionId, parentToolCallId: "worker" },
+    },
+  });
+  await manager.closeSession(child.sessionId);
+  const requests = scriptedModel(() => response("Local reply."));
+  const [archive] = await Promise.all([
+    manager.subagentSessionArchive(parent.sessionId, child.sessionId),
+    manager.sendMessage(parent.sessionId, child.sessionId, "Continue."),
+  ]);
+  expect(archive).toBeTruthy();
+  await waitUntil(() => finishedSessionIds.includes(child.sessionId));
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests[0]?.messages)).toContain("Continue.");
+  expect(manager.getSession(child.sessionId)?.approvalLevel).toBe("bypass-approval");
+  expect(openSessionStore(dataDir).getSession(child.sessionId)?.approvalLevel).toBe(
+    "bypass-approval",
+  );
+});
+
+it("inherits the restored parent's model when the global model differs", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager, finishedSessionIds } = managerFor(dataDir);
+  const parent = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    modelRef: { providerId: "fixture", name: "next-model" },
+  });
+  await manager.closeSession(parent.sessionId);
+  const restored = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    sessionId: parent.sessionId,
+  });
+  expect(restored.model).toBe("next-model");
+  const requests = scriptedModel(() => response("Done."));
+  const child = await manager.createThread(parent.sessionId, "follow-up", {
+    kind: "user",
+    message: "Follow up.",
+  });
+  await waitUntil(() => finishedSessionIds.includes(child.sessionId));
+  expect(requests[0]?.model).toBe("next-model");
+});
+
+async function initializeWorktreeFixture(workspaceRoot: string) {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -866,54 +940,102 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
     "-m",
     "fixture",
   );
-  await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
-  await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
-  const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
-  const namingRequests: Record<string, unknown>[] = [];
-  const chatRequests: Record<string, unknown>[] = [];
-  setLlmFetchTransportOverrideForTests((_url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (isWorktreeNamingRequest(body)) {
-      namingRequests.push(body);
-      return Promise.resolve(
-        jsonSchemaResponse({
-          worktreeName: "spirit-inspect-fixture",
-          branchName: "spirit/inspect-fixture",
+  return git;
+}
+
+it.each(["denied", "cancelled"] as const)(
+  "rolls back the worktree and session when the first prompt is %s",
+  async (reason) => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const git = await initializeWorktreeFixture(workspaceRoot);
+    const before = git("worktree", "list", "--porcelain").toString();
+    if (reason === "denied") {
+      await writeFile(
+        path.join(dataDir, "deny.sh"),
+        `#!/bin/sh
+cat > /dev/null
+echo '{"permission":"deny","userMessage":"Denied by fixture."}'
+`,
+        { mode: 0o755 },
+      );
+      await writeFile(
+        path.join(dataDir, "hooks.json"),
+        JSON.stringify({
+          version: 1,
+          hooks: {
+            submitPrompt: [{ command: "./deny.sh" }],
+          },
         }),
       );
     }
-    if (!body.stream) return Promise.resolve(jsonSchemaResponse({ title: "Worktree" }));
-    chatRequests.push(body);
-    const index = chatRequests.length - 1;
-    if (index === 0)
-      return Promise.resolve(
-        response(
-          "",
-          executeSubagent(
-            { prompt: "Inspect the fixture worktree.", worktree: true },
-            { type: false },
-          ),
-        ),
-      );
+    const controller = new AbortController();
+    const manager = sessionManager(dataDir, {
+      broadcastTitleUpdated: () => {
+        if (reason === "cancelled") controller.abort(new Error("Cancelled before dispatch."));
+      },
+    });
+    const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    let childId: string | undefined;
+    const requests = scriptedModel((request) => {
+      if (!isWorktreeNamingRequest(request)) return response("Unexpected reply.");
+      childId = manager
+        .listSessions({ includeSubagents: true })
+        .find((session) => session.sessionKind === "subagent")?.sessionId;
+      return jsonSchemaResponse({ worktreeName: "spirit-rollback", branchName: "spirit/rollback" });
+    });
+    await expect(
+      manager.createThread(
+        parent.sessionId,
+        "worker",
+        {
+          kind: "subagent",
+          message: "Inspect.",
+          worktree: true,
+        },
+        controller.signal,
+      ),
+    ).rejects.toThrow(reason === "denied" ? "Denied by fixture." : "Cancelled before dispatch.");
+    expect(requests).toHaveLength(1);
+    expect(childId).toBeDefined();
+    expect(manager.getSession(childId!)).toBeUndefined();
+    expect(openSessionStore(dataDir).getSession(childId!)).toBeUndefined();
+    expect(git("worktree", "list", "--porcelain").toString()).toBe(before);
+    expect(git("branch", "--list", "spirit/rollback").toString()).toBe("");
+  },
+);
 
-    if (index === 1)
-      return Promise.resolve(
-        response(
-          "",
-          executeShell(
-            nodeCommand(
-              "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
-            ),
-            "Inspect the fixture worktree.",
-            { type: false },
-          ),
+it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  await initializeWorktreeFixture(workspaceRoot);
+  await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
+  await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
+  const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
+  const requests = scriptedModel((body) => {
+    if (isWorktreeNamingRequest(body)) {
+      return jsonSchemaResponse({
+        worktreeName: "spirit-inspect-fixture",
+        branchName: "spirit/inspect-fixture",
+      });
+    }
+    const { child, results } = threadRequest(body, sessionId);
+    if (results) return response(child ? "Child final response." : "Parent final response.");
+    if (!child) {
+      return response(
+        "",
+        executeSubagent(
+          { prompt: "Inspect the fixture worktree.", worktree: true },
+          { type: false },
         ),
       );
-    return Promise.resolve(
-      response(
-        JSON.stringify(body.messages).includes("<dispatched_from_thread_id>")
-          ? "Child final response."
-          : "Parent final response.",
+    }
+    return response(
+      "",
+      executeShell(
+        nodeCommand(
+          "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
+        ),
+        "Inspect the fixture worktree.",
+        { type: false },
       ),
     );
   });
@@ -930,10 +1052,14 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   await manager.replyPendingApproval(sessionId, { kind: "allow" });
   await waitUntil(
     () =>
-      chatRequests.length === 4 &&
+      !manager.getSession(sessionId)?.isBusy &&
       manager.snapshot(sessionId).childSessions?.[0]?.status === "completed",
   );
+  const namingRequests = requests.filter(isWorktreeNamingRequest);
+  const chatRequests = requests.filter((body) => body.stream);
+  const childRequests = chatRequests.filter((body) => threadRequest(body, sessionId).child);
   expect(chatRequests).toHaveLength(4);
+  expect(childRequests).toHaveLength(2);
   expect(namingRequests).toHaveLength(1);
   expect(JSON.stringify(namingRequests[0])).toContain("Inspect the fixture worktree.");
   const snapshot = manager.snapshot(sessionId);
@@ -941,9 +1067,9 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   expect(child.status).toBe("completed");
   expect(path.basename(child.worktreePath!)).toBe("spirit-inspect-fixture");
   expect(child.worktreeBranch).toBe("spirit/inspect-fixture");
-  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreePath!);
-  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreeBranch!);
-  expect(JSON.stringify(chatRequests[1])).toContain("Use the fixture marker.");
+  expect(JSON.stringify(childRequests[0])).toContain(child.worktreePath!);
+  expect(JSON.stringify(childRequests[0])).toContain(child.worktreeBranch!);
+  expect(JSON.stringify(childRequests[0])).toContain("Use the fixture marker.");
   expect(JSON.stringify(chatRequests)).toContain(child.worktreePath!);
   const childTask = manager
     .snapshot(child.sessionId)
@@ -984,22 +1110,19 @@ it.each([
   const gate = path.join(root, "release-child");
   const request = backgroundRequest(workspaceRoot);
   const controller = new AbortController();
-  const requests = scriptedModel((_body, index) => {
-    switch (index) {
-      case 0:
-        return response("", executeSubagent({ prompt: "Start work." }, { type: false }));
-      case 1:
-        return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
-      case 2:
-        return response("Child started.");
-      case 3:
-        return response("Parent done.");
-      case 4:
-        if (outcome === "revoke" || outcome === "revoke with a viewer") {
-          return response("", executeShell(nodeCommand("console.log('review')"), "Review."));
-        }
-        if (outcome === "take over" || outcome === "parent takeover")
-          return response("Interactive reply.");
+  const requests = scriptedModel((body) => {
+    const { child, results, lastMessage } = threadRequest(body, request.sessionId);
+    if (JSON.stringify(lastMessage?.content ?? "").includes("Continue interactively."))
+      return response("Interactive reply.");
+    if (!child) {
+      return results
+        ? response("Parent done.")
+        : response("", executeSubagent({ prompt: "Start work." }, { type: false }));
+    }
+    if (!results) return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
+    if (lastMessage?.role === "tool") return response("Child started.");
+    if (outcome === "revoke" || outcome === "revoke with a viewer") {
+      return response("", executeShell(nodeCommand("console.log('review')"), "Review."));
     }
     return response("Child woke up.");
   });
@@ -1010,7 +1133,7 @@ it.each([
       approvalLevel: "bypass-approval",
       signal: controller.signal,
     });
-  expect(await result).toMatchObject({ status: "completed" });
+  expect(await result).toEqual({ status: "completed", finalReply: "Parent done." });
   await waitUntil(() => requests.length === 4);
   expect(holds).toBe(1);
   const childId = manager.snapshot(request.sessionId).childSessions[0]!.sessionId;
@@ -1044,6 +1167,9 @@ it.each([
   }
   if (outcome === "revoke with a viewer") manager.attachSession("viewer", { sessionId: childId });
   if (outcome === "revoke" || outcome === "revoke with a viewer") {
+    // The outer execute task can be running before its shell has passed authorization.
+    // Revoke only after the shell starts so the next approval belongs to the wakeup.
+    await waitUntil(async () => (await readFile(task.outputPath, "utf8")).includes("started"));
     await manager.setApprovalLevel(request.sessionId, "default");
     expect(manager.getSession(childId)?.approvalLevel).toBe("default");
     expect(store.getSession(childId)?.approvalLevel).toBe("default");

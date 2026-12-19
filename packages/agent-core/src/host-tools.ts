@@ -1,7 +1,6 @@
 import { product } from "@spiritagent/product";
 import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
-import { isJsonObject } from "./json-guards.js";
 import {
   DEFAULT_IMAGE_GENERATION_SIZE,
   DEFAULT_VIDEO_GENERATION_DURATION,
@@ -31,7 +30,6 @@ export interface BuiltinHostToolDefinitionEnvironment {
   shellDisplayName: string;
   commandParameterDescription: string;
   backgroundTasksEnabled?: boolean;
-  subagentEnabled?: boolean;
 }
 
 export type DreamHostToolName =
@@ -252,42 +250,6 @@ export function buildBuiltinHostToolDefinitions(
         additionalProperties: false,
       },
     ),
-    ...(environment.subagentEnabled === false
-      ? []
-      : [
-          functionTool(
-            "subagent",
-            "Delegate substantial research or implementation work to a child agent. Parallel agents can reduce elapsed time and keep the main conversation focused across large workstreams. Without session_id, each child starts a fresh context, so weigh that setup and token cost against doing the work directly; small or tightly connected tasks often fit better in the main agent.",
-            {
-              type: "object",
-              properties: {
-                prompt: {
-                  type: "string",
-                  minLength: 1,
-                  description: "The prompt sent to the child agent.",
-                },
-                session_id: {
-                  type: "string",
-                  description:
-                    "Resume an existing session by ID. If the target is generating, its current foreground turn is interrupted before the new prompt; a target currently being prompted by another agent is left untouched and this call fails. Omit to create a new hidden subagent session.",
-                },
-                model: {
-                  type: "string",
-                  minLength: 1,
-                  description:
-                    "Optional model for the child agent in providerId::modelId format. Omit to inherit the current main agent model when creating a child or to keep the target session's current model when resuming session_id.",
-                },
-                worktree: {
-                  type: "boolean",
-                  description:
-                    "When true, switch the target session to an isolated git worktree and persist that location. If it is already in a worktree, continue there. Omit to keep the current location.",
-                },
-              },
-              required: ["prompt"],
-              additionalProperties: false,
-            },
-          ),
-        ]),
     functionTool(
       "generate_image",
       "Generate images or edit reference images with the configured image generation model. Use this only when the user explicitly wants an image. First gather enough context and rewrite the final image prompt yourself, then call this tool. After it completes, you may continue with a normal assistant message when that helps the user.",
@@ -471,42 +433,6 @@ export function buildBuiltinHostToolDefinitions(
       },
     ),
   ];
-}
-
-/** Expose selectable subagent models as an enum so they are independent of description limits. */
-export function applySubagentLanguageModelSelectors(
-  definitions: readonly ToolDefinition[],
-  selectors: readonly string[],
-): ToolDefinition[] {
-  if (selectors.length === 0) {
-    return [...definitions];
-  }
-  return definitions.map((definition) => {
-    if (definition.name !== "subagent") {
-      return definition;
-    }
-    const properties = definition.inputSchema.properties;
-    if (!isJsonObject(properties)) {
-      return definition;
-    }
-    const model = properties.model;
-    if (!isJsonObject(model) || typeof model.description !== "string") {
-      return definition;
-    }
-    return {
-      ...definition,
-      inputSchema: {
-        ...definition.inputSchema,
-        properties: {
-          ...properties,
-          model: {
-            ...model,
-            enum: [...selectors],
-          },
-        },
-      },
-    };
-  });
 }
 
 export function buildDreamHostToolDefinitions(): ToolDefinition[] {

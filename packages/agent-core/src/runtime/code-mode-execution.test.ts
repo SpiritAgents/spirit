@@ -236,7 +236,7 @@ function createRuntimeOptions(input: {
   };
 }
 
-describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifacts, nested AGENTS, subagents)", () => {
+describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifacts, nested AGENTS)", () => {
   const mcpTool: CodeModeToolDescriptor = {
     canonicalName: "mcp:tracker/create_task",
     namespace: "tracker",
@@ -738,88 +738,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     expect(vidEvent?.kind === "tool-execution-finished" && vidEvent.execution.artifacts).toEqual([
       { kind: "video", path: "/tmp/waves.mp4" },
     ]);
-    await runtime.shutdown();
-  });
-
-  it("attributes multiple inner subagents to their own inner toolCallIds without polluting execute task metadata", async () => {
-    let childCount = 0;
-    const transport = createScriptedTransport([
-      {
-        kind: "execute",
-        id: "call_two_subagents",
-        code: 'const a = await tools.subagent({ prompt: "First task" }); const b = await tools.subagent({ prompt: "Second task" }); return { a, b };',
-      },
-      { kind: "final", text: "both done" },
-    ]);
-    const parentStart = transport.startToolAgentRound.bind(transport);
-    transport.startToolAgentRound = async (config, state, tools) => {
-      const firstUser = state.messages.find((m) => m.role === "user");
-      const text = firstUser ? llmMessageTextContent(firstUser.content) : "";
-      if (text.includes("First task") || text.includes("Second task")) {
-        childCount += 1;
-        return {
-          kind: "success",
-          result: {
-            state: {
-              messages: [
-                ...state.messages,
-                {
-                  role: "assistant",
-                  content: createLlmMessageContentFromText(
-                    `Result for ${text.includes("First task") ? "First task" : "Second task"}`,
-                  ),
-                },
-              ],
-            },
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        };
-      }
-      return parentStart(config, state, tools);
-    };
-
-    const toolExecutor = createBaseToolExecutor({
-      codeModeToolDescriptors: () => [
-        {
-          canonicalName: "subagent",
-          toolName: "subagent",
-          jsPath: "subagent",
-          description: "Run subagent.",
-          inputSchema: { type: "object", properties: { prompt: { type: "string" } } },
-          lazy: false,
-        },
-      ],
-    });
-    const { options, manager } = createRuntimeOptions({
-      transport,
-      toolExecutor,
-      backgroundTasks: true,
-    });
-    const runtime = new AgentRuntime(options);
-    await runtime.submitUserTurn("run two subagents");
-
-    expect(childCount).toBe(2);
-    const children = runtime.childSessions();
-    expect(children).toHaveLength(2);
-    const innerIds = runtime
-      .drainEvents()
-      .filter((event) => event.kind === "tool-call-started")
-      .filter(
-        (event) => event.parentToolCallId === "call_two_subagents" && event.toolName === "subagent",
-      )
-      .map((event) => event.toolCallId);
-    expect(new Set(innerIds).size).toBe(2);
-    expect(children.map((child) => child.parentToolCallId)).toEqual(innerIds);
-    expect(children.map((child) => child.title)).toEqual(["First task", "Second task"]);
-
-    const executeRecord = manager!
-      .records()
-      .find((record) => record.toolCallId === "call_two_subagents");
-    expect(executeRecord).toBeDefined();
-    expect(executeRecord?.kind).toBe("execute");
-    expect(executeRecord?.sessionId).toBeUndefined();
-    expect(executeRecord?.finalOutputPreview).toBeUndefined();
     await runtime.shutdown();
   });
 

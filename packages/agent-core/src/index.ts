@@ -67,7 +67,6 @@ export {
   type PermissionMemoryTarget,
   type StartedToolAgentRound,
   type StoredLlmMessageArchiveEntry,
-  type SubagentRequest,
   type SubagentSessionArchiveEntry,
   type SubagentSessionOrigin,
   type SubagentSessionStatus,
@@ -132,10 +131,7 @@ export {
 } from "./context-budget.js";
 export {
   AgentRuntime,
-  buildParentSubagentToolResultText,
-  buildSubagentUserTurn,
   pendingWorkspaceFilesFromInput,
-  prependSubagentWorktreeMeta,
   type AgentRuntimeOptions,
   type PendingAssistantAux,
   type PendingMcpResource,
@@ -148,9 +144,6 @@ export {
   type RuntimeSubagentSessionSummary,
   type RuntimeToolExecution,
   type RuntimeTurnResult,
-  type SubagentSessionDelegate,
-  type SubagentSessionExecutionRequest,
-  type SubagentWorkspaceBootstrap,
 } from "./runtime.js";
 export {
   APPLY_PATCH_HOST_TOOL_NAME,
@@ -219,7 +212,6 @@ export {
   type ProviderRuntimeConfig,
 } from "./provider-transport.js";
 export {
-  applySubagentLanguageModelSelectors,
   buildBackgroundTaskToolDefinitions,
   buildBuiltinHostToolDefinitions,
   buildDreamCollectorSystemMessage,

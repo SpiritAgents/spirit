@@ -122,7 +122,6 @@ export interface SetupRuntimeToolExecutorInput {
   spiritDataDir: string;
   sessionId: string;
   isDreamCollector: boolean;
-  isSubagent: boolean;
   approvalLevel: ApprovalLevel;
   restrictFilesystemToWorkspace?: boolean;
   dreamScope?: HostDreamScope;
@@ -132,7 +131,7 @@ export interface SetupRuntimeToolExecutorInput {
   modelProfile?: ResolvedModelProfile;
   activeMcpProvider?: ActiveMcpProviderContext;
   webFetchEnabled: boolean;
-  getSubagentSelectors: () => string[];
+  getLanguageModelSelectors: () => string[];
   onFileChange?: (change: unknown) => void;
   setThreadTitle?: (title: string) => Promise<void>;
 }
@@ -151,19 +150,17 @@ export async function setupRuntimeToolExecutor(
     spiritDataDir,
     sessionId,
     isDreamCollector,
-    isSubagent,
     mcpService,
     toolExecutor,
     modelProfile,
     activeMcpProvider,
     webFetchEnabled,
-    getSubagentSelectors,
+    getLanguageModelSelectors,
     onFileChange,
   } = input;
 
-  toolExecutor.setSubagentLanguageModelSelectorResolver(getSubagentSelectors);
+  toolExecutor.setLanguageModelSelectorResolver(getLanguageModelSelectors);
   toolExecutor.setBackgroundTaskExposure(!isDreamCollector);
-  toolExecutor.setSubagentExposure(!isSubagent);
 
   if (!isDreamCollector) {
     // Kick off MCP discovery in the background so session creation and workspace switches

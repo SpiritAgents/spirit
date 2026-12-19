@@ -279,7 +279,8 @@ export class SessionTurnScheduler {
     return { accepted: true };
   }
 
-  async startUserTurn(turn: QueuedUserTurn, source: "client" | "agent" = "client"): Promise<void> {
+  async startUserTurn(turn: QueuedUserTurn, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     let runtimeResult = this.host.getRuntimeResult();
     if (runtimeResult.unconfiguredError) {
       throw runtimeResult.unconfiguredError;
@@ -295,7 +296,7 @@ export class SessionTurnScheduler {
     try {
       // The previous turn's completion can trigger asynchronous cleanup. Claim this
       // turn synchronously before yielding to it, including when draining the queue.
-      if (source === "client" && !turn.threadMessage) {
+      if (!turn.threadMessage) {
         const takeover = this.host.onClientTurnStarting?.();
         if (takeover) {
           await takeover;
@@ -304,6 +305,7 @@ export class SessionTurnScheduler {
         }
       }
       await runtimeResult.refreshTurnConfig();
+      signal?.throwIfAborted();
       if (!isStillCurrent()) {
         return;
       }
@@ -312,7 +314,11 @@ export class SessionTurnScheduler {
         turn.displayText !== undefined &&
         !runtimeResult.restoredFromDisk &&
         !runtimeResult.runtime.history().some((message) => message.role === "user");
-      const prepared = await this.host.prepareUserTurnStart(turn, isStillCurrent);
+      const prepared = await this.host.prepareUserTurnStart(
+        turn,
+        () => !signal?.aborted && isStillCurrent(),
+      );
+      signal?.throwIfAborted();
       if (!prepared || !isStillCurrent()) {
         return;
       }
@@ -326,6 +332,7 @@ export class SessionTurnScheduler {
       });
       this.host.onUserTurnBroadcast(turn, presentationSequence);
 
+      signal?.throwIfAborted();
       await runtimeResult.runtime.startUserTurnStreaming(
         turn.text,
         turn.explicitImages,

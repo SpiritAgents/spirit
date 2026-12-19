@@ -268,10 +268,6 @@ export class NodeHostToolService<
             ...(request.multiline !== undefined ? { multiline: request.multiline } : {}),
           },
         );
-      case "subagent":
-        throw new Error(
-          "subagent must be handled by the Agent runtime, not the built-in host tool executor",
-        );
       case "generate_image":
         throw new Error(
           "generate_image must be handled by the Agent runtime, not the built-in host tool executor",

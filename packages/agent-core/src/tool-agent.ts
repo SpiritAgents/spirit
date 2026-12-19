@@ -50,7 +50,7 @@ export type ToolAgentAttributionFlags = {
 };
 
 export const SESSION_TRANSCRIPT_READ_FILE_GUIDANCE =
-  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.";
+  "Important details may be recovered by reading transcript.jsonl under this directory with tools.read_file inside execute.";
 
 export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
   "Use tools.read_file inside execute on that path only when you need omitted details.";

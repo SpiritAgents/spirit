@@ -31,7 +31,7 @@ import type {
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
-import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
+import { listResolvedLanguageModelSelectors } from "@spiritagent/provider-host";
 import type {
   SessionRewindResult,
   StoredSessionTitleSource,
@@ -39,7 +39,7 @@ import type {
 } from "@spiritagent/api/stored-sessions";
 import type { SessionAbortResponse } from "@spiritagent/api/types";
 import { DomainError } from "@spiritagent/api/errors";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
+import { prepareThreadWorktree } from "@spiritagent/workspace";
 import {
   restoreHostFileChanges,
   type HostRecordedFileChange,
@@ -223,8 +223,6 @@ interface ServerSession {
   fileChanges: Promise<unknown>;
   /** Serializes concurrent moveSessionWorkspace calls on this session without deadlocking turn ticks. */
   workspaceMoves: Promise<unknown>;
-  /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
-  childSessionsFingerprint?: string;
 }
 
 interface NativeSubagentLink {
@@ -993,6 +991,36 @@ export class SessionManager {
     });
   }
 
+  private async startSubagentHooks(parent: ServerSession, child: ServerSession, message: string) {
+    const runtime = parent.runtimeResult.runtime;
+    const task = {
+      subagentSessionId: child.info.sessionId,
+      subagentType: "generalPurpose",
+      task: message,
+      workspaceRoot: child.info.workspaceRoot,
+    };
+    await runtime.runSubagentStartHook(task);
+    const stop = this.watchSessionLifecycle(child.info.sessionId, (event) => {
+      if (event.kind !== "turn-finished" && event.kind !== "closed") return;
+      stop();
+      const result = event.kind === "turn-finished" ? event.result : undefined;
+      void this.trackExtensionOperation(() =>
+        runtime.runSubagentEndHook({
+          ...task,
+          status:
+            event.kind === "closed" || event.stopReason === "cancelled"
+              ? "aborted"
+              : event.stopReason === "failed"
+                ? "error"
+                : "completed",
+          ...(result
+            ? { summary: result.kind === "completed" ? result.assistantText : result.error }
+            : {}),
+        }),
+      ).catch((error) => this.callbacks.log?.("Subagent end hook failed: " + String(error)));
+    });
+  }
+
   private threadRoot(sessionId: string): string {
     const origin =
       this.sessions.get(sessionId)?.runtimeResult.origin ??
@@ -1042,15 +1070,15 @@ export class SessionManager {
       !["user", "subagent"].includes(request.kind)
     )
       throw new Error("Invalid thread request.");
-    const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
     let selectedModel: ModelRef | undefined;
-    const activeModelFallback = extConfig.activeModel;
     if (request.model !== undefined) {
+      const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
       const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
-      const allowedSelectors = listResolvedSubagentModelSelectors(inspected);
+      signal?.throwIfAborted();
+      const allowedSelectors = listResolvedLanguageModelSelectors(inspected);
       const normalized = request.model.trim();
       if (!allowedSelectors.includes(normalized)) {
-        throw new Error(`Invalid subagent model selector: ${request.model}`);
+        throw new Error(`Invalid language model selector: ${request.model}`);
       }
       const sepIdx = normalized.indexOf("::");
       selectedModel = {
@@ -1058,7 +1086,12 @@ export class SessionManager {
         name: normalized.slice(sepIdx + 2),
       };
     }
-    const inheritedModel = selectedModel ?? parent.createParams.modelRef ?? activeModelFallback;
+    const { instanceId, model } = parent.runtimeResult.transportConfig;
+    const inheritedModel =
+      selectedModel ??
+      (instanceId && model
+        ? { providerId: instanceId, name: model }
+        : parent.createParams.modelRef);
     const backgroundOwner = this.backgroundOwner(parentSessionId);
     const child = request.kind === "subagent";
     const target = await this.createSessionInner(
@@ -1089,20 +1122,37 @@ export class SessionManager {
     );
     const session = this.requireSession(target.sessionId);
     try {
-      await this.serializeSession(session, async () => {
-        if (request.worktree)
-          await this.setSessionWorktree(target.sessionId, { task: request.message });
+      const submit = async () => {
+        signal?.throwIfAborted();
+        if (child) {
+          await this.startSubagentHooks(parent, session, request.message);
+          signal?.throwIfAborted();
+        }
         const threadMessage = await session.runtimeResult.runtime.prepareThreadMessage(
           request.message,
           parentSessionId,
         );
-        await session.turns.startUserTurn({
-          threadMessage,
-          text: request.message,
-          explicitImages: [],
-          explicitWorkspaceFiles: [],
-          activeSkills: [],
-        });
+        await session.turns.startUserTurn(
+          {
+            threadMessage,
+            text: request.message,
+            explicitImages: [],
+            explicitWorkspaceFiles: [],
+            activeSkills: [],
+          },
+          signal,
+        );
+      };
+      await this.serializeSession(session, async () => {
+        if (request.worktree) {
+          await this.setSessionWorktree(target.sessionId, {
+            task: request.message,
+            ...(signal ? { signal } : {}),
+            submit,
+          });
+        } else {
+          await submit();
+        }
       });
       return this.projectExtensionSessionInfo(session);
     } catch (error) {
@@ -1145,16 +1195,18 @@ export class SessionManager {
 
   async setSessionWorktree(
     sessionId: string,
-    options: { task?: string; signal?: AbortSignal } = {},
+    options: { task?: string; signal?: AbortSignal; submit?: () => Promise<void> } = {},
   ): Promise<ServerSessionInfo> {
+    options.signal?.throwIfAborted();
     const session = this.requireSession(sessionId);
     if (session.info.workLocation === "worktree" && session.info.worktreePath) {
+      await options.submit?.();
       return session.info;
     }
     if (session.turns.isBusy()) {
       throw new Error("The target session is busy; wait for the current turn to finish.");
     }
-    const bootstrap = createSubagentWorkspaceBootstrap({
+    const boot = await prepareThreadWorktree({
       parentWorkspaceRoot: session.info.workspaceRoot,
       generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
         generateWorktreeNamesWithProvider(this.providerRuntime, {
@@ -1166,31 +1218,23 @@ export class SessionManager {
             : {}),
           ...(signal ? { signal } : {}),
         }),
-      buildScopedRuntime: async () => ({ toolExecutor: session.runtimeResult.toolExecutor }),
-    });
-    const boot = await bootstrap({
-      subagentSessionId: sessionId,
       task: options.task?.trim() || session.info.title?.trim() || "Continue session",
-      worktree: true,
-      parentWorkspaceRoot: session.info.workspaceRoot,
       ...(options.signal ? { signal: options.signal } : {}),
     });
-    if ("error" in boot) throw new Error(boot.error);
-    if (!boot.worktreePath || !boot.branchName) {
-      await boot.rollback?.();
-      throw new Error("The subagent worktree identity is incomplete.");
-    }
     const previousRoot = session.info.workspaceRoot;
     let switched = false;
     try {
-      const fresh = await this.reconfigureSessionWorkspace(session, boot.workspaceRoot);
+      options.signal?.throwIfAborted();
+      const fresh = await this.reconfigureSessionWorkspace(session, boot.worktreePath, {
+        beforeReplace: () => options.signal?.throwIfAborted(),
+      });
       switched = true;
       session.runtimeResult = fresh;
-      session.info.workspaceRoot = boot.workspaceRoot;
+      session.info.workspaceRoot = boot.worktreePath;
       session.info.workLocation = "worktree";
       session.info.worktreePath = boot.worktreePath;
       session.info.worktreeBranch = boot.branchName;
-      session.createParams.workspaceRoot = boot.workspaceRoot;
+      session.createParams.workspaceRoot = boot.worktreePath;
       session.createParams.workLocation = "worktree";
       session.createParams.worktreePath = boot.worktreePath;
       session.createParams.worktreeBranch = boot.branchName;
@@ -1198,9 +1242,11 @@ export class SessionManager {
       fresh.worktreePath = boot.worktreePath;
       fresh.worktreeBranch = boot.branchName;
       await fresh.persist();
-      boot.markStarted?.();
+      // A new thread only owns its checkout once its first prompt is accepted.
+      await options.submit?.();
+      boot.markStarted();
     } catch (error) {
-      const cleanup: Promise<unknown>[] = [Promise.resolve(boot.rollback?.())];
+      const cleanup: Promise<unknown>[] = [boot.rollback()];
       if (switched) {
         cleanup.push(
           this.reconfigureSessionWorkspace(session, previousRoot).then((restored) => {
@@ -1878,52 +1924,6 @@ export class SessionManager {
         await session.runtimeResult.toolExecutor.refreshCaches();
         await runtime.poll({ allowBackgroundWakeup: false });
         this.syncDelegatedInputState(session);
-        const childSessions = runtime.childSessions();
-        const childSessionsFingerprint = childSessions
-          .map((entry) => `${entry.sessionId}:${entry.status}:${entry.parentToolCallId}`)
-          .join("|");
-        const childSessionsChanged = session.childSessionsFingerprint !== childSessionsFingerprint;
-        if (childSessionsChanged) {
-          session.childSessionsFingerprint = childSessionsFingerprint;
-        }
-
-        const childDrains = runtime.drainActiveChildSessionEvents().map((drain) => ({
-          ...drain,
-          pendingAux: runtime.childSessionPendingAuxState(drain.sessionId),
-          archive: runtime.childSessionArchive(drain.sessionId),
-        }));
-        const hasLiveChildPayload = childDrains.some(
-          (drain) => drain.events.length > 0 || drain.pendingAux !== undefined,
-        );
-        // Membership/status changes (incl. first create + mid-turn complete) must push
-        // archives even when the child produced no events this tick — Desktop remote
-        // runtime otherwise keeps empty childSessionArchives until turnFinished.
-        if (hasLiveChildPayload || childSessionsChanged) {
-          const drains = hasLiveChildPayload
-            ? childDrains
-            : runtime.childSessionArchives().map((archive) => ({
-                sessionId: archive.summary.sessionId,
-                parentToolCallId: archive.summary.parentToolCallId,
-                events: [] as RuntimeEvent<JsonValue>[],
-                pendingAux: runtime.childSessionPendingAuxState(archive.summary.sessionId),
-                archive,
-              }));
-          this.callbacks.broadcastSubagentEvents?.(session.info.sessionId, drains);
-        }
-        const childInputChanged = childDrains.some((drain) =>
-          drain.events.some(
-            (event) =>
-              event.kind === "approval-requested" ||
-              event.kind === "approval-resolved" ||
-              event.kind === "questions-requested",
-          ),
-        );
-        if (childSessionsChanged || childInputChanged) {
-          this.callbacks.broadcastSnapshot(
-            session.info.sessionId,
-            this.snapshotForSession(session),
-          );
-        }
         // The bridge had clients drive this on a timer; the daemon pump owns it now.
         runtime.handleStreamStallTimeout();
         const drainedEvents = runtime.drainEvents();
@@ -2593,9 +2593,7 @@ export class SessionManager {
   }
 
   subagentPendingAuxState(sessionId: string, subagentSessionId: string): unknown {
-    const parent = this.requireSession(sessionId);
-    const pending = parent.runtimeResult.runtime.childSessionPendingAuxState(subagentSessionId);
-    if (pending) return pending;
+    this.requireSession(sessionId);
     if (
       !this.nativeSubagentLinksForTarget(subagentSessionId).some(
         (candidate) => candidate.parentSessionId === sessionId,

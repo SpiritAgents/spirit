@@ -4,7 +4,6 @@ import {
   DEFAULT_IMAGE_GENERATION_SIZE,
   DEFAULT_VIDEO_GENERATION_DURATION,
   type ImageGenerationRequest,
-  type SubagentRequest,
   type VideoGenerationRequest,
 } from "./ports.js";
 
@@ -42,31 +41,18 @@ const generateVideoRequestSchema = z.object({
   resolution: optionalTrimmedString,
 });
 
-const subagentRequestSchema = z.object({
-  name: z.literal("subagent"),
-  prompt: nonEmptyTrimmedString,
-  model: optionalTrimmedString,
-  session_id: optionalTrimmedString,
-  sessionId: optionalTrimmedString,
-  subagent_type: optionalTrimmedString,
-  subagentType: optionalTrimmedString,
-  worktree: z.boolean().optional(),
-});
-
 const runtimeOwnedToolRequestSchema = z.discriminatedUnion("name", [
   generateImageRequestSchema,
   generateVideoRequestSchema,
-  subagentRequestSchema,
 ]);
 
 export type RuntimeOwnedToolRequest =
   | { kind: "generate_image"; request: ImageGenerationRequest }
-  | { kind: "generate_video"; request: VideoGenerationRequest }
-  | { kind: "subagent"; request: SubagentRequest };
+  | { kind: "generate_video"; request: VideoGenerationRequest };
 
 /**
  * Parses a canonical host-parsed tool request if it targets a runtime-owned tool
- * (`generate_image`, `generate_video`, or `subagent`).
+ * (`generate_image` or `generate_video`).
  * Returns `undefined` for non-runtime tools or invalid payloads.
  */
 export function parseRuntimeOwnedToolRequest(
@@ -112,20 +98,5 @@ export function parseRuntimeOwnedToolRequest(
           ...(data.resolution !== undefined ? { resolution: data.resolution } : {}),
         },
       };
-
-    case "subagent": {
-      const sessionId = data.session_id ?? data.sessionId;
-      const subagentType = data.subagent_type ?? data.subagentType;
-      return {
-        kind: "subagent",
-        request: {
-          prompt: data.prompt,
-          ...(data.model !== undefined ? { model: data.model } : {}),
-          ...(sessionId !== undefined ? { sessionId } : {}),
-          ...(subagentType !== undefined ? { subagentType } : {}),
-          ...(data.worktree === true ? { worktree: true } : {}),
-        },
-      };
-    }
   }
 }

@@ -7,13 +7,8 @@ import {
   transcriptAppendStart,
   type SessionTranscriptMessage,
 } from "@spiritagent/agent-core";
-import {
-  sessionFilesDir,
-  sessionSubagentTranscriptsDir,
-  sessionTranscriptPath,
-} from "@spiritagent/config/data-paths";
+import { sessionFilesDir, sessionTranscriptPath } from "@spiritagent/config/data-paths";
 
-import { sanitizeSessionIdForFilename } from "@spiritagent/tools/spirit-filename-sanitize";
 import { assertSessionId } from "./session-id.js";
 
 /** Directory of a session's agent-readable files, transcript included. */
@@ -23,17 +18,6 @@ export function resolveTranscriptSessionDir(spiritDataDir: string, sessionId: st
 
 export function resolveSessionTranscriptFilePath(spiritDataDir: string, sessionId: string): string {
   return sessionTranscriptPath(spiritDataDir, assertSessionId(sessionId));
-}
-
-export function resolveSubagentTranscriptFilePath(
-  spiritDataDir: string,
-  sessionId: string,
-  subagentSessionId: string,
-): string {
-  return path.join(
-    sessionSubagentTranscriptsDir(spiritDataDir, assertSessionId(sessionId)),
-    `${sanitizeSessionIdForFilename(subagentSessionId)}.jsonl`,
-  );
 }
 
 function transcriptLineKey(line: string): string {
@@ -98,16 +82,10 @@ class TranscriptLog {
 }
 
 export interface SessionTranscriptWriter {
-  /** Appends unseen main-session messages and returns the transcript **directory** path. */
+  /** Appends unseen session messages and returns the transcript **directory** path. */
   appendSession(input: {
     messages: readonly SessionTranscriptMessage[];
     sessionId: string;
-  }): Promise<string>;
-  /** Appends unseen messages to `{session}/subagents/{subagentSessionId}.jsonl`. */
-  appendSubagent(input: {
-    messages: readonly SessionTranscriptMessage[];
-    sessionId: string;
-    subagentSessionId: string;
   }): Promise<string>;
 }
 
@@ -130,15 +108,6 @@ export function createSessionTranscriptWriter(spiritDataDir: string): SessionTra
       const filePath = resolveSessionTranscriptFilePath(spiritDataDir, sessionId);
       await logFor(filePath).append(messages);
       return path.dirname(filePath);
-    },
-    async appendSubagent({ messages, sessionId, subagentSessionId }) {
-      const filePath = resolveSubagentTranscriptFilePath(
-        spiritDataDir,
-        sessionId,
-        subagentSessionId,
-      );
-      await logFor(filePath).append(messages);
-      return filePath;
     },
   };
 }

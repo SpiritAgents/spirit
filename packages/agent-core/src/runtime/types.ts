@@ -535,16 +535,6 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
     messages: SessionTranscriptMessage[];
     sessionId?: string;
   }) => Promise<string | undefined>;
-  syncSubagentTranscript?: (input: {
-    messages: SessionTranscriptMessage[];
-    sessionId?: string;
-    subagentSessionId: string;
-  }) => Promise<void>;
-  /** Absolute path for a subagent transcript file (for tool-result metadata). */
-  resolveSubagentTranscriptPath?: (input: {
-    sessionId?: string;
-    subagentSessionId: string;
-  }) => string | undefined;
   persistToolOutputArchive?: (input: {
     sessionId?: string;
     toolCallId?: string;
@@ -554,59 +544,8 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   resolveWorkspaceFilesFromInput?: (
     userInput: string,
   ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];
-  /** Host-provided resolver used when scoping child subagent runtimes to a different workspace root. */
-  resolveWorkspaceFilesForRoot?: (
-    workspaceRoot: string,
-    userInput: string,
-  ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];
-  bootstrapSubagentWorkspace?: SubagentWorkspaceBootstrap<ToolRequest, Config, State>;
-  subagentSessionDelegate?: SubagentSessionDelegate;
   nestedAgentsTracker?: import("../nested-agents.js").NestedAgentsTrackerPort;
 }
-
-export interface SubagentSessionExecutionRequest {
-  prompt: string;
-  model?: string;
-  parentToolCallId: string;
-  sessionId?: string;
-  worktree?: boolean;
-  context: import("./session-tasks.js").SessionTaskContext;
-}
-
-export interface SubagentSessionDelegate {
-  execute(
-    request: SubagentSessionExecutionRequest,
-  ): Promise<import("./session-tasks.js").SessionTaskResult>;
-}
-
-export interface SubagentWorkspaceBootstrapInput {
-  subagentSessionId: string;
-  task: string;
-  worktree: boolean;
-  parentWorkspaceRoot: string;
-  signal?: AbortSignal;
-}
-
-export type SubagentWorkspaceBootstrapResult<
-  ToolRequest = unknown,
-  Config = unknown,
-  State = unknown,
-> =
-  | {
-      workspaceRoot: string;
-      worktreePath?: string;
-      branchName?: string;
-      toolExecutor?: ToolExecutor<ToolRequest>;
-      runtimeOptions?: AgentRuntimeOptions<Config, State, ToolRequest>;
-      markStarted?(): void;
-      rollback?(): Promise<void>;
-      dispose?(): Promise<void>;
-    }
-  | { error: string };
-
-export type SubagentWorkspaceBootstrap<ToolRequest = unknown, Config = unknown, State = unknown> = (
-  input: SubagentWorkspaceBootstrapInput,
-) => Promise<SubagentWorkspaceBootstrapResult<ToolRequest, Config, State>>;
 
 export interface RuntimeTurnContext<ToolRequest> {
   requestTrace: JsonValue[];

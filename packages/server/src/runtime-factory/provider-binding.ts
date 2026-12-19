@@ -18,7 +18,7 @@ import {
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 import {
-  listResolvedSubagentModelSelectors,
+  listResolvedLanguageModelSelectors,
   ProviderInstanceUnavailableError,
   ProviderModelNotFoundError,
 } from "@spiritagent/provider-host";
@@ -129,9 +129,9 @@ export interface ResolvedProviderSession {
   unconfiguredReason?: string;
   unconfiguredError?: Error;
   transportConfig: ProviderRuntimeConfig;
-  getSubagentSelectors: () => string[];
-  refreshSubagentSelectors: (config: ExtensionSpiritConfigFile) => Promise<void>;
-  clearSubagentSelectors: () => void;
+  getLanguageModelSelectors: () => string[];
+  refreshLanguageModelSelectors: (config: ExtensionSpiritConfigFile) => Promise<void>;
+  clearLanguageModelSelectors: () => void;
 }
 
 export async function resolveProviderSessionBinding(
@@ -154,15 +154,17 @@ export async function resolveProviderSessionBinding(
   let unconfiguredError: Error | undefined;
   let hostPromptProviderId: string | undefined;
   let extensionBinding: ExtensionProviderSessionBinding | undefined;
-  let cachedSubagentSelectors: string[] = [];
+  let cachedLanguageModelSelectors: string[] = [];
 
-  const refreshSubagentSelectors = async (config: ExtensionSpiritConfigFile): Promise<void> => {
+  const refreshLanguageModelSelectors = async (
+    config: ExtensionSpiritConfigFile,
+  ): Promise<void> => {
     const inspected = await providerRuntime.registry.inspectInstances(config);
-    cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspected);
+    cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspected);
   };
 
   let inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-  cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
+  cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
 
   const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
   if (configReadError) {
@@ -181,7 +183,7 @@ export async function resolveProviderSessionBinding(
     ) {
       await providerRuntime.registry.refreshCatalog(extConfig, inspected.id);
       inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-      cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
+      cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
       inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
     }
     if (!inspected) {
@@ -343,10 +345,10 @@ export async function resolveProviderSessionBinding(
     ...(unconfiguredReason ? { unconfiguredReason } : {}),
     ...(unconfiguredError ? { unconfiguredError } : {}),
     transportConfig,
-    getSubagentSelectors: () => cachedSubagentSelectors,
-    refreshSubagentSelectors,
-    clearSubagentSelectors: () => {
-      cachedSubagentSelectors = [];
+    getLanguageModelSelectors: () => cachedLanguageModelSelectors,
+    refreshLanguageModelSelectors,
+    clearLanguageModelSelectors: () => {
+      cachedLanguageModelSelectors = [];
     },
   };
 }

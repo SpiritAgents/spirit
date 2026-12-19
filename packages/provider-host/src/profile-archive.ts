@@ -462,7 +462,7 @@ export interface InspectedSubagentInstanceInput {
  * instances whose inspected `models[].profile` is known (never `undefined`) AND includes
  * `"languageModel"`.
  */
-export function listResolvedSubagentModelSelectors(
+export function listResolvedLanguageModelSelectors(
   instances: readonly InspectedSubagentInstanceInput[],
 ): string[] {
   const selectors = new Set<string>();

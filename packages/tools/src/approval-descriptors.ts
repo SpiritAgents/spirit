@@ -97,7 +97,6 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       case "stop_task":
       case "glob":
       case "grep":
-      case "subagent":
       case "generate_image":
       case "generate_video":
         return { kind: "allowed" };

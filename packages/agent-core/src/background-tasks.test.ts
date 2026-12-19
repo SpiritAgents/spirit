@@ -12,15 +12,6 @@ import { buildBuiltinHostToolDefinitions } from "./host-tools.js";
 const environment = { shellDisplayName: "Shell", commandParameterDescription: "Command." };
 
 describe("background task contracts", () => {
-  it("omits nested subagent creation when the host disables it", () => {
-    const definitions = buildBuiltinHostToolDefinitions({
-      ...environment,
-      backgroundTasksEnabled: true,
-      subagentEnabled: false,
-    });
-    expect(definitions.map((definition) => definition.name)).not.toContain("subagent");
-  });
-
   it("only exposes background controls when the host supports them", () => {
     const disabled = buildBuiltinHostToolDefinitions(environment);
     expect(disabled.map((definition) => definition.name)).not.toContain("delay");

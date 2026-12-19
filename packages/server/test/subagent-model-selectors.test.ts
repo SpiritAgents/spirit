@@ -233,10 +233,10 @@ describe("subagent model selector resolution parity", () => {
       "live-inst::manual-chat",
       "live-inst::valid-catalog-chat",
     ];
-    assert.deepEqual(binding.getSubagentSelectors(), expectedSelectors);
+    assert.deepEqual(binding.getLanguageModelSelectors(), expectedSelectors);
 
-    await binding.refreshSubagentSelectors(config);
-    assert.deepEqual(binding.getSubagentSelectors(), expectedSelectors);
+    await binding.refreshLanguageModelSelectors(config);
+    assert.deepEqual(binding.getLanguageModelSelectors(), expectedSelectors);
 
     const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
     const allCandidates = [
@@ -262,10 +262,10 @@ describe("subagent model selector resolution parity", () => {
         });
         acceptedByDelegation.push(selector);
       } catch (error) {
-        assert.match(String(error), /Invalid subagent model selector/);
+        assert.match(String(error), /Invalid language model selector/);
       }
     }
 
-    assert.deepEqual(acceptedByDelegation.sort(), binding.getSubagentSelectors());
+    assert.deepEqual(acceptedByDelegation.sort(), binding.getLanguageModelSelectors());
   });
 });

@@ -583,14 +583,6 @@ export type AskQuestionsResult =
   | { status: "skipped" }
   | { status: "answered"; answers: AskQuestionsAnswer[] };
 
-export interface SubagentRequest {
-  prompt: string;
-  model?: string;
-  sessionId?: string;
-  subagentType?: string;
-  worktree?: boolean;
-}
-
 export interface SubagentSessionOrigin {
   parentSessionId: string;
   parentToolCallId: string;
