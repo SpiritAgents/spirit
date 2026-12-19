@@ -340,6 +340,8 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       pending.failed,
     );
 
+    // Cancelling a thread can release the slot while hooks or persistence are awaiting I/O.
+    if (runtime.pendingBackgroundToolExecution !== pending) return;
     continuationState = await commitToolOutcome(runtime, {
       state: pending.state,
       toolCallId: pending.toolCallId,
@@ -363,6 +365,8 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     }
     throw error;
   }
+
+  if (runtime.pendingBackgroundToolExecution !== pending) return;
 
   // Hand off synchronously so another execution cannot claim the free slot.
   runtime.pendingBackgroundToolExecution = undefined;

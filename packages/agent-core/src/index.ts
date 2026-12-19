@@ -4,6 +4,7 @@ export {
   type SessionTranscriptMessage,
 } from "./transcript.js";
 export { transcriptAppendStart } from "./transcript-sync.js";
+export type { ThreadMessage } from "./runtime/types.js";
 export { bodyAfterUserMessageMeta } from "./runtime/user-turn-timestamp.js";
 export {
   isManualCompactionUiStatusText,

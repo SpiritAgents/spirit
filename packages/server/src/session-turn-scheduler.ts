@@ -1,4 +1,8 @@
-import type { PendingWorkspaceFile, ToolAgentActiveSkill } from "@spiritagent/agent-core";
+import type {
+  ThreadMessage,
+  PendingWorkspaceFile,
+  ToolAgentActiveSkill,
+} from "@spiritagent/agent-core";
 import type { SessionAbortResponse } from "@spiritagent/api/types";
 
 import type { ServerRuntimeResult } from "./runtime-factory.js";
@@ -27,6 +31,7 @@ export interface TurnRewindTarget {
 }
 
 export interface QueuedUserTurn {
+  threadMessage?: ThreadMessage;
   text: string;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
   displayText?: string;
@@ -101,6 +106,8 @@ export class SessionTurnScheduler {
   /** Ticks spent idle while turnActive — guards against result-less endings. */
   private idleTicksWhileActive = 0;
   private queue: QueuedUserTurn[] = [];
+  private inbox: ThreadMessage[] = [];
+  private receiving = Promise.resolve();
   /** Pending serialized submit entries awaiting or inside `host.serialize` per `clientTurnId`. */
   private readonly pendingSerializedSubmits = new Map<
     string,
@@ -122,7 +129,47 @@ export class SessionTurnScheduler {
   }
 
   queuedCount(): number {
-    return this.queue.length;
+    return this.queue.length + this.inbox.length;
+  }
+
+  // Never wait for a recipient's poll lock. Two agents can send while both
+  // polls are waiting for their respective function results.
+  receiveThreadMessage(text: string, senderThreadId: string): Promise<void> {
+    const receive = this.receiving.then(async () => {
+      const result = this.host.getRuntimeResult();
+      if (result.unconfiguredError) throw result.unconfiguredError;
+      if (result.unconfiguredReason) throw new Error(result.unconfiguredReason);
+      const message = await result.runtime.prepareThreadMessage(text, senderThreadId);
+      if (this.disposed) throw new Error("The recipient thread was closed.");
+      this.inbox.push(message);
+    });
+    this.receiving = receive.catch(() => {});
+    return receive;
+  }
+
+  private disposed = false;
+
+  takeThreadMessages(): ThreadMessage[] {
+    const messages = this.inbox.splice(0);
+    for (const message of messages) {
+      const sequence = this.host.getRuntimeResult().presentation.append({
+        kind: "user",
+        text: message.text,
+        explicitWorkspaceFiles: [],
+      });
+      this.host.onUserTurnBroadcast(this.threadTurn(message), sequence);
+    }
+    return messages;
+  }
+
+  private threadTurn(message: ThreadMessage): QueuedUserTurn {
+    return {
+      threadMessage: message,
+      text: message.text,
+      explicitImages: [],
+      explicitWorkspaceFiles: [],
+      activeSkills: [],
+    };
   }
 
   hasPendingInput(): boolean {
@@ -248,7 +295,7 @@ export class SessionTurnScheduler {
     try {
       // The previous turn's completion can trigger asynchronous cleanup. Claim this
       // turn synchronously before yielding to it, including when draining the queue.
-      if (source === "client") {
+      if (source === "client" && !turn.threadMessage) {
         const takeover = this.host.onClientTurnStarting?.();
         if (takeover) {
           await takeover;
@@ -284,6 +331,7 @@ export class SessionTurnScheduler {
         turn.explicitImages,
         turn.explicitWorkspaceFiles,
         prepared.activeSkills,
+        turn.threadMessage,
       );
       if (!isStillCurrent()) {
         runtimeResult.runtime.abort();
@@ -426,10 +474,11 @@ export class SessionTurnScheduler {
   }
 
   async drainQueue(): Promise<void> {
-    if (this.queue.length === 0 || this.isBusy() || this.hasPendingInput()) {
+    if (!this.queuedCount() || this.isBusy() || this.hasPendingInput()) {
       return;
     }
-    const next = this.queue.shift()!;
+    const incoming = this.inbox.shift();
+    const next = incoming ? this.threadTurn(incoming) : this.queue.shift()!;
     try {
       await this.startUserTurn(next);
     } catch (err) {
@@ -556,6 +605,8 @@ export class SessionTurnScheduler {
 
   dispose(): void {
     this.generation += 1;
+    this.disposed = true;
+    this.inbox = [];
     this.queue = [];
     this.pendingSerializedSubmits.clear();
     this.clearActiveTurn();

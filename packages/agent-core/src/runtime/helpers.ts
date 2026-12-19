@@ -255,6 +255,13 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
   let nextPendingUserInput = pendingUserInput;
   let requiresStateRebuild = flushedContexts || !runtime.options.appendUserMessage;
   for (const item of deferred) {
+    for (const context of item.additionalContexts ?? []) {
+      runtime.historyStore.push({
+        role: "system",
+        content: createLlmMessageContentFromText(context),
+      });
+      requiresStateRebuild = true;
+    }
     const historyContent = item.historyContent
       ? cloneLlmMessageContent(item.historyContent)
       : createLlmMessageContentFromText(item.contentForLlm);

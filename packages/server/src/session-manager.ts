@@ -902,6 +902,7 @@ export class SessionManager {
       fileChanges: Promise.resolve(),
       workspaceMoves: Promise.resolve(),
     };
+    runtimeResult.runtime.setThreadMessageSource(() => session.turns.takeThreadMessages());
     session.pump.unref();
     this.sessions.set(sessionId, session);
     this.bindSessionAccess(session, runtimeResult);
@@ -941,7 +942,7 @@ export class SessionManager {
           return null;
         }
         // Skills activated out-of-turn (slash) merge with per-turn activations.
-        const pending = session.pendingActiveSkills ?? [];
+        const pending = turn.threadMessage ? [] : (session.pendingActiveSkills ?? []);
         const merged = [...pending, ...(turn.activeSkills ?? [])];
         const seen = new Set<string>();
         const activeSkills = merged.filter((skill) => {
@@ -955,7 +956,7 @@ export class SessionManager {
         if (!isStillCurrent()) {
           return null;
         }
-        session.pendingActiveSkills = [];
+        if (!turn.threadMessage) session.pendingActiveSkills = [];
         return { activeSkills, daemonTitled };
       },
       onUserTurnBroadcast: (turn, presentationSequence) => {

@@ -83,6 +83,11 @@ function createHarness(): FakeRuntimeHarness {
       hasPendingApproval: () => pendingApproval,
       hasPendingQuestions: () => false,
       hasPendingBackgroundTaskNotifications: () => false,
+      prepareThreadMessage: async (text: string, senderThreadId: string) => ({
+        text,
+        senderThreadId,
+        additionalContexts: [],
+      }),
       pendingImagePaths: () => [],
       startUserTurnStreaming: async (text: string) => {
         if (startStreamingError) {
@@ -645,4 +650,24 @@ describe("SessionTurnScheduler", () => {
     assert.equal(prepareCount, 0);
     assert.deepEqual(h.startedTurns, []);
   });
+});
+
+it("delivers messages in order at a model boundary and wakes an idle recipient", async () => {
+  const { scheduler, startedTurns, abortCount } = createHarness();
+  await scheduler.submitUserTurn({ text: "Start" });
+  await Promise.all([
+    scheduler.receiveThreadMessage("First", "a"),
+    scheduler.receiveThreadMessage("Second", "b"),
+  ]);
+  assert.equal(abortCount(), 0);
+  assert.deepEqual(
+    scheduler.takeThreadMessages().map((m) => m.text),
+    ["First", "Second"],
+  );
+  assert.equal(scheduler.queuedCount(), 0);
+  const idle = createHarness();
+  await idle.scheduler.receiveThreadMessage("Wake", "c");
+  await idle.scheduler.advanceAfterPoll();
+  assert.deepEqual(idle.startedTurns, [{ text: "Wake" }]);
+  assert.deepEqual(startedTurns, [{ text: "Start" }]);
 });

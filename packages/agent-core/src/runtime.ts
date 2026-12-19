@@ -41,7 +41,11 @@ import {
 } from "./runtime/helpers.js";
 import type { ToolAgentActiveSkill } from "./tool-agent.js";
 import { prepareSubmittedUserTurn as prepareSubmittedUserTurnInternal } from "./runtime/context.js";
-import { resolveHookSessionContext, SubmitPromptHookDeniedError } from "./hooks/index.js";
+import {
+  runSubmitPromptHook,
+  resolveHookSessionContext,
+  SubmitPromptHookDeniedError,
+} from "./hooks/index.js";
 import {
   continuePendingManualToolApproval as continuePendingManualToolApprovalInternal,
   startManualToolCommand as startManualToolCommandInternal,
@@ -108,6 +112,7 @@ import type {
   AgentRuntimeOptions,
   AssistantAuxKind,
   CodeModePendingApprovalState,
+  ThreadMessage,
   DeferredUserGuidance,
   FormalPendingApprovalState,
   PendingAssistantAux,
@@ -482,8 +487,36 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return this.codeMode.takeNestedAgents(toolCallId);
   }
 
+  private takeThreadMessages?: () => ThreadMessage[];
+
+  setThreadMessageSource(take: () => ThreadMessage[]): void {
+    this.takeThreadMessages = take;
+  }
+
+  async prepareThreadMessage(text: string, senderThreadId: string): Promise<ThreadMessage> {
+    const hook = await runSubmitPromptHook(this.options, text);
+    if (hook.denied)
+      throw new Error(hook.userMessage ?? hook.agentMessage ?? "Prompt denied by hook.");
+    return { text, senderThreadId, additionalContexts: hook.additionalContexts };
+  }
+
   private drainRuntimeDeferredGuidances(): DeferredUserGuidance[] {
-    return this.codeMode.drainDeferredGuidances();
+    const deferred = this.codeMode.drainDeferredGuidances();
+    if (!hasUnansweredAssistantToolCalls(this.historyStore)) {
+      for (const message of this.takeThreadMessages?.() ?? []) {
+        deferred.push({
+          userMessage: message.text,
+          additionalContexts: message.additionalContexts,
+          contentForLlm: formatUserMessageContentForLlm(
+            message.text,
+            [],
+            [],
+            message.senderThreadId,
+          ),
+        });
+      }
+    }
+    return deferred;
   }
 
   private flushPendingHookContexts(): boolean {
@@ -1253,6 +1286,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     explicitImages: string[] = [],
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkillsForTurn: ToolAgentActiveSkill[] = [],
+    threadMessage?: ThreadMessage,
   ): Promise<void> {
     if (this.isBusy()) {
       throw new Error("A response or approval is already being processed; please wait.");
@@ -1266,6 +1300,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         explicitImages,
         explicitWorkspaceFiles,
         activeSkillsForTurn,
+        threadMessage,
       );
       await this.startStreamingRound(state, userInput, createTurnContext<ToolRequest>(), true);
     } catch (error) {
@@ -2083,6 +2118,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     explicitImages: string[],
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkillsForTurn: ToolAgentActiveSkill[] = [],
+    threadMessage?: ThreadMessage,
   ): Promise<State> {
     this.codeMode.clearPerTurnCaches();
     return prepareSubmittedUserTurnInternal(
@@ -2091,6 +2127,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       explicitImages,
       explicitWorkspaceFiles,
       activeSkillsForTurn,
+      threadMessage,
     );
   }
 

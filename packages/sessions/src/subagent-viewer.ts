@@ -1,5 +1,5 @@
 import type { LlmToolCall, StoredLlmMessageArchiveEntry } from "@spiritagent/agent-core";
-import { llmMessageTextContent } from "@spiritagent/agent-core";
+import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/agent-core";
 
 import { boundToolOutputExcerpt } from "./host/tool-output-excerpt.js";
 
@@ -67,7 +67,7 @@ function historyText(content: unknown): string {
 }
 
 export function stripSubagentUserMessageTimestamp(content: string): string {
-  return content.replace(/^<user_message_at>[^<\r\n]+<\/user_message_at>(?:\r?\n|$)/u, "");
+  return bodyAfterUserMessageMeta(content) ?? content;
 }
 
 function inferToolPhase(

@@ -115,7 +115,14 @@ export interface RuntimeCompactionRecord {
   transcriptDirPath?: string;
 }
 
+export interface ThreadMessage {
+  text: string;
+  senderThreadId: string;
+  additionalContexts: readonly string[];
+}
+
 export interface DeferredUserGuidance {
+  additionalContexts?: readonly string[];
   userMessage: string;
   contentForLlm: string;
   historyContent?: LlmMessageContent;
