@@ -24,20 +24,26 @@ When the pull request is meant to close an Issue, end the body with a standalone
 
 ## Changes
 
-Fill the **Changes** section with a Before / After table, one comparison per row. Plain text is the default, including for visible UI changes; screenshots and videos are optional.
+Use a Before / After table with one comparison per row. Describe non-UI changes in plain text.
 
-- Use media only when the user requests it or suitable media already exists from verification. Do not reproduce a Before state just to capture comparison media.
-- When media is included, reference its local path where it belongs in the body so `gh` can rewrite it. Put a video in its own paragraph below the table so it plays inline.
+**Include comparison screenshots for every visible UI change.** Screenshots alone are sufficient for static changes such as spacing, colors, or typography. **For changes to interactions or dynamic behavior** (such as transitions, animations, or streaming updates), **also include an end-to-end screen recording**. Capture the required media during verification without waiting for a separate request. Reuse existing captures if they cover the current change.
 
-For example, a text-only comparison is sufficient even for a visible UI fix:
+- **Screenshots.** Reproduce the prior state on the base revision when needed. Show the same scenario at the same window size on both revisions. If the feature is entirely new and has no prior state, explain that in the Before cell and still capture After.
+- **Recording.** On the PR revision, start at the user's entry point, show every action and relevant intermediate state, and hold on the final result long enough to inspect it. Cover each changed interaction or dynamic flow, using separate clips if helpful. Trim idle time without skipping steps.
+- **Review.** Check that the change is easy to see and no private data is visible. If a capture is genuinely blocked, include the remaining media, describe the missing comparison in text, and explain the blocker in the Test plan.
+
+Reference local paths in the body so `gh` can rewrite them. Put each video in its own paragraph below the table for inline playback.
 
 ```markdown
 ## Changes
 
-| Before                                                  | After                                         |
-| ------------------------------------------------------- | --------------------------------------------- |
-| Message bubble chips were misaligned with the composer. | Message bubble chips align with the composer. |
-| The model tended to do A, the unexpected path.          | The model does B, the expected path.          |
+| Before                                               | After                                               |
+| ---------------------------------------------------- | --------------------------------------------------- |
+| ![Attachment disappears after sending](./before.png) | ![Sent message retains the attachment](./after.png) |
+
+Open a conversation, add an attachment, and send the message. The attachment stays visible in the sent message.
+
+![](./send-attachment.mp4)
 ```
 
 Supported upload types are PNG, JPEG, GIF, WebP, SVG, and MP4, MOV, or WebM video (H.264 is the most widely playable). Images and GIFs are limited to 10 MB. Video is limited to 10 MB when the repository owner is on a free GitHub plan, and 100 MB when the owner is on a paid plan. Uploading a video larger than 10 MB to a paid-plan repository also requires that the uploader is an organization member, an outside collaborator, or on a paid plan.
@@ -67,7 +73,7 @@ gh pr create --repo SpiritAgents/spirit --title "fix(desktop): align message bub
 '@
 ```
 
-Add `--attach` only for media selected under **Changes**; the mere presence of local screenshots does not make them PR attachments. Add `--draft` only when the user asks for a draft.
+Pass `--attach` once for each file referenced in **Changes** (see Attachments). Add `--draft` only when the user asks for a draft.
 
 ## Labels and Milestones (Internal Collaborators Only)
 
@@ -90,7 +96,7 @@ Treat `push` or `triage` being `true` as an internal collaborator; otherwise ski
 - Prefer referencing the local path in the body where the image or video belongs — `gh` rewrites that reference to the uploaded URL in place, including when the body is passed with `--body`. Attached files the body does not reference are appended to the end of the body.
 - If some attachments fail to upload, the pull request is still created with the ones that succeeded; the command exits non-zero but still prints the new pull request's URL — check the output before retrying anything.
 
-When media was requested but the user is not an internal collaborator, the GitHub CLI cannot upload to `SpiritAgents/spirit` (push / write permission is required). Create the pull request with the text body, then tell the user they can drag images and videos into the pull request in the GitHub web UI.
+If `gh` cannot upload attachments, create the pull request with a text comparison and omit local paths from the body. For any missing uploads, give the user the local file paths and explain where to drag the files into **Changes** in the GitHub web UI.
 
 ## Output
 
