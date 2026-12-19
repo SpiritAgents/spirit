@@ -268,33 +268,7 @@
       "featureBody": "Подключайте сервисы команды через расширения, перенося контекст и действия в {{product.name}}. Агент может просматривать записи, обновлять данные и отслеживать статус."
     },
     "ctaSectionAria": "Скачать {{product.name}}",
-    "ctaTitle": "Попробуйте {{product.name}}.",
-    "trio": {
-      "sectionAria": "Превью возможностей",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "Предугадывает вашу следующую идею до того, как вы её напечатаете."
-      },
-      "toolCards": {
-        "title": "Скажите. Готово.",
-        "body": "Направьте его на большую кодовую базу.",
-        "userMessage": "Помоги мне исправить API-эндпоинт для провайдера OpenAI.",
-        "searchRunning": "Поиск",
-        "searchSucceeded": "Найдено",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "Чтение",
-        "readSucceeded": "Прочитано",
-        "editRunning": "Редактирование",
-        "editSucceeded": "Изменено",
-        "fileName": "provider.ts",
-        "assistantMessage": "Готово! Я изменил API-эндпоинт на `api.openai.com`."
-      },
-      "placeholder": {
-        "title": "Пока не придумали.",
-        "body": "Заглушка на время.",
-        "emptyLabel": "Нет."
-      }
-    }
+    "ctaTitle": "Попробуйте {{product.name}}."
   },
   "footer": {
     "navAria": "Подвал",

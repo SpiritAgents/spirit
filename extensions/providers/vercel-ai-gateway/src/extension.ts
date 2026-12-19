@@ -95,9 +95,8 @@ export function buildVercelGatewayProviderOptions(
 ): Record<string, Record<string, unknown>> | undefined {
   const result: Record<string, Record<string, unknown>> = {};
   const slug = gatewayUpstreamRouteSlug(request.model.name);
-  const effort = request.purpose === "code-completion" ? "none" : request.knobs.effort;
-  const cacheKey =
-    request.purpose === "code-completion" ? undefined : request.promptCacheKey?.trim() || undefined;
+  const effort = request.knobs.effort;
+  const cacheKey = request.promptCacheKey?.trim() || undefined;
 
   switch (slug) {
     case "anthropic": {
@@ -138,14 +137,11 @@ export function buildVercelGatewayProviderOptions(
       break;
     }
     default: {
-      const openai: Record<string, unknown> = {
+      result.openai = {
         ...(effort !== undefined ? { reasoningEffort: effort } : {}),
-        ...(request.purpose !== "code-completion" ? { reasoningSummary: "auto" } : {}),
+        reasoningSummary: "auto",
         ...(cacheKey ? { promptCacheKey: cacheKey } : {}),
       };
-      if (Object.keys(openai).length > 0) {
-        result.openai = openai;
-      }
       break;
     }
   }

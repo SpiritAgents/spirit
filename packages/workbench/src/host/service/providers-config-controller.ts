@@ -1,8 +1,6 @@
-import { CodeCompletionEditJournal } from "@spiritagent/code-completion";
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
 import type {
-  CodeCompletionResponse,
   DesktopSnapshot,
   ModelRef,
   ProviderAuthBeginRequest,
@@ -11,7 +9,6 @@ import type {
   ProviderAuthCancelResponse,
   ProviderAuthPollRequest,
   ProviderAuthPollResponse,
-  ProviderCodeCompletionRpcRequest,
   ProviderConnectRequest,
   ProviderConnectResponse,
   ProviderDisconnectRequest,
@@ -34,8 +31,6 @@ import type {
   ProviderModelsUpdatePreferencesResponse,
   ProviderWorktreeGenerateNamesRequest,
   ProviderWorktreeGenerateNamesResponse,
-  RecordCodeCompletionFileStateRequest,
-  RequestCodeCompletionRequest,
   SyncLocaleRequest,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
@@ -102,11 +97,6 @@ export class ProvidersConfigController {
     { contextLength?: number; capabilities?: readonly string[] }
   >();
   private readonly contextUsageCatalogAttempted = new Set<string>();
-  private readonly codeCompletionJournalsByWorkspaceRoot = new Map<
-    string,
-    CodeCompletionEditJournal
-  >();
-  private readonly activeCodeCompletionRequestIdByWorkspaceRoot = new Map<string, string>();
   private contextUsageCatalogRefreshInFlight: Promise<void> | null = null;
   private pendingContextUsageCatalogRefresh:
     | {
@@ -694,12 +684,6 @@ export class ProvidersConfigController {
     return this.callDaemonProviderRpc("provider.auth.cancel", request);
   }
 
-  private async providerCodeCompletionRequest(
-    request: ProviderCodeCompletionRpcRequest,
-  ): Promise<CodeCompletionResponse> {
-    return this.callDaemonProviderRpc("provider.codeCompletion.request", request);
-  }
-
   async providerWorktreeGenerateNames(
     request: ProviderWorktreeGenerateNamesRequest,
   ): Promise<ProviderWorktreeGenerateNamesResponse> {
@@ -776,98 +760,5 @@ export class ProvidersConfigController {
     if (bundle.id === this.ctx.sessionRegistry.activeSessionId()) {
       this.ctx.runtime.emitLiveSnapshotUpdate();
     }
-  }
-
-  private getCodeCompletionJournal(workspaceRoot: string): CodeCompletionEditJournal {
-    let journal = this.codeCompletionJournalsByWorkspaceRoot.get(workspaceRoot);
-    if (!journal) {
-      journal = new CodeCompletionEditJournal();
-      this.codeCompletionJournalsByWorkspaceRoot.set(workspaceRoot, journal);
-    }
-    return journal;
-  }
-
-  clearCodeCompletionState(workspaceRoot: string): void {
-    this.codeCompletionJournalsByWorkspaceRoot.delete(workspaceRoot);
-    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
-    if (activeRequestId) {
-      this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
-      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
-        requestId: activeRequestId,
-      }).catch(() => undefined);
-    }
-  }
-
-  async requestCodeCompletion(
-    request: RequestCodeCompletionRequest,
-  ): Promise<CodeCompletionResponse> {
-    const state = this.ctx.requireState();
-    if (!state.config.agents.codeCompletion.enabled) {
-      return { operations: [] };
-    }
-    const workspaceRoot = state.workspaceRoot;
-    const previousRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
-    if (previousRequestId) {
-      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
-        requestId: previousRequestId,
-      }).catch(() => undefined);
-    }
-    const requestId = crypto.randomUUID();
-    this.activeCodeCompletionRequestIdByWorkspaceRoot.set(workspaceRoot, requestId);
-    const recentEdits = this.codeCompletionJournalsByWorkspaceRoot
-      .get(workspaceRoot)
-      ?.formatRecentEdits() ?? { text: "", truncated: false };
-    try {
-      const response = await this.providerCodeCompletionRequest({
-        workspaceRoot,
-        relativePath: request.relativePath,
-        languageId: request.languageId,
-        documentText: request.documentText,
-        cursorLine: request.cursorLine,
-        cursorColumn: request.cursorColumn,
-        recentEditsText: recentEdits.text,
-        recentEditsTruncated: recentEdits.truncated,
-        requestId,
-      });
-      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
-        return { operations: [] };
-      }
-      return response;
-    } catch (error) {
-      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
-        return { operations: [] };
-      }
-      throw error;
-    } finally {
-      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) === requestId) {
-        this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
-      }
-    }
-  }
-
-  async abortCodeCompletion(): Promise<void> {
-    const workspaceRoot = this.ctx.requireState().workspaceRoot;
-    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
-    if (!activeRequestId) {
-      return;
-    }
-    this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
-    await this.callDaemonProviderRpc("provider.codeCompletion.abort", {
-      requestId: activeRequestId,
-    }).catch(() => undefined);
-  }
-
-  async recordCodeCompletionFileState(
-    request: RecordCodeCompletionFileStateRequest,
-  ): Promise<void> {
-    const state = this.ctx.requireState();
-    if (!state.config.agents.codeCompletion.enabled) {
-      return;
-    }
-    this.getCodeCompletionJournal(state.workspaceRoot).recordFileState({
-      relativePath: request.relativePath,
-      baselineText: request.baselineText,
-      currentText: request.currentText,
-    });
   }
 }

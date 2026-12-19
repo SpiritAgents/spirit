@@ -17,7 +17,6 @@ import {
   useWorkspaceFilesTabCallbacks,
   type UseWorkspaceFilesTabCallbacksOptions,
 } from "@/components/workspace-files-tab/use-workspace-files-tab-callbacks";
-import type { HostApi } from "@/host-api";
 import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 
 function makeDocHarness() {
@@ -35,108 +34,12 @@ afterEach(() => {
 });
 
 describe("useWorkspaceFileDocument effect regressions", () => {
-  test("flushes recordCodeCompletionFileState on file switch, deselect, and unmount without re-running on keystrokes", async () => {
-    const recordCodeCompletionFileState = vi.fn(async () => undefined);
-    const api = { recordCodeCompletionFileState } as unknown as HostApi;
-
-    const readWorkspaceTextFile = vi.fn(
-      async (rel: string): Promise<WorkspaceReadTextFileResult> => ({
-        text: `saved:${rel}`,
-      }),
-    );
-
-    const baseProps: Omit<UseWorkspaceFileDocumentOptions, "selectedEntry" | "selectedPath"> = {
-      api,
-      workspaceRoot: "/ws",
-      readWorkspaceTextFile,
-      writeWorkspaceTextFile: vi.fn(async () => undefined),
-      readHostTextFile: vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({ text: "" })),
-      writeHostTextFile: vi.fn(async () => undefined),
-      onClearEditorRevealLocation: vi.fn(),
-    };
-
-    const { Harness, latest } = makeDocHarness();
-    const { rerender, unmount } = render(
-      <Harness
-        {...baseProps}
-        selectedEntry={{ kind: "workspace", relativePath: "a.ts" }}
-        selectedPath="a.ts"
-      />,
-    );
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(latest.current!.draftText).toBe("saved:a.ts");
-
-    act(() => {
-      latest.current!.setDraftText("edited:a.ts:1");
-    });
-    act(() => {
-      latest.current!.setDraftText("edited:a.ts:2");
-    });
-    expect(recordCodeCompletionFileState).not.toHaveBeenCalled();
-
-    rerender(
-      <Harness
-        {...baseProps}
-        selectedEntry={{ kind: "workspace", relativePath: "b.ts" }}
-        selectedPath="b.ts"
-      />,
-    );
-
-    expect(recordCodeCompletionFileState).toHaveBeenCalledTimes(1);
-    expect(recordCodeCompletionFileState).toHaveBeenLastCalledWith({
-      relativePath: "a.ts",
-      baselineText: "saved:a.ts",
-      currentText: "edited:a.ts:2",
-    });
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => {
-      latest.current!.setDraftText("edited:b.ts");
-    });
-
-    rerender(<Harness {...baseProps} selectedEntry={null} selectedPath="" />);
-    expect(recordCodeCompletionFileState).toHaveBeenCalledTimes(2);
-    expect(recordCodeCompletionFileState).toHaveBeenLastCalledWith({
-      relativePath: "b.ts",
-      baselineText: "saved:b.ts",
-      currentText: "edited:b.ts",
-    });
-
-    rerender(
-      <Harness
-        {...baseProps}
-        selectedEntry={{ kind: "workspace", relativePath: "c.ts" }}
-        selectedPath="c.ts"
-      />,
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => {
-      latest.current!.setDraftText("edited:c.ts");
-    });
-
-    unmount();
-    expect(recordCodeCompletionFileState).toHaveBeenCalledTimes(3);
-    expect(recordCodeCompletionFileState).toHaveBeenLastCalledWith({
-      relativePath: "c.ts",
-      baselineText: "saved:c.ts",
-      currentText: "edited:c.ts",
-    });
-  });
-
   test("does not re-read disk or overwrite unsaved draft when selectedEntry is recreated with the same path", async () => {
     const readWorkspaceTextFile = vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({
       text: "disk-v1",
     }));
 
     const baseProps: Omit<UseWorkspaceFileDocumentOptions, "selectedEntry" | "selectedPath"> = {
-      api: null,
       workspaceRoot: "/ws",
       readWorkspaceTextFile,
       writeWorkspaceTextFile: vi.fn(async () => undefined),
@@ -206,7 +109,6 @@ describe("useWorkspaceFileDocument effect regressions", () => {
       UseWorkspaceFileDocumentOptions,
       "selectedEntry" | "selectedPath" | "workspaceContentInvalidation"
     > = {
-      api: null,
       workspaceRoot: "/ws",
       readWorkspaceTextFile,
       writeWorkspaceTextFile: vi.fn(async () => undefined),

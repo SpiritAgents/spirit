@@ -15,7 +15,7 @@ import type {
 } from "./types.js";
 
 /** Request purpose hint guiding latency/reasoning defaults inside an extension. */
-export type ProviderTurnPurpose = "agent" | "utility" | "code-completion";
+export type ProviderTurnPurpose = "agent" | "utility";
 
 export interface ProviderTurnRequest {
   purpose: ProviderTurnPurpose;
@@ -81,7 +81,7 @@ export interface ProviderJsonSchemaResult {
   usage?: ProviderUsage;
 }
 
-/** Structured output capability facet used for titles, worktree names, code completion, and approval review. */
+/** Structured output capability facet used for titles, worktree names, and approval review. */
 export interface ProviderJsonSchemaCapability {
   generate(request: ProviderJsonSchemaRequest): Promise<ProviderJsonSchemaResult>;
 }

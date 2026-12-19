@@ -97,7 +97,6 @@ export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspac
         onWorkspaceFileAddToThread={composerInsert.handleWorkspaceFileAddToThread}
         onGitCommitAddToThread={composerInsert.handleGitCommitAddToThread}
         browserTabEnabled={workspaceTools.browserTabEnabled}
-        codeCompletionEnabled={snapshot?.codeCompletion?.userEnabled !== false}
         widthRatio={workspaceTools.workspaceToolsWidthRatio}
         onWidthRatioChange={workspaceTools.setWorkspaceToolsWidthRatio}
         gitSnapshot={snapshot?.git}

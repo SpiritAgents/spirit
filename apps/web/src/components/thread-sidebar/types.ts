@@ -7,7 +7,6 @@ export type SettingsSidebarTab =
   | "networks"
   | "models"
   | "agents"
-  | "tab"
   | "mcps"
   | "hooks"
   | "skills"

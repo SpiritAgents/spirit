@@ -186,10 +186,6 @@ export const PROVIDER_AUTH_CANCEL = "provider.auth.cancel";
 export const PROVIDER_MEDIA_GENERATE_IMAGE = "provider.media.generateImage";
 /** RPC: generate video(s) through a configured provider instance. */
 export const PROVIDER_MEDIA_GENERATE_VIDEO = "provider.media.generateVideo";
-/** RPC: run code completion via Daemon provider host. */
-export const PROVIDER_CODE_COMPLETION_REQUEST = "provider.codeCompletion.request";
-/** RPC: abort an in-flight code completion request on the Daemon provider host. */
-export const PROVIDER_CODE_COMPLETION_ABORT = "provider.codeCompletion.abort";
 /** RPC: generate git worktree and branch names via Daemon provider host. */
 export const PROVIDER_WORKTREE_GENERATE_NAMES = "provider.worktree.generateNames";
 

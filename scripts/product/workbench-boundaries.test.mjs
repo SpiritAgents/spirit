@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const domains = [
   "api",
   "automations",
-  "code-completion",
   "config",
   "exa",
   "extensions",

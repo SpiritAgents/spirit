@@ -271,33 +271,7 @@
       "featureBody": "Verbinde die Dienste, auf die dein Team setzt, per Erweiterung und bringe Kontext und Aktionen in {{product.name}}. Der Agent kann Einträge lesen, Inhalte aktualisieren und den Status verfolgen."
     },
     "ctaSectionAria": "{{product.name}} herunterladen",
-    "ctaTitle": "Probier {{product.name}} aus.",
-    "trio": {
-      "sectionAria": "Fähigkeitsvorschauen",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "Sagt deine nächste Idee voraus, bevor du sie tippst."
-      },
-      "toolCards": {
-        "title": "Sag es. Liefere es.",
-        "body": "Richte es auf eine große Codebasis.",
-        "userMessage": "Hilf mir, den API-Endpunkt für den OpenAI-Anbieter zu reparieren.",
-        "searchRunning": "Suche läuft",
-        "searchSucceeded": "Durchsucht",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "Lese",
-        "readSucceeded": "Gelesen",
-        "editRunning": "Bearbeite",
-        "editSucceeded": "Bearbeitet",
-        "fileName": "provider.ts",
-        "assistantMessage": "Alles erledigt! Ich habe den API-Endpunkt zu `api.openai.com` geändert."
-      },
-      "placeholder": {
-        "title": "Das habe ich noch nicht herausgefunden.",
-        "body": "Platzhalter vorerst.",
-        "emptyLabel": "Keine."
-      }
-    }
+    "ctaTitle": "Probier {{product.name}} aus."
   },
   "footer": {
     "navAria": "Fußzeile",

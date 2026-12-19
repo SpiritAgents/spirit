@@ -271,33 +271,7 @@
       "featureBody": "Conecte por extensões os serviços que sua equipe usa, trazendo contexto e ações para o {{product.name}}. O agente pode consultar registros, atualizar conteúdo e acompanhar o status."
     },
     "ctaSectionAria": "Baixar {{product.name}}",
-    "ctaTitle": "Experimente o {{product.name}}.",
-    "trio": {
-      "sectionAria": "Prévias de recursos",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "Prevê sua próxima ideia antes de você digitar."
-      },
-      "toolCards": {
-        "title": "Diga. Entregue.",
-        "body": "Aponte para um grande código.",
-        "userMessage": "Ajude-me a corrigir o endpoint da API para o provedor OpenAI.",
-        "searchRunning": "Pesquisando",
-        "searchSucceeded": "Pesquisado",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "Lendo",
-        "readSucceeded": "Lido",
-        "editRunning": "Editando",
-        "editSucceeded": "Editado",
-        "fileName": "provider.ts",
-        "assistantMessage": "Tudo pronto! Mudei o endpoint da API para `api.openai.com`."
-      },
-      "placeholder": {
-        "title": "Ainda não descobri isso.",
-        "body": "Placeholder por enquanto.",
-        "emptyLabel": "Nenhum."
-      }
-    }
+    "ctaTitle": "Experimente o {{product.name}}."
   },
   "footer": {
     "navAria": "Rodapé",

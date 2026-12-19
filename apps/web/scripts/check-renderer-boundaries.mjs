@@ -56,7 +56,6 @@ const SAFE_SUBPATHS = new Map([
   ],
   ["@spiritagent/tools", new Set(["tool-output-archive-path"])],
   ["@spiritagent/tasks", new Set([undefined, "runtime"])],
-  ["@spiritagent/code-completion", new Set(["monaco", "delete-diff-preview"])],
 ]);
 
 function collectSourceFiles(entryPath) {

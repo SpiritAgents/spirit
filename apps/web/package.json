@@ -39,7 +39,6 @@
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/api": "workspace:*",
     "@spiritagent/brand": "workspace:*",
-    "@spiritagent/code-completion": "workspace:*",
     "@spiritagent/config": "workspace:*",
     "@spiritagent/extension-sdk": "workspace:*",
     "@spiritagent/extensions": "workspace:*",

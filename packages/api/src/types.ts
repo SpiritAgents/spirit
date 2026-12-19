@@ -124,9 +124,6 @@ export interface DesktopAgentsConfigUpdate {
   lsp?: {
     enabled?: boolean;
   };
-  codeCompletion?: {
-    enabled?: boolean;
-  };
   attribution?: {
     commit?: {
       enabled?: boolean;
@@ -157,10 +154,6 @@ export interface DesktopLspSnapshot {
   userEnabled: boolean;
   active: boolean;
   providers: DesktopLspProviderSnapshot[];
-}
-
-export interface DesktopCodeCompletionSnapshot {
-  userEnabled: boolean;
 }
 
 export interface DesktopAttributionSnapshot {
@@ -1263,35 +1256,6 @@ export type WorkspaceContentSearchResult = {
   truncated?: boolean;
 };
 
-export type CodeCompletionKind = "insert" | "replace" | "delete";
-
-export interface CodeCompletionOperationSnapshot {
-  kind: CodeCompletionKind;
-  startLine: number;
-  startColumn: number;
-  endLine: number;
-  endColumn: number;
-  text?: string;
-}
-
-export interface CodeCompletionResponse {
-  operations: CodeCompletionOperationSnapshot[];
-}
-
-export interface RequestCodeCompletionRequest {
-  relativePath: string;
-  languageId: string;
-  documentText: string;
-  cursorLine: number;
-  cursorColumn: number;
-}
-
-export interface RecordCodeCompletionFileStateRequest {
-  relativePath: string;
-  baselineText: string;
-  currentText: string;
-}
-
 export interface HostTextFileStatResult {
   exists: boolean;
   isFile: boolean;
@@ -1389,7 +1353,6 @@ export interface DesktopSnapshot {
   mcpServers: DesktopMcpServerListItem[];
   hooksList: DesktopHookListItem[];
   lsp: DesktopLspSnapshot;
-  codeCompletion: DesktopCodeCompletionSnapshot;
   attribution: DesktopAttributionSnapshot;
   webToolExposure: DesktopWebToolExposureSnapshot;
   conversation: ConversationSnapshot;

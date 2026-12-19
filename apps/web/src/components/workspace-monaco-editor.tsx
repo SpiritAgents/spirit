@@ -19,7 +19,6 @@ import { ensureMonacoWorkers } from "@/lib/monaco-environment";
 import { ensureMonacoShikiReady, isMonacoShikiReady } from "@/lib/monaco-shiki";
 import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
 import { applySpiritMonacoEditorTheme, syncMonacoThemeFromDocument } from "@/lib/monaco-theme";
-import { useMonacoCodeCompletion } from "@/hooks/use-monaco-code-completion";
 import {
   notifyEditCommandTargetsChanged,
   readEditClipboardText,
@@ -64,7 +63,6 @@ export type WorkspaceMonacoEditorProps = {
   onSave: (text: string) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
   onTextChange?: (text: string) => void;
-  codeCompletionEnabled?: boolean;
   onEditorReady?: (editor: monaco.editor.IStandaloneCodeEditor | null) => void;
   revealLocation?: EditorFileRevealLocation | null;
   onRevealConsumed?: () => void;
@@ -79,7 +77,6 @@ export function WorkspaceMonacoEditor({
   onSave,
   onDirtyChange,
   onTextChange,
-  codeCompletionEnabled = true,
   onEditorReady,
   revealLocation = null,
   onRevealConsumed,
@@ -100,13 +97,6 @@ export function WorkspaceMonacoEditor({
       baselineRef.current = baselineText;
     }
   }, [baselineText]);
-
-  useMonacoCodeCompletion({
-    editor: activeEditor,
-    relativePath,
-    enabled: codeCompletionEnabled,
-    baselineText: baselineText ?? initialText,
-  });
 
   const runSave = useCallback(async () => {
     const editor = editorRef.current;
@@ -286,7 +276,6 @@ export function WorkspaceMonacoEditor({
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,
         scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
-        inlineSuggest: { enabled: true },
       });
       editorRef.current = editor;
       setActiveEditor(editor);

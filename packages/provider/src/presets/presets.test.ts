@@ -220,7 +220,7 @@ async function drainEvents(
 }
 
 describe("preset options, reasoning replay, caching, and abort handling", () => {
-  it("chat-completions omits camelCase promptCacheKey/serviceTier by default, gates code-completion effort, and shares options with jsonSchema", async () => {
+  it("chat-completions omits camelCase promptCacheKey/serviceTier by default and shares options with jsonSchema", async () => {
     const ctx = createTestContext();
     const capturedBodies: Array<Record<string, unknown>> = [];
     const mockFetch: typeof globalThis.fetch = async (_input, init) => {
@@ -257,9 +257,7 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       apiKey: "k",
       fetch: mockFetch,
       buildProviderOptions: (req) =>
-        req.purpose === "code-completion"
-          ? { "openai-compatible": { customFlag: true } }
-          : undefined,
+        req.purpose === "utility" ? { "openai-compatible": { customFlag: true } } : undefined,
     });
 
     await drainEvents(
@@ -280,44 +278,17 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(capturedBodies[0]).not.toHaveProperty("service_tier");
 
     await defaultPreset.jsonSchema.generate({
-      purpose: "code-completion",
-      model: {
-        name: "demo-1",
-        profile: {
-          name: "demo-1",
-          capabilities: ["languageModel"],
-          source: "catalog",
-          effort: { values: ["low", "high"] },
-        },
-      },
-      messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
+      purpose: "utility",
+      model: { name: "demo-1", profile: undefined },
+      messages: [{ role: "user", content: [{ type: "text", text: "emit json" }] }],
       schemaName: "res",
       schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       signal: new AbortController().signal,
     });
-    expect(capturedBodies[1]?.reasoning_effort).toBeUndefined();
     expect(capturedBodies[1]?.customFlag).toBe(true);
     expect((capturedBodies[1]?.response_format as Record<string, unknown>)?.type).toBe(
       "json_schema",
     );
-
-    await defaultPreset.jsonSchema.generate({
-      purpose: "code-completion",
-      model: {
-        name: "demo-1",
-        profile: {
-          name: "demo-1",
-          capabilities: ["languageModel"],
-          source: "catalog",
-          effort: { values: ["none", "low", "high"] },
-        },
-      },
-      messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
-      schemaName: "res",
-      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      signal: new AbortController().signal,
-    });
-    expect(capturedBodies[2]?.reasoning_effort).toBe("none");
 
     const optedInPreset = createChatCompletionsPreset(ctx, {
       baseUrl: "http://127.0.0.1:9/v1",
@@ -338,8 +309,8 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         signal: new AbortController().signal,
       }),
     );
-    expect(capturedBodies[3]?.prompt_cache_key).toBe("spirit:sess-2");
-    expect(capturedBodies[3]?.service_tier).toBe("flex");
+    expect(capturedBodies[2]?.prompt_cache_key).toBe("spirit:sess-2");
+    expect(capturedBodies[2]?.service_tier).toBe("flex");
   });
 
   it("responses preset supports skipDefaultOpenAiOptions, knobs.mode -> reasoningMode, forceReasoning, and shared jsonSchema options", async () => {
@@ -372,7 +343,7 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     });
 
     await skippedPreset.jsonSchema.generate({
-      purpose: "code-completion",
+      purpose: "utility",
       model: { name: "vendor/model-x", profile: undefined },
       messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
       schemaName: "res",
@@ -381,7 +352,7 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     });
     expect((capturedCalls[1]?.providerOptions as Record<string, unknown>)?.openai).toBeUndefined();
     expect((capturedCalls[1]?.providerOptions as Record<string, unknown>)?.custom).toEqual({
-      mode: "code-completion",
+      mode: "utility",
       tier: "none",
     });
 
@@ -504,7 +475,7 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     );
 
     const schemaResult = await preset.jsonSchema.generate({
-      purpose: "code-completion",
+      purpose: "utility",
       model: { name: "demo-1", profile: undefined },
       knobs: { serviceTier: "tier_beta" },
       messages: [{ role: "user", content: [{ type: "text", text: "emit json" }] }],
@@ -555,7 +526,7 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(customModelFetches[0]).not.toBe(baseFetch);
   });
 
-  it("messages preset captures/replays scoped Anthropic reasoning parts, maps fast -> speed, resolves thinking wire options, and skips cache on code-completion", async () => {
+  it("messages preset replays scoped Anthropic reasoning parts, maps fast to speed, and resolves thinking options", async () => {
     const ctx = createTestContext("inst-1");
     const capturedCalls: Array<Record<string, unknown>> = [];
 
@@ -698,24 +669,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     const otherAssistant = otherModelPrompt.find((m) => m.role === "assistant");
     expect(otherAssistant?.content).toEqual([{ type: "text", text: "answer" }]);
 
-    await drainEvents(
-      preset.chat.streamTurn({
-        purpose: "code-completion",
-        model: { name: "claude-sonnet-5.5", profile: undefined },
-        knobs: {},
-        system: ["sys"],
-        messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const ccPrompt = capturedCalls[3]?.prompt as Array<Record<string, unknown>>;
-    expect(ccPrompt.some((m) => Boolean(m.providerOptions))).toBe(false);
-    expect(
-      (capturedCalls[3]?.providerOptions as Record<string, Record<string, unknown>>)?.anthropic
-        ?.thinking,
-    ).toEqual({ type: "between_tools" });
-
     expect(
       resolveMessagesThinkingOption({
         purpose: "agent",
@@ -728,19 +681,6 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
         signal: new AbortController().signal,
       }),
     ).toEqual({ type: "enabled", budgetTokens: 4095 });
-
-    await preset.jsonSchema.generate({
-      purpose: "code-completion",
-      model: { name: "claude-sonnet-5.5", profile: undefined },
-      messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
-      schemaName: "res",
-      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      signal: new AbortController().signal,
-    });
-    expect(
-      (capturedCalls[4]?.providerOptions as Record<string, Record<string, unknown>>)?.anthropic
-        ?.thinking,
-    ).toEqual({ type: "between_tools" });
   });
 
   it("applyAnthropicPromptCacheMarkers marks only the last leading system message and recent user/tool turn tails while skipping assistant", () => {

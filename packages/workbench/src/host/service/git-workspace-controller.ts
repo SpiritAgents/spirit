@@ -463,8 +463,6 @@ export class GitWorkspaceController {
       runCoalescedGitRefresh: () => this.runCoalescedGitRefresh(),
       hasState: () => Boolean(this.ctx.state()),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
-      clearCodeCompletionStateForWorkspace: (workspaceRoot) =>
-        this.ctx.providers.clearCodeCompletionState(workspaceRoot),
       rememberWorkspaceInDaemon: (workspaceRoot) => this.rememberWorkspaceInDaemon(workspaceRoot),
       forgetWorkspaceInDaemon: (workspaceRoot) => this.forgetWorkspaceInDaemon(workspaceRoot),
       allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),

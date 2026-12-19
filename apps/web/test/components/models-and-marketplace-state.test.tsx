@@ -37,7 +37,6 @@ function makeSettings(): SettingsFormState {
     dreamEnabled: false,
     dreamDebugMode: false,
     lspEnabled: true,
-    codeCompletionEnabled: true,
     commitAttributionEnabled: true,
     prAttributionEnabled: true,
     webFetchEnabled: true,

@@ -20,7 +20,6 @@ Desktop es el host gráfico. Comparte el daemon local con el [CLI](./cli.mdx). I
 | ------- | ---------------------------------------------------------------------------------------------------------------- |
 | Modelos | Conexión de proveedores (claves de API y OAuth de ChatGPT), catálogo de modelos, slots activo / secundario / imagen / video |
 | Agentes | Herramientas del proveedor, Obtención web, servidores de lenguaje LSP, atribución de commits / PR                |
-| Tab     | Finalización Tab del editor                                                                                      |
 | Skills  | Descubre y genera [Skills](./customize/skills.mdx)                                                               |
 | Reglas  | Espacios de [Reglas](./customize/rules.mdx)                                                                      |
 | MCPs    | Servidores [MCP](./customize/mcp.mdx)                                                                            |
@@ -76,12 +75,6 @@ Activa los servidores de lenguaje en **Settings → Agents**. {{product.name|mdx
 | `omnisharp`     | C#        | .NET                                                      |
 
 {{product.name|mdx}} no instala servidores de lenguaje. Instala tú mismo los que falten y luego vuelve a Settings → Agents.
-
-### Tab
-
-Tab es la finalización en línea de Monaco. Acepta el texto fantasma con un Tab. Abre **Ajustes → Tab**, activa **Finalización Tab del editor** (`codeCompletionEnabled`) y asigna un modelo de lenguaje secundario en **Ajustes → Modelos**. Ese espacio también sirve para otras tareas secundarias en segundo plano.
-
-Si la finalización está vacía, verifica que un modelo de lenguaje secundario esté conectado y que la configuración esté activada. Esta no es la conversación del agente.
 
 ## Paneles divididos y Chat lateral
 

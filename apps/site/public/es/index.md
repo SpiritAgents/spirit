@@ -14,18 +14,6 @@ El soporte de suscripciones sigue creciendo. [Ver proveedores](/es/docs/provider
 
 Conecta mediante extensiones los servicios que usa tu equipo y trae su contexto y acciones a Spirit. El agente puede consultar registros, actualizar contenido y seguir el estado.
 
-## Tab Tab Tab.
-
-Predice tu próxima idea antes de que la escribas.
-
-## Dilo. Envíalo.
-
-Apúntalo a una base de código grande.
-
-## Todavía no he resuelto esto.
-
-Marcador de posición por ahora.
-
 ## Prueba Spirit.
 
 [Descargar](https://github.com/SpiritAgents/spirit/releases/latest)

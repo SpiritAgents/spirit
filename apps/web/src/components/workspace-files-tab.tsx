@@ -80,7 +80,6 @@ export type WorkspaceFilesTabProps = {
   gitRevision?: number;
   workspaceContentInvalidation?: WorkspaceContentInvalidation;
   useTranslucency?: boolean;
-  codeCompletionEnabled?: boolean;
 };
 
 export function WorkspaceFilesTab({
@@ -114,7 +113,6 @@ export function WorkspaceFilesTab({
   gitRevision,
   workspaceContentInvalidation,
   useTranslucency = false,
-  codeCompletionEnabled = true,
 }: WorkspaceFilesTabProps) {
   const { api } = useHostApi();
 
@@ -166,7 +164,6 @@ export function WorkspaceFilesTab({
 
   const { doc, saveError, draftText, setDraftText, savedText, onEditorSave } =
     useWorkspaceFileDocument({
-      api,
       selectedEntry,
       selectedPath,
       workspaceRoot,
@@ -332,7 +329,6 @@ export function WorkspaceFilesTab({
             isPreviewVisible={isPreviewVisible}
             selectionEnabled={selectionEnabled}
             useTranslucency={useTranslucency}
-            codeCompletionEnabled={codeCompletionEnabled}
             imagePreviewState={imagePreviewState}
             imagePreviewDataUrl={imagePreviewDataUrl}
             editorRevealLocation={editorRevealLocation}

@@ -62,7 +62,7 @@ describe("moonshot-ai provider extension", () => {
     ]);
   });
 
-  it("clears invalid reasoningEffort on code-completion/medium effort and preserves video mimeType", async () => {
+  it("clears invalid reasoningEffort for medium effort and preserves video mimeType", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       const body = await readBody(req);
@@ -128,27 +128,6 @@ describe("moonshot-ai provider extension", () => {
       );
     };
 
-    // code-completion must clear reasoningEffort even when profile lists "none"
-    await runTurn({
-      purpose: "code-completion",
-      model: {
-        name: "kimi-k2.6",
-        profile: {
-          name: "kimi-k2.6",
-          source: "catalog",
-          capabilities: ["languageModel"],
-          effort: { values: ["none", "low", "high"] },
-        },
-      },
-      knobs: { effort: "high" },
-      system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    });
-    assert.deepEqual(capturedBodies[0]?.thinking, { type: "disabled" });
-    assert.equal(capturedBodies[0]?.reasoning_effort, undefined);
-
     // Non-low|high|max effort must be cleared instead of throwing AI_InvalidArgumentError
     await runTurn({
       purpose: "agent",
@@ -159,7 +138,7 @@ describe("moonshot-ai provider extension", () => {
       tools: [],
       signal: new AbortController().signal,
     });
-    assert.equal(capturedBodies[1]?.reasoning_effort, undefined);
+    assert.equal(capturedBodies[0]?.reasoning_effort, undefined);
 
     await runTurn({
       purpose: "agent",
@@ -178,8 +157,8 @@ describe("moonshot-ai provider extension", () => {
       tools: [],
       signal: new AbortController().signal,
     });
-    assert.equal(capturedBodies[2]?.reasoning_effort, "high");
-    const wireMessages = capturedBodies[2]?.messages as Array<{
+    assert.equal(capturedBodies[1]?.reasoning_effort, "high");
+    const wireMessages = capturedBodies[1]?.messages as Array<{
       content?: Array<{ type?: string; video_url?: { url?: string } }>;
     }>;
     const videoPart = wireMessages

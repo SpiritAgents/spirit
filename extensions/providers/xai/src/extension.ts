@@ -91,21 +91,12 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       const xaiOpts: Record<string, unknown> = {
         store: false,
       };
-      if (request.purpose === "code-completion") {
-        if (
-          request.model.profile === undefined ||
-          request.model.profile.effort?.values?.includes("none") === true
-        ) {
-          xaiOpts.reasoningEffort = "none";
-        }
-      } else {
-        if (request.knobs.effort !== undefined && XAI_EFFORT_TOKENS.has(request.knobs.effort)) {
-          xaiOpts.reasoningEffort = request.knobs.effort;
-        }
-        const cacheKey = request.promptCacheKey?.trim();
-        if (cacheKey) {
-          xaiOpts.promptCacheKey = cacheKey;
-        }
+      if (request.knobs.effort !== undefined && XAI_EFFORT_TOKENS.has(request.knobs.effort)) {
+        xaiOpts.reasoningEffort = request.knobs.effort;
+      }
+      const cacheKey = request.promptCacheKey?.trim();
+      if (cacheKey) {
+        xaiOpts.promptCacheKey = cacheKey;
       }
       if (request.knobs.serviceTier === "default" || request.knobs.serviceTier === "priority") {
         xaiOpts.serviceTier = request.knobs.serviceTier;

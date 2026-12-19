@@ -42,9 +42,6 @@ import type {
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
-  RecordCodeCompletionFileStateRequest,
-  RequestCodeCompletionRequest,
-  CodeCompletionResponse,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
   QueuedUserTurnRequest,
@@ -276,9 +273,6 @@ export interface HostApi {
   listWorkspaceFileReferenceSuggestions(
     request: QueryWorkspaceFileReferenceSuggestionsRequest,
   ): Promise<WorkspaceFileReferenceSuggestionsResponse>;
-  requestCodeCompletion(request: RequestCodeCompletionRequest): Promise<CodeCompletionResponse>;
-  abortCodeCompletion(): Promise<void>;
-  recordCodeCompletionFileState(request: RecordCodeCompletionFileStateRequest): Promise<void>;
   primeWorkspaceFileReferenceIndex(): Promise<void>;
   getWorkspaceFileReferenceIndex(): Promise<
     import("./types.js").WorkspaceFileReferenceIndexSnapshot

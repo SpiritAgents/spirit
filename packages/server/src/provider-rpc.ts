@@ -4,13 +4,6 @@ import type {
   ProviderChangedNotification,
   ProviderInstanceSummaryDto,
 } from "@spiritagent/api/types";
-import {
-  buildCodeCompletionSystemSections,
-  buildCodeCompletionUserPrompt,
-  CODE_COMPLETION_JSON_SCHEMA,
-  CODE_COMPLETION_SCHEMA_NAME,
-  validateCodeCompletionOutput,
-} from "@spiritagent/code-completion";
 import { isEmptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
 import type {
   ExtensionSpiritConfigFile,
@@ -41,8 +34,6 @@ import {
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_CANCEL,
   PROVIDER_AUTH_POLL,
-  PROVIDER_CODE_COMPLETION_ABORT,
-  PROVIDER_CODE_COMPLETION_REQUEST,
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
@@ -151,26 +142,8 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_AUTH_CANCEL,
   PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MEDIA_GENERATE_VIDEO,
-  PROVIDER_CODE_COMPLETION_REQUEST,
-  PROVIDER_CODE_COMPLETION_ABORT,
   PROVIDER_WORKTREE_GENERATE_NAMES,
 ]);
-
-const codeCompletionControllersByRuntime = new WeakMap<
-  DaemonProviderRuntime,
-  Map<string, AbortController>
->();
-
-function codeCompletionControllersFor(
-  providerRuntime: DaemonProviderRuntime,
-): Map<string, AbortController> {
-  let map = codeCompletionControllersByRuntime.get(providerRuntime);
-  if (!map) {
-    map = new Map<string, AbortController>();
-    codeCompletionControllersByRuntime.set(providerRuntime, map);
-  }
-  return map;
-}
 
 export interface ProviderRpcContext {
   providerRuntime: DaemonProviderRuntime;
@@ -582,100 +555,6 @@ export async function handleProviderRpc(
         ...(resolution !== undefined ? { resolution } : {}),
         ...(referenceImages !== undefined ? { referenceImages } : {}),
       });
-    }
-
-    case PROVIDER_CODE_COMPLETION_REQUEST: {
-      const workspaceRoot = requiredString(params, "workspaceRoot");
-      const relativePath = requiredString(params, "relativePath");
-      const documentText = typeof params["documentText"] === "string" ? params["documentText"] : "";
-      const cursorLine =
-        typeof params["cursorLine"] === "number" && Number.isFinite(params["cursorLine"])
-          ? params["cursorLine"]
-          : 1;
-      const cursorColumn =
-        typeof params["cursorColumn"] === "number" && Number.isFinite(params["cursorColumn"])
-          ? params["cursorColumn"]
-          : 1;
-      const languageId = optionalString(params, "languageId");
-      const recentEditsText =
-        typeof params["recentEditsText"] === "string" ? params["recentEditsText"] : "";
-      const recentEditsTruncated = params["recentEditsTruncated"] === true;
-      const requestId = optionalString(params, "requestId");
-
-      const controllers = codeCompletionControllersFor(providerRuntime);
-      const controller = new AbortController();
-      if (requestId) {
-        controllers.get(requestId)?.abort();
-        controllers.set(requestId, controller);
-      }
-
-      try {
-        const config = await providerRuntime.readExtensionConfigOrEmpty();
-        const fallbackRef = config.secondaryLanguageModel ?? config.activeModel;
-        const { instanceId, modelName } = resolveTargetModelRef(
-          params,
-          fallbackRef,
-          "code completion",
-        );
-        const defaultDisplayName = await resolveDefaultDisplayName(
-          providerRuntime,
-          config,
-          instanceId,
-        );
-        const userPrompt = buildCodeCompletionUserPrompt({
-          context: {
-            workspaceRoot,
-            relativePath,
-            languageId: languageId ?? "plaintext",
-            documentText,
-            cursorLine,
-            cursorColumn,
-          },
-          recentEditsText,
-          recentEditsTruncated,
-        });
-        const system = buildCodeCompletionSystemSections(modelName, defaultDisplayName);
-        const generated = await registry.generateJsonSchema(config, {
-          instanceId,
-          modelName,
-          purpose: "code-completion",
-          system,
-          messages: [{ role: "user", content: [{ type: "text", text: userPrompt }] }],
-          schemaName: CODE_COMPLETION_SCHEMA_NAME,
-          schema: CODE_COMPLETION_JSON_SCHEMA,
-          knobsOverride: {},
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) {
-          return { operations: [] };
-        }
-        const validated = validateCodeCompletionOutput(generated.value);
-        return validated ?? { operations: [] };
-      } catch (error) {
-        if (controller.signal.aborted) {
-          return { operations: [] };
-        }
-        throw error;
-      } finally {
-        if (requestId && controllers.get(requestId) === controller) {
-          controllers.delete(requestId);
-        }
-      }
-    }
-
-    case PROVIDER_CODE_COMPLETION_ABORT: {
-      const requestId = optionalString(params, "requestId");
-      const controllers = codeCompletionControllersFor(providerRuntime);
-      if (requestId) {
-        const active = controllers.get(requestId);
-        if (active) {
-          controllers.delete(requestId);
-          active.abort();
-          return { aborted: true };
-        }
-        return { aborted: false };
-      }
-      return { aborted: false };
     }
 
     case PROVIDER_WORKTREE_GENERATE_NAMES: {

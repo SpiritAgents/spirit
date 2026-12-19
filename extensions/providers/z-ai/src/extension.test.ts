@@ -122,7 +122,7 @@ describe("z-ai provider extension", () => {
     });
   });
 
-  it("injects thinking enabled/disabled and disables on code-completion for switchable GLM models", async () => {
+  it("forwards explicit thinking settings for GLM models", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/api/paas/v4/chat/completions" && req.method === "POST") {
@@ -148,15 +148,11 @@ describe("z-ai provider extension", () => {
     const instance = await activate().providers[Z_AI_PROVIDER_ID].createInstance(
       createTestContext({ baseUrl }),
     );
-    const runTurn = async (
-      modelName: string,
-      purpose: "agent" | "code-completion",
-      thinking?: boolean,
-    ) => {
+    const runTurn = async (modelName: string, thinking: boolean) => {
       for await (const event of instance.chat!.streamTurn({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
-        knobs: thinking === undefined ? {} : { thinking },
+        knobs: { thinking },
         system: [],
         messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
         tools: [],
@@ -166,14 +162,10 @@ describe("z-ai provider extension", () => {
       }
     };
 
-    await runTurn("glm-4.5", "agent", true);
-    await runTurn("glm-4.5", "agent", false);
-    await runTurn("glm-4.5", "code-completion");
-    await runTurn("glm-4", "code-completion");
+    await runTurn("glm-4.5", true);
+    await runTurn("glm-4.5", false);
 
     assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
     assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
-    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
-    assert.equal(capturedBodies[3]?.thinking, undefined);
   });
 });

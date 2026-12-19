@@ -163,22 +163,6 @@ function createGroqInstance(ctx: ProviderInstanceContext): ProviderInstance {
         fetch,
       })(modelName),
     buildProviderOptions: (request) => {
-      const modelName = request.model.name;
-      const supportedEfforts =
-        request.model.profile?.effort?.values ?? groqSupportedReasoningEfforts(modelName);
-      const isGptOss =
-        GROQ_GPT_OSS_REASONING_MODEL_IDS.has(modelName) || modelName.startsWith("openai/gpt-oss-");
-
-      if (request.purpose === "code-completion") {
-        if (isGptOss) {
-          return { groq: { reasoningEffort: "low" } };
-        }
-        if (supportedEfforts?.includes("none")) {
-          return { groq: { reasoningEffort: "none" } };
-        }
-        return { groq: { reasoningEffort: undefined } };
-      }
-
       // "default" is wire-neutral on Groq (omits reasoning_effort).
       if ((request.knobs.effort as string | undefined) === "default") {
         return { groq: { reasoningEffort: undefined } };

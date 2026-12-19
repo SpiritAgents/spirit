@@ -96,33 +96,7 @@
       "featureBody": "Connect the services your team relies on through extensions, bringing context and actions into {{product.name}}. The agent can read records, update content, and follow status."
     },
     "ctaSectionAria": "Download {{product.name}}",
-    "ctaTitle": "Try {{product.name}}.",
-    "trio": {
-      "sectionAria": "Capability previews",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "Predicts your next idea before you type it."
-      },
-      "toolCards": {
-        "title": "Say it. Ship it.",
-        "body": "Point it at a large codebase.",
-        "userMessage": "Help me fix the API endpoint for the OpenAI provider.",
-        "searchRunning": "Searching",
-        "searchSucceeded": "Searched",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "Reading",
-        "readSucceeded": "Read",
-        "editRunning": "Editing",
-        "editSucceeded": "Edited",
-        "fileName": "provider.ts",
-        "assistantMessage": "All set! I changed the API endpoint to `api.openai.com`."
-      },
-      "placeholder": {
-        "title": "Haven't figured this one out yet.",
-        "body": "Placeholder for now.",
-        "emptyLabel": "None."
-      }
-    }
+    "ctaTitle": "Try {{product.name}}."
   },
   "footer": {
     "navAria": "Footer",

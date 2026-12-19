@@ -38,7 +38,6 @@ import type {
   WorkspaceReadTextFileResult,
   BeginSideChatPaneSessionResponse,
   BeginSplitPaneSessionResponse,
-  CodeCompletionResponse,
 } from "@spiritagent/api/types";
 
 const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim() || "";
@@ -615,19 +614,6 @@ export function createWebHostApi(): HostApi {
         "/api/workspace/file-reference-suggestions",
         request,
       );
-    },
-    requestCodeCompletion(request) {
-      return post<CodeCompletionResponse>(
-        baseUrl,
-        "/api/workspace/code-completion/request",
-        request,
-      );
-    },
-    abortCodeCompletion() {
-      return post<void>(baseUrl, "/api/workspace/code-completion/abort");
-    },
-    recordCodeCompletionFileState(request) {
-      return post<void>(baseUrl, "/api/workspace/code-completion/record-file-state", request);
     },
     primeWorkspaceFileReferenceIndex() {
       return post<void>(baseUrl, "/api/workspace/file-reference-index/prime");

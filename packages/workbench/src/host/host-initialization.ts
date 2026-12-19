@@ -73,7 +73,6 @@ export interface HostInitializationContext {
   notifyWorkspaceStartup?(workspaceRoot: string): void;
   /** Fires once per full (re)initialization, after the workspace root lands in state. */
   evaluateWorkspaceTasksTrust(reason: string): void;
-  clearCodeCompletionState?(workspaceRoot: string): void;
   listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
   rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
 }
@@ -207,9 +206,6 @@ export async function ensureInitializedCommand(
   if (switchingWorkspace) {
     ctx.setLastRuntimeError("");
     ctx.setToolExecutor(undefined);
-    if (previousWorkspaceRoot) {
-      ctx.clearCodeCompletionState?.(previousWorkspaceRoot);
-    }
     ctx.sessionRegistry().clearForWorkspaceSwitch(workspaceRoot);
     ctx.resetStreamingPlacementState(true);
   } else if (!ctx.sessionRegistry().hasActive()) {

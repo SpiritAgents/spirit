@@ -21,8 +21,6 @@ import type {
   RemoveMarketplaceSourceRequest,
   UpdateExtensionRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
-  RecordCodeCompletionFileStateRequest,
-  RequestCodeCompletionRequest,
   ReadGitHistoryRequest,
   ReadGitCommitMessageRequest,
   RememberWorkspaceRequest,
@@ -179,9 +177,6 @@ export type CommandPayloads = {
   renameSession: { sessionId: string; displayName: string };
   setSessionPinned: { sessionId: string; pinned: boolean };
   listWorkspaceFileReferenceSuggestions: { request: QueryWorkspaceFileReferenceSuggestionsRequest };
-  requestCodeCompletion: { request: RequestCodeCompletionRequest };
-  abortCodeCompletion: undefined;
-  recordCodeCompletionFileState: { request: RecordCodeCompletionFileStateRequest };
   primeWorkspaceFileReferenceIndex: undefined;
   getWorkspaceFileReferenceIndex: undefined;
   listWorkspaceExplorerChildren: { relativePath: string };

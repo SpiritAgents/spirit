@@ -142,14 +142,10 @@ test("forgetWorkspaceRootCommand does not overwrite config.recentWorkspaces or r
       git: {} as never,
       ephemeralSessions: [],
     };
-    const cleared: string[] = [];
     const ctx = {
       runSerialized: async <T>(work: () => Promise<T>) => work(),
       ensureInitialized: async () => {},
       requireState: () => state,
-      clearCodeCompletionStateForWorkspace: (workspaceRoot: string) => {
-        cleared.push(workspaceRoot);
-      },
       forgetWorkspaceInDaemon: async (workspaceRoot: string) => {
         // Daemon removes workspaceRoot from config.json recentWorkspaces, while returning the
         // catalog union that still includes forgottenPath because a stored session references it.
@@ -169,7 +165,6 @@ test("forgetWorkspaceRootCommand does not overwrite config.recentWorkspaces or r
     const priorRecentWorkspaces = state.config.recentWorkspaces;
     await forgetWorkspaceRootCommand(ctx, { workspaceRoot: forgottenPath });
 
-    assert.deepEqual(cleared, [forgottenPath]);
     assert.deepEqual(state.availableWorkspaces, [
       { path: forgottenPath, label: "with-stored-session" },
       { path: keptPath, label: "kept-workspace" },

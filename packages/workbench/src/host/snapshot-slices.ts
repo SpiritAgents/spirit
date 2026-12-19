@@ -75,7 +75,6 @@ interface CachedConfigProjection {
   models: DesktopSnapshot["config"]["models"];
   remoteControl: DesktopSnapshot["remoteControl"];
   dreamsSettings: DesktopSnapshot["dreams"]["settings"];
-  codeCompletion: DesktopSnapshot["codeCompletion"];
   attribution: DesktopSnapshot["attribution"];
   webToolExposure: DesktopSnapshot["webToolExposure"];
   configSliceByApiKey: Map<
@@ -154,7 +153,6 @@ export function projectConfigSlices(
   configSlice: DesktopSnapshot["config"];
   remoteControl: DesktopSnapshot["remoteControl"];
   dreamsSettings: DesktopSnapshot["dreams"]["settings"];
-  codeCompletion: DesktopSnapshot["codeCompletion"];
   attribution: DesktopSnapshot["attribution"];
   webToolExposure: DesktopSnapshot["webToolExposure"];
 } {
@@ -187,9 +185,6 @@ export function projectConfigSlices(
       dreamsSettings: {
         enabled: config.dreams.enabled === true,
         debugMode: config.dreams.debugMode === true,
-      },
-      codeCompletion: {
-        userEnabled: agents.codeCompletion.enabled,
       },
       attribution: {
         commitEnabled: agents.attribution.commit.enabled,
@@ -240,7 +235,6 @@ export function projectConfigSlices(
     configSlice,
     remoteControl: cached.remoteControl,
     dreamsSettings: cached.dreamsSettings,
-    codeCompletion: cached.codeCompletion,
     attribution: cached.attribution,
     webToolExposure: cached.webToolExposure,
   };

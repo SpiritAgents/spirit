@@ -96,33 +96,7 @@
       "featureBody": "通过扩展连接团队日常依赖的服务，将上下文与操作带入{{product.name}}。智能体可以查阅记录、更新内容并跟进状态。"
     },
     "ctaSectionAria": "下载{{product.name}}",
-    "ctaTitle": "试试{{product.name}}。",
-    "trio": {
-      "sectionAria": "能力预览",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "在你输入之前，预测你的下一个想法。"
-      },
-      "toolCards": {
-        "title": "说出来，就交付。",
-        "body": "把大型代码库交给它。",
-        "userMessage": "帮我把 OpenAI 提供商的 API 端点纠正。",
-        "searchRunning": "搜索",
-        "searchSucceeded": "搜索",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "读取",
-        "readSucceeded": "读取",
-        "editRunning": "编辑",
-        "editSucceeded": "编辑",
-        "fileName": "provider.ts",
-        "assistantMessage": "一切就绪！我将 API 端点改为了 `api.openai.com`。"
-      },
-      "placeholder": {
-        "title": "我也没想好。",
-        "body": "还是先占位吧。",
-        "emptyLabel": "无。"
-      }
-    }
+    "ctaTitle": "试试{{product.name}}。"
   },
   "footer": {
     "navAria": "页脚",

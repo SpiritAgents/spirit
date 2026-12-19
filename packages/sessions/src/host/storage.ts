@@ -59,17 +59,12 @@ export interface DesktopLspConfigFile {
   enabled: boolean;
 }
 
-export interface DesktopCodeCompletionConfigFile {
-  enabled: boolean;
-}
-
 export interface DesktopWebToolToggleConfigFile {
   enabled: boolean;
 }
 
 export interface DesktopAgentsConfigFile {
   lsp: DesktopLspConfigFile;
-  codeCompletion: DesktopCodeCompletionConfigFile;
   attribution: AgentsAttributionConfig;
   /** Opt-out switch for provider-declared tools (`agents.providerTools.enabled` in config.json). */
   providerTools: DesktopWebToolToggleConfigFile;
@@ -280,10 +275,6 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
     typeof record.lsp === "object" && record.lsp !== null
       ? (record.lsp as Partial<DesktopLspConfigFile>)
       : {};
-  const codeCompletionRaw =
-    typeof record.codeCompletion === "object" && record.codeCompletion !== null
-      ? (record.codeCompletion as Partial<DesktopCodeCompletionConfigFile>)
-      : {};
   const providerToolsRaw =
     typeof record.providerTools === "object" && record.providerTools !== null
       ? (record.providerTools as Partial<DesktopWebToolToggleConfigFile>)
@@ -295,9 +286,6 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
   return {
     lsp: {
       enabled: lspRaw.enabled !== false,
-    },
-    codeCompletion: {
-      enabled: codeCompletionRaw.enabled !== false,
     },
     attribution: normalizeAgentsAttribution(raw, true),
     // Opt-out everywhere: provider tools ship in the default tool surface; only explicit false hides them.

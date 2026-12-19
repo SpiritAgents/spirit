@@ -285,20 +285,6 @@ export interface ProviderAuthCancelResponse {
   ok: true;
 }
 
-export interface ProviderCodeCompletionRpcRequest {
-  instanceId?: string;
-  model?: string;
-  workspaceRoot: string;
-  relativePath: string;
-  languageId?: string;
-  documentText: string;
-  cursorLine: number;
-  cursorColumn: number;
-  recentEditsText?: string;
-  recentEditsTruncated?: boolean;
-  requestId?: string;
-}
-
 export interface ProviderWorktreeGenerateNamesRequest {
   instanceId?: string;
   model?: string;

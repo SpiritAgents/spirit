@@ -67,7 +67,7 @@ function createHuggingFaceInstance(ctx: ProviderInstanceContext): ProviderInstan
       return client.responses(modelName);
     },
     buildProviderOptions: (request) => {
-      if (request.purpose === "code-completion" || request.knobs.effort === undefined) {
+      if (request.knobs.effort === undefined) {
         return undefined;
       }
       return {

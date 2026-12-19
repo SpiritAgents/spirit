@@ -99,7 +99,6 @@ function makeSnapshot(overrides?: {
       collector: { state: "idle", processedCount: 0 },
     },
     lsp: { userEnabled: overrides?.lspEnabled ?? true },
-    codeCompletion: { userEnabled: true },
     attribution: { commitEnabled: true, prEnabled: true },
     webToolExposure: { webFetchEnabled: true },
     git: { isRepository: false },

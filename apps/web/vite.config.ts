@@ -91,7 +91,6 @@ export function workspaceSourceAliases() {
     "process",
     "mcp",
     "github",
-    "code-completion",
     "extensions",
     "extension-sdk",
     "remote-control",

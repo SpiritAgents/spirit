@@ -29,7 +29,6 @@ export function renderSiteMarkdown(locale: AppLocale): string {
   const fm = messages.footer;
   const base = localePath(locale);
   const year = new Date().getFullYear();
-  const trio = messages.landing.trio;
 
   const lines = [
     headingLinesToMarkdown(messages.hero.headline.split("\n"), 1),
@@ -47,18 +46,6 @@ export function renderSiteMarkdown(locale: AppLocale): string {
     headingLinesToMarkdown(messages.landing.connectors.featureHeading, 2),
     "",
     messages.landing.connectors.featureBody,
-    "",
-    `## ${trio.completion.title}`,
-    "",
-    trio.completion.body,
-    "",
-    `## ${trio.toolCards.title}`,
-    "",
-    trio.toolCards.body,
-    "",
-    `## ${trio.placeholder.title}`,
-    "",
-    trio.placeholder.body,
     "",
     `## ${messages.landing.ctaTitle}`,
     "",

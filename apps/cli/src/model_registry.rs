@@ -145,12 +145,6 @@ pub struct AgentsWebToolToggleConfig {
 pub struct AgentsConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lsp: Option<Value>,
-    #[serde(
-        rename = "codeCompletion",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub code_completion: Option<Value>,
     #[serde(rename = "webFetch", default, skip_serializing_if = "Option::is_none")]
     pub web_fetch: Option<AgentsWebToolToggleConfig>,
     #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]

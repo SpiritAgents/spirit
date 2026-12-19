@@ -163,13 +163,6 @@ export interface HostCommandDelegate {
   listWorkspaceFileReferenceSuggestions(
     request: CommandPayloads["listWorkspaceFileReferenceSuggestions"]["request"],
   ): Promise<unknown>;
-  requestCodeCompletion(
-    request: CommandPayloads["requestCodeCompletion"]["request"],
-  ): Promise<unknown>;
-  abortCodeCompletion(): Promise<unknown>;
-  recordCodeCompletionFileState(
-    request: CommandPayloads["recordCodeCompletionFileState"]["request"],
-  ): Promise<unknown>;
   primeWorkspaceFileReferenceIndex(): Promise<unknown>;
   getWorkspaceFileReferenceIndex(): Promise<unknown>;
   listWorkspaceExplorerChildren(relativePath: string): Promise<unknown>;
@@ -337,10 +330,6 @@ const hostCommandDispatch = {
     host.setSessionPinned(payload.sessionId, payload.pinned === true),
   listWorkspaceFileReferenceSuggestions: (host, payload) =>
     host.listWorkspaceFileReferenceSuggestions(payload.request),
-  requestCodeCompletion: (host, payload) => host.requestCodeCompletion(payload.request),
-  abortCodeCompletion: (host) => host.abortCodeCompletion(),
-  recordCodeCompletionFileState: (host, payload) =>
-    host.recordCodeCompletionFileState(payload.request),
   primeWorkspaceFileReferenceIndex: (host) => host.primeWorkspaceFileReferenceIndex(),
   getWorkspaceFileReferenceIndex: (host) => host.getWorkspaceFileReferenceIndex(),
   listWorkspaceExplorerChildren: (host, payload) =>

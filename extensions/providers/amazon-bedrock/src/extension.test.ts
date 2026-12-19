@@ -220,10 +220,9 @@ describe("amazon-bedrock provider extension", () => {
     const turnFor = (
       modelName: string,
       knobs: { effort?: "low" | "medium" | "high" | "xhigh" | "max"; thinking?: boolean },
-      purpose: "agent" | "code-completion" = "agent",
     ) =>
       buildBedrockTurnProviderOptions({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
         knobs,
         system: [],

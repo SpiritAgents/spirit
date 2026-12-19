@@ -167,9 +167,6 @@ export function updateConfigFromSettingsForm(
       lsp: {
         enabled: s.lspEnabled,
       },
-      codeCompletion: {
-        enabled: s.codeCompletionEnabled,
-      },
       attribution: {
         commit: {
           enabled: s.commitAttributionEnabled,

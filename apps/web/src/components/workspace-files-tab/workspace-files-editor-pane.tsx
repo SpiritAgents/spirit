@@ -19,7 +19,6 @@ export type WorkspaceFilesEditorPaneProps = {
   draftText: string;
   savedText: string;
   isMarkdownDocument: boolean;
-  codeCompletionEnabled: boolean;
   selectionEnabled: boolean;
   revealLocation: EditorFileRevealLocation | null;
   searchMatchRanges: WorkspaceMonacoSearchMatchRange[];
@@ -37,7 +36,6 @@ export function WorkspaceFilesEditorPane({
   draftText,
   savedText,
   isMarkdownDocument,
-  codeCompletionEnabled,
   selectionEnabled,
   revealLocation,
   searchMatchRanges,
@@ -62,7 +60,6 @@ export function WorkspaceFilesEditorPane({
         onSave={onSave}
         onTextChange={isMarkdownDocument ? onTextChange : undefined}
         onDirtyChange={onDirtyChange}
-        codeCompletionEnabled={codeCompletionEnabled}
         onEditorReady={setMonacoEditor}
         revealLocation={revealLocation}
         onRevealConsumed={onRevealConsumed}

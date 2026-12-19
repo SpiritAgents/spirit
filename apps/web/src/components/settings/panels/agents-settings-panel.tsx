@@ -15,7 +15,7 @@ import {
 import { cn } from "@spiritagent/ui/cn";
 import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
-export function AgentsSettingsRow({
+function AgentsSettingsRow({
   label,
   description,
   htmlFor,

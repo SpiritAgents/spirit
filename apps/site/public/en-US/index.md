@@ -14,18 +14,6 @@ Subscription reuse is expanding. [See supported providers](/en-US/docs/providers
 
 Connect the services your team relies on through extensions, bringing context and actions into Spirit. The agent can read records, update content, and follow status.
 
-## Tab Tab Tab.
-
-Predicts your next idea before you type it.
-
-## Say it. Ship it.
-
-Point it at a large codebase.
-
-## Haven't figured this one out yet.
-
-Placeholder for now.
-
 ## Try Spirit.
 
 [Download](https://github.com/SpiritAgents/spirit/releases/latest)

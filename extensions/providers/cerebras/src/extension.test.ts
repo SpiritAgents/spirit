@@ -116,7 +116,7 @@ describe("cerebras provider extension", () => {
     assert.equal(text, "Fast reply.");
   });
 
-  it("omits reasoning_effort on code-completion for always-on gpt-oss-120b while disabling it on qwen", async () => {
+  it("omits reasoning_effort when thinking is turned off for always-on gpt-oss-120b while disabling it on qwen", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       requestBodies.push((await readJson(req)) as Record<string, unknown>);
@@ -138,7 +138,7 @@ describe("cerebras provider extension", () => {
     );
 
     for await (const _ of instance.chat!.streamTurn({
-      purpose: "code-completion",
+      purpose: "agent",
       model: {
         name: "gpt-oss-120b",
         profile: {
@@ -149,9 +149,9 @@ describe("cerebras provider extension", () => {
           source: "catalog",
         },
       },
-      knobs: {},
+      knobs: { thinking: false },
       system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "const x =" }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
       tools: [],
       signal: new AbortController().signal,
     })) {
@@ -159,7 +159,7 @@ describe("cerebras provider extension", () => {
     }
 
     for await (const _ of instance.chat!.streamTurn({
-      purpose: "code-completion",
+      purpose: "agent",
       model: {
         name: "qwen-3.8-27b",
         profile: {
@@ -169,9 +169,9 @@ describe("cerebras provider extension", () => {
           source: "catalog",
         },
       },
-      knobs: {},
+      knobs: { thinking: false },
       system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "const y =" }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
       tools: [],
       signal: new AbortController().signal,
     })) {
