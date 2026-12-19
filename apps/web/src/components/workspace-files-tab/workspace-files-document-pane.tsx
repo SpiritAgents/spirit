@@ -33,7 +33,6 @@ export type WorkspaceFilesDocumentPaneProps = {
   isPreviewVisible: boolean;
   selectionEnabled: boolean;
   useTranslucency: boolean;
-  codeCompletionEnabled: boolean;
   imagePreviewState: WorkspaceImagePreviewState;
   imagePreviewDataUrl: string | null;
   editorRevealLocation: EditorFileRevealLocation | null;
@@ -70,7 +69,6 @@ export function WorkspaceFilesDocumentPane({
   isPreviewVisible,
   selectionEnabled,
   useTranslucency,
-  codeCompletionEnabled,
   imagePreviewState,
   imagePreviewDataUrl,
   editorRevealLocation,
@@ -133,7 +131,6 @@ export function WorkspaceFilesDocumentPane({
               draftText={draftText}
               savedText={savedText}
               isMarkdownDocument={isMarkdownDocument}
-              codeCompletionEnabled={codeCompletionEnabled}
               selectionEnabled={selectionEnabled}
               revealLocation={editorRevealLocation}
               searchMatchRanges={monacoSearchMatchRanges}

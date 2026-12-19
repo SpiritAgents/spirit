@@ -51,7 +51,6 @@ export type SettingsFormState = {
   dreamEnabled: boolean;
   dreamDebugMode: boolean;
   lspEnabled: boolean;
-  codeCompletionEnabled: boolean;
   commitAttributionEnabled: boolean;
   prAttributionEnabled: boolean;
   webFetchEnabled: boolean;

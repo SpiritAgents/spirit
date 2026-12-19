@@ -22,7 +22,6 @@ const BASE_SETTINGS: SettingsViewProps["settings"] = {
   dreamEnabled: false,
   dreamDebugMode: false,
   lspEnabled: false,
-  codeCompletionEnabled: false,
   commitAttributionEnabled: false,
   prAttributionEnabled: false,
   webFetchEnabled: false,

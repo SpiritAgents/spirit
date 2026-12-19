@@ -99,7 +99,6 @@ function confirmedSettingsFromSnapshot(
     dreamEnabled: next.dreams.settings.enabled,
     dreamDebugMode: next.dreams.settings.debugMode,
     lspEnabled: next.lsp.userEnabled,
-    codeCompletionEnabled: next.codeCompletion.userEnabled,
     commitAttributionEnabled: next.attribution.commitEnabled,
     prAttributionEnabled: next.attribution.prEnabled,
     webFetchEnabled: next.webToolExposure.webFetchEnabled,
@@ -141,7 +140,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     dreamEnabled: false,
     dreamDebugMode: false,
     lspEnabled: true,
-    codeCompletionEnabled: true,
     commitAttributionEnabled: true,
     prAttributionEnabled: true,
     webFetchEnabled: true,
@@ -690,10 +688,6 @@ export function useDesktopRuntime(): DesktopRuntime {
           dreamEnabled: preserveIfInFlight("dreamEnabled", next.dreams.settings.enabled),
           dreamDebugMode: preserveIfInFlight("dreamDebugMode", next.dreams.settings.debugMode),
           lspEnabled: preserveIfInFlight("lspEnabled", next.lsp.userEnabled),
-          codeCompletionEnabled: preserveIfInFlight(
-            "codeCompletionEnabled",
-            next.codeCompletion.userEnabled,
-          ),
           commitAttributionEnabled: preserveIfInFlight(
             "commitAttributionEnabled",
             next.attribution.commitEnabled,

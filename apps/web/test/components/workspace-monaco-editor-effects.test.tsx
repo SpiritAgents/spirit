@@ -132,9 +132,6 @@ vi.mock("@/lib/monaco-theme", () => ({
   applySpiritMonacoEditorTheme: vi.fn(),
   syncMonacoThemeFromDocument: vi.fn(),
 }));
-vi.mock("@/hooks/use-monaco-code-completion", () => ({
-  useMonacoCodeCompletion: vi.fn(),
-}));
 vi.mock("@/lib/edit-command-targets", () => ({
   notifyEditCommandTargetsChanged: vi.fn(),
   readEditClipboardText: vi.fn(() => ""),

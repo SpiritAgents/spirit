@@ -466,9 +466,6 @@ importers:
       '@spiritagent/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@spiritagent/code-completion':
-        specifier: workspace:*
-        version: link:../../packages/code-completion
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../../packages/config

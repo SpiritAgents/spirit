@@ -11,11 +11,7 @@ const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", 
 const desktopSrc = join(repoRoot, "apps", "web", "src");
 
 /** agent-core subpaths allowed for value import (must have zero transitive Node dependencies). */
-const RENDERER_SAFE_AGENT_CORE_SUBPATHS = new Set([
-  "shell-tool-result",
-  "code-completion-to-monaco",
-  "code-completion-delete-diff",
-]);
+const RENDERER_SAFE_AGENT_CORE_SUBPATHS = new Set(["shell-tool-result"]);
 
 const RENDERER_SCAN_ROOTS = ["components", "hooks", "lib", "App.tsx"];
 

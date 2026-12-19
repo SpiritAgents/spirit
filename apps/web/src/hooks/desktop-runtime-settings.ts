@@ -18,7 +18,6 @@ export interface ComparableSettingsFormState {
   dreamEnabled: boolean;
   dreamDebugMode: boolean;
   lspEnabled: boolean;
-  codeCompletionEnabled: boolean;
   commitAttributionEnabled: boolean;
   prAttributionEnabled: boolean;
   webFetchEnabled: boolean;
@@ -58,7 +57,6 @@ export function settingsFormStateEqual(
     left.dreamEnabled === right.dreamEnabled &&
     left.dreamDebugMode === right.dreamDebugMode &&
     left.lspEnabled === right.lspEnabled &&
-    left.codeCompletionEnabled === right.codeCompletionEnabled &&
     left.commitAttributionEnabled === right.commitAttributionEnabled &&
     left.prAttributionEnabled === right.prAttributionEnabled &&
     left.webFetchEnabled === right.webFetchEnabled

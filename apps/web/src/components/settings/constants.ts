@@ -5,7 +5,6 @@ export const settingsPageTitleKey: Record<SettingsSidebarTab, string> = {
   general: "settings.general",
   models: "settings.models",
   agents: "settings.agents",
-  tab: "settings.tab",
   mcps: "settings.mcps",
   hooks: "settings.hooks",
   skills: "settings.skills",

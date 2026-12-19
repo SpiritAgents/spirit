@@ -257,7 +257,6 @@ export type WorkspaceToolsDockProps = {
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
   className?: string;
   useTranslucency?: boolean;
-  codeCompletionEnabled?: boolean;
 };
 
 type WorkspaceToolsDockContentProps = Omit<
@@ -659,7 +658,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   readGitCommitMessage,
   submitGitChip,
   useTranslucency = false,
-  codeCompletionEnabled = true,
   isResizing,
 }: WorkspaceToolsDockContentProps) {
   const { t, i18n } = useTranslation();
@@ -1331,7 +1329,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                           : undefined
                       }
                       useTranslucency={useTranslucency}
-                      codeCompletionEnabled={codeCompletionEnabled}
                     />
                   </Suspense>
                 </div>

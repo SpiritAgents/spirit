@@ -2,7 +2,6 @@ import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Gear } from "@spiritagent/icons/gear";
 import {
   ArrowLeft,
-  ArrowRightToLine,
   Blocks,
   BookText,
   Bot,
@@ -61,11 +60,6 @@ const settingsCapabilityTabs: SettingsTabItem[] = [
     id: "agents",
     labelKey: "settings.agents",
     icon: Bot,
-  },
-  {
-    id: "tab",
-    labelKey: "settings.tab",
-    icon: ArrowRightToLine,
   },
   {
     id: "skills",

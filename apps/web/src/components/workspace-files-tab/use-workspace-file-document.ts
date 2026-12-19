@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import type { HostApi } from "@/host-api";
 import { workspaceContentInvalidationTouchesPath } from "@/lib/workspace-content-invalidation";
 import type {
   WorkspaceContentInvalidation,
@@ -17,7 +16,6 @@ import {
 import type { LoadedDoc, SelectedEntry } from "./types";
 
 export type UseWorkspaceFileDocumentOptions = {
-  api: HostApi | null;
   selectedEntry: SelectedEntry;
   selectedPath: string;
   workspaceRoot: string;
@@ -30,7 +28,6 @@ export type UseWorkspaceFileDocumentOptions = {
 };
 
 export function useWorkspaceFileDocument({
-  api,
   selectedEntry,
   selectedPath,
   workspaceRoot,
@@ -46,10 +43,6 @@ export function useWorkspaceFileDocument({
   const [draftText, setDraftText] = useState("");
   const [savedText, setSavedText] = useState("");
 
-  const activeJournalPathRef = useRef<string | null>(null);
-  const journalSnapshotRef = useRef<{ path: string; baseline: string; current: string } | null>(
-    null,
-  );
   const documentTargetKeyRef = useRef<string | null>(null);
   const documentGenerationRef = useRef(0);
   const selectedEntryRef = useRef(selectedEntry);
@@ -77,13 +70,6 @@ export function useWorkspaceFileDocument({
     selectedEntryRef.current = selectedEntry;
     draftSavedRef.current = { draftText, savedText };
     workspaceContentInvalidationRef.current = workspaceContentInvalidation;
-    if (selectedPath && activeJournalPathRef.current === selectedPath) {
-      journalSnapshotRef.current = {
-        path: selectedPath,
-        baseline: savedText,
-        current: draftText,
-      };
-    }
   });
 
   const documentTargetKey = `${workspaceRoot}\u0000${documentStateKey}`;
@@ -98,30 +84,6 @@ export function useWorkspaceFileDocument({
     draftSavedRef.current = { ...draftSavedRef.current, draftText: nextText };
     setDraftText(nextText);
   }, []);
-
-  useEffect(() => {
-    if (!api || !selectedPath) {
-      return;
-    }
-    activeJournalPathRef.current = selectedPath;
-    journalSnapshotRef.current = {
-      path: selectedPath,
-      baseline: draftSavedRef.current.savedText,
-      current: draftSavedRef.current.draftText,
-    };
-    return () => {
-      const snapshot = journalSnapshotRef.current;
-      activeJournalPathRef.current = null;
-      journalSnapshotRef.current = null;
-      if (snapshot && snapshot.path === selectedPath) {
-        void api.recordCodeCompletionFileState({
-          relativePath: snapshot.path,
-          baselineText: snapshot.baseline,
-          currentText: snapshot.current,
-        });
-      }
-    };
-  }, [api, selectedPath]);
 
   const selectedEntryKind = selectedEntry?.kind ?? null;
 

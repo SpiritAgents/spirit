@@ -25,7 +25,6 @@ function makeSettings(overrides: Partial<SettingsFormState> = {}): SettingsFormS
     dreamEnabled: false,
     dreamDebugMode: false,
     lspEnabled: true,
-    codeCompletionEnabled: true,
     commitAttributionEnabled: true,
     prAttributionEnabled: true,
     webFetchEnabled: true,

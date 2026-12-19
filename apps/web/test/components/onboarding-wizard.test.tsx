@@ -34,7 +34,6 @@ const baseSettings: SettingsFormState = {
   dreamEnabled: false,
   dreamDebugMode: false,
   lspEnabled: false,
-  codeCompletionEnabled: false,
   commitAttributionEnabled: true,
   prAttributionEnabled: true,
   webFetchEnabled: false,

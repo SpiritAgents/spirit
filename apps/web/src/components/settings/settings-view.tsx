@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 
 import { isViteDev } from "@/lib/vite-dev";
 import { AgentsSettingsPanel } from "@/components/settings/panels/agents-settings-panel";
-import { TabSettingsPanel } from "@/components/settings/panels/tab-settings-panel";
 import { GeneralSettingsPanel } from "@/components/settings/panels/general-settings-panel";
 import { AppearanceSettingsPanel } from "@/components/settings/panels/appearance-settings-panel";
 import { DeveloperSettingsPanel } from "@/components/settings/panels/developer-settings-panel";
@@ -112,8 +111,7 @@ export function SettingsView({
             tab !== "mcps" &&
             tab !== "networks" &&
             tab !== "hooks" &&
-            tab !== "agents" &&
-            tab !== "tab" ? (
+            tab !== "agents" ? (
               <h1 className={cn("mb-6 flex items-center gap-2", DESKTOP_PAGE_TITLE_CLASS)}>
                 {t(settingsPageTitleKey[tab])}
                 {tab === "dreams" ? <Badge variant="outline">{t("common.beta")}</Badge> : null}
@@ -147,8 +145,6 @@ export function SettingsView({
                 snapshot={snapshot}
                 onSavePatch={onSavePatch}
               />
-            ) : tab === "tab" ? (
-              <TabSettingsPanel settings={settings} onSavePatch={onSavePatch} />
             ) : tab === "models" ? (
               <ModelsSettingsPanel
                 settings={settings}
