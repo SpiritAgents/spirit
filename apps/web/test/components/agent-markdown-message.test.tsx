@@ -145,6 +145,60 @@ test("streaming defers link preview requests until the final URL", async () => {
   expect(fetchDocument).toHaveBeenCalledWith({ url: "https://docs.example.com/api/v2" });
 });
 
+test("streaming loads completed links immediately while still deferring an incomplete trailing URL", async () => {
+  const fetchDocument = vi.fn(async ({ url }: { url: string }) => ({
+    url,
+    finalUrl: url,
+    headHtml: "",
+  }));
+
+  const { rerender } = render(
+    <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
+      <TooltipProvider>
+        <AgentMarkdownMessage
+          content={"- [First](https://first.example/docs)\n- [Second](https://second.example/pa"}
+          streaming
+        />
+      </TooltipProvider>
+    </AgentLinkPreviewProvider>,
+  );
+
+  await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
+  expect(fetchDocument).toHaveBeenCalledWith({ url: "https://first.example/docs" });
+
+  rerender(
+    <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
+      <TooltipProvider>
+        <AgentMarkdownMessage
+          content={
+            "- [First](https://first.example/docs)\n- [Second](https://second.example/page) and https://third.example/in"
+          }
+          streaming
+        />
+      </TooltipProvider>
+    </AgentLinkPreviewProvider>,
+  );
+
+  await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(2));
+  expect(fetchDocument).toHaveBeenNthCalledWith(2, { url: "https://second.example/page" });
+
+  rerender(
+    <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
+      <TooltipProvider>
+        <AgentMarkdownMessage
+          content={
+            "- [First](https://first.example/docs)\n- [Second](https://second.example/page) and https://third.example/info more"
+          }
+          streaming
+        />
+      </TooltipProvider>
+    </AgentLinkPreviewProvider>,
+  );
+
+  await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(3));
+  expect(fetchDocument).toHaveBeenNthCalledWith(3, { url: "https://third.example/info" });
+});
+
 test("streaming deltas execute AgentMarkdownMessage once per update without render-time setState", () => {
   reducedMotionReads = 0;
   const { rerender } = render(

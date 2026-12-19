@@ -22,12 +22,14 @@ import { useWorkspaceMarkdownLinkClick } from "./workspace-markdown-link-context
 import {
   createMarkdownMessageComponents,
   MarkdownBlockDirectionContext,
+  MarkdownCompletedUrlsContext,
   MarkdownStreamingContext,
   markdownMessageRootClassName,
   type MarkdownLinkComponentProps,
   type MarkdownSize,
   type MarkdownTone,
 } from "./markdown-message-components.js";
+import { extractCompletedMarkdownUrlsKey } from "./markdown-completed-urls.js";
 import { createSpiritRemarkPluginsForStreamdown } from "./markdown-remark-plugins.js";
 import { streamdownRehypePlugins } from "./markdown-streamdown-plugins.js";
 import { streamdownUrlTransform } from "./markdown-url-transform.js";
@@ -165,6 +167,11 @@ export function SpiritStreamdownMarkdown({
   }, [pendingFinalContent]);
 
   const linkStreaming = streaming || deferLinkStreamingEnd;
+  const completedUrlsKey = linkStreaming ? extractCompletedMarkdownUrlsKey(content) : "";
+  const completedUrls = useMemo(
+    () => (completedUrlsKey ? new Set(completedUrlsKey.split("\u0000")) : null),
+    [completedUrlsKey],
+  );
 
   const streamdownPlugins = useMemo(
     () => ({
@@ -228,28 +235,30 @@ export function SpiritStreamdownMarkdown({
   return (
     <div data-spirit-markdown-root data-spirit-selectable="text" className="min-w-0">
       <MarkdownStreamingContext.Provider value={linkStreaming}>
-        <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
-          <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
-            <Streamdown
-              dir={dir}
-              className={markdownMessageRootClassName(tone, className, size)}
-              mode={streamdownMode}
-              plugins={streamdownPlugins}
-              remarkPlugins={remarkPlugins}
-              components={components}
-              urlTransform={streamdownUrlTransform}
-              rehypePlugins={streamdownRehypePlugins}
-              controls={spiritStreamdownControls}
-              lineNumbers={false}
-              parseIncompleteMarkdown={streaming}
-              isAnimating={isAnimating}
-              animated={animated}
-              BlockComponent={DirectionAwareStreamdownBlock}
-            >
-              {content}
-            </Streamdown>
-          </DirectionProvider>
-        </StreamdownBlockComponentContext.Provider>
+        <MarkdownCompletedUrlsContext.Provider value={completedUrls}>
+          <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
+            <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
+              <Streamdown
+                dir={dir}
+                className={markdownMessageRootClassName(tone, className, size)}
+                mode={streamdownMode}
+                plugins={streamdownPlugins}
+                remarkPlugins={remarkPlugins}
+                components={components}
+                urlTransform={streamdownUrlTransform}
+                rehypePlugins={streamdownRehypePlugins}
+                controls={spiritStreamdownControls}
+                lineNumbers={false}
+                parseIncompleteMarkdown={streaming}
+                isAnimating={isAnimating}
+                animated={animated}
+                BlockComponent={DirectionAwareStreamdownBlock}
+              >
+                {content}
+              </Streamdown>
+            </DirectionProvider>
+          </StreamdownBlockComponentContext.Provider>
+        </MarkdownCompletedUrlsContext.Provider>
       </MarkdownStreamingContext.Provider>
     </div>
   );

@@ -24,6 +24,7 @@ import {
   isMarkdownFragmentHref,
   scrollMarkdownFragmentIntoView,
 } from "./markdown-fragment-link.js";
+import { isCompletedMarkdownUrl } from "./markdown-completed-urls.js";
 import { slugifyMarkdownHeadingChildren } from "./markdown-heading-slug.js";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "../typography.js";
 import { cn } from "../cn.js";
@@ -42,6 +43,13 @@ export type MarkdownLinkComponent = ComponentType<MarkdownLinkComponentProps>;
  * across `streaming: true -> false` transitions.
  */
 export const MarkdownStreamingContext = createContext<boolean | undefined>(undefined);
+
+/**
+ * Set of HTTP(S) URLs already closed/terminated in the raw streaming Markdown.
+ * When `MarkdownStreamingContext` is true, anchors matching an entry here receive
+ * `streaming={false}` so their favicon and preview can load before the whole turn finishes.
+ */
+export const MarkdownCompletedUrlsContext = createContext<ReadonlySet<string> | null>(null);
 
 /**
  * Propagates per-block text direction directly onto rendered block elements in streaming mode
@@ -98,8 +106,10 @@ export function createMarkdownMessageComponents(
     ...props
   }: AnchorHTMLAttributes<HTMLAnchorElement>) {
     const contextStreaming = useContext(MarkdownStreamingContext);
-    const effectiveStreaming = contextStreaming ?? linkStreaming;
+    const completedUrls = useContext(MarkdownCompletedUrlsContext);
     const hrefValue = href?.trim() ?? "";
+    const rawStreaming = contextStreaming ?? linkStreaming;
+    const effectiveStreaming = rawStreaming && !isCompletedMarkdownUrl(completedUrls, hrefValue);
     const isFragmentLink = isMarkdownFragmentHref(hrefValue);
     const LinkComponent = linkComponent ?? TextLink;
     return (
