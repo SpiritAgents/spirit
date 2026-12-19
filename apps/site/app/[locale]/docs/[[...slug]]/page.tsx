@@ -12,7 +12,7 @@ import { messagesByLocale } from "@/i18n/messages";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { getOgMetadataFields } from "@/lib/og/model";
 import { resolveOgModel } from "@/lib/og/resolver";
-import { buildAlternateLanguages, formatDocsPageTitle } from "@/lib/seo-helpers.mjs";
+import { buildAlternateLanguages, formatPageTitle } from "@/lib/seo-helpers.mjs";
 import { source, toRelativeLinkPage } from "@/lib/source";
 
 type PageProps = {
@@ -64,10 +64,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const appLocale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
   const siteOrigin = getSiteOrigin();
   const canonicalUrl = `${siteOrigin}${page.url}`;
-  const fullTitle = formatDocsPageTitle(
-    page.data.title,
-    messagesByLocale[appLocale].docs.metaTitle,
-  );
+  const fullTitle = formatPageTitle(page.data.title, messagesByLocale[appLocale].docs.metaTitle);
   const ogModel = resolveOgModel(locale, ["docs", ...(slug ?? [])]);
   const ogFields = ogModel ? getOgMetadataFields(ogModel) : { openGraph: {}, twitter: {} };
 

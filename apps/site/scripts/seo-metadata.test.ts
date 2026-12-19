@@ -4,14 +4,15 @@ import test from "node:test";
 import {
   buildAlternateLanguages,
   buildSitemapEntries,
-  formatDocsPageTitle,
+  formatPageTitle,
 } from "../src/lib/seo-helpers.mjs";
 
-test("formatDocsPageTitle appends localized docs site title without duplicating root title", () => {
-  assert.equal(formatDocsPageTitle("Quickstart", "Spirit Docs"), "Quickstart — Spirit Docs");
-  assert.equal(formatDocsPageTitle("Spirit Docs", "Spirit Docs"), "Spirit Docs");
-  assert.equal(formatDocsPageTitle("快速开始", "Spirit文档"), "快速开始 — Spirit文档");
-  assert.equal(formatDocsPageTitle("", "Spirit Docs"), "Spirit Docs");
+test("formatPageTitle appends the localized section title without duplicating it", () => {
+  assert.equal(formatPageTitle("Quickstart", "Spirit Docs"), "Quickstart - Spirit Docs");
+  assert.equal(formatPageTitle("Spirit Docs", "Spirit Docs"), "Spirit Docs");
+  assert.equal(formatPageTitle("快速开始", "Spirit文档"), "快速开始 - Spirit文档");
+  assert.equal(formatPageTitle("Release Notes", "Spirit Blog"), "Release Notes - Spirit Blog");
+  assert.equal(formatPageTitle("", "Spirit Docs"), "Spirit Docs");
 });
 
 test("buildAlternateLanguages emits absolute URLs including x-default", () => {

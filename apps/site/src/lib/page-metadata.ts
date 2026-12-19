@@ -13,7 +13,7 @@ import { getSiteOrigin } from "@/content/site-document";
 import type { BlogPostSummary } from "@/lib/blog-utils";
 import { getRootSectionTitle } from "@/lib/og/content";
 import { getOgMetadataFields, OG_HEIGHT, OG_WIDTH } from "@/lib/og/model";
-import { buildAlternateLanguages } from "@/lib/seo-helpers.mjs";
+import { buildAlternateLanguages, formatPageTitle } from "@/lib/seo-helpers.mjs";
 
 export type SitePage = "home" | "download" | "docs" | "blog";
 
@@ -122,7 +122,7 @@ export function buildBlogPostMetadata(localeParam: string, post: BlogPostSummary
   const pathSuffix = `blog/${post.slug}`;
   const canonicalPath = getLocalePath(locale, pathSuffix);
   const canonicalUrl = `${siteOrigin}${canonicalPath}`;
-  const title = `${post.title} — ${messages.blog.metaTitle}`;
+  const title = formatPageTitle(post.title, messages.blog.metaTitle);
 
   const languages = buildAlternateLanguages({
     siteOrigin,

@@ -3,23 +3,22 @@
  */
 
 /**
- * Formats a docs page `<title>` with the localized docs brand suffix while
- * avoiding duplicate branding on root pages whose title already matches.
+ * Append the localized section title only when it differs from the page title.
  *
  * @param {string} pageTitle
- * @param {string} docsSiteTitle
+ * @param {string} sectionTitle
  * @returns {string}
  */
-export function formatDocsPageTitle(pageTitle, docsSiteTitle) {
+export function formatPageTitle(pageTitle, sectionTitle) {
   const trimmedPage = pageTitle.trim();
-  const trimmedSite = docsSiteTitle.trim();
-  if (!trimmedPage || trimmedPage === trimmedSite) {
-    return trimmedSite || trimmedPage;
+  const trimmedSection = sectionTitle.trim();
+  if (!trimmedPage) {
+    return trimmedSection;
   }
-  if (!trimmedSite) {
+  if (!trimmedSection || trimmedPage === trimmedSection) {
     return trimmedPage;
   }
-  return `${trimmedPage} — ${trimmedSite}`;
+  return `${trimmedPage} - ${trimmedSection}`;
 }
 
 /**
