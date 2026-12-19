@@ -7,7 +7,7 @@ import { closeSessionStore, createDaemonData } from "./daemon-data.js";
 
 export async function sessionFixture(
   providerConfig?: Record<string, unknown> | null,
-  options?: { fullCatalog?: boolean },
+  options?: { fullCatalog?: boolean; withSpirit?: boolean },
 ) {
   const fixture = await createDaemonData(providerConfig, options);
   const { root, dataDir } = fixture;

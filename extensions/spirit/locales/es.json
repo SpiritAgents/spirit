@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "¿Permitir a {{product.name}} mover esta sesión a Sin Espacio de Trabajo?"
+    },
+    "sendMessage": {
+      "title": "¿Enviar este mensaje a «{{thread}}»?"
     }
   }
 }

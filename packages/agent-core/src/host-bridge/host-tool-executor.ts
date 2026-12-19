@@ -62,6 +62,7 @@ import {
 import { JsonRpcPeer } from "./framing.js";
 
 interface HostToolRequestMetadata {
+  signal?: AbortSignal;
   backgroundExecution?: boolean;
   backgroundStatusText?: string;
   toolCallId?: string;
@@ -533,8 +534,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
       const access = this.mcpAccess.get(request);
       this.mcpAccess.delete(request);
+      const metadata = this.resolveRequestMetadata(request);
       return this.mcp.executeLazyToolGatewayToolRequestWithUi(request, {
-        ...this.mcpCallToolOptions(),
+        ...this.mcpCallToolOptions(metadata?.toolCallId),
+        ...(metadata?.signal ? { signal: metadata.signal } : {}),
         access: { grants: this.mcpAccessGrants, ...access },
       });
     }
@@ -594,6 +597,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     const existing = this.requestMetadata.get(target) ?? this.requestMetadata.get(request) ?? {};
     this.requestMetadata.set(target, {
       ...existing,
+      ...(metadata.signal ? { signal: metadata.signal } : {}),
       ...(typeof metadata.toolCallId === "string" ? { toolCallId: metadata.toolCallId } : {}),
       ...(typeof metadata.toolName === "string" ? { toolName: metadata.toolName } : {}),
       ...(typeof metadata.subagentSessionId === "string"
@@ -801,7 +805,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     const metadata = this.resolveRequestMetadata(request);
 
     try {
-      const output = await this.mcp.executeToolRequestWithUi(request, this.mcpCallToolOptions());
+      const output = await this.mcp.executeToolRequestWithUi(
+        request,
+        this.mcpCallToolOptions(metadata?.toolCallId),
+      );
       this.peer.notify("host.localToolExecuted", {
         request,
         output: output.summaryText,
@@ -942,11 +949,13 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return resolved || "en-US";
   }
 
-  private mcpCallToolOptions(): McpCallToolOptions {
+  private mcpCallToolOptions(toolCallId?: string): McpCallToolOptions {
     return {
       ...(this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : {}),
       ...(this.activeProvider ? { activeProvider: this.activeProvider } : {}),
-      ...(this.activeSession ? { activeSession: this.activeSession } : {}),
+      ...(this.activeSession
+        ? { activeSession: { ...this.activeSession, ...(toolCallId ? { toolCallId } : {}) } }
+        : {}),
       enforceProviderScope: true,
     };
   }
@@ -997,6 +1006,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
     this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: localSandboxDefinitions,
+      languageModels: this.subagentLanguageModelSelectors,
       mcpToolIndex: this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }),
       builtInLazyTools: this.builtInLazyToolsCache,
     });

@@ -254,16 +254,11 @@ describe("subagent model selector resolution parity", () => {
     const acceptedByDelegation: string[] = [];
     for (const [index, selector] of allCandidates.entries()) {
       try {
-        await manager.delegateSubagentTurn(parent.sessionId, {
-          prompt: `Test selector ${selector}`,
+        await manager.createThread(parent.sessionId, "call-" + index, {
+          kind: "subagent",
+          message: "Test selector " + selector,
           model: selector,
-          parentToolCallId: `call-${index}`,
-          context: {
-            taskId: `task-${index}`,
-            signal: new AbortController().signal,
-            update: async () => {},
-            writeOutput: async () => {},
-          },
+          title: "Model check",
         });
         acceptedByDelegation.push(selector);
       } catch (error) {

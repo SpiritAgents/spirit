@@ -409,6 +409,7 @@ export function buildCodeModeToolDescriptors(input: {
   nonLazyFunctionDefinitions: readonly ToolDefinition[];
   outputSchemas?: ReadonlyMap<string, Record<string, unknown>>;
   mcpToolIndex?: readonly McpToolIndexEntry[];
+  languageModels?: readonly string[];
   builtInLazyTools?: readonly BuiltInLazyToolIndexEntry[];
 }): CodeModeToolDescriptor[] {
   const descriptors: CodeModeToolDescriptor[] = [];
@@ -443,7 +444,11 @@ export function buildCodeModeToolDescriptors(input: {
     });
   }
 
-  for (const entry of input.mcpToolIndex ?? []) {
+  // Match catalog server order when normalized namespaces collide across servers.
+  const mcpTools = [...(input.mcpToolIndex ?? [])].sort((left, right) =>
+    left.server.localeCompare(right.server),
+  );
+  for (const entry of mcpTools) {
     if (entry.ui?.appOnly === true) continue;
     const canonicalName = `mcp:${entry.server}/${entry.toolName}`;
     if (seenCanonical.has(canonicalName)) continue;
@@ -456,6 +461,25 @@ export function buildCodeModeToolDescriptors(input: {
       reservedRootKeys,
     );
     const annotations = toCodeModeAnnotations(entry.annotations);
+    let inputSchema: Record<string, unknown> = isRecord(entry.inputSchema)
+      ? entry.inputSchema
+      : { type: "object", properties: {} };
+    const argument = entry.languageModelArgument;
+    const properties = inputSchema.properties;
+    if (
+      argument &&
+      input.languageModels?.length &&
+      isRecord(properties) &&
+      isRecord(properties[argument])
+    ) {
+      inputSchema = {
+        ...inputSchema,
+        properties: {
+          ...properties,
+          [argument]: { ...properties[argument], enum: [...input.languageModels] },
+        },
+      };
+    }
     descriptors.push({
       canonicalName,
       ...(namespaceIdent ? { namespace: namespaceIdent } : {}),
@@ -463,11 +487,9 @@ export function buildCodeModeToolDescriptors(input: {
       jsPath,
       ...(rawAlias ? { rawAlias } : {}),
       description: entry.description,
-      inputSchema: isRecord(entry.inputSchema)
-        ? entry.inputSchema
-        : { type: "object", properties: {} },
+      inputSchema,
       ...(entry.outputSchema ? { outputSchema: entry.outputSchema } : {}),
-      lazy: true,
+      lazy: !entry.eager,
       ...(annotations ? { annotations } : {}),
     });
   }

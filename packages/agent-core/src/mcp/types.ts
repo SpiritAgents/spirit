@@ -119,6 +119,8 @@ export interface McpToolApprovalAnnotations {
 }
 
 export interface McpToolIndexEntry {
+  eager?: boolean;
+  languageModelArgument?: string;
   server: string;
   displayName: string;
   /** `serverInfo.title` from the server's initialize result, when advertised. */
@@ -143,6 +145,7 @@ export interface McpToolIndexEntry {
 export interface ToolAgentMcpToolCatalogToolEntry {
   name: string;
   description: string;
+  eager?: boolean;
 }
 
 export interface ToolAgentMcpResourceCatalogEntry {

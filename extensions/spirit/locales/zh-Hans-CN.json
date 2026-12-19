@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "是否允许 {{product.name}} 将此会话移动到无工作区？"
+    },
+    "sendMessage": {
+      "title": "将这条消息发送到“{{thread}}”吗？"
     }
   }
 }

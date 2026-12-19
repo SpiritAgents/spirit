@@ -121,6 +121,7 @@ export function buildMcpToolCatalogSnapshot(
         tools: toolsForServer.map((tool) => ({
           name: tool.toolName,
           description: tool.description,
+          ...(tool.eager === undefined ? {} : { eager: tool.eager }),
         })),
         resources: resourcesForServer.map((resource) => ({
           uri: resource.uri,

@@ -404,7 +404,30 @@ export interface SpiritMoveSessionWorkspaceResult {
   untrustedCapabilitiesSkipped?: boolean;
 }
 
+export interface SpiritThreadCreation {
+  kind: "user" | "subagent";
+  message: string;
+  title?: string;
+  model?: string;
+  worktree?: boolean;
+}
+
 export interface SpiritHostSessions {
+  /** Start a new thread without waiting for a reply. Requires "sessions". */
+  createThread(
+    senderId: string,
+    callToken: string,
+    input: SpiritThreadCreation,
+  ): Promise<SpiritSessionInfo>;
+  /** Inspect a live or stored recipient before requesting per-call approval. */
+  messageTarget(senderId: string, targetId: string): Promise<{ sameTree: boolean; title?: string }>;
+  /** Accept a message for the next safe model boundary. Requires "sessions". */
+  sendMessage(
+    senderId: string,
+    callToken: string,
+    targetId: string,
+    message: string,
+  ): Promise<void>;
   /** Returns live session metadata by ID, or `undefined` when not found. Requires the `"sessions"` capability. */
   get(sessionId: string): Promise<SpiritSessionInfo | undefined>;
   /** Moves a live session to another existing workspace or to no-workspace. Requires the `"sessions"` capability. */
