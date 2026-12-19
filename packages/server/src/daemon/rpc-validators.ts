@@ -1382,10 +1382,6 @@ function parseEnabledToggle(raw: unknown, field: string): { enabled?: boolean } 
 function parseAgentsConfigUpdate(raw: unknown, field: string): DesktopAgentsConfigUpdate {
   const obj = requirePlainRecord(raw, field);
   const lsp = obj["lsp"] !== undefined ? parseEnabledToggle(obj["lsp"], `${field}.lsp`) : undefined;
-  const codeCompletion =
-    obj["codeCompletion"] !== undefined
-      ? parseEnabledToggle(obj["codeCompletion"], `${field}.codeCompletion`)
-      : undefined;
   const providerTools =
     obj["providerTools"] !== undefined
       ? parseEnabledToggle(obj["providerTools"], `${field}.providerTools`)
@@ -1412,7 +1408,6 @@ function parseAgentsConfigUpdate(raw: unknown, field: string): DesktopAgentsConf
   }
   return {
     ...(lsp !== undefined ? { lsp } : {}),
-    ...(codeCompletion !== undefined ? { codeCompletion } : {}),
     ...(attribution !== undefined ? { attribution } : {}),
     ...(providerTools !== undefined ? { providerTools } : {}),
     ...(webFetch !== undefined ? { webFetch } : {}),

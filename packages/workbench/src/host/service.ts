@@ -180,7 +180,7 @@ export class DesktopHostService {
     return this.controllers.remoteControl.refreshRemoteControlConfig();
   }
 
-  // Providers, config, locale & code completion
+  // Providers, config & locale
 
   syncLocale(request: Api.SyncLocaleRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.providers.syncLocale(request);
@@ -236,17 +236,6 @@ export class DesktopHostService {
     request: Api.ProviderAuthCancelRequest,
   ): Promise<Api.ProviderAuthCancelResponse> {
     return this.controllers.providers.providerAuthCancel(request);
-  }
-  requestCodeCompletion(
-    request: Api.RequestCodeCompletionRequest,
-  ): Promise<Api.CodeCompletionResponse> {
-    return this.controllers.providers.requestCodeCompletion(request);
-  }
-  abortCodeCompletion(): Promise<void> {
-    return this.controllers.providers.abortCodeCompletion();
-  }
-  recordCodeCompletionFileState(request: Api.RecordCodeCompletionFileStateRequest): Promise<void> {
-    return this.controllers.providers.recordCodeCompletionFileState(request);
   }
 
   // Conversation, turns, approvals & capability trust

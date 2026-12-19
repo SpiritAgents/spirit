@@ -2591,25 +2591,6 @@ importers:
         specifier: '>=18'
         version: 19.2.8
 
-  packages/code-completion:
-    dependencies:
-      '@spiritagent/product':
-        specifier: workspace:*
-        version: link:../product
-      '@spiritagent/provider':
-        specifier: workspace:*
-        version: link:../provider
-    devDependencies:
-      '@types/node':
-        specifier: 26.6.6
-        version: 26.6.6
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
-
   packages/code-mode:
     dependencies:
       quickjs-wasi:
@@ -3248,9 +3229,6 @@ importers:
       '@spiritagent/automations':
         specifier: workspace:*
         version: link:../automations
-      '@spiritagent/code-completion':
-        specifier: workspace:*
-        version: link:../code-completion
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
@@ -3324,9 +3302,6 @@ importers:
       '@spiritagent/brand':
         specifier: workspace:*
         version: link:../brand
-      '@spiritagent/code-completion':
-        specifier: workspace:*
-        version: link:../code-completion
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
@@ -3592,9 +3567,6 @@ importers:
       '@spiritagent/automations':
         specifier: workspace:*
         version: link:../automations
-      '@spiritagent/code-completion':
-        specifier: workspace:*
-        version: link:../code-completion
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config

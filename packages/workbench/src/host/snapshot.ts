@@ -75,7 +75,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     configSlice,
     remoteControl,
     dreamsSettings,
-    codeCompletion,
     attribution,
     webToolExposure,
   } = projectConfigSlices(input.config, input.activeApiKeyConfigured, input.providerRevision);
@@ -121,7 +120,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     mcpServers: input.mcpServers,
     hooksList: input.hooksList,
     lsp: input.lsp,
-    codeCompletion,
     attribution,
     webToolExposure,
     conversation: input.conversation,

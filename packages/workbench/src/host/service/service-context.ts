@@ -251,7 +251,7 @@ export interface WorkbenchServiceContext {
     ): void;
   };
 
-  // Providers, config & code completion operations
+  // Provider and config operations
   providers: {
     providerRevision(): number;
     callDaemonProviderRpc<Result = unknown>(method: string, params?: unknown): Promise<Result>;
@@ -269,7 +269,6 @@ export interface WorkbenchServiceContext {
       activeModel: ContextUsageModelProfile,
     ): Promise<void>;
     clearActiveBundleContextUsage(): void;
-    clearCodeCompletionState(workspaceRoot: string): void;
   };
 
   // Extensions, MCP, hooks & UI/tabs operations

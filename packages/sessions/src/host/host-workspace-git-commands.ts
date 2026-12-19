@@ -106,7 +106,6 @@ export interface HostWorkspaceGitCommandContext {
   runCoalescedGitRefresh(): Promise<void>;
   hasState(): boolean;
   buildSnapshot(): DesktopSnapshot;
-  clearCodeCompletionStateForWorkspace(workspaceRoot: string): void;
   rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   allowedHostFileRoots?: () => readonly string[];
@@ -146,7 +145,6 @@ export async function forgetWorkspaceRootCommand(
     }
 
     const state = ctx.requireState();
-    ctx.clearCodeCompletionStateForWorkspace(workspaceRoot);
     const workspaces = await ctx.forgetWorkspaceInDaemon(workspaceRoot);
     state.availableWorkspaces = workspaces;
     return ctx.buildSnapshot();

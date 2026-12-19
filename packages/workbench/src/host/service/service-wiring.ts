@@ -197,8 +197,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       refreshContextUsageCatalogForBundle: (bundle, usage, activeModel) =>
         controllers.providers.refreshContextUsageCatalogForBundle(bundle, usage, activeModel),
       clearActiveBundleContextUsage: () => controllers.providers.clearActiveBundleContextUsage(),
-      clearCodeCompletionState: (workspaceRoot) =>
-        controllers.providers.clearCodeCompletionState(workspaceRoot),
     },
 
     extensions: {

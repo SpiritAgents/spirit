@@ -17,8 +17,6 @@ import {
   PROVIDER_AUTH_CANCEL,
   PROVIDER_AUTH_POLL,
   PROVIDER_CHANGED,
-  PROVIDER_CODE_COMPLETION_ABORT,
-  PROVIDER_CODE_COMPLETION_REQUEST,
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
@@ -300,22 +298,6 @@ export function activate() {
                 }
                 if (req.schemaName === "session_title") {
                   return { value: { title: "Studio Test Session" } };
-                }
-                if (req.schemaName === "code_completion") {
-                  return {
-                    value: {
-                      operations: [
-                        {
-                          kind: "insert",
-                          startLine: 1,
-                          startColumn: 1,
-                          endLine: 1,
-                          endColumn: 1,
-                          text: "const answer = 42;",
-                        },
-                      ],
-                    },
-                  };
                 }
                 return { value: {} };
               },
@@ -842,20 +824,6 @@ describe("daemon provider.* RPC suite", () => {
       /outside allowed host asset directories/,
     );
 
-    const completionRes = await client.call<{ operations: Array<{ kind: string; text?: string }> }>(
-      PROVIDER_CODE_COMPLETION_REQUEST,
-      {
-        workspaceRoot,
-        relativePath: "src/index.ts",
-        languageId: "typescript",
-        documentText: "const x = 1;\n",
-        cursorLine: 1,
-        cursorColumn: 1,
-      },
-    );
-    assert.equal(completionRes.operations.length, 1);
-    assert.equal(completionRes.operations[0]?.text, "const answer = 42;");
-
     const worktreeRes = await client.call<{ worktreeName: string; branchName: string }>(
       PROVIDER_WORKTREE_GENERATE_NAMES,
       {
@@ -1043,9 +1011,8 @@ describe("daemon provider.* RPC suite", () => {
     await assert.rejects(() => assets.read({ id: handle.id }), /invalid or expired/);
   });
 
-  it("notifies onProvidersChanged on model mutations and handles emptyModelRef + completion abort", async () => {
+  it("notifies onProvidersChanged on model mutations and handles emptyModelRef", async () => {
     const dataDir = await tempDir();
-    const workspaceRoot = await tempDir();
     const configPath = path.join(dataDir, "config.json");
     await writeFile(
       configPath,
@@ -1115,65 +1082,6 @@ describe("daemon provider.* RPC suite", () => {
       ctx,
     );
     assert.equal(changedCount, 3);
-
-    await handleProviderRpc(
-      PROVIDER_MANUAL_MODELS_ADD,
-      {
-        instanceId: "alpha",
-        models: [{ name: "model-1" }],
-        setActiveModel: true,
-      },
-      ctx,
-    );
-    let capturedSignal: AbortSignal | undefined;
-    let capturedPromptText = "";
-    let startedResolve!: () => void;
-    const started = new Promise<void>((resolve) => {
-      startedResolve = resolve;
-    });
-    providerRuntime.registry.generateJsonSchema = (async (_cfg, req) => {
-      capturedSignal = req.signal;
-      const firstUser = req.messages[0];
-      if (firstUser && firstUser.role === "user") {
-        capturedPromptText = firstUser.content
-          .map((part) => (part.type === "text" ? part.text : ""))
-          .join("\n");
-      }
-      startedResolve();
-      await new Promise<void>((_resolve, reject) => {
-        req.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-      });
-      return { value: { operations: [] } };
-    }) as typeof providerRuntime.registry.generateJsonSchema;
-
-    const reqPromise = handleProviderRpc(
-      PROVIDER_CODE_COMPLETION_REQUEST,
-      {
-        workspaceRoot,
-        relativePath: "src/app.ts",
-        languageId: "typescript",
-        documentText: "const a = 1;\n",
-        cursorLine: 1,
-        cursorColumn: 1,
-        recentEditsText: "--- src/app.ts\n-old\n+new",
-        recentEditsTruncated: true,
-        requestId: "req-abort-1",
-      },
-      ctx,
-    );
-    await started;
-    assert.match(capturedPromptText, /\+new/);
-    assert.match(capturedPromptText, /truncated: true/);
-    assert.equal(capturedSignal?.aborted, false);
-
-    const abortRes = await handleProviderRpc(
-      PROVIDER_CODE_COMPLETION_ABORT,
-      { requestId: "req-abort-1" },
-      ctx,
-    );
-    assert.deepEqual(abortRes, { aborted: true });
-    assert.equal(capturedSignal?.aborted, true);
-    assert.deepEqual(await reqPromise, { operations: [] });
   });
 
   it("broadcasts catalog changes without persisting models and stores only explicit preferences", async () => {

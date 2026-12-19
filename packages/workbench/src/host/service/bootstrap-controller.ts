@@ -50,8 +50,6 @@ export class BootstrapController {
       evaluateWorkspaceTasksTrust: (reason) => {
         void this.ctx.tasks.evaluateWorkspaceTasksTrust(reason);
       },
-      clearCodeCompletionState: (workspaceRoot) =>
-        this.ctx.providers.clearCodeCompletionState(workspaceRoot),
       listAvailableWorkspaces: () => this.ctx.gitWorkspace.listAvailableWorkspaces(),
       rememberWorkspaceInDaemon: (workspaceRoot) =>
         this.ctx.gitWorkspace.rememberWorkspaceInDaemon(workspaceRoot),

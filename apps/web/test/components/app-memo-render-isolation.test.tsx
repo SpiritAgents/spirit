@@ -73,7 +73,6 @@ function createBaseSnapshot(): DesktopSnapshot {
     mcpServers: [],
     hooksList: [],
     lsp: { userEnabled: true, servers: [] },
-    codeCompletion: { userEnabled: true },
     attribution: { commitEnabled: true, prEnabled: true },
     webToolExposure: { providerToolsEnabled: true, webFetchEnabled: true },
     conversation: {

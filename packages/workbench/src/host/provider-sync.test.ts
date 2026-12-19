@@ -64,7 +64,7 @@ function createProviderTestContext(input: {
   return { ctx, state, activeBundle };
 }
 
-describe("DesktopHostService provider sync, profile cache, timeouts, and completion", () => {
+describe("DesktopHostService provider sync, profile cache, and timeouts", () => {
   it("reloads state.config, refreshes runtime, and emits snapshot after mutating provider.* RPCs", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-sync-"));
     tempDirs.push(dir);
@@ -205,60 +205,6 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
       assert.equal(rpcCalls[0]?.method, "provider.models.list");
       assert.deepEqual(rpcCalls[0]?.params, { instanceId: "provider-b" });
       assert.equal(activeBundle.contextUsage?.contextLength, 200_000);
-    } finally {
-      controller.shutdown();
-    }
-  });
-
-  it("forwards recent edits from journal and aborts in-flight code completion via RPC", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-completion-"));
-    tempDirs.push(dir);
-    setSpiritDataDirOverride(dir);
-
-    const config = await loadConfig();
-    config.agents.codeCompletion.enabled = true;
-
-    const { ctx } = createProviderTestContext({ workspaceRoot: dir, config });
-    const controller = new ProvidersConfigController(ctx);
-    try {
-      await controller.recordCodeCompletionFileState({
-        relativePath: "src/main.ts",
-        baselineText: "const a = 1;\n",
-        currentText: "const a = 2;\n",
-      });
-
-      const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
-      let releaseRequest!: (val: unknown) => void;
-      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
-        rpcCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
-        if (method === "provider.codeCompletion.request") {
-          return new Promise((resolve) => {
-            releaseRequest = resolve;
-          });
-        }
-        return { aborted: true };
-      });
-
-      const reqPromise = controller.requestCodeCompletion({
-        relativePath: "src/main.ts",
-        languageId: "typescript",
-        documentText: "const a = 2;\n",
-        cursorLine: 1,
-        cursorColumn: 13,
-      });
-
-      const reqCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.request");
-      assert.ok(reqCall);
-      assert.match(String(reqCall.params["recentEditsText"] ?? ""), /const a = 2/);
-      assert.equal(typeof reqCall.params["requestId"], "string");
-
-      await controller.abortCodeCompletion();
-      const abortCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.abort");
-      assert.ok(abortCall);
-      assert.equal(abortCall.params["requestId"], reqCall.params["requestId"]);
-
-      releaseRequest({ operations: [{ kind: "insert", line: 1, column: 13, text: ";" }] });
-      assert.deepEqual(await reqPromise, { operations: [] });
     } finally {
       controller.shutdown();
     }

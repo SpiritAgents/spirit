@@ -14,7 +14,6 @@ import type {
   CheckoutGitBranchRequest,
   CheckoutPaneGitBranchRequest,
   CloseSplitPaneSessionRequest,
-  CodeCompletionResponse,
   CommitChangesRequest,
   CreateRuleRequest,
   CreateSkillRequest,
@@ -88,13 +87,11 @@ import type {
   QueuedUserTurnRequest,
   ReadGitCommitMessageRequest,
   ReadGitHistoryRequest,
-  RecordCodeCompletionFileStateRequest,
   RememberWorkspaceRequest,
   RemoveMarketplaceSourceRequest,
   ReplyPendingApprovalRequest,
   ReplyPendingQuestionsRequest,
   ReplyWorkspaceCapabilityTrustRequest,
-  RequestCodeCompletionRequest,
   ResolveExtensionUiRequest,
   RewindAndSubmitMessageRequest,
   SaveHookEntryRequest,
@@ -444,9 +441,6 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   listWorkspaceFileReferenceSuggestions(
     request: QueryWorkspaceFileReferenceSuggestionsRequest,
   ): Promise<WorkspaceFileReferenceSuggestionsResponse>;
-  requestCodeCompletion(request: RequestCodeCompletionRequest): Promise<CodeCompletionResponse>;
-  abortCodeCompletion(): Promise<void>;
-  recordCodeCompletionFileState(request: RecordCodeCompletionFileStateRequest): Promise<void>;
   primeWorkspaceFileReferenceIndex(): Promise<void>;
   getWorkspaceFileReferenceIndex(): Promise<WorkspaceFileReferenceIndexSnapshot>;
   listWorkspaceExplorerChildren(relativePath: string): Promise<WorkspaceExplorerListResult>;

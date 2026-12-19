@@ -1274,10 +1274,6 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
   const obj = requireObject(value, fieldPath);
   const lsp =
     obj.lsp !== undefined ? decodeEnabledToggleObject(obj.lsp, `${fieldPath}.lsp`) : undefined;
-  const codeCompletion =
-    obj.codeCompletion !== undefined
-      ? decodeEnabledToggleObject(obj.codeCompletion, `${fieldPath}.codeCompletion`)
-      : undefined;
   const providerTools =
     obj.providerTools !== undefined
       ? decodeEnabledToggleObject(obj.providerTools, `${fieldPath}.providerTools`)
@@ -1304,7 +1300,6 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
   }
   return {
     ...(lsp !== undefined ? { lsp } : {}),
-    ...(codeCompletion !== undefined ? { codeCompletion } : {}),
     ...(attribution !== undefined ? { attribution } : {}),
     ...(providerTools !== undefined ? { providerTools } : {}),
     ...(webFetch !== undefined ? { webFetch } : {}),

@@ -57,45 +57,6 @@ export const workspaceRoutes: readonly StaticApiRoute[] = [
   },
   {
     method: "POST",
-    path: "/api/workspace/code-completion/request",
-    handler: ({ body, runHostCommand }) => {
-      const obj = requireObject(body);
-      const relativePath = requireString(obj, "relativePath", { nonEmpty: true });
-      const languageId = requireString(obj, "languageId");
-      const documentText = requireString(obj, "documentText");
-      const cursorLine = requireFiniteNumber(obj, "cursorLine");
-      const cursorColumn = requireFiniteNumber(obj, "cursorColumn");
-      return runHostCommand("requestCodeCompletion", {
-        request: {
-          relativePath,
-          languageId,
-          documentText,
-          cursorLine,
-          cursorColumn,
-        },
-      });
-    },
-  },
-  {
-    method: "POST",
-    path: "/api/workspace/code-completion/abort",
-    handler: ({ runHostCommand }) => runHostCommand("abortCodeCompletion"),
-  },
-  {
-    method: "POST",
-    path: "/api/workspace/code-completion/record-file-state",
-    handler: ({ body, runHostCommand }) => {
-      const obj = requireObject(body);
-      const relativePath = requireString(obj, "relativePath", { nonEmpty: true });
-      const baselineText = requireString(obj, "baselineText");
-      const currentText = requireString(obj, "currentText");
-      return runHostCommand("recordCodeCompletionFileState", {
-        request: { relativePath, baselineText, currentText },
-      });
-    },
-  },
-  {
-    method: "POST",
     path: "/api/workspace/file-reference-index/prime",
     handler: ({ runHostCommand }) => runHostCommand("primeWorkspaceFileReferenceIndex"),
   },
