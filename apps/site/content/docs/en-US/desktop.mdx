@@ -21,7 +21,6 @@ Desktop is the graphical host. It shares the local daemon with the [CLI](./cli.m
 | ------ | ----------------------------------------------------------------------------------- |
 | Models | Provider connect (API keys and ChatGPT OAuth), model catalog, active / secondary / image / video slots |
 | Agents | Provider Tools, Web Fetch, LSP language servers, commit / PR attribution            |
-| Tab    | Editor Tab completion                                                               |
 | Skills | Discover and generate [Skills](./customize/skills.mdx)                              |
 | Rules  | [Rules](./customize/rules.mdx) slots                                                |
 | MCPs   | [MCP](./customize/mcp.mdx) servers                                                  |
@@ -77,12 +76,6 @@ Turn language servers on in **Settings → Agents**. {{product.name|mdx}} only d
 | `omnisharp`     | C#        | .NET                                              |
 
 {{product.name|mdx}} does not install language servers. Install a missing one yourself, then come back to Settings → Agents.
-
-### Tab
-
-Tab is Monaco inline completion. Accept ghost text with one Tab. Open **Settings → Tab**, enable **Editor Tab completion** (`codeCompletionEnabled`), and assign a secondary language model in **Settings → Models**. That slot also serves other secondary background tasks.
-
-If completion is empty, check that a secondary language model is connected and that the setting is on. This is not the agent conversation.
 
 ## Split panes and Side Chat
 

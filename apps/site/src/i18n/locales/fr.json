@@ -271,33 +271,7 @@
       "featureBody": "Connectez les services qu’utilise votre équipe via des extensions pour réunir contexte et actions dans {{product.name}}. L’agent peut consulter des fiches, mettre à jour du contenu et suivre l’avancement."
     },
     "ctaSectionAria": "Télécharger {{product.name}}",
-    "ctaTitle": "Essayez {{product.name}}.",
-    "trio": {
-      "sectionAria": "Aperçus des capacités",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "Prédit votre prochaine idée avant que vous ne la tapiez."
-      },
-      "toolCards": {
-        "title": "Dites-le. Livrez-le.",
-        "body": "Pointez-le sur une grande base de code.",
-        "userMessage": "Aidez-moi à corriger le point de terminaison API pour le fournisseur OpenAI.",
-        "searchRunning": "Recherche",
-        "searchSucceeded": "Recherché",
-        "searchQuery": "openai|fournisseur|point de terminaison",
-        "readRunning": "Lecture",
-        "readSucceeded": "Lu",
-        "editRunning": "Modification",
-        "editSucceeded": "Modifié",
-        "fileName": "provider.ts",
-        "assistantMessage": "C'est fait ! J'ai changé le point de terminaison API pour `api.openai.com`."
-      },
-      "placeholder": {
-        "title": "Je n'ai pas encore résolu celui-ci.",
-        "body": "Espace réservé pour l'instant.",
-        "emptyLabel": "Aucun."
-      }
-    }
+    "ctaTitle": "Essayez {{product.name}}."
   },
   "footer": {
     "navAria": "Pied de page",

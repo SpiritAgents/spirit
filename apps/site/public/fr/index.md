@@ -14,18 +14,6 @@ La réutilisation d’abonnement s’étend. [Voir les fournisseurs](/fr/docs/pr
 
 Connectez les services qu’utilise votre équipe via des extensions pour réunir contexte et actions dans Spirit. L’agent peut consulter des fiches, mettre à jour du contenu et suivre l’avancement.
 
-## Tab Tab Tab.
-
-Prédit votre prochaine idée avant que vous ne la tapiez.
-
-## Dites-le. Livrez-le.
-
-Pointez-le sur une grande base de code.
-
-## Je n'ai pas encore résolu celui-ci.
-
-Espace réservé pour l'instant.
-
 ## Essayez Spirit.
 
 [Télécharger](https://github.com/SpiritAgents/spirit/releases/latest)

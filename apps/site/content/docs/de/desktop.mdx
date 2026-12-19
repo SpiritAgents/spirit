@@ -21,7 +21,6 @@ Desktop ist der grafische Host. Er teilt den lokalen Daemon mit der [CLI](./cli.
 | ------- | -------------------------------------------------------------------------------------------------------------- |
 | Modelle | Anbieterverbindung (API-Schlüssel und ChatGPT OAuth), Modellkatalog, aktive / sekundäre / Bild- / Video-Slots |
 | Agenten | Anbieter-Tools, Web Fetch, LSP-Sprachserver, Commit-/PR-Zuordnung                                              |
-| Tab     | Editor-Tab-Vervollständigung                                                                                   |
 | Skills  | Entdecken und generieren Sie [Skills](./customize/skills.mdx)                                                  |
 | Regeln  | [Regeln](./customize/rules.mdx)-Slots                                                                          |
 | MCPs    | [MCP](./customize/mcp.mdx)-Server                                                                              |
@@ -77,12 +76,6 @@ Aktiviere Sprachserver in **Settings → Agents**. {{product.name|mdx}} erkennt 
 | `omnisharp`     | C#       | .NET                                        |
 
 {{product.name|mdx}} installiert keine Sprachserver. Installiere fehlende selbst und kehre dann zu Settings → Agents zurück.
-
-### Tab
-
-Tab ist Monaco-Inline-Vervollständigung. Akzeptiere Geistertext mit einer Tab-Taste. Öffne **Settings → Tab**, aktiviere **Editor-Tab-Vervollständigung** (`codeCompletionEnabled`) und weise ein sekundäres Sprachmodell in **Settings → Models** zu. Dieser Slot dient auch anderen sekundären Hintergrundaufgaben.
-
-Wenn die Vervollständigung leer ist, überprüfen Sie, ob ein sekundäres Sprachmodell verbunden ist und die Einstellung aktiviert ist. Dies ist nicht die Agent-Konversation.
 
 ## Geteilte Bereiche und Seitenchat
 

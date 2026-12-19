@@ -271,33 +271,7 @@
       "featureBody": "拡張機能でチームが普段使うサービスを接続し、コンテキストと操作を{{product.name}}に取り込みます。エージェントは記録の確認、内容の更新、状況の追跡まで行えます。"
     },
     "ctaSectionAria": "{{product.name}}をダウンロード",
-    "ctaTitle": "{{product.name}}を試す。",
-    "trio": {
-      "sectionAria": "機能プレビュー",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "入力する前に次のアイデアを予測します。"
-      },
-      "toolCards": {
-        "title": "言えば、出荷。",
-        "body": "大規模なコードベースを指定します。",
-        "userMessage": "OpenAI プロバイダの API エンドポイントを修正して。",
-        "searchRunning": "検索中",
-        "searchSucceeded": "検索済み",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "読み取り中",
-        "readSucceeded": "読み取り済み",
-        "editRunning": "編集中",
-        "editSucceeded": "編集済み",
-        "fileName": "provider.ts",
-        "assistantMessage": "完了しました！API エンドポイントを `api.openai.com` に変更しました。"
-      },
-      "placeholder": {
-        "title": "これはまだ解決していません。",
-        "body": "当面はプレースホルダーです。",
-        "emptyLabel": "なし。"
-      }
-    }
+    "ctaTitle": "{{product.name}}を試す。"
   },
   "footer": {
     "navAria": "フッター",

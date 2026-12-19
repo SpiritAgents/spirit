@@ -21,7 +21,6 @@ O Desktop é o host gráfico. Ele compartilha o daemon local com o [CLI](./cli.m
 | ------- | ----------------------------------------------------------------------------------------------------------------- |
 | Modelos | Conexão do provedor (chaves de API e ChatGPT OAuth), catálogo de modelos, slots ativo / secundário / imagem / vídeo |
 | Agentes | Ferramentas do provedor, Web Fetch, servidores de linguagem LSP, atribuição de commit / PR                        |
-| Tab     | Preenchimento com Tab no Editor                                                                                   |
 | Skills  | Descubra e gere [Skills](./customize/skills.mdx)                                                                  |
 | Regras  | Espaços de [Regras](./customize/rules.mdx)                                                                        |
 | MCPs    | Servidores [MCP](./customize/mcp.mdx)                                                                             |
@@ -77,12 +76,6 @@ Ative os servidores de linguagem em **Configurações → Agentes**. O {{product
 | `omnisharp`     | C#         | .NET                                                   |
 
 O {{product.name|mdx}} não instala servidores de linguagem. Instale você mesmo os que estiverem faltando e depois volte para Configurações → Agentes.
-
-### Tab
-
-O Tab é o preenchimento inline do Monaco. Aceite o texto fantasma com a tecla Tab. Abra **Configurações → Tab**, ative **Preenchimento com Tab no Editor** (`codeCompletionEnabled`) e atribua um modelo de linguagem secundário em **Configurações → Modelos**. Esse slot também atende a outras tarefas secundárias em segundo plano.
-
-Se o preenchimento estiver vazio, verifique se um modelo de linguagem secundário está conectado e se a configuração está ativada. Esta não é a conversa do agente.
 
 ## Painéis divididos e Chat Lateral
 

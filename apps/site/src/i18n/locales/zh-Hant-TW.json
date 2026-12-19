@@ -268,33 +268,7 @@
       "featureBody": "透過擴充功能連接團隊日常依賴的服務，將上下文與操作帶入{{product.name}}。智慧體可以查閱記錄、更新內容並跟進狀態。"
     },
     "ctaSectionAria": "下載{{product.name}}",
-    "ctaTitle": "試用{{product.name}}。",
-    "trio": {
-      "sectionAria": "功能預覽",
-      "completion": {
-        "title": "Tab Tab Tab。",
-        "body": "在你輸入之前預測你的下一個想法。"
-      },
-      "toolCards": {
-        "title": "說出來。交付它。",
-        "body": "指向大型程式碼庫。",
-        "userMessage": "幫我修復 OpenAI 提供者的 API 端點。",
-        "searchRunning": "搜尋",
-        "searchSucceeded": "搜尋",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "讀取",
-        "readSucceeded": "讀取",
-        "editRunning": "編輯",
-        "editSucceeded": "編輯",
-        "fileName": "provider.ts",
-        "assistantMessage": "一切就緒！我將 API 端點改為 `api.openai.com`。"
-      },
-      "placeholder": {
-        "title": "這個還沒搞清楚。",
-        "body": "暫為佔位。",
-        "emptyLabel": "無。"
-      }
-    }
+    "ctaTitle": "試用{{product.name}}。"
   },
   "footer": {
     "navAria": "頁尾",

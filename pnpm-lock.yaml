@@ -315,12 +315,6 @@ importers:
       '@radix-ui/react-scroll-area':
         specifier: ^1.2.10
         version: 1.2.18(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@shikijs/langs':
-        specifier: ^4.3.1
-        version: 4.4.3
-      '@shikijs/themes':
-        specifier: ^4.3.1
-        version: 4.4.3
       '@spiritagent/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -375,9 +369,6 @@ importers:
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@26.6.6)
-      shiki:
-        specifier: ^4.3.1
-        version: 4.4.3
       streamdown:
         specifier: ^2.5.0
         version: 2.5.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)

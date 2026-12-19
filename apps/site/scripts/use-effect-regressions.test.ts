@@ -35,7 +35,6 @@ type MockTerminalInstance = {
 
 type TestHooksGlobal = {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
-  siteTestHighlight?: (code: string) => Promise<string>;
   siteTestTerminals?: MockTerminalInstance[];
 };
 
@@ -47,7 +46,6 @@ function createTestVitePlugin(): Plugin {
   const virtualFitAddonId = "\0site-test:xterm-fit";
   const virtualCssId = "\0site-test:empty-css";
   const virtualNextLinkId = "\0site-test:next-link";
-  const virtualHighlighterId = "\0site-test:highlighter";
   const virtualMarkdownId = "\0site-test:markdown";
   const virtualComposerId = "\0site-test:composer";
 
@@ -69,13 +67,6 @@ function createTestVitePlugin(): Plugin {
       }
       if (source === "@spiritagent/ui/composer") {
         return virtualComposerId;
-      }
-      if (
-        source === "@/lib/landing-code-completion-highlighter" ||
-        source.endsWith("/lib/landing-code-completion-highlighter") ||
-        source.endsWith("/lib/landing-code-completion-highlighter.ts")
-      ) {
-        return virtualHighlighterId;
       }
       if (
         source === "@/components/markdown-message" ||
@@ -149,18 +140,6 @@ function createTestVitePlugin(): Plugin {
           }
         `;
       }
-      if (id === virtualHighlighterId) {
-        return `
-          export function highlightLandingTypeScript(code) {
-            const hook = globalThis.siteTestHighlight;
-            if (hook) {
-              return hook(code);
-            }
-            return Promise.resolve("<pre><code>" + code + "</code></pre>");
-          }
-          export function preloadLandingCodeHighlighter() {}
-        `;
-      }
       if (id === virtualFitAddonId) {
         return `
           export class FitAddon {
@@ -225,9 +204,7 @@ function createTestVitePlugin(): Plugin {
 
 type FakeTimerEntry = {
   id: number;
-  kind: "timeout" | "interval";
   callback: () => void;
-  delayMs: number;
   nextFireAt: number;
   cleared: boolean;
 };
@@ -243,9 +220,7 @@ class ControlledClock {
     const id = this.nextId++;
     this.entries.set(id, {
       id,
-      kind: "timeout",
       callback,
-      delayMs,
       nextFireAt: this.now + Math.max(0, delayMs),
       cleared: false,
     });
@@ -255,30 +230,7 @@ class ControlledClock {
   clearTimeout = (id?: number): void => {
     if (id === undefined) return;
     const entry = this.entries.get(id);
-    if (entry && entry.kind === "timeout") {
-      entry.cleared = true;
-      this.entries.delete(id);
-    }
-  };
-
-  setInterval = (callback: () => void, delayMs = 0): number => {
-    const id = this.nextId++;
-    const normalized = Math.max(1, delayMs);
-    this.entries.set(id, {
-      id,
-      kind: "interval",
-      callback,
-      delayMs: normalized,
-      nextFireAt: this.now + normalized,
-      cleared: false,
-    });
-    return id;
-  };
-
-  clearInterval = (id?: number): void => {
-    if (id === undefined) return;
-    const entry = this.entries.get(id);
-    if (entry && entry.kind === "interval") {
+    if (entry) {
       entry.cleared = true;
       this.entries.delete(id);
     }
@@ -295,11 +247,7 @@ class ControlledClock {
   };
 
   activeTimeouts(): FakeTimerEntry[] {
-    return [...this.entries.values()].filter((entry) => entry.kind === "timeout");
-  }
-
-  activeIntervals(): FakeTimerEntry[] {
-    return [...this.entries.values()].filter((entry) => entry.kind === "interval");
+    return [...this.entries.values()];
   }
 
   flushAnimationFrames(): void {
@@ -310,41 +258,11 @@ class ControlledClock {
     }
   }
 
-  advanceBy(ms: number): void {
-    const target = this.now + ms;
-    while (true) {
-      let earliest: FakeTimerEntry | null = null;
-      for (const entry of this.entries.values()) {
-        if (entry.nextFireAt <= target) {
-          if (!earliest || entry.nextFireAt < earliest.nextFireAt) {
-            earliest = entry;
-          }
-        }
-      }
-      if (!earliest) {
-        this.now = target;
-        return;
-      }
-      this.now = earliest.nextFireAt;
-      if (earliest.kind === "timeout") {
-        this.entries.delete(earliest.id);
-      } else {
-        earliest.nextFireAt = this.now + earliest.delayMs;
-      }
-      if (!earliest.cleared) {
-        earliest.callback();
-      }
-    }
-  }
-
-  // Background tabs can delay interval callbacks beyond the next timeout.
   fireNextTimeout(): boolean {
     let earliest: FakeTimerEntry | null = null;
     for (const entry of this.entries.values()) {
-      if (entry.kind === "timeout") {
-        if (!earliest || entry.nextFireAt < earliest.nextFireAt) {
-          earliest = entry;
-        }
+      if (!earliest || entry.nextFireAt < earliest.nextFireAt) {
+        earliest = entry;
       }
     }
     if (!earliest) {
@@ -441,8 +359,6 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
   Object.defineProperty(win, "matchMedia", { value: matchMedia, configurable: true });
   Object.defineProperty(win, "setTimeout", { value: clock.setTimeout, configurable: true });
   Object.defineProperty(win, "clearTimeout", { value: clock.clearTimeout, configurable: true });
-  Object.defineProperty(win, "setInterval", { value: clock.setInterval, configurable: true });
-  Object.defineProperty(win, "clearInterval", { value: clock.clearInterval, configurable: true });
   Object.defineProperty(win, "requestAnimationFrame", {
     value: clock.requestAnimationFrame,
     configurable: true,
@@ -557,15 +473,10 @@ let LocaleProvider: React.ComponentType<React.PropsWithChildren<{ locale: string
 let TooltipProvider: React.ComponentType<{ children: ReactNode }>;
 let DesktopConversationPreview: React.ComponentType<Record<string, unknown>>;
 let DesktopModelsPreview: React.ComponentType<Record<string, unknown>>;
-let LandingEditorCodePane: React.ComponentType<Record<string, unknown>>;
 let LandingMultiModelReviewDemo: React.ComponentType;
-let LandingToolCardsDemo: React.ComponentType<Record<string, unknown>>;
 let SiteCompactMega: React.ComponentType<Record<string, unknown>>;
 let WorkspaceFilesPanel: React.ComponentType<Record<string, unknown>>;
 let WorkspaceTerminalTab: React.ComponentType<Record<string, unknown>>;
-let COMPLETION_DEMO_BASE: string;
-let FULL_COMPLETION_TEXT: string;
-let RESET_TAIL_TEXT: string;
 let DOCS_MOBILE_MEGA_OPEN_EVENT: string;
 let DOCS_MOBILE_MEGA_CLOSE_EVENT: string;
 
@@ -592,10 +503,7 @@ test.before(async () => {
     tooltipMod,
     convMod,
     modelsMod,
-    editorPaneMod,
-    completionScriptMod,
     reviewDemoMod,
-    toolCardsMod,
     compactMegaMod,
     layoutMod,
     filesPanelMod,
@@ -605,10 +513,7 @@ test.before(async () => {
     viteServer.ssrLoadModule("@spiritagent/ui/tooltip"),
     viteServer.ssrLoadModule("/src/components/desktop-conversation-preview.tsx"),
     viteServer.ssrLoadModule("/src/components/desktop-models-preview.tsx"),
-    viteServer.ssrLoadModule("/src/components/landing-editor-code-pane.tsx"),
-    viteServer.ssrLoadModule("/src/lib/landing-code-completion-demo-script.ts"),
     viteServer.ssrLoadModule("/src/components/landing-multi-model-review-demo.tsx"),
-    viteServer.ssrLoadModule("/src/components/landing-tool-cards-demo.tsx"),
     viteServer.ssrLoadModule("/src/components/site-compact-mega.tsx"),
     viteServer.ssrLoadModule("/src/lib/site-layout.ts"),
     viteServer.ssrLoadModule("/src/components/workspace-files-panel.tsx"),
@@ -619,14 +524,7 @@ test.before(async () => {
   TooltipProvider = tooltipMod.TooltipProvider;
   DesktopConversationPreview = convMod.DesktopConversationPreview;
   DesktopModelsPreview = modelsMod.DesktopModelsPreview;
-  LandingEditorCodePane = editorPaneMod.LandingEditorCodePane;
-  COMPLETION_DEMO_BASE = completionScriptMod.COMPLETION_DEMO_BASE;
-  FULL_COMPLETION_TEXT = completionScriptMod.buildCompletionDemoSolidText(
-    completionScriptMod.COMPLETION_DEMO_STEPS.length,
-  );
-  RESET_TAIL_TEXT = FULL_COMPLETION_TEXT.slice(COMPLETION_DEMO_BASE.length);
   LandingMultiModelReviewDemo = reviewDemoMod.LandingMultiModelReviewDemo;
-  LandingToolCardsDemo = toolCardsMod.LandingToolCardsDemo;
   SiteCompactMega = compactMegaMod.SiteCompactMega;
   DOCS_MOBILE_MEGA_OPEN_EVENT = layoutMod.DOCS_MOBILE_MEGA_OPEN_EVENT;
   DOCS_MOBILE_MEGA_CLOSE_EVENT = layoutMod.DOCS_MOBILE_MEGA_CLOSE_EVENT;
@@ -812,120 +710,6 @@ test("disabling model playback closes demo dialogs but preserves a user's connec
   }
 });
 
-test("LandingEditorCodePane survives StrictMode double-mount and out-of-order async highlight races for resetTail, before, and after", async () => {
-  const env = installDomEnv();
-  const pendingByText = new Map<string, Array<PromiseWithResolvers<string>>>();
-
-  hooksGlobal.siteTestHighlight = (code: string) => {
-    const deferred = Promise.withResolvers<string>();
-    const list = pendingByText.get(code) ?? [];
-    list.push(deferred);
-    pendingByText.set(code, list);
-    return deferred.promise;
-  };
-
-  try {
-    const container = env.document.createElement("div");
-    env.document.body.appendChild(container);
-
-    const mounted = mountWithLocale(
-      container,
-      createElement(LandingEditorCodePane, {
-        active: true,
-        solidText: FULL_COMPLETION_TEXT,
-        ghostText: null,
-        resetFading: false,
-      }),
-      { strict: true },
-    );
-
-    const beforePending = pendingByText.get(FULL_COMPLETION_TEXT) ?? [];
-    const resetTailPending = pendingByText.get(RESET_TAIL_TEXT) ?? [];
-    assert.equal(beforePending.length, 2, "both StrictMode mounts must request the initial text");
-    assert.equal(resetTailPending.length, 2, "both StrictMode mounts must request the reset tail");
-
-    await act(async () => {
-      beforePending[1]!.resolve("<pre><code><span>LIVE_BEFORE</span></code></pre>");
-      resetTailPending[1]!.resolve("<pre><code><span>LIVE_RESET_TAIL</span></code></pre>");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      beforePending[0]!.resolve("<pre><code><span>STALE_BEFORE</span></code></pre>");
-      resetTailPending[0]!.resolve("<pre><code><span>STALE_RESET_TAIL</span></code></pre>");
-      await Promise.resolve();
-    });
-
-    assert.equal(
-      container.querySelector('[data-code-part="before"]')?.innerHTML,
-      "<span>LIVE_BEFORE</span>",
-    );
-
-    mounted.rerender(
-      createElement(LandingEditorCodePane, {
-        active: true,
-        solidText: FULL_COMPLETION_TEXT,
-        ghostText: null,
-        resetFading: true,
-      }),
-    );
-    assert.equal(
-      container.querySelector('[data-code-part="reset-tail"]')?.innerHTML,
-      "<span>LIVE_RESET_TAIL</span>",
-    );
-
-    // Changing the suggestion must leave the in-flight base highlight intact.
-    pendingByText.clear();
-    const customBeforeText = `${COMPLETION_DEMO_BASE}\nconst step = 1;`;
-    mounted.rerender(
-      createElement(LandingEditorCodePane, {
-        active: true,
-        solidText: customBeforeText,
-        ghostText: "GHOST_ONE",
-        resetFading: false,
-      }),
-    );
-    const baseJobs = pendingByText.get(customBeforeText) ?? [];
-    const ghostOneJobs = pendingByText.get("GHOST_ONE") ?? [];
-    assert.ok(baseJobs.length >= 1);
-    assert.ok(ghostOneJobs.length >= 1);
-
-    mounted.rerender(
-      createElement(LandingEditorCodePane, {
-        active: true,
-        solidText: customBeforeText,
-        ghostText: "GHOST_TWO",
-        resetFading: false,
-      }),
-    );
-    const ghostTwoJobs = pendingByText.get("GHOST_TWO") ?? [];
-    assert.ok(ghostTwoJobs.length >= 1);
-
-    await act(async () => {
-      baseJobs.at(-1)!.resolve("<pre><code><span>BASE_LIVE</span></code></pre>");
-      ghostTwoJobs.at(-1)!.resolve("<pre><code><span>GHOST_TWO_LIVE</span></code></pre>");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      ghostOneJobs.at(-1)!.resolve("<pre><code><span>GHOST_ONE_STALE</span></code></pre>");
-      await Promise.resolve();
-    });
-
-    assert.equal(
-      container.querySelector('[data-code-part="before"]')?.innerHTML,
-      "<span>BASE_LIVE</span>",
-    );
-    assert.equal(
-      container.querySelector('[data-code-part="after"]')?.innerHTML,
-      "<span>GHOST_TWO_LIVE</span>",
-    );
-
-    mounted.unmount();
-  } finally {
-    delete hooksGlobal.siteTestHighlight;
-    env.cleanup();
-  }
-});
-
 test("reduced motion stops the active review demo and reveals the resolution immediately", async () => {
   const { messagesByLocale } = await viteServer.ssrLoadModule("/src/i18n/messages.ts");
   const { resolution } = messagesByLocale["en-US"].landing.agent.reviewDemo;
@@ -950,57 +734,6 @@ test("reduced motion stops the active review demo and reveals the resolution imm
     assert.equal(env.clock.activeTimeouts().length, 0);
     assert.ok(visibleText().includes(resolution));
     mounted.unmount();
-  } finally {
-    env.cleanup();
-  }
-});
-
-test("LandingToolCardsDemo clears prior stream intervals and timeouts on loop restart and unmount", () => {
-  const env = installDomEnv({ reducedMotion: false });
-  try {
-    const container = env.document.createElement("div");
-    env.document.body.appendChild(container);
-
-    const mounted = mountWithLocale(container, createElement(LandingToolCardsDemo, {}), {
-      strict: true,
-    });
-
-    act(() => {
-      env.triggerAllInView(true);
-    });
-
-    const waitForStream = () => {
-      for (let step = 0; step < 30 && !env.clock.activeIntervals().length; step += 1) {
-        act(() => env.clock.advanceBy(250));
-      }
-      const streams = env.clock.activeIntervals();
-      assert.equal(streams.length, 1);
-      return streams[0]!;
-    };
-
-    const staleInterval = waitForStream();
-    act(() => {
-      env.clock.fireNextTimeout();
-      if (!staleInterval.cleared) {
-        env.clock.fireNextTimeout();
-      }
-    });
-    assert.equal(
-      staleInterval.cleared,
-      true,
-      "loop restart must clear the still-running stream interval from the previous cycle",
-    );
-    assert.equal(
-      env.clock.activeIntervals().length,
-      0,
-      "no leaked stream interval may remain right after loop restart",
-    );
-
-    waitForStream();
-
-    mounted.unmount();
-    assert.equal(env.clock.activeIntervals().length, 0);
-    assert.equal(env.clock.activeTimeouts().length, 0);
   } finally {
     env.cleanup();
   }

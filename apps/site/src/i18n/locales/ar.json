@@ -96,33 +96,7 @@
       "featureBody": "اربط الخدمات التي يعتمد عليها فريقك عبر الإضافات، واجلب السياق والإجراءات إلى {{product.name}}. يمكن للوكيل قراءة السجلات وتحديث المحتوى ومتابعة الحالة."
     },
     "ctaSectionAria": "تنزيل {{product.name}}",
-    "ctaTitle": "جرّب {{product.name}}.",
-    "trio": {
-      "sectionAria": "معاينات القدرات",
-      "completion": {
-        "title": "Tab Tab Tab.",
-        "body": "يتوقّع فكرتك التالية قبل أن تكتبها."
-      },
-      "toolCards": {
-        "title": "قلها. وأطلقها.",
-        "body": "وجّهه نحو قاعدة برمجية كبيرة.",
-        "userMessage": "ساعدني في إصلاح نقطة نهاية API لمزوّد OpenAI.",
-        "searchRunning": "جارٍ البحث",
-        "searchSucceeded": "تم البحث",
-        "searchQuery": "openai|provider|endpoint",
-        "readRunning": "جارٍ القراءة",
-        "readSucceeded": "تمت القراءة",
-        "editRunning": "جارٍ التعديل",
-        "editSucceeded": "تم التعديل",
-        "fileName": "provider.ts",
-        "assistantMessage": "تم كل شيء! غيّرت نقطة نهاية API إلى `api.openai.com`."
-      },
-      "placeholder": {
-        "title": "لم نحسم هذه بعد.",
-        "body": "مساحة محجوزة حاليًا.",
-        "emptyLabel": "لا شيء."
-      }
-    }
+    "ctaTitle": "جرّب {{product.name}}."
   },
   "footer": {
     "navAria": "التذييل",

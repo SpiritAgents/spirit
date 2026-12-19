@@ -14,18 +14,6 @@ O suporte a assinaturas segue em expansão. [Ver provedores](/pt-BR/docs/provide
 
 Conecte por extensões os serviços que sua equipe usa, trazendo contexto e ações para o Spirit. O agente pode consultar registros, atualizar conteúdo e acompanhar o status.
 
-## Tab Tab Tab.
-
-Prevê sua próxima ideia antes de você digitar.
-
-## Diga. Entregue.
-
-Aponte para um grande código.
-
-## Ainda não descobri isso.
-
-Placeholder por enquanto.
-
 ## Experimente o Spirit.
 
 [Baixar](https://github.com/SpiritAgents/spirit/releases/latest)

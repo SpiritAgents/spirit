@@ -14,18 +14,6 @@
 
 透過擴充功能連接團隊日常依賴的服務，將上下文與操作帶入 Spirit。智慧體可以查閱記錄、更新內容並跟進狀態。
 
-## Tab Tab Tab。
-
-在你輸入之前預測你的下一個想法。
-
-## 說出來。交付它。
-
-指向大型程式碼庫。
-
-## 這個還沒搞清楚。
-
-暫為佔位。
-
 ## 試用 Spirit。
 
 [下載](https://github.com/SpiritAgents/spirit/releases/latest)

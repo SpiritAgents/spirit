@@ -267,32 +267,6 @@ export type Messages = {
     };
     ctaSectionAria: string;
     ctaTitle: string;
-    trio: {
-      sectionAria: string;
-      completion: {
-        title: string;
-        body: string;
-      };
-      toolCards: {
-        title: string;
-        body: string;
-        userMessage: string;
-        searchRunning: string;
-        searchSucceeded: string;
-        searchQuery: string;
-        readRunning: string;
-        readSucceeded: string;
-        editRunning: string;
-        editSucceeded: string;
-        fileName: string;
-        assistantMessage: string;
-      };
-      placeholder: {
-        title: string;
-        body: string;
-        emptyLabel: string;
-      };
-    };
   };
   download: {
     metaTitle: string;

@@ -374,43 +374,6 @@ html.dark,
     }
   }
 
-  @keyframes spirit-edit-delta-enter-up {
-    from {
-      transform: translateY(100%);
-      opacity: 0.35;
-    }
-    to {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-
-  @keyframes spirit-edit-delta-enter-down {
-    from {
-      transform: translateY(-100%);
-      opacity: 0.35;
-    }
-    to {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-
-  .spirit-edit-delta-slide-up {
-    animation: spirit-edit-delta-enter-up 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .spirit-edit-delta-slide-down {
-    animation: spirit-edit-delta-enter-down 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spirit-edit-delta-slide-up,
-    .spirit-edit-delta-slide-down {
-      animation: none;
-    }
-  }
-
   /* Glass Logo Shimmer: skeleton-style wide soft sweep */
   @keyframes spirit-glass-shimmer-sweep {
     0% {
@@ -475,21 +438,6 @@ html.dark,
 [data-nested-preview] .text-xs {
   font-size: 0.625rem;
   line-height: 1.35;
-}
-
-/* Landing code demo: shiki dual-theme tokens (wrapper stripped; applies to spans inside data-code-part) */
-[data-code-part] span {
-  color: var(--shiki-light);
-  font-style: var(--shiki-light-font-style);
-  font-weight: var(--shiki-light-font-weight);
-  text-decoration: var(--shiki-light-text-decoration);
-}
-
-.dark [data-code-part] span {
-  color: var(--shiki-dark);
-  font-style: var(--shiki-dark-font-style);
-  font-weight: var(--shiki-dark-font-weight);
-  text-decoration: var(--shiki-dark-text-decoration);
 }
 
 /* Void dark body text: applies inside the Agent Window in dark mode only; light mode keeps :root #2b2b2b */
