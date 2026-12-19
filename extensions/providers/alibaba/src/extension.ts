@@ -304,9 +304,7 @@ function createAlibabaInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
       buildProviderOptions: (request) => {
         const alibabaOpts: Record<string, unknown> = {};
-        if (request.purpose === "code-completion") {
-          alibabaOpts.enableThinking = false;
-        } else if (request.knobs.thinking !== undefined) {
+        if (request.knobs.thinking !== undefined) {
           alibabaOpts.enableThinking = request.knobs.thinking;
         }
         return Object.keys(alibabaOpts).length > 0 ? { alibaba: alibabaOpts } : undefined;
@@ -335,12 +333,7 @@ function createAlibabaInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
-        const active =
-          request.purpose === "code-completion"
-            ? plainFacets
-            : request.purpose === "agent"
-              ? agentFacets
-              : cachedFacets;
+        const active = request.purpose === "agent" ? agentFacets : cachedFacets;
         yield* active.chat.streamTurn(request);
       },
     },

@@ -101,48 +101,4 @@ describe("groq provider extension", () => {
       .join("");
     assert.equal(text, "Groq fast.");
   });
-
-  it("never sends invalid reasoning_effort: none on code-completion for non-reasoning or GPT-OSS models", async () => {
-    const requestBodies: Array<Record<string, unknown>> = [];
-    const { baseUrl } = await startServer(async (req, res) => {
-      requestBodies.push((await readJson(req)) as Record<string, unknown>);
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      res.write(
-        `data: ${JSON.stringify({
-          id: "chatcmpl-groq-cc",
-          object: "chat.completion.chunk",
-          choices: [
-            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
-          ],
-        })}\n\n`,
-      );
-      res.end("data: [DONE]\n\n");
-    });
-
-    const instance = await activate().providers[GROQ_PROVIDER_ID].createInstance(
-      createTestContext({ baseUrl }),
-    );
-
-    const runCodeCompletion = async (modelName: string) => {
-      for await (const _ of instance.chat!.streamTurn({
-        purpose: "code-completion",
-        model: { name: modelName, profile: undefined },
-        knobs: {},
-        system: [],
-        messages: [{ role: "user", content: [{ type: "text", text: "const x =" }] }],
-        tools: [],
-        signal: new AbortController().signal,
-      })) {
-        // drain
-      }
-    };
-
-    await runCodeCompletion("llama-3.3-70b-versatile");
-    await runCodeCompletion("openai/gpt-oss-20b");
-    await runCodeCompletion("qwen/qwen3.6-27b");
-
-    assert.equal("reasoning_effort" in (requestBodies[0] ?? {}), false);
-    assert.equal(requestBodies[1]?.reasoning_effort, "low");
-    assert.equal(requestBodies[2]?.reasoning_effort, "none");
-  });
 });

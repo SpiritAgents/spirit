@@ -260,7 +260,7 @@ describe("deepseek provider extension", () => {
     }
   });
 
-  it("injects thinking enabled/disabled for DeepSeek V4 and disables thinking without reasoning_effort on code-completion", async () => {
+  it("forwards reasoning effort only when DeepSeek V4 thinking is enabled", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       capturedBodies.push((await readJson(req)) as Record<string, unknown>);
@@ -282,12 +282,11 @@ describe("deepseek provider extension", () => {
     );
 
     const runTurn = async (
-      purpose: "agent" | "code-completion",
       modelName: string,
       knobs: { thinking?: boolean; effort?: "high" | "max" },
     ) => {
       for await (const _ of instance.chat!.streamTurn({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
         knobs,
         system: [],
@@ -299,21 +298,13 @@ describe("deepseek provider extension", () => {
       }
     };
 
-    await runTurn("agent", "deepseek-v4-pro", { thinking: true, effort: "max" });
-    await runTurn("agent", "deepseek-v4-pro", { thinking: false, effort: "high" });
-    await runTurn("code-completion", "deepseek-v4-pro", {});
-    await runTurn("code-completion", "deepseek-chat", {});
+    await runTurn("deepseek-v4-pro", { thinking: true, effort: "max" });
+    await runTurn("deepseek-v4-pro", { thinking: false, effort: "high" });
 
     assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
     assert.equal(capturedBodies[0]?.reasoning_effort, "max");
 
     assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
     assert.equal("reasoning_effort" in (capturedBodies[1] ?? {}), false);
-
-    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
-    assert.equal("reasoning_effort" in (capturedBodies[2] ?? {}), false);
-
-    assert.equal("thinking" in (capturedBodies[3] ?? {}), false);
-    assert.equal("reasoning_effort" in (capturedBodies[3] ?? {}), false);
   });
 });

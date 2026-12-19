@@ -101,9 +101,8 @@ const GEMINI_LOWEST_EFFORT_ORDER = [
 ] as const;
 
 /**
- * Selects the lowest thinking effort permitted for a Gemini model on `code-completion` /
- * thinking-off turns so models that reject `minimal` (Gemini 3+ Pro, 3.7/3.8 Flash, Gemini 4) or
- * `thinkingBudget: 0` (Gemini 2.5 Pro) never fail with HTTP 400.
+ * Some Gemini models reject a zero budget or minimal thinking level. When thinking is off,
+ * use the lowest effort the model accepts.
  */
 export function resolveLowestAllowedVertexGeminiEffort(
   modelName: string,
@@ -129,13 +128,11 @@ export function buildVertexTurnProviderOptions(
   request: ProviderTurnRequest,
 ): Record<string, Record<string, unknown>> | undefined {
   const effectiveEffort =
-    request.purpose === "code-completion"
-      ? resolveLowestAllowedVertexGeminiEffort(request.model.name, request.model.profile)
-      : request.knobs.effort !== undefined
-        ? request.knobs.effort
-        : request.knobs.thinking === false
-          ? resolveLowestAllowedVertexGeminiEffort(request.model.name, request.model.profile)
-          : undefined;
+    request.knobs.effort !== undefined
+      ? request.knobs.effort
+      : request.knobs.thinking === false
+        ? resolveLowestAllowedVertexGeminiEffort(request.model.name, request.model.profile)
+        : undefined;
 
   const thinkingConfig = buildGeminiThinkingConfigForEffort(request.model.name, effectiveEffort);
   if (!thinkingConfig) {

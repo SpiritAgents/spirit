@@ -175,41 +175,37 @@ describe("google-vertex-ai provider extension", () => {
     assert.equal(parsed[0]?.name, "gemini-2.5-pro");
   });
 
-  it("selects lowest allowed effort on code-completion and thinking-off, replays producer-scoped thoughtSignature, and avoids undeclared serviceAccountJson slot", async () => {
-    const turnFor = (
-      modelName: string,
-      purpose: "agent" | "code-completion",
-      knobs: { thinking?: boolean } = {},
-    ) =>
+  it("selects lowest allowed effort when thinking is off, replays producer-scoped thoughtSignature, and avoids undeclared serviceAccountJson slot", async () => {
+    const turnFor = (modelName: string) =>
       buildVertexTurnProviderOptions({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
-        knobs,
+        knobs: { thinking: false },
         system: [],
         messages: [],
         tools: [],
         signal: new AbortController().signal,
       });
 
-    assert.deepEqual(turnFor("gemini-2.5-flash", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-2.5-flash"), {
       vertex: { thinkingConfig: { thinkingBudget: 0 } },
     });
-    assert.deepEqual(turnFor("gemini-2.5-pro", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-2.5-pro"), {
       vertex: { thinkingConfig: { thinkingBudget: 1024, includeThoughts: true } },
     });
-    assert.deepEqual(turnFor("gemini-3-flash-preview", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-3-flash-preview"), {
       vertex: { thinkingConfig: { thinkingLevel: "minimal" } },
     });
-    assert.deepEqual(turnFor("gemini-3.7-flash", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-3.7-flash"), {
       vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
     });
-    assert.deepEqual(turnFor("gemini-3.1-pro-preview", "agent", { thinking: false }), {
+    assert.deepEqual(turnFor("gemini-3.1-pro-preview"), {
       vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
     });
-    assert.deepEqual(turnFor("gemini-4-neon", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-4-neon"), {
       vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
     });
-    assert.deepEqual(turnFor("gemini-helium", "code-completion"), {
+    assert.deepEqual(turnFor("gemini-helium"), {
       vertex: { thinkingConfig: { thinkingLevel: "minimal" } },
     });
 

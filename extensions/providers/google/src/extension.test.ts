@@ -113,24 +113,6 @@ describe("google provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Gemini ready.");
-
-    const ccEvents: ProviderStreamEvent[] = [];
-    for await (const ev of instance.chat!.streamTurn({
-      purpose: "code-completion",
-      model: { name: "gemini-2.5-flash", profile: undefined },
-      knobs: {},
-      system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "const x =" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      ccEvents.push(ev);
-    }
-    assert.ok(ccEvents.some((e) => e.type === "finish"));
-    const ccConfig = generateBodies[1]?.generationConfig as
-      | { thinkingConfig?: { thinkingBudget?: number } }
-      | undefined;
-    assert.equal(ccConfig?.thinkingConfig?.thinkingBudget, 0);
   });
 
   it("maps Gemini 3 thinkingLevel vs Gemini 2.5 thinkingBudget", () => {
@@ -164,7 +146,7 @@ describe("google provider extension", () => {
     assert.equal(parsed[0]?.name, "gemini-2.5-flash");
   });
 
-  it("forwards serviceTier and picks lowest allowed thinking effort on code-completion per model", async () => {
+  it("forwards serviceTier and picks lowest allowed thinking effort per model when thinking is off", async () => {
     const generateBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       generateBodies.push((await readJson(req)) as Record<string, unknown>);
@@ -184,12 +166,11 @@ describe("google provider extension", () => {
     );
 
     const run = async (
-      purpose: "agent" | "code-completion",
       modelName: string,
-      knobs: { effort?: "low" | "high"; serviceTier?: string } = {},
+      knobs: { effort?: "low" | "high"; serviceTier?: string; thinking?: boolean },
     ) => {
       for await (const _ of instance.chat!.streamTurn({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
         knobs,
         system: [],
@@ -201,14 +182,14 @@ describe("google provider extension", () => {
       }
     };
 
-    await run("agent", "gemini-2.5-pro", { effort: "low", serviceTier: "priority" });
-    await run("agent", "gemini-2.5-pro", { serviceTier: "default" });
-    await run("code-completion", "gemini-2.5-pro");
-    await run("code-completion", "gemini-3-flash-preview");
-    await run("code-completion", "gemini-3.7-flash");
-    await run("code-completion", "gemini-3.1-pro-preview");
-    await run("code-completion", "gemini-4-neon");
-    await run("code-completion", "gemini-helium");
+    await run("gemini-2.5-pro", { effort: "low", serviceTier: "priority" });
+    await run("gemini-2.5-pro", { serviceTier: "default" });
+    await run("gemini-2.5-pro", { thinking: false });
+    await run("gemini-3-flash-preview", { thinking: false });
+    await run("gemini-3.7-flash", { thinking: false });
+    await run("gemini-3.1-pro-preview", { thinking: false });
+    await run("gemini-4-neon", { thinking: false });
+    await run("gemini-helium", { thinking: false });
 
     assert.equal(generateBodies[0]?.serviceTier, "priority");
     assert.equal(generateBodies[1]?.serviceTier, "standard");

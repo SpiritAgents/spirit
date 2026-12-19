@@ -77,11 +77,7 @@ function defaultChatProviderOptions(
 ): Record<string, Record<string, unknown>> | undefined {
   const opts: Record<string, unknown> = {};
 
-  if (request.purpose === "code-completion") {
-    if (request.model.profile?.effort?.values?.includes("none")) {
-      opts.reasoningEffort = "none";
-    }
-  } else if (request.knobs.effort !== undefined) {
+  if (request.knobs.effort !== undefined) {
     opts.reasoningEffort = request.knobs.effort;
   }
 

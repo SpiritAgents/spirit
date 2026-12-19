@@ -281,7 +281,7 @@ export function createOpenRouterInstance(
         reasoningSummary: "auto",
         fetch: fetchFn,
         buildProviderOptions: (request) => {
-          if (request.purpose === "code-completion" || request.model.profile !== undefined) {
+          if (request.model.profile !== undefined) {
             return undefined;
           }
           const known = describeModelFromKnowledge(request.model.name);

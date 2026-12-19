@@ -216,26 +216,14 @@ export function createResponsesPreset(
         store: mode.allowStoredState && options.storedState === true,
       };
 
-      let hasNonCodeCompletionReasoning = false;
-      if (request.purpose === "code-completion") {
-        if (
-          request.model.profile === undefined ||
-          request.model.profile.effort?.values?.includes("none") === true
-        ) {
-          openaiOpts.reasoningEffort = "none";
-        }
-      } else {
-        if (request.knobs.effort !== undefined) {
-          openaiOpts.reasoningEffort = request.knobs.effort;
-          hasNonCodeCompletionReasoning = true;
-        }
-        if (options.reasoningSummary !== undefined) {
-          openaiOpts.reasoningSummary = options.reasoningSummary;
-        }
-        if (request.knobs.mode === "standard" || request.knobs.mode === "pro") {
-          openaiOpts.reasoningMode = request.knobs.mode;
-          hasNonCodeCompletionReasoning = true;
-        }
+      if (request.knobs.effort !== undefined) {
+        openaiOpts.reasoningEffort = request.knobs.effort;
+      }
+      if (options.reasoningSummary !== undefined) {
+        openaiOpts.reasoningSummary = options.reasoningSummary;
+      }
+      if (request.knobs.mode === "standard" || request.knobs.mode === "pro") {
+        openaiOpts.reasoningMode = request.knobs.mode;
       }
 
       if (request.knobs.serviceTier !== undefined) {
@@ -259,7 +247,8 @@ export function createResponsesPreset(
           request.model.profile?.thinking !== undefined ||
           request.model.profile?.modes !== undefined;
         if (
-          hasNonCodeCompletionReasoning ||
+          openaiOpts.reasoningEffort !== undefined ||
+          openaiOpts.reasoningMode !== undefined ||
           (openaiOpts.reasoningSummary !== undefined && profileDeclaresReasoning)
         ) {
           openaiOpts.forceReasoning = true;

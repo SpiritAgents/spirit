@@ -80,15 +80,11 @@ function supportsDeepSeekThinkingSwitch(request: {
 }
 
 export function resolveDeepSeekThinkingType(request: {
-  purpose: ProviderTurnRequest["purpose"];
   model: { name: string; profile?: ModelProfile };
   knobs?: { thinking?: boolean };
 }): DeepSeekThinkingWireType | undefined {
   if (!supportsDeepSeekThinkingSwitch(request)) {
     return undefined;
-  }
-  if (request.purpose === "code-completion") {
-    return "disabled";
   }
   if (request.knobs?.thinking === true) {
     return "enabled";
@@ -137,8 +133,8 @@ function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance 
       baseUrl,
       apiKey: requireApiKey,
       fetch: thinkingType ? createDeepSeekThinkingBodyFetch(ctx.fetch, thinkingType) : ctx.fetch,
-      buildProviderOptions: (request) => {
-        if (request.purpose === "code-completion" || thinkingType === "disabled") {
+      buildProviderOptions: () => {
+        if (thinkingType === "disabled") {
           return { deepseek: { reasoningEffort: undefined } };
         }
         return undefined;

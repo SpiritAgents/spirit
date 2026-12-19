@@ -78,7 +78,7 @@ describe("alibaba provider extension", () => {
     assert.equal(seenBody?.enable_code_interpreter, true);
   });
 
-  it("applies DashScope cache_control breakpoints on multi-turn chat and skips them on code-completion", async () => {
+  it("applies DashScope cache_control breakpoints on multi-turn chat", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       capturedBodies.push((await readJson(req)) as Record<string, unknown>);
@@ -117,20 +117,7 @@ describe("alibaba provider extension", () => {
       // drain
     }
 
-    for await (const _ of instance.chat!.streamTurn({
-      purpose: "code-completion",
-      model: { name: "qwen3-max", profile: undefined },
-      knobs: {},
-      system: ["System instructions."],
-      messages: multiTurnMessages,
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      // drain
-    }
-
     assert.equal(JSON.stringify(capturedBodies[0]).match(/"cache_control"/gu)?.length, 3);
-    assert.equal(JSON.stringify(capturedBodies[1]).includes("cache_control"), false);
   });
 
   it("requires workspaceId for ap-southeast-1 and eu-central-1 while ignoring it on token-plan", () => {

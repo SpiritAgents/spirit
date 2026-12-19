@@ -353,12 +353,6 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
         // Passing null (not undefined) prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
         openai.reasoningSummary = null;
       }
-      if (
-        request.purpose === "code-completion" &&
-        request.model.profile?.effort?.values?.includes("none") !== true
-      ) {
-        openai.reasoningEffort = undefined;
-      }
       return { openai };
     },
     buildExtraTools: (request): ToolSet | undefined => {
@@ -407,11 +401,7 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
         // An omitted summary would make the SDK request detailed reasoning.
         reasoningSummary: null,
       };
-      if (request.purpose === "code-completion") {
-        if (request.model.profile?.effort?.values?.includes("none") === true) {
-          openaiOpts.reasoningEffort = "none";
-        }
-      } else if (request.knobs?.effort !== undefined) {
+      if (request.knobs?.effort !== undefined) {
         openaiOpts.reasoningEffort = request.knobs.effort;
       }
 

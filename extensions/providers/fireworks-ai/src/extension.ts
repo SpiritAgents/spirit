@@ -146,10 +146,7 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
         })(modelName),
       ...(rawReasoningEffort
         ? {
-            buildProviderOptions: (request) =>
-              request.purpose !== "code-completion"
-                ? { fireworks: { reasoningEffort: undefined } }
-                : undefined,
+            buildProviderOptions: () => ({ fireworks: { reasoningEffort: undefined } }),
           }
         : {}),
     });
@@ -157,13 +154,8 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
   const defaultChatFacets =
     protocol === "chat-completions" ? makeChatCompletionsFacets() : undefined;
 
-  const resolveRawReasoningEffort = (
-    purpose: string,
-    effort: string | undefined,
-  ): string | undefined =>
-    purpose !== "code-completion" && effort && FIREWORKS_RAW_REASONING_EFFORTS.has(effort)
-      ? effort
-      : undefined;
+  const resolveRawReasoningEffort = (effort: string | undefined): string | undefined =>
+    effort && FIREWORKS_RAW_REASONING_EFFORTS.has(effort) ? effort : undefined;
 
   const facets =
     protocol === "responses"
@@ -181,7 +173,7 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
         : {
             chat: {
               streamTurn(request: ProviderTurnRequest) {
-                const rawEffort = resolveRawReasoningEffort(request.purpose, request.knobs.effort);
+                const rawEffort = resolveRawReasoningEffort(request.knobs.effort);
                 const target = rawEffort
                   ? makeChatCompletionsFacets(rawEffort)
                   : defaultChatFacets!;
@@ -190,7 +182,7 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
             },
             jsonSchema: {
               generate(request: ProviderJsonSchemaRequest) {
-                const rawEffort = resolveRawReasoningEffort(request.purpose, request.knobs?.effort);
+                const rawEffort = resolveRawReasoningEffort(request.knobs?.effort);
                 const target = rawEffort
                   ? makeChatCompletionsFacets(rawEffort)
                   : defaultChatFacets!;

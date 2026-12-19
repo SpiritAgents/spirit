@@ -92,7 +92,7 @@ describe("xiaomi provider extension", () => {
     assert.ok(parsed[0]?.capabilities.includes("video"));
   });
 
-  it("injects thinking enabled/disabled and disables on code-completion for switchable MiMo models", async () => {
+  it("forwards explicit thinking settings for MiMo models", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/v1/chat/completions" && req.method === "POST") {
@@ -120,15 +120,11 @@ describe("xiaomi provider extension", () => {
     const instance = await activate().providers[XIAOMI_PROVIDER_ID].createInstance(
       createTestContext({ baseUrl }),
     );
-    const runTurn = async (
-      modelName: string,
-      purpose: "agent" | "code-completion",
-      thinking?: boolean,
-    ) => {
+    const runTurn = async (modelName: string, thinking: boolean) => {
       for await (const event of instance.chat!.streamTurn({
-        purpose,
+        purpose: "agent",
         model: { name: modelName, profile: undefined },
-        knobs: thinking === undefined ? {} : { thinking },
+        knobs: { thinking },
         system: [],
         messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
         tools: [],
@@ -138,14 +134,10 @@ describe("xiaomi provider extension", () => {
       }
     };
 
-    await runTurn("mimo-v2.5", "agent", true);
-    await runTurn("mimo-v2.5", "agent", false);
-    await runTurn("mimo-v2.5", "code-completion");
-    await runTurn("mimo-v2-flash", "code-completion");
+    await runTurn("mimo-v2.5", true);
+    await runTurn("mimo-v2.5", false);
 
     assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
     assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
-    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
-    assert.equal(capturedBodies[3]?.thinking, undefined);
   });
 });

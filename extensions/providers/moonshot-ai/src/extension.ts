@@ -121,18 +121,14 @@ function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance 
       const opts: Record<string, unknown> = {
         reasoningEffort: undefined,
       };
-      if (request.purpose === "code-completion") {
+      if (request.knobs.thinking === true) {
+        opts.thinking = { type: "enabled" };
+      } else if (request.knobs.thinking === false) {
         opts.thinking = { type: "disabled" };
-      } else {
-        if (request.knobs.thinking === true) {
-          opts.thinking = { type: "enabled" };
-        } else if (request.knobs.thinking === false) {
-          opts.thinking = { type: "disabled" };
-        }
-        const effort = normalizeEffortToken(request.knobs.effort);
-        if (effort === "low" || effort === "high" || effort === "max") {
-          opts.reasoningEffort = effort;
-        }
+      }
+      const effort = normalizeEffortToken(request.knobs.effort);
+      if (effort === "low" || effort === "high" || effort === "max") {
+        opts.reasoningEffort = effort;
       }
       return { moonshotai: opts };
     },

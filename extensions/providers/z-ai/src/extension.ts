@@ -51,25 +51,12 @@ function createZAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     baseUrl,
     apiKey: requireApiKey,
     buildProviderOptions: (request) => {
-      const profileThinking = request.model.profile?.thinking;
-      const knownThinking = describeModelFromKnowledge(request.model.name)?.thinking;
-      const supportsThinkingSwitch =
-        (profileThinking !== undefined &&
-          "switchable" in profileThinking &&
-          profileThinking.switchable === true) ||
-        (knownThinking !== undefined &&
-          "switchable" in knownThinking &&
-          knownThinking.switchable === true);
       const thinkingType: "enabled" | "disabled" | undefined =
-        request.purpose === "code-completion"
-          ? supportsThinkingSwitch
+        request.knobs.thinking === true
+          ? "enabled"
+          : request.knobs.thinking === false
             ? "disabled"
-            : undefined
-          : request.knobs.thinking === true
-            ? "enabled"
-            : request.knobs.thinking === false
-              ? "disabled"
-              : undefined;
+            : undefined;
       return thinkingType !== undefined ? { zAi: { thinking: { type: thinkingType } } } : undefined;
     },
   });

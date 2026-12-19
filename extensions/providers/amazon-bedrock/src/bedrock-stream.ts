@@ -137,7 +137,7 @@ function resolveBedrockOutputEffortOptions(
   request: ProviderTurnRequest,
   knowledge: Record<string, unknown>,
 ): Record<string, Record<string, unknown>> | undefined {
-  const effort = request.purpose === "code-completion" ? undefined : request.knobs.effort;
+  const effort = request.knobs.effort;
 
   const thinkingSwitch = asRecord(knowledge.thinkingSwitch);
   const offBlockedEfforts = Array.isArray(thinkingSwitch?.offBlockedEfforts)
@@ -147,7 +147,7 @@ function resolveBedrockOutputEffortOptions(
   let state: "on" | "off";
   if (effort !== undefined && offBlockedEfforts.includes(effort)) {
     state = "on";
-  } else if (request.purpose === "code-completion" || request.knobs.thinking === false) {
+  } else if (request.knobs.thinking === false) {
     state = "off";
   } else if (request.knobs.thinking === true) {
     state = "on";
@@ -197,7 +197,7 @@ export function buildBedrockTurnProviderOptions(
     return undefined;
   }
 
-  if (request.purpose === "code-completion" || request.knobs.thinking === false) {
+  if (request.knobs.thinking === false) {
     return {
       bedrock: {
         reasoningConfig: { type: "disabled" },
@@ -415,8 +415,7 @@ export async function* streamBedrockTurn(options: {
   model: LanguageModel;
 }): AsyncIterable<ProviderStreamEvent> {
   const { ctx, request, model } = options;
-  const enablePromptCaching =
-    request.purpose !== "code-completion" && bedrockSupportsPromptCaching(request.model.name);
+  const enablePromptCaching = bedrockSupportsPromptCaching(request.model.name);
 
   let messages: ModelMessage[];
   try {

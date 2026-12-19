@@ -711,7 +711,7 @@ describe("chatgpt provider extension", () => {
     assert.deepEqual(fallback, [{ name: "gpt-6.2-sol", capabilities: ["languageModel"] }]);
   });
 
-  it("respects catalog runtime flags for web_search, reasoning summaries, and code-completion effort", async () => {
+  it("respects catalog runtime flags for web_search and reasoning summaries", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     await startApi(async (req, res) => {
       if (req.url === "/v1/models" && req.method === "GET") {
@@ -753,7 +753,7 @@ describe("chatgpt provider extension", () => {
             item_id: "m1",
             output_index: 0,
             content_index: 0,
-            delta: '{"code":"x"}',
+            delta: "Hi",
           })}\n\n`,
         );
         res.write(
@@ -789,29 +789,12 @@ describe("chatgpt provider extension", () => {
       // drain
     }
 
-    await instance.jsonSchema!.generate({
-      purpose: "code-completion",
-      model: { name: "gpt-no-extras", profile: undefined },
-      messages: [{ role: "user", content: [{ type: "text", text: "const x =" }] }],
-      schemaName: "completion",
-      schema: {
-        type: "object",
-        properties: { code: { type: "string" } },
-        required: ["code"],
-        additionalProperties: false,
-      },
-      signal: new AbortController().signal,
-    });
-
     const chatBody = capturedBodies[0] as { tools?: unknown[]; reasoning?: { summary?: unknown } };
     assert.equal(chatBody.tools, undefined);
     assert.equal(chatBody.reasoning?.summary, undefined);
-
-    const completionBody = capturedBodies[1] as { reasoning?: { effort?: unknown } };
-    assert.equal(completionBody.reasoning?.effort, undefined);
   });
 
-  it("injects dynamic and nano service tiers at the fetch boundary and omits reasoning.summary on non-code-completion jsonSchema", async () => {
+  it("injects dynamic and nano service tiers at the fetch boundary and omits reasoning.summary on jsonSchema requests", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     await startApi(async (req, res) => {
       if (req.url !== "/v1/responses" || req.method !== "POST") {

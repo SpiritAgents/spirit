@@ -172,13 +172,6 @@ function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance 
           (thinking !== undefined && "switchable" in thinking && thinking.switchable === true) ||
           request.model.name.startsWith("qwen-"));
 
-      if (request.purpose === "code-completion") {
-        return {
-          cerebras: {
-            reasoningEffort: supportsSwitchOff ? "none" : undefined,
-          },
-        };
-      }
       if (request.knobs.thinking === false) {
         return {
           cerebras: {

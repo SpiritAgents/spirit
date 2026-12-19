@@ -13,14 +13,10 @@ export function isOpenRouterAnthropicRoute(modelName: string): boolean {
  * Anthropic-Messages `thinking`.
  */
 export function buildOpenRouterAnthropicReasoningBody(
-  request: Pick<ProviderTurnRequest, "model" | "knobs" | "purpose">,
+  request: Pick<ProviderTurnRequest, "model" | "knobs">,
 ): JsonObject | "omit" | undefined {
   if (!isOpenRouterAnthropicRoute(request.model.name)) {
     return undefined;
-  }
-
-  if (request.purpose === "code-completion") {
-    return { enabled: false };
   }
 
   const effort = request.knobs.effort;

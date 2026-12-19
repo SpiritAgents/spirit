@@ -64,13 +64,11 @@ function createMeituanInstance(ctx: ProviderInstanceContext): ProviderInstance {
     chat: {
       async *streamTurn(request) {
         const thinkingType: "enabled" | "disabled" | undefined =
-          request.purpose === "code-completion"
-            ? "disabled"
-            : request.knobs.thinking === true
-              ? "enabled"
-              : request.knobs.thinking === false
-                ? "disabled"
-                : undefined;
+          request.knobs.thinking === true
+            ? "enabled"
+            : request.knobs.thinking === false
+              ? "disabled"
+              : undefined;
 
         if (!thinkingType) {
           yield* baseChatPreset.chat.streamTurn(request);

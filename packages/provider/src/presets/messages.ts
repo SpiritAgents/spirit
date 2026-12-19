@@ -260,10 +260,6 @@ export function resolveMessagesThinkingOption(
     return { type: "disabled" };
   };
 
-  if (request.purpose === "code-completion") {
-    return resolveOffThinking();
-  }
-
   if (request.knobs.thinking === true) {
     const branchThinking = readThinkingFromKnowledgeBranch(thinkingSwitch?.on);
     if (branchThinking) {
@@ -326,7 +322,7 @@ export function createMessagesPreset(
       anthropicOpts.thinking = thinking;
     }
 
-    if (request.purpose !== "code-completion" && request.knobs.effort !== undefined) {
+    if (request.knobs.effort !== undefined) {
       anthropicOpts.effort = request.knobs.effort;
     }
 
@@ -374,8 +370,9 @@ export function createMessagesPreset(
         },
       });
 
-      const shouldCache = usePromptCaching && request.purpose !== "code-completion";
-      const messages = shouldCache ? applyAnthropicPromptCacheMarkers(rawMessages) : rawMessages;
+      const messages = usePromptCaching
+        ? applyAnthropicPromptCacheMarkers(rawMessages)
+        : rawMessages;
 
       const providerOptions = resolveProviderOptions(request);
       const extraTools = options.buildExtraTools?.(request);
@@ -386,7 +383,7 @@ export function createMessagesPreset(
         model,
         messages,
         ...(extraTools ? { extraTools } : {}),
-        ...(shouldCache
+        ...(usePromptCaching
           ? {
               lastToolProviderOptions: {
                 anthropic: { cacheControl: ANTHROPIC_EPHEMERAL_CACHE_CONTROL },

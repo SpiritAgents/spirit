@@ -259,7 +259,7 @@ describe("xai provider extension", () => {
     assert.equal(responseBodies[1]?.service_tier, "priority");
   });
 
-  it("lists dynamic SpaceXSI metadata over loopback, forwards xhigh, and guards code-completion effort", async () => {
+  it("lists dynamic SpaceXSI metadata over loopback and forwards xhigh", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       const rawBody = await readBody(req);
@@ -343,7 +343,6 @@ describe("xai provider extension", () => {
       listed.map((model) => model.name),
       ["grok-4.3", "grok-4.6", "grok-imagine-image-2.0"],
     );
-    const grok43 = listed[0]!;
     const grok46 = listed[1]!;
     const grokImage = listed[2]!;
     assert.deepEqual(grokImage.capabilities, ["imageGeneration"]);
@@ -376,31 +375,5 @@ describe("xai provider extension", () => {
       assert.notEqual(event.type, "error");
     }
     assert.deepEqual(responseBodies[0]?.reasoning, { effort: "xhigh" });
-
-    for await (const event of instance.chat!.streamTurn({
-      purpose: "code-completion",
-      model: { name: grok43.name, profile: { ...grok43, source: "catalog" } },
-      knobs: {},
-      system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "Complete" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      assert.notEqual(event.type, "error");
-    }
-    assert.deepEqual(responseBodies[1]?.reasoning, { effort: "none" });
-
-    for await (const event of instance.chat!.streamTurn({
-      purpose: "code-completion",
-      model: { name: grok46.name, profile: { ...grok46, source: "catalog" } },
-      knobs: {},
-      system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "Complete" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      assert.notEqual(event.type, "error");
-    }
-    assert.equal(responseBodies[2]?.reasoning, undefined);
   });
 });

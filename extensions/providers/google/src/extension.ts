@@ -54,9 +54,8 @@ export function resolveGoogleServiceTier(
 }
 
 /**
- * Selects the lowest thinking effort permitted for a Gemini model on `code-completion` /
- * thinking-off turns so models that reject `minimal` (Gemini 3+ Pro, 3.7/3.8 Flash, Gemini 4) or
- * `thinkingBudget: 0` (Gemini 2.5 Pro) never fail with HTTP 400.
+ * Some Gemini models reject a zero budget or minimal thinking level. When thinking is off,
+ * use the lowest effort the model accepts.
  */
 export function resolveLowestAllowedGeminiEffort(
   modelName: string,
@@ -250,13 +249,11 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     buildProviderOptions: (request) => {
       const effectiveEffort =
-        request.purpose === "code-completion"
-          ? resolveLowestAllowedGeminiEffort(request.model.name, request.model.profile)
-          : request.knobs.effort !== undefined
-            ? request.knobs.effort
-            : request.knobs.thinking === false
-              ? resolveLowestAllowedGeminiEffort(request.model.name, request.model.profile)
-              : undefined;
+        request.knobs.effort !== undefined
+          ? request.knobs.effort
+          : request.knobs.thinking === false
+            ? resolveLowestAllowedGeminiEffort(request.model.name, request.model.profile)
+            : undefined;
       const thinkingConfig = buildGeminiThinkingConfigForEffort(
         request.model.name,
         effectiveEffort,
