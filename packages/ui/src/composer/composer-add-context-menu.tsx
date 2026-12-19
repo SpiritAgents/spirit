@@ -13,10 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip.js";
 import {
   DESKTOP_COMPOSER_GHOST_HOVER,
-  DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
-  DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
-  DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
   instantHoverMotionClass,
 } from "../chrome.js";
 import { FONT_WEIGHT_MEDIUM } from "../typography.js";
@@ -32,6 +29,8 @@ type ComposerAddContextMenuProps = {
 };
 
 type PendingAddContextAction = "files" | "mentions" | "commands";
+
+const menuItemClassName = "gap-2 py-[5px] text-start";
 
 function SlashBadge() {
   return (
@@ -129,18 +128,12 @@ export function ComposerAddContextMenu({
         }}
         className={cn(
           "flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
-          DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_LIST_LIST_PADDING,
         )}
       >
         <DropdownMenuItem
           disabled={!canPickLocalFile}
-          className={cn(
-            "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
-            DESKTOP_OVERLAY_LIST_ITEM,
-            "text-popover-foreground",
-          )}
+          className={menuItemClassName}
           onSelect={() => {
             pendingActionRef.current = "files";
           }}
@@ -149,11 +142,7 @@ export function ComposerAddContextMenu({
           <span className="min-w-0 flex-1 truncate">{labels.files}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          className={cn(
-            "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
-            DESKTOP_OVERLAY_LIST_ITEM,
-            "text-popover-foreground",
-          )}
+          className={menuItemClassName}
           onSelect={() => {
             pendingActionRef.current = "mentions";
           }}
@@ -162,11 +151,7 @@ export function ComposerAddContextMenu({
           <span className="min-w-0 flex-1 truncate">{labels.mentions}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          className={cn(
-            "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
-            DESKTOP_OVERLAY_LIST_ITEM,
-            "text-popover-foreground",
-          )}
+          className={menuItemClassName}
           onSelect={() => {
             pendingActionRef.current = "commands";
           }}
