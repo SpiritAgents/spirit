@@ -608,4 +608,227 @@ describe("Desktop native translucent backdrop detection", () => {
     expect(hasNativeTranslucentBackdrop(shadowLabelOpaque)).toBe(false);
     expect(hasNativeTranslucentBackdrop(shadowLabelTranslucent)).toBe(true);
   });
+
+  it("scopes observer syncs to dirty subtrees, reuses ancestor opacity cache on childList inserts, and skips data-spirit-no-plus-lighter subtrees", async () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    document.documentElement.className = `dark ${DESKTOP_NATIVE_CLASS} ${DESKTOP_TRANSLUCENCY_CLASS}`;
+    document.documentElement.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    document.body.style.backgroundColor = "rgba(0, 0, 0, 0)";
+
+    const untouchedBranch = document.createElement("div");
+    untouchedBranch.style.backgroundColor = "rgba(0, 0, 0, 0.45)";
+    const untouchedLabel = document.createElement("span");
+    untouchedLabel.className = "text-muted-foreground";
+    untouchedBranch.appendChild(untouchedLabel);
+
+    const activeBranch = document.createElement("div");
+    activeBranch.style.backgroundColor = "rgba(0, 0, 0, 0.45)";
+
+    const noBlendContainer = document.createElement("div");
+    noBlendContainer.setAttribute("data-spirit-no-plus-lighter", "");
+    const noBlendChild = document.createElement("span");
+    noBlendChild.className = "text-muted-foreground";
+    noBlendContainer.appendChild(noBlendChild);
+
+    document.body.append(untouchedBranch, activeBranch, noBlendContainer);
+
+    const stop = observeNativeTranslucentBackdrop(document);
+    expect(untouchedLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(noBlendChild.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+
+    const origGetComputedStyle = window.getComputedStyle.bind(window);
+    const inspectedElements: Element[] = [];
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      inspectedElements.push(el);
+      return origGetComputedStyle(el, pseudo);
+    });
+
+    // Appending a leaf token span without translucent classes should schedule zero rAFs.
+    const tokenSpan = document.createElement("span");
+    tokenSpan.className = "shiki-token";
+    activeBranch.appendChild(tokenSpan);
+    await Promise.resolve();
+    expect(rafSpy).toHaveBeenCalledTimes(0);
+
+    // Appending inside data-spirit-no-plus-lighter should schedule zero rAFs and leave children unmarked.
+    const extraNoBlend = document.createElement("span");
+    extraNoBlend.className = "text-muted-foreground";
+    noBlendContainer.appendChild(extraNoBlend);
+    await Promise.resolve();
+    expect(rafSpy).toHaveBeenCalledTimes(0);
+    expect(extraNoBlend.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+
+    // Appending a translucent label in activeBranch only inspects activeBranch, never untouchedBranch.
+    const dynamicLabel1 = document.createElement("span");
+    dynamicLabel1.className = "text-muted-foreground";
+    activeBranch.appendChild(dynamicLabel1);
+    await Promise.resolve();
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    while (rafCallbacks.length > 0) {
+      rafCallbacks.shift()!(16);
+    }
+    expect(dynamicLabel1.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(inspectedElements).not.toContain(untouchedBranch);
+    expect(inspectedElements).not.toContain(untouchedLabel);
+
+    // Second childList insert under the same ancestors hits observerOpaqueCache for activeBranch/body/html.
+    inspectedElements.length = 0;
+    const dynamicLabel2 = document.createElement("span");
+    dynamicLabel2.className = "text-chrome-secondary-label/80";
+    activeBranch.appendChild(dynamicLabel2);
+    await Promise.resolve();
+    while (rafCallbacks.length > 0) {
+      rafCallbacks.shift()!(32);
+    }
+    expect(dynamicLabel2.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(inspectedElements).toEqual([dynamicLabel2]);
+
+    // Toggling data-spirit-no-plus-lighter off on the container classifies its descendants,
+    // and toggling it back on clears them.
+    noBlendContainer.removeAttribute("data-spirit-no-plus-lighter");
+    await Promise.resolve();
+    while (rafCallbacks.length > 0) {
+      rafCallbacks.shift()!(48);
+    }
+    expect(noBlendChild.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(extraNoBlend.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+
+    noBlendContainer.setAttribute("data-spirit-no-plus-lighter", "");
+    await Promise.resolve();
+    while (rafCallbacks.length > 0) {
+      rafCallbacks.shift()!(64);
+    }
+    expect(noBlendChild.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+    expect(extraNoBlend.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+
+    // Theme toggle off clears all attributes; toggling back to dark reclassifies all valid labels.
+    document.documentElement.classList.remove("dark");
+    await Promise.resolve();
+    expect(untouchedLabel.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+    expect(dynamicLabel1.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+
+    document.documentElement.classList.add("dark");
+    await Promise.resolve();
+    expect(untouchedLabel.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(dynamicLabel1.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+    expect(noBlendChild.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe(false);
+
+    stop();
+  });
+
+  it("matches translucent-text candidate classes identically to TRANSLUCENT_TEXT_BLEND_SELECTOR", () => {
+    document.documentElement.className = `dark ${DESKTOP_NATIVE_CLASS} ${DESKTOP_TRANSLUCENCY_CLASS}`;
+    document.documentElement.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    document.body.style.backgroundColor = "rgba(0, 0, 0, 0)";
+
+    const cases: Array<[string, boolean]> = [
+      ["text-muted-foreground", true],
+      ["flex\ttext-foreground-subtle\nitems-center", true],
+      ["text-chrome-secondary-label/75", true],
+      ["foo dark:text-muted-foreground/60 bar", true],
+      ["dark:text-foreground-subtle/50", true],
+      ["placeholder:text-muted-foreground", true],
+      ["text-site-muted", true],
+      ["text-translucent-blend", true],
+      ["text-muted-foreground-extra", false],
+      ["my-text-muted-foreground", false],
+      ["text-foreground", false],
+      ["bg-card text-muted-foreground", false],
+    ];
+
+    for (const [className, expectedMarked] of cases) {
+      const el = document.createElement("span");
+      el.className = className;
+      document.body.appendChild(el);
+      syncNativeTranslucentBackdrop(el);
+      expect(el.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR), className).toBe(expectedMarked);
+      el.remove();
+    }
+  });
+
+  it("invalidates cached ancestor opacity on DOM re-parenting and wrapped <style> insertions", async () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    document.documentElement.className = `dark ${DESKTOP_NATIVE_CLASS} ${DESKTOP_TRANSLUCENCY_CLASS}`;
+    document.documentElement.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    document.body.style.backgroundColor = "rgba(0, 0, 0, 0)";
+
+    const translucentHost = document.createElement("div");
+    translucentHost.style.backgroundColor = "rgba(0, 0, 0, 0.45)";
+    const opaqueHost = document.createElement("div");
+    opaqueHost.className = "opaque-scope";
+    opaqueHost.style.backgroundColor = "rgba(0, 0, 0, 0)";
+
+    const card = document.createElement("div");
+    card.className = "scoped-card";
+    const initialChild = document.createElement("span");
+    initialChild.className = "text-muted-foreground";
+    card.appendChild(initialChild);
+    translucentHost.appendChild(card);
+
+    const styleEl = document.createElement("style");
+    styleEl.textContent = ".opaque-scope .scoped-card { background-color: rgb(10, 10, 10); }";
+    document.head.appendChild(styleEl);
+    document.body.append(translucentHost, opaqueHost);
+
+    const stop = observeNativeTranslucentBackdrop(document);
+    try {
+      expect(initialChild.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+
+      // Remove child and re-parent cached `card` into `opaqueHost` (where its computed bg becomes opaque).
+      initialChild.remove();
+      opaqueHost.appendChild(card);
+      await Promise.resolve();
+      while (rafCallbacks.length > 0) {
+        rafCallbacks.shift()!(16);
+      }
+
+      // A newly appended translucent label inside the re-parented card must see the fresh opaque backdrop.
+      const movedChild = document.createElement("span");
+      movedChild.className = "text-muted-foreground";
+      card.appendChild(movedChild);
+      await Promise.resolve();
+      while (rafCallbacks.length > 0) {
+        rafCallbacks.shift()!(32);
+      }
+      expect(movedChild.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("false");
+
+      // Inserting a wrapper containing a nested <style> triggers full resync.
+      const standalone = document.createElement("span");
+      standalone.className = "text-muted-foreground";
+      translucentHost.appendChild(standalone);
+      await Promise.resolve();
+      while (rafCallbacks.length > 0) {
+        rafCallbacks.shift()!(48);
+      }
+      expect(standalone.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("true");
+
+      const wrapper = document.createElement("div");
+      const nestedStyle = document.createElement("style");
+      nestedStyle.textContent = ".translucent-now-opaque { background-color: rgb(15, 15, 15); }";
+      wrapper.appendChild(nestedStyle);
+      translucentHost.className = "translucent-now-opaque";
+      translucentHost.style.backgroundColor = "";
+      document.body.appendChild(wrapper);
+      await Promise.resolve();
+      while (rafCallbacks.length > 0) {
+        rafCallbacks.shift()!(64);
+      }
+      expect(standalone.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)).toBe("false");
+    } finally {
+      stop();
+      styleEl.remove();
+    }
+  });
 });
