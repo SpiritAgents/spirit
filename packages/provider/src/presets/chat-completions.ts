@@ -10,7 +10,11 @@ import type {
 } from "../contract.js";
 import type { JsonObject } from "../types.js";
 import { normalizePromptCacheKey } from "./shared/prompt-cache.js";
-import { generateAiSdkJsonSchema, streamAiSdkTurn } from "./shared/stream-bridge.js";
+import {
+  generateAiSdkJsonSchema,
+  serializePresetHeadersKey,
+  streamAiSdkTurn,
+} from "./shared/stream-bridge.js";
 
 export interface ChatCompletionsPresetOptions {
   baseUrl: string;
@@ -139,22 +143,54 @@ export function createChatCompletionsPreset(
 } {
   const providerName = options.name ?? "openai-compatible";
   const effectiveFetch = options.fetch ?? ctx.fetch;
+  let cachedClient:
+    | {
+        baseUrl: string;
+        apiKey: string | undefined;
+        fetch: typeof globalThis.fetch;
+        headersKey: string;
+        includeUsage: boolean;
+        supportsStructuredOutputs: boolean;
+        client: ReturnType<typeof createOpenAICompatible>;
+      }
+    | undefined;
 
   const resolveModel = async (modelName: string): Promise<LanguageModel> => {
     const apiKey = await resolveApiKey(options.apiKey);
     if (options.createModel) {
       return options.createModel({ modelName, apiKey, fetch: effectiveFetch });
     }
-    const client = createOpenAICompatible({
-      name: providerName,
-      baseURL: options.baseUrl,
-      ...(apiKey !== undefined ? { apiKey } : {}),
-      ...(options.headers ? { headers: options.headers } : {}),
-      includeUsage: options.includeUsage ?? true,
-      supportsStructuredOutputs: options.supportsStructuredOutputs ?? true,
-      fetch: effectiveFetch,
-    });
-    return client.chatModel(modelName);
+    const headersKey = serializePresetHeadersKey(options.headers);
+    const includeUsage = options.includeUsage ?? true;
+    const supportsStructuredOutputs = options.supportsStructuredOutputs ?? true;
+    if (
+      !cachedClient ||
+      cachedClient.baseUrl !== options.baseUrl ||
+      cachedClient.apiKey !== apiKey ||
+      cachedClient.fetch !== effectiveFetch ||
+      cachedClient.headersKey !== headersKey ||
+      cachedClient.includeUsage !== includeUsage ||
+      cachedClient.supportsStructuredOutputs !== supportsStructuredOutputs
+    ) {
+      cachedClient = {
+        baseUrl: options.baseUrl,
+        apiKey,
+        fetch: effectiveFetch,
+        headersKey,
+        includeUsage,
+        supportsStructuredOutputs,
+        client: createOpenAICompatible({
+          name: providerName,
+          baseURL: options.baseUrl,
+          ...(apiKey !== undefined ? { apiKey } : {}),
+          ...(options.headers ? { headers: { ...options.headers } } : {}),
+          includeUsage,
+          supportsStructuredOutputs,
+          fetch: effectiveFetch,
+        }),
+      };
+    }
+    return cachedClient.client.chatModel(modelName);
   };
 
   const resolveProviderOptions = (

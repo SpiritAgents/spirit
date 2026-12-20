@@ -935,4 +935,135 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
       },
     ]);
   });
+
+  it("invalidates cached AI SDK clients across all presets when API keys or headers rotate", async () => {
+    const ctx = createTestContext();
+    const readHeader = (headers: HeadersInit | undefined, name: string): string | undefined => {
+      if (!headers) return undefined;
+      if (headers instanceof Headers) return headers.get(name) ?? undefined;
+      if (Array.isArray(headers)) {
+        const hit = headers.find(([k]) => k.toLowerCase() === name.toLowerCase());
+        return hit?.[1];
+      }
+      const entry = Object.entries(headers).find(([k]) => k.toLowerCase() === name.toLowerCase());
+      return entry?.[1];
+    };
+
+    const sseChat = [
+      `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "demo-1", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: null }] })}\n\n`,
+      `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "demo-1", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
+      "data: [DONE]\n\n",
+    ].join("");
+
+    const sseMessages = [
+      `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "demo-msg", stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } })}\n\n`,
+      `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`,
+      `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } })}\n\n`,
+      `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`,
+      `event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } })}\n\n`,
+      `event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`,
+    ].join("");
+
+    const sseResponses = [
+      `event: response.created\ndata: ${JSON.stringify({ type: "response.created", response: { id: "resp_1", created_at: 1, model: "demo-resp", status: "in_progress" } })}\n\n`,
+      `event: response.output_item.added\ndata: ${JSON.stringify({ type: "response.output_item.added", output_index: 0, item: { id: "msg_1", type: "message", role: "assistant", status: "in_progress", content: [] } })}\n\n`,
+      `event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", item_id: "msg_1", output_index: 0, content_index: 0, delta: "ok" })}\n\n`,
+      `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { id: "resp_1", status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } })}\n\n`,
+    ].join("");
+
+    let currentKey = "key-v1";
+    const headersObj: Record<string, string> = { "x-custom": "h1" };
+    const seenChatAuth: Array<string | undefined> = [];
+    const seenChatCustom: Array<string | undefined> = [];
+    const seenMsgKey: Array<string | undefined> = [];
+    const seenRespAuth: Array<string | undefined> = [];
+    const seenRespFetchTag: string[] = [];
+
+    const chatPreset = createChatCompletionsPreset(ctx, {
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: async () => currentKey,
+      headers: headersObj,
+      fetch: async (_input, init) => {
+        seenChatAuth.push(readHeader(init?.headers, "authorization"));
+        seenChatCustom.push(readHeader(init?.headers, "x-custom"));
+        return new Response(sseChat, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+
+    const messagesPreset = createMessagesPreset(ctx, {
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: async () => currentKey,
+      fetch: async (_input, init) => {
+        seenMsgKey.push(readHeader(init?.headers, "x-api-key"));
+        return new Response(sseMessages, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+
+    let fetchSeq = 0;
+    const responsesPreset = createResponsesPreset(ctx, {
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: async () => currentKey,
+      buildFetch: (_req, baseFetch) => {
+        const tag = `fetch-${++fetchSeq}`;
+        return async (input, init) => {
+          seenRespFetchTag.push(tag);
+          return baseFetch(input, init);
+        };
+      },
+      fetch: async (_input, init) => {
+        seenRespAuth.push(readHeader(init?.headers, "authorization"));
+        return new Response(sseResponses, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+
+    const baseReq = {
+      purpose: "agent" as const,
+      knobs: {},
+      system: ["sys"],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    };
+
+    await drainEvents(
+      chatPreset.chat.streamTurn({ ...baseReq, model: { name: "demo-1", profile: undefined } }),
+    );
+    await drainEvents(
+      messagesPreset.chat.streamTurn({
+        ...baseReq,
+        model: { name: "demo-msg", profile: undefined },
+      }),
+    );
+    await drainEvents(
+      responsesPreset.chat.streamTurn({
+        ...baseReq,
+        model: { name: "demo-resp", profile: undefined },
+      }),
+    );
+
+    currentKey = "key-v2";
+    headersObj["x-custom"] = "h2";
+
+    await drainEvents(
+      chatPreset.chat.streamTurn({ ...baseReq, model: { name: "demo-1", profile: undefined } }),
+    );
+    await drainEvents(
+      messagesPreset.chat.streamTurn({
+        ...baseReq,
+        model: { name: "demo-msg", profile: undefined },
+      }),
+    );
+    await drainEvents(
+      responsesPreset.chat.streamTurn({
+        ...baseReq,
+        model: { name: "demo-resp", profile: undefined },
+      }),
+    );
+
+    expect(seenChatAuth).toEqual(["Bearer key-v1", "Bearer key-v2"]);
+    expect(seenChatCustom).toEqual(["h1", "h2"]);
+    expect(seenMsgKey).toEqual(["key-v1", "key-v2"]);
+    expect(seenRespAuth).toEqual(["Bearer key-v1", "Bearer key-v2"]);
+    expect(seenRespFetchTag).toEqual(["fetch-1", "fetch-2"]);
+  });
 });

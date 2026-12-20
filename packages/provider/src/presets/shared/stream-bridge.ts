@@ -128,6 +128,107 @@ export function normalizeAiSdkUsage(usage: unknown): ProviderUsage {
   };
 }
 
+/** Deterministic cache key for static preset headers; empty string when unset or empty. */
+export function serializePresetHeadersKey(headers: Record<string, string> | undefined): string {
+  if (!headers) {
+    return "";
+  }
+  const keys = Object.keys(headers);
+  if (keys.length === 0) {
+    return "";
+  }
+  if (keys.length === 1) {
+    const key = keys[0]!;
+    return `${JSON.stringify(key)}:${JSON.stringify(headers[key] ?? "")}`;
+  }
+  keys.sort();
+  let out = "";
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    if (i > 0) {
+      out += ",";
+    }
+    out += `${JSON.stringify(key)}:${JSON.stringify(headers[key] ?? "")}`;
+  }
+  return out;
+}
+
+interface CachedSingleAiSdkTool {
+  readonly description: string;
+  readonly inputSchema: ProviderToolDefinition["inputSchema"];
+  readonly baseTool: ToolSet[string];
+  frozenLastOptsRef?: Record<string, Record<string, unknown>> | undefined;
+  lastOptionsKey?: string;
+  withLastOptionsTool?: ToolSet[string];
+}
+
+// Key by individual ProviderToolDefinition rather than the outer tools array because
+// ProviderContractLlmTransport passes shallow `[...tools]` copies on every turn while
+// HostToolExecutor reuses stable ProviderToolDefinition object references.
+const AI_SDK_TOOL_CACHE = new WeakMap<ProviderToolDefinition, CachedSingleAiSdkTool>();
+
+function buildSingleAiSdkTool(
+  def: ProviderToolDefinition,
+  providerOptions?: Record<string, Record<string, unknown>>,
+): ToolSet[string] {
+  return tool({
+    description: def.description,
+    inputSchema: jsonSchema(def.inputSchema as Parameters<typeof jsonSchema>[0]),
+    ...(providerOptions
+      ? {
+          providerOptions: providerOptions as NonNullable<
+            Parameters<typeof tool>[0]["providerOptions"]
+          >,
+        }
+      : {}),
+  });
+}
+
+function getOrBuildCachedSingleTool(def: ProviderToolDefinition): CachedSingleAiSdkTool {
+  const existing = AI_SDK_TOOL_CACHE.get(def);
+  if (
+    existing &&
+    existing.description === def.description &&
+    existing.inputSchema === def.inputSchema
+  ) {
+    return existing;
+  }
+  const entry: CachedSingleAiSdkTool = {
+    description: def.description,
+    inputSchema: def.inputSchema,
+    baseTool: buildSingleAiSdkTool(def),
+  };
+  AI_SDK_TOOL_CACHE.set(def, entry);
+  return entry;
+}
+
+function getOrBuildToolWithLastOptions(
+  def: ProviderToolDefinition,
+  cached: CachedSingleAiSdkTool,
+  lastOpts: Record<string, Record<string, unknown>>,
+): ToolSet[string] {
+  const isFrozenRef = Object.isFrozen(lastOpts);
+  if (
+    isFrozenRef &&
+    cached.frozenLastOptsRef === lastOpts &&
+    cached.withLastOptionsTool !== undefined
+  ) {
+    return cached.withLastOptionsTool;
+  }
+  const optsKey = JSON.stringify(lastOpts);
+  if (cached.lastOptionsKey === optsKey && cached.withLastOptionsTool !== undefined) {
+    if (isFrozenRef) {
+      cached.frozenLastOptsRef = lastOpts;
+    }
+    return cached.withLastOptionsTool;
+  }
+  const compiled = buildSingleAiSdkTool(def, isFrozenRef ? lastOpts : structuredClone(lastOpts));
+  cached.lastOptionsKey = optsKey;
+  cached.withLastOptionsTool = compiled;
+  cached.frozenLastOptsRef = isFrozenRef ? lastOpts : undefined;
+  return compiled;
+}
+
 /** Converts neutral `ProviderToolDefinition[]` to an AI SDK `ToolSet` without renaming tools. */
 export function buildAiSdkTools(
   tools: readonly ProviderToolDefinition[],
@@ -136,23 +237,23 @@ export function buildAiSdkTools(
     lastToolProviderOptions?: Record<string, Record<string, unknown>>;
   },
 ): ToolSet | undefined {
-  const result: ToolSet = { ...extraTools };
+  const hasExtraTools = extraTools !== undefined && Object.keys(extraTools).length > 0;
+  if (tools.length === 0) {
+    return hasExtraTools ? { ...extraTools } : undefined;
+  }
+
+  const result: ToolSet = hasExtraTools ? { ...extraTools } : {};
+  const lastOpts = options?.lastToolProviderOptions;
+  const lastIndex = tools.length - 1;
   for (let index = 0; index < tools.length; index += 1) {
     const def = tools[index]!;
-    const isLast = index === tools.length - 1;
-    result[def.name] = tool({
-      description: def.description,
-      inputSchema: jsonSchema(def.inputSchema as Parameters<typeof jsonSchema>[0]),
-      ...(isLast && options?.lastToolProviderOptions
-        ? {
-            providerOptions: options.lastToolProviderOptions as NonNullable<
-              Parameters<typeof tool>[0]["providerOptions"]
-            >,
-          }
-        : {}),
-    });
+    const cached = getOrBuildCachedSingleTool(def);
+    result[def.name] =
+      index === lastIndex && lastOpts
+        ? getOrBuildToolWithLastOptions(def, cached, lastOpts)
+        : cached.baseTool;
   }
-  return Object.keys(result).length > 0 ? result : undefined;
+  return result;
 }
 
 export interface ExtractProviderStateInput {

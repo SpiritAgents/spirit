@@ -622,4 +622,189 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
     );
     expect(finish?.result.assistant.toolCalls).toBeUndefined();
   });
+
+  it("memoizes buildAiSdkTools across shallow array copies while guarding mutations and option variants", () => {
+    const tools = [
+      {
+        name: "alpha",
+        description: "Alpha tool",
+        inputSchema: { type: "object", properties: { a: { type: "string" } } },
+      },
+      {
+        name: "beta",
+        description: "Beta tool",
+        inputSchema: { type: "object", properties: { b: { type: "number" } } },
+      },
+    ];
+
+    const first = buildAiSdkTools(tools);
+    // Production ProviderContractLlmTransport passes shallow `[...tools]` copies per turn
+    const second = buildAiSdkTools([...tools]);
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(first).not.toBe(second);
+    expect(first?.alpha).toBe(second?.alpha);
+    expect(first?.beta).toBe(second?.beta);
+
+    // Mutating returned ToolSet or replacing an element in-place does not poison lookups
+    delete first!.alpha;
+    const third = buildAiSdkTools(tools);
+    expect(third?.alpha).toBe(second?.alpha);
+
+    const updatedAlpha = { ...tools[0]!, description: "Updated alpha" };
+    tools[0] = updatedAlpha;
+    const afterElementReplace = buildAiSdkTools(tools);
+    expect(afterElementReplace?.alpha).not.toBe(second?.alpha);
+    expect(afterElementReplace?.beta).toBe(second?.beta);
+
+    // Mutable lastToolProviderOptions object must not alias stale cached options after mutation
+    const opts1: Record<string, Record<string, unknown>> = { ns: { cache: "ephemeral" } };
+    const opts2: Record<string, Record<string, unknown>> = { ns: { cache: "ephemeral" } };
+    const withCache1 = buildAiSdkTools(tools, undefined, { lastToolProviderOptions: opts1 });
+    const withCache2 = buildAiSdkTools(tools, undefined, { lastToolProviderOptions: opts2 });
+    expect(withCache1?.beta).toBe(withCache2?.beta);
+    expect(withCache1?.beta).not.toBe(second?.beta);
+
+    opts2.ns = { cache: "ttl-1h" };
+    const withMutatedOpts2 = buildAiSdkTools(tools, undefined, { lastToolProviderOptions: opts2 });
+    expect(withMutatedOpts2?.beta).not.toBe(withCache2?.beta);
+  });
+
+  it("suppresses unhandled rejections from launched media reads when a later message hook throws synchronously", async () => {
+    let unhandled: unknown;
+    const onUnhandled = (reason: unknown) => {
+      unhandled = reason;
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const assets = {
+        async read() {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          throw new Error("delayed asset failure");
+        },
+        async save() {
+          throw new Error("unused");
+        },
+      };
+
+      await expect(
+        providerMessagesToAiSdkMessages({
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "image", asset: { id: "img-fail", mimeType: "image/png", byteLength: 10 } },
+              ],
+            },
+            { role: "system", content: "mid-conversation trigger" },
+          ],
+          assets,
+          mapMidConversationSystemMessage() {
+            throw new Error("sync hook boom");
+          },
+        }),
+      ).rejects.toThrow("sync hook boom");
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(unhandled).toBeUndefined();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("parallelizes media reads across user and tool messages while preserving exact message and part ordering", async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const delays: Record<string, number> = {
+      "img-0": 35,
+      "img-1": 5,
+      "img-2": 25,
+      "img-3": 10,
+    };
+
+    const assets = {
+      async read(ref: { id: string; mimeType: string }) {
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, delays[ref.id] ?? 1));
+          return {
+            bytes: new Uint8Array(Buffer.from(`bytes:${ref.id}`, "utf8")),
+            mimeType: ref.mimeType,
+          };
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      async save() {
+        throw new Error("unused");
+      },
+    };
+
+    const converted = await providerMessagesToAiSdkMessages({
+      system: ["sys"],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "first" },
+            { type: "image", asset: { id: "img-0", mimeType: "image/png", byteLength: 10 } },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "image", asset: { id: "img-1", mimeType: "image/png", byteLength: 10 } },
+            { type: "text", text: "second" },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "tc-1",
+              toolName: "capture",
+              output: [
+                { type: "text", text: "before" },
+                { type: "image", asset: { id: "img-2", mimeType: "image/png", byteLength: 10 } },
+                { type: "image", asset: { id: "img-3", mimeType: "image/png", byteLength: 10 } },
+                { type: "text", text: "after" },
+              ],
+            },
+          ],
+        },
+      ],
+      assets,
+    });
+
+    expect(peakInFlight).toBeGreaterThanOrEqual(4);
+    expect(converted.map((m) => m.role)).toEqual(["system", "user", "user", "tool"]);
+
+    const user0 = converted[1]!.content as Array<{
+      type: string;
+      text?: string;
+      image?: Uint8Array;
+    }>;
+    expect(user0[0]?.text).toBe("first");
+    expect(Buffer.from(user0[1]!.image!).toString("utf8")).toBe("bytes:img-0");
+
+    const user1 = converted[2]!.content as Array<{
+      type: string;
+      text?: string;
+      image?: Uint8Array;
+    }>;
+    expect(Buffer.from(user1[0]!.image!).toString("utf8")).toBe("bytes:img-1");
+    expect(user1[1]?.text).toBe("second");
+
+    const toolParts = (
+      converted[3]!.content as Array<{
+        output: { value: Array<{ type: string; text?: string; data?: { data: Uint8Array } }> };
+      }>
+    )[0]!.output.value;
+    expect(toolParts[0]?.text).toBe("before");
+    expect(Buffer.from(toolParts[1]!.data!.data).toString("utf8")).toBe("bytes:img-2");
+    expect(Buffer.from(toolParts[2]!.data!.data).toString("utf8")).toBe("bytes:img-3");
+    expect(toolParts[3]?.text).toBe("after");
+  });
 });

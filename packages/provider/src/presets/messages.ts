@@ -23,7 +23,11 @@ import {
   ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
   applyAnthropicPromptCacheMarkers,
 } from "./shared/prompt-cache.js";
-import { generateAiSdkJsonSchema, streamAiSdkTurn } from "./shared/stream-bridge.js";
+import {
+  generateAiSdkJsonSchema,
+  serializePresetHeadersKey,
+  streamAiSdkTurn,
+} from "./shared/stream-bridge.js";
 
 export interface MessagesPresetOptions {
   baseUrl?: string;
@@ -64,6 +68,11 @@ async function resolveApiKey(
 }
 
 const DEFAULT_THINKING_BUDGET_TOKENS = 10_000;
+const ANTHROPIC_LAST_TOOL_PROVIDER_OPTIONS = Object.freeze({
+  anthropic: Object.freeze({
+    cacheControl: Object.freeze({ ...ANTHROPIC_EPHEMERAL_CACHE_CONTROL }),
+  }),
+});
 
 function jsonSchemaRequestAsTurnRequest(request: ProviderJsonSchemaRequest): ProviderTurnRequest {
   return {
@@ -298,19 +307,43 @@ export function createMessagesPreset(
 } {
   const effectiveFetch = options.fetch ?? ctx.fetch;
   const usePromptCaching = options.promptCaching ?? true;
+  let cachedClient:
+    | {
+        baseUrl: string | undefined;
+        apiKey: string | undefined;
+        fetch: typeof globalThis.fetch;
+        headersKey: string;
+        client: ReturnType<typeof createAnthropic>;
+      }
+    | undefined;
 
   const resolveModel = async (modelName: string): Promise<LanguageModel> => {
     const apiKey = await resolveApiKey(options.apiKey);
     if (options.createModel) {
       return options.createModel({ modelName, apiKey, fetch: effectiveFetch });
     }
-    const client = createAnthropic({
-      ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
-      ...(apiKey !== undefined ? { apiKey } : {}),
-      ...(options.headers ? { headers: options.headers } : {}),
-      fetch: effectiveFetch,
-    });
-    return client(modelName);
+    const headersKey = serializePresetHeadersKey(options.headers);
+    if (
+      !cachedClient ||
+      cachedClient.baseUrl !== options.baseUrl ||
+      cachedClient.apiKey !== apiKey ||
+      cachedClient.fetch !== effectiveFetch ||
+      cachedClient.headersKey !== headersKey
+    ) {
+      cachedClient = {
+        baseUrl: options.baseUrl,
+        apiKey,
+        fetch: effectiveFetch,
+        headersKey,
+        client: createAnthropic({
+          ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
+          ...(apiKey !== undefined ? { apiKey } : {}),
+          ...(options.headers ? { headers: { ...options.headers } } : {}),
+          fetch: effectiveFetch,
+        }),
+      };
+    }
+    return cachedClient.client(modelName);
   };
 
   const resolveProviderOptions = (
@@ -384,11 +417,7 @@ export function createMessagesPreset(
         messages,
         ...(extraTools ? { extraTools } : {}),
         ...(usePromptCaching
-          ? {
-              lastToolProviderOptions: {
-                anthropic: { cacheControl: ANTHROPIC_EPHEMERAL_CACHE_CONTROL },
-              },
-            }
+          ? { lastToolProviderOptions: ANTHROPIC_LAST_TOOL_PROVIDER_OPTIONS }
           : {}),
         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
