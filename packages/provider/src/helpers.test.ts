@@ -5,6 +5,7 @@ import {
   asRecord,
   encodeMultipartFileFormData,
   fetchProviderJson,
+  getLruCacheEntry,
   pollWithBackoff,
   readBaseUrl,
   readBoolean,
@@ -17,6 +18,8 @@ import {
   readPositiveInteger,
   readStringArray,
   requireCredential,
+  runWithBoundedConcurrency,
+  setLruCacheEntry,
   sleepWithAbort,
 } from "./helpers.js";
 
@@ -474,6 +477,63 @@ describe("@spiritagent/provider/helpers", () => {
       for (const bad of [null, {}, "bad", 123]) {
         expect(() => readCatalogArray(bad)).toThrow(ProviderContractError);
       }
+    });
+  });
+
+  describe("LRU cache and bounded concurrency helpers", () => {
+    it("evicts least-recently-used entries and refreshes recency on reads", () => {
+      const cache = new Map<string, number>();
+      expect(getLruCacheEntry(undefined, "a")).toBeUndefined();
+      setLruCacheEntry(cache, "a", 1, 2);
+      setLruCacheEntry(cache, "b", 2, 2);
+      expect(getLruCacheEntry(cache, "a")).toBe(1);
+      setLruCacheEntry(cache, "c", 3, 2);
+      expect([...cache.keys()]).toEqual(["a", "c"]);
+    });
+
+    it("caps in-flight workers and aborts siblings on first error", async () => {
+      let active = 0;
+      let peak = 0;
+      const done: number[] = [];
+      await runWithBoundedConcurrency(
+        [1, 2, 3, 4, 5],
+        2,
+        new AbortController().signal,
+        async (n) => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          done.push(n);
+          active -= 1;
+        },
+      );
+      expect(peak).toBe(2);
+      expect(done.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+
+      let siblingAborted = false;
+      await expect(
+        runWithBoundedConcurrency([0, 1], 2, new AbortController().signal, async (item, signal) => {
+          if (item === 0) {
+            throw new Error("boom");
+          }
+          await new Promise<void>((resolve) => {
+            if (signal.aborted) {
+              siblingAborted = true;
+              resolve();
+              return;
+            }
+            signal.addEventListener(
+              "abort",
+              () => {
+                siblingAborted = true;
+                resolve();
+              },
+              { once: true },
+            );
+          });
+        }),
+      ).rejects.toThrow("boom");
+      expect(siblingAborted).toBe(true);
     });
   });
 });

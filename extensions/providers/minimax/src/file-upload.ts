@@ -10,9 +10,15 @@ import {
   asRecord,
   encodeMultipartFileFormData,
   fetchProviderJson,
+  getLruCacheEntry,
   readFiniteNumber,
   readNonEmptyString,
+  runWithBoundedConcurrency,
+  setLruCacheEntry,
 } from "@spiritagent/provider/helpers";
+
+export const MINIMAX_UPLOAD_CACHE_MAX_ENTRIES = 256;
+const MINIMAX_UPLOAD_CONCURRENCY = 4;
 
 export interface MiniMaxFileUploadOptions {
   uploadUrl: string;
@@ -30,7 +36,7 @@ export async function uploadMiniMaxAsset(
 ): Promise<string> {
   const endpoint = options.uploadUrl.trim();
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
-  const cached = options.cache?.get(cacheKey);
+  const cached = getLruCacheEntry(options.cache, cacheKey);
   if (cached) {
     return cached;
   }
@@ -54,7 +60,10 @@ export async function uploadMiniMaxAsset(
       Authorization: `Bearer ${options.apiKey.trim()}`,
       "Content-Type": `multipart/form-data; boundary=${boundary}`,
     },
-    body: Buffer.from(body),
+    body:
+      body.buffer instanceof ArrayBuffer
+        ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+        : Buffer.from(body),
     signal: options.signal,
     label: "MiniMax file upload",
   });
@@ -72,7 +81,7 @@ export async function uploadMiniMaxAsset(
   }
 
   const uri = `mm_file://${fileId}`;
-  options.cache?.set(cacheKey, uri);
+  setLruCacheEntry(options.cache, cacheKey, uri, MINIMAX_UPLOAD_CACHE_MAX_ENTRIES);
   return uri;
 }
 
@@ -90,40 +99,60 @@ export async function prepareMiniMaxVideoMessages(
   messages: readonly ProviderMessage[],
   options: MiniMaxFileUploadOptions,
 ): Promise<PreparedMiniMaxVideoMessages> {
+  const uniqueAssets = new Map<string, ProviderAssetRef>();
+  for (const message of messages) {
+    if (message.role !== "user") {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === "video" && part.asset && !uniqueAssets.has(part.asset.id)) {
+        uniqueAssets.set(part.asset.id, part.asset);
+      }
+    }
+  }
+
+  const uploadedUris = new Map<string, string>();
+  await runWithBoundedConcurrency(
+    [...uniqueAssets.values()],
+    MINIMAX_UPLOAD_CONCURRENCY,
+    options.signal,
+    async (assetRef, batchSignal) => {
+      const uri = await uploadMiniMaxAsset(assetRef, "video_understanding", {
+        ...options,
+        signal: batchSignal,
+      });
+      uploadedUris.set(assetRef.id, uri);
+    },
+  );
+
   const videoPlaceholders = new Map<string, string>();
   const nonce = randomBytes(8).toString("hex");
   let nextIndex = 0;
 
-  const out: ProviderMessage[] = [];
-  for (const message of messages) {
+  const out = messages.map((message) => {
     if (message.role !== "user") {
-      out.push(message);
-      continue;
+      return message;
     }
-    const nextParts = await Promise.all(
-      message.content.map(async (part) => {
-        if (part.type !== "video") {
-          return part;
-        }
-        const url = part.asset
-          ? await uploadMiniMaxAsset(part.asset, "video_understanding", options)
-          : part.url?.trim();
-        if (!url) {
-          return part;
-        }
-        const placeholder = `__SPIRIT_MINIMAX_VIDEO_${nonce}_${nextIndex++}__`;
-        videoPlaceholders.set(placeholder, url);
-        return {
-          type: "text" as const,
-          text: placeholder,
-        };
-      }),
-    );
-    out.push({
-      role: "user",
-      content: nextParts,
+    const nextParts = message.content.map((part) => {
+      if (part.type !== "video") {
+        return part;
+      }
+      const url = part.asset ? uploadedUris.get(part.asset.id) : part.url?.trim();
+      if (!url) {
+        return part;
+      }
+      const placeholder = `${MINIMAX_VIDEO_PLACEHOLDER_PREFIX}${nonce}_${nextIndex++}__`;
+      videoPlaceholders.set(placeholder, url);
+      return {
+        type: "text" as const,
+        text: placeholder,
+      };
     });
-  }
+    return {
+      role: "user" as const,
+      content: nextParts,
+    };
+  });
   return { messages: out, videoPlaceholders };
 }
 

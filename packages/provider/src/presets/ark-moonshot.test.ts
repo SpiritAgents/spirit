@@ -340,4 +340,65 @@ describe("@spiritagent/provider/presets/moonshot-files", () => {
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
   });
+
+  it("parallelizes multi-message video uploads with bounded concurrency and preserves order", async () => {
+    const { assets, store } = createTestAssets();
+    for (let i = 0; i < 6; i += 1) {
+      store.set(`v-${i}`, {
+        bytes: new Uint8Array([i]),
+        mimeType: "video/mp4",
+        filename: `v-${i}.mp4`,
+      });
+    }
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let uploadCalls = 0;
+    const mockFetch: typeof globalThis.fetch = async (_input, init) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      uploadCalls += 1;
+      const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+      const m = /filename="v-(\d+)\.mp4"/u.exec(bodyStr);
+      const idx = Number(m?.[1] ?? 0);
+      await new Promise((r) => setTimeout(r, (6 - idx) * 4));
+      inFlight -= 1;
+      return new Response(JSON.stringify({ id: `ms_id_${idx}` }), { status: 200 });
+    };
+
+    const messages = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        role: "user" as const,
+        content: [{ type: "video" as const, asset: { id: `v-${i}` } }],
+      })),
+      {
+        role: "user" as const,
+        content: [{ type: "video" as const, asset: { id: "v-2" } }],
+      },
+    ];
+
+    const rewritten = await rewriteMoonshotVideoAssets(messages, {
+      baseUrl: "https://files.example.invalid/v1",
+      apiKey: "ms-key",
+      fetch: mockFetch,
+      assets,
+      signal: new AbortController().signal,
+      cache: new Map(),
+      mimeTypeCache: new Map(),
+    });
+
+    expect(uploadCalls).toBe(6);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    for (let i = 0; i < 6; i += 1) {
+      expect(rewritten[i]).toEqual({
+        role: "user",
+        content: [{ type: "video", url: `ms://ms_id_${i}`, mimeType: "video/mp4" }],
+      });
+    }
+    expect(rewritten[6]).toEqual({
+      role: "user",
+      content: [{ type: "video", url: "ms://ms_id_2", mimeType: "video/mp4" }],
+    });
+  });
 });

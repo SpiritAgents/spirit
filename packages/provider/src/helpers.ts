@@ -441,3 +441,97 @@ export function encodeMultipartFileFormData(input: MultipartFileFormDataInput): 
   }
   return merged;
 }
+
+/** Reads `key` from a bounded `Map` cache and refreshes its recency on hit. */
+export function getLruCacheEntry<K, V>(cache: Map<K, V> | undefined, key: K): V | undefined {
+  if (!cache) {
+    return undefined;
+  }
+  const value = cache.get(key);
+  if (value !== undefined) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+/** Inserts or updates `key` in a bounded `Map` cache, evicting oldest entries above `maxEntries`. */
+export function setLruCacheEntry<K, V>(
+  cache: Map<K, V> | undefined,
+  key: K,
+  value: V,
+  maxEntries: number,
+): void {
+  if (!cache || maxEntries <= 0) {
+    return;
+  }
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    cache.delete(oldest);
+  }
+}
+
+/**
+ * Runs `worker` across `items` with at most `concurrency` active tasks, aborting sibling workers
+ * via a linked `AbortSignal` on the first failure or outer abort.
+ */
+export async function runWithBoundedConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  signal: AbortSignal,
+  worker: (item: T, batchSignal: AbortSignal) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  const batchController = new AbortController();
+  const onOuterAbort = () => {
+    batchController.abort(signal.reason);
+  };
+  if (signal.aborted) {
+    batchController.abort(signal.reason);
+  } else {
+    signal.addEventListener("abort", onOuterAbort, { once: true });
+  }
+
+  let nextIndex = 0;
+  let hasError = false;
+  let firstError: unknown;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+
+  const runWorker = async () => {
+    while (!hasError) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      if (idx >= items.length) {
+        return;
+      }
+      try {
+        await worker(items[idx]!, batchController.signal);
+      } catch (error) {
+        if (!hasError) {
+          hasError = true;
+          firstError = error;
+          batchController.abort(error);
+        }
+        return;
+      }
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  } finally {
+    signal.removeEventListener("abort", onOuterAbort);
+  }
+  if (hasError) {
+    throw firstError;
+  }
+}

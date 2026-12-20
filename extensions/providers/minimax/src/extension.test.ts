@@ -6,7 +6,11 @@ import type { ProviderStreamEvent } from "@spiritagent/provider";
 
 import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { activate, MINIMAX_PROVIDER_ID } from "./extension.js";
-import { uploadMiniMaxAsset } from "./file-upload.js";
+import {
+  MINIMAX_UPLOAD_CACHE_MAX_ENTRIES,
+  prepareMiniMaxVideoMessages,
+  uploadMiniMaxAsset,
+} from "./file-upload.js";
 
 describe("minimax provider extension", () => {
   const { startServer, createTestContext } = providerFixture("minimax", "", "mm-test-key");
@@ -195,5 +199,58 @@ describe("minimax provider extension", () => {
       assert.notEqual(event.type, "error");
     }
     assert.deepEqual(seenRequestBodies[2]?.thinking, { type: "disabled" });
+  });
+
+  it("parallelizes multi-message MiniMax video uploads with deterministic placeholders and bounded LRU cache", async () => {
+    const assetsMap: Record<string, { bytes: Uint8Array; mimeType: string; filename: string }> = {};
+    for (let i = 0; i < 6; i += 1) {
+      assetsMap[`mv-${i}`] = {
+        bytes: new Uint8Array([i + 1]),
+        mimeType: "video/mp4",
+        filename: `mv-${i}.mp4`,
+      };
+    }
+    const ctx = createTestContext(
+      { baseUrl: "http://127.0.0.1:1/anthropic/v1" },
+      {},
+      { assets: assetsMap },
+    );
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const cache = new Map<string, string>();
+    const prepared = await prepareMiniMaxVideoMessages(
+      Array.from({ length: 6 }, (_, i) => ({
+        role: "user" as const,
+        content: [{ type: "video" as const, asset: { id: `mv-${i}` } }],
+      })),
+      {
+        uploadUrl: "http://127.0.0.1:1/v1/files/upload",
+        apiKey: "mm-key",
+        fetch: async (_input, init) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+          const idx = Number(/filename="mv-(\d+)\.mp4"/u.exec(bodyStr)?.[1] ?? 0);
+          await new Promise((r) => setTimeout(r, (6 - idx) * 4));
+          inFlight -= 1;
+          return new Response(JSON.stringify({ file: { file_id: `mm_${idx}` } }), { status: 200 });
+        },
+        assets: ctx.assets,
+        signal: new AbortController().signal,
+        cache,
+      },
+    );
+
+    assert.ok(maxInFlight > 1 && maxInFlight <= 4);
+    assert.equal(prepared.videoPlaceholders.size, 6);
+    for (let i = 0; i < 6; i += 1) {
+      const msg = prepared.messages[i];
+      assert.ok(msg && msg.role === "user");
+      const part = msg.content[0];
+      assert.ok(part && part.type === "text");
+      assert.equal(prepared.videoPlaceholders.get(part.text), `mm_file://mm_${i}`);
+    }
+    assert.ok(cache.size <= MINIMAX_UPLOAD_CACHE_MAX_ENTRIES);
   });
 });
