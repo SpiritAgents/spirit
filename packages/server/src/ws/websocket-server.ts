@@ -31,6 +31,14 @@ export const MAX_FRAME_PAYLOAD_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
 const MAX_FRAME_HEADER_BYTES = 14;
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const UNMASK_WORD_THRESHOLD = 64;
+
+function packMask32(m0: number, m1: number, m2: number, m3: number): number {
+  return IS_LITTLE_ENDIAN
+    ? (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24)) >>> 0
+    : ((m0 << 24) | (m1 << 16) | (m2 << 8) | m3) >>> 0;
+}
 
 export function computeAcceptKey(secWebSocketKey: string): string {
   return createHash("sha1")
@@ -80,10 +88,11 @@ export function encodeTextFrame(text: string, fin = true): Buffer {
   return frame;
 }
 
-function unmaskInto(
+function unmaskBytesInto(
   src: Buffer,
   srcOffset: number,
   dst: Buffer,
+  dstOffset: number,
   length: number,
   m0: number,
   m1: number,
@@ -93,17 +102,151 @@ function unmaskInto(
   let i = 0;
   const limit = length - 3;
   for (; i < limit; i += 4) {
-    dst[i] = src[srcOffset + i]! ^ m0;
-    dst[i + 1] = src[srcOffset + i + 1]! ^ m1;
-    dst[i + 2] = src[srcOffset + i + 2]! ^ m2;
-    dst[i + 3] = src[srcOffset + i + 3]! ^ m3;
+    dst[dstOffset + i] = src[srcOffset + i]! ^ m0;
+    dst[dstOffset + i + 1] = src[srcOffset + i + 1]! ^ m1;
+    dst[dstOffset + i + 2] = src[srcOffset + i + 2]! ^ m2;
+    dst[dstOffset + i + 3] = src[srcOffset + i + 3]! ^ m3;
   }
   if (i < length) {
-    dst[i] = src[srcOffset + i]! ^ m0;
+    dst[dstOffset + i] = src[srcOffset + i]! ^ m0;
     if (i + 1 < length) {
-      dst[i + 1] = src[srcOffset + i + 1]! ^ m1;
+      dst[dstOffset + i + 1] = src[srcOffset + i + 1]! ^ m1;
       if (i + 2 < length) {
-        dst[i + 2] = src[srcOffset + i + 2]! ^ m2;
+        dst[dstOffset + i + 2] = src[srcOffset + i + 2]! ^ m2;
+      }
+    }
+  }
+}
+
+function unmaskInPlace(
+  buf: Buffer,
+  offset: number,
+  length: number,
+  m0: number,
+  m1: number,
+  m2: number,
+  m3: number,
+): void {
+  if (length < UNMASK_WORD_THRESHOLD) {
+    unmaskBytesInto(buf, offset, buf, offset, length, m0, m1, m2, m3);
+    return;
+  }
+  const absStart = buf.byteOffset + offset;
+  const lead = (4 - (absStart & 3)) & 3;
+  let r0 = m0;
+  let r1 = m1;
+  let r2 = m2;
+  let r3 = m3;
+  if (lead > 0) {
+    buf[offset] = buf[offset]! ^ m0;
+    if (lead > 1) {
+      buf[offset + 1] = buf[offset + 1]! ^ m1;
+      if (lead > 2) {
+        buf[offset + 2] = buf[offset + 2]! ^ m2;
+        r0 = m3;
+        r1 = m0;
+        r2 = m1;
+        r3 = m2;
+      } else {
+        r0 = m2;
+        r1 = m3;
+        r2 = m0;
+        r3 = m1;
+      }
+    } else {
+      r0 = m1;
+      r1 = m2;
+      r2 = m3;
+      r3 = m0;
+    }
+  }
+  const remaining = length - lead;
+  const wordCount = remaining >>> 2;
+  const mask32 = packMask32(r0, r1, r2, r3);
+  const words = new Uint32Array(buf.buffer, absStart + lead, wordCount);
+  for (let w = 0; w < wordCount; w += 1) {
+    words[w] = words[w]! ^ mask32;
+  }
+  const tailOffset = offset + lead + (wordCount << 2);
+  const tailLen = remaining & 3;
+  if (tailLen > 0) {
+    buf[tailOffset] = buf[tailOffset]! ^ r0;
+    if (tailLen > 1) {
+      buf[tailOffset + 1] = buf[tailOffset + 1]! ^ r1;
+      if (tailLen > 2) {
+        buf[tailOffset + 2] = buf[tailOffset + 2]! ^ r2;
+      }
+    }
+  }
+}
+
+function unmaskInto(
+  src: Buffer,
+  srcOffset: number,
+  dst: Buffer,
+  dstOffset: number,
+  length: number,
+  m0: number,
+  m1: number,
+  m2: number,
+  m3: number,
+): void {
+  if (length < UNMASK_WORD_THRESHOLD) {
+    unmaskBytesInto(src, srcOffset, dst, dstOffset, length, m0, m1, m2, m3);
+    return;
+  }
+  const srcAbs = src.byteOffset + srcOffset;
+  const dstAbs = dst.byteOffset + dstOffset;
+  if ((srcAbs & 3) !== (dstAbs & 3)) {
+    // Different mod-4 alignments: native memcpy into dst, then aligned 32-bit in-place XOR.
+    src.copy(dst, dstOffset, srcOffset, srcOffset + length);
+    unmaskInPlace(dst, dstOffset, length, m0, m1, m2, m3);
+    return;
+  }
+  const lead = (4 - (dstAbs & 3)) & 3;
+  let r0 = m0;
+  let r1 = m1;
+  let r2 = m2;
+  let r3 = m3;
+  if (lead > 0) {
+    dst[dstOffset] = src[srcOffset]! ^ m0;
+    if (lead > 1) {
+      dst[dstOffset + 1] = src[srcOffset + 1]! ^ m1;
+      if (lead > 2) {
+        dst[dstOffset + 2] = src[srcOffset + 2]! ^ m2;
+        r0 = m3;
+        r1 = m0;
+        r2 = m1;
+        r3 = m2;
+      } else {
+        r0 = m2;
+        r1 = m3;
+        r2 = m0;
+        r3 = m1;
+      }
+    } else {
+      r0 = m1;
+      r1 = m2;
+      r2 = m3;
+      r3 = m0;
+    }
+  }
+  const remaining = length - lead;
+  const wordCount = remaining >>> 2;
+  const mask32 = packMask32(r0, r1, r2, r3);
+  const srcWords = new Uint32Array(src.buffer, srcAbs + lead, wordCount);
+  const dstWords = new Uint32Array(dst.buffer, dstAbs + lead, wordCount);
+  for (let w = 0; w < wordCount; w += 1) {
+    dstWords[w] = srcWords[w]! ^ mask32;
+  }
+  const done = lead + (wordCount << 2);
+  const tailLen = remaining & 3;
+  if (tailLen > 0) {
+    dst[dstOffset + done] = src[srcOffset + done]! ^ r0;
+    if (tailLen > 1) {
+      dst[dstOffset + done + 1] = src[srcOffset + done + 1]! ^ r1;
+      if (tailLen > 2) {
+        dst[dstOffset + done + 2] = src[srcOffset + done + 2]! ^ r2;
       }
     }
   }
@@ -210,7 +353,7 @@ export class WebSocketFrameParser {
         return headChunk.subarray(start, end);
       }
       const payload = Buffer.allocUnsafe(length);
-      unmaskInto(headChunk, start, payload, length, m0, m1, m2, m3);
+      unmaskInto(headChunk, start, payload, 0, length, m0, m1, m2, m3);
       return payload;
     }
 
@@ -221,7 +364,20 @@ export class WebSocketFrameParser {
       const chunk = this.chunks[this.headIndex]!;
       const avail = chunk.length - this.headOffset;
       const toCopy = avail < remaining ? avail : remaining;
-      chunk.copy(payload, dest, this.headOffset, this.headOffset + toCopy);
+      if (masked) {
+        const phase = dest & 3;
+        if (phase === 0) {
+          unmaskInto(chunk, this.headOffset, payload, dest, toCopy, m0, m1, m2, m3);
+        } else if (phase === 1) {
+          unmaskInto(chunk, this.headOffset, payload, dest, toCopy, m1, m2, m3, m0);
+        } else if (phase === 2) {
+          unmaskInto(chunk, this.headOffset, payload, dest, toCopy, m2, m3, m0, m1);
+        } else {
+          unmaskInto(chunk, this.headOffset, payload, dest, toCopy, m3, m0, m1, m2);
+        }
+      } else {
+        chunk.copy(payload, dest, this.headOffset, this.headOffset + toCopy);
+      }
       dest += toCopy;
       remaining -= toCopy;
       this.bufferedBytes -= toCopy;
@@ -233,9 +389,6 @@ export class WebSocketFrameParser {
       }
     }
     this.compactChunks();
-    if (masked) {
-      unmaskInto(payload, 0, payload, length, m0, m1, m2, m3);
-    }
     return payload;
   }
 
@@ -348,6 +501,9 @@ export class WebSocketConnection extends EventEmitter {
   ) {
     super();
     this.maxBufferedBytes = options?.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
+    if (typeof socket.setNoDelay === "function") {
+      socket.setNoDelay(true);
+    }
     socket.on("data", (chunk: Buffer) => this.handleData(chunk));
     socket.on("error", (err: Error) => this.emit("error", err));
     // Host SIGINT / process.exit often FIN without a WS close frame; the socket
