@@ -1,27 +1,292 @@
-import { Slot } from "radix-ui";
-import { RovingFocus as RovingFocusPrimitive } from "radix-ui/internal";
+import { Direction, Slot } from "radix-ui";
+import type { RovingFocus as RovingFocusPrimitive } from "radix-ui/internal";
 import {
   createContext,
   forwardRef,
   useCallback,
   useContext,
+  useEffect,
+  useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
+  type Ref,
   type RefObject,
 } from "react";
 
-type RovingFocusContextValue = {
-  currentTabStopId: string | null;
-  setCurrentTabStopId: (tabStopId: string) => void;
+const ENTRY_FOCUS = "rovingFocusGroup.onEntryFocus";
+const ENTRY_FOCUS_OPTIONS: EventInit = { bubbles: false, cancelable: true };
+const NOOP_SUBSCRIBE = () => () => {};
+const RETURN_FALSE = () => false;
+
+type Orientation = "horizontal" | "vertical" | undefined;
+type Dir = "ltr" | "rtl";
+type FocusIntent = "first" | "last" | "prev" | "next";
+
+const MAP_KEY_TO_FOCUS_INTENT: Record<string, FocusIntent> = {
+  ArrowLeft: "prev",
+  ArrowUp: "prev",
+  ArrowRight: "next",
+  ArrowDown: "next",
+  PageUp: "first",
+  Home: "first",
+  PageDown: "last",
+  End: "last",
 };
 
-const RovingFocusContext = createContext<RovingFocusContextValue | null>(null);
+function getDirectionAwareKey(key: string, dir?: Dir): string {
+  if (dir !== "rtl") {
+    return key;
+  }
+  return key === "ArrowLeft" ? "ArrowRight" : key === "ArrowRight" ? "ArrowLeft" : key;
+}
+
+function getFocusIntent(
+  event: ReactKeyboardEvent,
+  orientation?: Orientation,
+  dir?: Dir,
+): FocusIntent | undefined {
+  const key = getDirectionAwareKey(event.key, dir);
+  if (orientation === "vertical" && (key === "ArrowLeft" || key === "ArrowRight")) {
+    return undefined;
+  }
+  if (orientation === "horizontal" && (key === "ArrowUp" || key === "ArrowDown")) {
+    return undefined;
+  }
+  return MAP_KEY_TO_FOCUS_INTENT[key];
+}
+
+function focusFirst(candidates: HTMLElement[], preventScroll = false): void {
+  const previouslyFocused = document.activeElement;
+  for (const candidate of candidates) {
+    if (candidate === previouslyFocused) {
+      return;
+    }
+    candidate.focus({ preventScroll });
+    if (document.activeElement !== previouslyFocused) {
+      return;
+    }
+  }
+}
+
+function wrapArray<T>(array: T[], startIndex: number): T[] {
+  return array.map((_, index) => array[(startIndex + index) % array.length]!);
+}
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null): (() => void) | void {
+  if (typeof ref === "function") {
+    return ref(value) ?? undefined;
+  }
+  if (ref) {
+    ref.current = value;
+  }
+}
+
+type RovingFocusItemRecord = {
+  id: string;
+  element: HTMLElement;
+  focusable: boolean;
+  active: boolean;
+};
+
+type RovingFocusRootSync = {
+  isControlled: boolean;
+  controlledTabStopId: string | null;
+  onChange?: (tabStopId: string | null) => void;
+  orientation: Orientation;
+  dir: Dir;
+  loop: boolean;
+};
+
+type RovingFocusStore = {
+  getCurrentTabStopId: () => string | null;
+  subscribeTabStop: (listener: () => void) => () => void;
+  setCurrentTabStopId: (tabStopId: string) => void;
+  getOrientation: () => Orientation;
+  getDir: () => Dir;
+  getLoop: () => boolean;
+  subscribeConfig: (listener: () => void) => () => void;
+  registerItem: (record: RovingFocusItemRecord) => void;
+  updateItem: (record: RovingFocusItemRecord) => void;
+  unregisterItem: (element: HTMLElement) => void;
+  getOrderedFocusableItems: () => RovingFocusItemRecord[];
+  notifyShiftTab: () => void;
+  syncFromRoot: (next: RovingFocusRootSync) => void;
+  setRootCallbacks: (callbacks: {
+    onHasFocusableItemsChange: (hasFocusable: boolean) => void;
+    onShiftTab: () => void;
+  }) => void;
+};
+
+function createRovingFocusStore(
+  initialTabStopId: string | null,
+  initialConfig: {
+    isControlled: boolean;
+    onChange?: (tabStopId: string | null) => void;
+    orientation: Orientation;
+    dir: Dir;
+    loop: boolean;
+  },
+): RovingFocusStore {
+  let currentTabStopId = initialTabStopId;
+  let isControlled = initialConfig.isControlled;
+  let onChange = initialConfig.onChange;
+  let orientation = initialConfig.orientation;
+  let dir = initialConfig.dir;
+  let loop = initialConfig.loop;
+
+  const tabStopListeners = new Set<() => void>();
+  const configListeners = new Set<() => void>();
+  const items = new Map<HTMLElement, RovingFocusItemRecord>();
+  let focusableCount = 0;
+  let rootCallbacks: {
+    onHasFocusableItemsChange: (hasFocusable: boolean) => void;
+    onShiftTab: () => void;
+  } | null = null;
+
+  const emitTabStop = () => {
+    for (const listener of tabStopListeners) {
+      listener();
+    }
+  };
+
+  const emitConfig = () => {
+    for (const listener of configListeners) {
+      listener();
+    }
+  };
+
+  const adjustFocusableCount = (delta: number) => {
+    if (delta === 0) {
+      return;
+    }
+    const hadFocusable = focusableCount > 0;
+    focusableCount = Math.max(0, focusableCount + delta);
+    const hasFocusable = focusableCount > 0;
+    if (hadFocusable !== hasFocusable) {
+      rootCallbacks?.onHasFocusableItemsChange(hasFocusable);
+    }
+  };
+
+  return {
+    getCurrentTabStopId: () => currentTabStopId,
+    subscribeTabStop: (listener) => {
+      tabStopListeners.add(listener);
+      return () => {
+        tabStopListeners.delete(listener);
+      };
+    },
+    setCurrentTabStopId: (tabStopId) => {
+      if (isControlled) {
+        if (currentTabStopId === tabStopId) {
+          return;
+        }
+        onChange?.(tabStopId);
+        return;
+      }
+      if (currentTabStopId === tabStopId) {
+        return;
+      }
+      currentTabStopId = tabStopId;
+      emitTabStop();
+      onChange?.(tabStopId);
+    },
+    getOrientation: () => orientation,
+    getDir: () => dir,
+    getLoop: () => loop,
+    subscribeConfig: (listener) => {
+      configListeners.add(listener);
+      return () => {
+        configListeners.delete(listener);
+      };
+    },
+    registerItem: (record) => {
+      const existing = items.get(record.element);
+      items.set(record.element, record);
+      const prevFocusable = existing?.focusable ? 1 : 0;
+      const nextFocusable = record.focusable ? 1 : 0;
+      adjustFocusableCount(nextFocusable - prevFocusable);
+    },
+    updateItem: (record) => {
+      const existing = items.get(record.element);
+      if (!existing) {
+        return;
+      }
+      items.set(record.element, record);
+      const prevFocusable = existing.focusable ? 1 : 0;
+      const nextFocusable = record.focusable ? 1 : 0;
+      adjustFocusableCount(nextFocusable - prevFocusable);
+    },
+    unregisterItem: (element) => {
+      const existing = items.get(element);
+      if (!existing) {
+        return;
+      }
+      items.delete(element);
+      if (existing.focusable) {
+        adjustFocusableCount(-1);
+      }
+    },
+    getOrderedFocusableItems: () => {
+      const focusableEntries: RovingFocusItemRecord[] = [];
+      for (const entry of items.values()) {
+        if (entry.focusable && entry.element.isConnected) {
+          focusableEntries.push(entry);
+        }
+      }
+      focusableEntries.sort((left, right) => {
+        if (left.element === right.element) {
+          return 0;
+        }
+        const position = left.element.compareDocumentPosition(right.element);
+        if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+          return -1;
+        }
+        if (position & Node.DOCUMENT_POSITION_PRECEDING) {
+          return 1;
+        }
+        return 0;
+      });
+      return focusableEntries;
+    },
+    notifyShiftTab: () => {
+      rootCallbacks?.onShiftTab();
+    },
+    syncFromRoot: (next) => {
+      isControlled = next.isControlled;
+      onChange = next.onChange;
+      const configChanged =
+        orientation !== next.orientation || dir !== next.dir || loop !== next.loop;
+      orientation = next.orientation;
+      dir = next.dir;
+      loop = next.loop;
+      if (configChanged) {
+        emitConfig();
+      }
+      if (next.isControlled && currentTabStopId !== next.controlledTabStopId) {
+        currentTabStopId = next.controlledTabStopId;
+        emitTabStop();
+      }
+    },
+    setRootCallbacks: (callbacks) => {
+      rootCallbacks = callbacks;
+      callbacks.onHasFocusableItemsChange(focusableCount > 0);
+    },
+  };
+}
+
+/**
+ * Immutable context carrying only the per-group store instance.
+ * Focus transitions update the external store rather than React context, so moving focus across
+ * N items re-renders only O(2) items (the previous and next tab stops) instead of O(N).
+ */
+const RovingFocusStoreContext = createContext<RovingFocusStore | null>(null);
 
 export type RovingFocusGroupProps = ComponentProps<typeof RovingFocusPrimitive.Root>;
 export type RovingFocusItemProps = ComponentProps<typeof RovingFocusPrimitive.Item>;
@@ -29,92 +294,334 @@ export type RovingFocusItemProps = ComponentProps<typeof RovingFocusPrimitive.It
 export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps>(
   function RovingFocusGroup(
     {
+      orientation,
+      loop = false,
+      dir,
       currentTabStopId: currentTabStopIdProp,
       defaultCurrentTabStopId,
       onCurrentTabStopIdChange,
+      onEntryFocus,
+      preventScrollOnEntryFocus = false,
+      asChild = false,
+      style,
+      onMouseDown,
+      onFocus,
+      onBlur,
       ...props
     },
-    ref,
+    forwardedRef,
   ) {
-    const [currentTabStopIdState, setCurrentTabStopIdState] = useState<string | null>(
-      defaultCurrentTabStopId ?? null,
+    const direction = Direction.useDirection(dir);
+    const isControlled = currentTabStopIdProp !== undefined;
+    const [store] = useState(() =>
+      createRovingFocusStore(
+        isControlled ? currentTabStopIdProp : (defaultCurrentTabStopId ?? null),
+        {
+          isControlled,
+          onChange: onCurrentTabStopIdChange,
+          orientation,
+          dir: direction,
+          loop,
+        },
+      ),
     );
-    const currentTabStopId =
-      currentTabStopIdProp === undefined ? currentTabStopIdState : currentTabStopIdProp;
-    const currentTabStopIdRef = useRef<string | null>(currentTabStopId);
+    const groupRef = useRef<HTMLDivElement | null>(null);
+    const isClickFocusRef = useRef(false);
+    const onEntryFocusRef = useRef(onEntryFocus);
+    const [isTabbingBackOut, setIsTabbingBackOut] = useState(false);
+    const [hasFocusableItems, setHasFocusableItems] = useState(false);
+
     useLayoutEffect(() => {
-      currentTabStopIdRef.current = currentTabStopId;
-    }, [currentTabStopId]);
-    const setCurrentTabStopId = useCallback(
-      (tabStopId: string) => {
-        if (currentTabStopIdProp === undefined) {
-          if (currentTabStopIdRef.current === tabStopId) {
-            return;
+      onEntryFocusRef.current = onEntryFocus;
+    }, [onEntryFocus]);
+
+    useLayoutEffect(() => {
+      store.setRootCallbacks({
+        onHasFocusableItemsChange: setHasFocusableItems,
+        onShiftTab: () => setIsTabbingBackOut(true),
+      });
+    }, [store]);
+
+    useLayoutEffect(() => {
+      store.syncFromRoot({
+        isControlled,
+        controlledTabStopId: currentTabStopIdProp ?? null,
+        onChange: onCurrentTabStopIdChange,
+        orientation,
+        dir: direction,
+        loop,
+      });
+    }, [
+      currentTabStopIdProp,
+      direction,
+      isControlled,
+      loop,
+      onCurrentTabStopIdChange,
+      orientation,
+      store,
+    ]);
+
+    useEffect(() => {
+      const node = groupRef.current;
+      if (!node) {
+        return;
+      }
+      const handleEntryFocus = (event: Event) => {
+        onEntryFocusRef.current?.(event);
+      };
+      node.addEventListener(ENTRY_FOCUS, handleEntryFocus);
+      return () => node.removeEventListener(ENTRY_FOCUS, handleEntryFocus);
+    }, []);
+
+    const composedRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        groupRef.current = node;
+        const cleanupForwarded = assignRef(forwardedRef, node);
+        return () => {
+          groupRef.current = null;
+          if (typeof cleanupForwarded === "function") {
+            cleanupForwarded();
+          } else {
+            assignRef(forwardedRef, null);
           }
-          currentTabStopIdRef.current = tabStopId;
-          setCurrentTabStopIdState(tabStopId);
-        } else if (currentTabStopIdProp === tabStopId) {
-          return;
-        }
-        onCurrentTabStopIdChange?.(tabStopId);
+        };
       },
-      [currentTabStopIdProp, onCurrentTabStopIdChange],
-    );
-    const context = useMemo(
-      () => ({ currentTabStopId, setCurrentTabStopId }),
-      [currentTabStopId, setCurrentTabStopId],
+      [forwardedRef],
     );
 
-    return (
-      <RovingFocusContext.Provider value={context}>
-        <RovingFocusPrimitive.Root
-          {...props}
-          ref={ref}
-          currentTabStopId={currentTabStopId}
-          defaultCurrentTabStopId={defaultCurrentTabStopId}
-          onCurrentTabStopIdChange={(tabStopId) => {
-            if (tabStopId !== null) {
-              setCurrentTabStopId(tabStopId);
+    const handleMouseDown = useCallback(
+      (event: ReactMouseEvent<HTMLDivElement>) => {
+        onMouseDown?.(event);
+        if (!event.defaultPrevented) {
+          isClickFocusRef.current = true;
+        }
+      },
+      [onMouseDown],
+    );
+
+    const handleFocus = useCallback(
+      (event: ReactFocusEvent<HTMLDivElement>) => {
+        onFocus?.(event);
+        if (!event.defaultPrevented) {
+          const isKeyboardFocus = !isClickFocusRef.current;
+          if (event.target === event.currentTarget && isKeyboardFocus && !isTabbingBackOut) {
+            const entryFocusEvent = new CustomEvent(ENTRY_FOCUS, ENTRY_FOCUS_OPTIONS);
+            event.currentTarget.dispatchEvent(entryFocusEvent);
+            if (!entryFocusEvent.defaultPrevented) {
+              const focusableItems = store.getOrderedFocusableItems();
+              const activeItem = focusableItems.find((item) => item.active);
+              const currentId = store.getCurrentTabStopId();
+              const currentItem = focusableItems.find((item) => item.id === currentId);
+              const candidateItems = [activeItem, currentItem, ...focusableItems].filter(
+                (item): item is RovingFocusItemRecord => item !== undefined,
+              );
+              focusFirst(
+                candidateItems.map((item) => item.element),
+                preventScrollOnEntryFocus,
+              );
             }
-          }}
+          }
+        }
+        isClickFocusRef.current = false;
+      },
+      [isTabbingBackOut, onFocus, preventScrollOnEntryFocus, store],
+    );
+
+    const handleBlur = useCallback(
+      (event: ReactFocusEvent<HTMLDivElement>) => {
+        onBlur?.(event);
+        if (!event.defaultPrevented) {
+          setIsTabbingBackOut(false);
+        }
+      },
+      [onBlur],
+    );
+
+    const Component = asChild ? Slot.Root : "div";
+
+    return (
+      <RovingFocusStoreContext.Provider value={store}>
+        <Component
+          tabIndex={isTabbingBackOut || !hasFocusableItems ? -1 : 0}
+          data-orientation={orientation}
+          {...props}
+          ref={composedRef}
+          style={{ outline: "none", ...style }}
+          onMouseDown={handleMouseDown}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
         />
-      </RovingFocusContext.Provider>
+      </RovingFocusStoreContext.Provider>
     );
   },
 );
 
 export const RovingFocusItem = forwardRef<HTMLSpanElement, RovingFocusItemProps>(
   function RovingFocusItem(
-    { active: _active, asChild = false, focusable = true, tabStopId, onFocus, ...props },
-    ref,
+    {
+      active = false,
+      asChild = false,
+      focusable = true,
+      tabStopId,
+      children,
+      onMouseDown,
+      onFocus,
+      onKeyDown,
+      ...props
+    },
+    forwardedRef,
   ) {
-    const context = useContext(RovingFocusContext);
-    if (!context) {
+    const store = useContext(RovingFocusStoreContext);
+    const autoId = useId();
+    const id = tabStopId || autoId;
+    const elementRef = useRef<HTMLElement | null>(null);
+    const metaRef = useRef({ id, focusable, active });
+
+    const isCurrentTabStop = useSyncExternalStore(
+      store ? store.subscribeTabStop : NOOP_SUBSCRIBE,
+      () => (store ? store.getCurrentTabStopId() === id : false),
+      RETURN_FALSE,
+    );
+    const hasTabStop = useSyncExternalStore(
+      store ? store.subscribeTabStop : NOOP_SUBSCRIBE,
+      () => (store ? store.getCurrentTabStopId() !== null : false),
+      RETURN_FALSE,
+    );
+    const orientation = useSyncExternalStore(
+      store ? store.subscribeConfig : NOOP_SUBSCRIBE,
+      () => (store ? store.getOrientation() : undefined),
+      () => undefined,
+    );
+
+    useLayoutEffect(() => {
+      metaRef.current = { id, focusable, active };
+      const element = elementRef.current;
+      if (!store || !element) {
+        return;
+      }
+      store.updateItem({ id, element, focusable, active });
+    }, [active, focusable, id, store]);
+
+    const composedRef = useCallback(
+      (node: HTMLSpanElement | null) => {
+        const previous = elementRef.current;
+        if (previous && store) {
+          store.unregisterItem(previous);
+        }
+        elementRef.current = node;
+        if (node && store) {
+          const meta = metaRef.current;
+          store.registerItem({
+            id: meta.id,
+            element: node,
+            focusable: meta.focusable,
+            active: meta.active,
+          });
+        }
+        const cleanupForwarded = assignRef(forwardedRef, node);
+        return () => {
+          if (node && store) {
+            store.unregisterItem(node);
+          }
+          if (elementRef.current === node) {
+            elementRef.current = null;
+          }
+          if (typeof cleanupForwarded === "function") {
+            cleanupForwarded();
+          } else {
+            assignRef(forwardedRef, null);
+          }
+        };
+      },
+      [forwardedRef, store],
+    );
+
+    if (!store) {
       const Component = asChild ? Slot.Root : "span";
-      const children =
-        typeof props.children === "function"
-          ? props.children({ hasTabStop: false, isCurrentTabStop: false })
-          : props.children;
+      const renderedChildren =
+        typeof children === "function"
+          ? children({ hasTabStop: false, isCurrentTabStop: false })
+          : children;
       return (
-        <Component {...props} ref={ref} onFocus={onFocus}>
-          {children}
+        <Component
+          {...props}
+          ref={forwardedRef}
+          onMouseDown={onMouseDown}
+          onFocus={onFocus}
+          onKeyDown={onKeyDown}
+        >
+          {renderedChildren}
         </Component>
       );
     }
 
+    const Component = asChild ? Slot.Root : "span";
+    const renderedChildren =
+      typeof children === "function" ? children({ isCurrentTabStop, hasTabStop }) : children;
+
     return (
-      <RovingFocusPrimitive.Item
+      <Component
+        tabIndex={isCurrentTabStop ? 0 : -1}
+        data-orientation={orientation}
         {...props}
-        ref={ref}
-        asChild={asChild}
-        active={_active}
-        tabStopId={tabStopId}
-        focusable={focusable}
-        onFocus={onFocus}
+        ref={composedRef}
         data-roving-focus-item=""
         data-roving-focus-id={tabStopId}
         data-roving-focus-focusable={focusable ? undefined : "false"}
-      />
+        onMouseDown={(event: ReactMouseEvent<HTMLSpanElement>) => {
+          onMouseDown?.(event);
+          if (event.defaultPrevented) {
+            return;
+          }
+          if (!focusable) {
+            event.preventDefault();
+          } else {
+            store.setCurrentTabStopId(id);
+          }
+        }}
+        onFocus={(event: ReactFocusEvent<HTMLSpanElement>) => {
+          onFocus?.(event);
+          if (!event.defaultPrevented) {
+            store.setCurrentTabStopId(id);
+          }
+        }}
+        onKeyDown={(event: ReactKeyboardEvent<HTMLSpanElement>) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented) {
+            return;
+          }
+          if (event.key === "Tab" && event.shiftKey) {
+            store.notifyShiftTab();
+            return;
+          }
+          if (event.target !== event.currentTarget) {
+            return;
+          }
+          const focusIntent = getFocusIntent(event, store.getOrientation(), store.getDir());
+          if (focusIntent !== undefined) {
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+              return;
+            }
+            event.preventDefault();
+            const items = store.getOrderedFocusableItems();
+            let candidateNodes = items.map((item) => item.element);
+            if (focusIntent === "last") {
+              candidateNodes.reverse();
+            } else if (focusIntent === "prev" || focusIntent === "next") {
+              if (focusIntent === "prev") {
+                candidateNodes.reverse();
+              }
+              const currentIndex = candidateNodes.indexOf(event.currentTarget);
+              candidateNodes = store.getLoop()
+                ? wrapArray(candidateNodes, currentIndex + 1)
+                : candidateNodes.slice(currentIndex + 1);
+            }
+            setTimeout(() => focusFirst(candidateNodes));
+          }
+        }}
+      >
+        {renderedChildren}
+      </Component>
     );
   },
 );
@@ -131,22 +638,22 @@ export const RovingFocusAction = forwardRef<HTMLElement, RovingFocusActionProps>
     { tabStopId, children, onFocus, tabIndex: tabIndexProp, ...props },
     ref,
   ) {
-    const context = useContext(RovingFocusContext);
+    const store = useContext(RovingFocusStoreContext);
+    const isCurrentTabStop = useSyncExternalStore(
+      store && tabStopId !== undefined ? store.subscribeTabStop : NOOP_SUBSCRIBE,
+      () => (store && tabStopId !== undefined ? store.getCurrentTabStopId() === tabStopId : false),
+      RETURN_FALSE,
+    );
+
     return (
       <Slot.Root
         {...props}
         ref={ref}
-        tabIndex={
-          context && tabStopId !== undefined
-            ? context.currentTabStopId === tabStopId
-              ? 0
-              : -1
-            : tabIndexProp
-        }
+        tabIndex={store && tabStopId !== undefined ? (isCurrentTabStop ? 0 : -1) : tabIndexProp}
         onFocus={(event) => {
           onFocus?.(event);
           if (tabStopId !== undefined) {
-            context?.setCurrentTabStopId(tabStopId);
+            store?.setCurrentTabStopId(tabStopId);
           }
         }}
       >

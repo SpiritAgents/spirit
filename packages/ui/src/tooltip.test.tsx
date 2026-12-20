@@ -1,11 +1,17 @@
 /** @vitest-environment jsdom */
 
-import { act, StrictMode } from "react";
+import { act, memo, StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { render } from "./test/render.js";
 import { createTooltipInteractionStore } from "./hooks/tooltip-item-interaction-store.js";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip.js";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  useHasTooltipRegistration,
+} from "./tooltip.js";
 
 describe("Tooltip aria-describedby composition and host revision gating", () => {
   it("preserves aria-describedby tokens and updates open tooltip content", async () => {
@@ -156,5 +162,51 @@ describe("Tooltip aria-describedby composition and host revision gating", () => 
 
     render(renderView({ open: false, onOpenChange: undefined }));
     expect(secondOnOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("exposes useHasTooltipRegistration without subscribing to TooltipGlobalContext updates", () => {
+    let observerRenders = 0;
+    const RegistrationObserver = memo(function RegistrationObserver() {
+      observerRenders += 1;
+      const registered = useHasTooltipRegistration();
+      return <span data-testid="reg-status">{String(registered)}</span>;
+    });
+
+    const container = render(
+      <TooltipProvider delayDuration={0}>
+        <Tooltip delayDuration={0}>
+          <TooltipTrigger asChild>
+            <button type="button" data-testid="other-tip">
+              Other
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Other tooltip</TooltipContent>
+        </Tooltip>
+        <Tooltip delayDuration={0}>
+          <RegistrationObserver />
+          <TooltipContent>Row tooltip</TooltipContent>
+        </Tooltip>
+        <div data-testid="outside-wrap">
+          <RegistrationObserver />
+        </div>
+      </TooltipProvider>,
+    );
+
+    const statuses = container.querySelectorAll('[data-testid="reg-status"]');
+    expect(statuses[0]?.textContent).toBe("true");
+    expect(statuses[1]?.textContent).toBe("false");
+    expect(observerRenders).toBe(2);
+
+    const otherBtn = container.querySelector<HTMLButtonElement>('[data-testid="other-tip"]')!;
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      otherBtn.focus();
+    });
+    act(() => {
+      otherBtn.blur();
+    });
+
+    // Opening and closing an unrelated tooltip must not re-render RegistrationObserver.
+    expect(observerRenders).toBe(2);
   });
 });
