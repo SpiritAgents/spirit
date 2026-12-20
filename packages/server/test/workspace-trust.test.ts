@@ -198,42 +198,60 @@ echo '{"additionalContext":"Workspace startup context"}'
     });
   });
 
-  it("routes subagent workspace trust prompts to the attached parent session", async () => {
-    const { root, dataDir } = await sessionFixture();
-    const wsParent = path.join(root, "ws-parent");
-    const wsTarget = path.join(root, "ws-target");
-    await Promise.all([mkdir(wsParent, { recursive: true }), mkdir(wsTarget, { recursive: true })]);
-    await writeWorkspaceCapabilities(wsTarget, { hooks: false, mcp: true });
+  it.each([false, true])(
+    "routes subagent trust prompts to an attached ancestor (closed intermediate = %s)",
+    async (nested) => {
+      const { root, dataDir } = await sessionFixture();
+      const wsParent = path.join(root, "ws-parent");
+      const wsTarget = path.join(root, "ws-target");
+      await Promise.all([
+        mkdir(wsParent, { recursive: true }),
+        mkdir(wsTarget, { recursive: true }),
+      ]);
+      await writeWorkspaceCapabilities(wsTarget, { hooks: false, mcp: true });
 
-    const routedSessionIds: string[] = [];
-    const manager = sessionManager(dataDir, {
-      broadcastTrustRequest: (sessionId, requestId) => {
-        routedSessionIds.push(sessionId);
-        assert.equal(manager.pendingTrustSessionId(requestId), sessionId);
-        queueMicrotask(() => manager.replyWorkspaceCapabilityTrust(requestId, "allowOnce"));
-      },
-    });
-
-    const parent = await manager.createSession({ workspaceRoot: wsParent, hostKind: "desktop" });
-    manager.attachSession("desktop-1", { sessionId: parent.sessionId });
-    const child = await manager.createSession({
-      workspaceRoot: wsParent,
-      hostKind: "desktop",
-      sessionKind: "subagent",
-      origin: {
-        subagentOrigin: {
-          parentSessionId: parent.sessionId,
-          parentToolCallId: "call-1",
+      const routedSessionIds: string[] = [];
+      const manager = sessionManager(dataDir, {
+        broadcastTrustRequest: (sessionId, requestId) => {
+          routedSessionIds.push(sessionId);
+          assert.equal(manager.pendingTrustSessionId(requestId), sessionId);
+          queueMicrotask(() => manager.replyWorkspaceCapabilityTrust(requestId, "allowOnce"));
         },
-      },
-    });
+      });
 
-    const outcome = await manager.ensureSessionWorkspaceTrust(child.sessionId, wsTarget);
-    assert.deepEqual(routedSessionIds, [parent.sessionId]);
-    assert.equal(outcome.allowWorkspaceMcp, true);
-    assert.equal(outcome.workspaceMcpActive, true);
-    assert.equal(outcome.untrustedCapabilitiesSkipped, false);
-  });
+      const parent = await manager.createSession({ workspaceRoot: wsParent, hostKind: "desktop" });
+      manager.attachSession("desktop-1", { sessionId: parent.sessionId });
+      const child = await manager.createSession({
+        workspaceRoot: wsParent,
+        hostKind: "desktop",
+        sessionKind: "subagent",
+        origin: {
+          subagentOrigin: {
+            parentSessionId: parent.sessionId,
+            parentToolCallId: "call-1",
+          },
+        },
+      });
+
+      let requester = child;
+      if (nested) {
+        requester = await manager.createSession({
+          workspaceRoot: wsParent,
+          hostKind: "desktop",
+          sessionKind: "subagent",
+          origin: {
+            subagentOrigin: { parentSessionId: child.sessionId, parentToolCallId: "call-2" },
+          },
+        });
+        await manager.closeSession(child.sessionId);
+      }
+      const outcome = await manager.ensureSessionWorkspaceTrust(requester.sessionId, wsTarget);
+      assert.deepEqual(routedSessionIds, [parent.sessionId]);
+      assert.equal(outcome.allowWorkspaceMcp, true);
+      assert.equal(outcome.workspaceMcpActive, true);
+      assert.equal(outcome.untrustedCapabilitiesSkipped, false);
+    },
+  );
 
   it("distinguishes absent workspace capabilities from denied so clean workspaces stay open to later hooks and MCP", async () => {
     const { root, dataDir } = await sessionFixture();

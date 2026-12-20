@@ -1,30 +1,18 @@
 ---
 title: 子智能体
-description: 把限定任务交给子会话，可选隔离到 git worktree。
+description: 创建线程并互发消息。
 ---
 
-智能体可以调用 `subagent` 开一个子会话（或按 ID 恢复已有会话）。子会话完成一项限定任务，并把最终结果交回父会话。
+任何线程（包括子智能体）都能调用 `create_thread`，传入 `kind` 和 `message`。`user` 创建独立可见的对话，`subagent` 创建从当前对话内打开的子线程。创建后立即开始首轮请求。省略 `title` 时先显示首条消息，随后自动生成标题。
 
-## 参数
+```js
+const { thread_id } = await tools.spirit.create_thread({
+  kind: "subagent",
+  message: "Check the failing test and send me the cause.",
+});
+await tools.spirit.send_message({ thread_id, message: "Also check the setup hook." });
+```
 
-| 字段         | 必填 | 作用                                                                                                                   |
-| ------------ | ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| `prompt`     | 是   | 发送给子智能体的提示词                                                                                                 |
-| `session_id` | 否   | 按 ID 恢复已有会话。省略时会创建新的隐藏子智能体会话                                                                   |
-| `model`      | 否   | 可选模型，格式为 `providerId::modelId`。省略时新子会话继承主智能体模型，恢复已有会话时沿用目标会话模型                 |
-| `background` | 否   | 启用后台任务时可选的 `{ type, delay }` 对象（`type` 默认 `true`；`delay` 默认 `30` 秒，`0` 表示立即返回）              |
-| `worktree`   | 否   | 设为 `true` 时将目标会话切换到隔离的 Git worktree 并持久化该位置（若已在 worktree 中则继续留在其中）                   |
+用 `send_message` 向 `dispatched_from_thread_id` 指向的线程提问或回报结果。最终答复只留在当前线程。同一协作树内直接投递，跨树沿用当前审批模式。接收方忙碌时，消息会在当前模型输出结束且所有工具结果返回后插入。
 
-当子智能体会修改文件，且同时可能有其他工作触及同一仓库时，设 `worktree: true`。只读任务不要开。
-
-## Worktree 清理与保留
-
-当 `worktree: true` 创建 worktree 时，{{product.name|mdx}} 会在 `{repoRoot}.worktrees/spirit-subagent-*` 下添加一个基于父工作区 `HEAD` 的 `spirit/subagent-*` 分支关联 worktree。
-
-- 如果在子智能体开始前初始化失败或回滚，仅当 `HEAD` 未发生变化时，清理流程才会删除该 worktree 与分支。
-- 如果子智能体在其 worktree 中创建了新的提交，清理流程会**保留**该 worktree 与分支，而不是将其删除。
-- Worktree 隔离**不会**自动将提交合并回主分支——需要这些改动时，请手动审查并合并或 cherry-pick 该分支。
-
-## 限制
-
-不支持嵌套子智能体（子智能体不能再派生新的子智能体）。通过 `session_id` 恢复时，如果目标会话存在待处理的审批或问卷，或正被其他智能体调用，本次调用会直接失败而不是覆盖原会话。会话开始和结束可以跑挂钩（`subagentStart` / `subagentEnd`）。Desktop 的子智能体查看器或 CLI TUI 的 `/subagent` 可以检查子会话。
+默认沿用创建者的模型，也可用 `model` 指定 `providerId::modelId`。需要隔离 Git 改动时设置 `worktree: true`，之后单独审查和合并。

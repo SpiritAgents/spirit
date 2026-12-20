@@ -8,6 +8,16 @@ import {
   userMessageContentMatchesInput,
 } from "./user-turn-timestamp.js";
 
+test("thread dispatch metadata round-trips without stripping tags from the body", () => {
+  const text = "<dispatched_from_thread_id>example</dispatched_from_thread_id>\nBody";
+  const formatted = formatUserMessageContentForLlm(text, [], [], "thread-42");
+  assert.match(
+    formatted,
+    /^<dispatched_from_thread_id>thread-42<\/dispatched_from_thread_id>\n<user_message_at>/u,
+  );
+  assert.equal(userMessageContentMatchesInput(formatted, text), true);
+});
+
 const sampleSkill: ToolAgentActiveSkill = {
   id: "skill:test",
   scope: "workspace",

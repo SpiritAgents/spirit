@@ -321,7 +321,6 @@ test("child events never enter the parent's event drain", () => {
 
 test("native session archives refresh independently and retain their latest summaries", async () => {
   let listener: ((notification: any) => void) | undefined;
-  let listedSessions: any[] = [];
   const sessionId = "00000000-0000-4000-8000-000000000001";
   const nativeArchive: any = {
     summary: {
@@ -350,7 +349,6 @@ test("native session archives refresh independently and retain their latest summ
           return { messages: [], llmHistory: [], assistantAux: [] };
         }
         if (method === "session.subagentSessionArchive") return nativeArchive;
-        if (method === "session.list") return { sessions: listedSessions };
         return { ok: true };
       },
     } as any,
@@ -364,17 +362,6 @@ test("native session archives refresh independently and retain their latest summ
   await runtime.ensureChildSessionArchivesFresh();
   assert.equal(runtime.childSessionArchives()[0]?.summary.sessionId, sessionId);
   assert.equal(runtime.drainEvents().length, 0);
-  assert.equal(await runtime.resolveUserSessionTarget("delegate-native"), undefined);
-  listedSessions = [
-    {
-      sessionId,
-      sessionKind: "default",
-      workspaceRoot: "/workspace",
-    },
-  ];
-  assert.equal(await runtime.resolveUserSessionTarget("delegate-native"), sessionId);
-  listedSessions = [];
-
   nativeArchive.llmHistory.push({ role: "assistant", content: "Native reply" });
   listener!({
     method: "session.subagentEvents",

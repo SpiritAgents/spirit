@@ -12,7 +12,6 @@ Las sesiones se almacenan en una base de datos SQLite en `{spiritDataDir}/sessio
 Cada sesión tiene además un directorio de archivos legibles por el agente en `{spiritDataDir}/sessions/{sessionId}/`:
 
 - `transcript.jsonl` — la transcripción duradera: un mensaje JSON por línea, solo de anexado, por lo que conserva los mensajes anteriores a una compactación del historial
-- `subagents/{id}.jsonl` — transcripciones opcionales de subagentes, en el mismo formato
 - `tasks/` — salida de las tareas en segundo plano
 - `tool-outputs/` — salida completa de las llamadas a herramientas cuya salida era demasiado larga para el contexto del modelo
 

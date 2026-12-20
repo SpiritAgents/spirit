@@ -21,7 +21,6 @@ import {
   type JsonObject,
   type LlmContentPart,
   type PermissionMemoryTarget,
-  type SubagentRequest,
   type ToolApprovalPrompt,
   type ToolExecutionOutput,
   type ToolExecutor,
@@ -96,11 +95,6 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     questions: AskQuestionsRequest;
     signal?: AbortSignal;
   }): Promise<AskQuestionsResult>;
-  executeSubagent(
-    request: SubagentRequest,
-    toolCallId: string,
-    context: SessionTaskContext,
-  ): Promise<SessionTaskResult>;
   executeGenerateImage?:
     | ((request: ImageGenerationRequest) => Promise<ToolExecutionOutput>)
     | undefined;
@@ -124,11 +118,6 @@ export interface CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
     notifications: readonly NestedAgentsNotification[],
   ): void;
   pumpApprovalQueues(): void;
-  executeManagedSubagent(
-    request: SubagentRequest,
-    parentToolCallId: string,
-    context: SessionTaskContext,
-  ): Promise<SessionTaskResult>;
 }
 
 export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
@@ -230,8 +219,6 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
           resolveCodeModeQuestions: finishQuestions,
         });
       }),
-    executeSubagent: (request, toolCallId, context) =>
-      runtime.executeManagedSubagent(request, toolCallId, context),
     get executeGenerateImage() {
       const fn = runtime.options.generateImage;
       return fn ? (request: ImageGenerationRequest) => fn(request) : undefined;
@@ -628,7 +615,6 @@ async function runInnerTool<ToolRequest>(
       innerToolCallId,
       toolName,
       taskContext,
-      setPaused,
     );
     failed = output.execution?.failed === true;
   } catch (error) {
@@ -773,7 +759,6 @@ async function dispatchInnerExecution<ToolRequest>(
   innerToolCallId: string,
   toolName: string,
   taskContext: SessionTaskContext | undefined,
-  setPaused: (paused: boolean) => void,
 ): Promise<ToolExecutionOutput> {
   const runtimeOwned = parseRuntimeOwnedToolRequest(request);
   if (runtimeOwned?.kind === "generate_image") {
@@ -788,46 +773,6 @@ async function dispatchInnerExecution<ToolRequest>(
       throw new Error("No video generation executor is configured.");
     }
     return host.executeGenerateVideo(runtimeOwned.request);
-  }
-
-  if (runtimeOwned?.kind === "subagent") {
-    let blockedPaused = false;
-    // Forward only status transitions to the outer execute task; never overwrite execute's metadata with child session fields.
-    const childContext: SessionTaskContext = {
-      taskId: taskContext?.taskId ?? innerToolCallId,
-      signal: call.signal,
-      writeOutput: async (chunk) => {
-        await taskContext?.writeOutput(chunk);
-      },
-      update: async (_metadata, status) => {
-        if (status === "blocked" && !blockedPaused) {
-          blockedPaused = true;
-          setPaused(true);
-        } else if (status !== undefined && status !== "blocked" && blockedPaused) {
-          blockedPaused = false;
-          setPaused(false);
-        }
-        if (status !== undefined) {
-          await taskContext?.update({}, status);
-        }
-      },
-    };
-    try {
-      const subagentResult = await host.executeSubagent(
-        runtimeOwned.request,
-        innerToolCallId,
-        childContext,
-      );
-      return {
-        ...subagentResult.output,
-        execution: { failed: subagentResult.failed === true },
-      };
-    } finally {
-      if (blockedPaused) {
-        blockedPaused = false;
-        setPaused(false);
-      }
-    }
   }
 
   if (call.canonicalName === "delay" && host.backgroundTasks) {

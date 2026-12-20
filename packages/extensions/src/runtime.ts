@@ -1065,6 +1065,9 @@ function bindHostForExtension<THostApi>(
     scoped.sessions = {
       get: async () => deny("sessions"),
       moveWorkspace: async () => deny("sessions"),
+      createThread: async () => deny("sessions"),
+      messageTarget: async () => deny("sessions"),
+      sendMessage: async () => deny("sessions"),
     };
   }
   if (bound.models) {

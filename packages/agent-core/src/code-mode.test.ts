@@ -715,7 +715,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
           shellDisplayName: "bash",
           commandParameterDescription: "Command to execute.",
           backgroundTasksEnabled: true,
-          subagentEnabled: true,
         }),
       ),
       ...toolNames(buildTodoHostToolDefinitions()),

@@ -1,7 +1,12 @@
 import type { LlmToolCall, StoredLlmMessageArchiveEntry } from "@spiritagent/agent-core";
-import { llmMessageTextContent } from "@spiritagent/agent-core";
+import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/agent-core";
 
 import { boundToolOutputExcerpt } from "./host/tool-output-excerpt.js";
+
+/** Inner call IDs are local to a conversation. Qualify nested links for the root viewer. */
+export function nestedThreadCallId(parentId: string, callId: string): string {
+  return JSON.stringify([parentId, callId]);
+}
 
 export type SubagentViewerSessionStatus =
   | "bootstrapping"
@@ -67,7 +72,7 @@ function historyText(content: unknown): string {
 }
 
 export function stripSubagentUserMessageTimestamp(content: string): string {
-  return content.replace(/^<user_message_at>[^<\r\n]+<\/user_message_at>(?:\r?\n|$)/u, "");
+  return bodyAfterUserMessageMeta(content) ?? content;
 }
 
 function inferToolPhase(

@@ -73,6 +73,16 @@ const VALID_SESSION_KINDS: ReadonlySet<string> = new Set<SpiritSessionKind>([
   "side-chat",
 ]);
 
+/** Opt extension tools into the initial Code Mode catalog or bind a language model argument. */
+export const SPIRIT_CODE_MODE_KEY = "spirit/codeMode" as const;
+
+/** Keep execution-only authorization separate from the stable caller identity used at approval. */
+export function readSpiritSessionCallToken(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  const token = (meta as Record<string, unknown>)["spirit/sessionCall"];
+  return typeof token === "string" && token ? token : undefined;
+}
+
 export interface SpiritMcpSessionContext {
   sessionId: string;
   sessionKind: SpiritSessionKind;

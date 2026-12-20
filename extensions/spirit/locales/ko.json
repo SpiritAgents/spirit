@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "{{product.name}}에서 이 세션을 작업 공간 없음으로 이동하도록 허용하시겠습니까?"
+    },
+    "sendMessage": {
+      "title": "이 메시지를 “{{thread}}”에 보내시겠습니까?"
     }
   }
 }

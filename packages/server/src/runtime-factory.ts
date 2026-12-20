@@ -40,7 +40,6 @@ import {
   createBackgroundTaskOwner,
   createSessionTranscriptWriter,
   isBackgroundTaskOwnerAlive,
-  resolveSubagentTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
 import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
@@ -55,7 +54,6 @@ import {
   type StoredSessionOrigin,
 } from "@spiritagent/sessions/store/session-store";
 import { persistToolOutputArchive } from "@spiritagent/tools";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 
 import { resolveDaemonUiLocale } from "./daemon-locale.js";
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
@@ -64,7 +62,6 @@ import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
 import { PresentationJournal } from "./presentation-journal.js";
-import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import {
   buildRuntimeBasicInfo,
@@ -127,7 +124,6 @@ export interface ServerRuntimeOptions {
   allowWorkspaceHooks?: boolean;
   sessionKind?: ServerSessionKind;
   origin?: StoredSessionOrigin;
-  subagentSessionDelegate?: import("@spiritagent/agent-core").SubagentSessionDelegate;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
@@ -366,9 +362,6 @@ export async function createServerRuntime(
         scope: { runtimeId: "main" },
         persistHistory: persist,
       };
-      if (options.subagentSessionDelegate) {
-        environment.runtimeOptions.subagentSessionDelegate = options.subagentSessionDelegate;
-      }
     };
     configurePreparedRuntime(prepared);
     const runtime = new AgentRuntime(prepared.runtimeOptions);
@@ -640,7 +633,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       spiritDataDir,
       sessionId,
       isDreamCollector,
-      isSubagent: options.sessionKind === "subagent",
       approvalLevel: options.approvalLevel,
       ...(options.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),
       ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
@@ -650,7 +642,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.profile ? { modelProfile: extensionBinding.profile } : {}),
       ...(activeMcpProvider ? { activeMcpProvider } : {}),
       webFetchEnabled: transportConfig.webFetchEnabled !== false,
-      getSubagentSelectors: providerSession.getSubagentSelectors,
+      getLanguageModelSelectors: providerSession.getLanguageModelSelectors,
       ...(isUserThread && options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
@@ -744,44 +736,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       hookSessionContext,
       syncSessionTranscript: async ({ messages }) =>
         transcriptWriter.appendSession({ messages, sessionId }),
-      syncSubagentTranscript: async ({ messages, subagentSessionId }) => {
-        await transcriptWriter.appendSubagent({ messages, subagentSessionId, sessionId });
-      },
-      resolveSubagentTranscriptPath: ({ subagentSessionId }) =>
-        resolveSubagentTranscriptFilePath(spiritDataDir, sessionId, subagentSessionId),
       persistToolOutputArchive: async (input) =>
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
-      bootstrapSubagentWorkspace: createSubagentWorkspaceBootstrap({
-        parentWorkspaceRoot: workspaceRoot,
-        generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
-          generateWorktreeNamesWithProvider(providerRuntime, {
-            task,
-            baseBranch,
-            repoRoot,
-            ...(options.modelRef ? { fallbackModelRef: options.modelRef } : {}),
-            ...(signal ? { signal } : {}),
-          }),
-        buildScopedRuntime: async (scopedRoot) => {
-          const { mcpService: _parentMcpService, ...childOptions } = options;
-          const child = await prepareServerRuntime({
-            ...childOptions,
-            extensionRuntime,
-            providerRuntime,
-            extensionHostBridge,
-            workspaceRoot: scopedRoot,
-            approvalLevel: wiredExecutor.getApprovalLevel(),
-          });
-          return {
-            runtimeOptions: child.runtimeOptions,
-            toolExecutor: child.runtimeOptions.toolExecutor,
-            dispose: async () => {
-              const executor = child.runtimeOptions.toolExecutor;
-              if (executor instanceof HostToolExecutorProxy) await executor.disposeLsp();
-              await child.disposeOwnedResources();
-            },
-          };
-        },
-      }),
       config: transportConfig,
       llmTransport: new ProviderContractLlmTransport(),
       ...mediaGenerators,
@@ -819,7 +775,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           await instructions.refreshExtensionPromptSnapshot();
           await instructions.applyExtensionInstructionOverlay();
           const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
-          await providerSession.refreshSubagentSelectors(latestConfig);
+          await providerSession.refreshLanguageModelSelectors(latestConfig);
           mcpService.startBackgroundRefreshInBackground(true);
         },
         refreshTurnConfig: async () => {
@@ -828,10 +784,10 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             const latestConfig = read.kind === "extension" ? read.config : undefined;
             attribution = resolveRuntimeAttribution(latestConfig, { isDreamCollector, hostKind });
             if (!latestConfig) {
-              providerSession.clearSubagentSelectors();
+              providerSession.clearLanguageModelSelectors();
               return;
             }
-            await providerSession.refreshSubagentSelectors(latestConfig);
+            await providerSession.refreshLanguageModelSelectors(latestConfig);
           } catch {
             // Keep previously resolved settings if config.json is temporarily invalid.
           }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { describeError } from "../errors.js";
 import { isJsonObject } from "../json-guards.js";
@@ -145,7 +145,16 @@ export interface McpProviderFilter {
   activeProvider?: ActiveMcpProviderContext | undefined;
 }
 
+interface SessionCall {
+  sessionId: string;
+  toolCallId: string;
+  args: Record<string, unknown>;
+  approved: boolean;
+  signal?: AbortSignal;
+}
+
 export interface McpCallToolOptions {
+  signal?: AbortSignal;
   uiOpener?: McpUiOpener;
   /** Grants and authorized paths for tools that declare `spirit/access`. */
   access?: McpAccessCallContext;
@@ -943,6 +952,17 @@ export class McpService {
     return this.extensionServerOwnershipStore[serverName];
   }
 
+  private readonly sessionCalls = new Map<string, SessionCall>();
+
+  /** A single-use capability scoped to one in-flight, per-call authorized extension request. */
+  takeSessionCall(token: string, sessionId: string) {
+    const call = this.sessionCalls.get(token);
+    if (!call || call.sessionId !== sessionId) throw new McpConfigError("Invalid session call.");
+    this.sessionCalls.delete(token);
+    call.signal?.throwIfAborted();
+    return call;
+  }
+
   async callToolRequest(request: McpToolRequest, options?: McpCallToolOptions): Promise<JsonValue> {
     const server = await this.requireConnectableServer(request.server);
 
@@ -1032,22 +1052,45 @@ export class McpService {
           options?.activeProvider,
           ownerExtensionId,
         );
-        const sessionMeta = buildSpiritSessionCallMeta(server, ownership, options?.activeSession);
+        const session = options?.activeSession;
+        const callToken =
+          session?.toolCallId &&
+          ownership?.sessionContext &&
+          server.transport.type === "extension" &&
+          ownership.extensionId === server.transport.extensionId &&
+          access?.grant?.kind === "per-call" &&
+          options?.access
+            ? randomUUID()
+            : undefined;
+        const sessionMeta = buildSpiritSessionCallMeta(server, ownership, session, callToken);
         const callMeta =
           providerMeta || sessionMeta || accessMeta
             ? { ...providerMeta, ...sessionMeta, ...accessMeta }
             : undefined;
         const needsExtendedTimeout = Boolean(options?.uiOpener || sessionMeta);
-        const result = await connection.callTool(
-          request.toolName,
-          prepared?.args ?? args,
-          needsExtendedTimeout || callMeta
-            ? {
-                ...(needsExtendedTimeout ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : {}),
-                ...(callMeta ? { meta: callMeta } : {}),
-              }
-            : undefined,
-        );
+        if (callToken && session?.toolCallId) {
+          this.sessionCalls.set(callToken, {
+            sessionId: session.sessionId,
+            toolCallId: session.toolCallId,
+            args: args ?? {},
+            approved: resolution?.skip === false,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          });
+        }
+        const result = await connection
+          .callTool(
+            request.toolName,
+            prepared?.args ?? args,
+            needsExtendedTimeout || callMeta
+              ? {
+                  ...(needsExtendedTimeout ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : {}),
+                  ...(callMeta ? { meta: callMeta } : {}),
+                }
+              : undefined,
+          )
+          .finally(() => {
+            if (callToken) this.sessionCalls.delete(callToken);
+          });
         if (result.isError !== true) prepared?.onSuccess?.(result);
         this.statusStore.clearServerError(server.name);
         this.statusStore.setServerState(server.name, "ready", {

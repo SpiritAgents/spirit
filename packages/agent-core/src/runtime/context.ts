@@ -10,7 +10,12 @@ import {
 } from "./helpers.js";
 import { formatUserMessageContentForLlm } from "./user-turn-timestamp.js";
 import type { ToolAgentActiveSkill, ToolAgentMcpAppContext } from "../tool-agent.js";
-import type { AgentRuntimeOptions, PendingMcpResource, PendingWorkspaceFile } from "./types.js";
+import type {
+  ThreadMessage,
+  AgentRuntimeOptions,
+  PendingMcpResource,
+  PendingWorkspaceFile,
+} from "./types.js";
 
 type ContextMessageRole = "system" | "user" | "assistant";
 
@@ -30,7 +35,20 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
   explicitImages: string[],
   explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
   activeSkillsForTurn: ToolAgentActiveSkill[] = [],
+  threadMessage?: ThreadMessage,
 ): Promise<State> {
+  // A remote sender must never consume the recipient's draft attachments, skills or app context.
+  if (threadMessage) {
+    for (const context of threadMessage.additionalContexts)
+      runtime.recordContextMessage("system", context);
+    runtime.historyStore = repairMissingToolResultsInHistory(runtime.historyStore);
+    runtime.recordContextMessage(
+      "user",
+      formatUserMessageContentForLlm(userInput, [], [], threadMessage.senderThreadId),
+    );
+    runtime.pendingUserTurnStore = userInput;
+    return runtime.options.createToolAgentState(runtime.historyStore, userInput);
+  }
   const images = explicitImages.length > 0 ? [...explicitImages] : runtime.takePendingImages();
   const workspaceFiles: PendingWorkspaceFile[] = [
     ...explicitWorkspaceFiles,

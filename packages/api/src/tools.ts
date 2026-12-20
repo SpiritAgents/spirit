@@ -178,13 +178,6 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
       multiline?: boolean;
     }
   | {
-      name: "subagent";
-      prompt: string;
-      sessionId?: string;
-      worktree?: boolean;
-      background?: BackgroundOptions;
-    }
-  | {
       name: "generate_image";
       prompt: string;
       size?: string;

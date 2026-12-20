@@ -8,7 +8,7 @@ import type { ModelProfile } from "@spiritagent/provider";
 
 import {
   computeCredentialFingerprint,
-  listResolvedSubagentModelSelectors,
+  listResolvedLanguageModelSelectors,
   pickDefaultActiveModelName,
   ProviderModelArchive,
   resolveEffectiveProviderModel,
@@ -249,8 +249,8 @@ test("resolveEffectiveProviderModels merges catalog + manual + preferences witho
   );
 });
 
-test("listResolvedSubagentModelSelectors filters inspected profiles and excludes unknown, non-language, uncredentialed, disabled, and unavailable models", () => {
-  const selectors = listResolvedSubagentModelSelectors([
+test("listResolvedLanguageModelSelectors filters inspected profiles and excludes unknown, non-language, uncredentialed, disabled, and unavailable models", () => {
+  const selectors = listResolvedLanguageModelSelectors([
     {
       id: "ready-inst",
       enabled: true,

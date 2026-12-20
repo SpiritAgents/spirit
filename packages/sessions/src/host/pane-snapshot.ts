@@ -1,3 +1,4 @@
+import { projectInlineThreads } from "./subagent-viewer.js";
 import { appendQueuedUserTurnSnapshots } from "./message-queue.js";
 import { isSessionBundleBusy } from "./session-bundle.js";
 import type { DesktopConversationSnapshotView } from "./conversation-snapshot.js";
@@ -57,7 +58,7 @@ export function buildPaneSessionSlice(input: {
 
   const conversation: ConversationSnapshot = {
     revision: bundle.conversationRevision,
-    messages: conversationMessages,
+    messages: projectInlineThreads(bundle, conversationMessages),
     approvalLevel: bundle.approvalLevel,
     ...(input.pendingUserTurn ? { pendingUserTurn: input.pendingUserTurn } : {}),
     pendingImagePaths: [...(input.pendingImagePaths ?? [])],

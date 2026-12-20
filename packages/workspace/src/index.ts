@@ -14,7 +14,7 @@ export * from "./git-workspace.js";
 export * from "./image-file-support.js";
 export * from "./video-file-support.js";
 export * from "./managed-generated-asset.js";
-export * from "./subagent-worktree-bootstrap.js";
+export * from "./thread-worktree.js";
 export * from "./workspace-file-reference-query.js";
 export * from "./workspace-file-references.js";
 export * from "./workspace-ignore.js";

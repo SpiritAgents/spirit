@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "هل تسمح لـ {{product.name}} بنقل هذه الجلسة إلى بلا مساحة عمل؟"
+    },
+    "sendMessage": {
+      "title": "هل تريد إرسال هذه الرسالة إلى «{{thread}}»؟"
     }
   }
 }

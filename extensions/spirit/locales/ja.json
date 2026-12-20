@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "{{product.name}} にこのセッションをワークスペースなしへ移動することを許可しますか？"
+    },
+    "sendMessage": {
+      "title": "このメッセージを「{{thread}}」に送信しますか？"
     }
   }
 }

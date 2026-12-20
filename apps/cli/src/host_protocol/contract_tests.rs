@@ -128,7 +128,7 @@ fn unknown_runtime_event_variants_surface_as_unknown_without_dropping_subagent_b
     assert!(matches!(batch[1], BridgeRuntimeEvent::Unknown));
 
     let mut sync = RuntimeSyncState::new();
-    sync.apply_subagent_bridge_events("child-1", batch);
+    sync.apply_subagent_bridge_events("child-1", batch, None);
     let cached = sync
         .subagent_message_cache
         .get("child-1")

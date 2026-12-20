@@ -96,8 +96,10 @@ test("an active Subagent does not hide independent parent tools or assistant tex
     {
       kind: "tool-call-started",
       toolCallId: "child",
-      toolName: "subagent",
-      request: { name: "subagent", prompt: "Research." },
+      toolName: "execute",
+      request: execute(
+        'return tools.spirit.create_thread({ kind: "subagent", message: "Research." })',
+      ),
     },
     {
       kind: "streaming-tool-preview",

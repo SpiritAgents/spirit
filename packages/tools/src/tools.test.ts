@@ -422,36 +422,6 @@ test("grep rejects glob patterns that escape the workspace", async () => {
   }
 });
 
-test("requestFromFunctionCall preserves the subagent continuation session ID and model", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-subagent-session-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const sessionId = "00000000-0000-4000-8000-000000000020";
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "subagent",
-      JSON.stringify({
-        prompt: "Continue the existing session",
-        model: "alpha::vendor/shared",
-        session_id: sessionId,
-        background: { type: false },
-      }),
-    );
-
-    assert.deepEqual(request, {
-      name: "subagent",
-      prompt: "Continue the existing session",
-      model: "alpha::vendor/shared",
-      sessionId,
-      background: { type: false },
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("requestFromFunctionCall rejects an unknown grep output mode", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-bad-mode-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");

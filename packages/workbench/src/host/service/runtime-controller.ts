@@ -118,7 +118,10 @@ import {
   mapPendingToolApproval,
 } from "@spiritagent/sessions/host/snapshot-mappers";
 import { loadHostMetadata, spiritDataDir } from "@spiritagent/sessions/host/storage";
-import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
+import {
+  projectInlineThreads,
+  buildSubagentViewerSnapshot,
+} from "@spiritagent/sessions/host/subagent-viewer";
 import { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
@@ -765,13 +768,6 @@ export class RuntimeController {
     if (this.subagentViewerTargetToolCallId) {
       const bundle = this.ctx.activeBundle();
       await bundle.runtime?.ensureChildSessionArchivesFresh();
-      const userSession = await bundle.runtime?.resolveUserSessionTarget(
-        this.subagentViewerTargetToolCallId,
-      );
-      if (userSession) {
-        this.subagentViewerTargetToolCallId = null;
-        return this.ctx.sessions.openSession(userSession);
-      }
       this.refreshArchiveFromRuntime(bundle);
     }
     return this.buildSnapshot();
@@ -913,7 +909,7 @@ export class RuntimeController {
       lsp: this.lspSnapshot,
       conversation: {
         revision: activeBundle.conversationRevision,
-        messages: conversationMessages,
+        messages: projectInlineThreads(activeBundle, conversationMessages),
         approvalLevel: activeBundle.approvalLevel,
         ...(activeRuntime?.pendingUserTurn()
           ? { pendingUserTurn: activeRuntime.pendingUserTurn() }

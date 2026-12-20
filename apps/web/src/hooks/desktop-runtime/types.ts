@@ -291,7 +291,10 @@ export interface DesktopRuntime {
   abortConversation: (request?: AbortConversationRequest) => Promise<boolean>;
   abortShell: (toolCallId: string) => Promise<boolean>;
   moveToBackground: (toolCallId: string) => Promise<boolean>;
-  setSubagentViewerTarget: (parentToolCallId: string | null) => Promise<boolean>;
+  setSubagentViewerTarget: (
+    parentToolCallId: string | null,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   setApprovalLevel: (approvalLevel: ApprovalLevel, sessionId?: string) => Promise<boolean>;
   setPendingGitBranch: (branch: string) => Promise<boolean>;
   setWorkLocation: (workLocation: WorkLocationKind) => Promise<boolean>;

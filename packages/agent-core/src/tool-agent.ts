@@ -50,7 +50,7 @@ export type ToolAgentAttributionFlags = {
 };
 
 export const SESSION_TRANSCRIPT_READ_FILE_GUIDANCE =
-  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.";
+  "Important details may be recovered by reading transcript.jsonl under this directory with tools.read_file inside execute.";
 
 export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
   "Use tools.read_file inside execute on that path only when you need omitted details.";
@@ -743,13 +743,33 @@ export function buildSkillsCatalogSystemMessage(
 export function buildMcpCatalogSystemMessage(
   catalog?: ToolAgentMcpToolCatalogSnapshot,
 ): string | undefined {
-  const mcpServerCount = catalog?.servers.length ?? 0;
-  const builtInServerCount = catalog?.builtInServers?.length ?? 0;
-  if (!catalog || (mcpServerCount === 0 && builtInServerCount === 0)) {
+  if (!catalog) return undefined;
+
+  const usedCatalogPaths = new Set<string>();
+  const reservedRootKeys =
+    catalog.reservedRootKeys !== undefined
+      ? new Set(catalog.reservedRootKeys)
+      : DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS;
+  const mcpServers = catalog.servers.flatMap((server) => {
+    const tools = server.tools.flatMap((tool) => {
+      // Eager tools already have signatures in execute, but still reserve their callable paths.
+      const { jsPath } = allocateUniqueToolJsPath(
+        server.name,
+        tool.name,
+        usedCatalogPaths,
+        reservedRootKeys,
+      );
+      return tool.eager ? [] : [{ jsPath, description: tool.description }];
+    });
+    return tools.length || server.resources.length || server.state === "error"
+      ? [{ ...server, tools }]
+      : [];
+  });
+  if (mcpServers.length === 0 && !catalog.builtInServers?.length) {
     return undefined;
   }
 
-  const mcpToolCount = catalog.totalToolCount;
+  const mcpToolCount = mcpServers.reduce((count, server) => count + server.tools.length, 0);
   const builtInToolCount = catalog.builtInToolCount ?? 0;
   const hasTools = mcpToolCount > 0 || builtInToolCount > 0;
   const hasResources = catalog.totalResourceCount > 0;
@@ -759,11 +779,11 @@ export function buildMcpCatalogSystemMessage(
     const usageLine =
       "Call synchronous describe(name) or describe([names...]) inside execute to inspect TypeScript signatures, then call them via await tools.<path>(args).";
     if (mcpToolCount > 0 && builtInToolCount > 0) {
-      lines.push("The host lists enabled MCP and built-in tools as metadata only.", usageLine, "");
+      lines.push("The MCP and built-in tools below are listed as metadata only.", usageLine, "");
     } else if (builtInToolCount > 0) {
-      lines.push("The host lists built-in tools as metadata only.", usageLine, "");
+      lines.push("The built-in tools below are listed as metadata only.", usageLine, "");
     } else {
-      lines.push("The host lists enabled MCP tools as metadata only.", usageLine, "");
+      lines.push("The MCP tools below are listed as metadata only.", usageLine, "");
     }
   }
 
@@ -774,22 +794,14 @@ export function buildMcpCatalogSystemMessage(
     );
   }
 
-  const usedCatalogPaths = new Set<string>();
-  const reservedRootKeys =
-    catalog.reservedRootKeys !== undefined
-      ? new Set(catalog.reservedRootKeys)
-      : DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS;
-  for (const server of catalog.servers) {
+  for (const server of mcpServers) {
     const lastErrorAttribute =
       server.lastError === undefined ? "" : ` lastError="${escapeRuleAttribute(server.lastError)}"`;
     lines.push(
       `<mcp-server name="${escapeRuleAttribute(server.name)}" displayName="${escapeRuleAttribute(server.displayName)}" state="${escapeRuleAttribute(server.state)}"${lastErrorAttribute}>`,
     );
     for (const tool of server.tools) {
-      const toolPath = escapeRuleAttribute(
-        allocateUniqueToolJsPath(server.name, tool.name, usedCatalogPaths, reservedRootKeys).jsPath,
-      );
-      lines.push(`<tool path="${toolPath}">`);
+      lines.push(`<tool path="${escapeRuleAttribute(tool.jsPath)}">`);
       lines.push(tool.description.trimEnd());
       lines.push("</tool>");
     }

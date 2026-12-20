@@ -8,6 +8,8 @@ import {
 /** Prefix user turn content with a local-time anchor for the LLM (plain text, no separate metadata field). */
 const USER_MESSAGE_AT_OPEN = "<user_message_at>";
 const USER_MESSAGE_AT_CLOSE = "</user_message_at>";
+const DISPATCHED_FROM_OPEN = "<dispatched_from_thread_id>";
+const DISPATCHED_FROM_CLOSE = "</dispatched_from_thread_id>";
 const ACTIVE_SKILL_OPEN = "<active_skill>";
 const ACTIVE_SKILL_CLOSE = "</active_skill>";
 const MCP_APP_CONTEXT_OPEN = "<mcp_app_context>";
@@ -39,6 +41,7 @@ export function formatUserMessageContentForLlm(
   body: string,
   activeSkills: ToolAgentActiveSkill[] = [],
   mcpAppContexts: readonly ToolAgentMcpAppContext[] = [],
+  senderThreadId?: string,
 ): string {
   const lines: string[] = [];
   const activeSkillMeta = formatActiveSkillUserMessageMeta(activeSkills);
@@ -48,6 +51,9 @@ export function formatUserMessageContentForLlm(
   const mcpAppContextMeta = formatMcpAppContextUserMessageMeta(mcpAppContexts);
   if (mcpAppContextMeta) {
     lines.push(mcpAppContextMeta);
+  }
+  if (senderThreadId) {
+    lines.push(DISPATCHED_FROM_OPEN + senderThreadId + DISPATCHED_FROM_CLOSE);
   }
   lines.push(
     `${USER_MESSAGE_AT_OPEN}${formatLocalIsoWithOffset(new Date())}${USER_MESSAGE_AT_CLOSE}`,
@@ -86,7 +92,9 @@ export function bodyAfterUserMessageMeta(content: string): string | undefined {
   if (afterSkill === undefined) {
     return undefined;
   }
-  const remaining = stripLeadingMetaBlock(afterSkill, MCP_APP_CONTEXT_OPEN, MCP_APP_CONTEXT_CLOSE);
+  const afterApp = stripLeadingMetaBlock(afterSkill, MCP_APP_CONTEXT_OPEN, MCP_APP_CONTEXT_CLOSE);
+  if (afterApp === undefined) return undefined;
+  const remaining = stripLeadingMetaBlock(afterApp, DISPATCHED_FROM_OPEN, DISPATCHED_FROM_CLOSE);
   if (remaining === undefined) {
     return undefined;
   }

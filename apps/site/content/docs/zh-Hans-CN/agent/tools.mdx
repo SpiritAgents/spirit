@@ -21,7 +21,7 @@ description: 智能体可以调用的工具。
 | `generate_video`  | 在 **设置 → 模型** 指定了生视频模型后才暴露。生成一小段视频。 |
 | `get_diagnostics` | 启用 LSP 且语言服务器就绪时才暴露。传入 `paths`，返回错误和警告。 |
 | `ask_questions`   | 结构化问卷，挂起直到你答完。见[提问](./ask-questions.mdx)                                                                                 |
-| `subagent`        | 把任务委派给子智能体或恢复已有会话。见[子智能体](./subagents.mdx)                                                                         |
+| `spirit.create_thread`, `spirit.send_message` | 创建线程并互发消息。 [子智能体](./subagents.mdx) |
 | `todo_list`       | 列出当前线程的待办                                                                                                                        |
 | `todo_write`      | 替换当前会话的整份待办列表                                                                                                                |
 | `dream_list`      | Desktop 上 [梦境](../customize/dreams.mdx) 可用时，列出当前工作区与 Git 分支下未过期的摘要                                                |

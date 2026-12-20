@@ -18,6 +18,8 @@ export type StoredSessionTitleSource = "seed" | "llm" | "manual";
 /** Where a session came from, when it was not started directly by a user. */
 export interface StoredSessionOrigin {
   subagentOrigin?: SubagentSessionOrigin;
+  /** Daemon-assigned collaboration tree, independent of inline navigation and forks. */
+  threadRootId?: string;
   automationId?: string;
   automationRunId?: string;
   /** Session a side chat or fork was copied from. */

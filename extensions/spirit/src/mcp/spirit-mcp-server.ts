@@ -13,6 +13,7 @@ import {
   type SpiritWorkspaceTarget,
 } from "@spiritagent/extension-sdk";
 
+import { registerThreadTools, resolveThreadAccess } from "./thread-tools.js";
 import { formatMoveWorkspaceApproval } from "../locales.js";
 
 export const SPIRIT_MCP_SERVER_NAME = "spirit";
@@ -114,6 +115,8 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
     { capabilities: { tools: { listChanged: true } } },
   );
 
+  registerThreadTools(server, context);
+
   let currentPaths: string[] = [];
   let workspaceChangeVersion = 0;
   let unsubscribeWorkspaces: (() => void) | undefined;
@@ -207,6 +210,14 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
       locale?: unknown;
       _meta?: Record<string, unknown>;
     };
+    const threadAccess = await resolveThreadAccess(
+      context,
+      params.name,
+      params.arguments,
+      params["_meta"] ?? ctx.mcpReq["_meta"],
+      typeof params.locale === "string" ? params.locale : context.locale,
+    );
+    if (threadAccess) return threadAccess;
     if (params.name !== MOVE_WORKSPACE_TOOL_NAME) {
       throw new Error(`Tool ${String(params.name)} does not support spirit/access resolution.`);
     }

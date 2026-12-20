@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import {
-  buildParentSubagentToolResultText,
-  createToolExecutionTextOutput,
   isBackgroundTaskTerminal,
-  prependSubagentWorktreeMeta,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type JsonValue,
@@ -20,22 +18,20 @@ import {
   type RuntimeSubagentSessionSummary,
   McpAccessGrants,
   McpAppToolApprovalRequiredError,
-  type SubagentSessionExecutionRequest,
-  type SessionTaskContext,
-  type SessionTaskResult,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
-import { deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
+import { nestedThreadCallId, deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
 import type {
   DesktopExtensionMoveSessionWorkspaceResult,
   DesktopExtensionSessionInfo,
+  DesktopExtensionHostSessions,
   DesktopExtensionWorkspaceTarget,
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
-import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
+import { listResolvedLanguageModelSelectors } from "@spiritagent/provider-host";
 import type {
   SessionRewindResult,
   StoredSessionTitleSource,
@@ -43,7 +39,7 @@ import type {
 } from "@spiritagent/api/stored-sessions";
 import type { SessionAbortResponse } from "@spiritagent/api/types";
 import { DomainError } from "@spiritagent/api/errors";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
+import { prepareThreadWorktree } from "@spiritagent/workspace";
 import {
   restoreHostFileChanges,
   type HostRecordedFileChange,
@@ -55,13 +51,7 @@ import type {
   WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import {
-  emptyModelRef,
-  isEmptyModelRef,
-  modelRefKey,
-  modelRefsEqual,
-  type ModelRef,
-} from "@spiritagent/config";
+import { emptyModelRef, isEmptyModelRef, type ModelRef } from "@spiritagent/config";
 import {
   applyWorkspaceCapabilityTrustDecision,
   canonicalizeWorkspaceRoot,
@@ -81,13 +71,13 @@ import {
 import {
   createBackgroundTaskOwner,
   createSessionId,
-  resolveSessionTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
 import {
   openSessionStore,
   type SessionStore,
   type StoredSessionOrigin,
+  type StoredSession,
 } from "@spiritagent/sessions/store/session-store";
 
 import {
@@ -211,14 +201,9 @@ interface ServerSession {
   runtimeResult: ServerRuntimeResult;
   /** A background run owns runtimes it opened, including work detached by the child. */
   backgroundParentId?: string;
-  agentWriter?: {
-    ownerSessionId: string;
-    mcpAccessGrants: McpAccessGrants;
-    toolCallId: string;
-    context: SessionTaskContext;
-    blocked: boolean;
-    cancelled?: boolean;
-  };
+  childBlocked?: boolean;
+  childError?: string;
+  agentTurn?: boolean;
   /** Single writer for active foreground turn state, queue, and turn lifecycle transitions. */
   turns: SessionTurnScheduler;
   pump: NodeJS.Timeout;
@@ -239,14 +224,12 @@ interface ServerSession {
   fileChanges: Promise<unknown>;
   /** Serializes concurrent moveSessionWorkspace calls on this session without deadlocking turn ticks. */
   workspaceMoves: Promise<unknown>;
-  /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
-  childSessionsFingerprint?: string;
 }
 
 interface NativeSubagentLink {
   parentSessionId: string;
   parentToolCallId: string;
-  title: string;
+  stored: StoredSession;
 }
 
 export interface SessionManagerCallbacks {
@@ -264,6 +247,7 @@ export interface SessionManagerCallbacks {
       events: RuntimeEvent<JsonValue>[];
       pendingAux: unknown;
       archive?: unknown;
+      userText?: string;
     }>,
   ) => void;
   /** Send before starting the runtime so attached clients open the same turn boundary. */
@@ -458,20 +442,6 @@ export class SessionManager {
   /** Single authoritative source of existing workspaces (recent + stored sessions). */
   readonly workspaceCatalog: WorkspaceCatalogService;
   private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
-  private readonly agentTurnWaiters = new Map<
-    string,
-    Array<{
-      resolve(result: { text: string; failed: boolean }): void;
-      reject(error: unknown): void;
-    }>
-  >();
-  private readonly nativeSubagentLinks = new Map<string, Map<string, NativeSubagentLink>>();
-  /** Per-parent child session summaries keyed by inner subagent toolCallId (`<executeId>#cmN`). */
-  private readonly nativeSubagentSummaries = new Map<
-    string,
-    Map<string, RuntimeSubagentSessionSummary>
-  >();
-
   /** Shared persistent extension runtime (injected by Daemon or owned by this SessionManager). */
   readonly extensionRuntime: DaemonExtensionRuntime;
   /** Shared persistent provider runtime (injected by Daemon or owned by this SessionManager). */
@@ -556,6 +526,30 @@ export class SessionManager {
       },
       sessions: {
         get: async (sessionId) => this.getSessionInfo(sessionId),
+        createThread: async (sender, token, request) => {
+          const source = this.requireSession(sender).runtimeResult;
+          const call = source.mcpService.takeSessionCall(token, sender);
+          if (!isDeepStrictEqual(call.args, request)) throw new Error("Thread request changed.");
+          return this.createThread(sender, call.toolCallId, request, call.signal);
+        },
+        messageTarget: async (...args) => this.messageTarget(...args),
+        sendMessage: async (sender, token, target, text) => {
+          const source = this.requireSession(sender).runtimeResult;
+          const call = source.mcpService.takeSessionCall(token, sender);
+          if (
+            typeof call.args.thread_id !== "string" ||
+            call.args.thread_id.trim() !== target ||
+            call.args.message !== text
+          )
+            throw new Error("Message request changed.");
+          if (
+            !this.messageTarget(sender, target).sameTree &&
+            !call.approved &&
+            source.approvalLevelSnapshot() !== "bypass-approval"
+          )
+            throw new Error("Cross-tree messaging requires approval.");
+          await this.sendMessage(sender, target, text);
+        },
         moveWorkspace: (sessionId, target) => this.moveSessionWorkspace(sessionId, target),
       },
     });
@@ -612,7 +606,7 @@ export class SessionManager {
       if (this.backgroundSessions.has(current)) return current;
       visited.add(current);
       const session = this.sessions.get(current);
-      current = session?.agentWriter?.ownerSessionId ?? session?.backgroundParentId;
+      current = session?.backgroundParentId;
     }
     return undefined;
   }
@@ -776,7 +770,7 @@ export class SessionManager {
         live.turns.isTurnActive() ||
         live.runtimeResult.isInitialized() ||
         this.backgroundSessions.has(sessionId) ||
-        live.agentWriter
+        live.turns.queuedCount() > 0
       ) {
         return this.projectInfo(live);
       }
@@ -804,10 +798,6 @@ export class SessionManager {
       sessionId,
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
       setThreadTitle: (title) => this.rename(sessionId, title),
-      subagentSessionDelegate: {
-        execute: (request: SubagentSessionExecutionRequest) =>
-          this.delegateSubagentTurn(sessionId, request),
-      },
       ...(requireExisting ? { requireExisting: true } : {}),
       ...(params.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
       ...(params.origin ? { origin: params.origin } : {}),
@@ -902,6 +892,7 @@ export class SessionManager {
       fileChanges: Promise.resolve(),
       workspaceMoves: Promise.resolve(),
     };
+    runtimeResult.runtime.setThreadMessageSource(() => session.turns.takeThreadMessages());
     session.pump.unref();
     this.sessions.set(sessionId, session);
     this.bindSessionAccess(session, runtimeResult);
@@ -918,12 +909,7 @@ export class SessionManager {
         this.serializeSession(getSession(), action, allowClosing),
       onClientTurnStarting: () => {
         const session = getSession();
-        if (
-          this.backgroundSessions.takeOver(sessionId) ||
-          session.backgroundParentId ||
-          session.agentWriter
-        ) {
-          delete session.agentWriter;
+        if (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId) {
           delete session.backgroundParentId;
           return this.restoreSessionBindings(session);
         }
@@ -941,7 +927,7 @@ export class SessionManager {
           return null;
         }
         // Skills activated out-of-turn (slash) merge with per-turn activations.
-        const pending = session.pendingActiveSkills ?? [];
+        const pending = turn.threadMessage ? [] : (session.pendingActiveSkills ?? []);
         const merged = [...pending, ...(turn.activeSkills ?? [])];
         const seen = new Set<string>();
         const activeSkills = merged.filter((skill) => {
@@ -955,13 +941,31 @@ export class SessionManager {
         if (!isStillCurrent()) {
           return null;
         }
-        session.pendingActiveSkills = [];
+        if (!turn.threadMessage) session.pendingActiveSkills = [];
         return { activeSkills, daemonTitled };
       },
       onUserTurnBroadcast: (turn, presentationSequence) => {
         this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence);
+        const session = getSession();
+        if (
+          session.info.subagentOrigin &&
+          session.runtimeResult.runtime.history().some((m) => m.role === "user")
+        ) {
+          // Preserve the boundary between the preceding function outputs and this user row.
+          this.broadcastNativeSubagentEvents(
+            session,
+            session.runtimeResult.runtime.drainEvents(),
+            turn.text,
+          );
+        }
       },
       onUserTurnStarted: (turn, daemonTitled) => {
+        const session = getSession();
+        session.agentTurn = Boolean(turn.threadMessage);
+        delete session.childError;
+        this.notifyAncestors(session);
+        if (session.agentTurn && session.info.sessionKind === "default")
+          this.callbacks.onBackgroundSessionChanged?.(sessionId, true);
         if (daemonTitled) {
           this.scheduleSessionTitleGenerationIfNeeded(getSession(), turn.text);
         }
@@ -974,15 +978,12 @@ export class SessionManager {
           stopReason,
           ...(result ? { result } : {}),
         });
-        this.settleAgentTurnWaiters(sessionId, {
-          text:
-            result?.kind === "completed"
-              ? result.assistantText
-              : result?.kind === "failed"
-                ? result.error
-                : "The turn was cancelled.",
-          failed: stopReason !== "completed",
-        });
+        const session = getSession();
+        if (result?.kind === "failed") session.childError = result.error;
+        this.notifyAncestors(session);
+        if (session.agentTurn && session.info.sessionKind === "default")
+          this.callbacks.onBackgroundSessionChanged?.(sessionId, false);
+        delete session.agentTurn;
       },
       onQueuedTurnFinished: (stopReason, result, clientTurnId, options) => {
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId, options);
@@ -1004,46 +1005,94 @@ export class SessionManager {
     });
   }
 
-  private waitForAgentTurn(sessionId: string): Promise<{ text: string; failed: boolean }> {
-    return new Promise((resolve, reject) => {
-      const waiters = this.agentTurnWaiters.get(sessionId) ?? [];
-      waiters.push({ resolve, reject });
-      this.agentTurnWaiters.set(sessionId, waiters);
+  private async startSubagentHooks(parent: ServerSession, child: ServerSession, message: string) {
+    const runtime = parent.runtimeResult.runtime;
+    const task = {
+      subagentSessionId: child.info.sessionId,
+      subagentType: "generalPurpose",
+      task: message,
+      workspaceRoot: child.info.workspaceRoot,
+    };
+    await runtime.runSubagentStartHook(task);
+    const stop = this.watchSessionLifecycle(child.info.sessionId, (event) => {
+      if (event.kind !== "turn-finished" && event.kind !== "closed") return;
+      stop();
+      const result = event.kind === "turn-finished" ? event.result : undefined;
+      void this.trackExtensionOperation(() =>
+        runtime.runSubagentEndHook({
+          ...task,
+          status:
+            event.kind === "closed" || event.stopReason === "cancelled"
+              ? "aborted"
+              : event.stopReason === "failed"
+                ? "error"
+                : "completed",
+          ...(result
+            ? { summary: result.kind === "completed" ? result.assistantText : result.error }
+            : {}),
+        }),
+      ).catch((error) => this.callbacks.log?.("Subagent end hook failed: " + String(error)));
     });
   }
 
-  private settleAgentTurnWaiters(
-    sessionId: string,
-    result: { text: string; failed: boolean },
-  ): void {
-    const waiters = this.agentTurnWaiters.get(sessionId) ?? [];
-    this.agentTurnWaiters.delete(sessionId);
-    for (const waiter of waiters) waiter.resolve(result);
+  private threadRoot(sessionId: string): string {
+    const origin =
+      this.sessions.get(sessionId)?.runtimeResult.origin ??
+      this.store.getSession(sessionId)?.origin;
+    return origin?.threadRootId ?? sessionId;
   }
 
-  private failAgentTurnWaiters(sessionId: string, error: unknown): void {
-    const waiters = this.agentTurnWaiters.get(sessionId) ?? [];
-    this.agentTurnWaiters.delete(sessionId);
-    for (const waiter of waiters) waiter.reject(error);
-  }
-
-  async delegateSubagentTurn(
-    parentSessionId: string,
-    request: SubagentSessionExecutionRequest,
-  ): Promise<SessionTaskResult> {
-    const parent = this.requireSession(parentSessionId);
-    if (!request.sessionId && parent.info.sessionKind === "subagent") {
-      throw new Error("Nested subagents are not supported.");
+  private messageTarget(senderId: string, targetId: string) {
+    this.requireSession(senderId);
+    const target = this.sessions.get(targetId);
+    const saved = target ? undefined : this.store.getSession(targetId);
+    if (
+      (!target && !saved) ||
+      target?.closing ||
+      (target?.info.sessionKind ?? saved?.kind) === "dream-collector"
+    ) {
+      throw new Error("Unknown recipient thread.");
     }
-    const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
+    const title = target?.info.title ?? saved?.title;
+    return {
+      sameTree: this.threadRoot(senderId) === this.threadRoot(targetId),
+      ...(title ? { title } : {}),
+    };
+  }
+
+  async sendMessage(senderId: string, targetId: string, message: string): Promise<void> {
+    this.messageTarget(senderId, targetId);
+    if (!message.trim()) throw new Error("A message is required.");
+    if (!this.sessions.has(targetId)) {
+      const sender = this.requireSession(senderId);
+      await this.resumeSession(targetId, sender.info.workspaceRoot, sender.info.hostKind);
+    }
+    await this.requireSession(targetId).turns.receiveThreadMessage(message, senderId);
+  }
+
+  async createThread(
+    parentSessionId: string,
+    parentToolCallId: string,
+    request: Parameters<DesktopExtensionHostSessions["createThread"]>[2],
+    signal?: AbortSignal,
+  ): Promise<DesktopExtensionSessionInfo> {
+    signal?.throwIfAborted();
+    const parent = this.requireSession(parentSessionId);
+    if (
+      !parentToolCallId.trim() ||
+      !request.message.trim() ||
+      !["user", "subagent"].includes(request.kind)
+    )
+      throw new Error("Invalid thread request.");
     let selectedModel: ModelRef | undefined;
-    const activeModelFallback = extConfig.activeModel;
     if (request.model !== undefined) {
+      const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
       const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
-      const allowedSelectors = listResolvedSubagentModelSelectors(inspected);
+      signal?.throwIfAborted();
+      const allowedSelectors = listResolvedLanguageModelSelectors(inspected);
       const normalized = request.model.trim();
       if (!allowedSelectors.includes(normalized)) {
-        throw new Error(`Invalid subagent model selector: ${request.model}`);
+        throw new Error(`Invalid language model selector: ${request.model}`);
       }
       const sepIdx = normalized.indexOf("::");
       selectedModel = {
@@ -1051,229 +1100,79 @@ export class SessionManager {
         name: normalized.slice(sepIdx + 2),
       };
     }
-    const inheritedModel = request.sessionId
-      ? undefined
-      : (selectedModel ?? parent.createParams.modelRef ?? activeModelFallback);
+    const { instanceId, model } = parent.runtimeResult.transportConfig;
+    const inheritedModel =
+      selectedModel ??
+      (instanceId && model
+        ? { providerId: instanceId, name: model }
+        : parent.createParams.modelRef);
     const backgroundOwner = this.backgroundOwner(parentSessionId);
-    const target = request.sessionId
-      ? await this.resumeSession(
-          request.sessionId,
-          parent.info.workspaceRoot,
-          parent.info.hostKind,
-          backgroundOwner,
-        )
-      : await this.createSessionInner(
-          {
-            workspaceRoot: parent.info.workspaceRoot,
-            hostKind: parent.info.hostKind,
-            sessionKind: "subagent",
-            origin: {
-              subagentOrigin: { parentSessionId, parentToolCallId: request.parentToolCallId },
-            },
-            ...(inheritedModel && !isEmptyModelRef(inheritedModel)
-              ? { modelRef: inheritedModel }
-              : {}),
-            ...(!selectedModel && parent.createParams.effort !== undefined
-              ? { effort: parent.createParams.effort }
-              : {}),
-            approvalLevel: parent.info.approvalLevel,
-            ...(parent.createParams.hostUiPromptSection
-              ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
-              : {}),
-            ...(parent.createParams.basicInfoHost
-              ? { basicInfoHost: parent.createParams.basicInfoHost }
-              : {}),
-          },
-          false,
-          backgroundOwner,
-        );
-    const targetSession = this.requireSession(target.sessionId);
-    if (
-      this.backgroundSessions.has(target.sessionId) ||
-      (targetSession.backgroundParentId && targetSession.backgroundParentId !== backgroundOwner)
-    ) {
-      throw new Error("The target session is running a background turn.");
-    }
-    const links = this.nativeSubagentLinks.get(target.sessionId) ?? new Map();
-    const initialTitle =
-      targetSession.info.title?.trim() || request.prompt.trim().slice(0, 72) || "SubAgent";
-    links.set(`${parentSessionId}\n${request.parentToolCallId}`, {
-      parentSessionId,
-      parentToolCallId: request.parentToolCallId,
-      title: initialTitle,
-    });
-    this.nativeSubagentLinks.set(target.sessionId, links);
-    const parentSummaries = this.nativeSubagentSummaries.get(parentSessionId) ?? new Map();
-    const startedAtUnixMs = Date.now();
-    const summary: RuntimeSubagentSessionSummary = {
-      sessionId: target.sessionId,
-      parentToolCallId: request.parentToolCallId,
-      title: initialTitle,
-      status: request.worktree ? "bootstrapping" : "running",
-      startedAtUnixMs,
-      updatedAtUnixMs: startedAtUnixMs,
-      ...(targetSession.info.worktreePath ? { worktreePath: targetSession.info.worktreePath } : {}),
-      ...(targetSession.info.worktreeBranch
-        ? { worktreeBranch: targetSession.info.worktreeBranch }
-        : {}),
-    };
-    parentSummaries.set(request.parentToolCallId, summary);
-    this.nativeSubagentSummaries.set(parentSessionId, parentSummaries);
-    const broadcastParentSnapshot = (): void => {
-      const liveParent = this.sessions.get(parentSessionId);
-      if (liveParent && !liveParent.closing) {
-        this.callbacks.broadcastSnapshot(parentSessionId, this.snapshotForSession(liveParent));
-      }
-    };
-    broadcastParentSnapshot();
-    const { runtime } = targetSession.runtimeResult;
-    if (runtime.hasPendingApproval() || runtime.hasPendingQuestions()) {
-      throw new Error("Answer the target session's pending approval or questionnaire first.");
-    }
-    if (targetSession.agentWriter) {
-      throw new Error("The target session is already being prompted by another agent.");
-    }
-    const writer: NonNullable<ServerSession["agentWriter"]> = {
-      ownerSessionId: parentSessionId,
-      mcpAccessGrants: this.sessionMcpAccessGrants(parentSessionId),
-      toolCallId: request.parentToolCallId,
-      context: request.context,
-      blocked: false,
-    };
-    targetSession.agentWriter = writer;
-    const assertWriter = () => {
-      request.context.signal.throwIfAborted();
-      if (writer.cancelled || targetSession.agentWriter !== writer) {
-        throw new Error("The delegated turn was cancelled.");
-      }
-    };
-    const cancel = () => {
-      const target = this.sessions.get(targetSession.info.sessionId);
-      if (target?.agentWriter === writer && !target.closing)
-        this.abort(target.info.sessionId, { preserveAgentWriter: true });
-    };
-    request.context.signal.addEventListener("abort", cancel, { once: true });
-    let completion: Promise<{ text: string; failed: boolean }> | undefined;
+    const child = request.kind === "subagent";
+    const target = await this.createSessionInner(
+      {
+        workspaceRoot: parent.info.workspaceRoot,
+        hostKind: parent.info.hostKind,
+        sessionKind: child ? "subagent" : "default",
+        requireConfiguredModel: true,
+        ...(request.title?.trim() ? { title: request.title.trim() } : {}),
+        origin: {
+          threadRootId: this.threadRoot(parentSessionId),
+          ...(child ? { subagentOrigin: { parentSessionId, parentToolCallId } } : {}),
+        },
+        ...(inheritedModel && !isEmptyModelRef(inheritedModel) ? { modelRef: inheritedModel } : {}),
+        ...(!selectedModel && parent.createParams.effort !== undefined
+          ? { effort: parent.createParams.effort }
+          : {}),
+        approvalLevel: parent.runtimeResult.approvalLevelSnapshot(),
+        ...(parent.createParams.hostUiPromptSection
+          ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
+          : {}),
+        ...(parent.createParams.basicInfoHost
+          ? { basicInfoHost: parent.createParams.basicInfoHost }
+          : {}),
+      },
+      false,
+      backgroundOwner,
+    );
+    const session = this.requireSession(target.sessionId);
     try {
-      assertWriter();
-      const transcript = resolveSessionTranscriptFilePath(this.spiritDataDir, target.sessionId);
-      if (targetSession.turns.isBusy()) {
-        this.abort(target.sessionId, { preserveAgentWriter: true });
-        await targetSession.operations;
-      }
-      if (request.sessionId && selectedModel) {
-        const storedModel = targetSession.createParams.modelRef;
-        if (!storedModel || !modelRefsEqual(storedModel, selectedModel)) {
-          await this.replaceSessionConfig(targetSession, selectedModel, writer);
+      const submit = async () => {
+        signal?.throwIfAborted();
+        if (child) {
+          await this.startSubagentHooks(parent, session, request.message);
+          signal?.throwIfAborted();
         }
-      }
-      const effectiveModel = targetSession.createParams.modelRef ?? activeModelFallback;
-      await this.serializeSession(targetSession, async () => {
-        assertWriter();
-        if (backgroundOwner) await this.syncSessionMcpService(targetSession);
-        this.bindSessionAccess(targetSession, targetSession.runtimeResult);
-        if (request.worktree) {
-          await this.setSessionWorktree(target.sessionId, {
-            task: request.prompt,
-            signal: request.context.signal,
-          });
-        }
-        summary.status = "running";
-        summary.updatedAtUnixMs = Date.now();
-        if (targetSession.info.worktreePath) {
-          summary.worktreePath = targetSession.info.worktreePath;
-        }
-        if (targetSession.info.worktreeBranch) {
-          summary.worktreeBranch = targetSession.info.worktreeBranch;
-        }
-        broadcastParentSnapshot();
-        await request.context.update({
-          sessionId: target.sessionId,
-          sessionTranscript: transcript,
-          ...(effectiveModel && !isEmptyModelRef(effectiveModel)
-            ? { model: modelRefKey(effectiveModel) }
-            : {}),
-          ...(targetSession.info.worktreePath
-            ? { worktreePath: targetSession.info.worktreePath }
-            : {}),
-          ...(targetSession.info.worktreeBranch
-            ? { worktreeBranch: targetSession.info.worktreeBranch }
-            : {}),
-        });
-        assertWriter();
-        completion = this.waitForAgentTurn(target.sessionId);
-        await targetSession.turns.startUserTurn(
+        const threadMessage = await session.runtimeResult.runtime.prepareThreadMessage(
+          request.message,
+          parentSessionId,
+        );
+        await session.turns.startUserTurn(
           {
-            text: request.prompt,
+            threadMessage,
+            text: request.message,
             explicitImages: [],
             explicitWorkspaceFiles: [],
             activeSkills: [],
           },
-          "agent",
+          signal,
         );
-      });
-      const result = await completion!;
-      const completedAtUnixMs = Date.now();
-      summary.status = result.failed ? "failed" : "completed";
-      summary.updatedAtUnixMs = completedAtUnixMs;
-      summary.completedAtUnixMs = completedAtUnixMs;
-      if (targetSession.info.title?.trim()) {
-        summary.title = targetSession.info.title.trim();
-      }
-      if (result.failed) {
-        summary.error = result.text;
-        delete summary.finalOutput;
-      } else {
-        summary.finalOutput = result.text.slice(0, 16_384);
-        delete summary.error;
-      }
-      broadcastParentSnapshot();
-      await request.context.update({
-        finalOutputPreview: result.text.slice(0, 16_384),
-      });
-      await request.context.writeOutput(`\n\nFinal response:\n${result.text}\n`);
-      return {
-        output: createToolExecutionTextOutput(
-          prependSubagentWorktreeMeta(
-            buildParentSubagentToolResultText(
-              result.text,
-              result.failed,
-              target.sessionId,
-              transcript,
-            ),
-            targetSession.info.worktreePath,
-            targetSession.info.worktreeBranch,
-          ),
-        ),
-        failed: result.failed,
       };
-    } catch (error) {
-      const failedAtUnixMs = Date.now();
-      summary.status = "failed";
-      summary.updatedAtUnixMs = failedAtUnixMs;
-      summary.completedAtUnixMs = failedAtUnixMs;
-      summary.error = error instanceof Error ? error.message : String(error);
-      delete summary.finalOutput;
-      broadcastParentSnapshot();
-      if (targetSession.agentWriter === writer) {
-        void completion?.catch(() => {});
-        this.failAgentTurnWaiters(target.sessionId, error);
-      }
-      throw error;
-    } finally {
-      request.context.signal.removeEventListener("abort", cancel);
-      if (targetSession.agentWriter === writer && !targetSession.closing) {
-        delete targetSession.agentWriter;
-        if (targetSession.backgroundParentId) {
-          if (!this.hasPendingWork(target.sessionId)) {
-            await this.releaseOwnedSession(targetSession, false);
-          }
-        } else {
-          await this.serializeSession(targetSession, async () => {
-            if (!targetSession.agentWriter) await this.restoreSessionBindings(targetSession);
+      await this.serializeSession(session, async () => {
+        if (request.worktree) {
+          await this.setSessionWorktree(target.sessionId, {
+            task: request.message,
+            ...(signal ? { signal } : {}),
+            submit,
           });
+        } else {
+          await submit();
         }
-      }
+      });
+      return this.projectExtensionSessionInfo(session);
+    } catch (error) {
+      await this.destroySession(target.sessionId);
+      await this.store.deleteSession(target.sessionId);
+      throw error;
     }
   }
 
@@ -1310,16 +1209,18 @@ export class SessionManager {
 
   async setSessionWorktree(
     sessionId: string,
-    options: { task?: string; signal?: AbortSignal } = {},
+    options: { task?: string; signal?: AbortSignal; submit?: () => Promise<void> } = {},
   ): Promise<ServerSessionInfo> {
+    options.signal?.throwIfAborted();
     const session = this.requireSession(sessionId);
     if (session.info.workLocation === "worktree" && session.info.worktreePath) {
+      await options.submit?.();
       return session.info;
     }
     if (session.turns.isBusy()) {
       throw new Error("The target session is busy; wait for the current turn to finish.");
     }
-    const bootstrap = createSubagentWorkspaceBootstrap({
+    const boot = await prepareThreadWorktree({
       parentWorkspaceRoot: session.info.workspaceRoot,
       generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
         generateWorktreeNamesWithProvider(this.providerRuntime, {
@@ -1331,31 +1232,23 @@ export class SessionManager {
             : {}),
           ...(signal ? { signal } : {}),
         }),
-      buildScopedRuntime: async () => ({ toolExecutor: session.runtimeResult.toolExecutor }),
-    });
-    const boot = await bootstrap({
-      subagentSessionId: sessionId,
       task: options.task?.trim() || session.info.title?.trim() || "Continue session",
-      worktree: true,
-      parentWorkspaceRoot: session.info.workspaceRoot,
       ...(options.signal ? { signal: options.signal } : {}),
     });
-    if ("error" in boot) throw new Error(boot.error);
-    if (!boot.worktreePath || !boot.branchName) {
-      await boot.rollback?.();
-      throw new Error("The subagent worktree identity is incomplete.");
-    }
     const previousRoot = session.info.workspaceRoot;
     let switched = false;
     try {
-      const fresh = await this.reconfigureSessionWorkspace(session, boot.workspaceRoot);
+      options.signal?.throwIfAborted();
+      const fresh = await this.reconfigureSessionWorkspace(session, boot.worktreePath, {
+        beforeReplace: () => options.signal?.throwIfAborted(),
+      });
       switched = true;
       session.runtimeResult = fresh;
-      session.info.workspaceRoot = boot.workspaceRoot;
+      session.info.workspaceRoot = boot.worktreePath;
       session.info.workLocation = "worktree";
       session.info.worktreePath = boot.worktreePath;
       session.info.worktreeBranch = boot.branchName;
-      session.createParams.workspaceRoot = boot.workspaceRoot;
+      session.createParams.workspaceRoot = boot.worktreePath;
       session.createParams.workLocation = "worktree";
       session.createParams.worktreePath = boot.worktreePath;
       session.createParams.worktreeBranch = boot.branchName;
@@ -1363,9 +1256,11 @@ export class SessionManager {
       fresh.worktreePath = boot.worktreePath;
       fresh.worktreeBranch = boot.branchName;
       await fresh.persist();
-      boot.markStarted?.();
+      // A new thread only owns its checkout once its first prompt is accepted.
+      await options.submit?.();
+      boot.markStarted();
     } catch (error) {
-      const cleanup: Promise<unknown>[] = [Promise.resolve(boot.rollback?.())];
+      const cleanup: Promise<unknown>[] = [boot.rollback()];
       if (switched) {
         cleanup.push(
           this.reconfigureSessionWorkspace(session, previousRoot).then((restored) => {
@@ -1713,7 +1608,6 @@ export class SessionManager {
     sessionId: string,
     workspaceRoot: string,
     hostKind: ServerClientKind = "desktop",
-    backgroundOwner?: string,
   ): Promise<ServerSessionInfo> {
     const trimmed = sessionId.trim();
     if (!trimmed) throw new Error("missing sessionId");
@@ -1722,16 +1616,14 @@ export class SessionManager {
       return this.projectInfo(live);
     }
     const saved = this.store.getSession(trimmed);
-    return this.createSessionInner(
-      {
-        workspaceRoot: saved?.workspaceRoot ?? workspaceRoot,
-        hostKind,
-        sessionId: trimmed,
-        ...(saved?.modelRef ? { modelRef: saved.modelRef } : {}),
-      },
-      true,
-      backgroundOwner,
-    );
+    return this.createSession({
+      workspaceRoot: saved?.workspaceRoot ?? workspaceRoot,
+      hostKind,
+      sessionId: trimmed,
+      requireExisting: true,
+      ...(saved?.modelRef ? { modelRef: saved.modelRef } : {}),
+      ...(saved?.approvalLevel ? { approvalLevel: saved.approvalLevel } : {}),
+    });
   }
 
   attachSession(clientId: string, params: AttachSessionParams): AttachSessionResult {
@@ -1882,8 +1774,8 @@ export class SessionManager {
       session.runtimeResult,
       this.nativeSubagentSummariesForParent(session.info.sessionId),
     );
-    const delegated = [...this.sessions.values()].filter(
-      (target) => target.agentWriter?.ownerSessionId === session.info.sessionId,
+    const delegated = [...this.sessions.values()].filter((target) =>
+      this.isDescendant(target, session.info.sessionId),
     );
     if (!snapshot.currentPendingApproval) {
       for (const target of delegated) {
@@ -1917,28 +1809,36 @@ export class SessionManager {
     return snapshot;
   }
 
-  private syncDelegatedInputState(session: ServerSession): void {
-    const writer = session.agentWriter;
-    if (!writer) return;
-    const blocked =
-      session.runtimeResult.runtime.hasPendingApproval() ||
-      session.runtimeResult.runtime.hasPendingQuestions();
-    if (writer.blocked === blocked) return;
-    writer.blocked = blocked;
-    const summary = this.nativeSubagentSummaries.get(writer.ownerSessionId)?.get(writer.toolCallId);
-    if (summary) {
-      summary.status = blocked ? "blocked" : "running";
-      summary.updatedAtUnixMs = Date.now();
+  private *ancestors(session: ServerSession): Iterable<ServerSession> {
+    const visited = new Set([session.info.sessionId]);
+    let id = session.info.subagentOrigin?.parentSessionId;
+    while (id && !visited.has(id)) {
+      visited.add(id);
+      const parent = this.sessions.get(id);
+      if (parent && !parent.closing) yield parent;
+      id = (parent?.info.subagentOrigin ?? this.store.getSession(id)?.origin?.subagentOrigin)
+        ?.parentSessionId;
     }
-    void writer.context.update({}, blocked ? "blocked" : "running").catch((error: unknown) => {
-      this.callbacks.log?.(
-        `session ${session.info.sessionId}: delegated input state failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
-    const parent = this.sessions.get(writer.ownerSessionId);
-    if (parent && !parent.closing) {
+  }
+
+  private isDescendant(session: ServerSession, parentId: string): boolean {
+    for (const parent of this.ancestors(session))
+      if (parent.info.sessionId === parentId) return true;
+    return false;
+  }
+
+  private notifyAncestors(session: ServerSession): void {
+    for (const parent of this.ancestors(session)) {
       this.callbacks.broadcastSnapshot(parent.info.sessionId, this.snapshotForSession(parent));
     }
+  }
+
+  private syncDelegatedInputState(session: ServerSession): void {
+    if (!session.info.subagentOrigin) return;
+    const blocked = session.turns.hasPendingInput();
+    if (session.childBlocked === blocked) return;
+    session.childBlocked = blocked;
+    this.notifyAncestors(session);
   }
 
   private projectInfo(session: ServerSession): ServerSessionInfo {
@@ -1950,9 +1850,7 @@ export class SessionManager {
       webFetchEnabled: session.runtimeResult.transportConfig.webFetchEnabled !== false,
       queuedTurns: session.turns.queuedCount(),
       attachmentCount: this.attachments.get(session.info.sessionId)?.size ?? 0,
-      ...(session.agentWriter ||
-      session.backgroundParentId ||
-      this.backgroundSessions.has(session.info.sessionId)
+      ...(session.backgroundParentId || this.backgroundSessions.has(session.info.sessionId)
         ? { configLocked: true }
         : {}),
     };
@@ -2040,52 +1938,6 @@ export class SessionManager {
         await session.runtimeResult.toolExecutor.refreshCaches();
         await runtime.poll({ allowBackgroundWakeup: false });
         this.syncDelegatedInputState(session);
-        const childSessions = runtime.childSessions();
-        const childSessionsFingerprint = childSessions
-          .map((entry) => `${entry.sessionId}:${entry.status}:${entry.parentToolCallId}`)
-          .join("|");
-        const childSessionsChanged = session.childSessionsFingerprint !== childSessionsFingerprint;
-        if (childSessionsChanged) {
-          session.childSessionsFingerprint = childSessionsFingerprint;
-        }
-
-        const childDrains = runtime.drainActiveChildSessionEvents().map((drain) => ({
-          ...drain,
-          pendingAux: runtime.childSessionPendingAuxState(drain.sessionId),
-          archive: runtime.childSessionArchive(drain.sessionId),
-        }));
-        const hasLiveChildPayload = childDrains.some(
-          (drain) => drain.events.length > 0 || drain.pendingAux !== undefined,
-        );
-        // Membership/status changes (incl. first create + mid-turn complete) must push
-        // archives even when the child produced no events this tick — Desktop remote
-        // runtime otherwise keeps empty childSessionArchives until turnFinished.
-        if (hasLiveChildPayload || childSessionsChanged) {
-          const drains = hasLiveChildPayload
-            ? childDrains
-            : runtime.childSessionArchives().map((archive) => ({
-                sessionId: archive.summary.sessionId,
-                parentToolCallId: archive.summary.parentToolCallId,
-                events: [] as RuntimeEvent<JsonValue>[],
-                pendingAux: runtime.childSessionPendingAuxState(archive.summary.sessionId),
-                archive,
-              }));
-          this.callbacks.broadcastSubagentEvents?.(session.info.sessionId, drains);
-        }
-        const childInputChanged = childDrains.some((drain) =>
-          drain.events.some(
-            (event) =>
-              event.kind === "approval-requested" ||
-              event.kind === "approval-resolved" ||
-              event.kind === "questions-requested",
-          ),
-        );
-        if (childSessionsChanged || childInputChanged) {
-          this.callbacks.broadcastSnapshot(
-            session.info.sessionId,
-            this.snapshotForSession(session),
-          );
-        }
         // The bridge had clients drive this on a timer; the daemon pump owns it now.
         runtime.handleStreamStallTimeout();
         const drainedEvents = runtime.drainEvents();
@@ -2101,7 +1953,6 @@ export class SessionManager {
         // outside its own serialized poll so disposal can acquire the same queue.
         if (
           session.backgroundParentId &&
-          !session.agentWriter &&
           !session.cancellingBackgroundWork &&
           !session.closing &&
           !this.hasPendingWork(session.info.sessionId)
@@ -2142,7 +1993,7 @@ export class SessionManager {
     // the user chose, is kept.
     const titleSource = this.store.getSession(sessionId)?.titleSource;
     const daemonTitled =
-      session.info.sessionKind === "default" &&
+      (session.info.sessionKind === "default" || session.info.sessionKind === "subagent") &&
       (!session.runtimeResult.title || titleSource === "seed" || titleSource === "llm");
     if (daemonTitled && !session.runtimeResult.title) {
       const title = deriveSessionTitleFallbackSeed(turn.text);
@@ -2256,14 +2107,14 @@ export class SessionManager {
         live.runtimeResult.title = title;
         this.store.updateSession(sessionId, { title, titleSource: "llm" });
         this.callbacks.broadcastTitleUpdated?.(sessionId, title, "llm");
+        this.notifyAncestors(live);
+        if (live.info.sessionKind === "default" && live.runtimeResult.origin?.threadRootId)
+          this.callbacks.onBackgroundSessionChanged?.(sessionId, live.turns.isBusy());
       },
     });
   }
 
-  abort(
-    sessionId: string,
-    options: { preserveAgentWriter?: boolean; clientTurnId?: string } = {},
-  ): Promise<SessionAbortResponse> {
+  abort(sessionId: string, options: { clientTurnId?: string } = {}): Promise<SessionAbortResponse> {
     const session = this.requireSession(sessionId);
     const targetClientTurnId = options.clientTurnId?.trim() || undefined;
     return session.turns.abort({
@@ -2273,10 +2124,6 @@ export class SessionManager {
         this.cancelPendingTrustRequests(
           (pending) => pending.sessionId === sessionId || pending.requesterSessionId === sessionId,
         );
-        if (!options.preserveAgentWriter && session.agentWriter) {
-          // Keep the writer until its finally block restores the target's grants.
-          session.agentWriter.cancelled = true;
-        }
       },
     });
   }
@@ -2760,9 +2607,7 @@ export class SessionManager {
   }
 
   subagentPendingAuxState(sessionId: string, subagentSessionId: string): unknown {
-    const parent = this.requireSession(sessionId);
-    const pending = parent.runtimeResult.runtime.childSessionPendingAuxState(subagentSessionId);
-    if (pending) return pending;
+    this.requireSession(sessionId);
     if (
       !this.nativeSubagentLinksForTarget(subagentSessionId).some(
         (candidate) => candidate.parentSessionId === sessionId,
@@ -2772,111 +2617,99 @@ export class SessionManager {
     return this.sessions.get(subagentSessionId)?.runtimeResult.runtime.pendingAuxState() ?? null;
   }
 
+  private nativeSubagentSummary(
+    stored: StoredSession,
+    parentToolCallId: string,
+  ): RuntimeSubagentSessionSummary {
+    const target = this.sessions.get(stored.id);
+    const status: RuntimeSubagentSessionSummary["status"] = target?.turns.hasPendingInput()
+      ? "blocked"
+      : target?.childError
+        ? "failed"
+        : target &&
+            (target.turns.isBusy() ||
+              target.turns.queuedCount() ||
+              this.hasActiveBackgroundTasks(stored.id))
+          ? "running"
+          : "completed";
+    const worktreePath = target?.info.worktreePath ?? stored.worktreePath;
+    const worktreeBranch = target?.info.worktreeBranch ?? stored.worktreeBranch;
+    return {
+      sessionId: stored.id,
+      parentToolCallId,
+      title: target?.info.title?.trim() || stored.title?.trim() || "SubAgent",
+      status,
+      startedAtUnixMs: stored.createdAtUnixMs,
+      updatedAtUnixMs: stored.updatedAtUnixMs,
+      ...(status === "completed" ? { completedAtUnixMs: stored.updatedAtUnixMs } : {}),
+      ...(worktreePath ? { worktreePath } : {}),
+      ...(worktreeBranch ? { worktreeBranch } : {}),
+    };
+  }
+
   private nativeSubagentSummariesForParent(
     parentSessionId: string,
   ): RuntimeSubagentSessionSummary[] {
+    const children = this.store.listSessions({ kinds: ["subagent"] });
+    const byParent = new Map<string, StoredSession[]>();
+    for (const row of children) {
+      const id = row.origin?.subagentOrigin?.parentSessionId;
+      if (!id) continue;
+      const siblings = byParent.get(id);
+      if (siblings) siblings.push(row);
+      else byParent.set(id, [row]);
+    }
     const summaries: RuntimeSubagentSessionSummary[] = [];
-    const seenKeys = new Set<string>();
-
-    const liveEntries = this.nativeSubagentSummaries.get(parentSessionId);
-    if (liveEntries) {
-      for (const entry of liveEntries.values()) {
-        const target = this.sessions.get(entry.sessionId);
-        const liveTitle = target?.info.title?.trim();
-        summaries.push({
-          ...entry,
-          ...(liveTitle ? { title: liveTitle } : {}),
-          ...(target?.info.worktreePath ? { worktreePath: target.info.worktreePath } : {}),
-          ...(target?.info.worktreeBranch ? { worktreeBranch: target.info.worktreeBranch } : {}),
-        });
-        seenKeys.add(`${entry.sessionId}\n${entry.parentToolCallId}`);
+    const pending = [parentSessionId];
+    const seen = new Set<string>();
+    for (const id of pending) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const child of byParent.get(id) ?? []) {
+        const call = child.origin!.subagentOrigin!.parentToolCallId;
+        summaries.push(
+          this.nativeSubagentSummary(
+            child,
+            id === parentSessionId ? call : nestedThreadCallId(id, call),
+          ),
+        );
+        pending.push(child.id);
       }
     }
-
-    for (const stored of this.store.listSessions({ kinds: ["subagent"] })) {
-      const origin = stored.origin?.subagentOrigin;
-      if (!origin || origin.parentSessionId !== parentSessionId) {
-        continue;
-      }
-      const key = `${stored.id}\n${origin.parentToolCallId}`;
-      if (seenKeys.has(key)) {
-        continue;
-      }
-      seenKeys.add(key);
-      const target = this.sessions.get(stored.id);
-      const status: RuntimeSubagentSessionSummary["status"] = target?.agentWriter?.blocked
-        ? "blocked"
-        : target && target.turns.isBusy()
-          ? "running"
-          : "completed";
-      const worktreePath = target?.info.worktreePath ?? stored.worktreePath;
-      const worktreeBranch = target?.info.worktreeBranch ?? stored.worktreeBranch;
-      summaries.push({
-        sessionId: stored.id,
-        parentToolCallId: origin.parentToolCallId,
-        title: target?.info.title?.trim() || stored.title?.trim() || "SubAgent",
-        status,
-        startedAtUnixMs: stored.createdAtUnixMs,
-        updatedAtUnixMs: stored.updatedAtUnixMs,
-        ...(status === "completed" ? { completedAtUnixMs: stored.updatedAtUnixMs } : {}),
-        ...(worktreePath ? { worktreePath } : {}),
-        ...(worktreeBranch ? { worktreeBranch } : {}),
-      });
-    }
-
     return summaries;
   }
 
   private nativeSubagentLinksForTarget(targetSessionId: string): NativeSubagentLink[] {
-    const links = new Map<string, NativeSubagentLink>(
-      this.nativeSubagentLinks.get(targetSessionId) ?? [],
-    );
     const stored = this.store.getSession(targetSessionId);
     const origin = stored?.origin?.subagentOrigin;
-    if (origin) {
-      const key = `${origin.parentSessionId}\n${origin.parentToolCallId}`;
-      if (!links.has(key)) {
-        links.set(key, {
-          parentSessionId: origin.parentSessionId,
-          parentToolCallId: origin.parentToolCallId,
-          title: stored.title?.trim() || "SubAgent",
+    if (!origin) return [];
+    const links: NativeSubagentLink[] = [];
+    let id: string | undefined = origin.parentSessionId;
+    const seen = new Set([targetSessionId]);
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      const parent = this.sessions.get(id);
+      if (parent && !parent.closing)
+        links.push({
+          parentSessionId: id,
+          parentToolCallId:
+            id === origin.parentSessionId
+              ? origin.parentToolCallId
+              : nestedThreadCallId(origin.parentSessionId, origin.parentToolCallId),
+          stored,
         });
-      }
+      id = (parent?.info.subagentOrigin ?? this.store.getSession(id)?.origin?.subagentOrigin)
+        ?.parentSessionId;
     }
-    return [...links.values()].filter((link) => {
-      const parent = this.sessions.get(link.parentSessionId);
-      return parent && !parent.closing;
-    });
+    return links;
   }
 
   private nativeSubagentArchive(
     target: ServerSession,
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
-    const taskSummary = this.nativeSubagentSummariesForParent(link.parentSessionId).find(
-      (summary) =>
-        summary.sessionId === target.info.sessionId &&
-        summary.parentToolCallId === link.parentToolCallId,
-    );
-    const summary: RuntimeSubagentSessionSummary = taskSummary ?? {
-      sessionId: target.info.sessionId,
-      parentToolCallId: link.parentToolCallId,
-      title: link.title,
-      status: target.agentWriter?.blocked
-        ? "blocked"
-        : target.turns.isBusy()
-          ? "running"
-          : "completed",
-      startedAtUnixMs: Date.parse(target.info.createdAt),
-      updatedAtUnixMs: Date.now(),
-      ...(target.info.worktreePath ? { worktreePath: target.info.worktreePath } : {}),
-      ...(target.info.worktreeBranch ? { worktreeBranch: target.info.worktreeBranch } : {}),
-    };
     return {
-      summary: {
-        ...summary,
-        ...(target.info.title ? { title: target.info.title } : {}),
-      },
+      summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
       llmHistory: [...target.runtimeResult.runtime.history()],
     };
   }
@@ -2884,8 +2717,9 @@ export class SessionManager {
   private broadcastNativeSubagentEvents(
     target: ServerSession,
     events: RuntimeEvent<JsonValue>[],
+    userText?: string,
   ): void {
-    if (events.length === 0) return;
+    if (!target.info.subagentOrigin || (!events.length && !userText)) return;
     for (const link of this.nativeSubagentLinksForTarget(target.info.sessionId)) {
       this.callbacks.broadcastSubagentEvents?.(link.parentSessionId, [
         {
@@ -2894,6 +2728,7 @@ export class SessionManager {
           events,
           pendingAux: target.runtimeResult.runtime.pendingAuxState(),
           archive: this.nativeSubagentArchive(target, link),
+          ...(userText ? { userText } : {}),
         },
       ]);
     }
@@ -2906,18 +2741,10 @@ export class SessionManager {
     return this.replaceSessionConfig(this.requireSession(sessionId), modelRef);
   }
 
-  private async replaceSessionConfig(
-    session: ServerSession,
-    modelRef?: ModelRef,
-    writer?: ServerSession["agentWriter"],
-  ): Promise<void> {
+  private async replaceSessionConfig(session: ServerSession, modelRef?: ModelRef): Promise<void> {
     const { sessionId } = session.info;
     const assertAvailable = () => {
-      if (
-        this.backgroundSessions.has(sessionId) ||
-        (session.backgroundParentId && !writer) ||
-        session.agentWriter !== writer
-      ) {
+      if (this.backgroundSessions.has(sessionId) || session.backgroundParentId) {
         throw new Error("Session configuration is in use by a background or delegated turn.");
       }
     };
@@ -3028,7 +2855,7 @@ export class SessionManager {
     if (!session.runtimeResult.runtime.currentPendingApproval(requestId)) {
       const target = [...this.sessions.values()].find(
         (candidate) =>
-          candidate.agentWriter?.ownerSessionId === sessionId &&
+          this.isDescendant(candidate, sessionId) &&
           candidate.runtimeResult.runtime.currentPendingApproval(requestId),
       );
       if (target) {
@@ -3055,10 +2882,9 @@ export class SessionManager {
     pending.resolve({ kind: "opened", result });
   }
 
-  /** The private set survives role changes. A writer borrows its current root's grants. */
+  /** Sending a message never replaces the recipient’s grants. */
   private sessionMcpAccessGrants(sessionId: string): McpAccessGrants {
     const session = this.sessions.get(sessionId);
-    if (session?.agentWriter) return session.agentWriter.mcpAccessGrants;
     if (session?.backgroundParentId) {
       const parentGrants = this.mcpAccessGrantsBySession.get(session.backgroundParentId);
       if (parentGrants) return parentGrants;
@@ -3128,7 +2954,7 @@ export class SessionManager {
     if (!session.runtimeResult.runtime.currentPendingQuestions(requestId)) {
       const target = [...this.sessions.values()].find(
         (candidate) =>
-          candidate.agentWriter?.ownerSessionId === sessionId &&
+          this.isDescendant(candidate, sessionId) &&
           candidate.runtimeResult.runtime.currentPendingQuestions(requestId),
       );
       if (target) {
@@ -3312,20 +3138,12 @@ export class SessionManager {
 
   /** Routes subagent trust prompts to the attached parent/root session so clients can answer them. */
   private resolveTrustPromptSessionId(sessionId: string): string {
-    const visited = new Set<string>();
+    const session = this.sessions.get(sessionId);
+    if (!session || this.attachments.get(sessionId)?.size) return sessionId;
     let current = sessionId;
-    while (!visited.has(current)) {
-      visited.add(current);
-      if ((this.attachments.get(current)?.size ?? 0) > 0) {
-        return current;
-      }
-      const session = this.sessions.get(current);
-      const parentId =
-        session?.agentWriter?.ownerSessionId ?? session?.info.subagentOrigin?.parentSessionId;
-      if (!parentId || !this.sessions.has(parentId)) {
-        break;
-      }
-      current = parentId;
+    for (const parent of this.ancestors(session)) {
+      current = parent.info.sessionId;
+      if (this.attachments.get(current)?.size) break;
     }
     return current;
   }
@@ -3523,8 +3341,6 @@ export class SessionManager {
     if (!session) {
       return;
     }
-    this.failAgentTurnWaiters(sessionId, new Error("The target session was closed."));
-    delete session.agentWriter;
     session.closing = true;
     this.titleService.cancel(sessionId);
     this.attachments.delete(sessionId);
@@ -3537,7 +3353,6 @@ export class SessionManager {
     session.turns.dispose();
     await this.serializeSession(session, () => session.runtimeResult.dispose(), true);
     await this.mcpRegistry.disposeSession(sessionId);
-    this.nativeSubagentSummaries.delete(sessionId);
     this.sessions.delete(sessionId);
     this.emitSessionLifecycle(sessionId, { kind: "closed" });
     this.sessionLifecycleListeners.delete(sessionId);

@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "Autoriser {{product.name}} à déplacer cette session vers Aucun espace de travail ?"
+    },
+    "sendMessage": {
+      "title": "Envoyer ce message à « {{thread}} » ?"
     }
   }
 }

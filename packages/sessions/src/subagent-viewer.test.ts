@@ -39,13 +39,13 @@ test("buildSubagentConversationSnapshots maps user, assistant text, and tool res
   assert.equal(messages[3]?.content, "README mentions Desktop host.");
 });
 
-test("buildSubagentConversationSnapshots hides only the leading user timestamp metadata", () => {
+test("buildSubagentConversationSnapshots hides only leading user metadata", () => {
   const messages = buildSubagentConversationSnapshots(
     [
       {
         role: "user",
         content:
-          "<user_message_at>2026-11-06T01:00:00.000+08:00</user_message_at>\nInspect the repo",
+          "<dispatched_from_thread_id>main</dispatched_from_thread_id>\n<user_message_at>2026-11-06T01:00:00.000+08:00</user_message_at>\nInspect the repo",
       },
       {
         role: "user",

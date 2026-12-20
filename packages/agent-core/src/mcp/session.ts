@@ -12,6 +12,7 @@ export interface ActiveMcpSessionContext {
   sessionId: string;
   /** Session kind (for example `"default"`, `"subagent"`, `"automation"`). */
   sessionKind: string;
+  toolCallId?: string;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -27,6 +28,7 @@ export function buildSpiritSessionCallMeta(
   server: Pick<ResolvedMcpServerConfig, "transport">,
   ownership: ExtensionMcpServerOwnership | undefined,
   activeSession: ActiveMcpSessionContext | undefined,
+  callToken?: string,
 ): Record<string, unknown> | undefined {
   if (server.transport.type !== "extension" || ownership?.sessionContext !== true) {
     return undefined;
@@ -41,5 +43,6 @@ export function buildSpiritSessionCallMeta(
       sessionId,
       sessionKind,
     },
+    ...(callToken ? { "spirit/sessionCall": callToken } : {}),
   };
 }

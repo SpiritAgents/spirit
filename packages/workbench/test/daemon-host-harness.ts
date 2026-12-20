@@ -32,6 +32,7 @@ export interface ScriptedModelRequest {
 }
 
 export interface DaemonHostHarnessOptions {
+  withSpirit?: boolean;
   model?: (
     request: ScriptedModelRequest,
     index: number,
@@ -67,7 +68,9 @@ export interface DaemonHostHarness {
 export async function startDaemonHost(
   options: DaemonHostHarnessOptions = {},
 ): Promise<DaemonHostHarness> {
-  const { root, dataDir, workspaceRoot } = await createDaemonData();
+  const { root, dataDir, workspaceRoot } = await createDaemonData(undefined, {
+    withSpirit: options.withSpirit === true,
+  });
 
   const harness = {
     root,

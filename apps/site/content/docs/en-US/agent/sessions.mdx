@@ -12,7 +12,6 @@ Sessions are stored in a SQLite database at `{spiritDataDir}/sessions.db`. It is
 Each session also has a directory of agent-readable files at `{spiritDataDir}/sessions/{sessionId}/`:
 
 - `transcript.jsonl` — the durable transcript: one JSON message per line, append-only, so it keeps messages from before a history compaction
-- `subagents/{id}.jsonl` — optional subagent transcripts in the same format
 - `tasks/` — output of background tasks
 - `tool-outputs/` — full output of tool calls whose output was too long for the model context
 

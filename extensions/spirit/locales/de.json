@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "Darf {{product.name}} diese Sitzung in „Kein Workspace“ verschieben?"
+    },
+    "sendMessage": {
+      "title": "Diese Nachricht an „{{thread}}“ senden?"
     }
   }
 }

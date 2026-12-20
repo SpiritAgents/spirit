@@ -72,7 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### 런타임과 모드
 
 - **Turn machine** — 스트리밍 응답, 도구 라운드, 컨텍스트 압축, 사용량 추적.
-- **Subagents** — `subagent`가 독립 도구 표면을 가진 하위 실행에 작업 위임.
+- **Subagents** — 스레드를 만들고 메시지를 주고받습니다.
 - **되감기 가능한 기록** — 호스트 측 롤백 및 재제출을 위한 메시지 아카이브 형식.
 
 ### 모델 트랜스포트
@@ -94,7 +94,7 @@ Agent Core는 단일 런타임 뒤에서 여러 추론 트랜스포트를 라우
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch`(지원 트랜스포트에서 V4A), `glob`, `grep`, `ls`
 - **Shell** — 호스트 제어 승인이 있는 `shell`
 - **Web** — `web_fetch`; 검색은 프로바이더 도구 또는 구성된 호스트 검색
-- **Delegation** — `subagent`
+- **Delegation** — `spirit.create_thread`, `spirit.send_message`
 - **Planning** — 세션 TODO 도구(`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — 워크스페이스 메모리 요약용 `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete`

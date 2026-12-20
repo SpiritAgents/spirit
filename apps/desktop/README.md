@@ -10,7 +10,7 @@ Spirit Desktop is the graphical host for [Spirit](https://github.com/SpiritAgent
 
 - **Multi-session history** — open, switch, and delete saved conversations per workspace.
 - **Tool approval** — review and allow, deny, or always-trust host tool calls before they run.
-- **Subagent viewer** — inspect delegated `subagent` runs in a dedicated overlay.
+- **Subagent viewer** — open nested threads from the conversation and return one level at a time.
 - **Structured questionnaires** — answer clarifying questions when the host needs input to continue.
 - **Context usage** — see how much of the model context window the current thread consumes.
 - **Rewind** — roll back recent edits and resubmit from an earlier point in the conversation.

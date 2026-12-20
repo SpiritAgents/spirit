@@ -72,7 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### Runtime и режимы
 
 - **Turn machine** — потоковый вывод ассистента, раунды инструментов, компактирование и учёт использования контекста.
-- **Subagents** — `subagent` делегирует сфокусированную работу дочерним запускам со своей поверхностью инструментов.
+- **Subagents** — Создавайте ветки диалога и обменивайтесь сообщениями.
 - **История с поддержкой rewind** — форматы архива для отката и повторной отправки на стороне хоста.
 
 ### Транспорты моделей
@@ -94,7 +94,7 @@ Agent Core маршрутизирует inference через несколько 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A на поддерживаемых транспортах), `glob`, `grep`, `ls`
 - **Shell** — `shell` с одобрением, контролируемым хостом
 - **Web** — `web_fetch`; поиск через инструменты провайдера или настроенный host search
-- **Delegation** — `subagent`
+- **Delegation** — `spirit.create_thread`, `spirit.send_message`
 - **Planning** — session TODO tools (`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` для сводок памяти workspace

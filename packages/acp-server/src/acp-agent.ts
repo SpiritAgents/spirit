@@ -3,7 +3,7 @@ import { product } from "@spiritagent/product";
 import type * as schema from "@agentclientprotocol/sdk";
 import { RequestError } from "@agentclientprotocol/sdk";
 import type { JsonValue, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
-import { llmMessageTextContent } from "@spiritagent/agent-core";
+import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/agent-core";
 import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
 import { TERMINAL_AUTH_METHOD_ID } from "./auth/constants.js";
@@ -165,8 +165,9 @@ export class SpiritAcpAgent implements acp.Agent {
       const taskCalls = new Map(loaded.backgroundTasks.map((task) => [task.toolCallId, task]));
 
       for (const message of loaded.history) {
-        const text = llmMessageTextContent(message.content);
-        if (noticeContents.has(text)) continue;
+        const raw = llmMessageTextContent(message.content);
+        if (noticeContents.has(raw)) continue;
+        const text = message.role === "user" ? (bodyAfterUserMessageMeta(raw) ?? raw) : raw;
         if ((message.role === "user" || message.role === "assistant") && text) {
           await this.connection.sessionUpdate({
             sessionId: params.sessionId,

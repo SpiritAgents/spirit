@@ -23,6 +23,54 @@ impl SubagentUiState {
     }
 }
 
+// Mirror bodyAfterUserMessageMeta: an incomplete header is ordinary user text.
+fn user_message_body(mut text: &str) -> Option<&str> {
+    for (open, close) in [
+        ("<active_skill>", "</active_skill>"),
+        ("<mcp_app_context>", "</mcp_app_context>"),
+        (
+            "<dispatched_from_thread_id>",
+            "</dispatched_from_thread_id>",
+        ),
+    ] {
+        if let Some(rest) = text.strip_prefix(open) {
+            let (_, after) = rest.split_once(close)?;
+            text = after.strip_prefix('\n').unwrap_or(after);
+        }
+    }
+    let (line, body) = text.split_once('\n')?;
+    let timestamp = line
+        .strip_prefix("<user_message_at>")?
+        .strip_suffix("</user_message_at>")?;
+    (!timestamp.is_empty()).then_some(body)
+}
+
+fn merge_live_messages(messages: &mut Vec<ThreadMessage>, live: &[ThreadMessage]) {
+    let live: Vec<_> = live
+        .iter()
+        .filter(|m| !m.content.trim().is_empty())
+        .collect();
+    if live.is_empty() {
+        return;
+    }
+    // A client can join midway through a thread. Match contiguous rows, including a
+    // still-streaming last reply, so repeated answers on separate turns stay visible.
+    let overlap = (1..=messages.len().min(live.len()))
+        .rev()
+        .find(|&count| {
+            let stored = &messages[messages.len() - count..];
+            stored.iter().zip(&live).enumerate().all(|(i, (a, b))| {
+                a.role == b.role
+                    && (a.content.trim() == b.content.trim()
+                        || (i + 1 == live.len()
+                            && a.role == MessageRole::Agent
+                            && a.content.trim().starts_with(b.content.trim())))
+            })
+        })
+        .unwrap_or(0);
+    messages.extend(live.into_iter().skip(overlap).cloned());
+}
+
 impl TuiShell {
     pub(super) fn subagent_summary_view(
         summary: &SubagentSessionSummary,
@@ -42,44 +90,28 @@ impl TuiShell {
     ) -> SubagentSessionDetailView {
         let mut messages = Vec::new();
         let title = archive.summary.title.trim();
-        if !title.is_empty() {
-            messages.push(ThreadMessage::new(MessageRole::User, title.to_string()));
+        if !title.is_empty() && !archive.llm_history.iter().any(|entry| entry.role == "user") {
+            messages.push(ThreadMessage::new(MessageRole::User, title));
         }
-
-        messages.extend(live_messages.iter().cloned());
-
-        let fallback_assistant = archive
-            .llm_history
-            .iter()
-            .rev()
-            .find(|message| {
-                message.role == "assistant" && !message.text_content().trim().is_empty()
+        for entry in &archive.llm_history {
+            let text = entry.text_content();
+            let (role, body) = match entry.role.as_str() {
+                "user" => (MessageRole::User, user_message_body(&text).unwrap_or(&text)),
+                "assistant" => (MessageRole::Agent, text.as_str()),
+                _ => continue,
+            };
+            if !body.trim().is_empty() {
+                messages.push(ThreadMessage::new(role, body));
+            }
+        }
+        merge_live_messages(&mut messages, live_messages);
+        if let Some(output) = archive.summary.final_output.as_deref()
+            && !output.trim().is_empty()
+            && !messages.last().is_some_and(|message| {
+                message.role == MessageRole::Agent && message.content.trim() == output.trim()
             })
-            .map(|message| message.text_content());
-
-        if let Some(output) = archive
-            .summary
-            .final_output
-            .as_ref()
-            .filter(|value| !value.trim().is_empty())
         {
-            let already_present = messages.iter().any(|message| {
-                message.role == MessageRole::Agent
-                    && message.tool_block.is_none()
-                    && message.content.trim() == output.trim()
-            });
-            if !already_present {
-                messages.push(ThreadMessage::new(MessageRole::Agent, output.clone()));
-            }
-        } else if let Some(content) = fallback_assistant {
-            let already_present = messages.iter().any(|message| {
-                message.role == MessageRole::Agent
-                    && message.tool_block.is_none()
-                    && message.content.trim() == content.trim()
-            });
-            if !already_present {
-                messages.push(ThreadMessage::new(MessageRole::Agent, content));
-            }
+            messages.push(ThreadMessage::new(MessageRole::Agent, output));
         }
 
         SubagentSessionDetailView {
@@ -491,5 +523,83 @@ impl TuiShell {
             Some(index) if index > removed_message_index => Some(index - 1),
             other => other,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host_protocol::BridgeRuntimeEvent;
+    use crate::runtime_sync::RuntimeSyncState;
+    use serde_json::json;
+
+    #[test]
+    fn subagent_detail_preserves_turns_across_live_drains_and_reopen() {
+        let mut archive: SubagentSessionArchiveEntry = serde_json::from_value(json!({
+            "summary": {
+                "sessionId": "child", "parentToolCallId": "call", "title": "Short title",
+                "status": "running", "startedAtUnixMs": 1, "updatedAtUnixMs": 2
+            },
+            "llmHistory": [
+                {"role": "user", "content": [{"type": "text", "text": "<dispatched_from_thread_id>root</dispatched_from_thread_id>\n<user_message_at>1</user_message_at>\nFirst request"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "Done"}]}
+            ]
+        })).unwrap();
+        let mut sync = RuntimeSyncState::new();
+        sync.apply_subagent_bridge_events(
+            "child",
+            vec![BridgeRuntimeEvent::AssistantChunk {
+                text: "Done".into(),
+            }],
+            Some("Again"),
+        );
+        sync.apply_subagent_bridge_events(
+            "child",
+            vec![BridgeRuntimeEvent::AssistantChunk {
+                text: "Done".into(),
+            }],
+            None,
+        );
+        let live = &sync.subagent_message_cache["child"];
+        let check = |archive: &SubagentSessionArchiveEntry, live: &[ThreadMessage]| {
+            let view = TuiShell::subagent_detail_view(archive, live, None);
+            assert_eq!(
+                view.messages
+                    .iter()
+                    .map(|m| (m.role, m.content.as_str()))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (MessageRole::User, "First request"),
+                    (MessageRole::Agent, "Done"),
+                    (MessageRole::User, "Again"),
+                    (MessageRole::Agent, "Done")
+                ]
+            );
+        };
+        check(&archive, live);
+        archive.llm_history.extend([
+            crate::ports::ArchivedLlmMessage::from_text_and_images(
+                "user".into(),
+                "<user_message_at>2</user_message_at>\nAgain".into(),
+                vec![],
+            ),
+            crate::ports::ArchivedLlmMessage::from_text_and_images(
+                "assistant".into(),
+                "Done".into(),
+                vec![],
+            ),
+        ]);
+        archive.summary.final_output = Some("Done".into());
+        check(&archive, live);
+        check(&archive, &[]);
+        check(
+            &archive,
+            &[
+                ThreadMessage::new(MessageRole::Agent, ""),
+                ThreadMessage::new(MessageRole::Agent, "Done"),
+                ThreadMessage::new(MessageRole::User, "Again"),
+                ThreadMessage::new(MessageRole::Agent, "Do"),
+            ],
+        );
     }
 }

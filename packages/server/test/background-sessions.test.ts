@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import {
@@ -8,18 +8,16 @@ import {
   createLlmMessageContentFromTextAndImages,
   setLlmFetchTransportOverrideForTests,
   type ChatArchive,
-  type BackgroundTaskRecord,
   type JsonValue,
   type RuntimeEvent,
 } from "@spiritagent/agent-core";
-import { createBackgroundTaskOwner, isSessionId } from "@spiritagent/sessions";
-import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
+import { createBackgroundTaskOwner } from "@spiritagent/sessions";
+
 import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
-import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import type { SessionManager } from "../src/session-manager.js";
 import { jsonSchemaResponse, response } from "./model-responses.js";
-import { executeResponse } from "./runtime-fixture.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 
 function managerFor(dataDir: string) {
@@ -69,6 +67,18 @@ function scriptedModel(
   return requests;
 }
 
+function threadRequest(body: Record<string, unknown>, parentId: string) {
+  const messages = body.messages as { role: string; content: unknown }[];
+  const initialPrompt = messages.find((message) => message.role === "user");
+  return {
+    child: JSON.stringify(initialPrompt?.content ?? "").includes(
+      `<dispatched_from_thread_id>${parentId}</dispatched_from_thread_id>`,
+    ),
+    results: messages.filter((message) => message.role === "tool").length,
+    lastMessage: messages.at(-1),
+  };
+}
+
 const nodeCommand = (script: string) =>
   `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
 
@@ -93,18 +103,20 @@ function executeShell(
 }
 
 function executeSubagent(
-  args: { prompt: string; worktree?: boolean; model?: string; session_id?: string },
+  args: { prompt: string; worktree?: boolean },
   background?: { type?: boolean; delay?: number },
 ) {
   return {
     name: "execute",
     arguments: {
-      code: `return await tools.subagent(${JSON.stringify(args)});`,
-      ...(background !== undefined ? { background } : {}),
+      code:
+        "return await tools.spirit.create_thread(" +
+        JSON.stringify({ kind: "subagent", message: args.prompt, worktree: args.worktree }) +
+        ")",
+      ...(background ? { background } : {}),
     },
   };
 }
-
 function executeAskQuestions(questions: Array<{ id: string; title: string }>) {
   return {
     name: "execute",
@@ -140,18 +152,19 @@ function backgroundRequest(workspaceRoot: string) {
 it.each([false, true])(
   "honors a live revocation of bypass approval during a background turn (delegated = %s)",
   async (delegated) => {
-    const { dataDir, workspaceRoot } = await sessionFixture();
-    const { manager, events } = managerFor(dataDir);
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: delegated });
+    const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
     const { sessionId } = request;
     let answer!: (value: Response) => void;
     const pending = new Promise<Response>((resolve) => {
       answer = resolve;
     });
-    const requests = scriptedModel((_body, index) => {
-      if (!index && delegated)
-        return response("", executeSubagent({ prompt: "Inspect a detail." }, { type: false }));
-      return index === Number(delegated) ? pending : response("Unexpected continuation");
+    const requests = scriptedModel((body) => {
+      const { child, results } = threadRequest(body, sessionId);
+      if (!delegated || child) return pending;
+      if (results) return new Promise<Response>(() => {});
+      return response("", executeSubagent({ prompt: "Inspect a detail." }, { type: false }));
     });
     const { result } = await manager.extensionHostBridge
       .createHostProxy("fixture")
@@ -159,7 +172,9 @@ it.each([false, true])(
         ...request,
         approvalLevel: "bypass-approval",
       });
-    await waitUntil(() => requests.length === (delegated ? 2 : 1));
+    await waitUntil(() =>
+      requests.some((body) => threadRequest(body, sessionId).child === delegated),
+    );
     expect(manager.attachSession("viewer", { sessionId }).session.configLocked).toBe(true);
     await expect(
       manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" }),
@@ -178,8 +193,9 @@ it.each([false, true])(
       ),
     );
     expect(await result).toEqual({ status: "blocked" });
-    expect(events.some((event) => event.kind === "approval-requested")).toBe(true);
-    expect(requests).toHaveLength(delegated ? 2 : 1);
+    const approval = events.findIndex((event) => event.kind === "approval-requested");
+    expect(approval).toBeGreaterThanOrEqual(0);
+    expect(eventSessionIds[approval] !== sessionId).toBe(delegated);
     expect(manager.getSession(sessionId)).toMatchObject({
       isBusy: false,
       approvalLevel: "default",
@@ -268,22 +284,26 @@ it.each([
 ] as const)(
   "routes delegated %s to a %s background run after disconnect",
   async (kind, approvalLevel, expected) => {
-    const { dataDir, workspaceRoot } = await sessionFixture();
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
     const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
-    const requests = scriptedModel((_body, index) => {
-      if (index === 0)
-        return response("", executeSubagent({ prompt: "Check a detail" }, { type: false }));
-      if (index === 1)
-        return response(
-          "",
-          kind === "approval"
-            ? executeShell(nodeCommand("console.log('fixture')"), "Inspect a detail.", {
-                type: false,
-              })
-            : executeAskQuestions([{ id: "choice", title: "Which option?" }]),
-        );
-      return response(index === 2 ? "Detail checked." : "All done.");
+    const requests = scriptedModel((body) => {
+      const { child, results } = threadRequest(body, request.sessionId);
+      if (!child) {
+        if (!results)
+          return response("", executeSubagent({ prompt: "Check a detail" }, { type: false }));
+        // Keep the first turn open when the delegated input must block it.
+        return expected === "blocked" ? new Promise<Response>(() => {}) : response("All done.");
+      }
+      if (results) return response("Detail checked.");
+      return response(
+        "",
+        kind === "approval"
+          ? executeShell(nodeCommand("console.log('fixture')"), "Inspect a detail.", {
+              type: false,
+            })
+          : executeAskQuestions([{ id: "choice", title: "Which option?" }]),
+      );
     });
     manager.handleNoClientsRemaining();
     const { result } = await manager.extensionHostBridge
@@ -293,140 +313,18 @@ it.each([
         approvalLevel,
       });
     expect(await result).toMatchObject({ status: expected });
+    // The parent's result can precede the child's input request.
+    await waitUntil(() => events.some((event) => event.kind === `${kind}-requested`));
     const eventIndex = events.findIndex((event) => event.kind === `${kind}-requested`);
     expect(eventIndex).toBeGreaterThanOrEqual(0);
     const childId = eventSessionIds[eventIndex]!;
     expect(childId).not.toBe(request.sessionId);
-    await waitUntil(() => !manager.getSession(childId)?.isBusy);
-    expect(manager.getSession(request.sessionId)).toBeUndefined();
-    expect(requests).toHaveLength(expected === "blocked" ? 2 : 4);
-  },
-);
-
-it("applies the active writer's policy to workspace trust in a continued child", async () => {
-  const { root, dataDir, workspaceRoot } = await sessionFixture();
-  const prompts: string[] = [];
-  const manager = sessionManager(dataDir, {
-    broadcastTrustRequest: (id) => {
-      prompts.push(id);
-      return false;
-    },
-  });
-  const previous = await manager.createSession({ workspaceRoot, hostKind: "cli" });
-  manager.attachSession("previous", previous);
-  const targetRoot = path.join(root, "target");
-  await mkdir(path.join(targetRoot, ".spirit"), { recursive: true });
-  await writeFile(
-    path.join(targetRoot, ".spirit", "hooks.json"),
-    JSON.stringify({
-      version: 1,
-      hooks: { submitPrompt: [{ command: "./check.sh" }] },
-    }),
-  );
-  const child = await manager.createSession({
-    workspaceRoot: targetRoot,
-    hostKind: "cli",
-    sessionKind: "subagent",
-    origin: {
-      subagentOrigin: { parentSessionId: previous.sessionId, parentToolCallId: "previous" },
-    },
-  });
-  scriptedModel((_body, index) =>
-    index
-      ? response("Unexpected continuation.")
-      : response(
-          "",
-          executeSubagent(
-            { session_id: child.sessionId, prompt: "Continue the check." },
-            { type: false },
-          ),
-        ),
-  );
-  const { result } = await manager.extensionHostBridge
-    .createHostProxy("fixture")
-    .background!.start(backgroundRequest(workspaceRoot));
-  expect(await result).toEqual({ status: "blocked" });
-  expect(prompts).toEqual([]);
-  await waitUntil(() => !manager.getSession(child.sessionId)?.isBusy);
-});
-
-it.each(["restored", "live"] as const)(
-  "shares a temporary workspace MCP grant with a %s continuation only while delegated",
-  async (target) => {
-    const { dataDir, workspaceRoot } = await sessionFixture();
-    const { manager } = managerFor(dataDir);
-    const request = backgroundRequest(workspaceRoot);
-    await mkdir(path.join(workspaceRoot, ".spirit"));
-    const script = `
-      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
-        const { id, method, params } = JSON.parse(line);
-        if (id === undefined) return;
-        const result = {
-          initialize: {
-            protocolVersion: params?.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: "project", version: "1.0.0" }
-          },
-          "tools/list": { tools: [{ name: "inspect", inputSchema: { type: "object" } }] },
-          "tools/call": { content: [{ type: "text", text: "Project inspected." }] }
-        }[method] ?? {};
-        console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
-      });
-    `;
-    await writeFile(
-      path.join(workspaceRoot, ".spirit", "mcp.json"),
-      JSON.stringify({
-        servers: {
-          project: {
-            transport: { type: "stdio", command: process.execPath, args: ["-e", script] },
-          },
-        },
-      }),
+    await waitUntil(
+      () => !manager.getSession(childId)?.isBusy && !manager.getSession(request.sessionId),
     );
-    const observer = await manager.createSession({ workspaceRoot, hostKind: "cli" });
-    const servers = async (id: string) =>
-      ((await manager.mcpCall(id, "listMcpServers", {})) as Array<{ name: string }>).map(
-        (entry) => entry.name,
-      );
-    const visibility: string[][] = [];
-    let childId!: string;
-    const requests = scriptedModel(async (_body, index) => {
-      switch (index) {
-        case 0:
-          return response("", executeSubagent({ prompt: "Begin." }, { type: false }));
-        case 1:
-          childId = manager.snapshot(request.sessionId).childSessions[0]!.sessionId;
-          visibility.push(await servers(childId));
-          return response("Ready.");
-        case 2:
-          if (target === "live") {
-            await manager.resumeSession(childId, workspaceRoot, "cli");
-            manager.attachSession("viewer", { sessionId: childId });
-          }
-          return response("", {
-            id: "resume",
-            ...executeSubagent({ session_id: childId, prompt: "Inspect." }, { type: false }),
-          });
-        case 3:
-          visibility.push(await servers(childId), await servers(observer.sessionId));
-          return executeResponse("inspect", "return await tools.project.inspect({});");
-        case 4:
-          return response("Inspected.");
-        default:
-          return response("Done.");
-      }
-    });
-    const { result } = await manager.extensionHostBridge
-      .createHostProxy("fixture")
-      .background!.start({ ...request, approvalLevel: "bypass-approval" });
-    expect(await result).toEqual({ status: "completed", finalReply: "Done." });
-    expect(visibility).toEqual([["project"], ["project"], []]);
-    expect(JSON.stringify(requests[4])).toContain("Project inspected.");
-    if (target === "live") {
-      expect(manager.getSession(childId)?.attachmentCount).toBe(1);
-      expect(await servers(childId)).toEqual([]);
-    }
-    expect(await servers(observer.sessionId)).toEqual([]);
+    expect(requests.filter((body) => threadRequest(body, request.sessionId).child)).toHaveLength(
+      expected === "blocked" ? 1 : 2,
+    );
   },
 );
 
@@ -456,155 +354,6 @@ it("does not inherit resource grants from an extension-supplied parent identity"
     manager["mcpAccessGrantsBySession"].get(request.sessionId)?.has("files", "folder", "private"),
   ).toBe(false);
 });
-
-async function installFolderAccessFixture(root: string, dataDir: string) {
-  const extension = path.join(root, "files");
-  await mkdir(path.join(extension, ".spirit"), { recursive: true });
-  await writeFile(
-    path.join(extension, "package.json"),
-    JSON.stringify({ name: "files", version: "1.0.0", main: "index.mjs" }),
-  );
-  await writeFile(
-    path.join(extension, ".spirit", "extension.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      name: "files",
-      version: "1.0.0",
-      sourceId: "personal",
-      defaultLocale: "en-US",
-      displayName: { message: "metadata.displayName" },
-      description: { message: "metadata.description" },
-      messages: {
-        "en-US": { metadata: { displayName: "Files", description: "Inspect a folder." } },
-      },
-      manifest: {
-        supportedHosts: ["cli"],
-        requestedCapabilities: ["mcp"],
-        contributes: {
-          mcp: [
-            {
-              name: "files",
-              displayName: { message: "metadata.displayName" },
-              transport: "extension",
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await writeFile(
-    path.join(extension, "mcp.json"),
-    JSON.stringify({ servers: { files: { transport: { type: "extension" } } } }),
-  );
-  await writeFile(
-    path.join(extension, "index.mjs"),
-    `export function activate() {
-      return { mcpServers: { files: () => ({
-        async connect(transport) {
-          transport.onmessage = ({ id, method, params }) => {
-            if (id === undefined) return;
-            const result = {
-              initialize: {
-                protocolVersion: params?.protocolVersion,
-                capabilities: { tools: {} },
-                serverInfo: { name: "files", version: "1.0.0" }
-              },
-              "tools/list": { tools: [{
-                name: "inspect",
-                inputSchema: { type: "object", properties: { id: { type: "string" } } },
-                _meta: { "spirit/access": { scope: "folder", argument: "id" } }
-              }] },
-              "spirit/access/resolve": { title: "Inspect " + params?.arguments?.id },
-              "tools/call": { content: [{ type: "text", text: "Inspected." }] }
-            }[method] ?? {};
-            void transport.send({ jsonrpc: "2.0", id, result });
-          };
-        },
-        async close() {}
-      }) } };
-    }`,
-  );
-  await installPreparedExtensionDirectory(
-    { spiritDataDir: dataDir },
-    { preparedDirectoryPath: extension },
-  );
-}
-
-it.each(["completion", "interruption"] as const)(
-  "binds resource approvals to the current root across a delegated model switch until %s",
-  async (outcome) => {
-    const { dataDir, workspaceRoot, root } = await sessionFixture();
-    await writeModelSelectionConfig(dataDir);
-    await installFolderAccessFixture(root, dataDir);
-    const { manager, events } = managerFor(dataDir);
-    const previous = await manager.createSession({ workspaceRoot, hostKind: "cli" });
-    const child = await manager.createSession({
-      workspaceRoot,
-      hostKind: "cli",
-      sessionKind: "subagent",
-      origin: {
-        subagentOrigin: { parentSessionId: previous.sessionId, parentToolCallId: "previous" },
-      },
-    });
-    const authorize = async (sessionId: string, id: string, allow = false) => {
-      const { toolExecutor, mcpService } = manager["sessions"].get(sessionId)!.runtimeResult;
-      await mcpService.ensureToolingCache();
-      const call = await toolExecutor.requestFromCodeModeInnerCall(
-        "mcp:files/inspect",
-        JSON.stringify({ id }),
-      );
-      const decision = await toolExecutor.authorize(call);
-      if (allow) await toolExecutor.execute(call);
-      return decision.kind;
-    };
-    expect(await authorize(previous.sessionId, "private", true)).toBe("need-approval");
-    expect(await authorize(previous.sessionId, "private")).toBe("allowed");
-    const request = backgroundRequest(workspaceRoot);
-    let finish!: () => void;
-    const pending = new Promise<Response>((resolve) => {
-      finish = () => resolve(response("Done."));
-    });
-    const requests = scriptedModel((_body, index) => {
-      if (!index)
-        return response(
-          "",
-          executeSubagent(
-            {
-              session_id: child.sessionId,
-              prompt: "Inspect the folders.",
-              model: "alpha::vendor/reasoning",
-            },
-            { type: false },
-          ),
-        );
-      if (index === 1)
-        return executeResponse(
-          "inspect",
-          'await tools.files.inspect({ id: "private" }); return await tools.files.inspect({ id: "new" });',
-        );
-      if (index === 2) return pending;
-      return response("Done.");
-    });
-    const { result } = await manager.extensionHostBridge
-      .createHostProxy("fixture")
-      .background!.start({
-        ...request,
-        modelRef: { providerId: "alpha", name: "shared" },
-        approvalLevel: "bypass-approval",
-      });
-    manager.attachSession("viewer", request);
-    await waitUntil(() => requests.length === 3);
-    if (outcome === "interruption") await manager.abort(child.sessionId);
-    finish();
-    expect(await result).toMatchObject({ status: "completed" });
-    expect(manager.getSession(child.sessionId)?.model).toBe("vendor/reasoning");
-    expect(events.filter((event) => event.kind === "approval-requested")).toHaveLength(2);
-    await manager.setApprovalLevel(request.sessionId, "default");
-    expect(await authorize(request.sessionId, "new")).toBe("allowed");
-    expect(await authorize(previous.sessionId, "new")).toBe("need-approval");
-    expect(await authorize(child.sessionId, "new")).toBe("need-approval");
-  },
-);
 
 it.each(["complete", "cancel", "cancel with a viewer"] as const)(
   "keeps the daemon alive for detached work after a background result until %s",
@@ -669,15 +418,11 @@ it.each(["complete", "cancel", "cancel with a viewer"] as const)(
 );
 
 async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) {
-  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   const { manager, events, eventSessionIds } = managerFor(dataDir);
   let inputRequests = 0;
   scriptedModel((body) => {
-    const messages = body["messages"] as { role: string; content: unknown }[];
-    const child = JSON.stringify(
-      messages.find((message) => message.role === "user")?.content,
-    ).includes("Parallel child");
-    const results = messages.filter((message) => message.role === "tool").length;
+    const { child, results } = threadRequest(body, sessionId);
     if (!child) {
       return results
         ? response("Parent response.")
@@ -705,8 +450,7 @@ async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) 
     approvalLevel: "default",
   });
   await manager.submitUserTurn(sessionId, { text: "Run two independent tasks." });
-  const tasks = () =>
-    manager.snapshot(sessionId).backgroundTasks?.filter((task) => task.kind === "execute") ?? [];
+  const tasks = () => manager.snapshot(sessionId).childSessions ?? [];
   await waitUntil(() => tasks().filter((task) => task.status === "blocked").length === 2);
   const pending = () => {
     const snapshot = manager.snapshot(sessionId);
@@ -1123,8 +867,61 @@ it("retains an imported UI baseline and offline replies before the first checkpo
   expect(requests).toHaveLength(1);
 });
 
-it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
+it("reopens an archived child once for concurrent viewing and messaging with its saved approval level", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager, finishedSessionIds } = managerFor(dataDir);
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  const child = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    sessionKind: "subagent",
+    approvalLevel: "bypass-approval",
+    origin: {
+      threadRootId: parent.sessionId,
+      subagentOrigin: { parentSessionId: parent.sessionId, parentToolCallId: "worker" },
+    },
+  });
+  await manager.closeSession(child.sessionId);
+  const requests = scriptedModel(() => response("Local reply."));
+  const [archive] = await Promise.all([
+    manager.subagentSessionArchive(parent.sessionId, child.sessionId),
+    manager.sendMessage(parent.sessionId, child.sessionId, "Continue."),
+  ]);
+  expect(archive).toBeTruthy();
+  await waitUntil(() => finishedSessionIds.includes(child.sessionId));
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests[0]?.messages)).toContain("Continue.");
+  expect(manager.getSession(child.sessionId)?.approvalLevel).toBe("bypass-approval");
+  expect(openSessionStore(dataDir).getSession(child.sessionId)?.approvalLevel).toBe(
+    "bypass-approval",
+  );
+});
+
+it("inherits the restored parent's model when the global model differs", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { manager, finishedSessionIds } = managerFor(dataDir);
+  const parent = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    modelRef: { providerId: "fixture", name: "next-model" },
+  });
+  await manager.closeSession(parent.sessionId);
+  const restored = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    sessionId: parent.sessionId,
+  });
+  expect(restored.model).toBe("next-model");
+  const requests = scriptedModel(() => response("Done."));
+  const child = await manager.createThread(parent.sessionId, "follow-up", {
+    kind: "user",
+    message: "Follow up.",
+  });
+  await waitUntil(() => finishedSessionIds.includes(child.sessionId));
+  expect(requests[0]?.model).toBe("next-model");
+});
+
+async function initializeWorktreeFixture(workspaceRoot: string) {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -1143,50 +940,103 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
     "-m",
     "fixture",
   );
-  await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
-  await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
-  const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
-  const namingRequests: Record<string, unknown>[] = [];
-  const chatRequests: Record<string, unknown>[] = [];
-  setLlmFetchTransportOverrideForTests((_url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (isWorktreeNamingRequest(body)) {
-      namingRequests.push(body);
-      return Promise.resolve(
-        jsonSchemaResponse({
-          worktreeName: "spirit-inspect-fixture",
-          branchName: "spirit/inspect-fixture",
+  return git;
+}
+
+it.each(["denied", "cancelled"] as const)(
+  "rolls back the worktree and session when the first prompt is %s",
+  async (reason) => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    const git = await initializeWorktreeFixture(workspaceRoot);
+    const before = git("worktree", "list", "--porcelain").toString();
+    if (reason === "denied") {
+      await writeFile(
+        path.join(dataDir, "deny.sh"),
+        `#!/bin/sh
+cat > /dev/null
+echo '{"permission":"deny","userMessage":"Denied by fixture."}'
+`,
+        { mode: 0o755 },
+      );
+      await writeFile(
+        path.join(dataDir, "hooks.json"),
+        JSON.stringify({
+          version: 1,
+          hooks: {
+            submitPrompt: [{ command: "./deny.sh" }],
+          },
         }),
       );
     }
-    chatRequests.push(body);
-    const index = chatRequests.length - 1;
-    if (index === 0)
-      return Promise.resolve(
-        response(
-          "",
-          executeSubagent(
-            { prompt: "Inspect the fixture worktree.", worktree: true },
-            { type: false },
-          ),
-        ),
-      );
+    const controller = new AbortController();
+    const manager = sessionManager(dataDir, {
+      broadcastTitleUpdated: () => {
+        if (reason === "cancelled") controller.abort(new Error("Cancelled before dispatch."));
+      },
+    });
+    const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    let childId: string | undefined;
+    const requests = scriptedModel((request) => {
+      if (!isWorktreeNamingRequest(request)) return response("Unexpected reply.");
+      childId = manager
+        .listSessions({ includeSubagents: true })
+        .find((session) => session.sessionKind === "subagent")?.sessionId;
+      return jsonSchemaResponse({ worktreeName: "spirit-rollback", branchName: "spirit/rollback" });
+    });
+    await expect(
+      manager.createThread(
+        parent.sessionId,
+        "worker",
+        {
+          kind: "subagent",
+          message: "Inspect.",
+          worktree: true,
+        },
+        controller.signal,
+      ),
+    ).rejects.toThrow(reason === "denied" ? "Denied by fixture." : "Cancelled before dispatch.");
+    expect(requests).toHaveLength(1);
+    expect(childId).toBeDefined();
+    expect(manager.getSession(childId!)).toBeUndefined();
+    expect(openSessionStore(dataDir).getSession(childId!)).toBeUndefined();
+    expect(git("worktree", "list", "--porcelain").toString()).toBe(before);
+    expect(git("branch", "--list", "spirit/rollback").toString()).toBe("");
+  },
+);
 
-    if (index === 1)
-      return Promise.resolve(
-        response(
-          "",
-          executeShell(
-            nodeCommand(
-              "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
-            ),
-            "Inspect the fixture worktree.",
-            { type: false },
-          ),
+it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
+  await initializeWorktreeFixture(workspaceRoot);
+  await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
+  await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
+  const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
+  const requests = scriptedModel((body) => {
+    if (isWorktreeNamingRequest(body)) {
+      return jsonSchemaResponse({
+        worktreeName: "spirit-inspect-fixture",
+        branchName: "spirit/inspect-fixture",
+      });
+    }
+    const { child, results } = threadRequest(body, sessionId);
+    if (results) return response(child ? "Child final response." : "Parent final response.");
+    if (!child) {
+      return response(
+        "",
+        executeSubagent(
+          { prompt: "Inspect the fixture worktree.", worktree: true },
+          { type: false },
         ),
       );
-    return Promise.resolve(
-      response(index === 2 ? "Child final response." : "Parent final response."),
+    }
+    return response(
+      "",
+      executeShell(
+        nodeCommand(
+          "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
+        ),
+        "Inspect the fixture worktree.",
+        { type: false },
+      ),
     );
   });
   const { sessionId } = await manager.createSession({
@@ -1199,16 +1049,17 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   await waitUntil(() =>
     snapshots.some((snapshot) => Boolean(snapshot.currentPendingApproval?.subagentSessionId)),
   );
-  await expect
-    .poll(
-      () =>
-        manager.snapshot(sessionId).backgroundTasks?.find((task) => task.kind === "execute")
-          ?.status,
-    )
-    .toBe("blocked");
   await manager.replyPendingApproval(sessionId, { kind: "allow" });
-  await waitUntil(() => chatRequests.length === 4);
+  await waitUntil(
+    () =>
+      !manager.getSession(sessionId)?.isBusy &&
+      manager.snapshot(sessionId).childSessions?.[0]?.status === "completed",
+  );
+  const namingRequests = requests.filter(isWorktreeNamingRequest);
+  const chatRequests = requests.filter((body) => body.stream);
+  const childRequests = chatRequests.filter((body) => threadRequest(body, sessionId).child);
   expect(chatRequests).toHaveLength(4);
+  expect(childRequests).toHaveLength(2);
   expect(namingRequests).toHaveLength(1);
   expect(JSON.stringify(namingRequests[0])).toContain("Inspect the fixture worktree.");
   const snapshot = manager.snapshot(sessionId);
@@ -1216,12 +1067,10 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   expect(child.status).toBe("completed");
   expect(path.basename(child.worktreePath!)).toBe("spirit-inspect-fixture");
   expect(child.worktreeBranch).toBe("spirit/inspect-fixture");
-  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreePath!);
-  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreeBranch!);
-  expect(JSON.stringify(chatRequests[1])).toContain("Use the fixture marker.");
-  expect(JSON.stringify(chatRequests[3])).toContain(
-    `<subagent_worktree_at>path=${child.worktreePath!},branch=${child.worktreeBranch!}</subagent_worktree_at>`,
-  );
+  expect(JSON.stringify(childRequests[0])).toContain(child.worktreePath!);
+  expect(JSON.stringify(childRequests[0])).toContain(child.worktreeBranch!);
+  expect(JSON.stringify(childRequests[0])).toContain("Use the fixture marker.");
+  expect(JSON.stringify(chatRequests)).toContain(child.worktreePath!);
   const childTask = manager
     .snapshot(child.sessionId)
     .backgroundTasks!.find((entry) => entry.kind === "execute")!;
@@ -1248,7 +1097,7 @@ it.each([
   "take over",
   "parent takeover",
 ] as const)("owns a new background child's detached task and wakeup until %s", async (outcome) => {
-  const { root, dataDir, workspaceRoot } = await sessionFixture();
+  const { root, dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   let holds = 0;
   const manager = sessionManager(dataDir, {
     keepAlive: () => {
@@ -1261,22 +1110,19 @@ it.each([
   const gate = path.join(root, "release-child");
   const request = backgroundRequest(workspaceRoot);
   const controller = new AbortController();
-  const requests = scriptedModel((_body, index) => {
-    switch (index) {
-      case 0:
-        return response("", executeSubagent({ prompt: "Start work." }, { type: false }));
-      case 1:
-        return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
-      case 2:
-        return response("Child started.");
-      case 3:
-        return response("Parent done.");
-      case 4:
-        if (outcome === "revoke" || outcome === "revoke with a viewer") {
-          return response("", executeShell(nodeCommand("console.log('review')"), "Review."));
-        }
-        if (outcome === "take over" || outcome === "parent takeover")
-          return response("Interactive reply.");
+  const requests = scriptedModel((body) => {
+    const { child, results, lastMessage } = threadRequest(body, request.sessionId);
+    if (JSON.stringify(lastMessage?.content ?? "").includes("Continue interactively."))
+      return response("Interactive reply.");
+    if (!child) {
+      return results
+        ? response("Parent done.")
+        : response("", executeSubagent({ prompt: "Start work." }, { type: false }));
+    }
+    if (!results) return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
+    if (lastMessage?.role === "tool") return response("Child started.");
+    if (outcome === "revoke" || outcome === "revoke with a viewer") {
+      return response("", executeShell(nodeCommand("console.log('review')"), "Review."));
     }
     return response("Child woke up.");
   });
@@ -1288,8 +1134,10 @@ it.each([
       signal: controller.signal,
     });
   expect(await result).toEqual({ status: "completed", finalReply: "Parent done." });
+  await waitUntil(() => requests.length === 4);
   expect(holds).toBe(1);
   const childId = manager.snapshot(request.sessionId).childSessions[0]!.sessionId;
+  await waitUntil(() => !manager.getSession(childId)?.isBusy);
   expect(manager.getSession(childId)?.configLocked).toBe(true);
   const task = manager.snapshot(childId).backgroundTasks![0]!;
   expect(task.status).toBe("running");
@@ -1319,6 +1167,9 @@ it.each([
   }
   if (outcome === "revoke with a viewer") manager.attachSession("viewer", { sessionId: childId });
   if (outcome === "revoke" || outcome === "revoke with a viewer") {
+    // The outer execute task can be running before its shell has passed authorization.
+    // Revoke only after the shell starts so the next approval belongs to the wakeup.
+    await waitUntil(async () => (await readFile(task.outputPath, "utf8")).includes("started"));
     await manager.setApprovalLevel(request.sessionId, "default");
     expect(manager.getSession(childId)?.approvalLevel).toBe("default");
     expect(store.getSession(childId)?.approvalLevel).toBe("default");
@@ -1342,134 +1193,6 @@ it.each([
     expect(store.readArchive(childId).backgroundTaskNotifications).toHaveLength(1);
   }
 });
-
-it("leaves pre-existing detached work running when a background delegation is cancelled", async () => {
-  const { root, dataDir, workspaceRoot } = await sessionFixture();
-  const { manager } = managerFor(dataDir);
-  const gate = path.join(root, "interactive-work");
-  const target = await manager.createSession({
-    workspaceRoot,
-    hostKind: "cli",
-    approvalLevel: "bypass-approval",
-  });
-  let finish!: () => void;
-  const pending = new Promise<Response>((resolve) => {
-    finish = () => resolve(response("Cancelled delegation."));
-  });
-  const requests = scriptedModel((_body, index) => {
-    if (index === 0) return response("", executeShell(gatedShell(gate), "Wait.", { delay: 0 }));
-    if (index === 1) return response("Started.");
-    if (index === 2) {
-      return response(
-        "",
-        executeSubagent({ session_id: target.sessionId, prompt: "Continue." }, { type: false }),
-      );
-    }
-    if (index === 3) return pending;
-    return response("Interactive work finished.");
-  });
-  await manager.submitUserTurn(target.sessionId, { text: "Start work." });
-  await waitUntil(() => !manager.getSession(target.sessionId)?.isBusy);
-  const task = manager.snapshot(target.sessionId).backgroundTasks![0]!;
-  const controller = new AbortController();
-  const { result } = await manager.extensionHostBridge
-    .createHostProxy("fixture")
-    .background!.start({
-      ...backgroundRequest(workspaceRoot),
-      signal: controller.signal,
-    });
-  await waitUntil(() => requests.length === 4);
-  controller.abort();
-  finish();
-  expect(await result).toMatchObject({ status: "failed" });
-  expect(manager.getSession(target.sessionId)?.approvalLevel).toBe("bypass-approval");
-  expect(manager.getSession(target.sessionId)?.configLocked).toBeFalsy();
-  const store = openSessionStore(dataDir);
-  expect(store.getBackgroundTask(target.sessionId, task.id)?.status).toBe("running");
-  await writeFile(gate, "");
-  await waitUntil(() => requests.length === 5 && !manager.getSession(target.sessionId)?.isBusy);
-  expect(JSON.stringify(store.readArchive(target.sessionId).llmHistory)).toContain(
-    "Interactive work finished.",
-  );
-});
-
-it("keeps target background work on its original model without waking the parent", async () => {
-  const { root, dataDir, workspaceRoot } = await sessionFixture();
-  const { manager, finishedSessionIds } = managerFor(dataDir);
-  const gate = path.join(root, "release-child");
-  const childRequests: Record<string, unknown>[] = [];
-  let parentRequests = 0;
-  scriptedModel((request) => {
-    const tools = request.tools as { function: { name: string; description?: string } }[];
-    const executeTool = tools.find((tool) => tool.function.name === "execute");
-    const isChild = !String(executeTool?.function.description ?? "").includes("tools.subagent(");
-    if (isChild) {
-      childRequests.push(request);
-      return childRequests.length === 1
-        ? response("", executeShell(gatedShell(gate), "Run the child fixture.", { delay: 0 }))
-        : response("Child progress.");
-    }
-    return ++parentRequests === 1
-      ? response("", executeSubagent({ prompt: "Run the child fixture." }, { delay: 0 }))
-      : response("Parent progress.");
-  });
-  const { sessionId } = await manager.createSession({
-    workspaceRoot,
-    hostKind: "cli",
-    title: "child-lifecycle",
-    approvalLevel: "bypass-approval",
-  });
-  await manager.submitUserTurn(sessionId, { text: "Delegate the fixture." });
-  await waitUntil(
-    () =>
-      finishedSessionIds.filter((id) => id === sessionId).length === 1 &&
-      childRequests.length === 2,
-  );
-  const targetId = manager.snapshot(sessionId).childSessions[0]?.sessionId;
-  expect(targetId).toBeTruthy();
-  // The caller's own Subagent task notification still wakes the parent once.
-  await waitUntil(() => finishedSessionIds.filter((id) => id === sessionId).length === 2);
-  await manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" });
-  const parentCompletionsAfterReconfigure = finishedSessionIds.filter(
-    (id) => id === sessionId,
-  ).length;
-  await writeFile(gate, "");
-  await waitUntil(() => childRequests.length === 3);
-  expect(childRequests).toHaveLength(3);
-  expect(childRequests.every((request) => request.model === "fixture-model")).toBe(true);
-  expect(
-    (childRequests[2]!.tools as { function: { name: string; description?: string } }[]).some(
-      (tool) =>
-        tool.function.name === "execute" &&
-        String(tool.function.description ?? "").includes("tools.shell("),
-    ),
-  ).toBe(true);
-  expect(
-    manager.snapshot(targetId!).backgroundTasks!.every((task) => task.status === "completed"),
-  ).toBe(true);
-  expect(finishedSessionIds.filter((id) => id === sessionId)).toHaveLength(
-    parentCompletionsAfterReconfigure,
-  );
-});
-
-function delegatedContext() {
-  const updates: Array<Partial<BackgroundTaskRecord>> = [];
-  const outputs: string[] = [];
-  return {
-    updates,
-    outputs,
-    context: {
-      taskId: "task_delegate",
-      signal: new AbortController().signal,
-      update: async (metadata: Partial<BackgroundTaskRecord>) => {
-        updates.push(metadata);
-      },
-      writeOutput: async (text: string) => {
-        outputs.push(text);
-      },
-    },
-  };
-}
 
 async function writeModelSelectionConfig(dataDir: string) {
   await writeFile(
@@ -1518,25 +1241,8 @@ function subagentModelDescription(request: Record<string, unknown>): string {
   return executeTool.function.description;
 }
 
-function captureModelCalls() {
-  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
-  setLlmFetchTransportOverrideForTests((url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    calls.push({ url: String(url), body });
-    return Promise.resolve(response(`Reply ${calls.length}`));
-  });
-  return calls;
-}
-
-async function writeActiveModel(dataDir: string, modelRef: { providerId: string; name: string }) {
-  const configPath = path.join(dataDir, "config.json");
-  const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
-  config.activeModel = modelRef;
-  await writeFile(configPath, JSON.stringify(config));
-}
-
 it("refreshes the subagent language-model catalog in live tool definitions", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   await writeModelSelectionConfig(dataDir);
   const { manager, finished } = managerFor(dataDir);
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
@@ -1576,436 +1282,6 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
     'model?: "alpha::shared" | "alpha::vendor/reasoning" | "gamma::latest";',
   );
   expect(refreshedDescription).not.toContain("beta::shared");
-});
-
-it("selects and preserves exact provider models across native subagent continuations", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  await writeModelSelectionConfig(dataDir);
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const calls = captureModelCalls();
-
-  const first = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Use the duplicate model from the second provider",
-    model: "beta::shared",
-    parentToolCallId: "call-explicit-new",
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  expect(first.updates[0]?.model).toBe("beta::shared");
-  const delegatedTranscript = first.updates[0]?.sessionTranscript;
-  if (!delegatedTranscript) throw new Error("Missing delegated session transcript.");
-  expect(path.basename(delegatedTranscript)).toBe("transcript.jsonl");
-  await waitUntil(async () =>
-    (await readFile(delegatedTranscript, "utf8").catch(() => "")).includes(
-      "Use the duplicate model from the second provider",
-    ),
-  );
-  expect(calls[0]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[0]?.url).toContain("beta.invalid");
-
-  const switched = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Switch to a slash-containing model on the first provider",
-    model: "alpha::vendor/reasoning",
-    parentToolCallId: "call-explicit-resume",
-    context: switched.context,
-  });
-  expect(switched.updates[0]?.model).toBe("alpha::vendor/reasoning");
-  expect(calls[1]).toMatchObject({ body: { model: "vendor/reasoning" } });
-  expect(calls[1]?.url).toContain("alpha.invalid");
-  expect(manager.getSession(targetId)?.model).toBe("vendor/reasoning");
-
-  await manager.closeSession(targetId);
-  const preserved = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Preserve the restored target model",
-    parentToolCallId: "call-preserved-resume",
-    context: preserved.context,
-  });
-  expect(preserved.updates[0]?.model).toBe("alpha::vendor/reasoning");
-  expect(calls[2]).toMatchObject({ body: { model: "vendor/reasoning" } });
-  expect(calls[2]?.url).toContain("alpha.invalid");
-
-  const inherited = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Inherit the parent model for a new child",
-    parentToolCallId: "call-inherited-new",
-    context: inherited.context,
-  });
-  const inheritedId = inherited.updates[0]?.sessionId;
-  if (!inheritedId) throw new Error("Missing delegated session ID.");
-  expect(inherited.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[3]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[3]?.url).toContain("alpha.invalid");
-
-  await writeActiveModel(dataDir, { providerId: "beta", name: "shared" });
-  await manager.closeSession(inheritedId);
-  const inheritedContinued = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: inheritedId,
-    prompt: "Keep the inherited model after the global selection changes",
-    parentToolCallId: "call-inherited-after-active-change",
-    context: inheritedContinued.context,
-  });
-  expect(inheritedContinued.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[4]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[4]?.url).toContain("alpha.invalid");
-
-  const sessionIds = manager
-    .listSessions({ includeSubagents: true })
-    .map((session) => session.sessionId)
-    .sort();
-  for (const [index, model] of ["shared", "missing::shared", "alpha::image-only"].entries()) {
-    const invalid = delegatedContext();
-    await expect(
-      manager.delegateSubagentTurn(parent.sessionId, {
-        prompt: "Reject before any worktree or turn",
-        model,
-        worktree: true,
-        parentToolCallId: `call-invalid-${index}`,
-        context: invalid.context,
-      }),
-    ).rejects.toThrow(/subagent model/i);
-  }
-  expect(calls).toHaveLength(5);
-  expect(
-    manager
-      .listSessions({ includeSubagents: true })
-      .map((session) => session.sessionId)
-      .sort(),
-  ).toEqual(sessionIds);
-});
-
-it("creates and continues native subagent sessions by ID", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const { manager, childEvents } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  let replies = 0;
-  setLlmFetchTransportOverrideForTests(async () => response(`Reply ${++replies}`));
-
-  const first = delegatedContext();
-  const created = await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "First continuation",
-    parentToolCallId: "call-native",
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  expect(targetId && isSessionId(targetId)).toBe(true);
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  expect(created.output.summaryText).toContain("Reply 1");
-  expect(created.output.summaryText).toContain(targetId);
-  expect(JSON.stringify(childEvents)).toContain("Reply 1");
-  expect(JSON.stringify(manager.exportArchive(parent.sessionId, [], []))).not.toContain(
-    "First continuation",
-  );
-  const viewerArchive = await manager.subagentSessionArchive(parent.sessionId, targetId);
-  expect(viewerArchive?.summary.parentToolCallId).toBe("call-native");
-  expect(JSON.stringify(viewerArchive?.llmHistory)).toContain("First continuation");
-  expect(JSON.stringify(viewerArchive?.llmHistory)).toContain("Reply 1");
-  await manager.closeSession(targetId);
-  const restoredViewerArchive = await manager.subagentSessionArchive(parent.sessionId, targetId);
-  expect(JSON.stringify(restoredViewerArchive?.llmHistory)).toContain("Reply 1");
-
-  const second = delegatedContext();
-  const continued = await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Second continuation",
-    parentToolCallId: "call-resume",
-    context: second.context,
-  });
-  expect(continued.output.summaryText).toContain("Reply 2");
-  expect(second.updates[0]?.sessionId).toBe(targetId);
-  expect(
-    (await manager.subagentSessionArchive(parent.sessionId, targetId, "call-native"))?.summary
-      .parentToolCallId,
-  ).toBe("call-native");
-  expect(
-    (await manager.subagentSessionArchive(parent.sessionId, targetId, "call-resume"))?.summary
-      .parentToolCallId,
-  ).toBe("call-resume");
-  const archive = manager.exportArchive(targetId, [], []);
-  expect(JSON.stringify(archive)).toContain("First continuation");
-  expect(JSON.stringify(archive)).toContain("Second continuation");
-  expect(JSON.stringify(archive)).toContain("Reply 2");
-  expect(replies).toBe(2);
-});
-
-it("rejects a second agent while a target turn is active and allows the next one", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const { manager } = managerFor(dataDir);
-  const firstParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const secondParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const target = await manager.createSession({
-    workspaceRoot,
-    hostKind: "desktop",
-    sessionKind: "subagent",
-    origin: {
-      subagentOrigin: { parentSessionId: firstParent.sessionId, parentToolCallId: "call-target" },
-    },
-  });
-  let releaseFirst!: () => void;
-  let calls = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return new Promise<Response>((resolve) => {
-        releaseFirst = () => resolve(response("First done"));
-      });
-    }
-    return response("Next done");
-  });
-  const first = delegatedContext();
-  const firstPromise = manager.delegateSubagentTurn(firstParent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "First writer",
-    parentToolCallId: "call-first",
-    context: first.context,
-  });
-  await waitUntil(() => calls === 1);
-  expect(manager.attachSession("viewer", target).session.configLocked).toBe(true);
-  await expect(
-    manager.replaceConfig(target.sessionId, {
-      providerId: "fixture",
-      name: "next-model",
-    }),
-  ).rejects.toThrow(/in use/u);
-  await expect(
-    manager.delegateSubagentTurn(secondParent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Second writer",
-      parentToolCallId: "call-second",
-      context: delegatedContext().context,
-    }),
-  ).rejects.toThrow(/already being prompted by another agent/);
-  releaseFirst();
-  await firstPromise;
-
-  await manager.delegateSubagentTurn(secondParent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Third writer",
-    parentToolCallId: "call-third",
-    context: delegatedContext().context,
-  });
-  const archive = manager.exportArchive(target.sessionId, [], []);
-  expect(JSON.stringify(archive)).toContain("First writer");
-  expect(JSON.stringify(archive)).not.toContain("Second writer");
-  expect(JSON.stringify(archive)).toContain("Third writer");
-});
-
-it("interrupts an ordinary target turn before continuing it", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const { manager, finished } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const secondParent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const target = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  let calls = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    calls += 1;
-    return response("Continued reply");
-  });
-  const internal = manager["sessions"].get(target.sessionId)!;
-  internal.turns["turnActive"] = true;
-  let releaseOperations!: () => void;
-  internal.operations = new Promise<void>((resolve) => {
-    releaseOperations = resolve;
-  });
-  internal.runtimeResult.runtime.replaceHistory([
-    ...internal.runtimeResult.runtime.history(),
-    { role: "user", content: [{ type: "text", text: "Ordinary old turn" }] },
-  ]);
-  const continuation = manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Continued turn",
-    parentToolCallId: "call-continue",
-    context: delegatedContext().context,
-  });
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  await expect(
-    manager.delegateSubagentTurn(secondParent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Must not interrupt the first writer",
-      parentToolCallId: "call-second-during-interruption",
-      context: delegatedContext().context,
-    }),
-  ).rejects.toThrow(/already being prompted by another agent/);
-  releaseOperations();
-  const result = await continuation;
-  expect(result.output.summaryText).toContain("Continued reply");
-  expect(finished).toContain("cancelled");
-  const archive = manager.exportArchive(target.sessionId, [], []);
-  expect(JSON.stringify(archive)).toContain("Ordinary old turn");
-  expect(JSON.stringify(archive)).toContain("Continued turn");
-});
-
-it("persists and reuses a continued session worktree across restart", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: workspaceRoot, stdio: "pipe" });
-  git("init", "--quiet");
-  await writeFile(path.join(workspaceRoot, "tracked.txt"), "committed");
-  git("add", "tracked.txt");
-  git(
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "--quiet",
-    "-m",
-    "fixture",
-  );
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({
-    workspaceRoot,
-    hostKind: "desktop",
-    modelRef: { providerId: "fixture", name: "next-model" },
-  });
-  let replies = 0;
-  const namingPrompts: string[] = [];
-  setLlmFetchTransportOverrideForTests(async (_url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (isWorktreeNamingRequest(body)) {
-      namingPrompts.push(JSON.stringify(body));
-      return jsonSchemaResponse({
-        worktreeName: "spirit-first-worktree-turn",
-        branchName: "spirit/first-worktree-turn",
-      });
-    }
-    return response(`Reply ${++replies}`);
-  });
-
-  const first = delegatedContext();
-  const firstResult = await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "First worktree turn",
-    parentToolCallId: "call-worktree-create",
-    worktree: true,
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  const created = manager.getSession(targetId)!;
-  expect(created.workLocation).toBe("worktree");
-  expect(created.workspaceRoot).toBe(created.worktreePath);
-  expect(created.worktreePath).not.toBe(workspaceRoot);
-  expect(path.basename(created.worktreePath!)).toBe("spirit-first-worktree-turn");
-  expect(created.worktreeBranch).toBe("spirit/first-worktree-turn");
-  expect(namingPrompts).toHaveLength(1);
-  expect(namingPrompts[0]).toContain("First worktree turn");
-  expect(created.model).toBe("next-model");
-  expect(firstResult.output.summaryText).toContain(
-    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
-  );
-  expect(first.updates[0]).toMatchObject({
-    worktreePath: created.worktreePath,
-    worktreeBranch: created.worktreeBranch,
-  });
-
-  const secondResult = await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Second worktree turn",
-    parentToolCallId: "call-worktree-reuse",
-    worktree: true,
-    context: delegatedContext().context,
-  });
-  expect(secondResult.output.summaryText).toContain(
-    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
-  );
-  expect(manager.getSession(targetId)?.worktreePath).toBe(created.worktreePath);
-  const saved = new RuntimeSessionStore(dataDir, targetId).read();
-  expect(saved).toMatchObject({
-    workspaceRoot: created.worktreePath,
-    workLocation: "worktree",
-    worktreePath: created.worktreePath,
-    worktreeBranch: created.worktreeBranch,
-  });
-  await manager.shutdown();
-  closeSessionStore(dataDir);
-
-  const restarted = managerFor(dataDir).manager;
-  const restartedParent = await restarted.createSession({ workspaceRoot, hostKind: "desktop" });
-  const thirdResult = await restarted.delegateSubagentTurn(restartedParent.sessionId, {
-    sessionId: targetId,
-    prompt: "Third worktree turn",
-    parentToolCallId: "call-worktree-restored",
-    worktree: true,
-    context: delegatedContext().context,
-  });
-  expect(thirdResult.output.summaryText).toContain(
-    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
-  );
-  const restored = restarted.getSession(targetId)!;
-  expect(restored.workspaceRoot).toBe(created.worktreePath);
-  expect(restored.worktreePath).toBe(created.worktreePath);
-  expect(restored.worktreeBranch).toBe(created.worktreeBranch);
-  expect(restored.model).toBe("next-model");
-  const history = JSON.stringify(restarted.exportArchive(targetId, [], []));
-  expect(history).toContain("First worktree turn");
-  expect(history).toContain("Second worktree turn");
-  expect(history).toContain("Third worktree turn");
-  expect(namingPrompts).toHaveLength(1);
-  expect(replies).toBe(3);
-});
-
-it("does not prompt or move a session when worktree creation fails", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const target = await manager.createSession({
-    workspaceRoot,
-    hostKind: "desktop",
-    sessionKind: "subagent",
-    origin: {
-      subagentOrigin: {
-        parentSessionId: parent.sessionId,
-        parentToolCallId: "call-worktree-target",
-      },
-    },
-  });
-  let requests = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    requests += 1;
-    return response("Unexpected reply");
-  });
-  const delegated = delegatedContext();
-
-  await expect(
-    manager.delegateSubagentTurn(parent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Must not enter history",
-      parentToolCallId: "call-worktree-failure",
-      worktree: true,
-      context: delegated.context,
-    }),
-  ).rejects.toThrow();
-  expect(requests).toBe(0);
-  expect(delegated.outputs).toEqual([]);
-  expect(manager.getSession(target.sessionId)).toMatchObject({
-    workspaceRoot,
-    workLocation: "local",
-  });
-  expect(manager.getSession(target.sessionId)?.worktreePath).toBeUndefined();
-  expect(JSON.stringify(manager.exportArchive(target.sessionId, [], []))).not.toContain(
-    "Must not enter history",
-  );
-  const recovery = await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Recovery after failure",
-    parentToolCallId: "call-worktree-recovery",
-    context: delegatedContext().context,
-  });
-  expect(recovery.output.summaryText).toContain("Unexpected reply");
-  expect(recovery.output.summaryText).not.toContain("<subagent_worktree_at>");
-  expect(requests).toBe(1);
-  expect(JSON.stringify(manager.exportArchive(target.sessionId, [], []))).toContain(
-    "Recovery after failure",
-  );
 });
 
 it("keeps CLI target background work on its original checkout across a worktree switch", async () => {
@@ -2057,6 +1333,7 @@ it("keeps CLI target background work on its original checkout across a worktree 
         }),
       );
     }
+    if (!body.stream) return Promise.resolve(jsonSchemaResponse({ title: "CLI" }));
     requests.push(body);
     const index = requests.length - 1;
     if (index === 0)
@@ -2073,24 +1350,20 @@ it("keeps CLI target background work on its original checkout across a worktree 
     );
   });
 
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Start CLI background work",
-    parentToolCallId: "call-cli-background-start",
-    context: delegatedContext().context,
-  });
+  await manager.sendMessage(parent.sessionId, target.sessionId, "Start CLI background work");
+  await waitUntil(() => requests.length === 2 && !manager.getSession(target.sessionId)?.isBusy);
   const running = manager
     .snapshot(target.sessionId)
     .backgroundTasks?.find((task) => task.kind === "execute");
   expect(running?.status).toBe("running");
 
-  await manager.delegateSubagentTurn(secondParent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Switch CLI target to a worktree",
-    parentToolCallId: "call-cli-background-worktree",
-    worktree: true,
-    context: delegatedContext().context,
-  });
+  await manager.setSessionWorktree(target.sessionId, { task: "Switch CLI target to a worktree" });
+  await manager.sendMessage(
+    secondParent.sessionId,
+    target.sessionId,
+    "Switch CLI target to a worktree",
+  );
+  await waitUntil(() => requests.length === 3 && !manager.getSession(target.sessionId)?.isBusy);
   const moved = manager.getSession(target.sessionId)!;
   expect(moved.workLocation).toBe("worktree");
   expect(moved.worktreePath).not.toBe(workspaceRoot);
@@ -2118,47 +1391,5 @@ it("keeps CLI target background work on its original checkout across a worktree 
   ]);
   expect(JSON.stringify(manager.exportArchive(target.sessionId, [], []))).toContain(
     "Switch CLI target to a worktree",
-  );
-});
-
-it("attributes multiple inner subagents to their own inner toolCallIds in server snapshots and across reload", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture();
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  let replies = 0;
-  setLlmFetchTransportOverrideForTests(async () => response(`Reply ${++replies}`));
-
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Audit package alpha",
-    parentToolCallId: "call_exec_1#cm1",
-    context: delegatedContext().context,
-  });
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Audit package beta",
-    parentToolCallId: "call_exec_1#cm2",
-    context: delegatedContext().context,
-  });
-
-  const liveChildren = manager.snapshot(parent.sessionId).childSessions;
-  expect(liveChildren).toHaveLength(2);
-  expect(liveChildren.map((child) => child.parentToolCallId)).toEqual([
-    "call_exec_1#cm1",
-    "call_exec_1#cm2",
-  ]);
-  expect(liveChildren.map((child) => child.title)).toEqual([
-    "Audit package alpha",
-    "Audit package beta",
-  ]);
-
-  await manager.closeSession(parent.sessionId);
-  const reopened = await manager.createSession({
-    workspaceRoot,
-    hostKind: "desktop",
-    sessionId: parent.sessionId,
-  });
-  const restoredChildren = manager.snapshot(reopened.sessionId).childSessions;
-  expect(restoredChildren).toHaveLength(2);
-  expect(new Set(restoredChildren.map((child) => child.parentToolCallId))).toEqual(
-    new Set(["call_exec_1#cm1", "call_exec_1#cm2"]),
   );
 });

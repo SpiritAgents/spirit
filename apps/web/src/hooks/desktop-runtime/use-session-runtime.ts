@@ -352,12 +352,16 @@ export function useSessionRuntime({
   );
 
   const setSubagentViewerTarget = useCallback(
-    async (parentToolCallId: string | null): Promise<boolean> => {
+    async (parentToolCallId: string | null, signal?: AbortSignal): Promise<boolean> => {
       if (!api) {
         return false;
       }
+      const generation = sessionNavigationGenerationRef.current;
+      const isStale = () =>
+        signal?.aborted || generation !== sessionNavigationGenerationRef.current;
       try {
         const next = await api.setSubagentViewerTarget(parentToolCallId);
+        if (isStale()) return false;
         applySnapshot(next);
         setRuntimeError("");
         if (!parentToolCallId?.trim()) {
@@ -365,15 +369,15 @@ export function useSessionRuntime({
         }
         const trimmed = parentToolCallId.trim();
         return (
-          Boolean(next.subagentViewer) ||
+          next.subagentViewer?.parentToolCallId === trimmed ||
           isSubagentToolCallPending(next.conversation.messages, trimmed)
         );
       } catch (error) {
-        setRuntimeError(describeError(error));
+        if (!isStale()) setRuntimeError(describeError(error));
         return false;
       }
     },
-    [api, applySnapshot, setRuntimeError],
+    [api, applySnapshot, sessionNavigationGenerationRef, setRuntimeError],
   );
 
   const setApprovalLevel = useCallback(

@@ -137,6 +137,7 @@ export async function discoverConnectedServerTooling(
       server.transport.type === "extension" && ownerExtensionId !== undefined
         ? (tool as Record<string, unknown>)["_meta"]
         : undefined;
+    const codeMode = isJsonObject(extensionMeta) ? extensionMeta["spirit/codeMode"] : undefined;
     const access = parseMcpToolAccessMeta(extensionMeta);
     const card = parseMcpToolCardMeta(extensionMeta);
     const providerScope =
@@ -158,6 +159,10 @@ export async function discoverConnectedServerTooling(
       ...(isJsonObject(tool.outputSchema) ? { outputSchema: tool.outputSchema } : {}),
       ...(annotations ? { annotations } : {}),
       ...(ui ? { ui } : {}),
+      ...(isJsonObject(codeMode) && codeMode.eager === true ? { eager: true } : {}),
+      ...(isJsonObject(codeMode) && typeof codeMode.languageModelArgument === "string"
+        ? { languageModelArgument: codeMode.languageModelArgument }
+        : {}),
       ...(access ? { access } : {}),
       ...(card ? { card } : {}),
       ...(providerScope ? { providerScope } : {}),

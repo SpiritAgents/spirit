@@ -21,7 +21,7 @@ description: Outils que l'agent peut appeler.
 | `generate_video`  | Exposé après avoir attribué un modèle vidéo dans **Paramètres → Modèles**. Génère une courte vidéo. |
 | `get_diagnostics` | Exposé lorsque LSP est activé et qu'un serveur de langage est prêt. Passez `paths` ; renvoie les erreurs et avertissements. |
 | `ask_questions`   | Questions structurées ; le tour attend jusqu'à ce que vous répondiez. Voir [Poser des questions](./ask-questions.mdx)                                                                            |
-| `subagent`        | Déléguer un travail à un agent enfant ou reprendre une session existante. Voir [Sous-agents](./subagents.mdx)                                                                                    |
+| `spirit.create_thread`, `spirit.send_message` | Créer des fils et échanger des messages. [Sous-agents](./subagents.mdx) |
 | `todo_list`       | Lister les tâches à faire pour le fil en cours                                                                                                                                                   |
 | `todo_write`      | Remplacer la liste complète des tâches à faire pour la session en cours                                                                                                                          |
 | `dream_list`      | Lorsque [Dreams](../customize/dreams.mdx) est disponible sur Desktop, lister les résumés non expirés pour l'espace de travail et la branche Git actuels                                          |

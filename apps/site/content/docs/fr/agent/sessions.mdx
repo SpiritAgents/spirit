@@ -12,7 +12,6 @@ Les sessions sont stockées dans une base de données SQLite, `{spiritDataDir}/s
 Chaque session dispose aussi d'un répertoire de fichiers lisibles par l'agent, `{spiritDataDir}/sessions/{sessionId}/` :
 
 - `transcript.jsonl` — la transcription durable : un message JSON par ligne, en ajout seul, ce qui conserve les messages antérieurs à un compactage de l'historique
-- `subagents/{id}.jsonl` — transcriptions facultatives des sous-agents, au même format
 - `tasks/` — sortie des tâches en arrière-plan
 - `tool-outputs/` — sortie complète des appels d'outils dont la sortie était trop longue pour le contexte du modèle
 

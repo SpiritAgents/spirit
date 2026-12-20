@@ -12,7 +12,6 @@ description: 线程历史、rewind、fork 与 git worktree。
 每个会话还有一个存放智能体可读文件的目录 `{spiritDataDir}/sessions/{sessionId}/`：
 
 - `transcript.jsonl` — 持久化转录：每行一条 JSON 消息，只追加写入，因此会保留历史压缩之前的消息
-- `subagents/{id}.jsonl` — 可选的子智能体转录，格式相同
 - `tasks/` — 后台任务的输出
 - `tool-outputs/` — 输出过长、无法放入模型上下文的工具调用的完整输出
 

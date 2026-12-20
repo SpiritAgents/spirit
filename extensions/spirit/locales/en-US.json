@@ -19,6 +19,9 @@
     },
     "moveWorkspaceNone": {
       "title": "Allow {{product.name}} to move this session to No Workspace?"
+    },
+    "sendMessage": {
+      "title": "Send this message to “{{thread}}”?"
     }
   }
 }

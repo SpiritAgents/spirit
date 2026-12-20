@@ -104,7 +104,7 @@ class DeferredShellExecutor implements ToolExecutor<ShellToolRequest> {
   }
 }
 
-test("background slot handoff during commit gap defers late schedules without losing results", async () => {
+function createBackgroundFixture() {
   const executor = new DeferredShellExecutor();
   const turn: RuntimeTurnContext<ShellToolRequest> = {
     requestTrace: [],
@@ -115,6 +115,10 @@ test("background slot handoff during commit gap defers late schedules without lo
   };
   const state: TestState = { messages: [] };
 
+  let signalArchiveStart!: () => void;
+  const archiveStarted = new Promise<void>((resolve) => {
+    signalArchiveStart = resolve;
+  });
   let releaseArchiveWrite: (() => void) | undefined;
   const archiveGate = new Promise<void>((resolve) => {
     releaseArchiveWrite = resolve;
@@ -124,6 +128,7 @@ test("background slot handoff during commit gap defers late schedules without lo
     options: {
       toolExecutor: executor,
       persistToolOutputArchive: async () => {
+        signalArchiveStart();
         await archiveGate;
         return undefined;
       },
@@ -178,6 +183,25 @@ test("background slot handoff during commit gap defers late schedules without lo
     argumentsJson: "{}",
     turn,
   });
+  return { executor, runtime, state, turn, call, archiveStarted, releaseArchiveWrite };
+}
+
+test("aborting during tool output persistence cannot restart a cancelled thread", async () => {
+  const { executor, runtime, archiveStarted, releaseArchiveWrite } = createBackgroundFixture();
+  runtime.startToolAgentRoundAsync = () => assert.fail("continued an aborted turn");
+  runtime.startStreamingRound = async () => assert.fail("streamed an aborted turn");
+  executor.completions.get("first")?.();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const commit = pollPendingBackgroundToolExecution(runtime);
+  await archiveStarted;
+  runtime.pendingBackgroundToolExecution = undefined;
+  releaseArchiveWrite?.();
+  await commit;
+});
+
+test("background slot handoff during commit gap defers late schedules without losing results", async () => {
+  const { executor, runtime, state, turn, call, archiveStarted, releaseArchiveWrite } =
+    createBackgroundFixture();
   scheduleBackgroundToolExecutionAsync(runtime, {
     pendingUserInput: "run",
     state,
@@ -194,7 +218,7 @@ test("background slot handoff during commit gap defers late schedules without lo
 
   // Keep the slot occupied during asynchronous commit so a late arrival cannot displace queued work.
   const commit = pollPendingBackgroundToolExecution(runtime);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await archiveStarted;
 
   scheduleBackgroundToolExecutionAsync(runtime, {
     pendingUserInput: "run",

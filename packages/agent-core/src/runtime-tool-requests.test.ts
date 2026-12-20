@@ -49,25 +49,6 @@ describe("parseRuntimeOwnedToolRequest", () => {
     });
   });
 
-  test("parses subagent model, session and worktree options", () => {
-    const parsed = parseRuntimeOwnedToolRequest({
-      name: "subagent",
-      prompt: "audit tests",
-      model: "fast",
-      sessionId: "sess-1",
-      worktree: true,
-    });
-    assert.deepEqual(parsed, {
-      kind: "subagent",
-      request: {
-        prompt: "audit tests",
-        model: "fast",
-        sessionId: "sess-1",
-        worktree: true,
-      },
-    });
-  });
-
   test("ignores unrelated tools", () => {
     assert.equal(parseRuntimeOwnedToolRequest({ name: "shell", command: "ls" }), undefined);
     assert.equal(parseRuntimeOwnedToolRequest(null), undefined);

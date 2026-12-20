@@ -77,13 +77,7 @@ export interface DesktopExtensionMoveSessionWorkspaceResult {
   untrustedCapabilitiesSkipped?: boolean;
 }
 
-export interface DesktopExtensionHostSessions {
-  get(sessionId: string): Promise<DesktopExtensionSessionInfo | undefined>;
-  moveWorkspace(
-    sessionId: string,
-    target: DesktopExtensionWorkspaceTarget,
-  ): Promise<DesktopExtensionMoveSessionWorkspaceResult>;
-}
+export type DesktopExtensionHostSessions = SpiritDesktopActionHost["sessions"];
 
 export interface DesktopExtensionHostAdapter {
   /** Only daemon-backed hosts implement these capabilities. */

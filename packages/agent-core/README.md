@@ -7,9 +7,9 @@ This is an internal capability library, not a public SDK. If a public SDK ever s
 ## What it provides
 
 - **Turn machine** — streaming assistant output, tool rounds, compaction, and context usage tracking.
-- **Subagents** — `subagent` delegates focused work to child runs with their own tool surface.
+- **Thread messages** — append attributed input after the current model output and all associated tool results.
 - **Provider transport bridge** — adapts neutral `@spiritagent/provider` chat capabilities into the turn machine without vendor SDKs or provider-identity branching, enforced structurally by `scripts/check-no-vendor-runtime.mjs`.
-- **Host tool contracts** — built-in tools defined once (name, description, JSON Schema); hosts implement execution for workspace files, shell, web, delegation, multimodal output, Dreams memory, and LSP diagnostics.
+- **Host tool contracts** — built-in tools defined once (name, description, JSON Schema); hosts implement execution for workspace files, shell, web, multimodal output, Dreams memory, and LSP diagnostics.
 - **System context** — rules, skills, and MCP client/status information assembled for the model without duplicating tool lists in system text.
 
 ## Host configuration sources

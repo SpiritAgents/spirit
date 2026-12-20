@@ -50,7 +50,7 @@ import {
   type ToolCallRequest,
   type ToolRequestExecutionMetadata,
 } from "../ports.js";
-import { AgentRuntime, buildParentSubagentToolResultText } from "../runtime.js";
+import { AgentRuntime } from "../runtime.js";
 import {
   HostExecutor,
   createScriptedRuntimeOptions,
@@ -391,7 +391,6 @@ function executeCall(
 function runtimeFixture(
   script: (state: ScriptedState) => ToolAgentRoundCompletion<ScriptedState>,
   shellSeconds = 2,
-  subagentSessionDelegate?: import("../runtime/types.js").SubagentSessionDelegate,
 ) {
   const tasks = fixture();
   class Executor extends HostExecutor {
@@ -416,7 +415,6 @@ function runtimeFixture(
     }),
     toolExecutor: new Executor(),
     backgroundTasks: { manager: tasks.manager, scope: tasks.scope, persistHistory: persisted },
-    ...(subagentSessionDelegate ? { subagentSessionDelegate } : {}),
   });
   return { ...tasks, runtime, persisted };
 }
@@ -715,64 +713,6 @@ describe("managed tasks in AgentRuntime", () => {
     await runtime.shutdown();
   });
 
-  it("keeps a subagent alive until its own background execute has completed and been reviewed", async () => {
-    let parentRounds = 0;
-    let childRounds = 0;
-    const { runtime, manager, outputs } = runtimeFixture((state) => {
-      const firstUser = state.messages.find(
-        (message) =>
-          typeof message === "object" &&
-          message !== null &&
-          !Array.isArray(message) &&
-          message.role === "user",
-      );
-      const isChild =
-        firstUser &&
-        typeof firstUser === "object" &&
-        !Array.isArray(firstUser) &&
-        typeof firstUser.content === "string" &&
-        firstUser.content.includes("child-task");
-      if (isChild) {
-        if (++childRounds === 1)
-          return toolCalls(state, [
-            executeCall("child-shell", "shell", { command: "check" }, { delay: 0 }),
-          ]);
-        return finalResponse(
-          state,
-          childRounds === 2 ? "Waiting for checks." : "Checks completed.",
-        );
-      }
-      if (++parentRounds === 1)
-        return toolCalls(state, [
-          executeCall("child-one", "subagent", { prompt: "child-task" }, { delay: 0 }),
-        ]);
-      return finalResponse(state, parentRounds === 2 ? "Dispatched." : "Child finished.");
-    });
-    await runtime.startUserTurnStreaming("Delegate the work.");
-    await advanceRuntime(runtime, 500);
-    expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Dispatched." });
-    expect(manager.records().find((record) => record.toolCallId === "child-one")).toMatchObject({
-      status: "waiting-for-background",
-    });
-    expect(parentRounds).toBe(2);
-    await advanceRuntime(runtime, 2400);
-    expect(childRounds).toBe(3);
-    expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Child finished." });
-    const task = manager.records().find((record) => record.toolCallId === "child-one")!;
-    expect(task.status).toBe("completed");
-    expect(outputs.get(task.id)).toContain("Checks completed.");
-    expect(
-      runtime
-        .history()
-        .some(
-          (message) =>
-            message.role === "assistant" &&
-            llmMessageTextContent(message.content) === "Checks completed.",
-        ),
-    ).toBe(false);
-    await runtime.shutdown();
-  });
-
   it("restores a terminal notice idempotently without starting the model", async () => {
     const invoke = vi.fn((state: ScriptedState) => finalResponse(state, "unexpected"));
     const { runtime, manager, input, done, scope } = runtimeFixture(invoke);
@@ -794,163 +734,4 @@ describe("managed tasks in AgentRuntime", () => {
     ).toHaveLength(1);
     await runtime.shutdown();
   });
-
-  it("uses the native session delegate when configured", async () => {
-    const prompts: string[] = [];
-    const models: Array<string | undefined> = [];
-    const delegate: import("../runtime/types.js").SubagentSessionDelegate = {
-      execute: async (request) => {
-        prompts.push(request.prompt);
-        models.push(request.model);
-        await request.context.update({
-          sessionId: "sess_native",
-          sessionTranscript: "/tmp/native.json",
-          finalOutputPreview: "Native result",
-        });
-        await request.context.writeOutput("Native result");
-        return {
-          output: createToolExecutionTextOutput(
-            buildParentSubagentToolResultText(
-              "Native result",
-              false,
-              "sess_native",
-              "/tmp/native.json",
-            ),
-          ),
-        };
-      },
-    };
-    let rounds = 0;
-    const { runtime } = runtimeFixture(
-      (state) =>
-        ++rounds === 1
-          ? toolCalls(state, [
-              executeCall("native-call", "subagent", {
-                prompt: "Investigate",
-                model: "alpha::shared",
-              }),
-            ])
-          : finalResponse(state, "Done."),
-      undefined,
-      delegate,
-    );
-    await runtime.startUserTurnStreaming("Delegate");
-    await advanceRuntime(runtime, 500);
-    expect(prompts).toEqual(["Investigate"]);
-    expect(models).toEqual(["alpha::shared"]);
-    const finished = runtime
-      .drainEvents()
-      .find((event) => event.kind === "tool-execution-finished");
-    expect(finished?.execution.output).toContain("sess_native");
-    await runtime.shutdown();
-  });
-
-  it("rejects an explicit model without a native session delegate", async () => {
-    let rounds = 0;
-    const { runtime, manager } = runtimeFixture((state) =>
-      ++rounds === 1
-        ? toolCalls(state, [
-            executeCall(
-              "unsupported-model-call",
-              "subagent",
-              { prompt: "Investigate", model: "alpha::shared" },
-              { delay: 0 },
-            ),
-          ])
-        : finalResponse(state, "Done."),
-    );
-    await runtime.startUserTurnStreaming("Delegate");
-    await advanceRuntime(runtime, 500);
-    const task = manager.records().find((record) => record.toolCallId === "unsupported-model-call");
-    expect(task).toMatchObject({ status: "failed" });
-    expect(task?.outputPath).toBeTruthy();
-    await runtime.shutdown();
-  });
 });
-
-it("forwards a continuation session ID through the managed subagent executor", async () => {
-  let resumedSessionId: string | undefined;
-  const delegate: import("../runtime/types.js").SubagentSessionDelegate = {
-    execute: async (request) => {
-      resumedSessionId = request.sessionId;
-      return {
-        output: createToolExecutionTextOutput(
-          buildParentSubagentToolResultText(
-            "Continued result",
-            false,
-            "sess_native",
-            "/tmp/native.json",
-          ),
-        ),
-      };
-    },
-  };
-  let rounds = 0;
-  const { runtime } = runtimeFixture(
-    (state) =>
-      ++rounds === 1
-        ? toolCalls(state, [
-            executeCall(
-              "native-continuation",
-              "subagent",
-              { prompt: "Continue", session_id: "sess_native" },
-              { type: false },
-            ),
-          ])
-        : finalResponse(state, "Done."),
-    undefined,
-    delegate,
-  );
-  await runtime.startUserTurnStreaming("Continue");
-  await advanceRuntime(runtime, 500);
-  expect(resumedSessionId).toBe("sess_native");
-  await runtime.shutdown();
-});
-
-it.each(["streaming", "synchronous"] as const)(
-  "emits native subagent completion before the parent response (%s)",
-  async (mode) => {
-    const delegate: import("../runtime/types.js").SubagentSessionDelegate = {
-      execute: async () => ({
-        output: createToolExecutionTextOutput(
-          buildParentSubagentToolResultText(
-            "Continued result",
-            false,
-            "sess_native",
-            "/tmp/native.json",
-          ),
-        ),
-      }),
-    };
-    let rounds = 0;
-    const { runtime } = runtimeFixture(
-      (state) =>
-        ++rounds === 1
-          ? toolCalls(state, [
-              {
-                id: "native-foreground",
-                name: "subagent",
-                argumentsJson: '{"prompt":"Continue","background":{"type":false}}',
-              },
-            ])
-          : finalResponse(state, "Parent done."),
-      undefined,
-      delegate,
-    );
-    if (mode === "streaming") {
-      await runtime.startUserTurnStreaming("Continue");
-      await advanceRuntime(runtime, 500);
-    } else {
-      await runtime.submitUserTurn("Continue");
-    }
-    const events = runtime.drainEvents();
-    const completionIndex = events.findIndex((event) => event.kind === "tool-execution-finished");
-    const responseIndex = events.findIndex(
-      (event) => event.kind === "assistant-chunk" && event.text === "Parent done.",
-    );
-    expect(completionIndex).toBeGreaterThanOrEqual(0);
-    expect(responseIndex).toBeGreaterThanOrEqual(0);
-    expect(completionIndex).toBeLessThan(responseIndex);
-    await runtime.shutdown();
-  },
-);

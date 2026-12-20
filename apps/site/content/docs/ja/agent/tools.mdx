@@ -21,7 +21,7 @@ description: エージェントが呼び出せるツール。
 | `generate_video`  | **設定 → モデル**で動画モデルを割り当てた後に公開されます。短い動画を生成します。 |
 | `get_diagnostics` | LSP が有効で言語サーバーが準備完了のときに公開されます。`paths` を渡すとエラーと警告を返します。 |
 | `ask_questions`   | 構造化された質問。回答があるまでターンは待機します。[質問する](./ask-questions.mdx) を参照してください                                                                   |
-| `subagent`        | 作業を子エージェントに委任するか、既存セッションを再開します。[サブエージェント](./subagents.mdx) を参照してください                                                     |
+| `spirit.create_thread`, `spirit.send_message` | スレッドを作成してメッセージを交換します。 [サブエージェント](./subagents.mdx) |
 | `todo_list`       | 現在のスレッドの TODO を一覧表示します                                                                                                                                   |
 | `todo_write`      | 現在のセッションの TODO リスト全体を置き換えます                                                                                                                         |
 | `dream_list`      | [Dreams](../customize/dreams.mdx) がデスクトップで利用可能な場合、現在のワークスペースと Git ブランチの有効期限が切れていないサマリーを一覧表示します                    |

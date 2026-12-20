@@ -12,7 +12,6 @@ Sitzungen werden in einer SQLite-Datenbank unter `{spiritDataDir}/sessions.db` g
 Jede Sitzung hat außerdem ein Verzeichnis mit Dateien, die der Agent lesen kann, unter `{spiritDataDir}/sessions/{sessionId}/`:
 
 - `transcript.jsonl` – das dauerhafte Transkript: eine JSON-Nachricht pro Zeile, nur angehängt, sodass auch Nachrichten aus der Zeit vor einer Verlaufskompaktierung erhalten bleiben
-- `subagents/{id}.jsonl` – optionale Subagent-Transkripte im selben Format
 - `tasks/` – Ausgabe von Hintergrundaufgaben
 - `tool-outputs/` – vollständige Ausgabe von Werkzeugaufrufen, deren Ausgabe für den Modellkontext zu lang war
 
