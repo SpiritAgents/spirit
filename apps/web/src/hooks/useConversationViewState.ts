@@ -10,6 +10,10 @@ import {
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import {
+  EMPTY_EXECUTE_CHILD_TOOLS,
+  stabilizeExecuteChildTools,
+} from "@/components/tool-call/execute-child-tools-context";
 import { collectExecuteChildTools } from "@/lib/execute-tool-group";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
@@ -35,6 +39,7 @@ import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
   PendingAssistantAux,
+  ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import {
   countVisiblePaneSessions,
@@ -70,6 +75,18 @@ function createPendingAuxStabilizer() {
       return committed && next && jsonLikeEquals(committed, next) ? committed : next;
     },
     commit(next: PendingAssistantAux | undefined) {
+      committed = next;
+    },
+  };
+}
+
+function createExecuteChildToolsStabilizer() {
+  let committed: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = EMPTY_EXECUTE_CHILD_TOOLS;
+  return {
+    stabilize(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
+      return stabilizeExecuteChildTools(committed, next);
+    },
+    commit(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
       committed = next;
     },
   };
@@ -176,9 +193,13 @@ export type UseConversationViewStateOptions = {
   subagentViewActive: boolean;
   subagentViewer: SubagentViewer;
   compactionDemo: CompactionDemo;
+  compactionDemoActive?: boolean;
   longConversationListDemo: LongConversationListDemo;
+  longConversationListDemoActive?: boolean;
   approvalPreviewDemo: ApprovalPreviewDemo;
+  approvalPreviewDemoActive?: boolean;
   toolCardPreviewDemo: ToolCardPreviewDemo;
+  toolCardPreviewDemoActive?: boolean;
   t: TFunction;
   language: string;
   /** When true, composer interrupt/send state follows this pane snapshot, not global runtime. */
@@ -192,13 +213,24 @@ export function useConversationViewState({
   subagentViewActive,
   subagentViewer,
   compactionDemo,
+  compactionDemoActive,
   longConversationListDemo,
+  longConversationListDemoActive,
   approvalPreviewDemo,
+  approvalPreviewDemoActive,
   toolCardPreviewDemo,
+  toolCardPreviewDemoActive,
   t,
   useIsolatedPane = false,
   conversationAbortShortcutTargetRef,
 }: UseConversationViewStateOptions) {
+  const effectiveCompactionDemoActive = compactionDemoActive ?? compactionDemo.active;
+  const effectiveLongConversationListDemoActive =
+    longConversationListDemoActive ?? longConversationListDemo.active;
+  const effectiveApprovalPreviewDemoActive =
+    approvalPreviewDemoActive ?? approvalPreviewDemo.active;
+  const effectiveToolCardPreviewDemoActive =
+    toolCardPreviewDemoActive ?? toolCardPreviewDemo.active;
   const models = snapshot?.config.models ?? EMPTY_MODELS;
   const sessionId = snapshot?.activeSession?.sessionId ?? "";
   const workspaceDisplayLabel = useMemo(
@@ -231,9 +263,9 @@ export function useConversationViewState({
   const sessionMessages = snapshot?.conversation.messages ?? EMPTY_MESSAGES;
   const rawMessages = subagentViewActive
     ? (snapshot?.subagentViewer?.messages ?? EMPTY_MESSAGES)
-    : longConversationListDemo.active
+    : effectiveLongConversationListDemoActive
       ? longConversationListDemo.messages
-      : compactionDemo.active
+      : effectiveCompactionDemoActive
         ? compactionDemo.messages
         : sessionMessages;
   // Every poll snapshot rebuilds all objects; structural sharing against the last committed
@@ -249,12 +281,19 @@ export function useConversationViewState({
   const conversationListScopeKey = resolveConversationListScopeKey({
     subagentViewActive,
     subagentToolCallId: subagentViewer.toolCallId,
-    compactionDemoActive: compactionDemo.active,
-    longConversationListDemoActive: longConversationListDemo.active,
-    approvalPreviewDemoActive: approvalPreviewDemo.active,
-    toolCardPreviewDemoActive: toolCardPreviewDemo.active,
+    compactionDemoActive: effectiveCompactionDemoActive,
+    longConversationListDemoActive: effectiveLongConversationListDemoActive,
+    approvalPreviewDemoActive: effectiveApprovalPreviewDemoActive,
+    toolCardPreviewDemoActive: effectiveToolCardPreviewDemoActive,
   });
-  const executeChildTools = useMemo(() => collectExecuteChildTools(messages), [messages]);
+  const [executeChildToolsStabilizer] = useState(createExecuteChildToolsStabilizer);
+  const executeChildTools = useMemo(
+    () => executeChildToolsStabilizer.stabilize(collectExecuteChildTools(messages)),
+    [executeChildToolsStabilizer, messages],
+  );
+  useLayoutEffect(() => {
+    executeChildToolsStabilizer.commit(executeChildTools);
+  }, [executeChildTools, executeChildToolsStabilizer]);
   const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
     (groupId: string) => `${conversationViewKey}:${groupId}`,
@@ -262,7 +301,7 @@ export function useConversationViewState({
   );
   const rawPendingAuxState = subagentViewActive
     ? snapshot?.subagentViewer?.pendingAuxState
-    : compactionDemo.active
+    : effectiveCompactionDemoActive
       ? compactionDemo.pendingAuxState
       : snapshot?.conversation.pendingAuxState;
   const [pendingAuxStabilizer] = useState(createPendingAuxStabilizer);
@@ -276,8 +315,8 @@ export function useConversationViewState({
 
   const isTurnBusy = subagentViewActive
     ? snapshot?.subagentViewer?.status === "running"
-    : !compactionDemo.active &&
-      !longConversationListDemo.active &&
+    : !effectiveCompactionDemoActive &&
+      !effectiveLongConversationListDemoActive &&
       snapshot?.conversation.isBusy === true;
   const pendingAuxKind = conversationPendingAuxState?.kind;
   const conversationRenderItems = useMemo(
@@ -301,8 +340,8 @@ export function useConversationViewState({
     conversationViewKey,
     renderItems: conversationRenderItems,
     subagentViewActive,
-    compactionDemoActive: compactionDemo.active,
-    longConversationListDemoActive: longConversationListDemo.active,
+    compactionDemoActive: effectiveCompactionDemoActive,
+    longConversationListDemoActive: effectiveLongConversationListDemoActive,
     isBusy: snapshot?.conversation.isBusy,
     busyAction: useIsolatedPane
       ? snapshot?.conversation.isBusy
@@ -317,19 +356,19 @@ export function useConversationViewState({
   const [processGroupManualOpen, setProcessGroupManualOpen] = useState<Record<string, boolean>>({});
   const turnContinue = useMemo(
     () =>
-      compactionDemo.active ||
-      longConversationListDemo.active ||
-      approvalPreviewDemo.active ||
-      toolCardPreviewDemo.active ||
+      effectiveCompactionDemoActive ||
+      effectiveLongConversationListDemoActive ||
+      effectiveApprovalPreviewDemoActive ||
+      effectiveToolCardPreviewDemoActive ||
       subagentViewActive
         ? undefined
         : resolveTurnContinuePresentation(messages, conversationRenderItems),
     [
-      compactionDemo.active,
+      effectiveCompactionDemoActive,
       conversationRenderItems,
-      longConversationListDemo.active,
-      approvalPreviewDemo.active,
-      toolCardPreviewDemo.active,
+      effectiveLongConversationListDemoActive,
+      effectiveApprovalPreviewDemoActive,
+      effectiveToolCardPreviewDemoActive,
       messages,
       subagentViewActive,
     ],
@@ -347,10 +386,10 @@ export function useConversationViewState({
   const composerLayoutHero = resolveEffectiveEmptySession({
     sessionMessageCount: sessionMessages.length,
     subagentViewActive,
-    compactionDemoActive: compactionDemo.active,
-    longConversationListDemoActive: longConversationListDemo.active,
-    approvalPreviewDemoActive: approvalPreviewDemo.active,
-    toolCardPreviewDemoActive: toolCardPreviewDemo.active,
+    compactionDemoActive: effectiveCompactionDemoActive,
+    longConversationListDemoActive: effectiveLongConversationListDemoActive,
+    approvalPreviewDemoActive: effectiveApprovalPreviewDemoActive,
+    toolCardPreviewDemoActive: effectiveToolCardPreviewDemoActive,
     newThreadBusy: false,
   });
   const { ref: composerDockRef, heightPx: composerDockHeightPx } =
@@ -443,20 +482,26 @@ export function useConversationViewState({
     }
   }, [closeSubagentViewer, missingSubagentViewer, sessionId, subagentViewActive]);
 
+  const stopCompactionDemo = compactionDemo.stop;
+  const stopLongConversationListDemo = longConversationListDemo.stop;
+  const stopApprovalPreviewDemo = approvalPreviewDemo.stop;
+  const stopToolCardPreviewDemo = toolCardPreviewDemo.stop;
+  const openSubagentViewer = subagentViewer.open;
+
   const handleOpenSubagentViewer = useCallback(
     (toolCallId: string) => {
-      compactionDemo.stop();
-      longConversationListDemo.stop();
-      approvalPreviewDemo.stop();
-      toolCardPreviewDemo.stop();
-      void subagentViewer.open(toolCallId);
+      stopCompactionDemo();
+      stopLongConversationListDemo();
+      stopApprovalPreviewDemo();
+      stopToolCardPreviewDemo();
+      void openSubagentViewer(toolCallId);
     },
     [
-      compactionDemo,
-      longConversationListDemo,
-      approvalPreviewDemo,
-      toolCardPreviewDemo,
-      subagentViewer,
+      stopCompactionDemo,
+      stopLongConversationListDemo,
+      stopApprovalPreviewDemo,
+      stopToolCardPreviewDemo,
+      openSubagentViewer,
     ],
   );
 
