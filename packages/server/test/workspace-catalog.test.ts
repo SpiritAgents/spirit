@@ -337,4 +337,42 @@ describe("WorkspaceCatalogService", () => {
       normalizeWorkspaceCatalogKey("c:/repo/app", "win32"),
     );
   });
+
+  it("deduplicates repeated session workspace roots while preserving first-seen order", async () => {
+    const root = await makeTempDir("spirit-ws-catalog-dedup-");
+    const dataDir = path.join(root, "data");
+    const fakeHome = path.join(root, "home");
+    const wsA = path.join(root, "alpha");
+    const wsB = path.join(root, "beta");
+    await Promise.all([
+      mkdir(dataDir, { recursive: true }),
+      mkdir(fakeHome, { recursive: true }),
+      mkdir(wsA, { recursive: true }),
+      mkdir(wsB, { recursive: true }),
+    ]);
+
+    const store = openSessionStore(dataDir);
+    store.transaction(() => {
+      for (let i = 0; i < 40; i += 1) {
+        const id = createSessionId();
+        store.createSession({
+          id,
+          kind: "default",
+          workspaceRoot: i % 2 === 0 ? wsA : `${wsB}/`,
+        });
+        store.updateSession(id, { initialized: true, updatedAtUnixMs: 10_000 - i });
+      }
+    });
+
+    const catalog = new WorkspaceCatalogService({
+      spiritDataDir: dataDir,
+      store,
+      getHomeDir: () => fakeHome,
+    });
+    const entries = await catalog.list();
+    assert.deepEqual(entries, [
+      { path: path.resolve(wsA), label: "alpha" },
+      { path: path.resolve(wsB), label: "beta" },
+    ]);
+  });
 });
