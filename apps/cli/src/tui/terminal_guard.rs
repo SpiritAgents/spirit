@@ -13,12 +13,15 @@ use crossterm::{
 };
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use std::{
-    io,
+    io::{self, Write},
     sync::{
         Once,
         atomic::{AtomicBool, Ordering},
     },
 };
+
+pub(super) const BEGIN_SYNCHRONIZED_UPDATE: &[u8] = b"\x1b[?2026h";
+pub(super) const END_SYNCHRONIZED_UPDATE: &[u8] = b"\x1b[?2026l";
 
 use super::inline::{INLINE_BOOTSTRAP_HEIGHT, InlineBackend};
 use crate::logging;
@@ -27,6 +30,7 @@ use crate::logging;
 use std::sync::Arc;
 
 struct TerminalRestoreFlags {
+    synchronized_update: AtomicBool,
     raw_mode: AtomicBool,
     alternate_screen: AtomicBool,
     line_wrap_disabled: AtomicBool,
@@ -39,6 +43,7 @@ struct TerminalRestoreFlags {
 impl TerminalRestoreFlags {
     const fn new() -> Self {
         Self {
+            synchronized_update: AtomicBool::new(false),
             raw_mode: AtomicBool::new(false),
             alternate_screen: AtomicBool::new(false),
             line_wrap_disabled: AtomicBool::new(false),
@@ -51,6 +56,10 @@ impl TerminalRestoreFlags {
 
     fn restore_with<W: io::Write>(&self, out: &mut W, disable_raw: fn() -> io::Result<()>) {
         let mut wrote = false;
+        if self.synchronized_update.swap(false, Ordering::SeqCst) {
+            let _ = out.write_all(END_SYNCHRONIZED_UPDATE);
+            wrote = true;
+        }
         if self.keyboard_enhancement.swap(false, Ordering::SeqCst) {
             let _ = queue!(out, PopKeyboardEnhancementFlags);
             wrote = true;
@@ -86,6 +95,12 @@ impl TerminalRestoreFlags {
 
 static TERMINAL_RESTORE_FLAGS: TerminalRestoreFlags = TerminalRestoreFlags::new();
 static PANIC_HOOK_INSTALLED: Once = Once::new();
+
+pub(super) fn set_synchronized_update_active(active: bool) {
+    TERMINAL_RESTORE_FLAGS
+        .synchronized_update
+        .store(active, Ordering::SeqCst);
+}
 
 pub(crate) fn restore_global_terminal_state() {
     let mut stdout = io::stdout();
@@ -331,6 +346,7 @@ impl TerminalGuard {
         last_inline_viewport: ratatui::layout::Rect,
     ) -> Result<()> {
         if inline {
+            let _ = terminal.backend_mut().flush();
             // When leaving fullscreen, we cannot leave_inline_prompt: that only moves the cursor below the box, while the live chrome stays on the main screen.
             // EnterAlternateScreen saves that main screen; on return, the input box and picker would overlap the newly created inline UI.
             let origin_y = if last_inline_viewport.height > 0 {
@@ -414,6 +430,28 @@ mod tests {
         flags.restore_with(&mut second_out, fake_disable_raw);
         assert!(second_out.is_empty());
         assert_eq!(DISABLE_CALLS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn restore_emits_esu_first_when_synchronized_update_was_active() {
+        fn noop_disable_raw() -> io::Result<()> {
+            Ok(())
+        }
+
+        let flags = TerminalRestoreFlags::new();
+        flags.synchronized_update.store(true, Ordering::SeqCst);
+        flags.cursor_hidden.store(true, Ordering::SeqCst);
+
+        let mut out = Vec::new();
+        flags.restore_with(&mut out, noop_disable_raw);
+        assert!(
+            out.starts_with(END_SYNCHRONIZED_UPDATE),
+            "ESU must be emitted first during terminal restore"
+        );
+
+        let mut second_out = Vec::new();
+        flags.restore_with(&mut second_out, noop_disable_raw);
+        assert!(second_out.is_empty(), "ESU restore must be idempotent");
     }
 
     #[test]

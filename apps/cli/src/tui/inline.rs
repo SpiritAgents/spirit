@@ -1,8 +1,13 @@
-use super::*;
+use super::{
+    terminal_guard::{
+        BEGIN_SYNCHRONIZED_UPDATE, END_SYNCHRONIZED_UPDATE, set_synchronized_update_active,
+    },
+    *,
+};
 use anyhow::anyhow;
 use crossterm::{
-    cursor::{Hide, MoveTo},
-    execute,
+    cursor::{Hide, MoveTo, Show},
+    execute, queue,
     style::Print,
     terminal::{Clear, ClearType as CrosstermClearType},
 };
@@ -14,7 +19,7 @@ use ratatui::{
     text::Line,
     widgets::{Paragraph, Widget},
 };
-use std::io;
+use std::io::{self, BufWriter, Write};
 use unicode_width::UnicodeWidthStr;
 
 /// Start with a 1-line inline viewport (`append_lines(0)`); during load the cursor stays on the
@@ -22,23 +27,197 @@ use unicode_width::UnicodeWidthStr;
 /// `inline_needed_viewport_height`.
 pub const INLINE_BOOTSTRAP_HEIGHT: u16 = 1;
 
-/// Wraps Crossterm so rebuilding the viewport at the original y can disable `append_lines`,
-/// avoiding extra blank lines that would push the UI away.
-pub struct InlineBackend {
-    inner: CrosstermBackend<io::Stdout>,
+const STDOUT_BUF_CAPACITY: usize = 64 * 1024;
+
+struct InlineBackendCore<W: io::Write> {
+    inner: CrosstermBackend<BufWriter<W>>,
     suppress_append_lines: bool,
+    sync_update_active: bool,
+    track_global_restore: bool,
+}
+
+impl<W: io::Write> InlineBackendCore<W> {
+    fn new(writer: W, track_global_restore: bool) -> Self {
+        Self {
+            inner: CrosstermBackend::new(BufWriter::with_capacity(STDOUT_BUF_CAPACITY, writer)),
+            suppress_append_lines: false,
+            sync_update_active: false,
+            track_global_restore,
+        }
+    }
+
+    fn set_suppress_append_lines(&mut self, suppress: bool) {
+        self.suppress_append_lines = suppress;
+    }
+
+    fn begin_sync_update(&mut self) -> io::Result<()> {
+        if self.sync_update_active {
+            return Ok(());
+        }
+        self.inner.write_all(BEGIN_SYNCHRONIZED_UPDATE)?;
+        self.sync_update_active = true;
+        if self.track_global_restore {
+            set_synchronized_update_active(true);
+        }
+        Ok(())
+    }
+
+    fn clear_sync_update_flags(&mut self) {
+        self.sync_update_active = false;
+        if self.track_global_restore {
+            set_synchronized_update_active(false);
+        }
+    }
+
+    /// Writes `END_SYNCHRONIZED_UPDATE` and flushes the buffer, clearing the restore
+    /// flags only after both succeed so `Drop` / `TerminalGuard` still emit ESU on error.
+    fn end_sync_update_and_flush(&mut self) -> io::Result<()> {
+        if !self.sync_update_active {
+            return io::Write::flush(&mut self.inner);
+        }
+        self.inner.write_all(END_SYNCHRONIZED_UPDATE)?;
+        io::Write::flush(&mut self.inner)?;
+        self.clear_sync_update_flags();
+        Ok(())
+    }
+
+    fn abort_sync_update(&mut self) {
+        if !self.sync_update_active {
+            return;
+        }
+        let wrote = self.inner.write_all(END_SYNCHRONIZED_UPDATE).is_ok();
+        let flushed = io::Write::flush(&mut self.inner).is_ok();
+        if wrote && flushed {
+            self.clear_sync_update_flags();
+        } else {
+            self.sync_update_active = false;
+        }
+    }
+}
+
+impl<W: io::Write> Drop for InlineBackendCore<W> {
+    fn drop(&mut self) {
+        self.abort_sync_update();
+    }
+}
+
+impl<W: io::Write> io::Write for InlineBackendCore<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.end_sync_update_and_flush()
+    }
+}
+
+impl<W: io::Write> Backend for InlineBackendCore<W> {
+    type Error = io::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
+    where
+        I: Iterator<Item = (u16, u16, &'a Cell)>,
+    {
+        self.begin_sync_update()?;
+        if let Err(err) = self.inner.draw(content) {
+            self.abort_sync_update();
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn append_lines(&mut self, n: u16) -> io::Result<()> {
+        if self.suppress_append_lines {
+            return Ok(());
+        }
+        if self.sync_update_active {
+            self.end_sync_update_and_flush()?;
+        }
+        self.inner.append_lines(n)
+    }
+
+    fn hide_cursor(&mut self) -> io::Result<()> {
+        if self.sync_update_active {
+            if let Err(err) = queue!(self.inner, Hide) {
+                self.abort_sync_update();
+                return Err(err);
+            }
+            return Ok(());
+        }
+        self.inner.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> io::Result<()> {
+        if self.sync_update_active {
+            if let Err(err) = queue!(self.inner, Show) {
+                self.abort_sync_update();
+                return Err(err);
+            }
+            return Ok(());
+        }
+        self.inner.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> io::Result<Position> {
+        self.end_sync_update_and_flush()?;
+        self.inner.get_cursor_position()
+    }
+
+    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
+        if self.sync_update_active {
+            let Position { x, y } = position.into();
+            if let Err(err) = queue!(self.inner, MoveTo(x, y)) {
+                self.abort_sync_update();
+                return Err(err);
+            }
+            return Ok(());
+        }
+        self.inner.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        if self.sync_update_active {
+            self.end_sync_update_and_flush()?;
+        }
+        self.inner.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
+        if self.sync_update_active {
+            self.end_sync_update_and_flush()?;
+        }
+        self.inner.clear_region(clear_type)
+    }
+
+    fn size(&self) -> io::Result<Size> {
+        self.inner.size()
+    }
+
+    fn window_size(&mut self) -> io::Result<WindowSize> {
+        self.inner.window_size()
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.end_sync_update_and_flush()
+    }
+}
+
+/// Wraps Crossterm over a 64 KiB `BufWriter<io::Stdout>` with DEC synchronized output
+/// (`\x1b[?2026h` / `\x1b[?2026l`) bracketing each draw pass so frames flush atomically,
+/// while allowing inline viewport rebuilds to suppress `append_lines`.
+pub struct InlineBackend {
+    core: InlineBackendCore<io::Stdout>,
 }
 
 impl InlineBackend {
     pub fn new() -> Self {
         Self {
-            inner: CrosstermBackend::new(io::stdout()),
-            suppress_append_lines: false,
+            core: InlineBackendCore::new(io::stdout(), true),
         }
     }
 
     pub fn set_suppress_append_lines(&mut self, suppress: bool) {
-        self.suppress_append_lines = suppress;
+        self.core.set_suppress_append_lines(suppress);
     }
 }
 
@@ -59,11 +238,11 @@ pub fn should_suppress_inline_append(cursor_y: u16, rows: u16, inline_height: u1
 
 impl io::Write for InlineBackend {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.inner.write(buf)
+        self.core.write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        io::Write::flush(&mut self.inner)
+        io::Write::flush(&mut self.core)
     }
 }
 
@@ -74,50 +253,47 @@ impl Backend for InlineBackend {
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
-        self.inner.draw(content)
+        self.core.draw(content)
     }
 
     fn append_lines(&mut self, n: u16) -> io::Result<()> {
-        if self.suppress_append_lines {
-            return Ok(());
-        }
-        self.inner.append_lines(n)
+        self.core.append_lines(n)
     }
 
     fn hide_cursor(&mut self) -> io::Result<()> {
-        self.inner.hide_cursor()
+        self.core.hide_cursor()
     }
 
     fn show_cursor(&mut self) -> io::Result<()> {
-        self.inner.show_cursor()
+        self.core.show_cursor()
     }
 
     fn get_cursor_position(&mut self) -> io::Result<Position> {
-        self.inner.get_cursor_position()
+        self.core.get_cursor_position()
     }
 
     fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
-        self.inner.set_cursor_position(position)
+        self.core.set_cursor_position(position)
     }
 
     fn clear(&mut self) -> io::Result<()> {
-        self.inner.clear()
+        self.core.clear()
     }
 
     fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
-        self.inner.clear_region(clear_type)
+        self.core.clear_region(clear_type)
     }
 
     fn size(&self) -> io::Result<Size> {
-        self.inner.size()
+        self.core.size()
     }
 
     fn window_size(&mut self) -> io::Result<WindowSize> {
-        self.inner.window_size()
+        self.core.window_size()
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        Backend::flush(&mut self.inner)
+        Backend::flush(&mut self.core)
     }
 }
 
@@ -148,6 +324,7 @@ fn recreate_inline_terminal_at(
     let y = at_y.min(rows.saturating_sub(1));
     let inline_height = height.max(1).min(rows.max(1));
     let suppress = should_suppress_inline_append(y, rows, inline_height);
+    let _ = io::Write::flush(terminal.backend_mut());
     execute!(io::stdout(), Hide, MoveTo(0, y)).map_err(|err| anyhow!("{err}"))?;
     let mut backend = InlineBackend::new();
     backend.set_suppress_append_lines(suppress);
@@ -211,6 +388,7 @@ fn set_inline_viewport_height(
     };
     let y = at_y.min(rows.saturating_sub(1));
     let scrolled = new_height > old_clamped && !should_suppress_inline_append(y, rows, new_height);
+    let _ = io::Write::flush(terminal.backend_mut());
     execute!(io::stdout(), Hide, MoveTo(0, y)).map_err(|err| anyhow!("{err}"))?;
     let mut backend = InlineBackend::new();
     backend.set_suppress_append_lines(!scrolled);
@@ -230,7 +408,7 @@ fn set_inline_viewport_height(
         let erase_from = y.saturating_add(new_height);
         if erase_from < rows {
             execute!(
-                io::stdout(),
+                terminal.backend_mut(),
                 MoveTo(0, erase_from),
                 Clear(CrosstermClearType::FromCursorDown)
             )
@@ -928,5 +1106,120 @@ mod tests {
         assert_eq!(inline_viewport_resize_target(20, 20, 40), None);
         assert_eq!(inline_viewport_resize_target(12, 8, 40), Some(8));
         assert_eq!(inline_viewport_resize_target(8, 50, 25), Some(25));
+    }
+
+    #[derive(Clone, Default)]
+    struct CountingWriter {
+        buf: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        writes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        fail_after_bytes: Option<usize>,
+    }
+
+    impl std::io::Write for CountingWriter {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.writes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut guard = self.buf.lock().unwrap();
+            if let Some(limit) = self.fail_after_bytes
+                && guard.len().saturating_add(data.len()) > limit
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "simulated write error",
+                ));
+            }
+            guard.extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn buffered_backend_emits_single_write_bracketed_by_bsu_and_esu() {
+        use super::{BEGIN_SYNCHRONIZED_UPDATE, END_SYNCHRONIZED_UPDATE, InlineBackendCore};
+        use ratatui::{backend::Backend, buffer::Cell, layout::Position};
+        use std::sync::atomic::Ordering;
+
+        let writer = CountingWriter::default();
+        let mut backend = InlineBackendCore::new(writer.clone(), false);
+
+        let cells: Vec<(u16, u16, Cell)> = (0..80u16).map(|x| (x, 0, Cell::new("A"))).collect();
+        backend
+            .draw(cells.iter().map(|(x, y, c)| (*x, *y, c)))
+            .expect("draw succeeds");
+        backend.show_cursor().expect("show_cursor succeeds");
+        backend
+            .set_cursor_position(Position { x: 10, y: 0 })
+            .expect("set_cursor_position succeeds");
+
+        assert_eq!(
+            writer.writes.load(Ordering::SeqCst),
+            0,
+            "draw + cursor updates must stay buffered until Backend::flush"
+        );
+
+        Backend::flush(&mut backend).expect("flush succeeds");
+        assert_eq!(
+            writer.writes.load(Ordering::SeqCst),
+            1,
+            "entire frame must flush in a single write call"
+        );
+
+        let bytes = writer.buf.lock().unwrap().clone();
+        assert!(
+            bytes.starts_with(BEGIN_SYNCHRONIZED_UPDATE),
+            "frame must start with BSU"
+        );
+        assert!(
+            bytes.ends_with(END_SYNCHRONIZED_UPDATE),
+            "frame must end with ESU"
+        );
+    }
+
+    #[test]
+    fn buffered_backend_closes_sync_update_on_drop_without_flush() {
+        use super::{BEGIN_SYNCHRONIZED_UPDATE, END_SYNCHRONIZED_UPDATE, InlineBackendCore};
+        use ratatui::{backend::Backend, buffer::Cell};
+
+        let writer = CountingWriter::default();
+        {
+            let mut backend = InlineBackendCore::new(writer.clone(), false);
+            let cell = Cell::new("X");
+            backend
+                .draw(std::iter::once((0u16, 0u16, &cell)))
+                .expect("draw succeeds");
+            // Drop without calling flush (simulates early return / panic unwind).
+        }
+
+        let bytes = writer.buf.lock().unwrap().clone();
+        assert!(bytes.starts_with(BEGIN_SYNCHRONIZED_UPDATE));
+        assert!(
+            bytes.ends_with(END_SYNCHRONIZED_UPDATE),
+            "Drop must emit ESU so terminal never stays wedged in synchronized update mode"
+        );
+    }
+
+    #[test]
+    fn buffered_backend_keeps_sync_update_active_when_flush_fails() {
+        use super::InlineBackendCore;
+        use ratatui::{backend::Backend, buffer::Cell};
+
+        let writer = CountingWriter {
+            fail_after_bytes: Some(0),
+            ..Default::default()
+        };
+        let mut backend = InlineBackendCore::new(writer, false);
+        let cell = Cell::new("X");
+        backend
+            .draw(std::iter::once((0u16, 0u16, &cell)))
+            .expect("buffered draw succeeds");
+        assert!(Backend::flush(&mut backend).is_err());
+        assert!(
+            backend.sync_update_active,
+            "sync_update_active must remain set when flush fails so teardown still emits ESU"
+        );
     }
 }
