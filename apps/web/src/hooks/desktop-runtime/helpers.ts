@@ -68,6 +68,7 @@ export type CheckoutGitBranchResult =
 
 export type ApplySnapshotOptions = {
   navGeneration?: number;
+  focusSessionId?: string;
   fromPaneWorkspaceSwitch?: boolean;
   fromLocaleCommit?: boolean;
   committedUiLocale?: string;

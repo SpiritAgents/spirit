@@ -130,6 +130,7 @@ export interface DesktopRuntimeCore {
   snapshot: DesktopSnapshot | null;
   snapshotRef: MutableRefObject<DesktopSnapshot | null>;
   sessionsRef: MutableRefObject<SessionListItem[]>;
+  refreshSessionsSeqRef: MutableRefObject<number>;
   settingsRef: MutableRefObject<SettingsFormState>;
   busyActionRef: MutableRefObject<BusyAction>;
   paneWorkspaceBusySessionIdRef: MutableRefObject<string | null>;

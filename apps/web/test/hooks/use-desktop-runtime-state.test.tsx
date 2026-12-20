@@ -172,6 +172,16 @@ function createMockHostApi(
   };
 }
 
+function sessionItem(sessionId: string): SessionListItem {
+  return {
+    sessionId,
+    displayName: sessionId,
+    modifiedAtUnixMs: 1,
+    workspaceRoot: "/workspace",
+    transcriptPath: `/sessions/${sessionId}/transcript.jsonl`,
+  };
+}
+
 function mountRuntime() {
   let latest!: DesktopRuntime;
   function Harness() {
@@ -205,6 +215,240 @@ beforeEach(() => {
 });
 
 describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
+  test.each(["electron", "web"] as const)(
+    "restores unseen completions on %s until the thread is opened",
+    async (kind) => {
+      const { api } = createMockHostApi(kind);
+      mockHostApi = api;
+      mockHostReady = true;
+      // A remote Web client may be viewing a different thread from the host.
+      const background = { ...sessionItem("session-2"), isActive: kind === "web" };
+      const idle = sessionItem("session-3");
+      api.listSessions.mockResolvedValueOnce([{ ...background, isBusy: true }, idle]);
+      api.listSessions.mockResolvedValue([background, idle]);
+
+      const first = mountRuntime();
+      await flushMicrotasks();
+      await act(() => first.runtime.refreshSessions());
+      expect(first.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+      first.unmount();
+
+      api.listSessions.mockRejectedValueOnce(new Error("Session list unavailable"));
+      const restarted = mountRuntime();
+      await flushMicrotasks();
+      expect(restarted.runtime.sessionsLoadError).toBe(true);
+      await act(() => restarted.runtime.refreshSessions());
+      expect(restarted.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+
+      api.openSession.mockRejectedValueOnce(new Error("Thread unavailable"));
+      await act(async () => {
+        expect(await restarted.runtime.openSession("session-2")).toBe(false);
+      });
+      expect(restarted.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+
+      api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "session-2" }));
+      await act(async () => {
+        await restarted.runtime.openSession("session-2");
+      });
+      expect(restarted.runtime.unseenCompletedSessionIds.size).toBe(0);
+      restarted.unmount();
+
+      const afterRead = mountRuntime();
+      await flushMicrotasks();
+      expect(afterRead.runtime.unseenCompletedSessionIds.size).toBe(0);
+    },
+  );
+
+  test("merges independent reads and completions from Web tabs before storage events arrive", async () => {
+    const { api } = createMockHostApi("web");
+    mockHostApi = api;
+    mockHostReady = true;
+    const sessions = ["alpha", "beta", "gamma"].map(sessionItem);
+    api.listSessions.mockResolvedValueOnce(sessions.map((item) => ({ ...item, isBusy: true })));
+    api.listSessions.mockResolvedValue(sessions);
+    const first = mountRuntime();
+    await flushMicrotasks();
+    await act(() => first.runtime.refreshSessions());
+    const second = mountRuntime();
+    await flushMicrotasks();
+
+    const delta = sessionItem("delta");
+    api.listSessions.mockResolvedValueOnce([...sessions, { ...delta, isBusy: true }]);
+    api.listSessions.mockResolvedValue([...sessions, delta]);
+    await act(() => first.runtime.refreshSessions());
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "alpha" }));
+    await act(async () => {
+      await first.runtime.openSession("alpha");
+    });
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "beta" }));
+    await act(async () => {
+      await second.runtime.openSession("beta");
+    });
+
+    const expected = new Set(["gamma", "delta"]);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "spirit-desktop-unseen-completed-session-ids" }),
+      );
+    });
+    expect(first.runtime.unseenCompletedSessionIds).toEqual(expected);
+    expect(second.runtime.unseenCompletedSessionIds).toEqual(expected);
+    first.unmount();
+    second.unmount();
+    const restarted = mountRuntime();
+    await flushMicrotasks();
+    expect(restarted.runtime.unseenCompletedSessionIds).toEqual(expected);
+  });
+
+  test("does not recreate a completion read in another tab before the idle list arrives", async () => {
+    const { api } = createMockHostApi("web");
+    mockHostApi = api;
+    mockHostReady = true;
+    const background = sessionItem("background");
+    const busy = [{ ...background, isBusy: true }];
+    api.listSessions.mockResolvedValue(busy);
+    const first = mountRuntime();
+    const delayed = mountRuntime();
+    await flushMicrotasks();
+
+    api.listSessions.mockResolvedValue([background]);
+    await act(() => first.runtime.refreshSessions());
+    const key = "spirit-desktop-unseen-completed-session-ids";
+    const unread = localStorage.getItem(key);
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "background" }));
+    await act(async () => {
+      await first.runtime.openSession("background");
+    });
+    // Both events can be queued while the second tab is suspended.
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: unread }));
+      window.dispatchEvent(new StorageEvent("storage", { key, oldValue: unread }));
+    });
+    await act(() => delayed.runtime.refreshSessions());
+    expect(delayed.runtime.unseenCompletedSessionIds.size).toBe(0);
+
+    api.listSessions.mockResolvedValueOnce(busy);
+    await act(() => delayed.runtime.refreshSessions());
+    await act(() => delayed.runtime.refreshSessions());
+    expect(delayed.runtime.unseenCompletedSessionIds).toEqual(new Set(["background"]));
+  });
+
+  test("acknowledges confirmed split focus even when the session list revision stays unchanged", async () => {
+    const { api } = createMockHostApi("web");
+    mockHostApi = api;
+    mockHostReady = true;
+    const background = sessionItem("session-2");
+    api.listSessions.mockResolvedValueOnce([{ ...background, isBusy: true }]);
+    api.listSessions.mockResolvedValue([background]);
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    await act(() => harness.runtime.refreshSessions());
+
+    const ids = ["session-1", "session-2"];
+    api.syncSplitPaneSessions = vi.fn(async () => makeSnapshot());
+    await act(() => harness.runtime.syncSplitPaneSessions(ids, "session-2"));
+    expect(harness.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+
+    api.syncSplitPaneSessions = vi.fn(async () => makeSnapshot({ sessionId: "session-2" }));
+    await act(() => harness.runtime.syncSplitPaneSessions(ids, "session-2"));
+    expect(harness.runtime.viewingSessionId).toBe("session-2");
+    expect(harness.runtime.unseenCompletedSessionIds.size).toBe(0);
+    api.focusPaneSession = vi.fn(async () => makeSnapshot());
+    await act(() => harness.runtime.focusPaneSession("session-1"));
+    expect(harness.runtime.viewingSessionId).toBe("session-1");
+    harness.unmount();
+    const restarted = mountRuntime();
+    await flushMicrotasks();
+    expect(restarted.runtime.unseenCompletedSessionIds.size).toBe(0);
+  });
+
+  test("ignores a fallback poll list that predates a newer Web session refresh", async () => {
+    const { api } = createMockHostApi("web");
+    mockHostApi = api;
+    mockHostReady = true;
+    api.subscribeEventStreamHealth = vi.fn(() => () => {});
+    const pollList = Promise.withResolvers<SessionListItem[]>();
+    const background = sessionItem("session-2");
+    const other = { ...sessionItem("session-3"), isBusy: true };
+    const bothBusy = [{ ...background, isBusy: true }, other];
+    api.listSessions.mockResolvedValueOnce(bothBusy).mockReturnValueOnce(pollList.promise);
+    api.listSessions.mockResolvedValue([background, other]);
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    expect(api.listSessions).toHaveBeenCalledTimes(2);
+    await act(() => harness.runtime.refreshSessions());
+    expect(harness.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+    await act(async () => {
+      pollList.resolve(bothBusy);
+    });
+    expect(harness.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+    harness.unmount();
+    const restarted = mountRuntime();
+    await flushMicrotasks();
+    expect(restarted.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+  });
+
+  test("keeps an in-flight session refresh when Web reconnects during a fallback poll", async () => {
+    const { api } = createMockHostApi("web");
+    mockHostApi = api;
+    mockHostReady = true;
+    let setHealthy!: (healthy: boolean) => void;
+    api.subscribeEventStreamHealth = (listener) => {
+      setHealthy = listener;
+      listener(true);
+      return () => {};
+    };
+    const background = sessionItem("session-2");
+    const busy = [{ ...background, isBusy: true }];
+    const refreshList = Promise.withResolvers<SessionListItem[]>();
+    const pollList = Promise.withResolvers<SessionListItem[]>();
+    api.listSessions
+      .mockResolvedValueOnce(busy)
+      .mockReturnValueOnce(refreshList.promise)
+      .mockReturnValueOnce(pollList.promise);
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    const refresh = harness.runtime.refreshSessions();
+    await act(async () => setHealthy(false));
+    expect(api.listSessions).toHaveBeenCalledTimes(3);
+    act(() => setHealthy(true));
+    await act(async () => {
+      refreshList.resolve([background]);
+      await refresh;
+      pollList.resolve(busy);
+    });
+    expect(harness.runtime.unseenCompletedSessionIds).toEqual(new Set(["session-2"]));
+  });
+
+  test("retires restored badges for missing, foreground and running threads", async () => {
+    const { api } = createMockHostApi();
+    mockHostApi = api;
+    mockHostReady = true;
+    const sessions = ["gone", "foreground", "blocked", "unread"].map(sessionItem);
+    api.listSessions.mockResolvedValueOnce(sessions.map((item) => ({ ...item, isBusy: true })));
+    api.listSessions.mockResolvedValue(sessions);
+    const first = mountRuntime();
+    await flushMicrotasks();
+    await act(() => first.runtime.refreshSessions());
+    expect(first.runtime.unseenCompletedSessionIds.size).toBe(4);
+    first.unmount();
+
+    api.bootstrap.mockResolvedValueOnce(makeSnapshot({ sessionId: "foreground" }));
+    api.listSessions.mockResolvedValueOnce([
+      { ...sessionItem("foreground"), isActive: true },
+      { ...sessionItem("blocked"), isBusy: true, isBlocked: true },
+      sessionItem("unread"),
+    ]);
+    const restarted = mountRuntime();
+    await flushMicrotasks();
+    expect(restarted.runtime.unseenCompletedSessionIds).toEqual(new Set(["unread"]));
+    restarted.unmount();
+
+    const later = mountRuntime();
+    await flushMicrotasks();
+    expect(later.runtime.unseenCompletedSessionIds).toEqual(new Set(["unread"]));
+  });
+
   test("preserves pending question validation error until question identity changes", async () => {
     const initial = makeSnapshot({
       revision: 1,

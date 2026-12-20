@@ -259,8 +259,8 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       const run = (async () => {
         try {
           for (const session of workspaceSessions) {
-            acknowledgeSessionAttention(session.sessionId);
             await api.deleteSession(session.sessionId);
+            acknowledgeSessionAttention(session.sessionId);
           }
           const next = await forgetWorkspace({ workspaceRoot: workspacePath });
           if (navGeneration !== sessionNavigationGenerationRef.current) {

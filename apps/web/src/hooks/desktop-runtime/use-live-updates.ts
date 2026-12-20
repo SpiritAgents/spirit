@@ -28,6 +28,7 @@ export function useLiveUpdates({
   const {
     api,
     snapshotRef,
+    refreshSessionsSeqRef,
     busyActionRef,
     webViewingSessionIdRef,
     localeSwitchInFlightRef,
@@ -78,12 +79,14 @@ export function useLiveUpdates({
   const getFallbackPollRequest = useEffectEvent((apiKind: string) =>
     webPollRequestForSnapshot(apiKind, snapshotRef.current, webViewingSessionIdRef.current),
   );
-  const onFallbackSnapshot = useEffectEvent((next: DesktopSnapshot) => {
-    applySnapshot(next);
-  });
-  const onFallbackSessionList = useEffectEvent((sessionItems: SessionListItem[]) => {
-    applySessionList(sessionItems);
-  });
+  const onFallbackSnapshot = useEffectEvent(
+    (next: DesktopSnapshot, sessionItems?: SessionListItem[]) => {
+      applySnapshot(next, { skipSessionListRefresh: sessionItems !== undefined });
+      if (sessionItems) {
+        applySessionList(sessionItems);
+      }
+    },
+  );
   const onLiveUpdateError = useEffectEvent((apiKind: string, error: unknown) => {
     if (isRemoteWebHostClient(apiKind) && isWebHostAuthError(error)) {
       setWebHostAuthRequired(true);
@@ -133,29 +136,31 @@ export function useLiveUpdates({
           if (cancelled) {
             break;
           }
+          let sessionItems: SessionListItem[] | undefined;
           if (next.conversation.isBusy !== true) {
             // Complete listSessions() before applying the idle snapshot so React does not
             // tear down this effect mid-flight before session list updates commit.
-            let sessionItems: SessionListItem[];
+            const seq = refreshSessionsSeqRef.current;
             try {
-              sessionItems = await api.listSessions();
-            } catch (error) {
-              if (!cancelled) {
-                onFallbackSnapshot(next);
+              const list = await api.listSessions();
+              if (!cancelled && seq === refreshSessionsSeqRef.current) {
+                // Only a committed poll can supersede an in-flight refresh.
+                refreshSessionsSeqRef.current++;
+                sessionItems = list;
               }
-              throw error;
+            } catch (error) {
+              if (!cancelled && seq === refreshSessionsSeqRef.current) {
+                onFallbackSnapshot(next);
+                throw error;
+              }
             }
             if (cancelled) {
               break;
             }
-            onFallbackSnapshot(next);
-            onFallbackSessionList(sessionItems);
-            const stillBusy = sessionItems.some((session) => session.isBusy === true);
-            if (!stillBusy) {
-              break;
-            }
-          } else {
-            onFallbackSnapshot(next);
+          }
+          onFallbackSnapshot(next, sessionItems);
+          if (sessionItems && !sessionItems.some((session) => session.isBusy === true)) {
+            break;
           }
           await sleep(WEB_BUSY_POLL_INTERVAL_MS);
         }
@@ -175,7 +180,7 @@ export function useLiveUpdates({
       resolveSleep?.();
       resolveSleep = undefined;
     };
-  }, [api, hasBusySession, webEventStreamHealthy]);
+  }, [api, hasBusySession, refreshSessionsSeqRef, webEventStreamHealthy]);
 
   const onDreamFullSnapshot = useEffectEvent((full: DesktopSnapshot) => {
     applySnapshot(full);
