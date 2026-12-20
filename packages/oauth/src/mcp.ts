@@ -530,25 +530,58 @@ export function createOAuthMcpCredentialManager(
 ) {
   const slot = config.credentialSlot ?? OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT;
   const now = () => options.now?.() ?? Date.now();
+  let cached: OAuthMcpCredentials | undefined;
+  let mutationGeneration = 0;
 
   async function read(
-    readOptions: { allowValidTokenOnRefreshFailure?: boolean } = {},
+    readOptions: { allowValidTokenOnRefreshFailure?: boolean; bypassCache?: boolean } = {},
   ): Promise<OAuthMcpCredentials | undefined> {
+    if (
+      !readOptions.bypassCache &&
+      cached !== undefined &&
+      !oauthMcpAccessTokenNeedsRefresh(cached, now())
+    ) {
+      return { ...cached };
+    }
+    const readGeneration = mutationGeneration;
     const raw = await options.secrets.get(slot);
-    if (raw === undefined) return undefined;
+    if (raw === undefined) {
+      if (mutationGeneration === readGeneration) {
+        cached = undefined;
+      }
+      return undefined;
+    }
     const stored = parseStoredCredentials(raw);
-    if (!stored) throw new InvalidOAuthMcpCredentialsError(config.displayName);
-    if (!oauthMcpAccessTokenNeedsRefresh(stored, now())) return stored;
+    if (!stored) {
+      if (mutationGeneration === readGeneration) {
+        cached = undefined;
+      }
+      throw new InvalidOAuthMcpCredentialsError(config.displayName);
+    }
+    if (!oauthMcpAccessTokenNeedsRefresh(stored, now())) {
+      if (mutationGeneration === readGeneration) {
+        cached = stored;
+      }
+      return { ...stored };
+    }
     try {
       return await refresh(stored.accessToken);
     } catch (error) {
       if (
-        readOptions.allowValidTokenOnRefreshFailure !== false &&
-        stored.accessTokenExpiresAt > now() &&
-        !(error instanceof InvalidOAuthMcpCredentialsError) &&
-        !(error instanceof OAuthMcpError && error.status === 401)
+        error instanceof InvalidOAuthMcpCredentialsError ||
+        (error instanceof OAuthMcpError && error.status === 401)
       ) {
-        return stored;
+        cached = undefined;
+        throw error;
+      }
+      if (
+        readOptions.allowValidTokenOnRefreshFailure !== false &&
+        stored.accessTokenExpiresAt > now()
+      ) {
+        if (mutationGeneration === readGeneration) {
+          cached = undefined;
+        }
+        return { ...stored };
       }
       throw error;
     }
@@ -561,6 +594,7 @@ export function createOAuthMcpCredentialManager(
    * stored refresh token is retained.
    */
   async function refresh(expectedAccessToken: string): Promise<OAuthMcpCredentials | undefined> {
+    const startGeneration = mutationGeneration;
     let terminalError: OAuthMcpError | undefined;
     const raw = await options.secrets.update(slot, async (current) => {
       if (current === undefined) return undefined;
@@ -587,30 +621,75 @@ export function createOAuthMcpCredentialManager(
         throw error;
       }
     });
-    if (terminalError) throw terminalError;
-    if (raw === undefined) return undefined;
+    if (terminalError) {
+      mutationGeneration += 1;
+      cached = undefined;
+      throw terminalError;
+    }
+    if (raw === undefined) {
+      if (mutationGeneration === startGeneration) {
+        cached = undefined;
+      }
+      return undefined;
+    }
     const credentials = parseStoredCredentials(raw);
-    if (!credentials) throw new InvalidOAuthMcpCredentialsError(config.displayName);
-    return credentials;
+    if (!credentials) {
+      mutationGeneration += 1;
+      cached = undefined;
+      throw new InvalidOAuthMcpCredentialsError(config.displayName);
+    }
+    if (mutationGeneration === startGeneration) {
+      cached = credentials;
+    }
+    return { ...credentials };
   }
 
   return {
     read,
+    invalidate() {
+      mutationGeneration += 1;
+      cached = undefined;
+    },
     async store(response: OAuthMcpTokenResponse): Promise<OAuthMcpCredentials> {
       const credentials = oauthMcpCredentialsFromTokenResponse(config, response, now());
-      await options.secrets.set(slot, JSON.stringify(credentials));
-      return credentials;
+      const storeGeneration = ++mutationGeneration;
+      cached = undefined;
+      try {
+        await options.secrets.set(slot, JSON.stringify(credentials));
+      } catch (error) {
+        mutationGeneration += 1;
+        cached = undefined;
+        throw error;
+      }
+      if (mutationGeneration === storeGeneration) {
+        // Bump after the write settles so any concurrent read() started before secrets.set
+        // completed cannot overwrite `cached` with the pre-write token.
+        mutationGeneration += 1;
+        cached = credentials;
+      }
+      return { ...credentials };
     },
     /**
      * Removes the credential under the same Secret lock as refresh, so an in-flight refresh commits
      * first and the returned credentials are the ones still valid at the server, ready for revocation.
      */
     async clear(): Promise<OAuthMcpCredentials | undefined> {
+      mutationGeneration += 1;
+      cached = undefined;
       let removed: OAuthMcpCredentials | undefined;
-      await options.secrets.update(slot, (current) => {
-        removed = current === undefined ? undefined : parseStoredCredentials(current);
-        return undefined;
-      });
+      try {
+        await options.secrets.update(slot, (current) => {
+          mutationGeneration += 1;
+          cached = undefined;
+          removed = current === undefined ? undefined : parseStoredCredentials(current);
+          return undefined;
+        });
+      } finally {
+        // Bump after storage deletion completes so any lock-free read() that observed the
+        // pre-delete secret cannot resurrect it into `cached`.
+        mutationGeneration += 1;
+        cached = undefined;
+      }
       return removed;
     },
   };
@@ -697,8 +776,8 @@ export function createOAuthMcpRefreshScheduler(
       if (readGeneration !== generation || options.signal.aborted) return;
       retryDelay = INITIAL_RETRY_DELAY_MS;
       if (!credentials) {
-        // A peer may authorize later. Only local Secret reads occur while disconnected.
-        arm(retryDelay, read);
+        // Stay idle while disconnected instead of polling the OS keyring every 60s.
+        // Re-authorizing calls `refreshScheduler.start()` to resume background refresh.
         return;
       }
       arm(
@@ -709,14 +788,9 @@ export function createOAuthMcpRefreshScheduler(
       if (
         readGeneration !== generation ||
         options.signal.aborted ||
-        error instanceof InvalidOAuthMcpCredentialsError
+        error instanceof InvalidOAuthMcpCredentialsError ||
+        (error instanceof OAuthMcpError && error.status === 401)
       ) {
-        return;
-      }
-      if (error instanceof OAuthMcpError && error.status === 401) {
-        // The credential was retired; peer reauthorization must still be able to wake this host.
-        retryDelay = INITIAL_RETRY_DELAY_MS;
-        arm(retryDelay, read);
         return;
       }
       options.log?.(
@@ -771,10 +845,6 @@ export function createOAuthMcpExtension(
   async function disconnect() {
     refreshScheduler.clear();
     const removed = await credentialManager.clear();
-    // Keep idle peer-reauthorization polling active when background refresh is enabled.
-    if (dependencies.startBackgroundRefresh && !context.signal.aborted) {
-      refreshScheduler.start();
-    }
     if (removed && config.revocationUrl) await revoke(removed);
   }
 
@@ -800,7 +870,7 @@ export function createOAuthMcpExtension(
     let credentials: OAuthMcpCredentials | undefined;
     let credentialError: InvalidOAuthMcpCredentialsError | undefined;
     try {
-      credentials = await credentialManager.read();
+      credentials = await credentialManager.read({ bypassCache: true });
     } catch (error) {
       if (error instanceof InvalidOAuthMcpCredentialsError) {
         credentialError = error;
