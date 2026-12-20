@@ -66,6 +66,42 @@ async function flushUi(ms = 20) {
   });
 }
 
+test("model rows follow visible titles and select the original model reference", async () => {
+  const providerId = "provider-a";
+  const ref = { providerId, name: "z/first" };
+  const models = [
+    createModel("a/second", "Series 4"),
+    createModel("a/third", "Series 3.8"),
+    { ...ref, ref },
+  ];
+  const onModelSelect = vi.fn();
+  render(
+    <UiTestProviders>
+      <TooltipProvider>
+        <ModelPickerMenu
+          open
+          models={models}
+          catalogHints={[
+            {
+              providerId,
+              modelIds: models.map((model) => model.name),
+              modelCatalog: [{ id: ref.name, displayName: "Alpha" }],
+            },
+          ]}
+          activeModelRef={models[0]!.ref}
+          onModelSelect={onModelSelect}
+        />
+      </TooltipProvider>
+    </UiTestProviders>,
+  );
+  await flushUi();
+
+  const rows = screen.getAllByRole("menuitem");
+  expect(rows.map((row) => row.textContent)).toEqual(["Alpha", "Series 3.8", "Series 4"]);
+  fireEvent.click(rows[0]!);
+  expect(onModelSelect).toHaveBeenCalledWith(ref);
+});
+
 test("keyboard navigation opens and switches model details, and mouse hover still takes over", async () => {
   renderModelPickerMenu();
   await flushUi();

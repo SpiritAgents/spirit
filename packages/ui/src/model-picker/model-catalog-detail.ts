@@ -164,7 +164,7 @@ export function buildModelCatalogDisplayTitleMap(
 
 export function modelDisplayTitleFromMap(
   model: Pick<ModelPickerModelProfile, "providerId" | "name">,
-  displayTitleByModelName: Map<string, string>,
+  displayTitleByModelName: ReadonlyMap<string, string>,
 ): string {
   return displayTitleByModelName.get(modelCatalogScopeEntryKey(model)) ?? model.name;
 }

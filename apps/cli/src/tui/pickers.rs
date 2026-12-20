@@ -26,6 +26,7 @@ pub(crate) fn model_picker_items_from_instances(
             .unwrap_or(instance.id.as_str())
             .to_string();
 
+        let group_start = items.len();
         for model in &instance.models {
             let display_title = model
                 .profile
@@ -84,6 +85,8 @@ pub(crate) fn model_picker_items_from_instances(
                 knobs_error: model.knobs_error.clone(),
             });
         }
+        items[group_start..]
+            .sort_by_cached_key(|item| (item.display_title.to_lowercase(), item.name.clone()));
     }
     items
 }
@@ -630,6 +633,34 @@ mod tests {
     use crate::host_protocol::{
         ProviderInspectedInstance, ProviderInspectedModel, ProviderModelPreferences,
     };
+
+    #[test]
+    fn model_picker_sorts_visible_titles_within_each_provider() {
+        let instances: Vec<ProviderInspectedInstance> = serde_json::from_value(serde_json::json!([
+            {
+                "id": "primary", "extensionId": "built-in/gateway", "provider": "gateway",
+                "models": [
+                    { "name": "a/second", "profile": { "name": "a/second", "displayName": "Series 4" } },
+                    { "name": "middle" },
+                    { "name": "z/first", "profile": { "name": "z/first", "displayName": "Alpha" } }
+                ]
+            },
+            {
+                "id": "other", "extensionId": "built-in/gateway", "provider": "gateway",
+                "models": [{ "name": "beta" }]
+            }
+        ]))
+        .unwrap();
+
+        let items = model_picker_items_from_instances(&instances);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            ["z/first", "middle", "a/second", "beta"]
+        );
+    }
 
     #[test]
     fn model_picker_items_reads_preferences_from_inspected_models() {

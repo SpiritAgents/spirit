@@ -273,8 +273,8 @@ export function ModelPickerMenu({
     [catalogHints, models],
   );
   const modelGroups = useMemo(
-    () => groupModelsForPicker(models, catalogHints, providers, providerCatalog),
-    [catalogHints, models, providers, providerCatalog],
+    () => groupModelsForPicker(models, displayTitleByModelName, providers, providerCatalog),
+    [displayTitleByModelName, models, providers, providerCatalog],
   );
   const filteredModelGroups = useMemo(() => {
     const query = modelFilter.trim().toLowerCase();

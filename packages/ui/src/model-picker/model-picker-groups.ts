@@ -1,5 +1,5 @@
+import { modelDisplayTitleFromMap } from "./model-catalog-detail.js";
 import type {
-  ModelCatalogHint,
   ProviderEntryMeta,
   ModelPickerModelProfile,
   ProviderPickerCatalogRow,
@@ -17,13 +17,12 @@ export type ModelPickerGroup = {
 };
 
 /**
- * Main UI model dropdown: group by provider instance (`providers[].id`); within a group, the order
- * follows the upstream catalog list order from `modelCatalogHints` when present.
+ * Group by provider instance and sort each group by the titles shown in the menu.
  * Group labels come directly from instance metadata or catalog display names (zero ID-keyed i18n).
  */
 export function groupModelsForPicker(
   models: readonly ModelPickerModelProfile[],
-  catalogHints: readonly ModelCatalogHint[] | undefined,
+  displayTitleByModelName: ReadonlyMap<string, string>,
   providers?: readonly ProviderEntryMeta[],
   catalogItems: readonly ProviderPickerCatalogRow[] = [],
 ): ModelPickerGroup[] {
@@ -60,13 +59,10 @@ export function groupModelsForPicker(
   return keys.map((providerId) => {
     const meta = providerMeta.get(providerId);
     const catalog = catalogById.get(providerId);
-    const items = (buckets.get(providerId) ?? []).slice().sort((a, b) => {
-      const orderA = catalogOrderIndex(a.name, providerId, catalogHints);
-      const orderB = catalogOrderIndex(b.name, providerId, catalogHints);
-      if (orderA !== orderB) {
-        return orderA - orderB;
-      }
-      return a.name.localeCompare(b.name);
+    const items = (buckets.get(providerId) ?? []).sort((a, b) => {
+      const titleA = modelDisplayTitleFromMap(a, displayTitleByModelName);
+      const titleB = modelDisplayTitleFromMap(b, displayTitleByModelName);
+      return titleA.localeCompare(titleB) || a.name.localeCompare(b.name);
     });
     const iconDataUrl = meta?.iconDataUrl ?? catalog?.iconDataUrl;
     const iconMonochrome = meta?.iconMonochrome ?? catalog?.iconMonochrome;
@@ -79,17 +75,4 @@ export function groupModelsForPicker(
       items,
     };
   });
-}
-
-function catalogOrderIndex(
-  name: string,
-  providerId: string,
-  hints: readonly ModelCatalogHint[] | undefined,
-): number {
-  const hint = hints?.find((entry) => entry.providerId === providerId);
-  if (!hint) {
-    return 10_000;
-  }
-  const idx = hint.modelIds.indexOf(name);
-  return idx === -1 ? 10_000 + 1 : idx;
 }
