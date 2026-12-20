@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
-import { existsSync, type Dirent } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync, watch, type Dirent, type FSWatcher } from "node:fs";
+import { access, cp, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -32,6 +32,7 @@ import {
 import { loadExtensionRegistry, updateExtensionRegistry } from "./registry.js";
 import { deleteExtensionSecretSlots } from "./settings-secrets.js";
 import {
+  EXTENSION_STATE_DIR_NAME,
   loadToggleState,
   resolveExtensionPaths,
   saveToggleState,
@@ -41,211 +42,505 @@ import {
 } from "./storage.js";
 
 const TEMP_DIR_PREFIX = "spirit-extension-";
+const MAX_CONCURRENT_MANIFEST_READS = 16;
+const MAX_WATCHED_EXTENSION_DIRS = 32;
+/** Safety TTL when an OS watcher is active; mutations and watcher events invalidate immediately. */
+const WATCHED_CACHE_TTL_MS = 30_000;
+/** Short fallback TTL if OS-native fs.watch is unavailable on the host filesystem. */
+const UNWATCHED_CACHE_TTL_MS = 2_000;
 
 interface ExtensionManifestIndexCacheEntry {
-  cacheKey: string;
+  headerKey: string;
   extensions: readonly HostInstalledExtension[];
+  byId: ReadonlyMap<string, HostInstalledExtension>;
+  cachedAtMs: number;
+}
+
+interface DirectoryWatcherEntry {
+  watcher: FSWatcher;
+  dirIno: number | undefined;
 }
 
 const extensionManifestIndexCache = new Map<string, ExtensionManifestIndexCacheEntry>();
+const extensionIndexByArray = new WeakMap<
+  readonly HostInstalledExtension[],
+  ReadonlyMap<string, HostInstalledExtension>
+>();
+const inFlightExtensionScans = new Map<string, Promise<readonly HostInstalledExtension[]>>();
+const ensuredDirectories = new Set<string>();
+const dirWatchers = new Map<string, DirectoryWatcherEntry>();
+const dirGenerations = new Map<string, number>();
+let globalInvalidationCounter = 0;
 
-export function invalidateExtensionManifestCache(extensionsDir?: string): void {
-  if (!extensionsDir) {
-    extensionManifestIndexCache.clear();
-    return;
-  }
-  const normalized = path.resolve(extensionsDir);
-  for (const key of extensionManifestIndexCache.keys()) {
-    if (key.startsWith(`${normalized}\0`)) {
-      extensionManifestIndexCache.delete(key);
+function getDirectoryGeneration(normalizedDir: string): number {
+  return dirGenerations.get(normalizedDir) ?? 0;
+}
+
+function bumpDirectoryGeneration(normalizedDir: string): void {
+  dirGenerations.set(normalizedDir, getDirectoryGeneration(normalizedDir) + 1);
+}
+
+function closeDirectoryWatcher(normalizedDir: string): void {
+  const entry = dirWatchers.get(normalizedDir);
+  if (entry) {
+    dirWatchers.delete(normalizedDir);
+    try {
+      entry.watcher.close();
+    } catch {
+      // Ignore errors when closing an already-closed watcher.
     }
   }
 }
 
-async function readPathMtimeSignature(filePath: string): Promise<string> {
-  try {
-    const info = await stat(filePath);
-    return `${info.mtimeMs}:${info.size}:${info.mode}`;
-  } catch {
-    return "-1";
+function isExtensionStateEventPath(filename: string | Buffer | null | undefined): boolean {
+  if (!filename) {
+    return false;
+  }
+  const normalized = String(filename).replace(/\\/gu, "/");
+  return (
+    normalized === EXTENSION_STATE_DIR_NAME || normalized.startsWith(`${EXTENSION_STATE_DIR_NAME}/`)
+  );
+}
+
+function invalidateBucketsForDirectory(normalizedDir: string, closeWatcher: boolean): void {
+  bumpDirectoryGeneration(normalizedDir);
+  const prefix = `${normalizedDir}\0`;
+  for (const key of extensionManifestIndexCache.keys()) {
+    if (key.startsWith(prefix)) {
+      extensionManifestIndexCache.delete(key);
+    }
+  }
+  for (const key of inFlightExtensionScans.keys()) {
+    if (key.startsWith(prefix)) {
+      inFlightExtensionScans.delete(key);
+    }
+  }
+  if (closeWatcher) {
+    closeDirectoryWatcher(normalizedDir);
   }
 }
 
-async function buildExtensionListCacheKey(
-  paths: ExtensionPaths,
-  locale: string | undefined,
-): Promise<{ bucketKey: string; cacheKey: string }> {
-  const normalizedDir = path.resolve(paths.extensionsDir);
-  const [registrySig, stateSig, dirSig] = await Promise.all([
-    readPathMtimeSignature(paths.extensionsIndexFile),
-    readPathMtimeSignature(paths.extensionsStateFile),
-    readPathMtimeSignature(paths.extensionsDir),
-  ]);
-  const sourceEntries = await readdir(paths.extensionsDir, { withFileTypes: true }).catch(
-    () => [] as Dirent[],
-  );
-  const sourceDirs = sourceEntries
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-    .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right, "en"));
-  const sourceSigs = await Promise.all(
-    sourceDirs.map(async (name) => {
-      const sourceDir = path.join(paths.extensionsDir, name);
-      const sourceSig = await readPathMtimeSignature(sourceDir);
-      let childEntries: Dirent[];
-      try {
-        childEntries = await readdir(sourceDir, { withFileTypes: true });
-      } catch {
-        return `${name}=${sourceSig}:unreadable`;
+function ensureDirectoryWatcher(normalizedDir: string, dirIno: number | undefined): boolean {
+  const existing = dirWatchers.get(normalizedDir);
+  if (existing) {
+    if (existing.dirIno === dirIno) {
+      // Refresh LRU order.
+      dirWatchers.delete(normalizedDir);
+      dirWatchers.set(normalizedDir, existing);
+      return true;
+    }
+    // Directory was recreated with a new inode; replace the stale handle.
+    closeDirectoryWatcher(normalizedDir);
+  }
+
+  try {
+    let entry: DirectoryWatcherEntry;
+    const watcher = watch(
+      normalizedDir,
+      { persistent: false, recursive: true },
+      (_eventType, filename) => {
+        if (dirWatchers.get(normalizedDir) !== entry) {
+          return;
+        }
+        if (isExtensionStateEventPath(filename)) {
+          return;
+        }
+        invalidateBucketsForDirectory(normalizedDir, false);
+      },
+    );
+    entry = { watcher, dirIno };
+    watcher.on("error", () => {
+      if (dirWatchers.get(normalizedDir) === entry) {
+        invalidateBucketsForDirectory(normalizedDir, true);
       }
-      const extNames = childEntries
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-        .map((entry) => entry.name)
-        .sort((left, right) => left.localeCompare(right, "en"));
-      const dumpSigs = await Promise.all(
-        extNames.map(async (extName) => {
-          const dumpPath = path.join(sourceDir, extName, SPIRIT_DIR_NAME, EXTENSION_DUMP_FILE_NAME);
-          return `${extName}:${await readPathMtimeSignature(dumpPath)}`;
-        }),
-      );
-      return `${name}=${sourceSig}[${dumpSigs.join(";")}]`;
-    }),
-  );
-  const normalizedLocale = locale ?? "";
+    });
+    watcher.on("close", () => {
+      if (dirWatchers.get(normalizedDir) === entry) {
+        dirWatchers.delete(normalizedDir);
+      }
+    });
+    dirWatchers.set(normalizedDir, entry);
+
+    while (dirWatchers.size > MAX_WATCHED_EXTENSION_DIRS) {
+      const oldestDir = dirWatchers.keys().next().value;
+      if (!oldestDir || oldestDir === normalizedDir) {
+        break;
+      }
+      invalidateBucketsForDirectory(oldestDir, true);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function invalidateExtensionManifestCache(extensionsDir?: string): void {
+  if (!extensionsDir) {
+    globalInvalidationCounter += 1;
+    extensionManifestIndexCache.clear();
+    inFlightExtensionScans.clear();
+    ensuredDirectories.clear();
+    dirGenerations.clear();
+    for (const dir of dirWatchers.keys()) {
+      closeDirectoryWatcher(dir);
+    }
+    return;
+  }
+  const normalized = path.resolve(extensionsDir);
+  invalidateBucketsForDirectory(normalized, true);
+}
+
+export function findInstalledExtensionById(
+  installed: readonly HostInstalledExtension[],
+  id: string,
+): HostInstalledExtension | undefined {
+  const byId = extensionIndexByArray.get(installed);
+  if (byId) {
+    return byId.get(id);
+  }
+  return installed.find((item) => item.id === id);
+}
+
+async function readPathSignature(
+  filePath: string,
+): Promise<{ sig: string; ino: number | undefined }> {
+  try {
+    const info = await stat(filePath);
+    return {
+      sig: `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.mode}`,
+      ino: info.ino,
+    };
+  } catch {
+    return { sig: "-1", ino: undefined };
+  }
+}
+
+async function readExtensionHeaderSignature(
+  paths: ExtensionPaths,
+): Promise<{ headerKey: string; dirMissing: boolean; dirIno: number | undefined }> {
+  const [registry, state, dir] = await Promise.all([
+    readPathSignature(paths.extensionsIndexFile),
+    readPathSignature(paths.extensionsStateFile),
+    readPathSignature(paths.extensionsDir),
+  ]);
   return {
-    bucketKey: `${normalizedDir}\0${normalizedLocale}`,
-    cacheKey: `${normalizedDir}\0${normalizedLocale}\0${registrySig}\0${stateSig}\0${dirSig}\0${sourceSigs.join(",")}`,
+    headerKey: `${registry.sig}\0${state.sig}\0${dir.sig}`,
+    dirMissing: dir.sig === "-1",
+    dirIno: dir.ino,
   };
 }
 
+function evictEnsuredDirectoriesUnder(rootDir: string): void {
+  const normalizedRoot = path.resolve(rootDir);
+  const prefix = `${normalizedRoot}${path.sep}`;
+  for (const dir of ensuredDirectories) {
+    if (dir === normalizedRoot || dir.startsWith(prefix)) {
+      ensuredDirectories.delete(dir);
+    }
+  }
+}
+
 export async function ensureExtensionDirectories(paths: ExtensionPaths): Promise<void> {
-  await mkdir(paths.extensionsDir, { recursive: true });
-  await mkdir(paths.extensionStateDir, { recursive: true });
-  await mkdir(path.dirname(paths.extensionsIndexFile), { recursive: true });
+  const targets = new Set([
+    path.resolve(paths.extensionsDir),
+    path.resolve(paths.extensionStateDir),
+    path.resolve(path.dirname(paths.extensionsIndexFile)),
+  ]);
+  await Promise.all(
+    Array.from(targets, async (dir) => {
+      await mkdir(dir, { recursive: true });
+      ensuredDirectories.add(dir);
+    }),
+  );
+}
+
+async function ensureExtensionDirectoriesCached(paths: ExtensionPaths): Promise<void> {
+  const targets = [
+    path.resolve(paths.extensionsDir),
+    path.resolve(paths.extensionStateDir),
+    path.resolve(path.dirname(paths.extensionsIndexFile)),
+  ];
+  const missing: string[] = [];
+  for (const dir of new Set(targets)) {
+    if (!ensuredDirectories.has(dir)) {
+      missing.push(dir);
+    }
+  }
+  if (missing.length === 0) {
+    return;
+  }
+  await Promise.all(
+    missing.map(async (dir) => {
+      await mkdir(dir, { recursive: true });
+      ensuredDirectories.add(dir);
+    }),
+  );
+}
+
+async function mapWithConcurrency<TItem, TResult>(
+  items: readonly TItem[],
+  limit: number,
+  worker: (item: TItem) => Promise<TResult>,
+): Promise<TResult[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<TResult>({ length: items.length });
+  let nextIndex = 0;
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      for (;;) {
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= items.length) {
+          return;
+        }
+        results[index] = await worker(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
+
+interface ExtensionCandidateDescriptor {
+  sourceName: string;
+  name: string;
+  relativePath: string;
+  directoryPath: string;
+  dumpPath: string;
 }
 
 export async function listInstalledExtensions(
   context: ExtensionManagementContext,
 ): Promise<readonly HostInstalledExtension[]> {
   const paths = resolveExtensionPaths(context);
-  await ensureExtensionDirectories(paths);
+  await ensureExtensionDirectoriesCached(paths);
 
+  const normalizedDir = path.resolve(paths.extensionsDir);
   const locale = resolveExtensionContextLocale(context.locale);
-  const { bucketKey, cacheKey } = await buildExtensionListCacheKey(paths, locale);
+  const normalizedLocale = locale ?? "";
+  const bucketKey = `${normalizedDir}\0${normalizedLocale}`;
+
+  let { headerKey, dirMissing, dirIno } = await readExtensionHeaderSignature(paths);
+  if (dirMissing) {
+    invalidateBucketsForDirectory(normalizedDir, true);
+    evictEnsuredDirectoriesUnder(normalizedDir);
+    await ensureExtensionDirectories(paths);
+    ({ headerKey, dirIno } = await readExtensionHeaderSignature(paths));
+  }
+
+  const now = Date.now();
   const cached = extensionManifestIndexCache.get(bucketKey);
-  if (cached && cached.cacheKey === cacheKey) {
-    return cached.extensions;
-  }
-
-  const registryEntries = await loadExtensionRegistry(paths.extensionsIndexFile);
-  const toggleState = await loadToggleState(paths.extensionsStateFile);
-  const enabledOverrides = toggleState.enabledOverrides ?? {};
-  const installed: HostInstalledExtension[] = [];
-
-  // Install layout: extensions/<sourceId>/<name>/ — same-name
-  // extensions from different sources coexist without overwriting each other.
-  const sourceEntries = await readdir(paths.extensionsDir, { withFileTypes: true });
-  for (const sourceEntry of sourceEntries) {
-    if (!sourceEntry.isDirectory() || sourceEntry.name.startsWith(".")) {
-      continue;
-    }
-    const sourceDir = path.join(paths.extensionsDir, sourceEntry.name);
-    let nameEntries: Dirent[];
-    try {
-      nameEntries = await readdir(sourceDir, { withFileTypes: true });
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR") {
-        continue;
-      }
-      throw error;
-    }
-    for (const nameEntry of nameEntries) {
-      if (!nameEntry.isDirectory() || nameEntry.name.startsWith(".")) {
-        continue;
-      }
-
-      const relativePath = `${sourceEntry.name}/${nameEntry.name}`;
-      const directoryPath = path.join(sourceDir, nameEntry.name);
-      const dumpPath = path.join(directoryPath, SPIRIT_DIR_NAME, EXTENSION_DUMP_FILE_NAME);
-      if (!existsSync(dumpPath)) {
-        continue;
-      }
-
-      try {
-        const manifest = await readInstalledExtensionDump(dumpPath, directoryPath, locale);
-        const registryEntry = registryEntries.get(manifest.id);
-        const installedAtUnixMs =
-          registryEntry?.installedAtUnixMs ?? Math.trunc((await stat(directoryPath)).mtimeMs);
-
-        installed.push({
-          id: manifest.id,
-          sourceId: manifest.sourceId,
-          relativePath,
-          manifest,
-          directoryPath,
-          manifestPath: dumpPath,
-          installedAtUnixMs,
-          enabled: enabledOverrides[manifest.id] ?? true,
-          ...(registryEntry?.archiveFileName
-            ? { archiveFileName: registryEntry.archiveFileName }
-            : {}),
-          ...(registryEntry?.contentHash ? { contentHash: registryEntry.contentHash } : {}),
-          installSource: installSourceForSourceId(manifest.sourceId),
-        });
-      } catch (error) {
-        const loadError = error instanceof Error ? error.message : String(error);
-        const fallbackId = composeExtensionId(sourceEntry.name, nameEntry.name);
-        context.logger?.error(`[extension:${fallbackId}] failed to load installed manifest`, error);
-        const registryEntry = registryEntries.get(fallbackId);
-        const installedAtUnixMs =
-          registryEntry?.installedAtUnixMs ?? Math.trunc((await stat(directoryPath)).mtimeMs);
-
-        installed.push({
-          id: fallbackId,
-          sourceId: sourceEntry.name,
-          relativePath,
-          manifest: {
-            schemaVersion: 1,
-            id: fallbackId,
-            sourceId: sourceEntry.name,
-            name: nameEntry.name,
-            displayName: nameEntry.name,
-            version: "0.0.0",
-            description: loadError,
-            supportedHosts: [...SUPPORTED_EXTENSION_HOST_KINDS],
-            ...(registryEntry?.secretSlots?.length
-              ? { secretSlots: [...registryEntry.secretSlots] }
-              : {}),
-          },
-          directoryPath,
-          manifestPath: dumpPath,
-          installedAtUnixMs,
-          enabled: false,
-          loadError,
-          ...(registryEntry?.archiveFileName
-            ? { archiveFileName: registryEntry.archiveFileName }
-            : {}),
-          ...(registryEntry?.contentHash ? { contentHash: registryEntry.contentHash } : {}),
-          installSource: installSourceForSourceId(sourceEntry.name),
-        });
-      }
+  if (cached && cached.headerKey === headerKey) {
+    const watcherEntry = dirWatchers.get(normalizedDir);
+    const hasMatchingWatcher = watcherEntry !== undefined && watcherEntry.dirIno === dirIno;
+    const ttl = hasMatchingWatcher ? WATCHED_CACHE_TTL_MS : UNWATCHED_CACHE_TTL_MS;
+    if (now - cached.cachedAtMs < ttl) {
+      return cached.extensions;
     }
   }
 
-  installed.sort((left, right) => {
-    const byName = left.manifest.displayName.localeCompare(
-      right.manifest.displayName,
-      locale ?? "en-US",
+  // Attach the watcher BEFORE scanning so mutations during an in-flight read bump the
+  // generation counter and prevent stale scan results from populating the cache.
+  ensureDirectoryWatcher(normalizedDir, dirIno);
+  const scanGlobalGen = globalInvalidationCounter;
+  const scanDirGen = getDirectoryGeneration(normalizedDir);
+  const scanKey = `${bucketKey}\0${headerKey}\0${scanGlobalGen}\0${scanDirGen}`;
+  const inFlight = inFlightExtensionScans.get(scanKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const scanPromise = (async (): Promise<readonly HostInstalledExtension[]> => {
+    const [registryEntries, toggleState, sourceEntries] = await Promise.all([
+      loadExtensionRegistry(paths.extensionsIndexFile),
+      loadToggleState(paths.extensionsStateFile),
+      readdir(paths.extensionsDir, { withFileTypes: true }),
+    ]);
+    const enabledOverrides = toggleState.enabledOverrides ?? {};
+
+    // Install layout: extensions/<sourceId>/<name>/ — same-name
+    // extensions from different sources coexist without overwriting each other.
+    const sourceDirs = sourceEntries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => entry.name)
+      .sort((left, right) => left.localeCompare(right, "en"));
+
+    const candidatesBySource = await Promise.all(
+      sourceDirs.map(async (sourceName): Promise<ExtensionCandidateDescriptor[]> => {
+        const sourceDir = path.join(paths.extensionsDir, sourceName);
+        let nameEntries: Dirent[];
+        try {
+          nameEntries = await readdir(sourceDir, { withFileTypes: true });
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ENOTDIR") {
+            return [];
+          }
+          throw error;
+        }
+        return nameEntries
+          .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+          .map((entry) => entry.name)
+          .sort((left, right) => left.localeCompare(right, "en"))
+          .map((name) => {
+            const directoryPath = path.join(sourceDir, name);
+            return {
+              sourceName,
+              name,
+              relativePath: `${sourceName}/${name}`,
+              directoryPath,
+              dumpPath: path.join(directoryPath, SPIRIT_DIR_NAME, EXTENSION_DUMP_FILE_NAME),
+            };
+          });
+      }),
     );
-    if (byName !== 0) {
-      return byName;
-    }
-    return left.id.localeCompare(right.id, "en");
-  });
 
-  extensionManifestIndexCache.set(bucketKey, { cacheKey, extensions: installed });
-  return installed;
+    const candidates = candidatesBySource.flat();
+
+    interface CandidateLoadOutcome {
+      extension: HostInstalledExtension;
+      errorLog?: { message: string; error: unknown };
+    }
+
+    const loadedOutcomes = await mapWithConcurrency(
+      candidates,
+      MAX_CONCURRENT_MANIFEST_READS,
+      async (candidate): Promise<CandidateLoadOutcome | undefined> => {
+        try {
+          await access(candidate.dumpPath);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ENOTDIR") {
+            return undefined;
+          }
+        }
+
+        try {
+          const manifest = await readInstalledExtensionDump(
+            candidate.dumpPath,
+            candidate.directoryPath,
+            locale,
+          );
+          const registryEntry = registryEntries.get(manifest.id);
+          const installedAtUnixMs =
+            registryEntry?.installedAtUnixMs ??
+            Math.trunc((await stat(candidate.directoryPath)).mtimeMs);
+
+          return {
+            extension: {
+              id: manifest.id,
+              sourceId: manifest.sourceId,
+              relativePath: candidate.relativePath,
+              manifest,
+              directoryPath: candidate.directoryPath,
+              manifestPath: candidate.dumpPath,
+              installedAtUnixMs,
+              enabled: enabledOverrides[manifest.id] ?? true,
+              ...(registryEntry?.archiveFileName
+                ? { archiveFileName: registryEntry.archiveFileName }
+                : {}),
+              ...(registryEntry?.contentHash ? { contentHash: registryEntry.contentHash } : {}),
+              installSource: installSourceForSourceId(manifest.sourceId),
+            },
+          };
+        } catch (error) {
+          const loadError = error instanceof Error ? error.message : String(error);
+          const fallbackId = composeExtensionId(candidate.sourceName, candidate.name);
+          const registryEntry = registryEntries.get(fallbackId);
+          const installedAtUnixMs =
+            registryEntry?.installedAtUnixMs ??
+            Math.trunc((await stat(candidate.directoryPath)).mtimeMs);
+
+          return {
+            errorLog: {
+              message: `[extension:${fallbackId}] failed to load installed manifest`,
+              error,
+            },
+            extension: {
+              id: fallbackId,
+              sourceId: candidate.sourceName,
+              relativePath: candidate.relativePath,
+              manifest: {
+                schemaVersion: 1,
+                id: fallbackId,
+                sourceId: candidate.sourceName,
+                name: candidate.name,
+                displayName: candidate.name,
+                version: "0.0.0",
+                description: loadError,
+                supportedHosts: [...SUPPORTED_EXTENSION_HOST_KINDS],
+                ...(registryEntry?.secretSlots?.length
+                  ? { secretSlots: [...registryEntry.secretSlots] }
+                  : {}),
+              },
+              directoryPath: candidate.directoryPath,
+              manifestPath: candidate.dumpPath,
+              installedAtUnixMs,
+              enabled: false,
+              loadError,
+              ...(registryEntry?.archiveFileName
+                ? { archiveFileName: registryEntry.archiveFileName }
+                : {}),
+              ...(registryEntry?.contentHash ? { contentHash: registryEntry.contentHash } : {}),
+              installSource: installSourceForSourceId(candidate.sourceName),
+            },
+          };
+        }
+      },
+    );
+
+    const installed: HostInstalledExtension[] = [];
+    for (const outcome of loadedOutcomes) {
+      if (!outcome) {
+        continue;
+      }
+      if (outcome.errorLog) {
+        context.logger?.error(outcome.errorLog.message, outcome.errorLog.error);
+      }
+      installed.push(outcome.extension);
+    }
+
+    installed.sort((left, right) => {
+      const byName = left.manifest.displayName.localeCompare(
+        right.manifest.displayName,
+        locale ?? "en-US",
+      );
+      if (byName !== 0) {
+        return byName;
+      }
+      return left.id.localeCompare(right.id, "en");
+    });
+
+    const frozen = Object.freeze(installed);
+    const byId = new Map<string, HostInstalledExtension>(
+      frozen.map((item) => [item.id, item] as const),
+    );
+    extensionIndexByArray.set(frozen, byId);
+
+    if (
+      globalInvalidationCounter === scanGlobalGen &&
+      getDirectoryGeneration(normalizedDir) === scanDirGen
+    ) {
+      extensionManifestIndexCache.set(bucketKey, {
+        headerKey,
+        extensions: frozen,
+        byId,
+        cachedAtMs: Date.now(),
+      });
+    }
+    return frozen;
+  })();
+
+  inFlightExtensionScans.set(scanKey, scanPromise);
+  try {
+    return await scanPromise;
+  } finally {
+    if (inFlightExtensionScans.get(scanKey) === scanPromise) {
+      inFlightExtensionScans.delete(scanKey);
+    }
+  }
 }
 
 export async function requireInstalledExtension(
@@ -258,7 +553,7 @@ export async function requireInstalledExtension(
   }
 
   const installed = await listInstalledExtensions(context);
-  const target = installed.find((item) => item.id === normalizedId);
+  const target = findInstalledExtensionById(installed, normalizedId);
   if (!target) {
     throw new Error(`Extension not found: ${normalizedId}`);
   }
@@ -450,17 +745,21 @@ export async function installPreparedExtensionDirectory(
   const previousInstalledAtUnixMs = registryEntries.get(manifest.id)?.installedAtUnixMs ?? 0;
   const installedAtUnixMs = Math.max(Date.now(), previousInstalledAtUnixMs + 1);
   const contentHash = request.contentHash?.trim() || undefined;
-  await updateExtensionRegistry(paths.extensionsIndexFile, (entries) => {
-    entries.set(manifest.id, {
-      id: manifest.id,
-      relativePath,
-      installedAtUnixMs,
-      ...(request.fileName?.trim() ? { archiveFileName: request.fileName.trim() } : {}),
-      ...(contentHash ? { contentHash } : {}),
-      ...(manifest.secretSlots?.length ? { secretSlots: [...manifest.secretSlots] } : {}),
+  try {
+    await updateExtensionRegistry(paths.extensionsIndexFile, (entries) => {
+      entries.set(manifest.id, {
+        id: manifest.id,
+        relativePath,
+        installedAtUnixMs,
+        ...(request.fileName?.trim() ? { archiveFileName: request.fileName.trim() } : {}),
+        ...(contentHash ? { contentHash } : {}),
+        ...(manifest.secretSlots?.length ? { secretSlots: [...manifest.secretSlots] } : {}),
+      });
     });
-  });
-  invalidateExtensionManifestCache(paths.extensionsDir);
+  } finally {
+    // Invalidate even if registry update fails after the extension directory was replaced on disk.
+    invalidateExtensionManifestCache(paths.extensionsDir);
+  }
 
   const toggleState = await loadToggleState(paths.extensionsStateFile);
   if (manifest.sourceId === BUILT_IN_MARKETPLACE_SOURCE_ID) {
@@ -493,7 +792,7 @@ export async function removeInstalledExtension(
   const paths = resolveExtensionPaths(context);
   await ensureExtensionDirectories(paths);
   const installed = await listInstalledExtensions(context);
-  const target = installed.find((item) => item.id === normalizedId);
+  const target = findInstalledExtensionById(installed, normalizedId);
   if (!target) {
     throw new Error(`Extension not found: ${normalizedId}`);
   }
@@ -510,29 +809,36 @@ export async function removeInstalledExtension(
     }
   }
   await deleteExtensionSecretSlots(context, target.id, [...secretSlots]);
-  await rm(target.directoryPath, { recursive: true, force: true });
-  await updateExtensionRegistry(paths.extensionsIndexFile, (entries) => {
-    entries.delete(normalizedId);
-  });
+  let mutatedDisk = false;
+  try {
+    mutatedDisk = true;
+    await rm(target.directoryPath, { recursive: true, force: true });
+    await updateExtensionRegistry(paths.extensionsIndexFile, (entries) => {
+      entries.delete(normalizedId);
+    });
 
-  const toggleState = await loadToggleState(paths.extensionsStateFile);
-  if (toggleState.enabledOverrides?.[normalizedId] !== undefined) {
-    const enabledOverrides = { ...toggleState.enabledOverrides };
-    delete enabledOverrides[normalizedId];
-    await saveToggleState(paths.extensionsStateFile, { enabledOverrides });
-  }
+    const toggleState = await loadToggleState(paths.extensionsStateFile);
+    if (toggleState.enabledOverrides?.[normalizedId] !== undefined) {
+      const enabledOverrides = { ...toggleState.enabledOverrides };
+      delete enabledOverrides[normalizedId];
+      await saveToggleState(paths.extensionsStateFile, { enabledOverrides });
+    }
 
-  if (target.sourceId === BUILT_IN_MARKETPLACE_SOURCE_ID) {
-    await noteBuiltInExtensionRemoved(context.spiritDataDir, normalizedId);
-  }
+    if (target.sourceId === BUILT_IN_MARKETPLACE_SOURCE_ID) {
+      await noteBuiltInExtensionRemoved(context.spiritDataDir, normalizedId);
+    }
 
-  // Personal entries are a ZIP-import byproduct whose lifecycle is bound to
-  // the install state: uninstalling deletes the registry record along with its
-  // content copy.
-  if (target.sourceId === PERSONAL_MARKETPLACE_SOURCE_ID) {
-    await removePersonalRegistryEntry(context.spiritDataDir, target.manifest.name);
+    // Personal entries are a ZIP-import byproduct whose lifecycle is bound to
+    // the install state: uninstalling deletes the registry record along with its
+    // content copy.
+    if (target.sourceId === PERSONAL_MARKETPLACE_SOURCE_ID) {
+      await removePersonalRegistryEntry(context.spiritDataDir, target.manifest.name);
+    }
+  } finally {
+    if (mutatedDisk) {
+      invalidateExtensionManifestCache(paths.extensionsDir);
+    }
   }
-  invalidateExtensionManifestCache(paths.extensionsDir);
 }
 
 export async function setExtensionEnabled(
@@ -548,7 +854,7 @@ export async function setExtensionEnabled(
   const paths = resolveExtensionPaths(context);
   await ensureExtensionDirectories(paths);
   const installed = await listInstalledExtensions(context);
-  const target = installed.find((item) => item.id === normalizedId);
+  const target = findInstalledExtensionById(installed, normalizedId);
   if (!target) {
     throw new Error(`Extension not found: ${normalizedId}`);
   }
