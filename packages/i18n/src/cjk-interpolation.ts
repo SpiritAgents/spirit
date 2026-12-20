@@ -5,6 +5,30 @@ const INTERPOLATION_PLACEHOLDER_PATTERN = /\{\{-([^{}]+)\}\}|\{\{([^{}]+)\}\}/gu
 
 const wrappedInterpolators = new WeakSet<object>();
 
+/**
+ * Conservative fast UTF-16 code unit scan covering every Unicode Han, Hiragana, and Katakana code
+ * point (`0x2E80..0x9FFF`, `0xF900..0xFAFF`, `0xFF66..0xFF9D`, and high surrogates
+ * `0xD800..0xDBFF` for astral CJK blocks). Excludes ASCII, Latin, Cyrillic, Arabic, and Korean
+ * Hangul (`0xAC00..0xD7AF`) with zero false negatives.
+ */
+function mayContainCjk(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x2e80) {
+      continue;
+    }
+    if (
+      code <= 0x9fff ||
+      (code >= 0xd800 && code <= 0xdbff) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xff66 && code <= 0xff9d)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 type InterpolatorLike = {
   options?: {
     interpolation?: {
@@ -40,6 +64,12 @@ export function installCjkInterpolationSpacing(instance: I18nInstance): void {
     const suffix = interpolator.options?.interpolation?.suffix ?? "}}";
     if (typeof str !== "string" || prefix !== "{{" || suffix !== "}}" || !str.includes("{{")) {
       return rawInterpolate(str, data, lng, options);
+    }
+    if (!mayContainCjk(str)) {
+      const resolved = rawInterpolate(str, data, lng, options);
+      if (!mayContainCjk(resolved)) {
+        return resolved;
+      }
     }
     return interpolateWithCjkSpacing(
       str,
