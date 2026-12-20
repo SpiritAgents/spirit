@@ -2,7 +2,7 @@ use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, sync::OnceLock};
 
 use crate::view::{
     CliUiHookSlot, CliUiHookTokenRole, CliUiHookTokensView, CliUiHookVariant, CliUiHookView,
@@ -22,6 +22,8 @@ pub(in crate::ui) fn clear_active_cli_ui_hooks() {
     ACTIVE_CLI_UI_HOOKS.with(|hooks| hooks.borrow_mut().clear());
 }
 
+static NO_COLOR_ENABLED: OnceLock<bool> = OnceLock::new();
+
 #[cfg(test)]
 thread_local! {
     static NO_COLOR_TEST_OVERRIDE: RefCell<Option<bool>> = const { RefCell::new(None) };
@@ -34,7 +36,8 @@ pub(crate) fn no_color_enabled() -> bool {
     if let Some(override_value) = NO_COLOR_TEST_OVERRIDE.with(|cell| *cell.borrow()) {
         return override_value;
     }
-    std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
+    *NO_COLOR_ENABLED
+        .get_or_init(|| std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()))
 }
 
 #[cfg(test)]
@@ -66,14 +69,17 @@ pub(in crate::ui) fn conversation_body_text_style() -> Style {
     Style::default().fg(Color::Reset)
 }
 
-fn active_cli_ui_hook(slot: CliUiHookSlot) -> Option<CliUiHookView> {
+fn with_active_cli_ui_hook<R>(
+    slot: CliUiHookSlot,
+    f: impl FnOnce(&CliUiHookView) -> R,
+) -> Option<R> {
     ACTIVE_CLI_UI_HOOKS.with(|hooks| {
         hooks
             .borrow()
             .iter()
             .rev()
             .find(|hook| hook.slot == slot)
-            .cloned()
+            .map(f)
     })
 }
 
@@ -132,29 +138,31 @@ fn cli_ui_token_role(
 }
 
 pub(in crate::ui) fn cli_ui_foreground_color(slot: CliUiHookSlot) -> Option<Color> {
-    active_cli_ui_hook(slot)
-        .and_then(|hook| cli_ui_token_role(&hook, |tokens| tokens.foreground))
-        .and_then(cli_ui_token_color)
+    with_active_cli_ui_hook(slot, |hook| {
+        cli_ui_token_role(hook, |tokens| tokens.foreground)
+    })
+    .flatten()
+    .and_then(cli_ui_token_color)
 }
 
 pub(in crate::ui) fn cli_ui_border_color(slot: CliUiHookSlot) -> Option<Color> {
-    active_cli_ui_hook(slot)
-        .and_then(|hook| cli_ui_token_role(&hook, |tokens| tokens.border))
+    with_active_cli_ui_hook(slot, |hook| cli_ui_token_role(hook, |tokens| tokens.border))
+        .flatten()
         .and_then(cli_ui_token_color)
 }
 
 pub(in crate::ui) fn cli_ui_accent_color(slot: CliUiHookSlot) -> Option<Color> {
-    active_cli_ui_hook(slot)
-        .and_then(|hook| cli_ui_token_role(&hook, |tokens| tokens.accent))
+    with_active_cli_ui_hook(slot, |hook| cli_ui_token_role(hook, |tokens| tokens.accent))
+        .flatten()
         .and_then(cli_ui_token_color)
 }
 
 pub(in crate::ui) fn cli_ui_prefix(slot: CliUiHookSlot) -> Option<String> {
-    active_cli_ui_hook(slot).and_then(|hook| hook.prefix)
+    with_active_cli_ui_hook(slot, |hook| hook.prefix.clone()).flatten()
 }
 
 pub(in crate::ui) fn cli_ui_suffix(slot: CliUiHookSlot) -> Option<String> {
-    active_cli_ui_hook(slot).and_then(|hook| hook.suffix)
+    with_active_cli_ui_hook(slot, |hook| hook.suffix.clone()).flatten()
 }
 
 pub(in crate::ui) fn patch_style_foreground(style: Style, color: Option<Color>) -> Style {
@@ -248,4 +256,57 @@ pub(in crate::ui) fn patch_lines_style(
         .into_iter()
         .map(|line| patch_line_style(line, map))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_ui_hook_color_and_affix_lookups_use_last_matching_slot() {
+        set_active_cli_ui_hooks(vec![
+            CliUiHookView {
+                slot: CliUiHookSlot::MessageTool,
+                variant: Some(CliUiHookVariant::Warning),
+                tokens: CliUiHookTokensView::default(),
+                prefix: Some("first".to_string()),
+                suffix: None,
+            },
+            CliUiHookView {
+                slot: CliUiHookSlot::MessageTool,
+                variant: Some(CliUiHookVariant::Accented),
+                tokens: CliUiHookTokensView {
+                    foreground: Some(CliUiHookTokenRole::Success),
+                    border: None,
+                    accent: None,
+                },
+                prefix: Some("second".to_string()),
+                suffix: Some("tail".to_string()),
+            },
+        ]);
+
+        assert_eq!(
+            cli_ui_foreground_color(CliUiHookSlot::MessageTool),
+            Some(Color::Green)
+        );
+        assert_eq!(
+            cli_ui_border_color(CliUiHookSlot::MessageTool),
+            Some(Color::Magenta)
+        );
+        assert_eq!(
+            cli_ui_accent_color(CliUiHookSlot::MessageTool),
+            Some(Color::Magenta)
+        );
+        assert_eq!(
+            cli_ui_prefix(CliUiHookSlot::MessageTool).as_deref(),
+            Some("second")
+        );
+        assert_eq!(
+            cli_ui_suffix(CliUiHookSlot::MessageTool).as_deref(),
+            Some("tail")
+        );
+        assert_eq!(cli_ui_foreground_color(CliUiHookSlot::InputFrame), None);
+
+        clear_active_cli_ui_hooks();
+    }
 }
