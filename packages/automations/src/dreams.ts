@@ -1,14 +1,65 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 export const DREAM_RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
+export const DREAM_LOG_MAX_FILES = 200;
 
 const DREAMS_DIR_NAME = "dreams";
 const DREAM_LOGS_DIR_NAME = "dream-logs";
+const MAX_CACHED_DREAM_FILES = 64;
+const DREAM_LOG_FILE_PATTERN = /^(\d+)-[0-9a-f-]+\.json$/i;
+
+interface CachedDreamFileEntry {
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+  ino: number;
+  file: HostDreamFile;
+}
+
+const dreamFileCache = new Map<string, CachedDreamFileEntry>();
+
+function cloneDreamRecord(record: HostDreamRecord): HostDreamRecord {
+  return {
+    ...record,
+    scope: { ...record.scope },
+    ...(record.tags ? { tags: [...record.tags] } : {}),
+    sourceSessions: record.sourceSessions.map((session) => ({ ...session })),
+  };
+}
+
+function cloneDreamFile(file: HostDreamFile): HostDreamFile {
+  return {
+    version: 2,
+    scope: { ...file.scope },
+    records: file.records.map(cloneDreamRecord),
+    sessionProgress: file.sessionProgress.map((entry) => ({ ...entry })),
+  };
+}
+
+function setCachedDreamFile(filePath: string, entry: CachedDreamFileEntry): void {
+  if (dreamFileCache.has(filePath)) {
+    dreamFileCache.delete(filePath);
+  } else if (dreamFileCache.size >= MAX_CACHED_DREAM_FILES) {
+    const oldestKey = dreamFileCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      dreamFileCache.delete(oldestKey);
+    }
+  }
+  dreamFileCache.set(filePath, entry);
+}
+
+function isNodeErrnoException(error: unknown, code: string): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === code
+  );
+}
 
 export interface HostDreamScope {
   workspaceRoot: string;
@@ -95,6 +146,83 @@ export function dreamLogsDirPath(spiritDataDir: string): string {
   return path.join(spiritDataDir, DREAM_LOGS_DIR_NAME);
 }
 
+export interface PruneDreamLogsOptions {
+  nowUnixMs?: number;
+  retentionMs?: number;
+  maxFiles?: number;
+}
+
+/**
+ * Prunes dream collector run logs in `<spiritDataDir>/dream-logs/` older than `retentionMs`
+ * and caps the total retained matching log count to `maxFiles` (oldest first).
+ * Only regular files matching `${startedAtUnixMs}-${runId}.json` are eligible for removal.
+ */
+export async function pruneDreamLogs(
+  spiritDataDir: string,
+  options: PruneDreamLogsOptions = {},
+): Promise<number> {
+  const logsDir = dreamLogsDirPath(spiritDataDir);
+  let entries;
+  try {
+    entries = await readdir(logsDir, { withFileTypes: true });
+  } catch (error) {
+    if (isNodeErrnoException(error, "ENOENT")) {
+      return 0;
+    }
+    throw error;
+  }
+
+  const nowUnixMs = options.nowUnixMs ?? Date.now();
+  const retentionMs = options.retentionMs ?? DREAM_RETENTION_MS;
+  const maxFiles = Math.max(0, Math.trunc(options.maxFiles ?? DREAM_LOG_MAX_FILES));
+  const cutoffUnixMs = nowUnixMs - retentionMs;
+
+  const toDelete: string[] = [];
+  const retained: Array<{ name: string; timestampUnixMs: number }> = [];
+
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const match = DREAM_LOG_FILE_PATTERN.exec(entry.name);
+    if (!match) {
+      continue;
+    }
+    const timestampUnixMs = Number(match[1]);
+    if (!Number.isFinite(timestampUnixMs)) {
+      continue;
+    }
+    if (timestampUnixMs < cutoffUnixMs) {
+      toDelete.push(entry.name);
+    } else {
+      retained.push({ name: entry.name, timestampUnixMs });
+    }
+  }
+
+  if (retained.length > maxFiles) {
+    retained.sort(
+      (left, right) =>
+        right.timestampUnixMs - left.timestampUnixMs || right.name.localeCompare(left.name),
+    );
+    for (let index = maxFiles; index < retained.length; index += 1) {
+      toDelete.push(retained[index]!.name);
+    }
+  }
+
+  let deletedCount = 0;
+  for (const name of toDelete) {
+    try {
+      await unlink(path.join(logsDir, name));
+      deletedCount += 1;
+    } catch (error) {
+      if (!isNodeErrnoException(error, "ENOENT")) {
+        throw error;
+      }
+    }
+  }
+  return deletedCount;
+}
+
 export function createHostDreamStore(input: {
   spiritDataDir: string;
   scope: HostDreamScope;
@@ -114,18 +242,18 @@ export class HostDreamStore {
 
   async list(options: HostDreamListOptions = {}): Promise<HostDreamRecord[]> {
     const file = await this.loadFile();
+    return filterAndSortRecords(file.records, options);
+  }
+
+  async pruneAndList(
+    options: HostDreamListOptions = {},
+  ): Promise<{ prunedCount: number; records: HostDreamRecord[] }> {
     const now = options.nowUnixMs ?? Date.now();
-    return file.records
-      .filter((record) => {
-        if (!options.includeDeleted && record.status === "deleted") {
-          return false;
-        }
-        if (!options.includeExpired && record.expiresAtUnixMs <= now) {
-          return false;
-        }
-        return true;
-      })
-      .sort((left, right) => right.updatedAtUnixMs - left.updatedAtUnixMs);
+    const { prunedCount, file } = await this.pruneFileIfNeeded(now);
+    return {
+      prunedCount,
+      records: filterAndSortRecords(file.records, { ...options, nowUnixMs: now }),
+    };
   }
 
   async read(id: string): Promise<HostDreamRecord | undefined> {
@@ -227,31 +355,23 @@ export class HostDreamStore {
   }
 
   async pruneExpired(nowUnixMs = Date.now()): Promise<number> {
-    return serializeByPath(this.filePath, async () => {
-      const file = await this.loadFile();
-      const before = file.records.length;
-      const progressBefore = file.sessionProgress.length;
-      file.records = file.records.filter((record) => record.expiresAtUnixMs > nowUnixMs);
-      const progressCutoffUnixMs = nowUnixMs - DREAM_RETENTION_MS;
-      file.sessionProgress = file.sessionProgress.filter((progress) => {
-        const latestUnixMs = Math.max(
-          progress.lastRunAtUnixMs,
-          progress.lastProcessedSavedAtUnixMs,
-        );
-        return latestUnixMs > progressCutoffUnixMs;
-      });
-      if (file.records.length !== before || file.sessionProgress.length !== progressBefore) {
-        await this.saveFile(file);
-      }
-      return before - file.records.length;
-    });
+    const { prunedCount } = await this.pruneFileIfNeeded(nowUnixMs);
+    return prunedCount;
+  }
+
+  async pruneAndListSessionProgress(
+    nowUnixMs = Date.now(),
+  ): Promise<{ prunedCount: number; sessionProgress: HostDreamSessionProgress[] }> {
+    const { prunedCount, file } = await this.pruneFileIfNeeded(nowUnixMs);
+    return {
+      prunedCount,
+      sessionProgress: sortSessionProgress(file.sessionProgress),
+    };
   }
 
   async listSessionProgress(): Promise<HostDreamSessionProgress[]> {
     const file = await this.loadFile();
-    return [...file.sessionProgress].sort(
-      (left, right) => right.lastRunAtUnixMs - left.lastRunAtUnixMs,
-    );
+    return sortSessionProgress(file.sessionProgress);
   }
 
   async readSessionProgress(sessionId: string): Promise<HostDreamSessionProgress | undefined> {
@@ -299,19 +419,75 @@ export class HostDreamStore {
     });
   }
 
+  private async pruneFileIfNeeded(
+    nowUnixMs: number,
+  ): Promise<{ prunedCount: number; file: HostDreamFile }> {
+    const current = await this.loadFile();
+    if (!hasExpiredEntries(current, nowUnixMs)) {
+      return { prunedCount: 0, file: current };
+    }
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const before = file.records.length;
+      const progressBefore = file.sessionProgress.length;
+      file.records = file.records.filter((record) => record.expiresAtUnixMs > nowUnixMs);
+      const progressCutoffUnixMs = nowUnixMs - DREAM_RETENTION_MS;
+      file.sessionProgress = file.sessionProgress.filter((progress) => {
+        const latestUnixMs = Math.max(
+          progress.lastRunAtUnixMs,
+          progress.lastProcessedSavedAtUnixMs,
+        );
+        return latestUnixMs > progressCutoffUnixMs;
+      });
+      if (file.records.length !== before || file.sessionProgress.length !== progressBefore) {
+        await this.saveFile(file);
+      }
+      return { prunedCount: before - file.records.length, file };
+    });
+  }
+
   private async loadFile(): Promise<HostDreamFile> {
-    if (!existsSync(this.filePath)) {
-      return { version: 2, scope: this.scope, records: [], sessionProgress: [] };
+    let stats;
+    try {
+      stats = await stat(this.filePath);
+    } catch (error) {
+      if (isNodeErrnoException(error, "ENOENT")) {
+        dreamFileCache.delete(this.filePath);
+        return { version: 2, scope: this.scope, records: [], sessionProgress: [] };
+      }
+      throw error;
     }
 
-    const raw = await readFile(this.filePath, "utf8");
+    const cached = dreamFileCache.get(this.filePath);
+    if (
+      cached &&
+      cached.mtimeMs === stats.mtimeMs &&
+      cached.ctimeMs === stats.ctimeMs &&
+      cached.size === stats.size &&
+      cached.ino === stats.ino
+    ) {
+      return cloneDreamFile(cached.file);
+    }
+
+    let raw: string;
+    try {
+      raw = await readFile(this.filePath, "utf8");
+    } catch (error) {
+      if (isNodeErrnoException(error, "ENOENT")) {
+        dreamFileCache.delete(this.filePath);
+        return { version: 2, scope: this.scope, records: [], sessionProgress: [] };
+      }
+      throw error;
+    }
+
     let parsed: Partial<HostDreamFile>;
     try {
       parsed = JSON.parse(raw) as Partial<HostDreamFile>;
     } catch {
+      dreamFileCache.delete(this.filePath);
       return { version: 2, scope: this.scope, records: [], sessionProgress: [] };
     }
-    return {
+    const normalized: HostDreamFile = {
       version: 2,
       scope: normalizeDreamScope(parsed.scope ?? this.scope),
       records: Array.isArray(parsed.records)
@@ -323,11 +499,72 @@ export class HostDreamStore {
             .filter((entry): entry is HostDreamSessionProgress => entry !== undefined)
         : [],
     };
+    setCachedDreamFile(this.filePath, {
+      mtimeMs: stats.mtimeMs,
+      ctimeMs: stats.ctimeMs,
+      size: stats.size,
+      ino: stats.ino,
+      file: normalized,
+    });
+    return cloneDreamFile(normalized);
   }
 
   private async saveFile(file: HostDreamFile): Promise<void> {
-    await writeJsonAtomic(this.filePath, file);
+    try {
+      await writeJsonAtomic(this.filePath, file);
+      const stats = await stat(this.filePath);
+      setCachedDreamFile(this.filePath, {
+        mtimeMs: stats.mtimeMs,
+        ctimeMs: stats.ctimeMs,
+        size: stats.size,
+        ino: stats.ino,
+        file: cloneDreamFile(file),
+      });
+    } catch (error) {
+      dreamFileCache.delete(this.filePath);
+      throw error;
+    }
   }
+}
+
+function hasExpiredEntries(file: HostDreamFile, nowUnixMs: number): boolean {
+  for (const record of file.records) {
+    if (record.expiresAtUnixMs <= nowUnixMs) {
+      return true;
+    }
+  }
+  const progressCutoffUnixMs = nowUnixMs - DREAM_RETENTION_MS;
+  for (const progress of file.sessionProgress) {
+    const latestUnixMs = Math.max(progress.lastRunAtUnixMs, progress.lastProcessedSavedAtUnixMs);
+    if (latestUnixMs <= progressCutoffUnixMs) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function filterAndSortRecords(
+  records: readonly HostDreamRecord[],
+  options: HostDreamListOptions,
+): HostDreamRecord[] {
+  const now = options.nowUnixMs ?? Date.now();
+  return records
+    .filter((record) => {
+      if (!options.includeDeleted && record.status === "deleted") {
+        return false;
+      }
+      if (!options.includeExpired && record.expiresAtUnixMs <= now) {
+        return false;
+      }
+      return true;
+    })
+    .sort((left, right) => right.updatedAtUnixMs - left.updatedAtUnixMs);
+}
+
+function sortSessionProgress(
+  sessionProgress: readonly HostDreamSessionProgress[],
+): HostDreamSessionProgress[] {
+  return [...sessionProgress].sort((left, right) => right.lastRunAtUnixMs - left.lastRunAtUnixMs);
 }
 
 function normalizeDreamScope(scope: Partial<HostDreamScope>): HostDreamScope {
