@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHook } from "node:async_hooks";
 import path from "node:path";
 import { test } from "vitest";
 
@@ -596,4 +597,124 @@ test("onDidChange keeps duplicate registrations independent and skips listeners 
   assert.deepEqual(calls, ["shared:1", "first"]);
   unsub2();
   unsubFirst();
+});
+
+test("sync skips redundant work on identical array reference and memoizes resolveIcon until replacement or disable", async () => {
+  const { spiritDataDir, preparedRoot: pkgRoot } = await createExtensionWorkspace();
+  const v1Dir = await writeContributionPackage(path.join(pkgRoot, "v1"), {
+    name: "icon-cache-v1",
+    version: "1.0.0",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Icon Cache", description: "Tests icon caching." },
+        item: { title: "Trigger" },
+      },
+    },
+    contributes: {
+      "cache.triggers": [
+        {
+          id: "t-mono",
+          title: { message: "item.title" },
+          icon: { type: "file", path: "assets/icon.svg", monochrome: true },
+        },
+        {
+          id: "t-color",
+          title: { message: "item.title" },
+          icon: { type: "file", path: "assets/icon.svg" },
+        },
+      ],
+    },
+    files: {
+      "assets/icon.svg":
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+    },
+  });
+  const v2Dir = await writeContributionPackage(path.join(pkgRoot, "v2"), {
+    name: "icon-cache-v1",
+    version: "2.0.0",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Icon Cache", description: "Tests icon caching v2." },
+        item: { title: "Trigger v2" },
+      },
+    },
+    contributes: {
+      "cache.triggers": [
+        {
+          id: "t-mono",
+          title: { message: "item.title" },
+          icon: { type: "file", path: "assets/icon.svg", monochrome: true },
+        },
+      ],
+    },
+    files: {
+      "assets/icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>',
+    },
+  });
+
+  const manager = createHostExtensionManager({ spiritDataDir, locale: "en-US" });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: v1Dir });
+  const listed = await manager.list();
+
+  const store = createHostExtensionContributionPointStore();
+  let changeCalls = 0;
+  store.onDidChange("cache.triggers", () => {
+    changeCalls += 1;
+  });
+
+  store.sync(listed);
+  assert.equal(changeCalls, 1);
+
+  // Same reference hits O(1) fast path; different reference with identical content hits snapshot cache without firing.
+  store.sync(listed);
+  store.sync([...listed]);
+  assert.equal(changeCalls, 1);
+
+  // First resolveIcon reads disk; second call hits memoization cache with zero fs/promises calls.
+  const firstIcon = await store.resolveIcon(
+    "cache.triggers",
+    "test/icon-cache-v1",
+    "assets/icon.svg",
+  );
+  assert.ok(firstIcon);
+  assert.ok(firstIcon.dataUrl.startsWith("data:image/svg+xml;base64,"));
+
+  let fsOpsOnSecondCall = 0;
+  const hook = createHook({
+    init(_id, type) {
+      if (type === "FSREQPROMISE") fsOpsOnSecondCall += 1;
+    },
+  });
+  hook.enable();
+  let secondIcon;
+  try {
+    secondIcon = await store.resolveIcon("cache.triggers", "test/icon-cache-v1", "assets/icon.svg");
+  } finally {
+    hook.disable();
+  }
+  assert.equal(fsOpsOnSecondCall, 0);
+  assert.deepEqual(secondIcon, firstIcon);
+  assert.notEqual(secondIcon, firstIcon);
+
+  // Replacing the extension bumps installedAtUnixMs and invalidates the cached icon.
+  await manager.installPreparedDirectory({
+    preparedDirectoryPath: v2Dir,
+    replaceExisting: true,
+  });
+  store.sync(await manager.list());
+  const replacedIcon = await store.resolveIcon(
+    "cache.triggers",
+    "test/icon-cache-v1",
+    "assets/icon.svg",
+  );
+  assert.ok(replacedIcon);
+  assert.notEqual(replacedIcon.dataUrl, firstIcon.dataUrl);
+
+  // Disabling the extension clears the icon entry.
+  await manager.setEnabled("test/icon-cache-v1", false);
+  store.sync(await manager.list());
+  assert.equal(
+    await store.resolveIcon("cache.triggers", "test/icon-cache-v1", "assets/icon.svg"),
+    undefined,
+  );
 });

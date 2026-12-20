@@ -4,6 +4,7 @@ import type {
   HostExtensionContributionPointRegistryDefinition,
   HostExtensionContributionPointsRegistry,
   HostExtensionDesktopTabIcon,
+  HostExtensionDesktopTabRuntimeIcon,
   HostInstalledExtension,
 } from "./manifest/types.js";
 
@@ -81,6 +82,15 @@ function logWarning(logger: ContributionPointRegistryLogger | undefined, message
   console.warn(message);
 }
 
+const EMPTY_ENTRIES: readonly HostExtensionContributionPointEntry<unknown>[] = Object.freeze([]);
+
+interface ExtensionIconRoot {
+  directoryPath: string;
+  installedAtUnixMs: number;
+}
+
+type ResolvedImageIcon = Extract<HostExtensionDesktopTabRuntimeIcon, { type: "image" }>;
+
 /**
  * In-memory registry of self-registered extension contribution points and
  * enabled contributors' payloads, with deterministic collision handling and
@@ -90,14 +100,29 @@ export function createHostExtensionContributionPointStore(
   logger?: ContributionPointRegistryLogger,
 ): HostExtensionContributionPointStore {
   let initialized = false;
+  let lastSyncedExtensions: readonly HostInstalledExtension[] | undefined;
   let definitions = new Map<string, HostExtensionContributionPointRegistryDefinition>();
-  let extensionDirectories = new Map<string, string>();
+  let extensionIconRoots = new Map<string, ExtensionIconRoot>();
   let entriesByPointId = new Map<string, readonly HostExtensionContributionPointEntry<unknown>[]>();
+  let serializedByPointId = new Map<string, string>();
   let reportedCollisions = new Set<string>();
   let reportedMismatches = new Set<string>();
   const listenersByPointId = new Map<string, Set<ContributionPointListener>>();
+  const iconCache = new Map<
+    string,
+    {
+      extensionId: string;
+      directoryPath: string;
+      installedAtUnixMs: number;
+      icon: ResolvedImageIcon;
+    }
+  >();
 
   function sync(extensions: readonly HostInstalledExtension[]): void {
+    if (initialized && extensions === lastSyncedExtensions) {
+      return;
+    }
+
     const enabled = [...extensions]
       .filter((extension) => extension.enabled)
       .sort((left, right) => left.id.localeCompare(right.id, "en"));
@@ -213,10 +238,13 @@ export function createHostExtensionContributionPointStore(
       listeners: ContributionPointListener[];
       entries: readonly HostExtensionContributionPointEntry<unknown>[];
     }> = [];
+    const nextSerializedByPointId = new Map<string, string>();
     for (const [pointId, listeners] of listenersByPointId) {
-      const previousSerialized = serializeEntriesSnapshot(entriesByPointId.get(pointId));
-      const nextEntries = frozenEntriesByPointId.get(pointId) ?? Object.freeze([]);
+      const previousSerialized =
+        serializedByPointId.get(pointId) ?? serializeEntriesSnapshot(entriesByPointId.get(pointId));
+      const nextEntries = frozenEntriesByPointId.get(pointId) ?? EMPTY_ENTRIES;
       const nextSerialized = serializeEntriesSnapshot(nextEntries);
+      nextSerializedByPointId.set(pointId, nextSerialized);
       if (previousSerialized !== nextSerialized) {
         changedListeners.push({
           pointId,
@@ -226,11 +254,30 @@ export function createHostExtensionContributionPointStore(
       }
     }
 
-    extensionDirectories = new Map(enabled.map((item) => [item.id, item.directoryPath]));
+    const nextExtensionIconRoots = new Map<string, ExtensionIconRoot>(
+      enabled.map((item) => [
+        item.id,
+        { directoryPath: item.directoryPath, installedAtUnixMs: item.installedAtUnixMs },
+      ]),
+    );
+    for (const [cacheKey, cached] of iconCache) {
+      const current = nextExtensionIconRoots.get(cached.extensionId);
+      if (
+        !current ||
+        current.directoryPath !== cached.directoryPath ||
+        current.installedAtUnixMs !== cached.installedAtUnixMs
+      ) {
+        iconCache.delete(cacheKey);
+      }
+    }
+
+    extensionIconRoots = nextExtensionIconRoots;
     definitions = nextDefinitions;
     entriesByPointId = frozenEntriesByPointId;
+    serializedByPointId = nextSerializedByPointId;
     reportedCollisions = nextCollisions;
     reportedMismatches = nextMismatches;
+    lastSyncedExtensions = extensions;
     initialized = true;
 
     for (const change of changedListeners) {
@@ -255,24 +302,45 @@ export function createHostExtensionContributionPointStore(
       return initialized;
     },
     sync,
-    async resolveIcon(pointId, extensionId, path) {
-      const directory = extensionDirectories.get(extensionId);
-      if (!directory) return undefined;
+    async resolveIcon(pointId, extensionId, iconPath) {
+      const root = extensionIconRoots.get(extensionId);
+      if (!root) return undefined;
       // Only top-level icons parsed by the manifest reader are public assets.
       // Never use an arbitrary filename supplied by the caller.
       for (const entry of entriesByPointId.get(pointId) ?? []) {
         if (entry.extensionId !== extensionId) continue;
         const icon = (entry.value as { icon?: HostExtensionDesktopTabIcon }).icon;
-        if (icon?.type !== "file" || icon.path !== path) continue;
-        const resolved = await inlineContributionIcon(icon, directory);
-        return resolved?.type === "image" ? resolved : undefined;
+        if (icon?.type !== "file" || icon.path !== iconPath) continue;
+        const cacheKey = `${extensionId}\0${root.directoryPath}\0${icon.path}\0${root.installedAtUnixMs}\0${icon.monochrome === true ? "1" : "0"}`;
+        const cached = iconCache.get(cacheKey);
+        if (cached) {
+          return { ...cached.icon };
+        }
+        const resolved = await inlineContributionIcon(icon, root.directoryPath);
+        if (resolved?.type !== "image") {
+          return undefined;
+        }
+        const currentRoot = extensionIconRoots.get(extensionId);
+        if (
+          currentRoot &&
+          currentRoot.directoryPath === root.directoryPath &&
+          currentRoot.installedAtUnixMs === root.installedAtUnixMs
+        ) {
+          iconCache.set(cacheKey, {
+            extensionId,
+            directoryPath: root.directoryPath,
+            installedAtUnixMs: root.installedAtUnixMs,
+            icon: resolved,
+          });
+        }
+        return { ...resolved };
       }
       return undefined;
     },
     list<T = unknown>(pointId: string): readonly HostExtensionContributionPointEntry<T>[] {
       const entries = entriesByPointId.get(pointId);
       if (!entries || entries.length === 0) {
-        return Object.freeze([]);
+        return EMPTY_ENTRIES as readonly HostExtensionContributionPointEntry<T>[];
       }
       return Object.freeze(
         entries.map((entry) => cloneEntry(entry as HostExtensionContributionPointEntry<T>)),
