@@ -234,3 +234,86 @@ test("rewind-selected row receives live rewind segments, provider catalog, and a
   expect(latestPropsByRow.get(1)?.rewindSegments).toEqual([]);
   expect(latestPropsByRow.get(1)?.providerCatalog).toBeUndefined();
 });
+
+test("virtual row ref stays stable across streaming deltas and scrollMargin observes only viewport", () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const observedTargets: Element[] = [];
+  const unobservedTargets: Element[] = [];
+  let rowObserveDuringDeltas = 0;
+  let rowUnobserveDuringDeltas = 0;
+  let trackingDeltas = false;
+
+  globalThis.ResizeObserver = class TrackingResizeObserver {
+    observe(target: Element) {
+      observedTargets.push(target);
+      if (trackingDeltas && target.hasAttribute("data-index")) {
+        rowObserveDuringDeltas += 1;
+      }
+    }
+    unobserve(target: Element) {
+      unobservedTargets.push(target);
+      if (trackingDeltas && target.hasAttribute("data-index")) {
+        rowUnobserveDuringDeltas += 1;
+      }
+    }
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    const buildProps = createStableHarness();
+    const history: ConversationMessageSnapshot[] = [
+      { id: 1, role: "user", content: "Question 1", pending: false },
+      { id: 2, role: "assistant", content: "Answer 1", pending: false },
+    ];
+    const tail: ConversationMessageSnapshot = {
+      id: 3,
+      role: "assistant",
+      content: "Streaming",
+      pending: true,
+    };
+
+    const { rerender } = render(
+      <ScrollArea>
+        <ConversationList {...buildProps([...history, tail])} />
+      </ScrollArea>,
+    );
+
+    // scrollMargin ResizeObserver must observe the scroll viewport, never the growing list container.
+    expect(observedTargets.some((el) => el.hasAttribute("data-radix-scroll-area-viewport"))).toBe(
+      true,
+    );
+    expect(
+      observedTargets.some((el) => el.getAttribute("data-spirit-surface") === "conversation-list"),
+    ).toBe(false);
+
+    let dataIndexReadsDuringDeltas = 0;
+    const origGetAttribute = Element.prototype.getAttribute;
+    vi.spyOn(Element.prototype, "getAttribute").mockImplementation(function (
+      this: Element,
+      name: string,
+    ) {
+      if (trackingDeltas && name === "data-index") {
+        dataIndexReadsDuringDeltas += 1;
+      }
+      return origGetAttribute.call(this, name);
+    });
+
+    trackingDeltas = true;
+    for (let delta = 1; delta <= 10; delta += 1) {
+      rerender(
+        <ScrollArea>
+          <ConversationList
+            {...buildProps([...history, { ...tail, content: `Streaming ${delta}` }])}
+          />
+        </ScrollArea>,
+      );
+    }
+    trackingDeltas = false;
+
+    expect(rowObserveDuringDeltas).toBe(0);
+    expect(rowUnobserveDuringDeltas).toBe(0);
+    expect(dataIndexReadsDuringDeltas).toBe(0);
+  } finally {
+    globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
