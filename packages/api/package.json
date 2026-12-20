@@ -5,6 +5,7 @@
   "description": "Shared Workbench protocol contracts",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./types": {
       "types": "./dist/types.d.ts",

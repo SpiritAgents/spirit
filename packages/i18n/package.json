@@ -5,6 +5,10 @@
   "description": "Shared Spirit localization resources and host runtime",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "./dist/host.js",
+    "./src/host.ts"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

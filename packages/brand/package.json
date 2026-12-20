@@ -5,6 +5,7 @@
   "description": "Spirit mark, product logos and Apple app icon",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "main": "src/index.js",
   "types": "./index.d.ts",
   "scripts": {

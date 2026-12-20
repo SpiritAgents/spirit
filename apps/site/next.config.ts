@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
     ],
   },
   transpilePackages: ["@spiritagent/ui", "@spiritagent/icons"],
+  experimental: {
+    optimizePackageImports: ["@spiritagent/icons", "@spiritagent/ui"],
+  },
   async rewrites() {
     return [
       {
