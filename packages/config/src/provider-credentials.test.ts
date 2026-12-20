@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { beforeEach, test, vi } from "vitest";
 
+import { invalidateKeyringPasswordCache } from "./keyring-secret.js";
 import type { ProviderCredentialChannel } from "./provider-config.js";
 import {
   deleteAllProviderInstanceCredentialsLocked,
@@ -42,6 +43,7 @@ vi.mock("@napi-rs/keyring", () => ({
 
 beforeEach(() => {
   entries.clear();
+  invalidateKeyringPasswordCache();
 });
 
 test("blank or missing credential sources fall through in priority order", () => {
@@ -113,6 +115,59 @@ test("credential updates serialize read-modify-write across processes", async ()
       ]);
     await Promise.all([runWorker(), runWorker()]);
     assert.equal(await readFile(storeFile, "utf8"), "24");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("custom keyring store overrides remain isolated from the default keyring cache", () => {
+  entries.set(`${PROVIDER_KEYRING_SERVICE}\0provider::iso::apiKey`, "default-secret");
+  assert.equal(resolveProviderCredentialSlot("iso", "apiKey"), "default-secret");
+
+  const customMapA = new Map<string, string>([
+    [`${PROVIDER_KEYRING_SERVICE}\0provider::iso::apiKey`, "custom-a"],
+  ]);
+  const customMapB = new Map<string, string>([
+    [`${PROVIDER_KEYRING_SERVICE}\0provider::iso::apiKey`, "custom-b"],
+  ]);
+  const makeStore = (map: Map<string, string>) => ({
+    getPassword: (service: string, account: string) => map.get(`${service}\0${account}`),
+    setPassword: (service: string, account: string, value: string) => {
+      map.set(`${service}\0${account}`, value);
+    },
+    deletePassword: (service: string, account: string) => {
+      map.delete(`${service}\0${account}`);
+    },
+  });
+
+  assert.equal(
+    resolveProviderCredentialSlot("iso", "apiKey", undefined, { store: makeStore(customMapA) }),
+    "custom-a",
+  );
+  assert.equal(
+    resolveProviderCredentialSlot("iso", "apiKey", undefined, { store: makeStore(customMapB) }),
+    "custom-b",
+  );
+  // Default store cache was not polluted by custom stores.
+  assert.equal(resolveProviderCredentialSlot("iso", "apiKey"), "default-secret");
+});
+
+test("updateProviderCredentialSlotLocked bypasses stale cached reads under the lock", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-prov-cred-cache-"));
+  try {
+    const key = `${PROVIDER_KEYRING_SERVICE}\0provider::demo::oauth`;
+    entries.set(key, "v1");
+    assert.equal(resolveProviderCredentialSlot("demo", "oauth"), "v1");
+
+    // Simulate another process updating the OS keyring while v1 is still cached in this process.
+    entries.set(key, "v2-from-peer");
+
+    const updated = await updateProviderCredentialSlotLocked(dir, "demo", "oauth", (current) => {
+      assert.equal(current, "v2-from-peer");
+      return `${current}+local`;
+    });
+    assert.equal(updated, "v2-from-peer+local");
+    assert.equal(resolveProviderCredentialSlot("demo", "oauth"), "v2-from-peer+local");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

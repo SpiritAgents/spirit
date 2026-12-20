@@ -1,9 +1,9 @@
 import { Entry } from "@napi-rs/keyring";
 
 import {
-  addSharedMacKeychainPassword,
   deleteSharedMacKeychainPassword,
   getSharedMacKeychainPassword,
+  setSharedMacKeychainPassword,
   sharedMacKeychainAccessGroup,
 } from "./macos-keychain.js";
 
@@ -17,8 +17,74 @@ export const KEYRING_MAX_CHUNK_UTF16_BYTES = 2500;
 
 export const KEYRING_SHARD_MARKER = "__spirit_keyring_sharded_v1__:";
 
-function utf16LeByteLength(value: string): number {
-  return Buffer.byteLength(value, "utf16le");
+/** Short read-cache TTL to absorb hot bursts while limiting cross-process staleness. */
+export const KEYRING_CACHE_TTL_MS = 2_000;
+
+const KEYRING_CACHE_MAX_ENTRIES = 256;
+
+interface KeyringCacheEntry {
+  value: string | undefined;
+  expiresAt: number;
+}
+
+const keyringReadCache = new Map<string, KeyringCacheEntry>();
+
+function keyringCacheKey(service: string, account: string): string {
+  return `${usesSharedAccessGroup(service) ? "1" : "0"}\0${service}\0${account}`;
+}
+
+function getCachedKeyringEntry(key: string, now: number): KeyringCacheEntry | undefined {
+  const entry = keyringReadCache.get(key);
+  if (!entry) {
+    return undefined;
+  }
+  if (entry.expiresAt <= now) {
+    keyringReadCache.delete(key);
+    return undefined;
+  }
+  // Refresh LRU order.
+  keyringReadCache.delete(key);
+  keyringReadCache.set(key, entry);
+  return entry;
+}
+
+function setCachedKeyringEntry(key: string, value: string | undefined, now: number): void {
+  keyringReadCache.delete(key);
+  if (keyringReadCache.size >= KEYRING_CACHE_MAX_ENTRIES) {
+    const oldest = keyringReadCache.keys().next().value;
+    if (oldest !== undefined) {
+      keyringReadCache.delete(oldest);
+    }
+  }
+  keyringReadCache.set(key, {
+    value,
+    expiresAt: now + KEYRING_CACHE_TTL_MS,
+  });
+}
+
+/**
+ * Invalidates cached keyring reads in this process.
+ * - With no arguments: clears the entire cache.
+ * - With `service` only: clears all entries for that service.
+ * - With `service` and `account`: clears that specific entry across access-group modes.
+ */
+export function invalidateKeyringPasswordCache(service?: string, account?: string): void {
+  if (service === undefined) {
+    keyringReadCache.clear();
+    return;
+  }
+  if (account !== undefined) {
+    keyringReadCache.delete(`0\0${service}\0${account}`);
+    keyringReadCache.delete(`1\0${service}\0${account}`);
+    return;
+  }
+  const prefix0 = `0\0${service}\0`;
+  const prefix1 = `1\0${service}\0`;
+  for (const key of keyringReadCache.keys()) {
+    if (key.startsWith(prefix0) || key.startsWith(prefix1)) {
+      keyringReadCache.delete(key);
+    }
+  }
 }
 
 export function shardKeyringAccount(baseAccount: string, index: number): string {
@@ -29,20 +95,16 @@ export function splitKeyringPassword(
   password: string,
   maxUtf16Bytes = KEYRING_MAX_CHUNK_UTF16_BYTES,
 ): string[] {
-  if (utf16LeByteLength(password) <= maxUtf16Bytes) {
+  // JS strings are UTF-16 code unit sequences, so UTF-16LE byte length is identically length * 2.
+  if (password.length * 2 <= maxUtf16Bytes) {
     return [password];
   }
 
+  const maxCodeUnits = Math.max(1, Math.floor(maxUtf16Bytes / 2));
   const chunks: string[] = [];
   let offset = 0;
   while (offset < password.length) {
-    let end = offset + 1;
-    while (
-      end < password.length &&
-      utf16LeByteLength(password.slice(offset, end + 1)) <= maxUtf16Bytes
-    ) {
-      end += 1;
-    }
+    let end = Math.min(password.length, offset + maxCodeUnits);
     // Never split inside a surrogate pair: a lone surrogate is replaced with U+FFFD when
     // written to the keyring, so reassembly would not match the original. Leave the whole pair for the next shard.
     if (
@@ -100,7 +162,7 @@ function readKeyringEntry(service: string, account: string): string | undefined 
 
 function writeKeyringEntry(service: string, account: string, password: string): void {
   if (usesSharedAccessGroup(service)) {
-    addSharedMacKeychainPassword(service, account, password);
+    setSharedMacKeychainPassword(service, account, password);
     return;
   }
   new Entry(service, account).setPassword(password);
@@ -114,14 +176,33 @@ function deleteKeyringEntry(service: string, account: string): void {
   new Entry(service, account).deletePassword();
 }
 
+function deleteShardRange(service: string, account: string, start: number, end: number): void {
+  for (let index = start; index < end; index += 1) {
+    try {
+      deleteKeyringEntry(service, shardKeyringAccount(account, index));
+    } catch {
+      /* ignore when there are no entries */
+    }
+  }
+}
+
+/**
+ * Reads a secret directly from the OS keyring without returning a stale cached entry, while
+ * refreshing the in-process read cache with the authoritative result. Safe for transactional
+ * read-modify-write callers holding an external lock (e.g. `withExtensionSecretLock`).
+ */
 export function getKeyringPassword(service: string, account: string): string | undefined {
+  const key = keyringCacheKey(service, account);
+  const now = Date.now();
   const primary = readKeyringEntry(service, account);
   if (primary === undefined) {
+    setCachedKeyringEntry(key, undefined, now);
     return undefined;
   }
 
   const shardCount = parseShardedKeyringPrimary(primary);
   if (shardCount === undefined) {
+    setCachedKeyringEntry(key, primary, now);
     return primary;
   }
 
@@ -129,46 +210,92 @@ export function getKeyringPassword(service: string, account: string): string | u
   for (let index = 0; index < shardCount; index += 1) {
     const shard = readKeyringEntry(service, shardKeyringAccount(account, index));
     if (shard === undefined) {
+      // Do not cache an incomplete/corrupt sharded read.
+      invalidateKeyringPasswordCache(service, account);
       return undefined;
     }
     joined += shard;
   }
+  setCachedKeyringEntry(key, joined, now);
   return joined;
 }
 
+/**
+ * Reads a secret through the bounded short-TTL in-process cache (including negative hits) for
+ * hot non-transactional read paths. Transactional read-modify-write callers should use
+ * {@link getKeyringPassword} directly under their lock.
+ */
+export function getCachedKeyringPassword(service: string, account: string): string | undefined {
+  const key = keyringCacheKey(service, account);
+  const cached = getCachedKeyringEntry(key, Date.now());
+  if (cached !== undefined) {
+    return cached.value;
+  }
+  return getKeyringPassword(service, account);
+}
+
 export function setKeyringPassword(service: string, account: string, password: string): void {
-  deleteKeyringPassword(service, account);
+  const key = keyringCacheKey(service, account);
+  // Always read the authoritative primary entry directly from the OS keyring on writes so a
+  // stale in-process read cache can never skip shard cleanup or corrupt cross-process updates.
+  const primary = readKeyringEntry(service, account);
+  const prevShardCount = primary ? parseShardedKeyringPrimary(primary) : undefined;
 
   const chunks = splitKeyringPassword(password);
-  if (chunks.length === 1) {
-    writeKeyringEntry(service, account, chunks[0]!);
-    return;
-  }
+  try {
+    if (chunks.length === 1) {
+      writeKeyringEntry(service, account, chunks[0]!);
+      if (prevShardCount !== undefined) {
+        deleteShardRange(service, account, 0, prevShardCount);
+      }
+      setCachedKeyringEntry(key, password, Date.now());
+      return;
+    }
 
-  // Write shards before the primary marker so a crash cannot leave primary pointing at a missing shard.
-  for (let index = 0; index < chunks.length; index += 1) {
-    writeKeyringEntry(service, shardKeyringAccount(account, index), chunks[index]!);
+    // When replacing an existing sharded entry with another sharded entry, remove the old
+    // primary marker first so a partial shard write failure or unlocked concurrent reader
+    // fails closed (undefined) instead of stitching old and new shards together.
+    if (prevShardCount !== undefined) {
+      try {
+        deleteKeyringEntry(service, account);
+      } catch {
+        /* ignore when there is no primary entry */
+      }
+    }
+
+    // Write shards before the primary marker so a crash cannot leave primary pointing at a missing shard.
+    for (let index = 0; index < chunks.length; index += 1) {
+      writeKeyringEntry(service, shardKeyringAccount(account, index), chunks[index]!);
+    }
+    writeKeyringEntry(service, account, buildShardedKeyringPrimary(chunks.length));
+    if (prevShardCount !== undefined && prevShardCount > chunks.length) {
+      deleteShardRange(service, account, chunks.length, prevShardCount);
+    }
+    setCachedKeyringEntry(key, password, Date.now());
+  } catch (error) {
+    invalidateKeyringPasswordCache(service, account);
+    throw error;
   }
-  writeKeyringEntry(service, account, buildShardedKeyringPrimary(chunks.length));
 }
 
 export function deleteKeyringPassword(service: string, account: string): void {
-  const primary = readKeyringEntry(service, account);
-  const shardCount = primary ? parseShardedKeyringPrimary(primary) : undefined;
-
-  if (shardCount !== undefined) {
-    for (let index = 0; index < shardCount; index += 1) {
-      try {
-        deleteKeyringEntry(service, shardKeyringAccount(account, index));
-      } catch {
-        /* ignore when there are no entries */
-      }
-    }
-  }
-
+  const key = keyringCacheKey(service, account);
   try {
-    deleteKeyringEntry(service, account);
-  } catch {
-    /* ignore when there are no entries */
+    const primary = readKeyringEntry(service, account);
+    const shardCount = primary ? parseShardedKeyringPrimary(primary) : undefined;
+
+    if (shardCount !== undefined) {
+      deleteShardRange(service, account, 0, shardCount);
+    }
+
+    try {
+      deleteKeyringEntry(service, account);
+    } catch {
+      /* ignore when there are no entries */
+    }
+    setCachedKeyringEntry(key, undefined, Date.now());
+  } catch (error) {
+    invalidateKeyringPasswordCache(service, account);
+    throw error;
   }
 }
