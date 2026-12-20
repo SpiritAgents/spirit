@@ -44,9 +44,13 @@ export async function loadTaskFiles(input: LoadTaskFilesInput): Promise<LoadedTa
       sourceKind: "vscode-compat",
     });
   }
+  const loadedEntries = await Promise.all(
+    candidates.map((candidate) => readTaskFile(candidate.path, candidate.sourceKind)),
+  );
   const files: LoadedTaskFile[] = [];
-  for (const candidate of candidates) {
-    const loaded = await readTaskFile(candidate.path, candidate.sourceKind);
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i]!;
+    const loaded = loadedEntries[i];
     if (loaded === undefined || !matchesTaskFileVersion(candidate.sourceKind, loaded.json)) {
       continue;
     }
@@ -74,86 +78,120 @@ async function readTaskFile(
   }
 }
 
-function jsoncToJson(raw: string): string {
-  return stripTrailingCommas(stripComments(raw));
-}
-
-function stripComments(raw: string): string {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
-    if (inString) {
-      out += ch;
-      if (ch === "\\") {
-        i += 1;
-        if (i < raw.length) {
-          out += raw[i]!;
-        }
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ch;
-      continue;
-    }
-    if (ch === "/" && raw[i + 1] === "/") {
-      while (i < raw.length && raw[i] !== "\n") {
-        i += 1;
-      }
-      if (i < raw.length) {
-        out += "\n";
-      }
-      continue;
-    }
-    if (ch === "/" && raw[i + 1] === "*") {
-      i += 2;
-      while (i < raw.length && !(raw[i] === "*" && raw[i + 1] === "/")) {
-        i += 1;
-      }
-      i += 1;
-      continue;
-    }
-    out += ch;
+function isJsonWhitespaceCode(raw: string, index: number): boolean {
+  const code = raw.charCodeAt(index);
+  if (code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12) {
+    return true;
   }
-  return out;
+  return code > 127 && /\s/u.test(raw[index]!);
 }
 
-function stripTrailingCommas(raw: string): string {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
-    if (inString) {
-      out += ch;
-      if (ch === "\\") {
-        i += 1;
-        if (i < raw.length) {
-          out += raw[i]!;
+/** Returns the first non-whitespace, non-comment character starting at `startIndex`. */
+function nextNonTriviaChar(raw: string, startIndex: number): string | undefined {
+  let j = startIndex;
+  const len = raw.length;
+  while (j < len) {
+    if (isJsonWhitespaceCode(raw, j)) {
+      j += 1;
+      continue;
+    }
+    const ch = raw[j]!;
+    if (ch === "/") {
+      const next = raw[j + 1];
+      if (next === "/") {
+        j += 2;
+        while (j < len && raw[j] !== "\n") {
+          j += 1;
         }
-      } else if (ch === '"') {
-        inString = false;
+        continue;
       }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ch;
-      continue;
-    }
-    if (ch === ",") {
-      let j = i + 1;
-      while (j < raw.length && /\s/.test(raw[j]!)) {
-        j += 1;
-      }
-      if (raw[j] === "}" || raw[j] === "]") {
+      if (next === "*") {
+        j += 2;
+        while (j < len && !(raw[j] === "*" && raw[j + 1] === "/")) {
+          j += 1;
+        }
+        j = j + 1 < len ? j + 2 : len;
         continue;
       }
     }
-    out += ch;
+    return ch;
   }
-  return out;
+  return undefined;
+}
+
+/** Single-pass span-slicing JSONC stripper (removes line/block comments and trailing commas). */
+function jsoncToJson(raw: string): string {
+  const len = raw.length;
+  const chunks: string[] = [];
+  let sliceStart = 0;
+
+  for (let i = 0; i < len; i += 1) {
+    const ch = raw[i]!;
+    if (ch === '"') {
+      i += 1;
+      while (i < len) {
+        const sCh = raw[i]!;
+        if (sCh === "\\") {
+          i += 2;
+          continue;
+        }
+        if (sCh === '"') {
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "/") {
+      const next = raw[i + 1];
+      if (next === "/") {
+        if (i > sliceStart) {
+          chunks.push(raw.slice(sliceStart, i));
+        }
+        i += 2;
+        while (i < len && raw[i] !== "\n") {
+          i += 1;
+        }
+        // Keep the trailing newline (if present) as the start of the next span.
+        sliceStart = i < len ? i : len;
+        continue;
+      }
+      if (next === "*") {
+        if (i > sliceStart) {
+          chunks.push(raw.slice(sliceStart, i));
+        }
+        i += 2;
+        while (i < len && !(raw[i] === "*" && raw[i + 1] === "/")) {
+          i += 1;
+        }
+        if (i + 1 < len) {
+          i += 1;
+          sliceStart = i + 1;
+        } else {
+          sliceStart = len;
+          break;
+        }
+        continue;
+      }
+    }
+
+    if (ch === ",") {
+      const nextToken = nextNonTriviaChar(raw, i + 1);
+      if (nextToken === "}" || nextToken === "]") {
+        if (i > sliceStart) {
+          chunks.push(raw.slice(sliceStart, i));
+        }
+        sliceStart = i + 1;
+      }
+    }
+  }
+
+  if (chunks.length === 0 && sliceStart === 0) {
+    return raw;
+  }
+  if (sliceStart < len) {
+    chunks.push(raw.slice(sliceStart));
+  }
+  return chunks.join("");
 }

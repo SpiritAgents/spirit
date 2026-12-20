@@ -84,27 +84,17 @@ export function resolveWorkspaceTasks(
       hideTask(entry, rule);
     }
   }
+  const cyclicLabels = findCyclicTaskLabels(deduped, byLabel);
   for (const entry of deduped) {
-    if (!hiddenRules.has(entry.key) && isOnDependencyCycle(entry, byLabel)) {
+    if (!hiddenRules.has(entry.key) && cyclicLabels.has(entry.task.label)) {
       hideTask(entry, "cyclicDependency");
     }
   }
   // Transitive hiding propagates: a task depending on a hidden or unknown label is hidden too.
-  let propagated = true;
-  while (propagated) {
-    propagated = false;
-    for (const entry of deduped) {
-      if (hiddenRules.has(entry.key)) {
-        continue;
-      }
-      const hasHiddenDependency = entry.task.dependsOn.labels.some((label) => {
-        const target = byLabel.get(label);
-        return target === undefined || hiddenRules.has(target.key);
-      });
-      if (hasHiddenDependency) {
-        hideTask(entry, "transitiveHiddenDependency");
-        propagated = true;
-      }
+  const transitivelyHidden = collectTransitivelyHiddenKeys(deduped, byLabel, hiddenRules);
+  for (const entry of deduped) {
+    if (transitivelyHidden.has(entry.key)) {
+      hideTask(entry, "transitiveHiddenDependency");
     }
   }
 
@@ -160,24 +150,160 @@ function firstPerTaskRule(
   return undefined;
 }
 
-function isOnDependencyCycle(start: NamespaceEntry, byLabel: Map<string, NamespaceEntry>): boolean {
-  const visited = new Set<string>();
-  const pending = [...start.task.dependsOn.labels];
-  while (pending.length > 0) {
-    const label = pending.pop()!;
-    if (label === start.task.label) {
-      return true;
-    }
-    if (visited.has(label)) {
+/**
+ * Identifies every task label that lies on at least one directed dependency cycle (SCC size >= 2
+ * or self-loop) in O(V + E) time using iterative Tarjan's SCC algorithm.
+ */
+function findCyclicTaskLabels(
+  entries: readonly NamespaceEntry[],
+  byLabel: Map<string, NamespaceEntry>,
+): Set<string> {
+  const cyclic = new Set<string>();
+  const indexByLabel = new Map<string, number>();
+  const lowLinkByLabel = new Map<string, number>();
+  const onStack = new Set<string>();
+  const tarjanStack: string[] = [];
+  let nextIndex = 0;
+
+  interface DfsFrame {
+    label: string;
+    deps: readonly string[];
+    depCursor: number;
+  }
+
+  for (const rootEntry of entries) {
+    const rootLabel = rootEntry.task.label;
+    if (indexByLabel.has(rootLabel)) {
       continue;
     }
-    visited.add(label);
-    const target = byLabel.get(label);
-    if (target !== undefined) {
-      pending.push(...target.task.dependsOn.labels);
+
+    const callStack: DfsFrame[] = [
+      { label: rootLabel, deps: rootEntry.task.dependsOn.labels, depCursor: 0 },
+    ];
+    indexByLabel.set(rootLabel, nextIndex);
+    lowLinkByLabel.set(rootLabel, nextIndex);
+    nextIndex += 1;
+    tarjanStack.push(rootLabel);
+    onStack.add(rootLabel);
+
+    while (callStack.length > 0) {
+      const frame = callStack[callStack.length - 1]!;
+      if (frame.depCursor < frame.deps.length) {
+        const depLabel = frame.deps[frame.depCursor]!;
+        frame.depCursor += 1;
+
+        if (depLabel === frame.label) {
+          cyclic.add(frame.label);
+          continue;
+        }
+        const depEntry = byLabel.get(depLabel);
+        if (depEntry === undefined) {
+          continue;
+        }
+        const depIndex = indexByLabel.get(depLabel);
+        if (depIndex === undefined) {
+          indexByLabel.set(depLabel, nextIndex);
+          lowLinkByLabel.set(depLabel, nextIndex);
+          nextIndex += 1;
+          tarjanStack.push(depLabel);
+          onStack.add(depLabel);
+          callStack.push({
+            label: depLabel,
+            deps: depEntry.task.dependsOn.labels,
+            depCursor: 0,
+          });
+        } else if (onStack.has(depLabel)) {
+          const currentLow = lowLinkByLabel.get(frame.label)!;
+          if (depIndex < currentLow) {
+            lowLinkByLabel.set(frame.label, depIndex);
+          }
+        }
+        continue;
+      }
+
+      callStack.pop();
+      const finishedLow = lowLinkByLabel.get(frame.label)!;
+      const finishedIndex = indexByLabel.get(frame.label)!;
+
+      if (callStack.length > 0) {
+        const parent = callStack[callStack.length - 1]!;
+        const parentLow = lowLinkByLabel.get(parent.label)!;
+        if (finishedLow < parentLow) {
+          lowLinkByLabel.set(parent.label, finishedLow);
+        }
+      }
+
+      if (finishedLow === finishedIndex) {
+        const component: string[] = [];
+        while (tarjanStack.length > 0) {
+          const member = tarjanStack.pop()!;
+          onStack.delete(member);
+          component.push(member);
+          if (member === frame.label) {
+            break;
+          }
+        }
+        if (component.length > 1) {
+          for (const member of component) {
+            cyclic.add(member);
+          }
+        }
+      }
     }
   }
-  return false;
+
+  return cyclic;
+}
+
+/** Collects all unhidden task keys that transitively depend on an unknown or hidden task in O(V + E). */
+function collectTransitivelyHiddenKeys(
+  entries: readonly NamespaceEntry[],
+  byLabel: Map<string, NamespaceEntry>,
+  hiddenRules: Map<string, TaskHiddenRule>,
+): Set<string> {
+  const dependentsByLabel = new Map<string, NamespaceEntry[]>();
+  const transitivelyHidden = new Set<string>();
+  const queue: NamespaceEntry[] = [];
+
+  for (const entry of entries) {
+    if (hiddenRules.has(entry.key)) {
+      continue;
+    }
+    let directlyHidden = false;
+    for (const label of entry.task.dependsOn.labels) {
+      const target = byLabel.get(label);
+      if (target === undefined || hiddenRules.has(target.key)) {
+        directlyHidden = true;
+      } else {
+        let dependents = dependentsByLabel.get(label);
+        if (dependents === undefined) {
+          dependents = [];
+          dependentsByLabel.set(label, dependents);
+        }
+        dependents.push(entry);
+      }
+    }
+    if (directlyHidden) {
+      transitivelyHidden.add(entry.key);
+      queue.push(entry);
+    }
+  }
+
+  for (let cursor = 0; cursor < queue.length; cursor += 1) {
+    const current = queue[cursor]!;
+    const dependents = dependentsByLabel.get(current.task.label);
+    if (dependents === undefined) {
+      continue;
+    }
+    for (const dependent of dependents) {
+      if (!transitivelyHidden.has(dependent.key)) {
+        transitivelyHidden.add(dependent.key);
+        queue.push(dependent);
+      }
+    }
+  }
+
+  return transitivelyHidden;
 }
 
 function buildResolvedTask(entry: NamespaceEntry, context: TaskVariableContext): ResolvedTask {
