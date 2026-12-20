@@ -23,38 +23,90 @@ const WINDOWS_MACHINE_ENV_REGISTRY_PATH =
 
 export type EnvLookupStore = Map<string, string>;
 
-/** Builds process + persisted Windows environment lookup tables with per-instance registry caching. */
+export interface EnvSnapshot {
+  lookup: EnvLookupStore;
+  inheritedEnv: Readonly<Record<string, string>>;
+  version: number;
+}
+
+const cachedInheritedEnvByLookup = new WeakMap<EnvLookupStore, Readonly<Record<string, string>>>();
+
+/** Builds process + persisted Windows environment lookup tables with per-instance snapshot caching. */
 export class McpEnvResolver {
   private windowsEnvLookupPromise: Promise<EnvLookupStore> | undefined;
+  private cachedSnapshot:
+    | {
+        processEnv: Map<string, string>;
+        lookup: EnvLookupStore;
+        inheritedEnv: Record<string, string>;
+        version: number;
+      }
+    | undefined;
+  private nextVersion = 1;
 
-  async buildEnvLookupStore(): Promise<EnvLookupStore> {
+  async getEnvSnapshot(): Promise<EnvSnapshot> {
+    if (this.cachedSnapshot && this.processEnvMatches(this.cachedSnapshot.processEnv)) {
+      return {
+        lookup: this.cachedSnapshot.lookup,
+        inheritedEnv: this.cachedSnapshot.inheritedEnv,
+        version: this.cachedSnapshot.version,
+      };
+    }
+
+    const processEnv = new Map<string, string>();
     const lookup = new Map<string, string>();
+    const inheritedEnv: Record<string, string> = {};
     const processKeys = new Set<string>();
 
-    for (const [key, value] of Object.entries(process.env)) {
+    for (const key in process.env) {
+      const value = process.env[key];
       if (typeof value !== "string") {
         continue;
       }
 
+      processEnv.set(key, value);
+      inheritedEnv[key] = value;
       const normalized = normalizeEnvKey(key);
       processKeys.add(normalized);
       lookup.set(normalized, value);
     }
 
-    if (!isWindowsPlatform()) {
-      return lookup;
+    if (isWindowsPlatform()) {
+      const persisted = await this.loadWindowsEnvLookupStore();
+      for (const [key, value] of persisted) {
+        if (processKeys.has(key)) {
+          continue;
+        }
+
+        lookup.set(key, value);
+        inheritedEnv[key] = value;
+      }
     }
 
-    const persisted = await this.loadWindowsEnvLookupStore();
-    for (const [key, value] of persisted) {
-      if (processKeys.has(key)) {
+    const version = this.nextVersion;
+    this.nextVersion += 1;
+    cachedInheritedEnvByLookup.set(lookup, inheritedEnv);
+    this.cachedSnapshot = { processEnv, lookup, inheritedEnv, version };
+    return { lookup, inheritedEnv, version };
+  }
+
+  async buildEnvLookupStore(): Promise<EnvLookupStore> {
+    return (await this.getEnvSnapshot()).lookup;
+  }
+
+  private processEnvMatches(previous: Map<string, string>): boolean {
+    let count = 0;
+    for (const key in process.env) {
+      const value = process.env[key];
+      if (typeof value !== "string") {
         continue;
       }
-
-      lookup.set(key, value);
+      if (previous.get(key) !== value) {
+        return false;
+      }
+      count += 1;
     }
-
-    return lookup;
+    return count === previous.size;
   }
 
   private async loadWindowsEnvLookupStore(): Promise<EnvLookupStore> {
@@ -109,7 +161,8 @@ export async function resolveRuntimeTransportConfig(
 ): Promise<ResolvedMcpTransportConfig> {
   switch (transport.type) {
     case "stdio": {
-      const inheritedEnv = inheritedProcessEnvironment(lookup);
+      const inheritedEnv =
+        cachedInheritedEnvByLookup.get(lookup) ?? inheritedProcessEnvironment(lookup);
       const resolvedOverrides = resolveEnvRecord(transport.env, (name) =>
         lookupEnvValue(lookup, name),
       );
@@ -185,20 +238,19 @@ export async function resolveStdioArgsAgainstCwd(
   args: string[],
   cwd: string | undefined,
 ): Promise<string[]> {
-  if (!cwd) {
+  if (!cwd || args.length === 0) {
     return args;
   }
 
-  const resolved: string[] = [];
-  for (const arg of args) {
-    if (!arg || arg.startsWith("-") || isAbsolute(arg)) {
-      resolved.push(arg);
-      continue;
-    }
-    const candidate = join(cwd, arg);
-    resolved.push((await pathExists(candidate)) ? candidate : arg);
-  }
-  return resolved;
+  return Promise.all(
+    args.map(async (arg) => {
+      if (!arg || arg.startsWith("-") || isAbsolute(arg)) {
+        return arg;
+      }
+      const candidate = join(cwd, arg);
+      return (await pathExists(candidate)) ? candidate : arg;
+    }),
+  );
 }
 
 export function inheritedProcessEnvironment(lookup: EnvLookupStore): Record<string, string> {

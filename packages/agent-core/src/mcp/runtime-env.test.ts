@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveMcpLogger } from "./logger.js";
 import {
+  McpEnvResolver,
   parseWindowsRegistryEnvironment,
   resolveRuntimeTransportConfig,
   resolveStdioArgsAgainstCwd,
@@ -80,6 +81,30 @@ describe("runtime-env", () => {
       });
     } finally {
       rmSync(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("caches env snapshots across unchanged reads and invalidates when process.env changes", async () => {
+    const resolver = new McpEnvResolver();
+    const envKey = "SPIRIT_MCP_ENV_CACHE_TEST_VAR";
+    const previous = process.env[envKey];
+    try {
+      delete process.env[envKey];
+      const first = await resolver.getEnvSnapshot();
+      const second = await resolver.getEnvSnapshot();
+      assert.equal(second.version, first.version);
+      assert.equal(second.lookup, first.lookup);
+
+      process.env[envKey] = "v1";
+      const third = await resolver.getEnvSnapshot();
+      assert.notEqual(third.version, first.version);
+      assert.equal(third.inheritedEnv[envKey], "v1");
+    } finally {
+      if (previous === undefined) {
+        delete process.env[envKey];
+      } else {
+        process.env[envKey] = previous;
+      }
     }
   });
 });
