@@ -8,10 +8,22 @@ import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepal
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { getLocaleDirection, type AppLocale } from "@/i18n/config";
+import type { JsonMessages } from "@/i18n/hydrate";
 import { LocaleProvider } from "@/i18n/provider";
+import type { DesktopFallbackMessages } from "@/lib/desktop-i18n-map";
 import { clearDemoWindowLayoutPrefs } from "@/lib/layout-prefs";
 
-export function AppProviders({ locale, children }: { locale: AppLocale; children: ReactNode }) {
+export function AppProviders({
+  locale,
+  rawMessages,
+  desktopFallbackMessages,
+  children,
+}: {
+  locale: AppLocale;
+  rawMessages: JsonMessages;
+  desktopFallbackMessages?: DesktopFallbackMessages;
+  children: ReactNode;
+}) {
   useEffect(() => {
     clearDemoWindowLayoutPrefs();
     installScrollHoverKeepalive();
@@ -23,7 +35,13 @@ export function AppProviders({ locale, children }: { locale: AppLocale; children
   return (
     <Direction.DirectionProvider dir={dir}>
       <ThemeProvider>
-        <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        <LocaleProvider
+          locale={locale}
+          rawMessages={rawMessages}
+          desktopFallbackMessages={desktopFallbackMessages}
+        >
+          {children}
+        </LocaleProvider>
       </ThemeProvider>
     </Direction.DirectionProvider>
   );

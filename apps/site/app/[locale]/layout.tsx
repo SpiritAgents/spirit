@@ -8,6 +8,7 @@ import {
   SUPPORTED_LOCALES,
   type AppLocale,
 } from "@/i18n/config";
+import { getRawMessages } from "@/i18n/messages";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
 import "streamdown/styles.css";
@@ -32,6 +33,7 @@ export default async function LocaleLayout({
 
   const locale = localeParam as AppLocale;
   const dir = getLocaleDirection(locale);
+  const rawMessages = getRawMessages(locale);
 
   return (
     <html lang={locale} dir={dir} suppressHydrationWarning>
@@ -39,7 +41,9 @@ export default async function LocaleLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
       <body>
-        <AppProviders locale={locale}>{children}</AppProviders>
+        <AppProviders locale={locale} rawMessages={rawMessages}>
+          {children}
+        </AppProviders>
       </body>
     </html>
   );

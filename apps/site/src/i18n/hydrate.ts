@@ -2,7 +2,7 @@ import { interpolateWithCjkSpacing } from "@spiritagent/ui/cjk";
 import type { Messages } from "@/i18n/messages";
 import { hydrateProductCopy } from "@/i18n/product-copy";
 
-type JsonMessages = Omit<Messages, "common" | "footer" | "desktop" | "blog"> & {
+export type JsonMessages = Omit<Messages, "common" | "footer" | "desktop" | "blog"> & {
   common: Omit<Messages["common"], "downloadForPlatform"> & {
     downloadForPlatform: string;
   };

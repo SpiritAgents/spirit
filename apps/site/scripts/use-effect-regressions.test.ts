@@ -469,7 +469,15 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
 }
 
 let viteServer: ViteDevServer;
-let LocaleProvider: React.ComponentType<React.PropsWithChildren<{ locale: string }>>;
+let LocaleProvider: React.ComponentType<
+  React.PropsWithChildren<{
+    locale: string;
+    rawMessages: unknown;
+    desktopFallbackMessages?: Readonly<Record<string, string>>;
+  }>
+>;
+let getRawMessages: (locale: string) => unknown;
+let getPrunedDesktopFallbackMessages: (locale: string) => Readonly<Record<string, string>>;
 let TooltipProvider: React.ComponentType<{ children: ReactNode }>;
 let DesktopConversationPreview: React.ComponentType<Record<string, unknown>>;
 let DesktopModelsPreview: React.ComponentType<Record<string, unknown>>;
@@ -500,6 +508,8 @@ test.before(async () => {
 
   const [
     i18nMod,
+    messagesMod,
+    desktopPacksMod,
     tooltipMod,
     convMod,
     modelsMod,
@@ -510,6 +520,8 @@ test.before(async () => {
     terminalTabMod,
   ] = await Promise.all([
     viteServer.ssrLoadModule("/src/i18n/provider.tsx"),
+    viteServer.ssrLoadModule("/src/i18n/messages.ts"),
+    viteServer.ssrLoadModule("/src/i18n/desktop-packs.ts"),
     viteServer.ssrLoadModule("@spiritagent/ui/tooltip"),
     viteServer.ssrLoadModule("/src/components/desktop-conversation-preview.tsx"),
     viteServer.ssrLoadModule("/src/components/desktop-models-preview.tsx"),
@@ -521,6 +533,8 @@ test.before(async () => {
   ]);
 
   LocaleProvider = i18nMod.LocaleProvider;
+  getRawMessages = messagesMod.getRawMessages;
+  getPrunedDesktopFallbackMessages = desktopPacksMod.getPrunedDesktopFallbackMessages;
   TooltipProvider = tooltipMod.TooltipProvider;
   DesktopConversationPreview = convMod.DesktopConversationPreview;
   DesktopModelsPreview = modelsMod.DesktopModelsPreview;
@@ -543,7 +557,15 @@ function mountWithLocale(
 ): { rerender: (next: ReactNode, nextLocale?: string) => void; unmount: () => void } {
   const root = createRoot(container);
   const wrap = (node: ReactNode, locale = options?.locale ?? "en-US") => {
-    const localized = createElement(LocaleProvider, { locale }, node);
+    const localized = createElement(
+      LocaleProvider,
+      {
+        locale,
+        rawMessages: getRawMessages(locale),
+        desktopFallbackMessages: getPrunedDesktopFallbackMessages(locale),
+      },
+      node,
+    );
     return options?.strict ? createElement(StrictMode, null, localized) : localized;
   };
   act(() => {
