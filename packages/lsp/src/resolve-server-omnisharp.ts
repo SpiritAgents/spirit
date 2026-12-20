@@ -36,11 +36,13 @@ export async function resolveOmnisharpOnPath(
     return undefined;
   }
 
-  for (const candidate of omnisharpDllCandidates(env)) {
-    if (await fileExists(candidate)) {
+  const candidates = omnisharpDllCandidates(env);
+  const existsFlags = await Promise.all(candidates.map((candidate) => fileExists(candidate)));
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (existsFlags[i]) {
       return {
         command: dotnet.command,
-        args: [candidate, "--languageserver"],
+        args: [candidates[i]!, "--languageserver"],
       };
     }
   }

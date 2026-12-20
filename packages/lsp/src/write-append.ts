@@ -64,14 +64,16 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
         ? { ...output, hostUi: { ...output.hostUi, lspWriteDiagnostics } }
         : output;
     }
-    const mergedJson = tryMergeJsonField(output.summaryText ?? "", {
+    const extraFields = {
       diagnostics: {
         path: diagnostics.relativePath,
         items: diagnostics.diagnostics,
         summary: block.trim(),
       },
-    });
-    const summaryText = mergedJson ?? `${output.summaryText ?? ""}${block}`.trim();
+    };
+    const rawSummary = output.summaryText ?? "";
+    const mergedJson = tryMergeJsonField(rawSummary, extraFields);
+    const summaryText = mergedJson ?? `${rawSummary}${block}`.trim();
     return {
       ...output,
       summaryText,
@@ -79,13 +81,8 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
         if (part.type !== "text") {
           return part;
         }
-        const mergedPart = tryMergeJsonField(part.text, {
-          diagnostics: {
-            path: diagnostics.relativePath,
-            items: diagnostics.diagnostics,
-            summary: block.trim(),
-          },
-        });
+        const mergedPart =
+          part.text === rawSummary ? mergedJson : tryMergeJsonField(part.text, extraFields);
         return { type: "text", text: mergedPart ?? `${part.text}${block}` };
       }),
       ...(lspWriteDiagnostics ? { hostUi: { ...output.hostUi, lspWriteDiagnostics } } : {}),
@@ -95,17 +92,18 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
       return output;
     }
     const note = "\n\n[lsp]\n(diagnostics pending or timed out)";
-    const mergedJson = tryMergeJsonField(output.summaryText ?? "", {
-      diagnosticsPending: true,
-    });
+    const extraFields = { diagnosticsPending: true };
+    const rawSummary = output.summaryText ?? "";
+    const mergedJson = tryMergeJsonField(rawSummary, extraFields);
     return {
       ...output,
-      summaryText: mergedJson ?? `${output.summaryText ?? ""}${note}`.trim(),
+      summaryText: mergedJson ?? `${rawSummary}${note}`.trim(),
       content: output.content.map((part) => {
         if (part.type !== "text") {
           return part;
         }
-        const mergedPart = tryMergeJsonField(part.text, { diagnosticsPending: true });
+        const mergedPart =
+          part.text === rawSummary ? mergedJson : tryMergeJsonField(part.text, extraFields);
         return { type: "text", text: mergedPart ?? `${part.text}${note}` };
       }),
     };

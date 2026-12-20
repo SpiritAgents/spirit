@@ -42,18 +42,19 @@ export async function disposeLspServicesExcept(
   keepWorkspaceRoot?: string,
 ): Promise<void> {
   const keepKey = keepWorkspaceRoot ? path.resolve(keepWorkspaceRoot) : undefined;
-  for (const [key, service] of cache) {
+  const toDispose: LspService[] = [];
+  for (const [key, service] of Array.from(cache.entries())) {
     if (keepKey !== undefined && key === keepKey) {
       continue;
     }
-    await service.dispose();
     cache.delete(key);
+    toDispose.push(service);
   }
+  await Promise.all(toDispose.map((service) => service.dispose()));
 }
 
 export async function disposeAllLspServices(cache: Map<string, LspService>): Promise<void> {
-  for (const [key, service] of cache) {
-    await service.dispose();
-    cache.delete(key);
-  }
+  const toDispose = Array.from(cache.values());
+  cache.clear();
+  await Promise.all(toDispose.map((service) => service.dispose()));
 }
