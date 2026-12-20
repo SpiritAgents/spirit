@@ -37,17 +37,25 @@ export type RemoteControlAccessResult =
   | { code: "DEVICE_APPROVAL_REQUIRED"; pairingId: string }
   | { code: "TOKEN_REQUIRED" };
 
+const LAST_CONNECTED_PERSIST_INTERVAL_MS = 60_000;
+
+interface CachedDeviceTokenEntry {
+  device: RemoteControlDeviceRecord;
+  hashBuffer: Buffer;
+}
+
 export class RemoteControlManager {
   private readonly store: ConfigStore;
   private readonly configPath: string;
   /** In-memory cache of webHost config keyed by config.json stat signature (mtimeMs:size:ino). */
   private cachedConfig: RemoteControlConfig | undefined;
   private cachedConfigStatKey: string | undefined;
-  private cachedDeviceTokens:
-    | ReadonlyArray<{ device: RemoteControlDeviceRecord; hashBuffer: Buffer }>
-    | undefined;
+  private cachedDeviceTokens: ReadonlyMap<string, CachedDeviceTokenEntry> | undefined;
   /** Monotonic counter bumped around writes so concurrent reads never cache stale snapshots. */
   private cacheGeneration = 0;
+  /** Number of in-flight update() calls and FIFO tail promise to preserve mutation ordering. */
+  private activeUpdates = 0;
+  private updateChain: Promise<void> = Promise.resolve();
   /** Live /api/events streams reported by remote HTTP host processes: instanceId -> deviceId -> connectionIds. */
   private readonly remoteDeviceConnections = new Map<string, Map<string, Set<string>>>();
   /** Synchronously tracks revoked device IDs to prevent in-flight reportDeviceConnection races. */
@@ -141,26 +149,48 @@ export class RemoteControlManager {
     const { recordConnection: _recordConnection, ...auditMetadata } = metadata;
     const state = await this.read();
     const cachedTokens = this.getCachedDeviceTokens(state);
-    const device = cachedTokens.find(
-      (candidate) =>
-        tokenHashBuffer.length === candidate.hashBuffer.length &&
-        timingSafeEqual(tokenHashBuffer, candidate.hashBuffer),
-    )?.device;
+    const candidate = cachedTokens.get(tokenHash);
+    const device =
+      candidate &&
+      tokenHashBuffer.length === candidate.hashBuffer.length &&
+      timingSafeEqual(tokenHashBuffer, candidate.hashBuffer)
+        ? candidate.device
+        : undefined;
     if (device) {
+      let lastConnectedAt = device.lastConnectedAt;
+      let lastUserAgent = device.lastUserAgent;
+      let lastIp = device.lastIp;
       if (metadata.recordConnection) {
-        await this.update((current) => ({
-          ...current,
-          devices: current.devices.map((candidate) =>
-            candidate.id === device.id
-              ? {
-                  ...candidate,
-                  lastConnectedAt: new Date().toISOString(),
-                  ...(metadata.userAgent ? { lastUserAgent: metadata.userAgent } : {}),
-                  ...(metadata.ip ? { lastIp: metadata.ip } : {}),
-                }
-              : candidate,
-          ),
-        }));
+        const nowMs = Date.now();
+        const lastConnectedMs = device.lastConnectedAt
+          ? Date.parse(device.lastConnectedAt)
+          : Number.NaN;
+        const isStale =
+          !Number.isFinite(lastConnectedMs) ||
+          nowMs - lastConnectedMs >= LAST_CONNECTED_PERSIST_INTERVAL_MS;
+        const userAgentChanged = Boolean(
+          metadata.userAgent && metadata.userAgent !== device.lastUserAgent,
+        );
+        const ipChanged = Boolean(metadata.ip && metadata.ip !== device.lastIp);
+        if (isStale || userAgentChanged || ipChanged) {
+          const nowIso = new Date(nowMs).toISOString();
+          await this.update((current) => ({
+            ...current,
+            devices: current.devices.map((entry) =>
+              entry.id === device.id
+                ? {
+                    ...entry,
+                    lastConnectedAt: nowIso,
+                    ...(metadata.userAgent ? { lastUserAgent: metadata.userAgent } : {}),
+                    ...(metadata.ip ? { lastIp: metadata.ip } : {}),
+                  }
+                : entry,
+            ),
+          }));
+          lastConnectedAt = nowIso;
+          if (metadata.userAgent) lastUserAgent = metadata.userAgent;
+          if (metadata.ip) lastIp = metadata.ip;
+        }
       }
       return {
         code: "OK",
@@ -168,9 +198,9 @@ export class RemoteControlManager {
           id: device.id,
           name: device.name,
           createdAt: device.createdAt,
-          ...(device.lastConnectedAt ? { lastConnectedAt: device.lastConnectedAt } : {}),
-          ...(device.lastUserAgent ? { lastUserAgent: device.lastUserAgent } : {}),
-          ...(device.lastIp ? { lastIp: device.lastIp } : {}),
+          ...(lastConnectedAt ? { lastConnectedAt } : {}),
+          ...(lastUserAgent ? { lastUserAgent } : {}),
+          ...(lastIp ? { lastIp } : {}),
         },
       };
     }
@@ -242,6 +272,18 @@ export class RemoteControlManager {
   }
 
   async cancelPairing(pairingId: string, ownerClientId: string): Promise<void> {
+    if (this.activeUpdates === 0) {
+      const preGeneration = this.cacheGeneration;
+      const state = await this.read();
+      if (
+        this.activeUpdates === 0 &&
+        this.cacheGeneration === preGeneration &&
+        (state.pendingPairing?.id !== pairingId ||
+          state.pendingPairing.ownerClientId !== ownerClientId)
+      ) {
+        return;
+      }
+    }
     await this.update((current) => ({
       ...current,
       ...(current.pendingPairing?.id === pairingId &&
@@ -252,6 +294,17 @@ export class RemoteControlManager {
   }
 
   async cancelOwnerPairing(ownerClientId: string): Promise<void> {
+    if (this.activeUpdates === 0) {
+      const preGeneration = this.cacheGeneration;
+      const state = await this.read();
+      if (
+        this.activeUpdates === 0 &&
+        this.cacheGeneration === preGeneration &&
+        state.pendingPairing?.ownerClientId !== ownerClientId
+      ) {
+        return;
+      }
+    }
     await this.update((current) => ({
       ...current,
       ...(current.pendingPairing?.ownerClientId === ownerClientId
@@ -468,22 +521,16 @@ export class RemoteControlManager {
   private setCachedConfig(config: RemoteControlConfig, statKey: string): void {
     this.cachedConfig = config;
     this.cachedConfigStatKey = statKey;
-    this.cachedDeviceTokens = config.devices.map((device) => ({
-      device,
-      hashBuffer: Buffer.from(device.tokenHash, "hex"),
-    }));
+    this.cachedDeviceTokens = buildDeviceTokenIndex(config.devices);
   }
 
   private getCachedDeviceTokens(
     config: RemoteControlConfig,
-  ): ReadonlyArray<{ device: RemoteControlDeviceRecord; hashBuffer: Buffer }> {
+  ): ReadonlyMap<string, CachedDeviceTokenEntry> {
     if (this.cachedConfig === config && this.cachedDeviceTokens) {
       return this.cachedDeviceTokens;
     }
-    const tokens = config.devices.map((device) => ({
-      device,
-      hashBuffer: Buffer.from(device.tokenHash, "hex"),
-    }));
+    const tokens = buildDeviceTokenIndex(config.devices);
     if (this.cachedConfig === config) {
       this.cachedDeviceTokens = tokens;
     }
@@ -524,12 +571,48 @@ export class RemoteControlManager {
   private async update(
     mutate: (current: RemoteControlConfig) => RemoteControlConfig,
   ): Promise<RemoteControlState> {
-    this.invalidateCache();
-    const next = await this.store.updateSection("webHost", normalizeRemoteControlConfig, mutate);
-    this.invalidateCache();
-    const state = await this.projectWithHostAvailability(next);
-    this.options.onStateChanged?.(state);
-    return state;
+    const previous = this.updateChain;
+    let releaseCurrent!: () => void;
+    this.updateChain = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    this.activeUpdates += 1;
+    try {
+      await previous;
+      if (this.activeUpdates === 1) {
+        const preGeneration = this.cacheGeneration;
+        const current = await this.read();
+        if (this.activeUpdates === 1 && this.cacheGeneration === preGeneration) {
+          const preview = normalizeRemoteControlConfig(mutate(current));
+          if (remoteControlConfigsEqual(current, preview)) {
+            return this.projectWithHostAvailability(current);
+          }
+        }
+      }
+
+      this.invalidateCache();
+      let changed = false;
+      const next = await this.store.updateSection(
+        "webHost",
+        normalizeRemoteControlConfig,
+        (latest) => {
+          const mutated = normalizeRemoteControlConfig(mutate(latest));
+          if (!remoteControlConfigsEqual(latest, mutated)) {
+            changed = true;
+          }
+          return mutated;
+        },
+      );
+      this.invalidateCache();
+      const state = await this.projectWithHostAvailability(next);
+      if (changed) {
+        this.options.onStateChanged?.(state);
+      }
+      return state;
+    } finally {
+      this.activeUpdates -= 1;
+      releaseCurrent();
+    }
   }
 
   private async projectWithHostAvailability(
@@ -604,6 +687,74 @@ function projectPending(
     ...(pending.name ? { name: pending.name } : {}),
     ...(pending.request ? { request: pending.request } : {}),
   };
+}
+
+function buildDeviceTokenIndex(
+  devices: readonly RemoteControlDeviceRecord[],
+): Map<string, CachedDeviceTokenEntry> {
+  const index = new Map<string, CachedDeviceTokenEntry>();
+  for (const device of devices) {
+    index.set(device.tokenHash, {
+      device,
+      hashBuffer: Buffer.from(device.tokenHash, "hex"),
+    });
+  }
+  return index;
+}
+
+function remoteControlConfigsEqual(a: RemoteControlConfig, b: RemoteControlConfig): boolean {
+  if (
+    a.enabled !== b.enabled ||
+    a.host !== b.host ||
+    a.port !== b.port ||
+    a.hasCompletedPairing !== b.hasCompletedPairing ||
+    a.devices.length !== b.devices.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.devices.length; i += 1) {
+    const da = a.devices[i]!;
+    const db = b.devices[i]!;
+    if (
+      da.id !== db.id ||
+      da.tokenHash !== db.tokenHash ||
+      da.name !== db.name ||
+      da.customName !== db.customName ||
+      da.createdAt !== db.createdAt ||
+      da.lastConnectedAt !== db.lastConnectedAt ||
+      da.lastUserAgent !== db.lastUserAgent ||
+      da.lastIp !== db.lastIp
+    ) {
+      return false;
+    }
+  }
+  const pa = a.pendingPairing;
+  const pb = b.pendingPairing;
+  if (pa === pb) {
+    return true;
+  }
+  if (!pa || !pb) {
+    return false;
+  }
+  if (
+    pa.id !== pb.id ||
+    pa.tokenHash !== pb.tokenHash ||
+    pa.origin !== pb.origin ||
+    pa.ownerClientId !== pb.ownerClientId ||
+    pa.createdAt !== pb.createdAt ||
+    pa.name !== pb.name
+  ) {
+    return false;
+  }
+  const ra = pa.request;
+  const rb = pb.request;
+  if (ra === rb) {
+    return true;
+  }
+  if (!ra || !rb) {
+    return false;
+  }
+  return ra.requestedAt === rb.requestedAt && ra.userAgent === rb.userAgent && ra.ip === rb.ip;
 }
 
 function safeTokenHashEquals(left: string, right: string): boolean {

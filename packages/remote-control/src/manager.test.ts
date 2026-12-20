@@ -257,3 +257,216 @@ test("RemoteControlManager does not repopulate stale cache when read races with 
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test("cancelOwnerPairing and cancelPairing short-circuit with zero disk writes when no pending pairing matches", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-rc-zero-write-"));
+  let broadcasts = 0;
+  try {
+    const manager = new RemoteControlManager({
+      dataDir,
+      onStateChanged: () => {
+        broadcasts += 1;
+      },
+    });
+    await manager.registerHost("workbench-zero-write", process.pid, "127.0.0.1", 7788);
+    await manager.enable();
+
+    const internalStore = (
+      manager as unknown as { store: { updateSection: (...args: unknown[]) => Promise<unknown> } }
+    ).store;
+    const origUpdateSection = internalStore.updateSection.bind(internalStore);
+    let diskWrites = 0;
+    internalStore.updateSection = async (...args: unknown[]) => {
+      diskWrites += 1;
+      return origUpdateSection(...args);
+    };
+
+    // Warm cache, then reset counters.
+    await manager.getState();
+    diskWrites = 0;
+    broadcasts = 0;
+
+    for (let i = 0; i < 20; i += 1) {
+      await manager.cancelOwnerPairing(`ws-client-${i}`);
+      await manager.cancelPairing(`pair-${i}`, `ws-client-${i}`);
+    }
+    assert.equal(diskWrites, 0);
+    assert.equal(broadcasts, 0);
+
+    // No-op enable() when already enabled also skips disk writes and broadcasts.
+    await manager.enable();
+    assert.equal(diskWrites, 0);
+    assert.equal(broadcasts, 0);
+
+    // Real pending pairing is still canceled properly for its owner, but ignored for other owners.
+    const enrollment = await manager.pair({
+      ownerClientId: "owner-real",
+      origin: "http://127.0.0.1:7788",
+    });
+    diskWrites = 0;
+    broadcasts = 0;
+
+    await manager.cancelOwnerPairing("other-client");
+    await manager.cancelPairing("wrong-id", "owner-real");
+    assert.equal(diskWrites, 0);
+    assert.equal(broadcasts, 0);
+    assert.equal((await manager.getState()).pendingPairing?.id, enrollment.pairingId);
+
+    await manager.cancelOwnerPairing("owner-real");
+    assert.equal(diskWrites, 1);
+    assert.equal(broadcasts, 1);
+    assert.equal((await manager.getState()).pendingPairing, undefined);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("requestAccess throttles lastConnectedAt disk writes within 60s and updates on metadata change or staleness", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-rc-throttle-"));
+  let broadcasts = 0;
+  try {
+    const manager = new RemoteControlManager({
+      dataDir,
+      onStateChanged: () => {
+        broadcasts += 1;
+      },
+    });
+    await manager.registerHost("workbench-throttle", process.pid, "127.0.0.1", 7788);
+    await manager.enable();
+    const enrollment = await manager.pair({
+      ownerClientId: "owner-1",
+      origin: "http://127.0.0.1:7788",
+    });
+    await manager.requestAccess(enrollment.token, { userAgent: "Browser/1", ip: "127.0.0.1" });
+    await manager.approvePairing(enrollment.pairingId, "owner-1");
+
+    const internalStore = (
+      manager as unknown as { store: { updateSection: (...args: unknown[]) => Promise<unknown> } }
+    ).store;
+    const origUpdateSection = internalStore.updateSection.bind(internalStore);
+    let diskWrites = 0;
+    internalStore.updateSection = async (...args: unknown[]) => {
+      diskWrites += 1;
+      return origUpdateSection(...args);
+    };
+
+    // Repeated reconnects with same metadata within 60s must not rewrite config.json.
+    await manager.getState();
+    diskWrites = 0;
+    broadcasts = 0;
+    for (let i = 0; i < 10; i += 1) {
+      const res = await manager.requestAccess(enrollment.token, {
+        userAgent: "Browser/1",
+        ip: "127.0.0.1",
+        recordConnection: true,
+      });
+      assert.equal(res.code, "OK");
+    }
+    assert.equal(diskWrites, 0);
+    assert.equal(broadcasts, 0);
+
+    // Changing userAgent or IP persists immediately.
+    const changedRes = await manager.requestAccess(enrollment.token, {
+      userAgent: "Browser/2",
+      ip: "127.0.0.1",
+      recordConnection: true,
+    });
+    assert.equal(changedRes.code, "OK");
+    assert.equal(changedRes.device.lastUserAgent, "Browser/2");
+    assert.equal(diskWrites, 1);
+    assert.equal(broadcasts, 1);
+
+    // Backdate lastConnectedAt by >60s on disk to verify staleness triggers a refresh write.
+    const configPath = join(dataDir, "config.json");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      webHost: { devices: Array<{ lastConnectedAt?: string }> };
+    };
+    parsed.webHost.devices[0]!.lastConnectedAt = new Date(Date.now() - 120_000).toISOString();
+    await writeFile(configPath, JSON.stringify(parsed, null, 2), "utf8");
+
+    const staleRes = await manager.requestAccess(enrollment.token, {
+      userAgent: "Browser/2",
+      ip: "127.0.0.1",
+      recordConnection: true,
+    });
+    assert.equal(staleRes.code, "OK");
+    assert.equal(diskWrites, 2);
+    assert.equal(broadcasts, 2);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent disable or cancelOwnerPairing serializes behind an in-flight enable or pair write", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-rc-concurrent-update-"));
+  try {
+    const manager = new RemoteControlManager({ dataDir });
+    await manager.registerHost("workbench-race-update", process.pid, "127.0.0.1", 7788);
+
+    const internalStore = (
+      manager as unknown as { store: { updateSection: (...args: unknown[]) => Promise<unknown> } }
+    ).store;
+    const origUpdateSection = internalStore.updateSection.bind(internalStore);
+    let releaseFirstWrite!: () => void;
+    let firstWriteEntered!: () => void;
+    const firstWriteEnteredPromise = new Promise<void>((resolve) => {
+      firstWriteEntered = resolve;
+    });
+    const firstWriteGate = new Promise<void>((resolve) => {
+      releaseFirstWrite = resolve;
+    });
+    let pausedOnce = false;
+    internalStore.updateSection = async (...args: unknown[]) => {
+      if (!pausedOnce) {
+        pausedOnce = true;
+        firstWriteEntered();
+        await firstWriteGate;
+      }
+      return origUpdateSection(...args);
+    };
+
+    // Start enable() (paused inside updateSection) while disk still has enabled: false.
+    const enablePromise = manager.enable();
+    await firstWriteEnteredPromise;
+
+    // Concurrent disable() must NOT short-circuit as a no-op against stale disk state.
+    const disablePromise = manager.disable();
+    releaseFirstWrite();
+    await Promise.all([enablePromise, disablePromise]);
+
+    assert.equal((await manager.getState()).enabled, false);
+
+    // Same serialization check for pair() racing with cancelOwnerPairing().
+    await manager.enable();
+    pausedOnce = false;
+    let releasePairWrite!: () => void;
+    let pairWriteEntered!: () => void;
+    const pairEnteredPromise = new Promise<void>((resolve) => {
+      pairWriteEntered = resolve;
+    });
+    const pairGate = new Promise<void>((resolve) => {
+      releasePairWrite = resolve;
+    });
+    internalStore.updateSection = async (...args: unknown[]) => {
+      if (!pausedOnce) {
+        pausedOnce = true;
+        pairWriteEntered();
+        await pairGate;
+      }
+      return origUpdateSection(...args);
+    };
+
+    const pairPromise = manager.pair({
+      ownerClientId: "owner-race",
+      origin: "http://127.0.0.1:7788",
+    });
+    await pairEnteredPromise;
+    const cancelPromise = manager.cancelOwnerPairing("owner-race");
+    releasePairWrite();
+    await Promise.all([pairPromise, cancelPromise]);
+
+    assert.equal((await manager.getState()).pendingPairing, undefined);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
