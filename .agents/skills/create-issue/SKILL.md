@@ -58,7 +58,7 @@ gh api repos/SpiritAgents/spirit --jq .permissions
 Treat `push` or `triage` being `true` as an internal collaborator; otherwise skip labels and milestones entirely.
 
 - **Labels**: list existing labels with `gh label list --repo SpiritAgents/spirit`, choose the ones that fit the content, and pass each with `--label <name>`.
-- **Milestones**: default to none — do not list or add one unless the user explicitly asks (e.g. "Add 1.0.0 milestone"). When asked, list open milestones with `gh api repos/SpiritAgents/spirit/milestones --jq '.[].title'`, confirm the target with the user, then pass `--milestone <name>`.
+- **Milestones**: pass `--milestone "1.0.0"` by default. All changes count toward the upcoming 1.0.0 release. If the user explicitly requests a different milestone or no milestone, follow that request.
 
 ## Attachments (Images and Videos)
 
