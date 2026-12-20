@@ -59,10 +59,26 @@ export function createGitHubCredentialManager(options: {
   onAuthorizationChange?: () => void;
 }) {
   const now = () => options.now?.() ?? Date.now();
+  let cachedCredentials: GitHubCredentials | undefined;
+  let cacheGeneration = 0;
+
+  function invalidateCache(): void {
+    cacheGeneration += 1;
+    cachedCredentials = undefined;
+  }
 
   async function readStored(): Promise<GitHubCredentials | undefined> {
+    if (cachedCredentials !== undefined) {
+      return cachedCredentials;
+    }
+    const generation = cacheGeneration;
     const raw = await options.secrets.get(GITHUB_CREDENTIAL_SLOT);
-    return raw === undefined ? undefined : parseStoredCredentials(raw);
+    if (raw === undefined) return undefined;
+    const parsed = parseStoredCredentials(raw);
+    if (generation === cacheGeneration) {
+      cachedCredentials = parsed;
+    }
+    return parsed;
   }
 
   async function read(
@@ -90,6 +106,8 @@ export function createGitHubCredentialManager(options: {
     expectedAccessToken?: string;
     force: boolean;
   }): Promise<GitHubCredentials | undefined> {
+    invalidateCache();
+    const updateGeneration = cacheGeneration;
     let terminalError: GitHubOAuthError | undefined;
     const raw = await options.secrets.update(GITHUB_CREDENTIAL_SLOT, async (stored) => {
       if (stored === undefined) return undefined;
@@ -123,16 +141,32 @@ export function createGitHubCredentialManager(options: {
       }
     });
     if (terminalError) {
+      invalidateCache();
       // Invalidate dependent UI only after the secret transaction has committed.
       options.onAuthorizationChange?.();
       throw terminalError;
     }
-    if (raw === undefined) return undefined;
-    return parseStoredCredentials(raw);
+    if (raw === undefined) {
+      if (updateGeneration === cacheGeneration) {
+        cacheGeneration += 1;
+        cachedCredentials = undefined;
+      }
+      return undefined;
+    }
+    const parsed = parseStoredCredentials(raw);
+    if (updateGeneration === cacheGeneration) {
+      cacheGeneration += 1;
+      cachedCredentials = parsed;
+    }
+    return parsed;
   }
 
   return {
     read,
+    invalidateCache,
+    hasCachedCredentials(): boolean {
+      return cachedCredentials !== undefined;
+    },
     async token(): Promise<string | undefined> {
       return (await read())?.accessToken;
     },
@@ -156,12 +190,23 @@ export function createGitHubCredentialManager(options: {
     },
     async store(response: GitHubOAuthTokenResponse, login: string): Promise<GitHubCredentials> {
       const credentials = gitHubCredentialsFromTokenResponse(response, login, now());
+      invalidateCache();
+      const storeGeneration = cacheGeneration;
       await options.secrets.set(GITHUB_CREDENTIAL_SLOT, JSON.stringify(credentials));
+      if (storeGeneration === cacheGeneration) {
+        cacheGeneration += 1;
+        cachedCredentials = credentials;
+      }
       options.onAuthorizationChange?.();
       return credentials;
     },
     async clear(): Promise<void> {
-      await options.secrets.delete(GITHUB_CREDENTIAL_SLOT);
+      invalidateCache();
+      try {
+        await options.secrets.delete(GITHUB_CREDENTIAL_SLOT);
+      } finally {
+        invalidateCache();
+      }
       options.onAuthorizationChange?.();
     },
   };

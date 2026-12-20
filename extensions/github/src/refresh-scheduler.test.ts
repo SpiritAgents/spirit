@@ -89,35 +89,42 @@ test("permanent authorization failure and dispose both stop future work", async 
   });
   scheduler.start();
   await vi.advanceTimersByTimeAsync(0);
-  await vi.advanceTimersByTimeAsync(60_001);
-  assert.equal(reads, 2);
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+  assert.equal(reads, 1);
+  assert.equal(vi.getTimerCount(), 0);
 
   scheduler.start();
   scheduler.dispose();
   await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-  assert.equal(reads, 2);
+  assert.equal(reads, 1);
 });
 
-test("an empty read retries locally and resumes the expiry schedule after peer authorization", async () => {
+test("an empty read stays idle without polling until start is called after authorization", async () => {
   const controller = new AbortController();
   let reads = 0;
+  let connected = false;
   const scheduler = createGitHubRefreshScheduler({
     signal: controller.signal,
     read: async () => {
       reads += 1;
-      return reads < 3 ? undefined : credentials();
+      return connected ? credentials() : undefined;
     },
     runInBackground: (run) => run(),
   });
   scheduler.start();
   await vi.advanceTimersByTimeAsync(0);
   assert.equal(reads, 1);
-  await vi.advanceTimersByTimeAsync(59_999);
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
   assert.equal(reads, 1);
-  await vi.advanceTimersByTimeAsync(1);
-  await vi.advanceTimersByTimeAsync(1);
+  assert.equal(vi.getTimerCount(), 0);
+
+  connected = true;
+  scheduler.start();
+  await vi.advanceTimersByTimeAsync(0);
   assert.equal(reads, 2);
-  await vi.advanceTimersByTimeAsync(60_001);
+  const delay = 60 * 60 * 1000 - GITHUB_ACCESS_TOKEN_REFRESH_WINDOW_MS;
+  await vi.advanceTimersByTimeAsync(delay);
+  await vi.advanceTimersByTimeAsync(1);
   assert.equal(reads, 3);
   scheduler.dispose();
 });

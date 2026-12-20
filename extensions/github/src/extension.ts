@@ -193,7 +193,10 @@ export function createGitHubExtension(
   const automation = createGitHubAutomationProvider(service, auth);
   context.apis.watch<AutomationTriggersApi>("automation.triggers", (api) => {
     api?.register("activity", {
-      isAuthorized: () => context.secrets.has(GITHUB_CREDENTIAL_SLOT),
+      isAuthorized: () =>
+        credentialManager.hasCachedCredentials()
+          ? Promise.resolve(true)
+          : context.secrets.has(GITHUB_CREDENTIAL_SLOT),
       validate: (input) => request(input.signal, () => automation.validate(input)),
       menu: (input) => request(input.signal, () => automation.menu!(input)),
       poll: (input) => {
