@@ -131,6 +131,33 @@ function resolveAnchorFocusTarget(anchor: HTMLElement | null): HTMLElement | nul
   return anchor.querySelector<HTMLElement>(ANCHOR_FOCUSABLE_SELECTOR);
 }
 
+function resolveEventElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) {
+    return target;
+  }
+  if (target instanceof Node) {
+    return target.parentElement;
+  }
+  return null;
+}
+
+const COMPANION_OVERLAY_SELECTOR = '[data-slot="tooltip-content"], [data-slot="select-content"]';
+
+function isClientPointWithinTooltipCompanionOverlays(clientX: number, clientY: number): boolean {
+  for (const element of document.querySelectorAll(COMPANION_OVERLAY_SELECTOR)) {
+    const rect = element.getBoundingClientRect();
+    if (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isRelatedTargetInDifferentCompanionOverlay(
   element: HTMLElement,
   relatedTarget: EventTarget | null,
@@ -138,9 +165,7 @@ function isRelatedTargetInDifferentCompanionOverlay(
   if (!(relatedTarget instanceof Element)) {
     return false;
   }
-  const companionOverlay = relatedTarget.closest(
-    '[data-slot="tooltip-content"], [data-slot="select-content"]',
-  );
+  const companionOverlay = relatedTarget.closest(COMPANION_OVERLAY_SELECTOR);
   return companionOverlay !== null && !companionOverlay.contains(element);
 }
 
@@ -213,15 +238,48 @@ export function useGlobalTooltipSwitch({
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerElementsRef = useRef(new Map<HTMLElement, TooltipTriggerRegistration>());
   const triggerZonesRef = useRef(new Map<string, HTMLDivElement>());
+  const zoneElementCountsRef = useRef(new Map<Element, number>());
   const timingRef = useRef(new Map<string, RegistrationTiming>());
   const pointerDismissedRegistrationsRef = useRef(new Set<string>());
   const pointerRef = useRef<ClientPoint | null>(null);
+  const latestPointerTargetRef = useRef<Element | null>(null);
+  const pointerZoneRef = useRef<Element | null>(null);
+  const reconcileNeedsHitTestRef = useRef(false);
   const keyboardInputRef = useRef(false);
   const mountedRef = useRef(false);
   const reconcileFrameRef = useRef<number | null>(null);
   const reconcileRef = useRef<() => void>(() => {});
 
-  const schedulePointerReconcile = useCallback(() => {
+  const findTriggerAndZone = useCallback(
+    (
+      start: Element | null,
+    ): { triggerElement: HTMLElement | null; zoneElement: Element | null } => {
+      let triggerElement: HTMLElement | null = null;
+      let zoneElement: Element | null = null;
+      let element: Element | null = start;
+      const triggers = triggerElementsRef.current;
+      const zones = zoneElementCountsRef.current;
+      while (element) {
+        if (triggerElement === null && triggers.has(element as HTMLElement)) {
+          triggerElement = element as HTMLElement;
+        }
+        if (zoneElement === null && zones.has(element)) {
+          zoneElement = element;
+        }
+        if (triggerElement !== null && zoneElement !== null) {
+          break;
+        }
+        element = element.parentElement;
+      }
+      return { triggerElement, zoneElement };
+    },
+    [],
+  );
+
+  const schedulePointerReconcile = useCallback((needsHitTest = true) => {
+    if (needsHitTest) {
+      reconcileNeedsHitTestRef.current = true;
+    }
     if (
       !mountedRef.current ||
       reconcileFrameRef.current !== null ||
@@ -425,7 +483,7 @@ export function useGlobalTooltipSwitch({
       hoverOpenTimerRef.current = setTimeout(() => {
         hoverOpenTimerRef.current = undefined;
         nextPending.ready = true;
-        schedulePointerReconcile();
+        schedulePointerReconcile(true);
       }, target.openDelayMs ?? defaultOpenDelayMs);
     },
     [
@@ -441,6 +499,9 @@ export function useGlobalTooltipSwitch({
   );
 
   const reconcilePointer = useCallback(() => {
+    const useHitTest = reconcileNeedsHitTestRef.current;
+    reconcileNeedsHitTestRef.current = false;
+
     const active = activeSlotRef.current;
     const anchor = anchorElementRef.current;
     const anchorRegistration = anchor ? triggerElementsRef.current.get(anchor) : undefined;
@@ -458,13 +519,22 @@ export function useGlobalTooltipSwitch({
     if (!point || keyboardInputRef.current) {
       return;
     }
-    // Scrolling can move a different row under a stationary pointer before boundary
-    // events arrive. Native hit-testing also respects clipping, portals and UI scale.
-    // jsdom does not always implement elementFromPoint; an unavailable hit test means no hit.
-    const hit =
-      typeof document.elementFromPoint === "function"
-        ? document.elementFromPoint(point.clientX, point.clientY)
-        : null;
+    // Pointer events already provide `event.target` directly; reserve full-document
+    // `elementFromPoint` hit-testing for scroll/wheel/timer/layout reconciliations where
+    // elements can move underneath a stationary pointer without boundary events.
+    let hit: Element | null;
+    const knownTarget = latestPointerTargetRef.current;
+    if (!useHitTest && knownTarget?.isConnected) {
+      hit = knownTarget;
+    } else {
+      // jsdom does not always implement elementFromPoint; an unavailable hit test means no hit.
+      hit =
+        typeof document.elementFromPoint === "function"
+          ? document.elementFromPoint(point.clientX, point.clientY)
+          : null;
+      latestPointerTargetRef.current = hit;
+      pointerZoneRef.current = findTriggerAndZone(hit).zoneElement;
+    }
     for (const registrationId of pointerDismissedRegistrationsRef.current) {
       if (!hit || !triggerZonesRef.current.get(registrationId)?.contains(hit)) {
         pointerDismissedRegistrationsRef.current.delete(registrationId);
@@ -486,7 +556,10 @@ export function useGlobalTooltipSwitch({
       currentActive &&
       isRegistrationHoverableContent(currentActive.registrationId) &&
       (contentRef.current?.contains(hit) ||
-        isPointerOverTooltipCompanionOverlays(point.clientX, point.clientY))
+        isEventTargetWithinTooltipCompanionOverlays(hit) ||
+        (useHitTest
+          ? isPointerOverTooltipCompanionOverlays(point.clientX, point.clientY)
+          : isClientPointWithinTooltipCompanionOverlays(point.clientX, point.clientY)))
     ) {
       clearHoverOpenTimer();
       clearHoverCloseTimer();
@@ -500,6 +573,7 @@ export function useGlobalTooltipSwitch({
     clearHoverOpenTimer,
     commitClose,
     enterTarget,
+    findTriggerAndZone,
     interactionStore,
     isRegistrationHoverableContent,
     scheduleHoverClose,
@@ -509,9 +583,15 @@ export function useGlobalTooltipSwitch({
   }, [reconcilePointer]);
 
   const recordPointer = useCallback(
-    (event: ClientPoint & { pointerType?: string }, explicitPointerInput = false) => {
+    (
+      event: ClientPoint & { pointerType?: string; target?: EventTarget | null },
+      explicitPointerInput = false,
+      overrideTarget?: Element | null,
+    ) => {
       if (event.pointerType === "touch") {
         pointerRef.current = null;
+        latestPointerTargetRef.current = null;
+        pointerZoneRef.current = null;
         commitClose();
         return;
       }
@@ -524,39 +604,158 @@ export function useGlobalTooltipSwitch({
         keyboardInputRef.current = false;
         interactionStore.setKeyboardInput(false);
       }
-      schedulePointerReconcile();
+
+      const targetElement =
+        overrideTarget !== undefined ? overrideTarget : resolveEventElement(event.target ?? null);
+      if (targetElement === null) {
+        latestPointerTargetRef.current = null;
+        schedulePointerReconcile(true);
+        return;
+      }
+
+      latestPointerTargetRef.current = targetElement;
+      const { triggerElement, zoneElement } = findTriggerAndZone(targetElement);
+      pointerZoneRef.current = zoneElement;
+
+      if (triggerElement === null) {
+        if (
+          activeSlotRef.current === null &&
+          pendingTargetRef.current === null &&
+          pointerSlotRef.current === null &&
+          pointerDismissedRegistrationsRef.current.size === 0
+        ) {
+          return;
+        }
+        schedulePointerReconcile(false);
+        return;
+      }
+
+      // Skip scheduling redundant rAF work while moving within the same already-tracked trigger.
+      const reg = triggerElementsRef.current.get(triggerElement);
+      if (
+        reg &&
+        reg.itemId !== null &&
+        pointerDismissedRegistrationsRef.current.size === 0 &&
+        !timingRef.current.get(reg.registrationId)?.disabled
+      ) {
+        const slot = tooltipSwitchSlotKey(reg.registrationId, reg.itemId);
+        if (tooltipSwitchSlotsEqual(pointerSlotRef.current, slot)) {
+          const isSameActive =
+            tooltipSwitchSlotsEqual(activeSlotRef.current, slot) &&
+            anchorElementRef.current === triggerElement &&
+            hoverCloseTimerRef.current === undefined;
+          const pending = pendingTargetRef.current;
+          const isSamePending =
+            pending !== null &&
+            !pending.ready &&
+            pending.target.element === triggerElement &&
+            pending.target.registrationId === reg.registrationId &&
+            pending.target.itemId === reg.itemId;
+          if (isSameActive || isSamePending) {
+            return;
+          }
+        }
+      }
+
+      schedulePointerReconcile(false);
     },
-    [commitClose, interactionStore, schedulePointerReconcile],
+    [commitClose, findTriggerAndZone, interactionStore, schedulePointerReconcile],
   );
 
   const registerTriggerElement = useCallback(
     (element: HTMLElement, registration: TooltipTriggerRegistration) => {
       triggerElementsRef.current.set(element, registration);
-      schedulePointerReconcile();
+      const zone = triggerZonesRef.current.get(registration.registrationId);
+      const latestTarget = latestPointerTargetRef.current;
+      const pointerInZone =
+        zone !== undefined &&
+        (pointerZoneRef.current === zone || (latestTarget !== null && zone.contains(latestTarget)));
+      const shouldReconcileOnMount =
+        activeSlotRef.current !== null || pendingTargetRef.current !== null || pointerInZone;
+      if (shouldReconcileOnMount) {
+        schedulePointerReconcile(true);
+      }
       return () => {
         if (triggerElementsRef.current.get(element) === registration) {
           triggerElementsRef.current.delete(element);
-          schedulePointerReconcile();
+          const affectsActiveOrPending =
+            anchorElementRef.current === element ||
+            pendingTargetRef.current?.target.element === element ||
+            (activeSlotRef.current?.registrationId === registration.registrationId &&
+              activeSlotRef.current.itemId === registration.itemId) ||
+            (pointerSlotRef.current?.registrationId === registration.registrationId &&
+              pointerSlotRef.current.itemId === registration.itemId);
+          if (affectsActiveOrPending) {
+            schedulePointerReconcile(true);
+          }
         }
       };
     },
     [schedulePointerReconcile],
   );
 
-  const registerTriggerZone = useCallback((registrationId: string, zone: HTMLDivElement | null) => {
-    if (zone) {
-      triggerZonesRef.current.set(registrationId, zone);
-    } else {
-      triggerZonesRef.current.delete(registrationId);
-    }
-  }, []);
+  const registerTriggerZone = useCallback(
+    (registrationId: string, zone: HTMLDivElement | null) => {
+      const previous = triggerZonesRef.current.get(registrationId);
+      if (previous === zone) {
+        return;
+      }
+      if (previous) {
+        const nextCount = (zoneElementCountsRef.current.get(previous) ?? 1) - 1;
+        if (nextCount <= 0) {
+          zoneElementCountsRef.current.delete(previous);
+          if (pointerZoneRef.current === previous) {
+            pointerZoneRef.current = null;
+          }
+        } else {
+          zoneElementCountsRef.current.set(previous, nextCount);
+        }
+      }
+      if (zone) {
+        triggerZonesRef.current.set(registrationId, zone);
+        zoneElementCountsRef.current.set(zone, (zoneElementCountsRef.current.get(zone) ?? 0) + 1);
+        const latestTarget = latestPointerTargetRef.current;
+        if (latestTarget && zone.contains(latestTarget)) {
+          pointerZoneRef.current = findTriggerAndZone(latestTarget).zoneElement;
+          if (
+            pointerRef.current !== null &&
+            !keyboardInputRef.current &&
+            triggerElementsRef.current.size > 0
+          ) {
+            schedulePointerReconcile(true);
+          }
+        }
+      } else {
+        triggerZonesRef.current.delete(registrationId);
+      }
+    },
+    [findTriggerAndZone, schedulePointerReconcile],
+  );
 
   const unregisterTriggerZone = useCallback(
     (registrationId: string) => {
+      const previous = triggerZonesRef.current.get(registrationId);
+      if (previous) {
+        const nextCount = (zoneElementCountsRef.current.get(previous) ?? 1) - 1;
+        if (nextCount <= 0) {
+          zoneElementCountsRef.current.delete(previous);
+          if (pointerZoneRef.current === previous) {
+            pointerZoneRef.current = null;
+          }
+        } else {
+          zoneElementCountsRef.current.set(previous, nextCount);
+        }
+      }
       triggerZonesRef.current.delete(registrationId);
       timingRef.current.delete(registrationId);
       pointerDismissedRegistrationsRef.current.delete(registrationId);
-      schedulePointerReconcile();
+      const affectsTracked =
+        activeSlotRef.current?.registrationId === registrationId ||
+        pendingTargetRef.current?.target.registrationId === registrationId ||
+        pointerSlotRef.current?.registrationId === registrationId;
+      if (affectsTracked) {
+        schedulePointerReconcile(true);
+      }
     },
     [schedulePointerReconcile],
   );
@@ -573,7 +772,19 @@ export function useGlobalTooltipSwitch({
           return;
         }
       }
-      schedulePointerReconcile();
+      const zone = triggerZonesRef.current.get(registrationId);
+      const latestTarget = latestPointerTargetRef.current;
+      const pointerInZone =
+        zone !== undefined &&
+        (pointerZoneRef.current === zone || (latestTarget !== null && zone.contains(latestTarget)));
+      const affectsTracked =
+        activeSlotRef.current?.registrationId === registrationId ||
+        pendingTargetRef.current?.target.registrationId === registrationId ||
+        pointerSlotRef.current?.registrationId === registrationId ||
+        pointerInZone;
+      if (affectsTracked) {
+        schedulePointerReconcile(true);
+      }
     },
     [clearHoverOpenTimer, commitClose, schedulePointerReconcile],
   );
@@ -589,7 +800,9 @@ export function useGlobalTooltipSwitch({
       return {
         onPointerEnter: (event?: ReactPointerEvent) => {
           if (event) {
-            recordPointer(event);
+            const currentTarget =
+              event.currentTarget instanceof Element ? event.currentTarget : null;
+            recordPointer(event, false, currentTarget);
             // Replace visible content before the next reconcile frame; waiting would briefly render
             // the previous item while the new target is still loading its presentation.
             if (
@@ -605,7 +818,7 @@ export function useGlobalTooltipSwitch({
               });
             }
           } else {
-            schedulePointerReconcile();
+            schedulePointerReconcile(true);
           }
         },
         isHighlighted: interactionStore.isItemHighlighted(registrationId, itemId),
@@ -617,7 +830,15 @@ export function useGlobalTooltipSwitch({
 
   const onTriggerZonePointerLeave = useCallback(
     (_registrationId: string, _event: ReactPointerEvent<HTMLDivElement>) => {
-      schedulePointerReconcile();
+      if (
+        activeSlotRef.current !== null ||
+        pendingTargetRef.current !== null ||
+        pointerSlotRef.current !== null ||
+        pointerDismissedRegistrationsRef.current.size > 0 ||
+        pointerZoneRef.current !== null
+      ) {
+        schedulePointerReconcile(true);
+      }
     },
     [schedulePointerReconcile],
   );
@@ -747,7 +968,60 @@ export function useGlobalTooltipSwitch({
 
   useEffect(() => {
     const handlePointer = (event: PointerEvent) => recordPointer(event);
-    const handleWheel = (event: WheelEvent) => recordPointer(event, true);
+    const handleWheel = (event: WheelEvent) => {
+      pointerRef.current = { clientX: event.clientX, clientY: event.clientY };
+      keyboardInputRef.current = false;
+      interactionStore.setKeyboardInput(false);
+      const targetElement = resolveEventElement(event.target);
+      latestPointerTargetRef.current = targetElement;
+      const { triggerElement, zoneElement } = findTriggerAndZone(targetElement);
+      pointerZoneRef.current = zoneElement;
+      if (
+        activeSlotRef.current !== null ||
+        pendingTargetRef.current !== null ||
+        pointerSlotRef.current !== null ||
+        pointerDismissedRegistrationsRef.current.size > 0 ||
+        zoneElement !== null ||
+        triggerElement !== null ||
+        targetElement === null
+      ) {
+        schedulePointerReconcile(true);
+      }
+    };
+    const handleScroll = (event: Event) => {
+      const hasActiveOrPending =
+        activeSlotRef.current !== null ||
+        pendingTargetRef.current !== null ||
+        pointerSlotRef.current !== null ||
+        pointerDismissedRegistrationsRef.current.size > 0;
+      const pointerZone = pointerZoneRef.current;
+      const inZone = pointerZone !== null && pointerZone.isConnected;
+      if (!hasActiveOrPending && !inZone) {
+        return;
+      }
+      const scrollTarget = event.target;
+      if (
+        scrollTarget instanceof Element &&
+        scrollTarget !== document.documentElement &&
+        scrollTarget !== document.body
+      ) {
+        const anchor = anchorElementRef.current;
+        const pendingEl = pendingTargetRef.current?.target.element ?? null;
+        const latestTarget = latestPointerTargetRef.current;
+        const content = contentRef.current;
+        const affectsTooltip =
+          (anchor !== null && (!anchor.isConnected || scrollTarget.contains(anchor))) ||
+          (pendingEl !== null && (!pendingEl.isConnected || scrollTarget.contains(pendingEl))) ||
+          (pointerZone !== null && scrollTarget.contains(pointerZone)) ||
+          (latestTarget !== null &&
+            (!latestTarget.isConnected || scrollTarget.contains(latestTarget))) ||
+          (content !== null && scrollTarget.contains(content));
+        if (!affectsTooltip) {
+          return;
+        }
+      }
+      schedulePointerReconcile(true);
+    };
     const handleCompanionTabKey = (event: KeyboardEvent): boolean => {
       if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) {
         return false;
@@ -834,6 +1108,8 @@ export function useGlobalTooltipSwitch({
     const handlePointerOut = (event: PointerEvent) => {
       if (event.relatedTarget === null) {
         pointerRef.current = null;
+        latestPointerTargetRef.current = null;
+        pointerZoneRef.current = null;
         pointerDismissedRegistrationsRef.current.clear();
         clearPointerHighlight();
         scheduleHoverClose();
@@ -841,6 +1117,8 @@ export function useGlobalTooltipSwitch({
     };
     const handleWindowBlur = () => {
       pointerRef.current = null;
+      latestPointerTargetRef.current = null;
+      pointerZoneRef.current = null;
       pointerDismissedRegistrationsRef.current.clear();
       commitClose();
     };
@@ -848,7 +1126,7 @@ export function useGlobalTooltipSwitch({
     document.addEventListener("pointerover", handlePointer, true);
     document.addEventListener("pointerout", handlePointerOut, true);
     document.addEventListener("wheel", handleWheel, { capture: true, passive: true });
-    document.addEventListener("scroll", schedulePointerReconcile, { capture: true, passive: true });
+    document.addEventListener("scroll", handleScroll, { capture: true, passive: true });
     document.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("blur", handleWindowBlur);
     return () => {
@@ -856,7 +1134,7 @@ export function useGlobalTooltipSwitch({
       document.removeEventListener("pointerover", handlePointer, true);
       document.removeEventListener("pointerout", handlePointerOut, true);
       document.removeEventListener("wheel", handleWheel, true);
-      document.removeEventListener("scroll", schedulePointerReconcile, true);
+      document.removeEventListener("scroll", handleScroll, true);
       document.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("blur", handleWindowBlur);
     };
@@ -865,6 +1143,7 @@ export function useGlobalTooltipSwitch({
     clearHoverOpenTimer,
     clearPointerHighlight,
     commitClose,
+    findTriggerAndZone,
     interactionStore,
     isRegistrationHoverableContent,
     recordPointer,
