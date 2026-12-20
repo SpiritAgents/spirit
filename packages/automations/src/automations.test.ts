@@ -280,3 +280,62 @@ test("two concurrent toggles flip the persisted state twice without losing other
   assert.equal(saved?.definition.enabled, true);
   assert.equal(saved?.definition.title, "New title");
 });
+
+test("concurrent summary scans report latest run timestamps and recover abandoned runs without pruning history", async () => {
+  const { spiritDataDir, store, created } = await createAutomation({
+    trigger: extensionTrigger,
+  });
+  const second = await store.create({
+    title: "Second digest",
+    overview: "Also check updates",
+    trigger: { kind: "time", schedule: { kind: "hourly" } },
+    workspaceRoot: spiritDataDir,
+    modelRef: { providerId: "studio", name: "model-a" },
+    approvalLevel: "default",
+  });
+
+  const base = 1_700_000_000_000;
+  const totalSeeded = 145;
+  const seededRuns = Array.from({ length: totalSeeded }, (_, index) => ({
+    id: `run-${index}`,
+    automationId: created.id,
+    sessionId: `sess-${index}`,
+    status: index === 3 ? ("running" as const) : ("completed" as const),
+    startedAtUnixMs: base + index * 1_000,
+    ...(index === 3 ? {} : { completedAtUnixMs: base + index * 1_000 + 500 }),
+    triggerEventId: `evt-${index}`,
+  }));
+  // Make an earlier index carry the highest timestamp to verify O(R) max scan regardless of order.
+  seededRuns[10]!.startedAtUnixMs = base + 999_000;
+  await writeFile(
+    automationFilePath(spiritDataDir, created.id),
+    JSON.stringify({ version: 1, definition: created, runs: seededRuns }, null, 2),
+    "utf8",
+  );
+
+  const summariesBefore = await store.listSummaries();
+  const createdSummaryBefore = summariesBefore.find((item) => item.id === created.id);
+  assert.equal(createdSummaryBefore?.lastRunAtUnixMs, base + 999_000);
+  assert.equal(summariesBefore.length, 2);
+
+  // scanSchedule recovers the abandoned running run while preserving all historical runs.
+  const scan = await store.scanSchedule();
+  assert.equal(scan.recovered, true);
+  assert.deepEqual(scan.definitions.map((def) => def.id).sort(), [created.id, second.id].sort());
+
+  const afterRecovery = await store.get(created.id);
+  assert.ok(afterRecovery);
+  assert.equal(afterRecovery.runs.length, totalSeeded);
+  assert.equal(
+    afterRecovery.runs.some((run) => run.status === "running"),
+    false,
+  );
+  assert.equal(afterRecovery.runs[3]?.status, "failed");
+
+  const replayed = await store.startRun(afterRecovery.definition, {
+    kind: "event",
+    eventId: "evt-0",
+    checkpoint: { cursor: 0 },
+  });
+  assert.equal(replayed, undefined);
+});
