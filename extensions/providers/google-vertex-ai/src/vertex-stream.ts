@@ -166,15 +166,16 @@ function extractThoughtSignature(metadata: unknown): string | undefined {
   return undefined;
 }
 
-function readProducerScopedVertexState(
+interface ParsedVertexReasoningPart {
+  type: "reasoning";
+  text: string;
+  thoughtSignature?: string;
+}
+
+function readProducerScopedVertexData(
   msg: ProviderAssistantMessage,
   producerScope?: { instanceId: string; model: string },
-):
-  | {
-      toolCallSignatures: Record<string, string>;
-      reasoningParts: Array<{ type: "reasoning"; text: string; thoughtSignature?: string }>;
-    }
-  | undefined {
+): JsonObject | undefined {
   if (
     !producerScope ||
     !msg.providerState ||
@@ -183,16 +184,11 @@ function readProducerScopedVertexState(
   ) {
     return undefined;
   }
-  const data = msg.providerState.data;
-  const toolCallSignatures: Record<string, string> = {};
-  if (isJsonObject(data.toolCallSignatures)) {
-    for (const [id, sig] of Object.entries(data.toolCallSignatures)) {
-      if (typeof sig === "string" && sig.length > 0) {
-        toolCallSignatures[id] = sig;
-      }
-    }
-  }
-  const reasoningParts: Array<{ type: "reasoning"; text: string; thoughtSignature?: string }> = [];
+  return msg.providerState.data;
+}
+
+function parseVertexReasoningParts(data: JsonObject): ParsedVertexReasoningPart[] {
+  const reasoningParts: ParsedVertexReasoningPart[] = [];
   if (Array.isArray(data.reasoningParts)) {
     for (const raw of data.reasoningParts) {
       if (!isJsonObject(raw) || raw.type !== "reasoning") {
@@ -213,7 +209,7 @@ function readProducerScopedVertexState(
       });
     }
   }
-  return { toolCallSignatures, reasoningParts };
+  return reasoningParts;
 }
 
 function extractVertexProviderState(input: ExtractProviderStateInput): JsonObject | undefined {
@@ -262,17 +258,40 @@ export async function buildVertexModelMessages(input: {
   assets: ProviderAssetsAccessor;
   producerScope?: { instanceId: string; model: string };
 }): Promise<ModelMessage[]> {
+  // Per-turn WeakMap caches avoid O(K^2) re-parsing of providerState across tool calls on the
+  // same assistant message while guaranteeing zero stale state across turns.
+  const scopedDataCache = new WeakMap<ProviderAssistantMessage, JsonObject | null>();
+  const reasoningPartsCache = new WeakMap<
+    ProviderAssistantMessage,
+    readonly ParsedVertexReasoningPart[] | null
+  >();
+
+  const getScopedData = (msg: ProviderAssistantMessage): JsonObject | undefined => {
+    const cached = scopedDataCache.get(msg);
+    if (cached !== undefined) {
+      return cached ?? undefined;
+    }
+    const data = readProducerScopedVertexData(msg, input.producerScope);
+    scopedDataCache.set(msg, data ?? null);
+    return data;
+  };
+
   return providerMessagesToAiSdkMessages({
     ...(input.system ? { system: input.system } : {}),
     messages: input.messages,
     assets: input.assets,
     replayForeignReasoning: false,
     resolveAssistantReasoningParts: (msg) => {
-      const scopedState = readProducerScopedVertexState(msg, input.producerScope);
-      if (!scopedState || scopedState.reasoningParts.length === 0) {
+      let parsedParts = reasoningPartsCache.get(msg);
+      if (parsedParts === undefined) {
+        const data = getScopedData(msg);
+        parsedParts = data ? parseVertexReasoningParts(data) : null;
+        reasoningPartsCache.set(msg, parsedParts);
+      }
+      if (!parsedParts || parsedParts.length === 0) {
         return undefined;
       }
-      return scopedState.reasoningParts.map((rp) => ({
+      return parsedParts.map((rp) => ({
         type: "reasoning" as const,
         text: rp.text,
         ...(rp.thoughtSignature !== undefined
@@ -281,9 +300,15 @@ export async function buildVertexModelMessages(input: {
       }));
     },
     resolveToolCallProviderOptions: (msg, toolCallId) => {
-      const scopedState = readProducerScopedVertexState(msg, input.producerScope);
-      const sig = scopedState?.toolCallSignatures[toolCallId];
-      return sig !== undefined ? { vertex: { thoughtSignature: sig } } : undefined;
+      const data = getScopedData(msg);
+      const signatures = data?.toolCallSignatures;
+      if (!isJsonObject(signatures) || !Object.hasOwn(signatures, toolCallId)) {
+        return undefined;
+      }
+      const sig = signatures[toolCallId];
+      return typeof sig === "string" && sig.length > 0
+        ? { vertex: { thoughtSignature: sig } }
+        : undefined;
     },
   });
 }

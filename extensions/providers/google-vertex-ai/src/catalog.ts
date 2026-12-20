@@ -1,5 +1,3 @@
-import { GoogleAuth } from "google-auth-library";
-
 import {
   ProviderContractError,
   type ModelCapability,
@@ -14,6 +12,7 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
+import { evictVertexGoogleAuth, resolveCachedVertexAccessTokenWithAuth } from "./auth-cache.js";
 import {
   normalizeVertexLocation,
   normalizeVertexProject,
@@ -92,51 +91,6 @@ export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
   return profiles.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function resolveVertexAccessToken(options: {
-  clientEmail?: string;
-  privateKey?: string;
-}): Promise<string> {
-  const clientEmail = options.clientEmail?.trim();
-  const privateKey = options.privateKey?.trim();
-  try {
-    const auth = new GoogleAuth({
-      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
-      ...(clientEmail && privateKey
-        ? {
-            credentials: {
-              client_email: clientEmail,
-              private_key: privateKey.replace(/\\n/gu, "\n"),
-            },
-          }
-        : {}),
-    });
-    const client = await auth.getClient();
-    const tokenResponse = await client.getAccessToken();
-    const token = tokenResponse?.token?.trim();
-    if (!token) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message:
-          "Could not obtain a Google Vertex access token. Check ADC or service account credentials.",
-      });
-    }
-    return token;
-  } catch (error) {
-    if (error instanceof ProviderContractError) {
-      throw error;
-    }
-    throw new ProviderContractError(
-      {
-        kind: "auth",
-        retryable: false,
-        message: `Google Vertex authentication failed: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
-}
-
 export async function listVertexPublisherModels(
   options: ListVertexCatalogOptions,
 ): Promise<ModelProfile[]> {
@@ -157,43 +111,53 @@ export async function listVertexPublisherModels(
     });
   }
 
-  const accessToken = options.getAccessToken
-    ? await options.getAccessToken()
-    : await resolveVertexAccessToken({
-        ...(options.clientEmail ? { clientEmail: options.clientEmail } : {}),
-        ...(options.privateKey ? { privateKey: options.privateKey } : {}),
-      });
+  const authInput = {
+    project,
+    ...(options.clientEmail ? { clientEmail: options.clientEmail } : {}),
+    ...(options.privateKey ? { privateKey: options.privateKey } : {}),
+  };
+  const resolvedAuth = options.getAccessToken
+    ? undefined
+    : await resolveCachedVertexAccessTokenWithAuth(authInput);
+  const accessToken = options.getAccessToken ? await options.getAccessToken() : resolvedAuth!.token;
 
   const allProfiles: ModelProfile[] = [];
   const seenTokens = new Set<string>();
   let pageToken: string | undefined;
 
-  do {
-    const url = vertexPublisherModelsListUrl(project, location, pageToken, options.baseUrl);
-    const json = await fetchProviderJson({
-      fetch: options.fetch,
-      url,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-      signal: options.signal,
-      label: "Google Vertex models request",
-    });
-    allProfiles.push(...parseVertexCatalogPayload(json));
+  try {
+    do {
+      const url = vertexPublisherModelsListUrl(project, location, pageToken, options.baseUrl);
+      const json = await fetchProviderJson({
+        fetch: options.fetch,
+        url,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: options.signal,
+        label: "Google Vertex models request",
+      });
+      allProfiles.push(...parseVertexCatalogPayload(json));
 
-    const nextToken = readNonEmptyString(asRecord(json)?.nextPageToken);
-    if (nextToken) {
-      if (seenTokens.has(nextToken)) {
-        throw new ProviderContractError({
-          kind: "server",
-          retryable: false,
-          message: "Google Vertex AI model listing pagination token is repeated.",
-        });
+      const nextToken = readNonEmptyString(asRecord(json)?.nextPageToken);
+      if (nextToken) {
+        if (seenTokens.has(nextToken)) {
+          throw new ProviderContractError({
+            kind: "server",
+            retryable: false,
+            message: "Google Vertex AI model listing pagination token is repeated.",
+          });
+        }
+        seenTokens.add(nextToken);
       }
-      seenTokens.add(nextToken);
+      pageToken = nextToken;
+    } while (pageToken);
+  } catch (error) {
+    if (resolvedAuth && error instanceof ProviderContractError && error.kind === "auth") {
+      evictVertexGoogleAuth(resolvedAuth.cacheKey, resolvedAuth.auth);
     }
-    pageToken = nextToken;
-  } while (pageToken);
+    throw error;
+  }
 
   const seen = new Set<string>();
   return allProfiles
