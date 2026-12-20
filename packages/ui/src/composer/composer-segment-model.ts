@@ -517,10 +517,8 @@ export function insertSegmentAtCaret(
       }
     }
   } else if (newSegment.kind === "sessionReference") {
-    const sessionIndex = normalized.findIndex(
-      (s) =>
-        s.kind === "sessionReference" && s.path === newSegment.path && s.title === newSegment.title,
-    );
+    // The same thread can occur more than once. Merging preserves chip identity.
+    const sessionIndex = normalized.indexOf(newSegment);
     if (sessionIndex >= 0) {
       afterIndex = sessionIndex + 1;
       const trailing = normalized[afterIndex];

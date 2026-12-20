@@ -2,6 +2,7 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Square } from "@spiritagent/icons/square";
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -209,7 +210,16 @@ export function ComposerSurface({
   contentInert = false,
 }: ComposerSurfaceProps) {
   const labels = useComposerLabels();
-  const [fileDragOver, setFileDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  useEffect(() => {
+    if (!dragOver) {
+      return;
+    }
+    // A cancelled drag can end at its source without a final leave on this surface.
+    const clear = () => setDragOver(false);
+    document.addEventListener("dragend", clear, true);
+    return () => document.removeEventListener("dragend", clear, true);
+  }, [dragOver]);
   const adaptivePillEnabled = layoutMode === "adaptive-pill";
   const isMorphingOrCollapsed = morphPhase !== "expanded";
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -361,7 +371,7 @@ export function ComposerSurface({
   const handleSurfaceDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     onDragOver?.(event);
     if (event.defaultPrevented) {
-      setFileDragOver(true);
+      setDragOver(true);
     }
   };
 
@@ -370,11 +380,11 @@ export function ComposerSurface({
     if (related instanceof Node && event.currentTarget.contains(related)) {
       return;
     }
-    setFileDragOver(false);
+    setDragOver(false);
   };
 
   const handleSurfaceDrop = (event: ReactDragEvent<HTMLDivElement>) => {
-    setFileDragOver(false);
+    setDragOver(false);
     onDrop?.(event);
   };
 
@@ -536,7 +546,7 @@ export function ComposerSurface({
         isSingleLinePill ? "rounded-[20px]" : "rounded-2xl",
         DESKTOP_COMPOSER_SURFACE_EDGE,
         DESKTOP_ELEVATION_SHADOW_SM,
-        fileDragOver && "border-ring/40 dark:border-white/12",
+        dragOver && "border-ring/40 dark:border-white/12",
         surfaceBackdropClass,
       )}
       onDragOver={handleSurfaceDragOver}

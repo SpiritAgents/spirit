@@ -47,9 +47,10 @@ export type ComposerRichInputHandle = {
     query: ActiveWorkspaceFileReferenceQuery,
     finalize?: boolean,
   ): void;
+  /** Replace an @ query, or insert at the editor's last caret when no query is supplied. */
   insertSessionReference(
     session: { path: string; title: string; content?: string; sessionId?: string },
-    query: ActiveWorkspaceFileReferenceQuery,
+    query?: ActiveWorkspaceFileReferenceQuery,
     finalize?: boolean,
   ): void;
   insertWorkspaceFileAtCaret(path: string, sourceTabId?: string): void;
@@ -151,9 +152,16 @@ export function useComposerRichInputHandle(options: {
   const insertSessionReference = useCallback(
     (
       session: { path: string; title: string; content?: string; sessionId?: string },
-      query: ActiveWorkspaceFileReferenceQuery,
+      query?: ActiveWorkspaceFileReferenceQuery,
       finalize = true,
     ) => {
+      if (!query) {
+        editor.dispatchCommand(INSERT_ATTACHMENT_CHIP_COMMAND, {
+          ...session,
+          kind: "sessionReference",
+        });
+        return;
+      }
       editor.dispatchCommand(INSERT_SESSION_REFERENCE_COMMAND, {
         path: session.path,
         title: session.title,

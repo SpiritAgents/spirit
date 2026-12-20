@@ -258,6 +258,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
           mountHydratedRef={mountHydratedRef}
         />
         <ComposerCommandsPlugin
+          getInsertionCaret={sync.getInsertionCaret}
           segmentsRef={sync.segmentsRef}
           commitSegments={sync.commitSegments}
         />

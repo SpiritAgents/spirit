@@ -33,6 +33,7 @@ export interface ComposerSegmentSyncState {
   segments: RichSegment[];
   segmentsRef: RefObject<RichSegment[]>;
   reportSelectionChange: () => void;
+  getInsertionCaret: () => SegmentCaret;
   commitSegments: ComposerCommitSegments;
   applySegments: (
     next: RichSegment[],
@@ -111,6 +112,16 @@ export function useComposerSegmentSync(
     [editor, skipEditorSyncRef],
   );
 
+  // Sidebar drags can move focus through several editors before the drop. Keep
+  // the segment position since chips can share a plain-text offset.
+  const lastCaretRef = useRef<SegmentCaret | null>(null);
+  const getInsertionCaret = useCallback(() => {
+    const current = segmentsRef.current;
+    return (
+      lexicalSelectionToSegmentCaret(editor, current) ?? lastCaretRef.current ?? caretAtEnd(current)
+    );
+  }, [editor]);
+
   const reportSelectionChange = useCallback(() => {
     const report = onSelectionChangeRef.current;
     if (!report) {
@@ -121,6 +132,7 @@ export function useComposerSegmentSync(
       report(null);
       return;
     }
+    lastCaretRef.current = caret;
     report(caretToPlainTextOffset(segmentsRef.current, caret));
   }, [editor]);
 
@@ -141,6 +153,7 @@ export function useComposerSegmentSync(
         notifyParents(merged);
       }
       if (commitOptions?.pushEditor !== false) {
+        lastCaretRef.current = caret ?? null;
         pushSegmentsToEditor(merged, caret ?? null, {
           preserveFocusAndScroll: commitOptions?.preserveFocusAndScroll === true,
         });
@@ -225,6 +238,7 @@ export function useComposerSegmentSync(
     segments,
     segmentsRef,
     reportSelectionChange,
+    getInsertionCaret,
     commitSegments,
     applySegments,
     handleEditorChange,
