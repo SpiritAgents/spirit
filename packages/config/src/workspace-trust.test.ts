@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -142,6 +142,104 @@ test("session decisions suppress prompts only for matching workspace content", a
       contentHash: "hash-2",
       hashChanged: true,
     });
+  } finally {
+    clearWorkspaceCapabilityTrustSessionForTests();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("trust store cache invalidates on external edit/deletion, isolates mutations, and resolves symlink entries", async () => {
+  clearWorkspaceCapabilityTrustSessionForTests();
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-trust-cache-"));
+  const realRepo = join(dataDir, "real-repo");
+  const linkRepo = join(dataDir, "link-repo");
+  const trustFile = workspaceCapabilityTrustPath(dataDir);
+  try {
+    await mkdir(realRepo, { recursive: true });
+    await symlink(realRepo, linkRepo, process.platform === "win32" ? "junction" : "dir");
+
+    // Seed a manually edited trust file containing a non-canonical symlink path.
+    await writeFile(
+      trustFile,
+      JSON.stringify({
+        version: WORKSPACE_CAPABILITY_TRUST_VERSION,
+        hooks: [
+          {
+            workspaceRoot: linkRepo,
+            contentHash: "hash-v1",
+            decision: "allow",
+            decidedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+        tasks: [],
+        mcp: [],
+      }),
+      "utf8",
+    );
+
+    const gateV1 = await evaluateWorkspaceCapabilityTrustGate({
+      spiritDataDir: dataDir,
+      kind: "hooks",
+      workspaceRoot: realRepo,
+      contentHash: "hash-v1",
+      items: [],
+    });
+    assert.deepEqual(gateV1, { status: "allow", contentHash: "hash-v1", hashChanged: false });
+
+    // Mutating the loaded store object must not corrupt cached state.
+    const loaded = await loadWorkspaceCapabilityTrustStore(dataDir);
+    loaded.hooks.length = 0;
+    const loadedAgain = loadWorkspaceCapabilityTrustStoreSync(dataDir);
+    assert.equal(loadedAgain.hooks.length, 1);
+
+    // External edit replacing the hash must invalidate the stat-keyed cache immediately.
+    await writeFile(
+      trustFile,
+      JSON.stringify({
+        version: WORKSPACE_CAPABILITY_TRUST_VERSION,
+        hooks: [
+          {
+            workspaceRoot: linkRepo,
+            contentHash: "hash-v2-updated",
+            decision: "allow",
+            decidedAt: "2026-01-02T00:00:00.000Z",
+          },
+        ],
+        tasks: [],
+        mcp: [],
+      }),
+      "utf8",
+    );
+
+    const gateOldHash = await evaluateWorkspaceCapabilityTrustGate({
+      spiritDataDir: dataDir,
+      kind: "hooks",
+      workspaceRoot: realRepo,
+      contentHash: "hash-v1",
+      items: [{ id: "h1" }],
+    });
+    assert.equal(gateOldHash.status, "needsPrompt");
+    if (gateOldHash.status === "needsPrompt") {
+      assert.equal(gateOldHash.hashChanged, true);
+    }
+
+    const gateNewHash = await evaluateWorkspaceCapabilityTrustGate({
+      spiritDataDir: dataDir,
+      kind: "hooks",
+      workspaceRoot: realRepo,
+      contentHash: "hash-v2-updated",
+      items: [],
+    });
+    assert.deepEqual(gateNewHash, {
+      status: "allow",
+      contentHash: "hash-v2-updated",
+      hashChanged: false,
+    });
+
+    // External deletion clears cached entries.
+    await rm(trustFile, { force: true });
+    const afterDelete = await loadWorkspaceCapabilityTrustStore(dataDir);
+    assert.deepEqual(afterDelete.hooks, []);
   } finally {
     clearWorkspaceCapabilityTrustSessionForTests();
     await rm(dataDir, { recursive: true, force: true });
