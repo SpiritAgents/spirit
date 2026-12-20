@@ -7,6 +7,7 @@ import { test } from "vitest";
 import {
   HostTextFileAccessDeniedError,
   readHostTextFile,
+  resolveHostTextFilePath,
   statHostTextFile,
   writeHostTextFile,
 } from "./host-text-file.js";
@@ -109,6 +110,23 @@ test("rejects reads, stats, and writes outside allowed roots and via symlink esc
     assert.equal((await readHostTextFile(toolOutputFile, access)).text, "tool output");
     await assert.rejects(
       () => writeHostTextFile(toolOutputFile, "tampered", access),
+      HostTextFileAccessDeniedError,
+    );
+
+    // Missing files inside an allowed root fail with ENOENT from resolveHostTextFilePath.
+    await assert.rejects(
+      () => resolveHostTextFilePath(path.join(workspaceDir, "does-not-exist.txt"), access, "read"),
+      (error: unknown) =>
+        typeof error === "object" &&
+        error !== null &&
+        (error as NodeJS.ErrnoException).code === "ENOENT",
+    );
+
+    // Newly created symlink escapes inside an allowed root are still denied.
+    const lateSymlink = path.join(workspaceDir, "late-escape.txt");
+    await symlink(outsideFile, lateSymlink);
+    await assert.rejects(
+      () => readHostTextFile(lateSymlink, access),
       HostTextFileAccessDeniedError,
     );
   } finally {
