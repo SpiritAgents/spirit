@@ -2,6 +2,8 @@ import {
   previewRequestFromStreamingArguments,
   type JsonObject,
   type RuntimeEvent,
+  type RuntimePendingApproval,
+  type RuntimePendingQuestions,
   type RuntimeToolExecution,
   type RuntimeTurnResult,
   type ToolExecutionHostUi,
@@ -134,6 +136,23 @@ export class DesktopRuntimeEventOrchestrator {
   private messageOrderDebugLastVerboseLogMs = 0;
   private activeGenerateImageTools = new Map<string, ToolBlockSnapshot>();
   private activeGenerateVideoTools = new Map<string, ToolBlockSnapshot>();
+  private lastSyncedPendingApproval:
+    | {
+        approval: RuntimePendingApproval<DesktopToolRequest>;
+        timeline: DesktopMessageTimeline;
+        toolCallId: string;
+        workspaceRoot: string;
+        language: string;
+      }
+    | undefined;
+  private lastSyncedPendingQuestions:
+    | {
+        questions: RuntimePendingQuestions<DesktopToolRequest>;
+        timeline: DesktopMessageTimeline;
+        toolCallId: string;
+        language: string;
+      }
+    | undefined;
   /**
    * Keep thinking on a tool-free assistant row until body text collapses the same AnimatedCollapse
    * instance. Split out the thinking row only after the segment ends.
@@ -198,6 +217,8 @@ export class DesktopRuntimeEventOrchestrator {
     this.messageOrderDebugLastVerboseLogMs = 0;
     this.activeGenerateImageTools.clear();
     this.activeGenerateVideoTools.clear();
+    this.lastSyncedPendingApproval = undefined;
+    this.lastSyncedPendingQuestions = undefined;
     this.deferredAfterStreamThinking = undefined;
   }
 
@@ -663,7 +684,9 @@ export class DesktopRuntimeEventOrchestrator {
       );
       timeline.upsertToolMessage(event.toolCallId, runningTool);
     }
-    this.logMessageOrderApplyBatch(batchId, events, timeline.toMessages());
+    if (messageOrderDebugLevel() !== "off") {
+      this.logMessageOrderApplyBatch(batchId, events, timeline.toMessages());
+    }
   }
 
   syncAssistantPrefixFromHistoryBeforeToolRow(): void {
@@ -748,64 +771,105 @@ export class DesktopRuntimeEventOrchestrator {
     const runtime = this.options.runtime();
     const timeline = this.options.messageTimeline();
     const approval = runtime?.currentPendingApproval();
+    const language = i18n.language ?? "";
     if (approval && !approval.subagentSessionId) {
-      const approvalSummary = toolCallSummaryForPhase(
-        "pending-approval",
-        approval.toolName,
-        approval.request,
-        this.toolSummaryOptions(),
-      );
-      const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
-        ? serializeFileToolDiffArgumentsJson(approval.request)
-        : undefined;
-      const { hookMessage, body, requestedApprovalLevel } = buildApprovalPromptView(
-        approval.prompt,
-        approval.toolName,
-        i18n.t,
-      );
-      const detailLines = [hookMessage, body].filter((line): line is string => Boolean(line));
-      if (requestedApprovalLevel) {
-        detailLines.push(
-          i18n.t(
-            requestedApprovalLevel === "bypass-approval"
-              ? "composer.approvalBypass"
-              : "composer.approvalDefault",
-          ),
+      const toolCallId = toolMessageKey(approval);
+      const workspaceRoot = this.options.currentWorkspaceRoot?.().trim() ?? "";
+      const approvalAlreadySynced =
+        this.lastSyncedPendingApproval?.approval === approval &&
+        this.lastSyncedPendingApproval.timeline === timeline &&
+        this.lastSyncedPendingApproval.toolCallId === toolCallId &&
+        this.lastSyncedPendingApproval.workspaceRoot === workspaceRoot &&
+        this.lastSyncedPendingApproval.language === language &&
+        timeline.toolPhase(toolCallId) === "pending-approval";
+      if (!approvalAlreadySynced) {
+        const approvalSummary = toolCallSummaryForPhase(
+          "pending-approval",
+          approval.toolName,
+          approval.request,
+          this.toolSummaryOptions(),
         );
+        const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
+          ? serializeFileToolDiffArgumentsJson(approval.request)
+          : undefined;
+        const { hookMessage, body, requestedApprovalLevel } = buildApprovalPromptView(
+          approval.prompt,
+          approval.toolName,
+          i18n.t,
+        );
+        const detailLines = [hookMessage, body].filter((line): line is string => Boolean(line));
+        if (requestedApprovalLevel) {
+          detailLines.push(
+            i18n.t(
+              requestedApprovalLevel === "bypass-approval"
+                ? "composer.approvalBypass"
+                : "composer.approvalDefault",
+            ),
+          );
+        }
+        const pendingTool: ToolBlockSnapshot = this.attachLineDelta(
+          applyToolCallSummaryCopy(
+            {
+              toolCallId,
+              toolName: approval.toolName,
+              phase: "pending-approval",
+              headline: approvalSummary.headline,
+              detailLines,
+              argsExcerpt: JSON.stringify(approval.request, null, 2),
+              ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
+            },
+            approvalSummary,
+          ),
+          { request: approval.request },
+        );
+        timeline.upsertToolMessage(toolCallId, pendingTool);
+        this.lastSyncedPendingApproval = {
+          approval,
+          timeline,
+          toolCallId,
+          workspaceRoot,
+          language,
+        };
       }
-      const pendingTool: ToolBlockSnapshot = this.attachLineDelta(
-        applyToolCallSummaryCopy(
-          {
-            toolCallId: toolMessageKey(approval),
-            toolName: approval.toolName,
-            phase: "pending-approval",
-            headline: approvalSummary.headline,
-            detailLines,
-            argsExcerpt: JSON.stringify(approval.request, null, 2),
-            ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
-          },
-          approvalSummary,
-        ),
-        { request: approval.request },
-      );
-      timeline.upsertToolMessage(toolMessageKey(approval), pendingTool);
+    } else {
+      this.lastSyncedPendingApproval = undefined;
     }
 
     const questions = runtime?.currentPendingQuestions();
     if (questions) {
-      const pendingTool: ToolBlockSnapshot = {
-        toolCallId: toolMessageKey(questions),
-        toolName: questions.toolName,
-        phase: "pending-approval",
-        headline: i18n.t("tool.awaitingInfo", { toolName: questions.toolName }),
-        detailLines: [questions.questions.title ?? i18n.t("tool.answerFormQuestions")],
-        argsExcerpt: JSON.stringify(questions.questions, null, 2),
-      };
-      timeline.upsertToolMessage(toolMessageKey(questions), pendingTool);
+      const toolCallId = toolMessageKey(questions);
+      const questionsAlreadySynced =
+        this.lastSyncedPendingQuestions?.questions === questions &&
+        this.lastSyncedPendingQuestions.timeline === timeline &&
+        this.lastSyncedPendingQuestions.toolCallId === toolCallId &&
+        this.lastSyncedPendingQuestions.language === language &&
+        timeline.toolPhase(toolCallId) === "pending-approval";
+      if (!questionsAlreadySynced) {
+        const pendingTool: ToolBlockSnapshot = {
+          toolCallId,
+          toolName: questions.toolName,
+          phase: "pending-approval",
+          headline: i18n.t("tool.awaitingInfo", { toolName: questions.toolName }),
+          detailLines: [questions.questions.title ?? i18n.t("tool.answerFormQuestions")],
+          argsExcerpt: JSON.stringify(questions.questions, null, 2),
+        };
+        timeline.upsertToolMessage(toolCallId, pendingTool);
+        this.lastSyncedPendingQuestions = {
+          questions,
+          timeline,
+          toolCallId,
+          language,
+        };
+      }
+    } else {
+      this.lastSyncedPendingQuestions = undefined;
     }
 
     for (const toolMap of [this.activeGenerateImageTools, this.activeGenerateVideoTools]) {
       for (const [toolCallId, tool] of toolMap) {
+        if (timeline.toolPhase(toolCallId) === "running") {
+          continue;
+        }
         const runningTool: ToolBlockSnapshot = {
           ...tool,
           phase: "running",
@@ -1025,7 +1089,9 @@ export class DesktopRuntimeEventOrchestrator {
   private insertAssistantPrefix(prefix: string, logLabel: string): void {
     const timeline = this.options.messageTimeline();
     timeline.insertAssistantPrefix(prefix);
-    this.logMessageOrderPrefixSync(logLabel, timeline.toMessages());
+    if (messageOrderDebugLevel() !== "off") {
+      this.logMessageOrderPrefixSync(logLabel, timeline.toMessages());
+    }
   }
 
   private logMessageOrderApplyBatch(

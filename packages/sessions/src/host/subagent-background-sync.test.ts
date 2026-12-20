@@ -39,10 +39,15 @@ function createHarness(
     },
     llmHistory: [{ role: "assistant", content: "Child progress" }],
   };
+  let toArchiveCalls = 0;
   const bundle: any = {
     runtime: {
       isBusy: () => true,
-      toArchive: () => ({ llmHistory: [], subagentSessions: [child] }),
+      childSessionArchives: () => [child],
+      toArchive: () => {
+        toArchiveCalls += 1;
+        return { llmHistory: [], subagentSessions: [child] };
+      },
     },
     messages: timeline.toMessages(),
     messageTimeline: timeline,
@@ -55,6 +60,9 @@ function createHarness(
   };
   return {
     timeline,
+    bundle,
+    child,
+    toArchiveCalls: () => toArchiveCalls,
     sync: () => syncSubagentToolStreamingOutput(ctx, bundle),
     tool: () => timeline.toMessages().find((message) => message.tool)?.tool,
     parentTool: () =>
@@ -121,7 +129,7 @@ test("a returned background Subagent stays terminal and does not suppress empty 
   );
 });
 
-test("a foreground Subagent keeps its existing streaming phase and output sync", () => {
+test("a foreground Subagent keeps its existing streaming phase and output sync without calling toArchive", () => {
   const harness = createHarness(baseTool);
 
   harness.sync();
@@ -129,6 +137,21 @@ test("a foreground Subagent keeps its existing streaming phase and output sync",
   const tool = harness.tool()!;
   assert.equal(tool.phase, "running");
   assert.equal(tool.outputExcerpt, "Child progress");
+  assert.equal(harness.toArchiveCalls(), 0);
+
+  // Repeated ticks with unchanged streaming text must not bump timeline revision.
+  const revAfterFirstSync = harness.timeline.revision();
+  harness.sync();
+  harness.sync();
+  assert.equal(harness.timeline.revision(), revAfterFirstSync);
+  assert.equal(harness.toArchiveCalls(), 0);
+
+  // Updating child streaming text re-syncs once.
+  harness.child.llmHistory.push({ role: "assistant", content: "Updated child progress" });
+  harness.sync();
+  assert.equal(harness.tool()?.outputExcerpt, "Updated child progress");
+  assert.equal(harness.timeline.revision(), revAfterFirstSync + 1);
+  assert.equal(harness.toArchiveCalls(), 0);
 });
 
 test("a completed foreground Subagent stays terminal while its child archive is still running", () => {
@@ -189,7 +212,10 @@ test("in-flight inner subagent does not purge concurrent sibling inner tool rows
   const bundle: any = {
     runtime: {
       isBusy: () => true,
-      toArchive: () => ({ llmHistory: [], subagentSessions: [child] }),
+      childSessionArchives: () => [child],
+      toArchive: () => {
+        throw new Error("toArchive should not be called during streaming sync");
+      },
     },
     messages: timeline.toMessages(),
     messageTimeline: timeline,
