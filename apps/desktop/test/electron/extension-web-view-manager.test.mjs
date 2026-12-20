@@ -29,7 +29,10 @@ vi.mock("electron", () => ({
   webContents: { fromId: (id) => electronMock.guests.get(id) },
 }));
 
-import { ExtensionWebViewManager } from "../../electron/extension-web-view.ts";
+import {
+  ExtensionWebViewManager,
+  normalizeJsonScriptResult,
+} from "../../electron/extension-web-view.ts";
 
 class FakeGuest extends EventEmitter {
   constructor(id, host) {
@@ -660,4 +663,103 @@ test("webview guest context-menu exposes link, navigation, and DevTools actions"
   expect(guest.navigationHistory.goBack).not.toHaveBeenCalled();
   expect(guest.navigationHistory.goForward).not.toHaveBeenCalled();
   expect(guest.reload).not.toHaveBeenCalled();
+});
+
+test("publishState deduplicates unchanged guest state broadcasts and avoids double refreshState", async () => {
+  const host = { id: 12 };
+  const guest = new FakeGuest(47, host);
+  let title = "Initial";
+  let loading = false;
+  const getTitleSpy = vi.fn(() => title);
+  guest.getTitle = getTitleSpy;
+  guest.isLoading = () => loading;
+  electronMock.guests.set(guest.id, guest);
+
+  const publish = vi.fn();
+  const backendChanges = [];
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
+  });
+  manager.subscribeBackend(owner.extensionId, (change) => backendChanges.push(change));
+
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "https://example.com/",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+
+  publish.mockClear();
+  backendChanges.length = 0;
+  getTitleSpy.mockClear();
+
+  // Duplicate event with identical state should query guest once and emit zero broadcasts.
+  guest.emit("page-title-updated");
+  assert.equal(getTitleSpy.mock.calls.length, 1);
+  assert.equal(publish.mock.calls.length, 0);
+  assert.equal(backendChanges.length, 0);
+
+  // Real state transition queries guest once (not twice via notifyBackend) and emits once.
+  title = "Updated";
+  loading = true;
+  guest.emit("page-title-updated");
+  assert.equal(getTitleSpy.mock.calls.length, 2);
+  assert.equal(publish.mock.calls.length, 1);
+  assert.equal(backendChanges.length, 1);
+  assert.equal(publish.mock.calls[0][0].state.title, "Updated");
+  assert.equal(backendChanges[0].view.state.title, "Updated");
+});
+
+test("normalizeJsonScriptResult returns pure JSON trees directly and preserves JSON edge-case semantics", () => {
+  const pure = { ok: true, count: 3, nested: [{ label: "a", empty: null }] };
+  assert.equal(normalizeJsonScriptResult(pure), pure);
+  assert.equal(normalizeJsonScriptResult(undefined), null);
+  assert.equal(normalizeJsonScriptResult(Number.NaN), null);
+  assert.equal(normalizeJsonScriptResult(Number.POSITIVE_INFINITY), null);
+
+  assert.deepEqual(normalizeJsonScriptResult({ a: 1, drop: undefined, list: [1, undefined] }), {
+    a: 1,
+    list: [1, null],
+  });
+  assert.equal(
+    normalizeJsonScriptResult(new Date("2026-01-01T00:00:00.000Z")),
+    "2026-01-01T00:00:00.000Z",
+  );
+  assert.throws(() => normalizeJsonScriptResult(1n), TypeError);
+  assert.throws(() => normalizeJsonScriptResult(() => {}), /JSON-serializable/);
+  assert.throws(() => normalizeJsonScriptResult(Symbol("x")), /JSON-serializable/);
+
+  const cyclic = { name: "loop" };
+  cyclic.self = cyclic;
+  assert.throws(() => normalizeJsonScriptResult(cyclic), TypeError);
+
+  // Small shared-reference DAG returns unaliased JSON copies.
+  const shared = { count: 1 };
+  const unaliased = normalizeJsonScriptResult({ a: shared, b: shared });
+  assert.deepEqual(unaliased, { a: { count: 1 }, b: { count: 1 } });
+  assert.notEqual(unaliased.a, unaliased.b);
+
+  // Exponential shared-reference DAG falls back immediately instead of hanging in O(2^D).
+  let dag = { v: 1 };
+  for (let i = 0; i < 40; i += 1) {
+    dag = { a: dag, b: dag };
+  }
+  assert.throws(() => normalizeJsonScriptResult(dag), RangeError);
+
+  // Arrays with a custom toJSON method preserve JSON.stringify semantics.
+  const arrayWithToJson = [1, 2, 3];
+  arrayWithToJson.toJSON = () => "custom-array";
+  assert.equal(normalizeJsonScriptResult(arrayWithToJson), "custom-array");
 });
