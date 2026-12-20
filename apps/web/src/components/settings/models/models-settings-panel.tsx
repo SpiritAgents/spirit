@@ -9,6 +9,7 @@ import {
   ModelCatalogDetailPanel,
   buildModelCatalogDisplayTitleMap,
   emptyModelRef,
+  groupModelsByProvider,
   isEmptyModelRef,
   isModelProfileUnknown,
   modelCatalogHasDetailBody,
@@ -229,6 +230,15 @@ export function ModelsSettingsPanel({
     [providerInstances],
   );
 
+  const displayTitleByModelName = useMemo(
+    () => buildModelCatalogDisplayTitleMap(desktopModelPickerRuntime, allModels, undefined),
+    [allModels],
+  );
+  const modelsByProvider = useMemo(
+    () => groupModelsByProvider(allModels, displayTitleByModelName),
+    [allModels, displayTitleByModelName],
+  );
+
   const providerCards = useMemo<ProviderCardItem[]>(
     () =>
       providerInstances.map((instance: ProviderInspectedInstanceDto) => {
@@ -238,7 +248,6 @@ export function ModelsSettingsPanel({
           catalogByProviderId.get(instance.provider);
         const displayLabel =
           instance.label?.trim() || contribution?.displayName || instance.provider || instance.id;
-        const instanceModels = allModels.filter((model) => model.providerId === instance.id);
         return {
           id: instance.id,
           displayLabel,
@@ -249,10 +258,10 @@ export function ModelsSettingsPanel({
           ...(instance.unavailableDetail ? { unavailableDetail: instance.unavailableDetail } : {}),
           ...(contribution ? { contribution } : {}),
           ...(instance.catalog ? { catalog: instance.catalog } : {}),
-          models: instanceModels,
+          models: modelsByProvider.get(instance.id) ?? [],
         };
       }),
-    [allModels, catalogByExtensionAndProvider, catalogByProviderId, providerInstances],
+    [modelsByProvider, catalogByExtensionAndProvider, catalogByProviderId, providerInstances],
   );
 
   const activeModel = resolveEffectiveModelRef(settings.activeModel, snapshot?.config.activeModel);
@@ -385,11 +394,6 @@ export function ModelsSettingsPanel({
           videoGenerationModel !== undefined &&
           modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)) ||
       modelDefaultAssignments.secondaryLanguageModel !== isModelDefaultsDialogModelSecondary);
-
-  const displayTitleByModelName = useMemo(
-    () => buildModelCatalogDisplayTitleMap(desktopModelPickerRuntime, allModels, undefined),
-    [allModels],
-  );
 
   const openProviderPicker = () => {
     setProviderQuery("");

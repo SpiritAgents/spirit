@@ -4,7 +4,9 @@ use crate::host_protocol::{
     PatchField, ProviderInspectedInstance, ProviderModelPreferencesPatch,
     ProviderModelsUpdatePreferencesRequest,
 };
-use crate::model_registry::{ModelRef, model_ref_key};
+use crate::model_registry::{
+    ModelRef, model_display_title, model_ref_key, models_in_display_order,
+};
 use crate::view::ModelPickerItemView;
 
 pub(crate) fn model_picker_items_from_instances(
@@ -26,16 +28,7 @@ pub(crate) fn model_picker_items_from_instances(
             .unwrap_or(instance.id.as_str())
             .to_string();
 
-        let group_start = items.len();
-        for model in &instance.models {
-            let display_title = model
-                .profile
-                .as_ref()
-                .and_then(|p| p.display_name.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(model.name.as_str())
-                .to_string();
+        for model in models_in_display_order(&instance.models) {
             let supported_efforts = model
                 .profile
                 .as_ref()
@@ -69,7 +62,7 @@ pub(crate) fn model_picker_items_from_instances(
                 provider_id: instance.id.clone(),
                 provider_label: provider_label.clone(),
                 name: model.name.clone(),
-                display_title,
+                display_title: model_display_title(model).to_string(),
                 instance_status: instance.status.clone(),
                 unavailable_reason: instance.unavailable_reason.clone(),
                 profile_source: model.profile_source.clone(),
@@ -85,8 +78,6 @@ pub(crate) fn model_picker_items_from_instances(
                 knobs_error: model.knobs_error.clone(),
             });
         }
-        items[group_start..]
-            .sort_by_cached_key(|item| (item.display_title.to_lowercase(), item.name.clone()));
     }
     items
 }
@@ -642,7 +633,8 @@ mod tests {
                 "models": [
                     { "name": "a/second", "profile": { "name": "a/second", "displayName": "Series 4" } },
                     { "name": "middle" },
-                    { "name": "z/first", "profile": { "name": "z/first", "displayName": "Alpha" } }
+                    { "name": "z/first", "profile": { "name": "z/first", "displayName": "Alpha" } },
+                    { "name": "b/first", "profile": { "name": "b/first", "displayName": " alpha " } }
                 ]
             },
             {
@@ -658,7 +650,7 @@ mod tests {
                 .iter()
                 .map(|item| item.name.as_str())
                 .collect::<Vec<_>>(),
-            ["z/first", "middle", "a/second", "beta"]
+            ["b/first", "z/first", "middle", "a/second", "beta"]
         );
     }
 

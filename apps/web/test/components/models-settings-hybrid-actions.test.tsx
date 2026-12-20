@@ -73,15 +73,37 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
           name: "catalog-model-1",
           inCatalog: true,
           isManual: false,
-          profile: { name: "catalog-model-1", capabilities: ["languageModel"], source: "catalog" },
+          profile: {
+            name: "catalog-model-1",
+            displayName: "Series 4",
+            capabilities: ["languageModel"],
+            source: "catalog",
+          },
           profileSource: "catalog",
         },
         {
           name: "manual-override-1",
           inCatalog: false,
           isManual: true,
-          profile: { name: "manual-override-1", capabilities: ["languageModel"], source: "user" },
+          profile: {
+            name: "manual-override-1",
+            displayName: "Alpha",
+            capabilities: ["languageModel"],
+            source: "user",
+          },
           profileSource: "user",
+        },
+        {
+          name: "z/series",
+          inCatalog: true,
+          isManual: false,
+          profile: {
+            name: "z/series",
+            displayName: "Series 3.8",
+            capabilities: ["languageModel"],
+            source: "catalog",
+          },
+          profileSource: "catalog",
         },
       ],
     },
@@ -205,6 +227,9 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
   const loadingCard = cardForLabel("Catalog Only Loading");
   const emptyCard = cardForLabel("Catalog Only Empty");
   const manualCard = cardForLabel("Manual Only Populated");
+
+  const modelRows = within(hybridCard).getAllByRole("button", { name: /Alpha|Series/ });
+  expect(modelRows.map((row) => row.textContent)).toEqual(["Alpha", "Series 3.8", "Series 4"]);
 
   expect(within(hybridCard).getByRole("button", { name: "Add Model Manually" })).toBeTruthy();
   expect(within(manualCard).getByRole("button", { name: "Add Model Manually" })).toBeTruthy();

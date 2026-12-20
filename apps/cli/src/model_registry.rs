@@ -325,10 +325,36 @@ impl AppConfig {
     }
 }
 
+pub(crate) fn model_display_title(model: &ProviderInspectedModel) -> &str {
+    model
+        .profile
+        .as_ref()
+        .and_then(|profile| profile.display_name.as_deref())
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or(&model.name)
+}
+
+pub(crate) fn models_in_display_order(
+    models: &[ProviderInspectedModel],
+) -> impl Iterator<Item = &ProviderInspectedModel> {
+    let mut rows: Vec<_> = models
+        .iter()
+        .map(|model| (model_display_title(model).to_lowercase(), model))
+        .collect();
+    // Match JavaScript's UTF-16 string comparison in modelsInDisplayOrder.
+    rows.sort_by(|(a, left), (b, right)| {
+        a.encode_utf16()
+            .cmp(b.encode_utf16())
+            .then_with(|| left.name.encode_utf16().cmp(right.name.encode_utf16()))
+    });
+    rows.into_iter().map(|(_, model)| model)
+}
+
 pub fn list_model_refs_from_instances(instances: &[ProviderInspectedInstance]) -> Vec<ModelRef> {
     let mut refs = Vec::new();
     for instance in instances {
-        for model in &instance.models {
+        for model in models_in_display_order(&instance.models) {
             refs.push(ModelRef {
                 provider_id: instance.id.clone(),
                 name: model.name.clone(),

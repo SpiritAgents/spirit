@@ -107,3 +107,18 @@ export function resolveModelDisplayTitle(input: {
   }
   return formatTitleFromId(input.modelId, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES });
 }
+
+/** Match the terminal's case-insensitive title order regardless of the host locale. */
+export function modelsInDisplayOrder<T extends { name: string }>(
+  models: readonly T[],
+  displayTitle: (model: T) => string,
+): T[] {
+  return models
+    .map((model) => ({ model, title: displayTitle(model).toLowerCase() }))
+    .sort((a, b) => {
+      if (a.title !== b.title) return a.title < b.title ? -1 : 1;
+      if (a.model.name === b.model.name) return 0;
+      return a.model.name < b.model.name ? -1 : 1;
+    })
+    .map(({ model }) => model);
+}

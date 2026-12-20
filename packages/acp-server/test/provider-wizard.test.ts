@@ -388,7 +388,8 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
               models: [
                 catalogInspectedModel("img-gen-1", "Image Gen One", ["imageGeneration"]),
                 catalogInspectedModel("cat-1", "Catalog One", ["languageModel"]),
-                catalogInspectedModel("cat-2", "Catalog Two", ["languageModel"]),
+                catalogInspectedModel("cat-3", "alpha", ["languageModel"]),
+                catalogInspectedModel("cat-2", "Alpha", ["languageModel"]),
               ],
               catalog: { state: "ready", refreshing: false },
             } satisfies ProviderModelsRefreshResponse as Result;
@@ -413,7 +414,7 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
         assertChoices: (choices) => {
           assert.deepEqual(
             choices.map((c) => c.value),
-            ["img-gen-1", "cat-1", "cat-2"],
+            ["cat-2", "cat-3", "cat-1", "img-gen-1"],
           );
         },
       },
@@ -434,7 +435,10 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
     assert.ok(lines.some((line) => line.includes("ABCD-1234")));
     assert.ok(lines.some((line) => line.includes("dev@example.invalid")));
     assert.deepEqual(result.activeModel, { providerId: "synth-oauth", name: "cat-2" });
-    assert.equal(result.models?.length, 3);
+    assert.deepEqual(
+      result.models?.map((model) => model.name),
+      ["img-gen-1", "cat-1", "cat-3", "cat-2"],
+    );
     assert.equal(
       calls.some((c) => c.method === PROVIDER_MODELS_DESCRIBE),
       false,

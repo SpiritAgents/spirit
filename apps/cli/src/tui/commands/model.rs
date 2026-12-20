@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::model_registry::{
     find_inspected_model, model_ref_is_sendable_in_instances, model_ref_key,
-    parse_model_ref_selector_from_instances,
+    models_in_display_order, parse_model_ref_selector_from_instances,
 };
 
 pub(super) fn parse_optional_knob_clear_or_value(raw: &str) -> Option<String> {
@@ -27,7 +27,7 @@ impl TuiShell {
                         .iter()
                         .flat_map(|instance| {
                             let unavailable = instance.status == "unavailable";
-                            instance.models.iter().map(move |model| {
+                            models_in_display_order(&instance.models).map(move |model| {
                                 let mut flags = Vec::new();
                                 if unavailable {
                                     flags.push(

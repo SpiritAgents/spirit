@@ -21,7 +21,8 @@ use crate::{
     },
     mcp::{example_github_mcp_config, user_mcp_config_path, workspace_mcp_config_path},
     model_registry::{
-        AppConfig, CredentialSlot, ModelRef, parse_model_ref_selector_from_instances,
+        AppConfig, CredentialSlot, ModelRef, models_in_display_order,
+        parse_model_ref_selector_from_instances,
     },
     ports::{AppPaths, ConfigStore},
 };
@@ -383,7 +384,7 @@ fn format_inspected_model_capabilities(model: &ProviderInspectedModel) -> String
 
 fn print_inspected_instances_models(instances: &[ProviderInspectedInstance]) {
     for instance in instances {
-        for model in &instance.models {
+        for model in models_in_display_order(&instance.models) {
             println!(
                 "{}",
                 t!(
@@ -903,9 +904,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 let trimmed_name = name.trim();
                 if !trimmed_name.is_empty() {
                     if !listed.models.iter().any(|m| m.name == trimmed_name) {
-                        let available = listed
-                            .models
-                            .iter()
+                        let available = models_in_display_order(&listed.models)
                             .map(|m| m.name.as_str())
                             .collect::<Vec<_>>()
                             .join(", ");

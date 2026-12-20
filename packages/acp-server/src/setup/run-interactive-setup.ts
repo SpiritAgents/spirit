@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import { checkbox, confirm, input, password, select } from "@inquirer/prompts";
+import { modelsInDisplayOrder } from "@spiritagent/api/display-title";
 import type {
   ProviderAuthBeginRequest,
   ProviderAuthBeginResponse,
@@ -621,15 +622,16 @@ async function selectActiveModelName(
     options.find((entry) => entry.capabilities?.includes("languageModel"))?.name ??
     options[0]!.name;
 
+  const displayTitle = (entry: SelectableModelOption) => entry.displayName?.trim() || entry.name;
   return prompts.select<string>({
     message: "Select active model",
-    choices: options.map((entry) => ({
-      name:
-        entry.displayName && entry.displayName !== entry.name
-          ? `${entry.name} — ${entry.displayName}`
-          : entry.name,
-      value: entry.name,
-    })),
+    choices: modelsInDisplayOrder(options, displayTitle).map((entry) => {
+      const title = displayTitle(entry);
+      return {
+        name: title === entry.name ? title : `${title} — ${entry.name}`,
+        value: entry.name,
+      };
+    }),
     default: defaultActive,
   });
 }

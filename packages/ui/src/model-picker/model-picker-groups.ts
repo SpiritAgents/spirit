@@ -1,3 +1,4 @@
+import { modelsInDisplayOrder } from "@spiritagent/api/display-title";
 import { modelDisplayTitleFromMap } from "./model-catalog-detail.js";
 import type {
   ProviderEntryMeta,
@@ -16,10 +17,30 @@ export type ModelPickerGroup = {
   items: ModelPickerModelProfile[];
 };
 
-/**
- * Group by provider instance and sort each group by the titles shown in the menu.
- * Group labels come directly from instance metadata or catalog display names (zero ID-keyed i18n).
- */
+/** Settings cards and menus share model order but arrange provider groups independently. */
+export function groupModelsByProvider(
+  models: readonly ModelPickerModelProfile[],
+  displayTitleByModelName: ReadonlyMap<string, string>,
+): Map<string, ModelPickerModelProfile[]> {
+  const buckets = new Map<string, ModelPickerModelProfile[]>();
+
+  for (const model of models) {
+    const providerId = model.providerId || model.ref.providerId;
+    const list = buckets.get(providerId) ?? [];
+    list.push(model);
+    buckets.set(providerId, list);
+  }
+  for (const [providerId, items] of buckets) {
+    buckets.set(
+      providerId,
+      modelsInDisplayOrder(items, (model) =>
+        modelDisplayTitleFromMap(model, displayTitleByModelName),
+      ),
+    );
+  }
+  return buckets;
+}
+
 export function groupModelsForPicker(
   models: readonly ModelPickerModelProfile[],
   displayTitleByModelName: ReadonlyMap<string, string>,
@@ -29,14 +50,7 @@ export function groupModelsForPicker(
   const providerMeta = new Map((providers ?? []).map((entry) => [entry.id, entry] as const));
   const catalogById = new Map(catalogItems.map((entry) => [entry.id, entry] as const));
   const catalogOrder = new Map(catalogItems.map((entry, index) => [entry.id, index] as const));
-  const buckets = new Map<string, ModelPickerModelProfile[]>();
-
-  for (const model of models) {
-    const providerId = model.providerId || model.ref.providerId;
-    const list = buckets.get(providerId) ?? [];
-    list.push(model);
-    buckets.set(providerId, list);
-  }
+  const buckets = groupModelsByProvider(models, displayTitleByModelName);
 
   const resolveLabel = (providerId: string): string => {
     const meta = providerMeta.get(providerId);
@@ -59,11 +73,6 @@ export function groupModelsForPicker(
   return keys.map((providerId) => {
     const meta = providerMeta.get(providerId);
     const catalog = catalogById.get(providerId);
-    const items = (buckets.get(providerId) ?? []).sort((a, b) => {
-      const titleA = modelDisplayTitleFromMap(a, displayTitleByModelName);
-      const titleB = modelDisplayTitleFromMap(b, displayTitleByModelName);
-      return titleA.localeCompare(titleB) || a.name.localeCompare(b.name);
-    });
     const iconDataUrl = meta?.iconDataUrl ?? catalog?.iconDataUrl;
     const iconMonochrome = meta?.iconMonochrome ?? catalog?.iconMonochrome;
     return {
@@ -72,7 +81,7 @@ export function groupModelsForPicker(
       ...(iconDataUrl !== undefined ? { iconDataUrl } : {}),
       ...(iconMonochrome !== undefined ? { iconMonochrome } : {}),
       ...(meta?.status !== undefined ? { status: meta.status } : {}),
-      items,
+      items: buckets.get(providerId) ?? [],
     };
   });
 }
