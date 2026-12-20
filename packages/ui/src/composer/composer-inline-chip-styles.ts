@@ -14,7 +14,7 @@ export const COMPOSER_INLINE_CHIP_CLASS = `${INLINE_CHIP_LAYOUT} ${COMPOSER_INLI
 
 /**
  * Read-only chip for message bubbles. Same `inline` line box as Composer so the label shares a
- * baseline with adjacent text. Override Preflight's svg{display:block} so the icon stays on the
- * same line (Composer uses a 1em slot instead).
+ * baseline with adjacent text. Center the size-3 SVG on the font's cap height. CSS middle
+ * uses half the x-height, which puts the icon below uppercase and CJK text.
  */
-export const MESSAGE_BUBBLE_CHIP_CLASS = `inline whitespace-nowrap px-0.5 py-0.5 text-sm ${FONT_WEIGHT_NORMAL} leading-none mx-0.5 [&>svg]:me-1 [&>svg]:inline-block [&>svg]:align-middle ${COMPOSER_INLINE_CHIP_TEXT_CLASS}`;
+export const MESSAGE_BUBBLE_CHIP_CLASS = `inline whitespace-nowrap px-0.5 py-0.5 text-sm ${FONT_WEIGHT_NORMAL} leading-none mx-0.5 [&>svg]:me-1 [&>svg]:inline-block [&>svg]:align-[calc(0.5cap-0.375rem)] ${COMPOSER_INLINE_CHIP_TEXT_CLASS}`;
