@@ -72,7 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### 运行时与模式
 
 - **回合状态机（Turn machine）** — 流式助手输出、工具轮次、上下文压缩，以及上下文用量追踪。
-- **子智能体（Subagents）** — `subagent` 将聚焦任务委派给子运行，子运行拥有独立工具面。
+- **子智能体（Subagents）** — 创建线程并互发消息。
 - **可回退的历史** — 消息归档格式便于宿主侧回滚并重新提交。
 
 ### 模型传输层
@@ -94,7 +94,7 @@ Agent Core 在统一运行时背后路由多种推理传输层：
 - **工作区** — `read_file`、`write_file` / `create_file` / `edit_file` / `delete_file`、`apply_patch`（在支持的传输层上使用 V4A）、`glob`、`grep`、`ls`
 - **Shell** — `shell`，由宿主控制审批
 - **Web** — `web_fetch`；搜索通过提供商工具或已配置的宿主搜索实现
-- **委派** — `subagent`
+- **委派** — `spirit.create_thread`, `spirit.send_message`
 - **规划** — 会话 TODO 工具（`todo_list`、`todo_write`）
 - **多模态** — `generate_image`、`generate_video`
 - **Dreams** — `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`，用于工作区记忆摘要

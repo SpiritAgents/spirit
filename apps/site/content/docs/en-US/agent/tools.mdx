@@ -21,7 +21,7 @@ description: Tools the agent can call.
 | `generate_video`  | Exposed after you assign a video model in **Settings → Models**. Generates one short video. |
 | `get_diagnostics` | Exposed when LSP is enabled and a language server is ready. Pass `paths`; returns errors and warnings. |
 | `ask_questions`   | Structured questions; the turn waits until you answer. See [Ask questions](./ask-questions.mdx)                                                                 |
-| `subagent`        | Delegate work to a child agent or resume an existing session. See [Subagents](./subagents.mdx)                                                                  |
+| `spirit.create_thread`, `spirit.send_message` | Create threads and exchange messages. [Subagents](./subagents.mdx) |
 | `todo_list`       | List todos for the current thread                                                                                                                               |
 | `todo_write`      | Replace the full todo list for the current session                                                                                                              |
 | `dream_list`      | When [Dreams](../customize/dreams.mdx) is available on Desktop, list non-expired summaries for the current workspace and Git branch                             |

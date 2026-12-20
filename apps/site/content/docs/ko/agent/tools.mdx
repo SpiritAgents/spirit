@@ -21,7 +21,7 @@ description: 에이전트가 호출할 수 있는 도구입니다.
 | `generate_video`  | **설정 → 모델**에서 비디오 모델을 지정한 후 노출됩니다. 짧은 비디오 하나를 생성합니다. |
 | `get_diagnostics` | LSP가 활성화되고 언어 서버가 준비되면 노출됩니다. `paths`를 전달하고 오류 및 경고를 반환합니다. |
 | `ask_questions`   | 구조화된 질문; 턴은 사용자가 답변할 때까지 기다립니다. [질문하기](./ask-questions.mdx)를 참조하세요                                                   |
-| `subagent`        | 하위 에이전트에 작업을 위임하거나 기존 세션을 재개합니다. [하위 에이전트](./subagents.mdx)를 참조하세요                                               |
+| `spirit.create_thread`, `spirit.send_message` | 스레드를 만들고 메시지를 주고받습니다. [하위 에이전트](./subagents.mdx) |
 | `todo_list`       | 현재 스레드의 할 일 목록 표시                                                                                                                         |
 | `todo_write`      | 현재 세션의 전체 할 일 목록을 대체                                                                                                                    |
 | `dream_list`      | [Dreams](../customize/dreams.mdx)를 데스크톱에서 사용할 수 있을 때, 현재 작업 공간 및 Git 분기에 대한 만료되지 않은 요약을 나열합니다                 |

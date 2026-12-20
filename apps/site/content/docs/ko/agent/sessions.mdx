@@ -12,7 +12,6 @@ description: 스레드 기록, 되감기, 포크 및 git 워크트리.
 각 세션에는 에이전트가 읽을 수 있는 파일을 담는 디렉터리 `{spiritDataDir}/sessions/{sessionId}/`도 있습니다:
 
 - `transcript.jsonl` — 영구 트랜스크립트. 한 줄에 JSON 메시지 하나씩 추가 전용으로 기록되므로 기록 압축 이전의 메시지도 유지됩니다
-- `subagents/{id}.jsonl` — 같은 형식의 선택적 하위 에이전트 트랜스크립트
 - `tasks/` — 백그라운드 작업의 출력
 - `tool-outputs/` — 출력이 너무 길어 모델 컨텍스트에 담지 못한 도구 호출의 전체 출력
 

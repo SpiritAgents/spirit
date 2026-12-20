@@ -72,7 +72,7 @@ pnpm run dev:cli    # cargo run -p spirit
 ### Runtime and modes
 
 - **Turn machine** — streaming assistant output, tool rounds, compaction, and context usage tracking.
-- **Subagents** — `subagent` delegates focused work to child runs with their own tool surface.
+- **Subagents** — Create threads and exchange messages.
 - **Rewind-friendly history** — message archive formats designed for host-side rollback and resubmit.
 
 ### Model transports
@@ -94,7 +94,7 @@ Built-in tools are defined once in Agent Core (name, description, JSON Schema). 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A on supported transports), `glob`, `grep`, `ls`
 - **Shell** — `shell` with host-controlled approval
 - **Web** — `web_fetch`; search via provider tools or host search where configured
-- **Delegation** — `subagent`
+- **Delegation** — `spirit.create_thread`, `spirit.send_message`
 - **Planning** — session TODO tools (`todo_list`, `todo_write`)
 - **Multimodal** — `generate_image`, `generate_video`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` for workspace memory summaries

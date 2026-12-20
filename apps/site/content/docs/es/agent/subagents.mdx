@@ -1,30 +1,18 @@
 ---
 title: Subagentes
-description: Delegar una tarea acotada a una sesión hija, opcionalmente en un worktree de git.
+description: Crea hilos e intercambia mensajes.
 ---
 
-El agente puede llamar a `subagent` para iniciar una sesión hija (o reanudar una sesión existente por ID). El hijo trabaja en una tarea acotada y devuelve su resultado final al padre.
+Cualquier hilo, incluso un subagente, puede llamar a `create_thread` con `kind` y `message`. Elige `user` para una conversación independiente o `subagent` para un hilo integrado. El primer turno comienza de inmediato. Si omites `title`, se muestra el primer mensaje hasta que se genera el título.
 
-## Argumentos
+```js
+const { thread_id } = await tools.spirit.create_thread({
+  kind: "subagent",
+  message: "Check the failing test and send me the cause.",
+});
+await tools.spirit.send_message({ thread_id, message: "Also check the setup hook." });
+```
 
-| Campo        | Requerido | Rol                                                                                                                                                                  |
-| ------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt`     | sí        | Prompt enviado al agente hijo                                                                                                                                        |
-| `session_id` | no        | Reanuda una sesión existente por ID. Omítelo para crear una nueva sesión de subagente oculta                                                                         |
-| `model`      | no        | Modelo opcional en formato `providerId::modelId`. Omítelo para heredar el modelo del agente principal para un hijo nuevo o conservar el modelo de la sesión al reanudar |
-| `background` | no        | Objeto opcional `{ type, delay }` cuando las tareas en segundo plano están habilitadas (`type` por defecto es `true`; `delay` por defecto es `30` segundos, `0` devuelve de inmediato) |
-| `worktree`   | no        | `true` para cambiar la sesión de destino a un worktree de Git aislado y conservar esa ubicación (o continuar allí si ya está en uno)                                  |
+Envía preguntas y resultados a `dispatched_from_thread_id` con `send_message`. La respuesta final queda en su hilo. Los mensajes dentro del mismo árbol se entregan directamente. Entre árboles se aplica la política de aprobación actual. Un hilo ocupado recibe el mensaje tras la salida del modelo y todos los resultados de sus herramientas.
 
-Usa `worktree: true` cuando el hijo vaya a editar archivos y otro trabajo pueda tocar el mismo repositorio al mismo tiempo. Omítelo para trabajo de solo lectura.
-
-## Limpieza y retención de worktrees
-
-Cuando `worktree: true` crea un worktree, {{product.name|mdx}} agrega un worktree de Git enlazado en `{repoRoot}.worktrees/spirit-subagent-*` en una rama `spirit/subagent-*` a partir del `HEAD` del espacio de trabajo padre.
-
-- Si la configuración falla o se revierte antes de que el hijo comience, la limpieza elimina el worktree y la rama solo mientras `HEAD` no haya cambiado.
-- Si el subagente hijo crea nuevos commits en su worktree, la limpieza **conserva** ese worktree y esa rama en lugar de eliminarlos.
-- El aislamiento mediante worktree **no** fusiona automáticamente los commits de vuelta a la rama principal: revisa y fusiona o aplica con cherry-pick la rama de forma explícita cuando quieras esos cambios.
-
-## Límites
-
-No se admiten subagentes anidados (un subagente no puede crear un nuevo subagente hijo). Al reanudar mediante `session_id`, si la sesión de destino tiene una aprobación o un cuestionario pendiente, o ya está recibiendo instrucciones de otro agente, la llamada falla en lugar de sobrescribirla. El inicio y el fin de la sesión pueden ejecutar Hooks (`subagentStart` / `subagentEnd`). Puedes inspeccionar las sesiones hijas desde el visor de subagentes en Desktop o `/subagent` en la TUI de CLI.
+Cambia el modelo heredado con `model` en formato `providerId::modelId`. Usa `worktree: true` para aislar cambios de Git y revísalos e intégralos por separado.
