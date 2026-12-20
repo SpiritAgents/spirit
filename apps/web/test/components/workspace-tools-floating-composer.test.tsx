@@ -3,7 +3,7 @@
 import "./setup";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Profiler, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/components/workspace-files-tab", () => ({
@@ -641,5 +641,182 @@ describe("Automatic composer expansion", () => {
       </StrictMode>,
     );
     expect(["expanding", "expanded"]).toContain(floatingHost.getAttribute("data-morph-phase"));
+  });
+});
+
+describe("Deferred mounting and exit transition lifecycle", () => {
+  const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  });
+
+  test("does not mount Lexical editor or subscribe to focused binding updates while hidden", () => {
+    let floatingCommits = 0;
+
+    function LiveBindingPublisher() {
+      const store = useFocusedPaneComposerStore();
+      const [tick, setTick] = useState(0);
+      const binding = useBinding({});
+      useLayoutEffect(() => {
+        store?.publishFocusedBinding({
+          ...binding,
+          composerDock: {
+            ...binding.composerDock,
+            composerSegments: [{ kind: "text", value: `draft-${tick}` }],
+          },
+        });
+      }, [binding, store, tick]);
+      return (
+        <button
+          type="button"
+          data-testid="publish-tick"
+          onClick={() => setTick((value) => value + 1)}
+        >
+          Tick
+        </button>
+      );
+    }
+
+    const { container, getByTestId } = render(
+      <TooltipProvider>
+        <UiTestProviders>
+          <FocusedPaneComposerProvider>
+            <LiveBindingPublisher />
+            <Profiler
+              id="hidden-floating"
+              onRender={() => {
+                floatingCommits += 1;
+              }}
+            >
+              <WorkspaceToolsFloatingComposer visible={false} useTranslucency={false} />
+            </Profiler>
+          </FocusedPaneComposerProvider>
+        </UiTestProviders>
+      </TooltipProvider>,
+    );
+
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).toBeNull();
+    expect(container.querySelectorAll('[contenteditable="true"]')).toHaveLength(0);
+
+    floatingCommits = 0;
+    const tickButton = getByTestId("publish-tick");
+    for (let i = 1; i <= 10; i += 1) {
+      fireEvent.click(tickButton);
+    }
+    expect(floatingCommits).toBe(0);
+  });
+
+  test("stays mounted for slide-down exit transition and unmounts after timer or transitionend", () => {
+    function ToggleHarness({ visible }: { visible: boolean }) {
+      const binding = useBinding({});
+      return (
+        <TooltipProvider>
+          <UiTestProviders>
+            <FocusedPaneComposerProvider>
+              <StaticBindingPublisher binding={binding} />
+              <WorkspaceToolsFloatingComposer visible={visible} useTranslucency={false} />
+            </FocusedPaneComposerProvider>
+          </UiTestProviders>
+        </TooltipProvider>
+      );
+    }
+
+    const { container, rerender } = render(<ToggleHarness visible={false} />);
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).toBeNull();
+
+    // Enter fullscreen -> mounts immediately as visible.
+    rerender(<ToggleHarness visible={true} />);
+    const overlay = container.querySelector<HTMLElement>(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    );
+    expect(overlay).not.toBeNull();
+    expect(overlay!.getAttribute("data-visible")).toBe("true");
+
+    // Exit fullscreen -> flips data-visible="false" while remaining mounted for slide-down transition.
+    rerender(<ToggleHarness visible={false} />);
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).not.toBeNull();
+    expect(overlay!.getAttribute("data-visible")).toBe("false");
+
+    // Re-entering before exit settles cancels unmount cleanly.
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    rerender(<ToggleHarness visible={true} />);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).not.toBeNull();
+
+    // Exiting again and letting the fallback timer settle unmounts completely.
+    rerender(<ToggleHarness visible={false} />);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).toBeNull();
+  });
+
+  test("does not resurrect a cleared binding when exiting fullscreen", () => {
+    function ClearedBindingHarness({
+      visible,
+      publishBinding,
+    }: {
+      visible: boolean;
+      publishBinding: boolean;
+    }) {
+      const store = useFocusedPaneComposerStore();
+      const binding = useBinding({});
+      useLayoutEffect(() => {
+        if (publishBinding) {
+          store?.publishFocusedBinding(binding);
+        } else {
+          store?.clearFocusedBinding(binding.paneId);
+        }
+      }, [binding, publishBinding, store]);
+      return <WorkspaceToolsFloatingComposer visible={visible} useTranslucency={false} />;
+    }
+
+    const wrap = (visible: boolean, publishBinding: boolean) => (
+      <TooltipProvider>
+        <UiTestProviders>
+          <FocusedPaneComposerProvider>
+            <ClearedBindingHarness visible={visible} publishBinding={publishBinding} />
+          </FocusedPaneComposerProvider>
+        </UiTestProviders>
+      </TooltipProvider>
+    );
+
+    const { container, rerender } = render(wrap(true, true));
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).not.toBeNull();
+
+    // Clearing the focused pane binding while visible hides the surface.
+    rerender(wrap(true, false));
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).toBeNull();
+
+    // Flipping visible to false afterward must not remount the stale cleared binding.
+    rerender(wrap(false, false));
+    expect(
+      container.querySelector('[data-spirit-surface="workspace-tools-floating-composer"]'),
+    ).toBeNull();
   });
 });
