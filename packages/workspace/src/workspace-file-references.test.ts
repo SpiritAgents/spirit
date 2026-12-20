@@ -10,6 +10,7 @@ import {
   classifyLocalFileComposerRoute,
   clearWorkspaceFileReferenceIndexCache,
   collectWorkspaceFileReferenceIndex,
+  getWorkspaceFileReferenceIndexSnapshot,
   localFileAttachmentFromPath,
   listCachedWorkspaceFileReferenceSuggestions,
   workspaceFileReferenceAttachmentFromPath,
@@ -132,6 +133,38 @@ test("cached workspace file suggestions do not block on cold index", async () =>
     );
     assert.deepEqual(warm?.suggestions, ["README.md"]);
     assert.equal(warm?.indexReady, true);
+  } finally {
+    await clearWorkspaceFileReferenceIndexCache(workspaceRoot);
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("collectWorkspaceFileReferenceIndex reuses a frozen cached array reference while snapshots stay mutable copies", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-file-ref-freeze-"));
+  try {
+    await mkdir(join(workspaceRoot, "src"), { recursive: true });
+    await writeFile(join(workspaceRoot, "README.md"), "# hello\n");
+    await writeFile(join(workspaceRoot, "src", "main.ts"), "export {};\n");
+
+    await clearWorkspaceFileReferenceIndexCache(workspaceRoot);
+    const first = await collectWorkspaceFileReferenceIndex(workspaceRoot);
+    const second = await collectWorkspaceFileReferenceIndex(workspaceRoot);
+
+    assert.equal(first, second);
+    assert.equal(Object.isFrozen(first), true);
+    assert.throws(() => {
+      (first as string[]).push("mutated.ts");
+    }, TypeError);
+
+    const snapshot = await getWorkspaceFileReferenceIndexSnapshot(workspaceRoot);
+    assert.equal(snapshot.ready, true);
+    assert.notEqual(snapshot.files, first);
+    assert.equal(Object.isFrozen(snapshot.files), false);
+    snapshot.files.push("local-copy-only.ts");
+    assert.deepEqual(await collectWorkspaceFileReferenceIndex(workspaceRoot), [
+      "README.md",
+      "src/main.ts",
+    ]);
   } finally {
     await clearWorkspaceFileReferenceIndexCache(workspaceRoot);
     await rm(workspaceRoot, { recursive: true, force: true });

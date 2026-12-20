@@ -5,6 +5,22 @@ import { join } from "node:path";
 import { test, vi } from "vitest";
 
 const readByteCountsByPath = new Map<string, number>();
+const observedSuggestionFileArrays: Array<readonly string[]> = [];
+
+vi.mock("./workspace-file-reference-query.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./workspace-file-reference-query.js")>();
+  return {
+    ...actual,
+    computeWorkspaceFileReferenceSuggestions(
+      query: string,
+      files: readonly string[],
+      options?: { includeDirectories?: boolean },
+    ) {
+      observedSuggestionFileArrays.push(files);
+      return actual.computeWorkspaceFileReferenceSuggestions(query, files, options);
+    },
+  };
+});
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -29,6 +45,8 @@ import {
   clearWorkspaceFileReferenceIndexCache,
   collectWorkspaceFileReferenceIndex,
   getWorkspaceFileReferenceIndexSnapshot,
+  listCachedWorkspaceFileReferenceSuggestions,
+  listWorkspaceFileReferenceSuggestions,
   localFileAttachmentFromPath,
   WORKSPACE_FILE_INDEX_CACHE_MAX_ENTRIES,
 } from "./workspace-file-references.js";
@@ -62,6 +80,34 @@ test("workspace file reference index cache enforces LRU eviction and promotes re
     await Promise.all(
       dirs.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })),
     );
+  }
+});
+
+test("suggestion queries pass the identical frozen cached files array across keystrokes for WeakMap hits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-file-ref-weakmap-hit-"));
+  try {
+    await writeFile(join(root, "alpha.ts"), "export const a = 1;\n");
+    await writeFile(join(root, "beta.ts"), "export const b = 2;\n");
+
+    await clearWorkspaceFileReferenceIndexCache(root);
+    observedSuggestionFileArrays.length = 0;
+
+    const index = await collectWorkspaceFileReferenceIndex(root);
+    const first = await listCachedWorkspaceFileReferenceSuggestions(root, "@a", 2);
+    const second = await listCachedWorkspaceFileReferenceSuggestions(root, "@al", 3);
+    const third = await listWorkspaceFileReferenceSuggestions(root, "@b", 2);
+
+    assert.deepEqual(first?.suggestions, ["alpha.ts", "beta.ts"]);
+    assert.deepEqual(second?.suggestions, ["alpha.ts"]);
+    assert.deepEqual(third?.suggestions, ["beta.ts"]);
+    assert.equal(observedSuggestionFileArrays.length, 3);
+    assert.equal(observedSuggestionFileArrays[0], index);
+    assert.equal(observedSuggestionFileArrays[1], index);
+    assert.equal(observedSuggestionFileArrays[2], index);
+    assert.equal(Object.isFrozen(observedSuggestionFileArrays[0]), true);
+  } finally {
+    await clearWorkspaceFileReferenceIndexCache(root);
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
