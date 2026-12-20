@@ -77,3 +77,90 @@ test("createConfigStore.read returns empty default on ENOENT and throws on corru
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test("ConfigStore.read isolates caller mutations and invalidates cache on external edits and deletions", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-config-store-cache-"));
+  const filePath = configFilePath(dataDir);
+  try {
+    const store = createConfigStore({ dataDir });
+    await store.write({
+      schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+      providers: [
+        {
+          id: "demo",
+          extensionId: "built-in/demo",
+          provider: "demo",
+          config: { nested: { flag: true } },
+          modelPreferences: {
+            "model-1": {
+              effort: "high",
+              profile: { contextLength: 128_000, modes: ["standard"] },
+            },
+          },
+        },
+      ],
+      activeModel: { providerId: "demo", name: "model-1" },
+      uiLocale: "en-US",
+    });
+
+    // Mutating returned config in place must not pollute subsequent cached reads.
+    const first = await store.read();
+    first.uiLocale = "mutated";
+    first.providers[0]!.id = "corrupted";
+    (first.providers[0]!.config["nested"] as { flag: boolean }).flag = false;
+    first.providers[0]!.modelPreferences!["model-1"]!.profile!.modes!.push("tampered");
+    first.providers.push({
+      id: "injected",
+      extensionId: "built-in/x",
+      provider: "x",
+      config: {},
+    });
+
+    const second = await store.read();
+    assert.equal(second.uiLocale, "en-US");
+    assert.equal(second.providers.length, 1);
+    assert.equal(second.providers[0]!.id, "demo");
+    assert.equal((second.providers[0]!.config["nested"] as { flag: boolean }).flag, true);
+    assert.deepEqual(second.providers[0]!.modelPreferences!["model-1"]!.profile!.modes, [
+      "standard",
+    ]);
+
+    // External write to config.json invalidates the stat-keyed cache.
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+        providers: [],
+        activeModel: emptyModelRef(),
+        uiLocale: "zh-CN",
+      }),
+      "utf8",
+    );
+    const afterExternalEdit = await store.read();
+    assert.equal(afterExternalEdit.uiLocale, "zh-CN");
+    assert.deepEqual(afterExternalEdit.providers, []);
+
+    // External deletion clears cached config back to empty default.
+    await rm(filePath, { force: true });
+    const afterDelete = await store.read();
+    assert.equal(afterDelete.uiLocale, undefined);
+    assert.deepEqual(afterDelete.providers, []);
+
+    // Updates preserve disk JSON semantics (undefined keys omitted, toJSON values serialized).
+    const timestamp = new Date("2026-01-02T03:04:05.000Z");
+    await store.update((current) => ({
+      ...current,
+      uiLocale: "en-US",
+      customMeta: { updatedAt: timestamp, dropped: undefined },
+    }));
+    await store.update((current) => ({
+      ...current,
+      uiLocale: undefined,
+    }));
+    const roundTripped = await store.read();
+    assert.equal(Object.prototype.hasOwnProperty.call(roundTripped, "uiLocale"), false);
+    assert.deepEqual(roundTripped["customMeta"], { updatedAt: timestamp.toISOString() });
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
