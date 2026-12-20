@@ -27,6 +27,7 @@ import {
   useFocusedPaneComposerStore,
   type FocusedPaneComposerBinding,
 } from "@/contexts/focused-pane-composer-context";
+import { useComposerSessionDrop } from "@/hooks/composer/use-composer-session-drop";
 import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import {
@@ -132,6 +133,13 @@ export function WorkspaceToolsFloatingComposer({
   const contentLayerRef = useRef<HTMLDivElement | null>(null);
   const changesShellRef = useRef<HTMLDivElement | null>(null);
   const floatingRichInputRef = useRef<ComposerRichInputHandle | null>(null);
+
+  const sessionDrop = useComposerSessionDrop(
+    floatingRichInputRef,
+    binding?.sessionId,
+    effectiveVisible && !binding.activeSessionReadOnly ? binding.composerDock : null,
+  );
+  const acceptingSession = Boolean(sessionDrop);
 
   const [composerShape, setComposerShape] = useState<"pill" | "multiline">("pill");
   const [morphPhase, setMorphPhase] = useState<ComposerMorphPhase>("expanded");
@@ -359,21 +367,46 @@ export function WorkspaceToolsFloatingComposer({
   const incomingQuestionsId = binding?.composerDock.pendingQuestions?.toolCallId ?? null;
   const lastSeenApprovalIdRef = useRef<string | null>(incomingApprovalId);
   const lastSeenQuestionsIdRef = useRef<string | null>(incomingQuestionsId);
-  useEffect(() => {
+  const expandedForDragRef = useRef(false);
+  useLayoutEffect(() => {
     const newApproval =
       incomingApprovalId !== null && incomingApprovalId !== lastSeenApprovalIdRef.current;
     const newQuestions =
       incomingQuestionsId !== null && incomingQuestionsId !== lastSeenQuestionsIdRef.current;
     lastSeenApprovalIdRef.current = incomingApprovalId;
     lastSeenQuestionsIdRef.current = incomingQuestionsId;
-    if (
-      effectiveVisible &&
-      (newApproval || newQuestions) &&
-      (morphPhaseRef.current === "collapsed" || morphPhaseRef.current === "collapsing")
-    ) {
-      expandComposer();
+    if (!effectiveVisible) {
+      expandedForDragRef.current = false;
+      return;
     }
-  }, [effectiveVisible, expandComposer, incomingApprovalId, incomingQuestionsId]);
+    // A new request owns the expansion even when the drag has already opened the input.
+    if (newApproval || newQuestions) {
+      expandedForDragRef.current = false;
+      expandComposer();
+      return;
+    }
+
+    // Pressing the sidebar collapses the input before dragstart. Only undo that
+    // temporary expansion when the drag ends without focusing the composer.
+    if (acceptingSession) {
+      if (morphPhaseRef.current === "collapsed" || morphPhaseRef.current === "collapsing") {
+        expandedForDragRef.current = true;
+        expandComposer();
+      }
+    } else if (expandedForDragRef.current) {
+      expandedForDragRef.current = false;
+      if (!isInsideFloatingComposerScope(document.activeElement, floatingOverlayRef.current)) {
+        collapseComposer();
+      }
+    }
+  }, [
+    acceptingSession,
+    collapseComposer,
+    effectiveVisible,
+    expandComposer,
+    incomingApprovalId,
+    incomingQuestionsId,
+  ]);
 
   const activeFileReferenceQuery = binding?.composerDock.activeFileReferenceQuery;
   const slashQuery = binding?.composerDock.slashQuery;
@@ -629,6 +662,7 @@ export function WorkspaceToolsFloatingComposer({
     <div
       ref={floatingOverlayRef}
       data-spirit-surface="workspace-tools-floating-composer"
+      data-session-drop={sessionDrop ? "" : undefined}
       data-visible={effectiveVisible ? "true" : "false"}
       data-morph-phase={morphPhase}
       aria-hidden={!effectiveVisible}
@@ -845,7 +879,7 @@ export function WorkspaceToolsFloatingComposer({
                 <BoundComposerSurface
                   runtime={runtime}
                   snapshot={snapshot}
-                  dock={composerDock}
+                  dock={sessionDrop ? { ...composerDock, ...sessionDrop } : composerDock}
                   paneSessionId={paneSessionId}
                   useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
                   activeSessionReadOnly={activeSessionReadOnly}

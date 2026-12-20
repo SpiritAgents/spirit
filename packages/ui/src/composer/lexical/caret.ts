@@ -1,16 +1,14 @@
 import {
-  $createRangeSelection,
   $getRoot,
   $getSelection,
   $isLineBreakNode,
   $isParagraphNode,
   $isRangeSelection,
   $isTextNode,
-  $setSelection,
   type ElementNode,
   type LexicalEditor,
   type LexicalNode,
-  type RangeSelection,
+  type TextNode,
 } from "lexical";
 
 import type { SpiritChipPayload } from "./spirit-chip-payload.js";
@@ -40,7 +38,7 @@ function chipPlainTextLength(payload: SpiritChipPayload): number {
   return 0;
 }
 
-type LexicalTarget = { nodeKey: string; offset: number };
+type LexicalTarget = { node: TextNode | ElementNode; offset: number };
 
 /** Mirror `appendTextValueToParagraph` in rich-segments-to-editor.ts — keep Lexical walk in sync. */
 function skipTextSegmentNodes(value: string, children: LexicalNode[], start: number): number {
@@ -75,61 +73,34 @@ function skipSegmentNodes(segment: RichSegment, children: LexicalNode[], start: 
 }
 
 function textSegmentOffsetToLexical(
+  paragraph: ElementNode,
   value: string,
   children: LexicalNode[],
   startChild: number,
   offset: number,
 ): LexicalTarget | null {
-  if (value.length === 0) {
-    const node = children[startChild];
-    return $isTextNode(node) ? { nodeKey: node.getKey(), offset: 0 } : null;
-  }
-
   const lines = value.split("\n");
-  let plain = 0;
   let childIndex = startChild;
 
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex]!;
+  for (const line of lines) {
     if (line.length > 0) {
       const node = children[childIndex];
       if (!$isTextNode(node)) {
         return null;
       }
-      if (offset <= plain + line.length) {
-        return { nodeKey: node.getKey(), offset: offset - plain };
+      if (offset <= line.length) {
+        return { node, offset };
       }
-      plain += line.length;
       childIndex += 1;
+    } else if (offset === 0) {
+      // Empty lines, including the gap between a chip and a break, have no text node.
+      return { node: paragraph, offset: childIndex };
     }
-    if (lineIndex < lines.length - 1) {
-      if (offset <= plain) {
-        const prev = children[childIndex - 1];
-        if ($isTextNode(prev)) {
-          return { nodeKey: prev.getKey(), offset: prev.getTextContentSize() };
-        }
-        return null;
-      }
-      if (offset === plain + 1) {
-        const next = children[childIndex + 1];
-        if ($isTextNode(next)) {
-          return { nodeKey: next.getKey(), offset: 0 };
-        }
-        return null;
-      }
-      if (!$isLineBreakNode(children[childIndex])) {
-        return null;
-      }
-      plain += 1;
-      childIndex += 1;
+    if (!$isLineBreakNode(children[childIndex])) {
+      return null;
     }
-  }
-
-  for (let index = childIndex - 1; index >= startChild; index -= 1) {
-    const node = children[index];
-    if ($isTextNode(node)) {
-      return { nodeKey: node.getKey(), offset: node.getTextContentSize() };
-    }
+    offset -= line.length + 1;
+    childIndex += 1;
   }
   return null;
 }
@@ -185,14 +156,20 @@ function segmentCaretToLexicalTarget(
     for (let index = children.length - 1; index >= 0; index -= 1) {
       const node = children[index];
       if ($isTextNode(node)) {
-        return { nodeKey: node.getKey(), offset: node.getTextContentSize() };
+        return { node, offset: node.getTextContentSize() };
       }
     }
     return null;
   }
 
   if (segment.kind === "text") {
-    return textSegmentOffsetToLexical(segment.value, children, childIndex, caretOffset);
+    return textSegmentOffsetToLexical(
+      paragraph,
+      segment.value,
+      children,
+      childIndex,
+      Math.min(caretOffset, segment.value.length),
+    );
   }
 
   return segmentCaretToLexicalTarget(paragraph, merged, caretAdjacentToChip(merged, segmentIndex));
@@ -250,28 +227,28 @@ function lexicalAnchorToSegmentCaret(
   const merged = mergeAdjacentTextSegments(segments);
   const children = paragraph.getChildren();
 
-  // Element-type anchor: the caret sits on an empty line, which has no text node to anchor
-  // to, so Lexical anchors on the paragraph itself and anchorOffset is the child index
-  // before which the caret sits. Convert it to a plain-text offset by summing the
-  // preceding children (same accounting as lexicalSelectionToPlainTextOffset).
+  // A paragraph offset counts children. Keep its segment boundary because two
+  // sides of a session reference share the same plain-text offset.
   if (anchorNode === paragraph) {
-    let plain = 0;
-    const stop = Math.min(Math.max(anchorOffset, 0), children.length);
-    for (let index = 0; index < stop; index += 1) {
-      const child = children[index]!;
-      if ($isTextNode(child)) {
-        plain += child.getTextContentSize();
-        continue;
+    let start = 0;
+    for (const [segmentIndex, segment] of merged.entries()) {
+      if (anchorOffset === start) {
+        return { segmentIndex, offset: 0 };
       }
-      if ($isLineBreakNode(child)) {
-        plain += 1;
-        continue;
+      const end = skipSegmentNodes(segment, children, start);
+      if (end < 0) {
+        return null;
       }
-      if ($isSpiritChipNode(child)) {
-        plain += chipPlainTextLength(child.getPayload());
+      if (segment.kind === "text" && anchorOffset <= end) {
+        let offset = 0;
+        for (let index = start; index < anchorOffset; index += 1) {
+          offset += children[index]!.getTextContentSize();
+        }
+        return { segmentIndex, offset };
       }
+      start = end;
     }
-    return plainTextOffsetToCaret(merged, plain);
+    return caretAtEnd(merged);
   }
 
   const anchorKey = anchorNode.getKey();
@@ -311,13 +288,6 @@ function lexicalAnchorToSegmentCaret(
   return caretAtEnd(merged);
 }
 
-function setCollapsedLexicalSelection(target: LexicalTarget): void {
-  const selection: RangeSelection = $createRangeSelection();
-  selection.anchor.set(target.nodeKey, target.offset, "text");
-  selection.focus.set(target.nodeKey, target.offset, "text");
-  $setSelection(selection);
-}
-
 /** Map Lexical caret to UTF-16 plain-text offset (matches segment model / composerText). */
 export function lexicalSelectionToPlainTextOffset(editor: LexicalEditor): number | null {
   let result: number | null = null;
@@ -335,7 +305,12 @@ export function lexicalSelectionToPlainTextOffset(editor: LexicalEditor): number
     const anchorKey = anchorNode.getKey();
     let offset = 0;
 
-    for (const child of paragraph.getChildren()) {
+    const children = paragraph.getChildren();
+    for (const [index, child] of children.entries()) {
+      if (anchorNode === paragraph && selection.anchor.offset === index) {
+        result = offset;
+        return;
+      }
       if ($isTextNode(child)) {
         if (child.getKey() === anchorKey || child.isParentOf(anchorNode)) {
           result = offset + selection.anchor.offset;
@@ -355,6 +330,9 @@ export function lexicalSelectionToPlainTextOffset(editor: LexicalEditor): number
         }
         offset += chipPlainTextLength(child.getPayload());
       }
+    }
+    if (anchorNode === paragraph) {
+      result = offset;
     }
   });
   return result;
@@ -397,7 +375,7 @@ export function segmentCaretToLexicalSelection(
       if (!target) {
         return;
       }
-      setCollapsedLexicalSelection(target);
+      target.node.select(target.offset, target.offset);
     },
     { discrete: true, ...(options?.tag ? { tag: options.tag } : {}) },
   );

@@ -31,28 +31,23 @@ import {
 type ComposerCommandsPluginProps = {
   segmentsRef: React.MutableRefObject<RichSegment[]>;
   commitSegments: ComposerCommitSegments;
+  getInsertionCaret: () => SegmentCaret;
 };
 
 export function ComposerCommandsPlugin({
   segmentsRef,
   commitSegments,
+  getInsertionCaret,
 }: ComposerCommandsPluginProps) {
   const [editor] = useLexicalComposerContext();
 
   useEffect(() => {
-    const caretOrEnd = (): SegmentCaret => {
-      return (
-        lexicalSelectionToSegmentCaret(editor, segmentsRef.current) ??
-        caretAtEnd(segmentsRef.current)
-      );
-    };
-
     const unregisterInsertAttachment = editor.registerCommand(
       INSERT_ATTACHMENT_CHIP_COMMAND,
       (payload) => {
-        editor.focus();
         const current = segmentsRef.current;
-        const caret = caretOrEnd();
+        const caret = getInsertionCaret();
+        editor.focus();
         const { segments: next, caret: nextCaret } = insertSegmentAtCaret(current, caret, payload);
         commitSegments(next, nextCaret);
         return true;
@@ -63,9 +58,9 @@ export function ComposerCommandsPlugin({
     const unregisterInsertWorkspaceFileAtCaret = editor.registerCommand(
       INSERT_WORKSPACE_FILE_AT_CARET_COMMAND,
       ({ path, sourceTabId }) => {
-        editor.focus();
         const current = segmentsRef.current;
-        const caret = caretOrEnd();
+        const caret = getInsertionCaret();
+        editor.focus();
         const { segments: next, caret: nextCaret } = insertSegmentAtCaret(current, caret, {
           kind: "workspaceFile",
           path: normalizeWorkspaceFilePath(path),
@@ -213,7 +208,7 @@ export function ComposerCommandsPlugin({
       unregisterReplaceSkillSlash();
       unregisterRemoveSkillSlash();
     };
-  }, [commitSegments, editor, segmentsRef]);
+  }, [commitSegments, editor, getInsertionCaret, segmentsRef]);
 
   return null;
 }

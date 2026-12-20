@@ -9,9 +9,11 @@ import type { MessageQuoteAttachment } from "../message-quote-attachment.js";
 import type {
   ActiveSkillSlashQuery,
   ActiveWorkspaceFileReferenceQuery,
+  RichSegment,
 } from "../composer-segment-model.js";
 
 export type ComposerAttachmentChipPayload =
+  | Extract<RichSegment, { kind: "sessionReference" }>
   | { kind: "element"; attachment: BrowserElementAttachment }
   | { kind: "prDiff"; attachment: PrDiffAttachment }
   | { kind: "gitCommit"; attachment: GitCommitAttachment }

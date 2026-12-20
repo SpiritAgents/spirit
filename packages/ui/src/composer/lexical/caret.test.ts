@@ -25,10 +25,11 @@ function createTestEditor() {
 describe("lexical caret math helpers", () => {
   it("round-trips plain text offsets across multiline text segments", () => {
     const editor = createTestEditor();
-    const segments: RichSegment[] = [{ kind: "text", value: "alpha\nbeta\ngamma" }];
+    const value = "\nalpha\nbeta\n\ngamma\n";
+    const segments: RichSegment[] = [{ kind: "text", value }];
     richSegmentsToEditorState(segments, editor);
 
-    for (const offset of [0, 3, 5, 6, 8, 10, 11, 16]) {
+    for (let offset = 0; offset <= value.length; offset += 1) {
       segmentCaretToLexicalSelection(editor, segments, { segmentIndex: 0, offset });
       expect(lexicalSelectionToSegmentCaret(editor, segments)).toEqual({
         segmentIndex: 0,

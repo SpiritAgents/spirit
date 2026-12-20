@@ -311,6 +311,20 @@ html.spirit-reduce-motion
     visibility 0ms linear 0ms;
 }
 
+/* Lift only the input above the split grid. The rest of the dock stays
+   transparent to hit testing, including the empty-thread centering area. */
+[data-spirit-surface="composer-dock"][data-session-drop] {
+  z-index: 40;
+}
+
+[data-session-drop] * {
+  pointer-events: none;
+}
+
+[data-session-drop] [data-spirit-surface="composer-surface"] {
+  pointer-events: auto;
+}
+
 /* Liquid Glass collapse/expand morph for the fullscreen floating composer.
  * The frosted glass shell stays a single DOM entity at opacity: 1 throughout (no ancestor opacity
  * animation, no filter: blur) so backdrop-filter never drops frames. Transitions only activate

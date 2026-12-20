@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  insertSegmentAtCaret,
   messageSegmentSeparator,
   segmentsToMessageText,
   type RichSegment,
@@ -53,6 +54,20 @@ const sampleWorkspaceFile: RichSegment = {
   kind: "workspaceFile",
   path: "packages/ui/src/index.ts",
 };
+
+it("keeps the caret after a repeated session reference", () => {
+  const chip = {
+    kind: "sessionReference",
+    path: "/notes/transcript.jsonl",
+    title: "Notes",
+  } as const;
+  const result = insertSegmentAtCaret(
+    [chip, { kind: "text", value: " compare here" }],
+    { segmentIndex: 1, offset: 8 },
+    { ...chip },
+  );
+  expect(result.caret).toEqual({ segmentIndex: 3, offset: 1 });
+});
 
 describe("message segment boundaries", () => {
   it("preserves user paragraph breaks without adding blank lines around inline chips", () => {
