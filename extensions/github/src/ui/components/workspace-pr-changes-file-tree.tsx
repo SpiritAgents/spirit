@@ -1,6 +1,6 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Folder } from "lucide-react";
 
@@ -23,7 +23,7 @@ export type WorkspacePrChangesFileTreeProps = {
   className?: string;
 };
 
-function PrChangesTreeNodeRow({
+const PrChangesTreeNodeRow = memo(function PrChangesTreeNodeRow({
   node,
   depth,
   onSelectFile,
@@ -89,9 +89,9 @@ function PrChangesTreeNodeRow({
       ) : null}
     </li>
   );
-}
+});
 
-export function WorkspacePrChangesFileTree({
+export const WorkspacePrChangesFileTree = memo(function WorkspacePrChangesFileTree({
   nodes,
   onSelectFile,
   className,
@@ -114,4 +114,4 @@ export function WorkspacePrChangesFileTree({
       ))}
     </ul>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 
@@ -43,7 +44,10 @@ function PullRequestListIcon({ item }: { item: GitHubPullRequestListItem }) {
   return <GitPullRequestClosed className={iconClass} aria-hidden strokeWidth={1.75} />;
 }
 
-export function WorkspacePrListRow({ item, onSelect }: WorkspacePrListRowProps) {
+export const WorkspacePrListRow = memo(function WorkspacePrListRow({
+  item,
+  onSelect,
+}: WorkspacePrListRowProps) {
   const { t, i18n } = useTranslation();
   const avatarUrl = resolveGitHubAvatarUrl(item.authorLogin, item.authorAvatarUrl);
   const updatedAt = item.updatedAt || item.createdAt;
@@ -101,4 +105,4 @@ export function WorkspacePrListRow({ item, onSelect }: WorkspacePrListRowProps) 
       {row}
     </button>
   );
-}
+});

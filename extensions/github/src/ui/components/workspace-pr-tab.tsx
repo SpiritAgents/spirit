@@ -23,6 +23,7 @@ import type {
   GitHubPullRequestDetail,
   GitHubPullRequestFilesSnapshot,
   GitHubPullRequestForBranchResult,
+  GitHubPullRequestListItem,
   GitHubPullRequestListSnapshot,
   GitHubPullRequestMergeResult,
   GitHubPullRequestTabCounts,
@@ -212,6 +213,13 @@ export function WorkspacePrTab({
     [ensureTabLoaded, resolveActiveRequest],
   );
 
+  const handleSelectPullRequestClick = useCallback(
+    (item: GitHubPullRequestListItem) => {
+      void handleSelectPullRequest(item);
+    },
+    [handleSelectPullRequest],
+  );
+
   const isInitialPrLoad =
     viewMode === "detail" && (workspace.loadingBranch || loadingDetail) && !detail;
   const isInitialListLoad =
@@ -332,9 +340,7 @@ export function WorkspacePrTab({
                 listGitHubPullRequests={listGitHubPullRequests}
                 getGitHubPullRequestTabCounts={getGitHubPullRequestTabCounts}
                 onInitialLoadSettled={workspace.handleListInitialLoadSettled}
-                onSelectPullRequest={(item) => {
-                  void handleSelectPullRequest(item);
-                }}
+                onSelectPullRequest={handleSelectPullRequestClick}
                 className="min-h-0 flex-1"
               />
             </div>
