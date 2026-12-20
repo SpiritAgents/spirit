@@ -43,6 +43,20 @@ pub(crate) struct PendingWorkspaceChange {
     pub(crate) git_branch: Option<String>,
 }
 
+#[derive(Default)]
+pub(crate) enum TodoCacheState {
+    /// Fresh session with no todo-mutating events or archive load yet.
+    #[default]
+    FreshEmpty,
+    /// Successfully loaded todos for `session_id`.
+    Loaded {
+        session_id: String,
+        todos: Vec<crate::rewind::HostTodoRecord>,
+    },
+    /// Most recent todo fetch for `session_id` failed; wait for the next dirty trigger before retrying.
+    Failed { session_id: String },
+}
+
 pub(crate) struct RuntimeSyncState {
     pub(crate) session: SessionModel,
     pub(crate) pending_aux_state: Option<PendingAssistantAux>,
@@ -60,6 +74,10 @@ pub(crate) struct RuntimeSyncState {
     /// Latest `session.workspaceChanged` notification for this session; TUI takes and applies it.
     pub(crate) pending_workspace_change: Option<PendingWorkspaceChange>,
     pub(crate) events: VecDeque<RuntimeEvent>,
+    /// True once a session load, todo-mutating tool, or turn completion requires
+    /// refreshing session todos from the daemon.
+    pub(crate) todos_dirty: bool,
+    pub(crate) todo_cache: TodoCacheState,
     task_output: HashMap<String, TaskOutput>,
     tool_output_stream: HashMap<String, TaskOutput>,
 }
@@ -85,6 +103,8 @@ impl RuntimeSyncState {
             pending_session_title: None,
             pending_workspace_change: None,
             events: VecDeque::new(),
+            todos_dirty: false,
+            todo_cache: TodoCacheState::FreshEmpty,
             task_output: HashMap::new(),
             tool_output_stream: HashMap::new(),
         }
@@ -120,6 +140,7 @@ impl RuntimeSyncState {
                 }
                 BridgeRuntimeEvent::AssistantResponseCompleted => {
                     self.pending_assistant_has_output = false;
+                    self.todos_dirty = true;
                     self.events
                         .push_back(RuntimeEvent::AssistantResponseCompleted);
                 }
@@ -226,6 +247,7 @@ impl RuntimeSyncState {
                     dropped_messages,
                     summary_preview,
                 } => {
+                    self.todos_dirty = true;
                     let summary = summary_preview
                         .unwrap_or_else(|| t!("tui.session.compact_summary_empty").into_owned());
                     self.events
@@ -242,21 +264,20 @@ impl RuntimeSyncState {
                 BridgeRuntimeEvent::BackgroundToolStatus { .. } => {}
                 BridgeRuntimeEvent::BackgroundTaskChanged { task } => {
                     if task.get("background").and_then(Value::as_bool) == Some(true) {
+                        let empty = TaskOutput::default();
                         let output = task
                             .get("id")
                             .and_then(Value::as_str)
                             .and_then(|id| self.task_output.get(id))
-                            .cloned()
-                            .unwrap_or_default();
-                        self.project_task_tool(&task, &output, false, false, None);
+                            .unwrap_or(&empty);
+                        push_task_tool_event(&mut self.events, &task, output, false, false, None);
                     }
                 }
                 BridgeRuntimeEvent::BackgroundTaskOutput { task, chunk } => {
                     if let Some(id) = task.get("id").and_then(Value::as_str) {
                         let output = self.task_output.entry(id.to_string()).or_default();
                         output.append(&chunk);
-                        let output = output.clone();
-                        self.project_task_tool(&task, &output, false, false, None);
+                        push_task_tool_event(&mut self.events, &task, output, false, false, None);
                     }
                 }
                 BridgeRuntimeEvent::BackgroundTaskNotification {
@@ -267,7 +288,8 @@ impl RuntimeSyncState {
                     ..
                 } => {
                     match output.map(serde_json::from_value::<TaskOutput>).transpose() {
-                        Ok(output) => self.project_task_tool(
+                        Ok(output) => push_task_tool_event(
+                            &mut self.events,
                             &task,
                             &output.unwrap_or_default(),
                             true,
@@ -331,14 +353,11 @@ impl RuntimeSyncState {
                     let mut block =
                         build_tool_running_block(&tool_name, &tool_call_id, None, &parsed_request);
                     block.output_excerpt = excerpt;
-                    self.events.push_back(RuntimeEvent::UpsertToolMessage {
-                        message: ThreadMessage::with_tool_block(
-                            MessageRole::Agent,
-                            String::new(),
-                            block,
-                        ),
-                        insert: true,
-                    });
+                    push_or_coalesce_tool_upsert(
+                        &mut self.events,
+                        ThreadMessage::with_tool_block(MessageRole::Agent, String::new(), block),
+                        true,
+                    );
                 }
                 BridgeRuntimeEvent::Unknown => {
                     crate::logging::log_event(
@@ -347,6 +366,9 @@ impl RuntimeSyncState {
                 }
                 BridgeRuntimeEvent::ToolExecutionFinished { execution } => {
                     self.tool_output_stream.remove(&execution.tool_call_id);
+                    if is_todo_mutating_tool(&execution.tool_name) {
+                        self.todos_dirty = true;
+                    }
                     if execution.tool_name == "execute"
                         && let Some(task) = execution
                             .host_ui
@@ -594,6 +616,9 @@ impl RuntimeSyncState {
                 .any(|summary| summary.session_id == *session_id)
         });
         self.pending_questions_active = snapshot.has_pending_questions;
+        if self.is_busy_cache && !snapshot.is_busy {
+            self.todos_dirty = true;
+        }
         self.is_busy_cache = snapshot.is_busy;
     }
 
@@ -608,7 +633,12 @@ impl RuntimeSyncState {
                 output,
                 failed,
                 background_execution: _,
-            } => self.push_manual_tool_command_message(request, &tool_name, &output, failed),
+            } => {
+                if is_todo_mutating_tool(&tool_name) {
+                    self.todos_dirty = true;
+                }
+                self.push_manual_tool_command_message(request, &tool_name, &output, failed);
+            }
             BridgeManualToolCommandStartResult::StartedBackground {
                 request: _,
                 tool_name: _,
@@ -683,30 +713,6 @@ impl RuntimeSyncState {
         }
     }
 
-    fn project_task_tool(
-        &mut self,
-        task: &Value,
-        output: &TaskOutput,
-        notice: bool,
-        restored: bool,
-        error: Option<&str>,
-    ) {
-        match crate::background_task_display::task_tool_message(
-            task, output, notice, restored, error,
-        ) {
-            Ok(message) => self.events.push_back(RuntimeEvent::UpsertToolMessage {
-                message,
-                insert: notice,
-            }),
-            Err(error) => self
-                .events
-                .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
-                    MessageRole::Agent,
-                    error,
-                ))),
-        }
-    }
-
     fn push_manual_tool_command_failure(&mut self, request: Option<Value>, error: &str) {
         if let Some(request) = request
             && let Ok(request) = tool_request_from_host_value(request)
@@ -734,32 +740,129 @@ impl RuntimeSyncState {
     }
 }
 
+fn push_task_tool_event(
+    events: &mut VecDeque<RuntimeEvent>,
+    task: &Value,
+    output: &TaskOutput,
+    notice: bool,
+    restored: bool,
+    error: Option<&str>,
+) {
+    match crate::background_task_display::task_tool_message(task, output, notice, restored, error) {
+        Ok(message) => push_or_coalesce_tool_upsert(events, message, notice),
+        Err(error) => events.push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
+            MessageRole::Agent,
+            error,
+        ))),
+    }
+}
+
+fn push_or_coalesce_tool_upsert(
+    events: &mut VecDeque<RuntimeEvent>,
+    mut message: ThreadMessage,
+    insert: bool,
+) {
+    if let Some(target_id) = message
+        .tool_block
+        .as_ref()
+        .and_then(|block| block.tool_call_id.as_deref())
+        .filter(|id| !id.is_empty())
+        && let Some(RuntimeEvent::UpsertToolMessage {
+            message: prev_message,
+            insert: prev_insert,
+        }) = events.back_mut()
+        && prev_message
+            .tool_block
+            .as_ref()
+            .and_then(|block| block.tool_call_id.as_deref())
+            == Some(target_id)
+    {
+        if let (Some(prev), Some(next_block)) = (
+            prev_message.tool_block.as_ref(),
+            message.tool_block.as_mut(),
+        ) {
+            if next_block.parent_tool_call_id.is_none() {
+                next_block.parent_tool_call_id = prev.parent_tool_call_id.clone();
+            }
+            if next_block.tool_card_headlines.is_none() {
+                next_block.tool_card_headlines = prev.tool_card_headlines.clone();
+            }
+            if next_block.suppress_expand.is_none() {
+                next_block.suppress_expand = prev.suppress_expand;
+            }
+        }
+        *prev_message = message;
+        *prev_insert |= insert;
+        return;
+    }
+    events.push_back(RuntimeEvent::UpsertToolMessage { message, insert });
+}
+
 fn streaming_tool_output_excerpt(output: &TaskOutput) -> Option<String> {
     if output.text.trim().is_empty() {
         return None;
     }
-    let normalized = output.text.replace("\r\n", "\n");
-    let lines: Vec<&str> = normalized
-        .lines()
-        .map(|line| {
-            line.rsplit('\r')
-                .find(|segment| !segment.is_empty())
-                .unwrap_or("")
-        })
-        .collect();
-    let trimmed_head = output.truncated || lines.len() > STREAMING_TOOL_OUTPUT_TAIL_LINES;
-    let start = lines.len().saturating_sub(STREAMING_TOOL_OUTPUT_TAIL_LINES);
-    let mut tail = Vec::with_capacity(STREAMING_TOOL_OUTPUT_TAIL_LINES + usize::from(trimmed_head));
-    if trimmed_head {
-        tail.push("…");
+    let body = output
+        .text
+        .strip_suffix("\r\n")
+        .or_else(|| output.text.strip_suffix('\n'))
+        .unwrap_or(output.text.as_str());
+
+    let mut tail_rev = [""; STREAMING_TOOL_OUTPUT_TAIL_LINES];
+    let mut count = 0usize;
+    let mut remaining = body;
+    let mut has_earlier_lines = false;
+
+    loop {
+        let (prefix, raw_line) = match remaining.rfind('\n') {
+            Some(nl) => (Some(&remaining[..nl]), &remaining[nl + 1..]),
+            None => (None, remaining),
+        };
+        let line_no_cr = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let cleaned = line_no_cr
+            .rsplit('\r')
+            .find(|segment| !segment.is_empty())
+            .unwrap_or("");
+        tail_rev[count] = cleaned;
+        count += 1;
+
+        match prefix {
+            Some(rest) if count < STREAMING_TOOL_OUTPUT_TAIL_LINES => {
+                remaining = rest;
+            }
+            Some(_) => {
+                has_earlier_lines = true;
+                break;
+            }
+            None => break,
+        }
     }
-    tail.extend_from_slice(&lines[start..]);
-    let joined = tail.join("\n");
+
+    let trimmed_head = output.truncated || has_earlier_lines;
+    let estimated_len = tail_rev[..count]
+        .iter()
+        .map(|line| line.len() + 1)
+        .sum::<usize>()
+        + if trimmed_head { "…\n".len() } else { 0 };
+    let mut joined = String::with_capacity(estimated_len);
+    if trimmed_head {
+        joined.push('…');
+    }
+    for (idx, line) in tail_rev[..count].iter().rev().enumerate() {
+        if trimmed_head || idx > 0 {
+            joined.push('\n');
+        }
+        joined.push_str(line);
+    }
     (!joined.trim().is_empty()).then_some(joined)
 }
 
 fn should_hide_tool_card(tool_name: &str) -> bool {
     tool_name == "todo_write"
+}
+
+fn is_todo_mutating_tool(tool_name: &str) -> bool {
+    matches!(tool_name, "todo_write" | "execute")
 }
 
 #[cfg(test)]
@@ -1285,5 +1388,90 @@ mod tests {
             .expect("finished shell card");
         assert_eq!(finished.phase, ToolUiPhase::Succeeded);
         assert_eq!(finished.output_excerpt.as_deref(), Some("ok\n"));
+    }
+
+    #[test]
+    fn streaming_tool_output_excerpt_handles_crlf_bare_cr_and_blank_edges() {
+        let cases = [
+            ("", false, None),
+            ("   \r\n\t ", false, None),
+            ("alpha\r\nbeta\r\n", false, Some("alpha\nbeta")),
+            ("10%\r50%\r100%\r\n", false, Some("100%")),
+            ("keep\r\r\nnext", false, Some("keep\nnext")),
+            ("\nhello", false, Some("\nhello")),
+            ("a\r\n\r\n", false, Some("a\n")),
+            ("a\n\r", false, Some("a\n")),
+            ("single\r\n", true, Some("…\nsingle")),
+        ];
+        for (text, truncated, expected) in cases {
+            let output = TaskOutput {
+                text: text.to_string(),
+                truncated,
+            };
+            assert_eq!(
+                streaming_tool_output_excerpt(&output).as_deref(),
+                expected,
+                "input={text:?} truncated={truncated}"
+            );
+        }
+
+        let many_crlf: String = (1..=30).map(|i| format!("row-{i}\r\n")).collect();
+        let excerpt = streaming_tool_output_excerpt(&TaskOutput {
+            text: many_crlf,
+            truncated: false,
+        })
+        .expect("tail excerpt");
+        assert!(excerpt.starts_with("…\nrow-11\n"));
+        assert!(excerpt.ends_with("\nrow-30"));
+        assert!(!excerpt.contains("row-10\n"));
+    }
+
+    #[test]
+    fn todos_dirty_flag_ignores_streaming_chunks_and_triggers_on_todo_tools_or_completion() {
+        let mut sync = RuntimeSyncState::new();
+        assert!(!sync.todos_dirty);
+
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::BeginAssistantResponse,
+            BridgeRuntimeEvent::UpdatePendingAssistantThinking {
+                text: "thinking".to_string(),
+            },
+            BridgeRuntimeEvent::AssistantChunk {
+                text: "hello".to_string(),
+            },
+            BridgeRuntimeEvent::ToolExecutionFinished {
+                execution: BridgeToolExecution {
+                    host_ui: None,
+                    tool_call_id: "read-1".to_string(),
+                    tool_name: "read_file".to_string(),
+                    request: json!({ "name": "read_file", "path": "README.md" }),
+                    output: "ok".to_string(),
+                    failed: false,
+                },
+            },
+        ]);
+        assert!(
+            !sync.todos_dirty,
+            "streaming chunks and read-only tools must not mark todos dirty"
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                host_ui: None,
+                tool_call_id: "todo-1".to_string(),
+                tool_name: "todo_write".to_string(),
+                request: json!({ "name": "todo_write", "todos": [] }),
+                output: "ok".to_string(),
+                failed: false,
+            },
+        }]);
+        assert!(
+            sync.todos_dirty,
+            "todo_write completion must mark todos dirty"
+        );
+
+        sync.todos_dirty = false;
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::AssistantResponseCompleted]);
+        assert!(sync.todos_dirty, "turn completion must mark todos dirty");
     }
 }

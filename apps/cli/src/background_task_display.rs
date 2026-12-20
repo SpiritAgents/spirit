@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 use crate::view::{MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase};
 
+const MAX_TASK_OUTPUT_CHARS: usize = 16_384;
+
 #[derive(Clone, Default, Deserialize)]
 pub(crate) struct TaskOutput {
     #[serde(default)]
@@ -14,18 +16,41 @@ pub(crate) struct TaskOutput {
 
 impl TaskOutput {
     pub fn append(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if text.len() > MAX_TASK_OUTPUT_CHARS {
+            if text.is_ascii() {
+                self.truncated = true;
+                self.text.clear();
+                self.text
+                    .push_str(&text[text.len() - MAX_TASK_OUTPUT_CHARS..]);
+                return;
+            }
+            if let Some((start_idx, _)) = text.char_indices().rev().nth(MAX_TASK_OUTPUT_CHARS - 1) {
+                if !self.text.is_empty() || start_idx > 0 {
+                    self.truncated = true;
+                }
+                self.text.clear();
+                self.text.push_str(&text[start_idx..]);
+                return;
+            }
+        }
+
         self.text.push_str(text);
-        if self.text.chars().count() > 16_384 {
+        if self.text.len() <= MAX_TASK_OUTPUT_CHARS {
+            return;
+        }
+        if self.text.is_ascii() {
+            let cut = self.text.len() - MAX_TASK_OUTPUT_CHARS;
             self.truncated = true;
-            self.text = self
-                .text
-                .chars()
-                .rev()
-                .take(16_384)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            self.text.drain(..cut);
+            return;
+        }
+        if let Some((idx, ch)) = self.text.char_indices().rev().nth(MAX_TASK_OUTPUT_CHARS) {
+            let cut = idx + ch.len_utf8();
+            self.truncated = true;
+            self.text.drain(..cut);
         }
     }
 }
@@ -56,8 +81,7 @@ pub(crate) fn task_tool_message(
     restored: bool,
     output_error: Option<&str>,
 ) -> Result<ThreadMessage, String> {
-    let record: TaskView =
-        serde_json::from_value(task.clone()).map_err(|error| error.to_string())?;
+    let record = TaskView::deserialize(task).map_err(|error| error.to_string())?;
     let name = match record.kind.as_str() {
         "execute" => t!("tui.task.execute").into_owned(),
         kind => return Err(format!("Unknown task kind: {kind}")),
@@ -218,6 +242,42 @@ mod tests {
         assert!(output.truncated);
         assert_eq!(output.text.chars().count(), 16_384);
         assert!(output.text.ends_with('終'));
+    }
+
+    #[test]
+    fn task_output_append_handles_mixed_utf8_boundaries_and_oversized_chunks() {
+        let mut output = TaskOutput::default();
+        output.append("");
+        assert!(!output.truncated);
+        assert!(output.text.is_empty());
+
+        // Oversized single ASCII chunk truncates in one pass without panic.
+        let big_ascii = format!("{}{}", "a".repeat(20_000), "XYZ");
+        output.append(&big_ascii);
+        assert!(output.truncated);
+        assert_eq!(output.text.len(), MAX_TASK_OUTPUT_CHARS);
+        assert!(output.text.ends_with("XYZ"));
+
+        // Mixed 1/2/3/4-byte UTF-8 incremental appends stay on valid UTF-8 char boundaries.
+        let mut mixed = TaskOutput::default();
+        for i in 0..4_200 {
+            mixed.append(if i % 2 == 0 {
+                "aé終😀"
+            } else {
+                "β中🚀z"
+            });
+        }
+        assert!(mixed.truncated);
+        assert_eq!(mixed.text.chars().count(), MAX_TASK_OUTPUT_CHARS);
+        assert!(mixed.text.ends_with("β中🚀z"));
+
+        // Oversized multibyte chunk appended to non-empty buffer marks truncated even at exact cap.
+        let mut exact_overwrite = TaskOutput::default();
+        exact_overwrite.append("prefix");
+        exact_overwrite.append(&"終".repeat(MAX_TASK_OUTPUT_CHARS));
+        assert!(exact_overwrite.truncated);
+        assert_eq!(exact_overwrite.text.chars().count(), MAX_TASK_OUTPUT_CHARS);
+        assert!(exact_overwrite.text.starts_with('終'));
     }
 
     #[test]
