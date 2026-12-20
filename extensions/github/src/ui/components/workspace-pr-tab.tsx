@@ -1,5 +1,5 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GitPullRequest } from "lucide-react";
 
@@ -190,6 +190,11 @@ export function WorkspacePrTab({
     refreshAuthStatus: workspace.refreshAuthStatus,
   });
 
+  const [hasVisitedList, setHasVisitedList] = useState(viewMode === "list");
+  if (viewMode === "list" && !hasVisitedList) {
+    setHasVisitedList(true);
+  }
+
   const handleLoadMoreChecks = useCallback(
     () => loadMoreChecks(resolveActiveRequest()),
     [loadMoreChecks, resolveActiveRequest],
@@ -311,17 +316,19 @@ export function WorkspacePrTab({
 
           {workspace.branchResult?.repository &&
           gitSnapshot?.isRepository &&
-          viewMode === "list" ? (
+          (viewMode === "list" || hasVisitedList) ? (
             <div
               className={cn(
                 "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-                showListSkeleton && "hidden",
+                (viewMode !== "list" || showListSkeleton) && "hidden",
               )}
+              aria-hidden={viewMode !== "list" || undefined}
             >
               <WorkspacePrListView
                 key={`${workspace.branchResult.repository.owner}/${workspace.branchResult.repository.repo}`}
                 ref={prListViewRef}
                 repository={workspace.branchResult.repository}
+                active={viewMode === "list"}
                 listGitHubPullRequests={listGitHubPullRequests}
                 getGitHubPullRequestTabCounts={getGitHubPullRequestTabCounts}
                 onInitialLoadSettled={workspace.handleListInitialLoadSettled}
