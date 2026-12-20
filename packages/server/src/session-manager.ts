@@ -2266,9 +2266,12 @@ export class SessionManager {
     assistantAux: AssistantAuxArchiveEntry[] = [],
   ): unknown {
     const session = this.requireSession(sessionId);
-    const presentation = session.runtimeResult.presentation.snapshot();
+    const presentationTruncated = session.runtimeResult.presentation.truncated;
+    const presentation = presentationTruncated
+      ? { sequence: session.runtimeResult.presentation.sequence, entries: [] }
+      : session.runtimeResult.presentation.snapshot();
     const rawArchive = session.runtimeResult.runtime.toArchive(messages, assistantAux);
-    const stored = this.store.readTimeline(sessionId);
+    const stored = presentationTruncated ? undefined : this.store.readTimeline(sessionId);
     const projectedMessages = projectConversationMessagesFromSession({
       timeline: stored?.turns,
       presentationEntries: presentation.entries,
