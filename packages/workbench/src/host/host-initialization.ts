@@ -95,6 +95,19 @@ export async function ensureInitializedCommand(
     : undefined;
 
   const wasInitialized = ctx.initialized();
+  const initialState = ctx.state();
+  if (
+    options.fastPath === true &&
+    wasInitialized &&
+    initialState?.workspaceRoot &&
+    !requestedWorkspaceRoot &&
+    !options.workspaceBinding &&
+    (normalizeWorkspaceBinding(initialState.workspaceBinding) === "project" ||
+      sameWorkspaceRoot(initialState.workspaceRoot, resolveDesktopHomeDirectory()))
+  ) {
+    return;
+  }
+
   const loadedConfig = await loadConfig();
   applyLlmClientVersionFromApp();
   if (!wasInitialized) {

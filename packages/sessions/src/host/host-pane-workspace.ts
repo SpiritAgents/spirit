@@ -17,7 +17,11 @@ import {
 } from "@spiritagent/workspace/git";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
-import { isNoWorkspaceSessionRoot, sameWorkspaceRoot } from "./service-utils.js";
+import {
+  isNoWorkspaceSessionRoot,
+  normalizeWorkspaceRootKey,
+  sameWorkspaceRoot,
+} from "./service-utils.js";
 import { normalizeWorkspaceBinding, resolveDesktopHomeDirectory } from "./storage.js";
 
 export interface PaneWorkspaceHostContext extends SessionSplitHostContext {
@@ -40,6 +44,8 @@ export async function ensureVisiblePaneScopedGitSnapshots(
   const activeBundle = registry.getActive();
   const syncedSessionIds: string[] = [];
   const clearedSessionIds: string[] = [];
+  const pendingReads: Array<{ sessionId: string; bundle: SessionBundle; rootKey: string }> = [];
+  const uniqueRoots = new Map<string, string>();
 
   for (const sessionId of ctx.visiblePaneSessionIds()) {
     const bundle = registry.get(sessionId);
@@ -63,17 +69,35 @@ export async function ensureVisiblePaneScopedGitSnapshots(
       continue;
     }
 
-    const git = applyGitRevision(
-      await readWorkspaceGitSnapshot(workspaceRoot),
-      bundle.scopedGit?.revision ?? 0,
-      { reset: !bundle.scopedGit },
-    );
-    git.workLocation = bundle.workLocation;
-    if (bundle.pendingGitBranch) {
-      git.selectedBranch = bundle.pendingGitBranch;
+    const rootKey = normalizeWorkspaceRootKey(workspaceRoot);
+    if (!uniqueRoots.has(rootKey)) {
+      uniqueRoots.set(rootKey, workspaceRoot);
     }
-    bundle.scopedGit = git;
-    syncedSessionIds.push(sessionId);
+    pendingReads.push({ sessionId, bundle, rootKey });
+  }
+
+  if (uniqueRoots.size > 0) {
+    const snapshotsByKey = new Map<string, Awaited<ReturnType<typeof readWorkspaceGitSnapshot>>>();
+    await Promise.all(
+      [...uniqueRoots.entries()].map(async ([rootKey, workspaceRoot]) => {
+        snapshotsByKey.set(rootKey, await readWorkspaceGitSnapshot(workspaceRoot));
+      }),
+    );
+
+    for (const { sessionId, bundle, rootKey } of pendingReads) {
+      const snapshot = snapshotsByKey.get(rootKey)!;
+      const git = applyGitRevision(
+        { ...snapshot, branches: [...snapshot.branches] },
+        bundle.scopedGit?.revision ?? 0,
+        { reset: !bundle.scopedGit },
+      );
+      git.workLocation = bundle.workLocation;
+      if (bundle.pendingGitBranch) {
+        git.selectedBranch = bundle.pendingGitBranch;
+      }
+      bundle.scopedGit = git;
+      syncedSessionIds.push(sessionId);
+    }
   }
 
   return { syncedSessionIds, clearedSessionIds };
@@ -90,7 +114,8 @@ export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
   const activeBundle = registry.getActive();
   const nextRoot = path.resolve(nextWorkspaceRoot);
   const nextBinding = normalizeWorkspaceBinding(nextWorkspaceBinding);
-  const prefetched: string[] = [];
+  const pendingReads: Array<{ bundle: SessionBundle; rootKey: string }> = [];
+  const uniqueRoots = new Map<string, string>();
 
   for (const sessionId of ctx.visiblePaneSessionIds()) {
     const bundle = registry.get(sessionId);
@@ -111,13 +136,32 @@ export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
       continue;
     }
 
-    const git = applyGitRevision(await readWorkspaceGitSnapshot(workspaceRoot), 0, { reset: true });
-    git.workLocation = bundle.workLocation;
-    if (bundle.pendingGitBranch) {
-      git.selectedBranch = bundle.pendingGitBranch;
+    const rootKey = normalizeWorkspaceRootKey(workspaceRoot);
+    if (!uniqueRoots.has(rootKey)) {
+      uniqueRoots.set(rootKey, workspaceRoot);
     }
-    bundle.scopedGit = git;
-    prefetched.push(sessionId);
+    pendingReads.push({ bundle, rootKey });
+  }
+
+  if (uniqueRoots.size > 0) {
+    const snapshotsByKey = new Map<string, Awaited<ReturnType<typeof readWorkspaceGitSnapshot>>>();
+    await Promise.all(
+      [...uniqueRoots.entries()].map(async ([rootKey, workspaceRoot]) => {
+        snapshotsByKey.set(rootKey, await readWorkspaceGitSnapshot(workspaceRoot));
+      }),
+    );
+
+    for (const { bundle, rootKey } of pendingReads) {
+      const snapshot = snapshotsByKey.get(rootKey)!;
+      const git = applyGitRevision({ ...snapshot, branches: [...snapshot.branches] }, 0, {
+        reset: true,
+      });
+      git.workLocation = bundle.workLocation;
+      if (bundle.pendingGitBranch) {
+        git.selectedBranch = bundle.pendingGitBranch;
+      }
+      bundle.scopedGit = git;
+    }
   }
 }
 
