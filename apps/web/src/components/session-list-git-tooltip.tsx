@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { GitBranch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Tooltip, TooltipContent, useOptionalTooltipContext } from "@spiritagent/ui/tooltip";
+import { Tooltip, TooltipContent, useHasTooltipRegistration } from "@spiritagent/ui/tooltip";
 import { resolveSessionWorkLocation } from "@spiritagent/ui/workspace-grouping";
 import { WORK_LOCATION_ICONS } from "@/components/work-location-menu";
 import { useIsRtl } from "@/lib/direction";
@@ -51,6 +51,8 @@ type SessionListGitTooltipProps = {
   anchorLingerMs?: number;
 };
 
+const getSessionGitTooltipItemId = (item: SessionGitTooltipItem) => item.sessionId;
+
 function SessionListGitTooltipRoot({
   children,
   delayDuration = 300,
@@ -60,7 +62,7 @@ function SessionListGitTooltipRoot({
   const isRtl = useIsRtl();
   return (
     <Tooltip<SessionGitTooltipItem>
-      getItemId={(item) => item.sessionId}
+      getItemId={getSessionGitTooltipItemId}
       delayDuration={delayDuration}
       closeDelayMs={closeDelayMs}
       anchorLingerMs={anchorLingerMs}
@@ -87,7 +89,16 @@ type SessionListGitTooltipRowProps = {
 };
 
 function SessionListGitTooltipRow({ session, children }: SessionListGitTooltipRowProps) {
-  return <Tooltip.Item item={sessionGitTooltipItemFromSession(session)}>{children}</Tooltip.Item>;
+  const item = useMemo(
+    () =>
+      sessionGitTooltipItemFromSession({
+        sessionId: session.sessionId,
+        gitBranch: session.gitBranch,
+        workspaceRoot: session.workspaceRoot,
+      }),
+    [session.gitBranch, session.sessionId, session.workspaceRoot],
+  );
+  return <Tooltip.Item item={item}>{children}</Tooltip.Item>;
 }
 
 function SessionListGitTooltipPanel({ item }: { item: SessionGitTooltipItem }) {
@@ -120,4 +131,4 @@ export const SessionListGitTooltip = Object.assign(SessionListGitTooltipRoot, {
   Row: SessionListGitTooltipRow,
 });
 
-export { useOptionalTooltipContext as useOptionalSessionListGitTooltipContext };
+export { useHasTooltipRegistration as useHasSessionListGitTooltip };

@@ -126,42 +126,55 @@ export function useSidebarSessionsModel({
     [unboundSessions],
   );
 
-  if (activeSessionId) {
+  const activeSessionVisibilityTarget = useMemo(() => {
+    if (!activeSessionId) {
+      return null;
+    }
     const pinnedIndex = pinnedSessions.findIndex(
       (session) => session.sessionId === activeSessionId,
     );
     if (pinnedIndex >= 0) {
-      const needed = visibleCountForSessionIndex(pinnedIndex);
-      if (pinnedVisibleCount < needed) {
-        setPinnedVisibleCount(needed);
+      return { kind: "pinned" as const, needed: visibleCountForSessionIndex(pinnedIndex) };
+    }
+    const unboundIndex = unboundSessions.findIndex(
+      (session) => session.sessionId === activeSessionId,
+    );
+    if (unboundIndex >= 0) {
+      return { kind: "unbound" as const, needed: visibleCountForSessionIndex(unboundIndex) };
+    }
+    for (const group of workspaceGroups) {
+      const index = group.sessions.findIndex((session) => session.sessionId === activeSessionId);
+      if (index >= 0) {
+        return {
+          kind: "workspace" as const,
+          groupId: group.id,
+          needed: visibleCountForSessionIndex(index),
+        };
       }
-    } else {
-      const unboundIndex = unboundSessions.findIndex(
-        (session) => session.sessionId === activeSessionId,
-      );
-      if (unboundIndex >= 0) {
-        const needed = visibleCountForSessionIndex(unboundIndex);
-        if (unboundVisibleCount < needed) {
-          setUnboundVisibleCount(needed);
-        }
-      } else {
-        for (const group of workspaceGroups) {
-          const index = group.sessions.findIndex(
-            (session) => session.sessionId === activeSessionId,
-          );
-          if (index < 0) {
-            continue;
-          }
-          const needed = visibleCountForSessionIndex(index);
-          const previous = visibleCountByWorkspaceGroupId[group.id] ?? SIDEBAR_SESSION_PAGE_SIZE;
-          if (previous < needed) {
-            setVisibleCountByWorkspaceGroupId({
-              ...visibleCountByWorkspaceGroupId,
-              [group.id]: needed,
-            });
-          }
-          break;
-        }
+    }
+    return null;
+  }, [activeSessionId, pinnedSessions, unboundSessions, workspaceGroups]);
+
+  if (activeSessionVisibilityTarget) {
+    if (
+      activeSessionVisibilityTarget.kind === "pinned" &&
+      pinnedVisibleCount < activeSessionVisibilityTarget.needed
+    ) {
+      setPinnedVisibleCount(activeSessionVisibilityTarget.needed);
+    } else if (
+      activeSessionVisibilityTarget.kind === "unbound" &&
+      unboundVisibleCount < activeSessionVisibilityTarget.needed
+    ) {
+      setUnboundVisibleCount(activeSessionVisibilityTarget.needed);
+    } else if (activeSessionVisibilityTarget.kind === "workspace") {
+      const previous =
+        visibleCountByWorkspaceGroupId[activeSessionVisibilityTarget.groupId] ??
+        SIDEBAR_SESSION_PAGE_SIZE;
+      if (previous < activeSessionVisibilityTarget.needed) {
+        setVisibleCountByWorkspaceGroupId({
+          ...visibleCountByWorkspaceGroupId,
+          [activeSessionVisibilityTarget.groupId]: activeSessionVisibilityTarget.needed,
+        });
       }
     }
   }

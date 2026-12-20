@@ -8,10 +8,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useOptionalSessionListGitTooltipContext } from "@/components/session-list-git-tooltip";
+import { useHasSessionListGitTooltip } from "@/components/session-list-git-tooltip";
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { Spinner } from "@spiritagent/ui/spinner";
-import { useOptionalConversationSplit } from "@/contexts/conversation-split-context";
+import {
+  useOptionalConversationSplitSidebarDrag,
+  type SidebarSessionDragPayload,
+} from "@/contexts/conversation-split-context";
 import { SESSION_TITLE_RENAME_INPUT_CLASS } from "@/lib/desktop-chrome";
 import { DESKTOP_SIDEBAR_TEXT_CLASS } from "@/lib/desktop-typography";
 import {
@@ -38,7 +41,7 @@ export type SessionListLoadMoreProps = {
   onLoadMore: () => void;
 };
 
-export function SessionListLoadMore({
+export const SessionListLoadMore = memo(function SessionListLoadMore({
   tabStopId,
   hiddenCount,
   nested,
@@ -72,7 +75,7 @@ export function SessionListLoadMore({
       </button>
     </RovingFocusItem>
   );
-}
+});
 
 export type SessionListRowProps = {
   sessionId: string;
@@ -91,7 +94,7 @@ export type SessionListRowProps = {
   onRenameValueChange?: (value: string) => void;
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
-  onRenameStart?: () => void;
+  onRenameStart?: (sessionId: string) => void;
 };
 
 export const SessionListRow = memo(function SessionListRow({
@@ -114,11 +117,11 @@ export const SessionListRow = memo(function SessionListRow({
   onRenameStart,
 }: SessionListRowProps) {
   const { t } = useTranslation();
-  const split = useOptionalConversationSplit();
-  const gitTooltipContext = useOptionalSessionListGitTooltipContext();
+  const splitDrag = useOptionalConversationSplitSidebarDrag();
+  const hasGitTooltip = useHasSessionListGitTooltip();
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
-  const sessionDragEnabled = Boolean(split) && !disabled && !isBusy && !renaming;
+  const sessionDragEnabled = Boolean(splitDrag) && !disabled && !isBusy && !renaming;
   const statusLabel =
     isBusy && !isBlocked
       ? t("common.running")
@@ -128,7 +131,7 @@ export const SessionListRow = memo(function SessionListRow({
           ? t("threadSidebar.threadCompleted")
           : null;
   const hasIndicator = statusLabel !== null;
-  const showGitTooltip = Boolean(gitBranch?.trim()) && gitTooltipContext !== null;
+  const showGitTooltip = Boolean(gitBranch?.trim()) && hasGitTooltip;
 
   useLayoutEffect(() => {
     if (!renaming) {
@@ -201,21 +204,15 @@ export const SessionListRow = memo(function SessionListRow({
     }
   };
 
-  const ownsSessionDragRef = useRef(false);
-  const clearSidebarSessionDrag = split?.clearSidebarSessionDrag;
+  const ownedSessionDragPayloadRef = useRef<SidebarSessionDragPayload | null>(null);
+  const clearSidebarSessionDrag = splitDrag?.clearSidebarSessionDrag;
   const handleSessionDragEnd = useCallback(() => {
-    if (ownsSessionDragRef.current) {
-      ownsSessionDragRef.current = false;
-      clearSidebarSessionDrag?.();
+    const payload = ownedSessionDragPayloadRef.current;
+    if (payload) {
+      ownedSessionDragPayloadRef.current = null;
+      clearSidebarSessionDrag?.(payload);
     }
   }, [clearSidebarSessionDrag]);
-
-  // A drop can finish in another component before the source receives dragend.
-  useLayoutEffect(() => {
-    if (!split?.sidebarSessionDragActive) {
-      ownsSessionDragRef.current = false;
-    }
-  }, [split?.sidebarSessionDragActive]);
 
   // A paged-out or replaced button can no longer bubble dragend to React.
   useLayoutEffect(() => {
@@ -225,16 +222,15 @@ export const SessionListRow = memo(function SessionListRow({
   }, [handleSessionDragEnd, renaming]);
 
   const handleSessionDragStart = (event: DragEvent<HTMLButtonElement>) => {
-    if (!split || !sessionDragEnabled || isSidebarSessionDragBlockedTarget(event.target)) {
+    if (!splitDrag || !sessionDragEnabled || isSidebarSessionDragBlockedTarget(event.target)) {
       event.preventDefault();
       return;
     }
     const payload = { kind: "stored" as const, sessionId };
     setSidebarSessionDragData(event.dataTransfer, payload);
-    ownsSessionDragRef.current = true;
-    split.startSidebarSessionDrag(payload);
+    ownedSessionDragPayloadRef.current = payload;
+    splitDrag.startSidebarSessionDrag(payload);
   };
-
   if (renaming) {
     return (
       <div data-session-id={sessionId} className={rowClassName}>
@@ -280,7 +276,7 @@ export const SessionListRow = memo(function SessionListRow({
           }
           event.preventDefault();
           event.stopPropagation();
-          onRenameStart();
+          onRenameStart(sessionId);
         }}
         className={rowClassName}
       >

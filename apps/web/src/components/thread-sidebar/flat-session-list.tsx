@@ -1,8 +1,9 @@
+import { memo, useMemo } from "react";
+
 import { SessionListGitTooltip } from "@/components/session-list-git-tooltip";
 import type { SessionListItem } from "@spiritagent/api/types";
 
 import { SessionListLoadMore, SessionListRow } from "./session-list-row";
-import type { SidebarSessionRenameState } from "./use-sidebar-session-rename";
 
 type FlatSessionListProps = {
   sessions: SessionListItem[];
@@ -12,13 +13,18 @@ type FlatSessionListProps = {
   translucency?: boolean;
   unseenCompletedSessionIds?: ReadonlySet<string>;
   canRenameSession: boolean;
-  rename: SidebarSessionRenameState;
+  renamingSessionId?: string | null;
+  renameValue?: string;
+  onRenameValueChange?: (value: string) => void;
+  onRenameCommit?: () => void;
+  onRenameCancel?: () => void;
+  onRenameStart?: (sessionId: string) => void;
   isSessionSelected: (sessionId: string) => boolean;
   onSelectSession: (sessionId: string) => void;
   onLoadMore: () => void;
 };
 
-export function FlatSessionList({
+export const FlatSessionList = memo(function FlatSessionList({
   sessions,
   visibleCount,
   loadMoreTabStopId,
@@ -26,50 +32,54 @@ export function FlatSessionList({
   translucency,
   unseenCompletedSessionIds,
   canRenameSession,
-  rename,
+  renamingSessionId = null,
+  renameValue = "",
+  onRenameValueChange,
+  onRenameCommit,
+  onRenameCancel,
+  onRenameStart,
   isSessionSelected,
   onSelectSession,
   onLoadMore,
 }: FlatSessionListProps) {
+  const visibleSessions = useMemo(() => sessions.slice(0, visibleCount), [sessions, visibleCount]);
+
   return (
     <SessionListGitTooltip>
       <SessionListGitTooltip.Zone className="flex min-w-0 flex-col">
-        {sessions.slice(0, visibleCount).map((session) => (
-          <SessionListGitTooltip.Row key={session.sessionId} session={session}>
-            <SessionListRow
-              sessionId={session.sessionId}
-              displayName={session.displayName}
-              gitBranch={session.gitBranch}
-              isBusy={session.isBusy}
-              isBlocked={session.isBlocked}
-              showCompletedUnseen={unseenCompletedSessionIds?.has(session.sessionId) === true}
-              nested={false}
-              selected={isSessionSelected(session.sessionId)}
-              disabled={disabled}
-              translucency={translucency}
-              onSelectSession={onSelectSession}
-              renaming={rename.renamingSessionId === session.sessionId}
-              renameValue={
-                rename.renamingSessionId === session.sessionId ? rename.renameValue : undefined
-              }
-              onRenameValueChange={rename.setRenameValue}
-              onRenameCommit={rename.commitRename}
-              onRenameCancel={rename.handleRenameCancel}
-              onRenameStart={
-                canRenameSession && !session.isBusy
-                  ? () => rename.handleRenameStart(session)
-                  : undefined
-              }
-            />
-          </SessionListGitTooltip.Row>
-        ))}
+        {visibleSessions.map((session) => {
+          const isRenaming = renamingSessionId === session.sessionId;
+          return (
+            <SessionListGitTooltip.Row key={session.sessionId} session={session}>
+              <SessionListRow
+                sessionId={session.sessionId}
+                displayName={session.displayName}
+                gitBranch={session.gitBranch}
+                isBusy={session.isBusy}
+                isBlocked={session.isBlocked}
+                showCompletedUnseen={unseenCompletedSessionIds?.has(session.sessionId) === true}
+                nested={false}
+                selected={isSessionSelected(session.sessionId)}
+                disabled={disabled}
+                translucency={translucency}
+                onSelectSession={onSelectSession}
+                renaming={isRenaming}
+                renameValue={isRenaming ? renameValue : undefined}
+                onRenameValueChange={isRenaming ? onRenameValueChange : undefined}
+                onRenameCommit={isRenaming ? onRenameCommit : undefined}
+                onRenameCancel={isRenaming ? onRenameCancel : undefined}
+                onRenameStart={canRenameSession ? onRenameStart : undefined}
+              />
+            </SessionListGitTooltip.Row>
+          );
+        })}
         <SessionListLoadMore
           tabStopId={loadMoreTabStopId}
-          hiddenCount={sessions.length - visibleCount}
+          hiddenCount={sessions.length - visibleSessions.length}
           disabled={disabled}
           onLoadMore={onLoadMore}
         />
       </SessionListGitTooltip.Zone>
     </SessionListGitTooltip>
   );
-}
+});
