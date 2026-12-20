@@ -64,6 +64,77 @@ describe("useWorkspaceFileIndex effect cleanup and callback stability", () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  test("deduplicates polling across multiple panes with exponential backoff and cleans up when the last pane unmounts", async () => {
+    let ready = false;
+    const files = ["src/a.ts", "src/b.ts"];
+    const prime = vi.fn(async () => undefined);
+    const get = vi.fn(async (): Promise<WorkspaceFileReferenceIndexSnapshot> => ({
+      ready,
+      files: ready ? files : [],
+    }));
+
+    function MultiPaneHarness({ count }: { count: number }) {
+      return (
+        <>
+          {Array.from({ length: count }, (_, idx) => (
+            <Pane key={idx} idx={idx} />
+          ))}
+        </>
+      );
+    }
+
+    function Pane({ idx }: { idx: number }) {
+      const index = useWorkspaceFileIndex({
+        workspaceRoot: "/shared-workspace",
+        workspaceBinding: "project",
+        primeWorkspaceFileReferenceIndex: prime,
+        getWorkspaceFileReferenceIndex: get,
+      });
+      return <span data-testid={`pane-${idx}`}>{index.ready ? index.fileCount : "pending"}</span>;
+    }
+
+    const { rerender, unmount } = render(<MultiPaneHarness count={3} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // 3 panes share 1 prime and 1 initial poll.
+    expect(prime).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    // Exponential backoff: 50ms, 100ms, 200ms, 400ms (total 750ms -> 4 additional polls = 5 total).
+    for (const step of [50, 100, 200, 400]) {
+      await act(async () => {
+        vi.advanceTimersByTime(step);
+        await Promise.resolve();
+      });
+    }
+    expect(get).toHaveBeenCalledTimes(5);
+
+    // Unmounting 2 of 3 panes keeps the shared poll alive.
+    rerender(<MultiPaneHarness count={1} />);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Next interval is capped at 500ms; index resolves and notifies remaining pane.
+    ready = true;
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+      await Promise.resolve();
+    });
+    expect(get).toHaveBeenCalledTimes(6);
+    expect(screen.getByTestId("pane-0").textContent).toBe("2");
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Mounting a 4th pane reuses the cached snapshot without re-polling.
+    rerender(<MultiPaneHarness count={2} />);
+    expect(screen.getByTestId("pane-1").textContent).toBe("2");
+    expect(get).toHaveBeenCalledTimes(6);
+
+    // Unmounting the last pane clears the store entry cleanly.
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () => {
