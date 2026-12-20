@@ -9,6 +9,12 @@ type Chunk = { origIndex: number; delLines: string[]; insLines: string[] };
 
 type ParserState = { lines: string[]; index: number; fuzz: number };
 
+type SourceLineCache = {
+  readonly lines: readonly string[];
+  trimmedEnd?: Array<string | undefined>;
+  trimmed?: Array<string | undefined>;
+};
+
 const END_PATCH = "*** End Patch";
 const END_FILE = "*** End of File";
 const END_SECTION_MARKERS = [
@@ -27,19 +33,37 @@ export function applyDiff(input: string, diff: string, mode: ApplyDiffMode = "de
     return parseCreateDiff(diffLines, newline);
   }
 
-  const { chunks } = parseUpdateDiff(diffLines, input);
-  return applyChunks(input, chunks, newline);
+  const inputLines = splitInputLines(input);
+  const { chunks } = parseUpdateDiff(diffLines, inputLines);
+  return applyChunks(inputLines, chunks, newline);
 }
 
 function normalizeDiffLines(diff: string): string[] {
-  return diff
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\r$/, ""))
-    .filter((line, idx, arr) => !(idx === arr.length - 1 && line === ""));
+  const lines = diff.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (line.endsWith("\r")) {
+      lines[i] = line.slice(0, -1);
+    }
+  }
+  if (lines.length > 0 && lines[lines.length - 1] === "") {
+    lines.pop();
+  }
+  return lines;
 }
 
 function splitInputLines(input: string): string[] {
-  return input.split("\n").map((line) => line.replace(/\r$/, ""));
+  const lines = input.split("\n");
+  if (!input.includes("\r")) {
+    return lines;
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (line.endsWith("\r")) {
+      lines[i] = line.slice(0, -1);
+    }
+  }
+  return lines;
 }
 
 function detectNewlineFromText(text: string): string {
@@ -93,13 +117,16 @@ function parseCreateDiff(lines: string[], newline: string): string {
   return output.join(newline);
 }
 
-function parseUpdateDiff(lines: string[], input: string): { chunks: Chunk[]; fuzz: number } {
+function parseUpdateDiff(
+  lines: string[],
+  inputLines: readonly string[],
+): { chunks: Chunk[]; fuzz: number } {
   const parser: ParserState = {
     lines: [...lines, END_PATCH],
     index: 0,
     fuzz: 0,
   };
-  const inputLines = splitInputLines(input);
+  const sourceCache: SourceLineCache = { lines: inputLines };
   const chunks: Chunk[] = [];
   let cursor = 0;
 
@@ -115,11 +142,11 @@ function parseUpdateDiff(lines: string[], input: string): { chunks: Chunk[]; fuz
     }
 
     if (anchor.trim()) {
-      cursor = advanceCursorToAnchor(anchor, inputLines, cursor, parser);
+      cursor = advanceCursorToAnchor(anchor, sourceCache, cursor, parser);
     }
 
     const section = readSection(parser.lines, parser.index);
-    const findResult = findContext(inputLines, section.nextContext, cursor, section.eof);
+    const findResult = findContext(sourceCache, section.nextContext, cursor, section.eof);
     if (findResult.newIndex === -1) {
       const ctxText = section.nextContext.join("\n");
       if (section.eof) {
@@ -140,15 +167,55 @@ function parseUpdateDiff(lines: string[], input: string): { chunks: Chunk[]; fuz
   return { chunks, fuzz: parser.fuzz };
 }
 
+function getTrimmedEnd(cache: SourceLineCache, index: number): string {
+  let trimmedEnd = cache.trimmedEnd;
+  if (!trimmedEnd) {
+    trimmedEnd = [];
+    trimmedEnd.length = cache.lines.length;
+    cache.trimmedEnd = trimmedEnd;
+  }
+  let value = trimmedEnd[index];
+  if (value === undefined) {
+    value = (cache.lines[index] ?? "").trimEnd();
+    trimmedEnd[index] = value;
+  }
+  return value;
+}
+
+function getTrimmed(cache: SourceLineCache, index: number): string {
+  let trimmed = cache.trimmed;
+  if (!trimmed) {
+    trimmed = [];
+    trimmed.length = cache.lines.length;
+    cache.trimmed = trimmed;
+  }
+  let value = trimmed[index];
+  if (value === undefined) {
+    value = (cache.lines[index] ?? "").trim();
+    trimmed[index] = value;
+  }
+  return value;
+}
+
 function advanceCursorToAnchor(
   anchor: string,
-  inputLines: string[],
+  cache: SourceLineCache,
   cursor: number,
   parser: ParserState,
 ): number {
+  const inputLines = cache.lines;
+  const boundedCursor = Math.min(cursor, inputLines.length);
   let found = false;
 
-  if (!inputLines.slice(0, cursor).some((s) => s === anchor)) {
+  let seenBeforeCursor = false;
+  for (let i = 0; i < boundedCursor; i += 1) {
+    if (inputLines[i] === anchor) {
+      seenBeforeCursor = true;
+      break;
+    }
+  }
+
+  if (!seenBeforeCursor) {
     for (let i = cursor; i < inputLines.length; i += 1) {
       if (inputLines[i] === anchor) {
         cursor = i + 1;
@@ -158,13 +225,23 @@ function advanceCursorToAnchor(
     }
   }
 
-  if (!found && !inputLines.slice(0, cursor).some((s) => s.trim() === anchor.trim())) {
-    for (let i = cursor; i < inputLines.length; i += 1) {
-      if (inputLines[i]?.trim() === anchor.trim()) {
-        cursor = i + 1;
-        parser.fuzz += 1;
-        found = true;
+  if (!found) {
+    const trimmedAnchor = anchor.trim();
+    let trimmedSeenBeforeCursor = false;
+    for (let i = 0; i < boundedCursor; i += 1) {
+      if (getTrimmed(cache, i) === trimmedAnchor) {
+        trimmedSeenBeforeCursor = true;
         break;
+      }
+    }
+    if (!trimmedSeenBeforeCursor) {
+      for (let i = cursor; i < inputLines.length; i += 1) {
+        if (getTrimmed(cache, i) === trimmedAnchor) {
+          cursor = i + 1;
+          parser.fuzz += 1;
+          found = true;
+          break;
+        }
       }
     }
   }
@@ -268,44 +345,88 @@ function readSection(
 }
 
 function findContext(
-  lines: string[],
+  cache: SourceLineCache,
   context: string[],
   start: number,
   eof: boolean,
 ): { newIndex: number; fuzz: number } {
   if (eof) {
-    const endStart = Math.max(0, lines.length - context.length);
-    const endMatch = findContextCore(lines, context, endStart);
+    const endStart = Math.max(0, cache.lines.length - context.length);
+    const endMatch = findContextCore(cache, context, endStart);
     if (endMatch.newIndex !== -1) {
       return endMatch;
     }
-    const fallback = findContextCore(lines, context, start);
+    const fallback = findContextCore(cache, context, start);
     return { newIndex: fallback.newIndex, fuzz: fallback.fuzz + 10000 };
   }
-  return findContextCore(lines, context, start);
+  return findContextCore(cache, context, start);
 }
 
 function findContextCore(
-  lines: string[],
+  cache: SourceLineCache,
   context: string[],
   start: number,
 ): { newIndex: number; fuzz: number } {
-  if (context.length === 0) {
+  const ctxLen = context.length;
+  if (ctxLen === 0) {
     return { newIndex: start, fuzz: 0 };
   }
 
-  for (let i = start; i < lines.length; i += 1) {
-    if (equalsSlice(lines, context, i, (value) => value)) {
+  const lines = cache.lines;
+  const maxStart = lines.length - ctxLen;
+  if (start > maxStart) {
+    return { newIndex: -1, fuzz: 0 };
+  }
+
+  const firstExact = context[0]!;
+  for (let i = start; i <= maxStart; i += 1) {
+    if (lines[i] !== firstExact) {
+      continue;
+    }
+    let matched = true;
+    for (let j = 1; j < ctxLen; j += 1) {
+      if (lines[i + j] !== context[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
       return { newIndex: i, fuzz: 0 };
     }
   }
-  for (let i = start; i < lines.length; i += 1) {
-    if (equalsSlice(lines, context, i, (value) => value.trimEnd())) {
+
+  const trimmedEndCtx = context.map((value) => value.trimEnd());
+  const firstTrimmedEnd = trimmedEndCtx[0]!;
+  for (let i = start; i <= maxStart; i += 1) {
+    if (getTrimmedEnd(cache, i) !== firstTrimmedEnd) {
+      continue;
+    }
+    let matched = true;
+    for (let j = 1; j < ctxLen; j += 1) {
+      if (getTrimmedEnd(cache, i + j) !== trimmedEndCtx[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
       return { newIndex: i, fuzz: 1 };
     }
   }
-  for (let i = start; i < lines.length; i += 1) {
-    if (equalsSlice(lines, context, i, (value) => value.trim())) {
+
+  const trimmedCtx = context.map((value) => value.trim());
+  const firstTrimmed = trimmedCtx[0]!;
+  for (let i = start; i <= maxStart; i += 1) {
+    if (getTrimmed(cache, i) !== firstTrimmed) {
+      continue;
+    }
+    let matched = true;
+    for (let j = 1; j < ctxLen; j += 1) {
+      if (getTrimmed(cache, i + j) !== trimmedCtx[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
       return { newIndex: i, fuzz: 100 };
     }
   }
@@ -313,25 +434,7 @@ function findContextCore(
   return { newIndex: -1, fuzz: 0 };
 }
 
-function equalsSlice(
-  source: string[],
-  target: string[],
-  start: number,
-  mapFn: (value: string) => string,
-): boolean {
-  if (start + target.length > source.length) {
-    return false;
-  }
-  for (let i = 0; i < target.length; i += 1) {
-    if (mapFn(source[start + i] ?? "") !== mapFn(target[i] ?? "")) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function applyChunks(input: string, chunks: Chunk[], newline: string): string {
-  const origLines = splitInputLines(input);
+function applyChunks(origLines: readonly string[], chunks: Chunk[], newline: string): string {
   const destLines: string[] = [];
   let origIndex = 0;
 
@@ -345,16 +448,20 @@ function applyChunks(input: string, chunks: Chunk[], newline: string): string {
       throw new Error(`applyDiff: overlapping chunk at ${chunk.origIndex} (cursor ${origIndex})`);
     }
 
-    destLines.push(...origLines.slice(origIndex, chunk.origIndex));
+    for (let i = origIndex; i < chunk.origIndex; i += 1) {
+      destLines.push(origLines[i]!);
+    }
     origIndex = chunk.origIndex;
 
-    if (chunk.insLines.length > 0) {
-      destLines.push(...chunk.insLines);
+    for (let i = 0; i < chunk.insLines.length; i += 1) {
+      destLines.push(chunk.insLines[i]!);
     }
 
     origIndex += chunk.delLines.length;
   }
 
-  destLines.push(...origLines.slice(origIndex));
+  for (let i = origIndex; i < origLines.length; i += 1) {
+    destLines.push(origLines[i]!);
+  }
   return destLines.join(newline);
 }

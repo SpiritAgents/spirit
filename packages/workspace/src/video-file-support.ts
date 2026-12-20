@@ -86,7 +86,7 @@ function matchesVideoSignature(extension: SupportedVideoExtension, bytes: Uint8A
     case ".webm":
       return hasPrefix(bytes, [0x1a, 0x45, 0xdf, 0xa3]);
     case ".avi":
-      return hasAsciiPrefix(bytes, "RIFF") && hasAsciiPrefix(bytes.slice(8), "AVI ");
+      return hasAsciiPrefix(bytes, "RIFF") && hasAsciiPrefix(bytes.subarray(8), "AVI ");
     case ".wmv":
       return hasPrefix(bytes, [0x30, 0x26, 0xb2, 0x75]);
     case ".mpeg":
@@ -106,14 +106,23 @@ function hasPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
     return false;
   }
 
-  return prefix.every((value, index) => bytes[index] === value);
+  for (let index = 0; index < prefix.length; index += 1) {
+    if (bytes[index] !== prefix[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function hasAsciiPrefix(bytes: Uint8Array, prefix: string, offset = 0): boolean {
-  const expected = Array.from(prefix, (char) => char.charCodeAt(0));
-  if (bytes.length < offset + expected.length) {
+  if (bytes.length < offset + prefix.length) {
     return false;
   }
 
-  return expected.every((value, index) => bytes[offset + index] === value);
+  for (let index = 0; index < prefix.length; index += 1) {
+    if (bytes[offset + index] !== prefix.charCodeAt(index)) {
+      return false;
+    }
+  }
+  return true;
 }

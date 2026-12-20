@@ -106,7 +106,7 @@ function matchesImageSignature(extension: SupportedImageExtension, bytes: Uint8A
     case ".ico":
       return hasPrefix(bytes, [0x00, 0x00, 0x01, 0x00]);
     case ".webp":
-      return hasAsciiPrefix(bytes, "RIFF") && hasAsciiPrefix(bytes.slice(8), "WEBP");
+      return hasAsciiPrefix(bytes, "RIFF") && hasAsciiPrefix(bytes.subarray(8), "WEBP");
   }
 }
 
@@ -115,10 +115,23 @@ function hasPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
     return false;
   }
 
-  return prefix.every((value, index) => bytes[index] === value);
+  for (let index = 0; index < prefix.length; index += 1) {
+    if (bytes[index] !== prefix[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function hasAsciiPrefix(bytes: Uint8Array, prefix: string): boolean {
-  const expected = Array.from(prefix, (char) => char.charCodeAt(0));
-  return hasPrefix(bytes, expected);
+  if (bytes.length < prefix.length) {
+    return false;
+  }
+
+  for (let index = 0; index < prefix.length; index += 1) {
+    if (bytes[index] !== prefix.charCodeAt(index)) {
+      return false;
+    }
+  }
+  return true;
 }
