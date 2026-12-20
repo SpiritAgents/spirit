@@ -101,6 +101,7 @@ describe("useLiveUpdates", () => {
       const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(busySnap);
       const [sessions, setSessions] = useState<SessionListItem[]>([]);
       const snapshotRef = useRef<DesktopSnapshot | null>(busySnap);
+      const refreshSessionsSeqRef = useRef(0);
       const busyActionRef = useRef<"" | "session">("");
       const webViewingSessionIdRef = useRef("session-1");
       const localeSwitchInFlightRef = useRef(0);
@@ -122,6 +123,7 @@ describe("useLiveUpdates", () => {
         api,
         snapshot,
         snapshotRef,
+        refreshSessionsSeqRef,
         settingsRef,
         busyActionRef,
         webViewingSessionIdRef,

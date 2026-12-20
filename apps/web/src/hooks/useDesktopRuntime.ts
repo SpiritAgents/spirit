@@ -60,6 +60,7 @@ import { useLiveUpdates } from "./desktop-runtime/use-live-updates";
 import { useMediaPreviewRuntime } from "./desktop-runtime/use-media-preview-runtime";
 import { useProviderRuntime } from "./desktop-runtime/use-provider-runtime";
 import { useRemoteControlRuntime } from "./desktop-runtime/use-remote-control-runtime";
+import { useSessionAttention } from "./desktop-runtime/use-session-attention";
 import { useSessionRuntime } from "./desktop-runtime/use-session-runtime";
 import { useWorkspaceRuntime } from "./desktop-runtime/use-workspace-runtime";
 
@@ -154,10 +155,8 @@ export function useDesktopRuntime(): DesktopRuntime {
   const [sessions, setSessionsState] = useState<SessionListItem[]>([]);
   const [sessionsLoadError, setSessionsLoadError] = useState(false);
   const sessionsRef = useRef<SessionListItem[]>(sessions);
-  const [unseenCompletedSessionIds, setUnseenCompletedSessionIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const sessionsBusySnapshotRef = useRef<Map<string, boolean>>(new Map());
+  const { unseenCompletedSessionIds, acknowledgeSessionAttention, reconcileSessionAttention } =
+    useSessionAttention();
   const sessionListRevisionRef = useRef<number | undefined>(undefined);
   const [questionDrafts, setQuestionDraftsState] = useState<Record<string, QuestionDraft>>({});
   const [composerLocalFileAttachments, setComposerLocalFileAttachmentsState] = useState<
@@ -487,47 +486,13 @@ export function useDesktopRuntime(): DesktopRuntime {
     };
   }, [activeDraftSessionKey]);
 
-  const acknowledgeSessionAttention = useCallback((sessionId: string) => {
-    setUnseenCompletedSessionIds((current) => {
-      if (!current.has(sessionId)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.delete(sessionId);
-      return next;
-    });
-  }, []);
-
   const applySessionList = useCallback(
     (list: SessionListItem[]) => {
-      const prev = sessionsBusySnapshotRef.current;
-      const nextBusy = new Map<string, boolean>();
-      const newlyCompleted: string[] = [];
-
-      for (const session of list) {
-        const wasBusy = prev.get(session.sessionId) === true;
-        const nowBusy = session.isBusy === true;
-        nextBusy.set(session.sessionId, nowBusy);
-        if (wasBusy && !nowBusy && !session.isActive && !session.isBlocked) {
-          newlyCompleted.push(session.sessionId);
-        }
-      }
-      sessionsBusySnapshotRef.current = nextBusy;
-
-      if (newlyCompleted.length > 0) {
-        setUnseenCompletedSessionIds((current) => {
-          const next = new Set(current);
-          for (const sessionId of newlyCompleted) {
-            next.add(sessionId);
-          }
-          return next;
-        });
-      }
-
+      reconcileSessionAttention(list, webViewingSessionIdRef.current);
       setSessionsLoadError(false);
       updateSessions(list);
     },
-    [updateSessions],
+    [reconcileSessionAttention, updateSessions],
   );
 
   const refreshSessions = useCallback(async () => {
@@ -545,7 +510,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
         return;
       }
-      sessionsBusySnapshotRef.current = new Map();
       setSessionsLoadError(true);
       updateSessions([]);
     }
@@ -591,6 +555,13 @@ export function useDesktopRuntime(): DesktopRuntime {
         next.conversation.revision < previous.conversation.revision
       ) {
         return;
+      }
+
+      if (options?.focusSessionId && options.focusSessionId === next.activeSession?.sessionId) {
+        acknowledgeSessionAttention(options.focusSessionId);
+        if (isRemoteWebHostClient(api?.kind)) {
+          syncWebViewingSessionId(options.focusSessionId);
+        }
       }
 
       let effectiveNext = next;
@@ -715,7 +686,14 @@ export function useDesktopRuntime(): DesktopRuntime {
         void refreshSessions();
       }
     },
-    [api?.kind, refreshSessions, setSettings, updateSessions],
+    [
+      acknowledgeSessionAttention,
+      api?.kind,
+      refreshSessions,
+      setSettings,
+      syncWebViewingSessionId,
+      updateSessions,
+    ],
   );
 
   const pendingQuestions = snapshot?.conversation.pendingQuestions ?? null;
@@ -937,6 +915,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       snapshot,
       snapshotRef,
       sessionsRef,
+      refreshSessionsSeqRef,
       settingsRef,
       busyActionRef,
       paneWorkspaceBusySessionIdRef,

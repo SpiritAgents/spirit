@@ -730,7 +730,6 @@ export function useSessionRuntime({
       if (!api) {
         return false;
       }
-      acknowledgeSessionAttention(sessionId);
       const navGeneration = advanceSessionNavigationGeneration();
       setBusyAction("session");
       const run = (async () => {
@@ -740,6 +739,7 @@ export function useSessionRuntime({
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return false;
           }
+          acknowledgeSessionAttention(sessionId);
           if (isRemoteWebHostClient(api.kind)) {
             syncWebViewingSessionId(next.activeSession?.sessionId ?? sessionId);
           }
@@ -824,7 +824,7 @@ export function useSessionRuntime({
         return;
       }
       const next = await api.syncSplitPaneSessions({ sessionIds, focusSessionId });
-      applySnapshot(next);
+      applySnapshot(next, { focusSessionId });
     },
     [api, applySnapshot],
   );
@@ -834,11 +834,10 @@ export function useSessionRuntime({
       if (!api) {
         return;
       }
-      acknowledgeSessionAttention(sessionId);
       const next = await api.focusPaneSession({ sessionId });
-      applySnapshot(next);
+      applySnapshot(next, { focusSessionId: sessionId });
     },
-    [acknowledgeSessionAttention, api, applySnapshot],
+    [api, applySnapshot],
   );
 
   const closeSplitPaneSession = useCallback(
@@ -858,12 +857,12 @@ export function useSessionRuntime({
       if (!api) {
         return;
       }
-      acknowledgeSessionAttention(sessionId);
       const navGeneration = advanceSessionNavigationGeneration();
       setBusyAction("session-mutation");
       const run = (async () => {
         try {
           const next = await api.deleteSession(sessionId);
+          acknowledgeSessionAttention(sessionId);
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return;
           }
