@@ -198,3 +198,38 @@ test("describeApproval supplies previews for hook prompts on auto-allowed calls"
 
   assert.equal(await service.describeApproval({ name: "grep", pattern: "x" }), undefined);
 });
+
+test("oversized files are rejected via stat before reading and late NUL bytes are still omitted", async () => {
+  const { workspaceRoot } = await createWorkspace();
+  const resolve = (p: string) => join(workspaceRoot, p);
+
+  const oversizedPath = resolve("oversized.txt");
+  await writeFile(oversizedPath, Buffer.alloc(APPROVAL_FILE_PREVIEW_MAX_BYTES + 1, 0x61));
+
+  assert.equal(await buildApprovalFileContentPreview(oversizedPath, "read_file"), undefined);
+  assert.equal(
+    await buildApprovalFileDiffPreview({ kind: "delete_file", path: "oversized.txt" }, resolve),
+    undefined,
+  );
+  assert.equal(
+    await buildApprovalFileDiffPreview(
+      {
+        kind: "apply_patch",
+        operation: {
+          type: "update_file",
+          path: "oversized.txt",
+          diff: "@@ \n-a\n+b\n*** End Patch",
+        },
+      },
+      resolve,
+    ),
+    undefined,
+  );
+
+  // NUL byte after the 8KB sniff window in a <=2MiB file is still rejected as binary.
+  const lateNulPath = resolve("late-nul.bin");
+  const lateNul = Buffer.alloc(16 * 1024, 0x61);
+  lateNul[12_000] = 0x00;
+  await writeFile(lateNulPath, lateNul);
+  assert.equal(await buildApprovalFileContentPreview(lateNulPath, "read_file"), undefined);
+});
