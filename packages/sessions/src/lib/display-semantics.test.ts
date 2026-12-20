@@ -4,6 +4,13 @@ import { describe, test } from "vitest";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 import {
+  buildConversationTurnUiIndex,
+  hasAssistantBodyTextLaterInTurn,
+  hasAssistantLiveReasoningLaterInTurn,
+  hasAssistantNonTerminalToolInCurrentTurn,
+  hasAssistantToolInCurrentTurn,
+  hasAssistantToolLaterInTurn,
+  isAssistantReasoningLive,
   isStandaloneThinkingMessage,
   shouldShowAssistantThinkingCollapsible,
   shouldStripThinkingAuxNearToolCard,
@@ -56,6 +63,128 @@ describe("sessions browser-safe display semantics", () => {
     assert.equal(
       shouldShowAssistantThinkingCollapsible(messages[3]!, undefined, messages, 3),
       true,
+    );
+  });
+
+  test("ConversationTurnUiIndex matches direct helpers across multi-turn and streaming edges", () => {
+    const messages: ConversationMessageSnapshot[] = [
+      { id: 1, role: "user", content: "turn 1", pending: false },
+      {
+        id: 2,
+        role: "assistant",
+        content: "",
+        pending: false,
+        aux: { thinking: "First turn plan" },
+      },
+      {
+        id: 3,
+        role: "assistant",
+        content: "First turn answer",
+        pending: false,
+        aux: { thinking: "First turn final" },
+      },
+      { id: 4, role: "user", content: "turn 2", pending: false },
+      {
+        id: 5,
+        role: "assistant",
+        content: "",
+        pending: false,
+        aux: { thinking: "| Thinking…" },
+      },
+      {
+        id: 6,
+        role: "assistant",
+        content: "",
+        pending: false,
+        tool: {
+          toolCallId: "t1",
+          toolName: "read_file",
+          phase: "succeeded",
+          headline: "Read",
+          detailLines: [],
+        },
+      },
+      {
+        id: 7,
+        role: "assistant",
+        content: "",
+        pending: false,
+        aux: { thinking: "Between tools" },
+      },
+      {
+        id: 8,
+        role: "assistant",
+        content: "",
+        pending: false,
+        tool: {
+          toolCallId: "t2",
+          toolName: "edit_file",
+          phase: "running",
+          headline: "Editing",
+          detailLines: [],
+        },
+      },
+      {
+        id: 9,
+        role: "assistant",
+        content: "",
+        pending: true,
+      },
+    ];
+    const pendingAux = { kind: "thinking" as const, statusText: "| Thinking…" };
+    const index = buildConversationTurnUiIndex(messages, pendingAux);
+
+    assert.equal(index.lastUserIndex, 3);
+    assert.equal(index.hasToolInCurrentTurn, true);
+    assert.equal(index.hasNonTerminalToolInCurrentTurn, true);
+    assert.equal(index.isLiveReasoningPlaceholderAux, true);
+
+    for (let i = 0; i < messages.length; i += 1) {
+      const msg = messages[i]!;
+      assert.equal(
+        index.hasAssistantBodyTextLaterInTurn(i),
+        hasAssistantBodyTextLaterInTurn(messages, i),
+      );
+      assert.equal(index.hasAssistantToolLaterInTurn(i), hasAssistantToolLaterInTurn(messages, i));
+      assert.equal(
+        index.hasAssistantToolInCurrentTurn(i),
+        hasAssistantToolInCurrentTurn(messages, i),
+      );
+      assert.equal(
+        index.hasAssistantNonTerminalToolInCurrentTurn(i),
+        hasAssistantNonTerminalToolInCurrentTurn(messages, i),
+      );
+      assert.equal(
+        index.isAssistantReasoningLive(i),
+        isAssistantReasoningLive(msg, pendingAux, messages, i),
+      );
+      assert.equal(
+        index.hasAssistantLiveReasoningLaterInTurn(i),
+        hasAssistantLiveReasoningLaterInTurn(messages, i, pendingAux),
+      );
+      assert.equal(
+        index.shouldStripThinkingAuxNearToolCard(i),
+        shouldStripThinkingAuxNearToolCard(msg, messages, i),
+      );
+      assert.equal(
+        index.shouldShowAssistantThinkingCollapsible(i),
+        shouldShowAssistantThinkingCollapsible(msg, pendingAux, messages, i),
+      );
+      assert.equal(
+        shouldShowAssistantThinkingCollapsible(msg, pendingAux, messages, i, index),
+        index.shouldShowAssistantThinkingCollapsible(i),
+      );
+    }
+
+    // Mutating a middle message in place on the same array reference must not return stale flags.
+    messages[7] = {
+      ...messages[7]!,
+      tool: { ...messages[7]!.tool!, phase: "succeeded" },
+    };
+    assert.equal(hasAssistantNonTerminalToolInCurrentTurn(messages, 8), false);
+    assert.equal(
+      buildConversationTurnUiIndex(messages, pendingAux).hasNonTerminalToolInCurrentTurn,
+      false,
     );
   });
 
