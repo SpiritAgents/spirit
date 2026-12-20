@@ -19,7 +19,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const siteOrigin = getSiteOrigin();
   const blogUrl = `${siteOrigin}${getLocalePath(locale, "blog")}`;
   const feedUrl = `${blogUrl}/rss.xml`;
-  const posts = getBlogPosts(locale);
+  const posts = await getBlogPosts(locale);
 
   const xml = buildBlogRssXml({
     siteOrigin,

@@ -15,6 +15,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function LocaleBlogPage({ params }: PageProps) {
   const { locale } = await params;
-  const posts = getBlogPosts(locale);
+  const posts = await getBlogPosts(locale);
   return <BlogIndexPage posts={posts} />;
 }
