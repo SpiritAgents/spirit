@@ -1,6 +1,7 @@
 import type { SubagentSessionArchiveEntry } from "@spiritagent/agent-core";
 import {
   buildSubagentConversationSnapshots,
+  nestedThreadCallId,
   resolveSubagentPromptFromTaskFields,
   type SubagentViewerMessage,
 } from "../subagent-viewer.js";
@@ -61,6 +62,7 @@ function lastAssistantBodyMessage(
 ): ConversationMessageSnapshot | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.role === "user") break;
     if (message?.role === "assistant" && !message.tool && message.content.trim()) {
       return message;
     }
@@ -156,6 +158,37 @@ export function resolveSubagentSessionByToolCallId(
   );
 }
 
+/** Only a daemon-confirmed creation link can turn an MCP call into a navigable child card. */
+export function projectInlineThreads(
+  bundle: SessionBundle,
+  messages: ConversationMessageSnapshot[],
+  parentId?: string,
+): ConversationMessageSnapshot[] {
+  const children = new Map(
+    (bundle.runtime?.childSessions() ?? []).map((child) => [child.parentToolCallId, child]),
+  );
+  for (const { summary } of bundle.archiveSubagentSessions) {
+    if (!children.has(summary.parentToolCallId)) children.set(summary.parentToolCallId, summary);
+  }
+  if (!children.size) return messages;
+  return messages.map((message) => {
+    const tool = message.tool;
+    if (!tool?.toolCallId || tool.toolName !== "tool_call") return message;
+    const toolCallId = parentId ? nestedThreadCallId(parentId, tool.toolCallId) : tool.toolCallId;
+    const child = children.get(toolCallId);
+    if (!child) return message;
+    const phase =
+      child.status === "completed" ? "succeeded" : child.status === "failed" ? "failed" : "running";
+    return {
+      ...message,
+      tool: applyToolCallSummaryCopy(
+        { ...tool, toolName: "subagent", toolCallId, phase },
+        toolCallSummaryForPhase(phase, "subagent", { prompt: child.title }),
+      ),
+    };
+  });
+}
+
 export function resolveSubagentPromptText(bundle: SessionBundle, toolCallId: string): string {
   const trimmed = toolCallId.trim();
   if (!trimmed) {
@@ -186,6 +219,7 @@ function countThinkingRows(messages: readonly ConversationMessageSnapshot[]): nu
 function lastAssistantTextContent(messages: readonly ConversationMessageSnapshot[]): string {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.role === "user") break;
     if (message?.role === "assistant" && typeof message.content === "string") {
       return message.content;
     }
@@ -204,6 +238,7 @@ function patchCompletedAssistantOutput(
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.role === "user") break;
     if (message?.role !== "assistant") {
       continue;
     }
@@ -233,6 +268,20 @@ export function resolveSubagentViewerMessages(input: {
 }): { messages: ConversationMessageSnapshot[]; source: string } {
   const projected = input.projected?.map((message) => ({ ...message })) ?? [];
   const history = input.historyMessages;
+
+  // A restored timeline may predate turns received while the parent was disconnected.
+  const projectedTurns = projected.filter((message) => message.role === "user").length;
+  const historyTurns = history.filter((message) => message.role === "user").length;
+  if (projected.length && history.length && projectedTurns !== historyTurns) {
+    const newerHistory = historyTurns > projectedTurns;
+    return {
+      messages: patchCompletedAssistantOutput(
+        newerHistory ? history : projected,
+        input.finalOutput,
+      ),
+      source: newerHistory ? "history-more-turns" : "projected-more-turns",
+    };
+  }
 
   if (input.isLiveSession && projected.length > 0) {
     return {
@@ -352,7 +401,7 @@ export function buildSubagentViewerSnapshot(
     isLiveSession,
     finalOutput: session.summary.finalOutput,
   });
-  const messages = resolved.messages;
+  const messages = projectInlineThreads(bundle, resolved.messages, session.summary.sessionId);
 
   if (isLiveSession && !projected?.length) {
     ensureSubagentConversationProjection(bundle, session);

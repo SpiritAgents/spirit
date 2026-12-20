@@ -4,8 +4,10 @@ import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { afterEach, describe, it } from "vitest";
 
+import type { AgentSideConnection, SessionNotification } from "@agentclientprotocol/sdk";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import {
+  PROVIDER_LIST_INSTANCES,
   SERVER_INITIALIZE,
   SESSION_ABORT,
   SESSION_ATTACH,
@@ -22,6 +24,8 @@ import {
 import { ServerRpcClient } from "@spiritagent/server/client";
 
 import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
+import { SpiritAcpAgent } from "../src/acp-agent.js";
+import { AuthState } from "../src/auth/auth-state.js";
 import { AcpDaemonConnection } from "../src/daemon-client.js";
 import { SessionManager } from "../src/session-manager.js";
 import { createDaemonTestFixture } from "./fixtures/daemon-fixture.js";
@@ -107,6 +111,7 @@ function createSessionHarness(
     },
   } as unknown as AcpDaemonConnection;
   return {
+    daemon,
     manager: new SessionManager(
       { spiritDataDir: "/tmp/data", workspaceRoot: options.workspaceRoot ?? "/tmp/ws" },
       daemon,
@@ -121,6 +126,64 @@ function createSessionHarness(
     reconnect: ensureConnected,
   };
 }
+
+it("replays only the visible body of dispatched user messages on load", async () => {
+  const session = sessionInfo("replay");
+  const tagged =
+    "<dispatched_from_thread_id>thread</dispatched_from_thread_id>\n<user_message_at>timestamp</user_message_at>\nFollow up";
+  const { daemon } = createSessionHarness(async (method) => {
+    switch (method) {
+      case PROVIDER_LIST_INSTANCES:
+        return {
+          instances: [
+            { enabled: true, status: "ready", credentialsConfigured: true, models: [{}] },
+          ],
+        };
+      case SESSION_CREATE:
+        return session;
+      case SESSION_ATTACH:
+        return { session, snapshot: {} };
+      case "session.exportArchive":
+        return {
+          llmHistory: ["user", "assistant"].map((role) => ({
+            role,
+            content: [{ type: "text", text: tagged }],
+          })),
+        };
+      case "host.loadCliMetadata":
+        return { skillEntries: [], extensionSkillEntries: [] };
+      default:
+        return {};
+    }
+  });
+  const chunks: string[] = [];
+  const agent = new SpiritAcpAgent(
+    {
+      async sessionUpdate({ update }: SessionNotification) {
+        if (
+          (update.sessionUpdate === "user_message_chunk" ||
+            update.sessionUpdate === "agent_message_chunk") &&
+          update.content.type === "text"
+        ) {
+          chunks.push(update.content.text);
+        }
+      },
+    } as AgentSideConnection,
+    { workspaceRoot: session.workspaceRoot, spiritDataDir: "/tmp/data" },
+    new AuthState(true),
+    daemon,
+  );
+  try {
+    await agent.loadSession({
+      sessionId: session.sessionId,
+      cwd: session.workspaceRoot,
+      mcpServers: [],
+    });
+    assert.deepEqual(chunks, ["Follow up", tagged]);
+  } finally {
+    await agent.shutdown();
+  }
+});
 
 describe("ACP SessionManager concurrency and reconnect edge cases", () => {
   it("waits for an in-flight cancel abort before submitting a new prompt so stale cancelled notifications cannot settle it", async () => {

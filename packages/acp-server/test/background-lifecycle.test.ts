@@ -23,8 +23,8 @@ afterEach(async () => {
   }
 });
 
-async function fixture() {
-  const f = await createDaemonTestFixture();
+async function fixture(withSpirit = false) {
+  const f = await createDaemonTestFixture({ withSpirit });
   cleanups.push(() => f.dispose());
   return f;
 }
@@ -122,7 +122,11 @@ const prompt = (sessionId: string, text: string): acp.PromptRequest => ({
 });
 
 function scriptedModel(
-  answer: (count: number, signal?: AbortSignal | null) => Response | Promise<Response>,
+  answer: (
+    count: number,
+    signal: AbortSignal | null | undefined,
+    messages: { role: string; content: string }[],
+  ) => Response | Promise<Response>,
 ) {
   const requests: { messages: { role: string; content: string }[] }[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
@@ -135,7 +139,7 @@ function scriptedModel(
       return jsonSchemaResponse(payload);
     }
     requests.push(body);
-    return answer(requests.length, init?.signal);
+    return answer(requests.length, init?.signal, body.messages);
   });
   return requests;
 }
@@ -338,7 +342,7 @@ it("shares one restored session across concurrent loads", async () => {
 });
 
 it("runs ACP worktree children via Daemon with scoped context and bridged subagent approvals", async () => {
-  const f = await fixture();
+  const f = await fixture(true);
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: f.config.workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
@@ -362,16 +366,24 @@ it("runs ACP worktree children via Daemon with scoped context and bridged subage
   );
   await writeFile(path.join(f.config.workspaceRoot, "tracked.txt"), "dirty");
 
-  const requests = scriptedModel((count) => {
+  let release!: () => void;
+  const childFinished = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requests = scriptedModel(async (count, _signal, messages) => {
     if (count === 1)
       return response("", {
         name: "execute",
         arguments: {
-          code: 'return await tools.subagent({ prompt: "Inspect the worktree.", worktree: true });',
+          code: 'return await tools.spirit.create_thread({kind:"subagent", message:"Inspect the worktree.",worktree:true});',
           background: { type: false },
         },
       });
-    if (count === 2)
+    if (!messages.some((m) => m.role === "user" && m.content.includes("Inspect the worktree."))) {
+      await childFinished;
+      return response("Parent response.");
+    }
+    if (!messages.some((m) => m.role === "tool"))
       return response("", {
         name: "execute",
         arguments: {
@@ -379,6 +391,7 @@ it("runs ACP worktree children via Daemon with scoped context and bridged subage
           background: { type: false },
         },
       });
+    release();
     return response("Response.");
   });
 
@@ -387,23 +400,26 @@ it("runs ACP worktree children via Daemon with scoped context and bridged subage
   expect(await client.prompt(prompt(sessionId, "Delegate inspection."))).toEqual({
     stopReason: "end_turn",
   });
-  expect(requests).toHaveLength(4);
+  await vi.waitFor(() => expect(requests).toHaveLength(4));
   expect(permissionRequests).toHaveLength(1);
   expect(permissionRequests[0]?.sessionId).toBe(sessionId);
   expect(permissionRequests[0]?.toolCall.toolCallId.split(":")[0]).toMatch(UUID_PATTERN);
   expect(JSON.stringify(requests[0])).toContain("ACP Server");
-  expect(JSON.stringify(requests[1])).toContain("Use the scoped fixture marker.");
-  const result = JSON.parse(
-    requests[2]!.messages.find((message) => message.role === "tool")!.content,
+  const child = requests.filter((r) =>
+    r.messages.some((m) => m.role === "user" && m.content.includes("Inspect the worktree.")),
   );
+  expect(JSON.stringify(child[0])).toContain("Use the scoped fixture marker.");
+  const result = JSON.parse(child[1]!.messages.find((message) => message.role === "tool")!.content);
   expect(result.exitCode).toBe(0);
   const output = JSON.parse(result.output.trim());
   expect(output.tracked).toBe("committed");
   expect(output.cwd).not.toBe(f.config.workspaceRoot);
   expect(path.basename(output.cwd)).toBe("spirit-inspect-worktree");
-  expect(JSON.stringify(requests[3])).toContain(
-    `<subagent_worktree_at>path=${output.cwd},branch=spirit/inspect-worktree</subagent_worktree_at>`,
-  );
+  expect(
+    JSON.stringify(
+      requests.find((r) => !child.includes(r) && r.messages.some((m) => m.role === "tool")),
+    ),
+  ).toContain(output.cwd);
   await client.closeSession({ sessionId });
   expect(await readFile(path.join(output.cwd, "tracked.txt"), "utf8")).toBe("committed");
 });

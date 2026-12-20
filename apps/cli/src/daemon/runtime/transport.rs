@@ -350,9 +350,11 @@ impl DaemonRuntime {
                         match serde_json::from_value::<Vec<BridgeRuntimeEvent>>(
                             drain.get("events").cloned().unwrap_or(Value::Null),
                         ) {
-                            Ok(events) => self
-                                .sync
-                                .apply_subagent_bridge_events(child_session_id, events),
+                            Ok(events) => self.sync.apply_subagent_bridge_events(
+                                child_session_id,
+                                events,
+                                drain.get("userText").and_then(Value::as_str),
+                            ),
                             Err(err) => logging::log_event(&format!(
                                 "[daemon-runtime] failed to parse session.subagentEvents: {err}"
                             )),

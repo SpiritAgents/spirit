@@ -507,20 +507,18 @@ impl RuntimeSyncState {
         &mut self,
         session_id: &str,
         events: Vec<BridgeRuntimeEvent>,
+        user_text: Option<&str>,
     ) {
+        let cache = self
+            .subagent_message_cache
+            .entry(session_id.to_string())
+            .or_default();
         for event in events {
             match event {
                 BridgeRuntimeEvent::BeginAssistantResponse => {
-                    self.subagent_message_cache
-                        .entry(session_id.to_string())
-                        .or_default()
-                        .push(ThreadMessage::new(MessageRole::Agent, String::new()));
+                    cache.push(ThreadMessage::new(MessageRole::Agent, String::new()));
                 }
                 BridgeRuntimeEvent::AssistantChunk { text } => {
-                    let cache = self
-                        .subagent_message_cache
-                        .entry(session_id.to_string())
-                        .or_default();
                     if let Some(last) = cache.last_mut()
                         && matches!(last.role, MessageRole::Agent)
                     {
@@ -530,10 +528,6 @@ impl RuntimeSyncState {
                     cache.push(ThreadMessage::new(MessageRole::Agent, text));
                 }
                 BridgeRuntimeEvent::ReplacePendingAssistant { text } => {
-                    let cache = self
-                        .subagent_message_cache
-                        .entry(session_id.to_string())
-                        .or_default();
                     if let Some(last) = cache.last_mut()
                         && matches!(last.role, MessageRole::Agent)
                     {
@@ -549,6 +543,10 @@ impl RuntimeSyncState {
                 }
                 _ => {}
             }
+        }
+        // The batch drains the previous turn before the daemon starts this one.
+        if let Some(text) = user_text.filter(|text| !text.trim().is_empty()) {
+            cache.push(ThreadMessage::new(MessageRole::User, text));
         }
     }
 

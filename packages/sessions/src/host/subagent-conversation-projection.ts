@@ -3,8 +3,7 @@ import type {
   SubagentSessionArchiveEntry,
   SubagentSessionStatus,
 } from "@spiritagent/agent-core";
-import { llmMessageTextContent } from "@spiritagent/agent-core";
-import { stripSubagentUserMessageTimestamp } from "../subagent-viewer.js";
+import { buildSubagentConversationSnapshots } from "../subagent-viewer.js";
 
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
@@ -27,37 +26,28 @@ function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): num
   return Math.max(0, ...messages.map((message) => message.id)) + 1;
 }
 
-function historyText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    return llmMessageTextContent(content);
-  }
-  return "";
-}
-
-function seedMessagesFromSubagentSession(
+function recoverMissingTurns(
   session: SubagentSessionArchiveEntry,
+  stored: ConversationMessageSnapshot[],
 ): ConversationMessageSnapshot[] {
-  for (const entry of session.llmHistory) {
-    if (entry.role !== "user") {
-      continue;
-    }
-    const content = stripSubagentUserMessageTimestamp(historyText(entry.content)).trim();
-    if (!content) {
-      continue;
-    }
-    return [
-      {
-        id: 1,
-        role: "user",
-        content,
-        pending: false,
-      },
-    ];
-  }
-  return [];
+  const turns = stored.filter((message) => message.role === "user").length;
+  if (session.llmHistory.filter((entry) => entry.role === "user").length <= turns) return stored;
+
+  // Replay missed turns up to the latest prompt. Its reply comes from the live event stream.
+  const history = buildSubagentConversationSnapshots(session.llmHistory, {
+    sessionStatus: session.summary.status,
+  });
+  const prompts = history.filter((message) => message.role === "user");
+  const first = prompts[turns];
+  const last = prompts.at(-1);
+  if (!first || !last) return stored;
+  let id = nextMessageIdFromMessages(stored);
+  return [
+    ...stored,
+    ...history
+      .slice(history.indexOf(first), history.indexOf(last) + 1)
+      .map((message) => ({ ...message, id: id++ })),
+  ];
 }
 
 export class SubagentConversationProjection {
@@ -94,12 +84,9 @@ export class SubagentConversationProjection {
 
   static fromSession(
     session: SubagentSessionArchiveEntry,
-    existingMessages?: ConversationMessageSnapshot[],
+    messages: ConversationMessageSnapshot[],
     mcpToolDisplayTitles?: DesktopRuntimeEventOrchestratorOptions["mcpToolDisplayTitles"],
   ): SubagentConversationProjection {
-    const messages = existingMessages?.length
-      ? existingMessages.map((message) => ({ ...message }))
-      : seedMessagesFromSubagentSession(session);
     const projection = new SubagentConversationProjection(
       session.summary.sessionId,
       messages,
@@ -156,15 +143,15 @@ export function ensureSubagentConversationProjection(
   session: SubagentSessionArchiveEntry,
 ): SubagentConversationProjection {
   const existing = bundle.subagentConversationProjections.get(session.summary.sessionId);
-  if (existing) {
-    return existing;
-  }
+  const stored =
+    existing?.messageTimeline.toMessages() ??
+    bundle.subagentDesktopMessagesBySessionId.get(session.summary.sessionId) ??
+    [];
+  const messages = recoverMissingTurns(session, stored);
+  if (existing && messages === stored) return existing;
 
-  const stored = bundle.subagentDesktopMessagesBySessionId.get(session.summary.sessionId);
-  const projection = SubagentConversationProjection.fromSession(
-    session,
-    stored?.map((message) => ({ ...message })),
-    (server, tool) => bundle.toolExecutor?.mcpToolDisplayTitles(server, tool),
+  const projection = SubagentConversationProjection.fromSession(session, messages, (server, tool) =>
+    bundle.toolExecutor?.mcpToolDisplayTitles(server, tool),
   );
   bundle.subagentConversationProjections.set(session.summary.sessionId, projection);
   return projection;
@@ -179,25 +166,24 @@ export function syncSubagentConversationProjections(
     return false;
   }
 
-  syncSubagentWorktreeBootstrapCards(bundle, runtime);
-
   const childDrains = runtime.drainActiveChildSessionEvents();
-  if (childDrains.length === 0) {
-    return false;
-  }
-
   for (const childDrain of childDrains) {
-    const session = resolveSubagentSessionForProjection(bundle, runtime, childDrain.sessionId);
+    // A later drain in this batch may already include the next user turn.
+    const session =
+      childDrain.archive ??
+      resolveSubagentSessionForProjection(bundle, runtime, childDrain.sessionId);
     if (!session) {
       continue;
     }
 
     const projection = ensureSubagentConversationProjection(bundle, session);
     projection.applyDrainedEvents(childDrain.events);
+    if (childDrain.userText) projection.messageTimeline.beginUserTurn(childDrain.userText);
     const syncedMessages = projection.toMessages();
     bundle.subagentDesktopMessagesBySessionId.set(childDrain.sessionId, syncedMessages);
   }
-  return true;
+  syncSubagentWorktreeBootstrapCards(bundle, runtime);
+  return childDrains.length > 0;
 }
 
 function syncWorktreeBootstrapCardOnProjection(

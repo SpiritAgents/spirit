@@ -17,6 +17,7 @@ export interface DaemonTestFixture {
 }
 
 export async function createDaemonTestFixture(options?: {
+  withSpirit?: boolean;
   configJson?: Record<string, unknown> | null;
 }): Promise<DaemonTestFixture> {
   const {
@@ -25,6 +26,7 @@ export async function createDaemonTestFixture(options?: {
     workspaceRoot,
   } = await createDaemonData(options?.configJson, {
     fullCatalog: options?.configJson !== undefined,
+    withSpirit: options?.withSpirit === true,
   });
 
   const daemon = await startDaemon({

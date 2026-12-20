@@ -78,6 +78,7 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
         snapshot,
         subagentViewActive,
         subagentViewer: {
+          back: async () => {},
           active: true,
           toolCallId: "tc-subagent-1",
           open,
@@ -167,6 +168,7 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
         snapshot,
         subagentViewActive,
         subagentViewer: {
+          back: async () => {},
           active: true,
           toolCallId: "tc-pending-1",
           open,
@@ -238,6 +240,7 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
         snapshot: createSnapshot({ sessionId: "session-1" }),
         subagentViewActive: false,
         subagentViewer: {
+          back: async () => {},
           active: false,
           toolCallId: null,
           open: vi.fn(),

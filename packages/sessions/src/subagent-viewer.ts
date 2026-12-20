@@ -3,6 +3,11 @@ import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/ag
 
 import { boundToolOutputExcerpt } from "./host/tool-output-excerpt.js";
 
+/** Inner call IDs are local to a conversation. Qualify nested links for the root viewer. */
+export function nestedThreadCallId(parentId: string, callId: string): string {
+  return JSON.stringify([parentId, callId]);
+}
+
 export type SubagentViewerSessionStatus =
   | "bootstrapping"
   | "running"

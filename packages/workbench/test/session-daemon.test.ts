@@ -448,6 +448,7 @@ test("restores tool-managed todos across daemon restart and rewind", async () =>
 
 test("subagent timelines are stored with the session and come back when it is reopened", async () => {
   host = await startDaemonHost({
+    withSpirit: true,
     model: (request) => {
       if (lastUserText(request).includes("Child task")) {
         return { text: "Child answer" };
@@ -458,7 +459,9 @@ test("subagent timelines are stored with the session and come back when it is re
             tools: [
               {
                 name: "execute",
-                arguments: { code: 'return await tools.subagent({ prompt: "Child task" });' },
+                arguments: {
+                  code: 'return await tools.spirit.create_thread({kind:"subagent",message:"Child task"});',
+                },
               },
             ],
           };
@@ -466,6 +469,24 @@ test("subagent timelines are stored with the session and come back when it is re
   });
   const sessionId = activeId(host.snapshot);
   await host.turn("Delegate this");
+  const snapshot = await host.service.setSubagentViewerTarget(null);
+  const link = snapshot.conversation.messages.find((row) => row.tool?.toolName === "subagent")?.tool
+    ?.toolCallId;
+  assert.ok(link);
+  await vi.waitFor(
+    async () => {
+      await host!.tick();
+      const viewer = await host!.service.setSubagentViewerTarget(link);
+      assert.deepEqual(
+        viewer.subagentViewer?.messages.filter((m) => m.role === "user").map((m) => m.content),
+        ["Child task"],
+      );
+      assert.equal(viewer.subagentViewer?.messages.at(-1)?.content, "Child answer");
+    },
+    { timeout: 5000 },
+  );
+  await host.service.setSubagentViewerTarget(null);
+  await host.settle();
 
   const childConversations = (bundle: any) =>
     [...bundle.subagentDesktopMessagesBySessionId.values()].map((messages: any[]) =>
@@ -484,6 +505,8 @@ test("subagent timelines are stored with the session and come back when it is re
   const reopened = await host.service.openSession(sessionId);
   assert.deepEqual(conversation(reopened).at(-1), ["assistant", "Parent answer"]);
   assert.deepEqual(childConversations(host.bundle(sessionId)), live);
+  const restored = await host.service.setSubagentViewerTarget(link);
+  assert.equal(restored.subagentViewer?.messages.at(-1)?.content, "Child answer");
 
   const since = host.rpcCalls.length;
   await host.settle(sessionId);
@@ -491,5 +514,55 @@ test("subagent timelines are stored with the session and come back when it is re
     host
       .rpc("session.pushDesktopTimeline", since)
       .every((entry) => entry.params.turns.length === 0 && !entry.params.subagentTimelines),
+  );
+});
+
+test("opens nested thread cards and renders follow-up messages in the original child", async () => {
+  host = await startDaemonHost({
+    withSpirit: true,
+    model: (request) => {
+      const text = lastUserText(request);
+      if (text.includes("Grandchild")) return { text: "Nested result" };
+      if (text.includes("Follow up")) return { text: "Updated" };
+      if (answeredTool(request)) return { text: "Created" };
+      const message = text.includes("First level") ? "Grandchild" : "First level";
+      const follow =
+        message === "First level"
+          ? 'await tools.spirit.send_message({thread_id:child.thread_id,message:"Follow up"});'
+          : "";
+      return {
+        tools: [
+          {
+            name: "execute",
+            id: "same-outer-call",
+            arguments: {
+              code: `const child=await tools.spirit.create_thread({kind:"subagent",message:${JSON.stringify(message)}}); ${follow} return child`,
+            },
+          },
+        ],
+      };
+    },
+  });
+  await host.turn("Begin");
+  const card = (messages: any[]) =>
+    messages.find((m) => m.tool?.toolName === "subagent")?.tool.toolCallId;
+  await vi.waitFor(
+    async () => {
+      await host!.tick();
+      const root = await host!.service.setSubagentViewerTarget(null);
+      const first = card(root.conversation.messages);
+      assert.ok(first);
+      const child = (await host!.service.setSubagentViewerTarget(first)).subagentViewer!;
+      assert.deepEqual(
+        child.messages.filter((m) => m.role === "user").map((m) => m.content),
+        ["First level", "Follow up"],
+      );
+      const second = card(child.messages);
+      assert.ok(second);
+      assert.notEqual(first, second);
+      const grandchild = (await host!.service.setSubagentViewerTarget(second)).subagentViewer!;
+      assert.equal(grandchild.messages.at(-1)?.content, "Nested result");
+    },
+    { timeout: 6000 },
   );
 });

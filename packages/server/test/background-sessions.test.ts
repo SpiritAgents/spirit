@@ -152,7 +152,7 @@ function backgroundRequest(workspaceRoot: string) {
 it.each([false, true])(
   "honors a live revocation of bypass approval during a background turn (delegated = %s)",
   async (delegated) => {
-    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: delegated });
     const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
     const { sessionId } = request;
@@ -284,7 +284,7 @@ it.each([
 ] as const)(
   "routes delegated %s to a %s background run after disconnect",
   async (kind, approvalLevel, expected) => {
-    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
     const { manager, events, eventSessionIds } = managerFor(dataDir);
     const request = backgroundRequest(workspaceRoot);
     const requests = scriptedModel((body) => {
@@ -418,7 +418,7 @@ it.each(["complete", "cancel", "cancel with a viewer"] as const)(
 );
 
 async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   const { manager, events, eventSessionIds } = managerFor(dataDir);
   let inputRequests = 0;
   scriptedModel((body) => {
@@ -1005,7 +1005,7 @@ echo '{"permission":"deny","userMessage":"Denied by fixture."}'
 );
 
 it("runs a worktree child with scoped instructions, branch, filesystem, and isolated reply events", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   await initializeWorktreeFixture(workspaceRoot);
   await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
   await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
@@ -1097,7 +1097,7 @@ it.each([
   "take over",
   "parent takeover",
 ] as const)("owns a new background child's detached task and wakeup until %s", async (outcome) => {
-  const { root, dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { root, dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   let holds = 0;
   const manager = sessionManager(dataDir, {
     keepAlive: () => {
@@ -1242,7 +1242,7 @@ function subagentModelDescription(request: Record<string, unknown>): string {
 }
 
 it("refreshes the subagent language-model catalog in live tool definitions", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   await writeModelSelectionConfig(dataDir);
   const { manager, finished } = managerFor(dataDir);
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });

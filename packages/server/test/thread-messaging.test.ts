@@ -27,7 +27,7 @@ const waitFor = (condition: () => boolean) =>
   expect.poll(condition, { timeout: 8000, interval: 20 }).toBe(true);
 
 it("exchanges explicit messages through the installed extension and pairs all tool results before dispatch", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   const seen: string[] = [];
   const manager = sessionManager(dataDir, {
     broadcastUserTurnSubmitted: (_id, turn) => seen.push(turn.text),
@@ -136,7 +136,7 @@ it("lets nested and visible threads address siblings after restart without chang
 });
 
 it("asks for cross-tree approval before delivering and keeps the recipient's policy", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   const manager = sessionManager(dataDir);
   const a = await manager.createSession({ workspaceRoot, hostKind: "cli" });
   const b = await manager.createSession({ workspaceRoot, hostKind: "cli", title: "Independent" });
@@ -206,7 +206,7 @@ it("lets the current text response finish before delivering incoming messages in
 });
 
 it("opens a visible thread through Code Mode and keeps its explicit title", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
   const changes: string[] = [];
   const manager = sessionManager(dataDir, { onBackgroundSessionChanged: (id) => changes.push(id) });
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });

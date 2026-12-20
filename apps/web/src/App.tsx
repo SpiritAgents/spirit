@@ -98,8 +98,6 @@ export default function App() {
   const longConversationListDemo = useLongConversationListDemo();
   const approvalPreviewDemo = useApprovalPreviewDemo();
   const toolCardPreviewDemo = useToolCardPreviewDemo();
-  const subagentViewer = useSubagentViewer(runtime.setSubagentViewerTarget);
-  const subagentViewActive = subagentViewer.active && Boolean(snapshot?.subagentViewer);
   const sessionMessages = snapshot?.conversation.messages ?? [];
   const sessionNavigationBusy = runtime.busyAction === "session";
   const sessionMutationBusy = runtime.busyAction === "session-mutation";
@@ -109,6 +107,10 @@ export default function App() {
     runtime.hostKind === "web"
       ? (runtime.viewingSessionId ?? snapshot?.activeSession?.sessionId ?? null)
       : (snapshot?.activeSession?.sessionId ?? null);
+  const subagentViewer = useSubagentViewer(activeSessionId, runtime.setSubagentViewerTarget);
+  const subagentViewActive =
+    subagentViewer.active &&
+    snapshot?.subagentViewer?.parentToolCallId === subagentViewer.toolCallId;
   const sidebarActiveSessionId = useSettledSidebarActiveSessionId(
     activeSessionId,
     conversationNavigationPending,

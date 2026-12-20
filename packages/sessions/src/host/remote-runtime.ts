@@ -527,6 +527,14 @@ export async function openRemoteDesktopRuntime(
   }
 }
 
+interface ChildEventDrain {
+  sessionId: string;
+  parentToolCallId: string;
+  archive?: RuntimeSubagentSessionArchiveEntry;
+  userText?: string;
+  events: RuntimeEvent<DesktopToolRequest>[];
+}
+
 export class RemoteDesktopRuntime {
   private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
   private archive: ChatArchive;
@@ -544,11 +552,7 @@ export class RemoteDesktopRuntime {
   private thinkingSpinnerIndexStore = 0;
   private archiveMessages: ChatArchive["messages"];
   private archiveAssistantAux: ChatArchive["assistantAux"];
-  private childEventDrains: Array<{
-    sessionId: string;
-    parentToolCallId: string;
-    events: RuntimeEvent<DesktopToolRequest>[];
-  }> = [];
+  private childEventDrains: ChildEventDrain[] = [];
   private readonly childPendingAux = new Map<string, PendingAssistantAux>();
   private archiveRefreshPromise: Promise<void> | undefined;
   private readonly unsubscribe: () => void;
@@ -1041,11 +1045,7 @@ export class RemoteDesktopRuntime {
     return this.childPendingAux.get(sessionId);
   }
 
-  drainActiveChildSessionEvents(): Array<{
-    sessionId: string;
-    parentToolCallId: string;
-    events: RuntimeEvent<DesktopToolRequest>[];
-  }> {
+  drainActiveChildSessionEvents(): ChildEventDrain[] {
     const drains = this.childEventDrains;
     this.childEventDrains = [];
     return drains;
@@ -1154,17 +1154,23 @@ export class RemoteDesktopRuntime {
         } else {
           this.childPendingAux.delete(childSessionId);
         }
-        if (drain["archive"] && typeof drain["archive"] === "object") {
-          archivesChanged =
-            this.upsertChildSessionArchive(
-              drain["archive"] as RuntimeSubagentSessionArchiveEntry,
-            ) || archivesChanged;
-        }
+        const archive =
+          drain["archive"] && typeof drain["archive"] === "object"
+            ? (drain["archive"] as RuntimeSubagentSessionArchiveEntry)
+            : undefined;
+        if (archive) archivesChanged = this.upsertChildSessionArchive(archive) || archivesChanged;
         const events = Array.isArray(drain["events"])
           ? (drain["events"] as RuntimeEvent<DesktopToolRequest>[])
           : [];
-        if (events.length > 0) {
-          this.childEventDrains.push({ sessionId: childSessionId, parentToolCallId, events });
+        const userText = typeof drain["userText"] === "string" ? drain["userText"] : undefined;
+        if (events.length > 0 || userText) {
+          this.childEventDrains.push({
+            sessionId: childSessionId,
+            parentToolCallId,
+            events,
+            ...(archive ? { archive } : {}),
+            ...(userText ? { userText } : {}),
+          });
         }
       }
       if (archivesChanged) {
@@ -1412,30 +1418,6 @@ export class RemoteDesktopRuntime {
       ...this.snapshot,
       childSessions: sessions.map((entry) => ({ ...entry.summary })),
     };
-  }
-
-  /**
-   * The session a subagent tool call prompted, when that session is one the user can open
-   * rather than a subagent of the caller.
-   */
-  async resolveUserSessionTarget(parentToolCallId: string): Promise<string | undefined> {
-    const target = this.childSessionArchives().find(
-      (entry) => entry.summary.parentToolCallId === parentToolCallId,
-    );
-    const sessionId = target?.summary.sessionId;
-    if (!sessionId || !isNativeDesktopSessionId(sessionId)) {
-      return undefined;
-    }
-    const result = await this.clientCall("session.list", {});
-    const sessions =
-      result && typeof result === "object" && "sessions" in result && Array.isArray(result.sessions)
-        ? (result.sessions as Array<{ sessionId: string; sessionKind?: string }>)
-        : [];
-    return sessions.some(
-      (session) => session.sessionId === sessionId && session.sessionKind === "default",
-    )
-      ? sessionId
-      : undefined;
   }
 
   async abortShell(toolCallId: string): Promise<boolean> {

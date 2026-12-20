@@ -254,9 +254,7 @@ export function useConversationPaneController({
     messageRewindComposerEnabled: composer.messageRewindComposerEnabled,
     rewindRichInputRef: messageRewind.rewindRichInputRef,
     models: conversation.models,
-    onOpenSubagentViewer: paneSubagentViewActive
-      ? undefined
-      : conversation.handleOpenSubagentViewer,
+    onOpenSubagentViewer: conversation.handleOpenSubagentViewer,
     onOpenReadFile,
     onStartMessageRewind: messageRewind.startMessageRewind,
     onForkMessage,
@@ -388,7 +386,7 @@ export function useConversationPaneController({
     onRewindDraftClear: messageRewind.cancelMessageRewind,
     onExitSubagentViewer: paneSubagentViewActive
       ? () => {
-          void subagentViewer.close();
+          void subagentViewer.back();
         }
       : undefined,
     subagentViewActive: paneSubagentViewActive,

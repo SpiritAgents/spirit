@@ -22,7 +22,7 @@ import {
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
-import { deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
+import { nestedThreadCallId, deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
 import type {
   DesktopExtensionMoveSessionWorkspaceResult,
   DesktopExtensionSessionInfo,
@@ -77,6 +77,7 @@ import {
   openSessionStore,
   type SessionStore,
   type StoredSessionOrigin,
+  type StoredSession,
 } from "@spiritagent/sessions/store/session-store";
 
 import {
@@ -228,7 +229,7 @@ interface ServerSession {
 interface NativeSubagentLink {
   parentSessionId: string;
   parentToolCallId: string;
-  title: string;
+  stored: StoredSession;
 }
 
 export interface SessionManagerCallbacks {
@@ -246,6 +247,7 @@ export interface SessionManagerCallbacks {
       events: RuntimeEvent<JsonValue>[];
       pendingAux: unknown;
       archive?: unknown;
+      userText?: string;
     }>,
   ) => void;
   /** Send before starting the runtime so attached clients open the same turn boundary. */
@@ -944,6 +946,18 @@ export class SessionManager {
       },
       onUserTurnBroadcast: (turn, presentationSequence) => {
         this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence);
+        const session = getSession();
+        if (
+          session.info.subagentOrigin &&
+          session.runtimeResult.runtime.history().some((m) => m.role === "user")
+        ) {
+          // Preserve the boundary between the preceding function outputs and this user row.
+          this.broadcastNativeSubagentEvents(
+            session,
+            session.runtimeResult.runtime.drainEvents(),
+            turn.text,
+          );
+        }
       },
       onUserTurnStarted: (turn, daemonTitled) => {
         const session = getSession();
@@ -2603,92 +2617,99 @@ export class SessionManager {
     return this.sessions.get(subagentSessionId)?.runtimeResult.runtime.pendingAuxState() ?? null;
   }
 
+  private nativeSubagentSummary(
+    stored: StoredSession,
+    parentToolCallId: string,
+  ): RuntimeSubagentSessionSummary {
+    const target = this.sessions.get(stored.id);
+    const status: RuntimeSubagentSessionSummary["status"] = target?.turns.hasPendingInput()
+      ? "blocked"
+      : target?.childError
+        ? "failed"
+        : target &&
+            (target.turns.isBusy() ||
+              target.turns.queuedCount() ||
+              this.hasActiveBackgroundTasks(stored.id))
+          ? "running"
+          : "completed";
+    const worktreePath = target?.info.worktreePath ?? stored.worktreePath;
+    const worktreeBranch = target?.info.worktreeBranch ?? stored.worktreeBranch;
+    return {
+      sessionId: stored.id,
+      parentToolCallId,
+      title: target?.info.title?.trim() || stored.title?.trim() || "SubAgent",
+      status,
+      startedAtUnixMs: stored.createdAtUnixMs,
+      updatedAtUnixMs: stored.updatedAtUnixMs,
+      ...(status === "completed" ? { completedAtUnixMs: stored.updatedAtUnixMs } : {}),
+      ...(worktreePath ? { worktreePath } : {}),
+      ...(worktreeBranch ? { worktreeBranch } : {}),
+    };
+  }
+
   private nativeSubagentSummariesForParent(
     parentSessionId: string,
   ): RuntimeSubagentSessionSummary[] {
-    const summaries: RuntimeSubagentSessionSummary[] = [];
-    for (const stored of this.store.listSessions({ kinds: ["subagent"] })) {
-      const origin = stored.origin?.subagentOrigin;
-      if (!origin || origin.parentSessionId !== parentSessionId) {
-        continue;
-      }
-      const target = this.sessions.get(stored.id);
-      const status: RuntimeSubagentSessionSummary["status"] = target?.turns.hasPendingInput()
-        ? "blocked"
-        : target?.childError
-          ? "failed"
-          : target &&
-              (target.turns.isBusy() ||
-                target.turns.queuedCount() ||
-                this.hasActiveBackgroundTasks(stored.id))
-            ? "running"
-            : "completed";
-      const worktreePath = target?.info.worktreePath ?? stored.worktreePath;
-      const worktreeBranch = target?.info.worktreeBranch ?? stored.worktreeBranch;
-      summaries.push({
-        sessionId: stored.id,
-        parentToolCallId: origin.parentToolCallId,
-        title: target?.info.title?.trim() || stored.title?.trim() || "SubAgent",
-        status,
-        startedAtUnixMs: stored.createdAtUnixMs,
-        updatedAtUnixMs: stored.updatedAtUnixMs,
-        ...(status === "completed" ? { completedAtUnixMs: stored.updatedAtUnixMs } : {}),
-        ...(worktreePath ? { worktreePath } : {}),
-        ...(worktreeBranch ? { worktreeBranch } : {}),
-      });
+    const children = this.store.listSessions({ kinds: ["subagent"] });
+    const byParent = new Map<string, StoredSession[]>();
+    for (const row of children) {
+      const id = row.origin?.subagentOrigin?.parentSessionId;
+      if (!id) continue;
+      const siblings = byParent.get(id);
+      if (siblings) siblings.push(row);
+      else byParent.set(id, [row]);
     }
-
+    const summaries: RuntimeSubagentSessionSummary[] = [];
+    const pending = [parentSessionId];
+    const seen = new Set<string>();
+    for (const id of pending) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const child of byParent.get(id) ?? []) {
+        const call = child.origin!.subagentOrigin!.parentToolCallId;
+        summaries.push(
+          this.nativeSubagentSummary(
+            child,
+            id === parentSessionId ? call : nestedThreadCallId(id, call),
+          ),
+        );
+        pending.push(child.id);
+      }
+    }
     return summaries;
   }
 
   private nativeSubagentLinksForTarget(targetSessionId: string): NativeSubagentLink[] {
-    const links = new Map<string, NativeSubagentLink>();
     const stored = this.store.getSession(targetSessionId);
     const origin = stored?.origin?.subagentOrigin;
-    if (origin) {
-      const key = `${origin.parentSessionId}\n${origin.parentToolCallId}`;
-      if (!links.has(key)) {
-        links.set(key, {
-          parentSessionId: origin.parentSessionId,
-          parentToolCallId: origin.parentToolCallId,
-          title: stored.title?.trim() || "SubAgent",
+    if (!origin) return [];
+    const links: NativeSubagentLink[] = [];
+    let id: string | undefined = origin.parentSessionId;
+    const seen = new Set([targetSessionId]);
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      const parent = this.sessions.get(id);
+      if (parent && !parent.closing)
+        links.push({
+          parentSessionId: id,
+          parentToolCallId:
+            id === origin.parentSessionId
+              ? origin.parentToolCallId
+              : nestedThreadCallId(origin.parentSessionId, origin.parentToolCallId),
+          stored,
         });
-      }
+      id = (parent?.info.subagentOrigin ?? this.store.getSession(id)?.origin?.subagentOrigin)
+        ?.parentSessionId;
     }
-    return [...links.values()].filter((link) => {
-      const parent = this.sessions.get(link.parentSessionId);
-      return parent && !parent.closing;
-    });
+    return links;
   }
 
   private nativeSubagentArchive(
     target: ServerSession,
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
-    const taskSummary = this.nativeSubagentSummariesForParent(link.parentSessionId).find(
-      (summary) =>
-        summary.sessionId === target.info.sessionId &&
-        summary.parentToolCallId === link.parentToolCallId,
-    );
-    const summary: RuntimeSubagentSessionSummary = taskSummary ?? {
-      sessionId: target.info.sessionId,
-      parentToolCallId: link.parentToolCallId,
-      title: link.title,
-      status: target.turns.hasPendingInput()
-        ? "blocked"
-        : target.turns.isBusy()
-          ? "running"
-          : "completed",
-      startedAtUnixMs: Date.parse(target.info.createdAt),
-      updatedAtUnixMs: Date.now(),
-      ...(target.info.worktreePath ? { worktreePath: target.info.worktreePath } : {}),
-      ...(target.info.worktreeBranch ? { worktreeBranch: target.info.worktreeBranch } : {}),
-    };
     return {
-      summary: {
-        ...summary,
-        ...(target.info.title ? { title: target.info.title } : {}),
-      },
+      summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
       llmHistory: [...target.runtimeResult.runtime.history()],
     };
   }
@@ -2696,8 +2717,9 @@ export class SessionManager {
   private broadcastNativeSubagentEvents(
     target: ServerSession,
     events: RuntimeEvent<JsonValue>[],
+    userText?: string,
   ): void {
-    if (events.length === 0) return;
+    if (!target.info.subagentOrigin || (!events.length && !userText)) return;
     for (const link of this.nativeSubagentLinksForTarget(target.info.sessionId)) {
       this.callbacks.broadcastSubagentEvents?.(link.parentSessionId, [
         {
@@ -2706,6 +2728,7 @@ export class SessionManager {
           events,
           pendingAux: target.runtimeResult.runtime.pendingAuxState(),
           archive: this.nativeSubagentArchive(target, link),
+          ...(userText ? { userText } : {}),
         },
       ]);
     }

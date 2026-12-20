@@ -27,7 +27,7 @@ const config = {
 
 export async function createDaemonData(
   providerConfig: Record<string, unknown> | null = config,
-  { fullCatalog = false } = {},
+  { fullCatalog = false, withSpirit = false } = {},
 ) {
   // Keep Unix socket paths short even when the system temp directory is deep.
   const root = await mkdtemp(path.join(tmpdir(), "ss-"));
@@ -44,7 +44,7 @@ export async function createDaemonData(
     const state: BuiltInState = {
       removedSkillNames: [],
       removedExtensionIds: index.extensions
-        .filter(({ name }) => name !== "custom")
+        .filter(({ name }) => name !== "custom" && !(withSpirit && name === "spirit"))
         .map(({ name }) => `${BUILT_IN_MARKETPLACE_SOURCE_ID}/${name}`),
     };
     await writeFile(path.join(dataDir, BUILT_IN_STATE_FILE_NAME), JSON.stringify(state));
