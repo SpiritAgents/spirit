@@ -6,6 +6,7 @@ import { test } from "vitest";
 import type { PermissionDomainRules } from "@spiritagent/config";
 import { normalizeReadFilePattern } from "./config-io.js";
 import {
+  compileReadFileRules,
   evaluateReadFilePermission,
   evaluateShellPermission,
   matchReadFilePattern,
@@ -293,6 +294,88 @@ test("evaluateReadFilePermission follows the platform's case behavior", () => {
   });
   const expectCaseInsensitive = process.platform === "win32" || process.platform === "darwin";
   assert.equal(result.verdict, expectCaseInsensitive ? "allow" : "ask");
+});
+
+test("compileReadFileRules matches evaluateReadFilePermission across precedence, specificity ties, escapes, and case sensitivity", () => {
+  const workspaceRoot = abs("tmp", "perm-compiled-ws");
+  const ruleVariants = bothOrders({
+    "*": "allow",
+    "*.ts": "allow",
+    "secrets/*": "ask",
+    "secrets/a*": "ask",
+    "secrets/b*": "ask",
+    "secrets/*.pem": "deny",
+    "secrets/prod/*.pem": "deny",
+    "*/.env*": "deny",
+    "..secret": "deny",
+  });
+
+  const probePaths = [
+    path.join(workspaceRoot, "src", "app.ts"),
+    path.join(workspaceRoot, "secrets", "notes.txt"),
+    path.join(workspaceRoot, "secrets", "alpha.txt"),
+    path.join(workspaceRoot, "secrets", "key.pem"),
+    path.join(workspaceRoot, "secrets", "prod", "cert.pem"),
+    path.join(workspaceRoot, "nested", ".env.local"),
+    path.join(workspaceRoot, "..secret"),
+    path.resolve(workspaceRoot, "..", "..secret"),
+    abs("etc", "hosts"),
+    abs("var", "app", ".env"),
+  ];
+
+  for (const rules of ruleVariants) {
+    const compiled = compileReadFileRules(rules, workspaceRoot);
+    assert.equal(compiled.hasDenyRules, true);
+    assert.equal(compiled.hasAskRules, true);
+    assert.equal(compiled.hasAllowRules, true);
+
+    for (const candidate of probePaths) {
+      assert.deepEqual(
+        compiled.evaluate(candidate),
+        evaluateReadFilePermission(candidate, rules, { workspaceRoot }),
+        `compiled vs direct mismatch for ${candidate}`,
+      );
+    }
+
+    // Equal-length tie breaking must preserve config order identically to evaluateReadFilePermission.
+    const tieRules: PermissionDomainRules = {
+      "secrets/a*": "deny",
+      "secrets/*a": "deny",
+    };
+    const tieCandidate = path.join(workspaceRoot, "secrets", "aa");
+    assert.deepEqual(
+      compileReadFileRules(tieRules, workspaceRoot).evaluate(tieCandidate),
+      evaluateReadFilePermission(tieCandidate, tieRules, { workspaceRoot }),
+    );
+    assert.deepEqual(compileReadFileRules(tieRules, workspaceRoot).evaluate(tieCandidate).matched, {
+      pattern: "secrets/a*",
+      action: "deny",
+    });
+
+    // matchDenyOrAsk skips allow rules, respects includeAsk, and keeps deny > ask precedence.
+    assert.deepEqual(
+      compiled.matchDenyOrAsk(path.join(workspaceRoot, "src", "app.ts"), true),
+      undefined,
+    );
+    assert.deepEqual(
+      compiled.matchDenyOrAsk(path.join(workspaceRoot, "secrets", "notes.txt"), false),
+      undefined,
+    );
+    assert.deepEqual(
+      compiled.matchDenyOrAsk(path.join(workspaceRoot, "secrets", "notes.txt"), true),
+      { pattern: "secrets/*", action: "ask" },
+    );
+    assert.deepEqual(
+      compiled.matchDenyOrAsk(path.join(workspaceRoot, "secrets", "prod", "cert.pem"), true),
+      { pattern: "secrets/prod/*.pem", action: "deny" },
+    );
+  }
+
+  // Explicit case sensitivity override works on all platforms.
+  const ci = compileReadFileRules({ "UPPER/*": "deny" }, "/ws", { caseInsensitive: true });
+  const cs = compileReadFileRules({ "UPPER/*": "deny" }, "/ws", { caseInsensitive: false });
+  assert.equal(ci.evaluate("/WS/upper/file.txt").verdict, "deny");
+  assert.equal(cs.evaluate("/WS/upper/file.txt").verdict, "ask");
 });
 
 test("ANSI-C $'...' and localized $\"...\" quoting cannot smuggle denied commands", () => {
