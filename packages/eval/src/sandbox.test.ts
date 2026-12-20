@@ -1,7 +1,12 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildAllowlistedWorkerEnv } from "./runner.js";
-import { buildEvalSandboxProfileContent, escapeSeatbeltString } from "./sandbox.js";
+import {
+  buildEvalSandboxProfileContent,
+  escapeSeatbeltString,
+  verifySandboxPreflight,
+} from "./sandbox.js";
 
 describe("sandbox", () => {
   it("escapes quotes and backslashes for Seatbelt profiles", () => {
@@ -54,4 +59,26 @@ describe("sandbox", () => {
     expect(env.GITHUB_TOKEN).toBeUndefined();
     expect(env.OTHER_PROVIDER_KEY).toBeUndefined();
   });
+
+  it.skipIf(process.platform !== "darwin")(
+    "runs concurrent macOS sandbox-exec preflight checks and preserves check order",
+    async () => {
+      const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+      const result = await verifySandboxPreflight(repoRoot);
+      expect(result).toEqual({
+        ok: true,
+        checks: [
+          "own_workspace_read",
+          "own_workspace_write",
+          "node_exec",
+          "git_exec",
+          "sibling_read_blocked",
+          "repo_read_blocked",
+          "metadata_stat_blocked",
+          "hardlink_blocked",
+          "loopback_network_blocked",
+        ],
+      });
+    },
+  );
 });

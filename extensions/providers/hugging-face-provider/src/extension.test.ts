@@ -323,4 +323,85 @@ describe("hugging-face provider extension", () => {
     assert.equal(requestedUrls.filter((u) => u === t2vPage1).length, 1);
     assert.equal(requestedUrls.filter((u) => u === t2vPage2).length, 1);
   });
+
+  it("fetches Router and Hub pipelines concurrently, paginates all Hub pages without truncation, and cancels Hub on Router failure", async () => {
+    const hubBaseUrl = "http://127.0.0.1:1";
+    const totalPages = 15;
+    let resolveRouter: (() => void) | undefined;
+    let hubStartedBeforeRouterFinished = false;
+    let routerFinished = false;
+
+    const catalogPromise = listHuggingFaceCatalog({
+      baseUrl: `${hubBaseUrl}/v1`,
+      hubBaseUrl,
+      apiKey: "hf_key",
+      signal: new AbortController().signal,
+      fetch: async (input) => {
+        const url = String(input);
+        if (url === `${hubBaseUrl}/v1/models`) {
+          await new Promise<void>((resolve) => {
+            resolveRouter = resolve;
+          });
+          routerFinished = true;
+          return new Response(JSON.stringify({ data: [{ id: "org/router-model" }] }), {
+            status: 200,
+          });
+        }
+        if (!routerFinished) {
+          hubStartedBeforeRouterFinished = true;
+          resolveRouter?.();
+        }
+        if (url.includes("text-to-image")) {
+          const match = /page=(\d+)/u.exec(url);
+          const page = match ? Number(match[1]) : 1;
+          const headers: Record<string, string> = {};
+          if (page < totalPages) {
+            headers.link = `<${hubBaseUrl}/api/models?inference_provider=all&pipeline_tag=text-to-image&page=${page + 1}>; rel="next"`;
+          }
+          return new Response(
+            JSON.stringify([{ id: `org/img-p${page}`, pipeline_tag: "text-to-image" }]),
+            { status: 200, headers },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+
+    const models = await catalogPromise;
+    assert.equal(hubStartedBeforeRouterFinished, true);
+    const imgModels = models.filter((m) => m.name.startsWith("org/img-p"));
+    assert.equal(imgModels.length, totalPages);
+    assert.ok(models.some((m) => m.name === "org/router-model"));
+
+    // Router error cancels in-flight Hub requests and propagates Router's ProviderContractError
+    let hubSignalAborted = false;
+    await assert.rejects(
+      () =>
+        listHuggingFaceCatalog({
+          baseUrl: `${hubBaseUrl}/v1`,
+          hubBaseUrl,
+          apiKey: "hf_key",
+          signal: new AbortController().signal,
+          fetch: async (input, init) => {
+            const url = String(input);
+            if (url === `${hubBaseUrl}/v1/models`) {
+              return new Response("unauthorized", { status: 401 });
+            }
+            return new Promise<Response>((_resolve, reject) => {
+              const abortNow = () => {
+                hubSignalAborted = true;
+                reject(new DOMException("Aborted", "AbortError"));
+              };
+              if (init?.signal?.aborted) {
+                abortNow();
+              } else {
+                init?.signal?.addEventListener("abort", abortNow, { once: true });
+              }
+            });
+          },
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "auth",
+    );
+    assert.equal(hubSignalAborted, true);
+  });
 });
