@@ -6,6 +6,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
 import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+import { createCachedIniCredentialProvider } from "./auth-cache.js";
 import {
   applyBedrockPromptCacheMarkers,
   bedrockSupportsPromptCaching,
@@ -20,7 +21,7 @@ import {
   isBedrockMantleOpenAiModel,
   readBedrockProviderConfig,
 } from "./extension.js";
-import { generateBedrockSigV4BearerToken } from "./mantle.js";
+import { createBedrockMantleTokenResolver, generateBedrockSigV4BearerToken } from "./mantle.js";
 
 /** Standard IEEE 802.3 CRC32 used by AWS EventStream binary frames. */
 function crc32(buf: Uint8Array): number {
@@ -665,5 +666,150 @@ describe("amazon-bedrock provider extension", () => {
           err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
       );
     }
+  });
+
+  it("caches Mantle tokens before keyring/INI reads, respects STS expiration, and clears cache on error or invalidation", async () => {
+    let nowMs = 1_700_000_000_000;
+    let iamReads = 0;
+    let activeIamKey = "AKIAIOSFODNN7EXAMPLE";
+    const iamCtx = createTestContext(
+      { authMode: "iam", awsRegion: "us-east-1" },
+      {
+        accessKeyId: activeIamKey,
+        secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      },
+    );
+    const origGet = iamCtx.credentials.get.bind(iamCtx.credentials);
+    iamCtx.credentials.get = async (slot) => {
+      iamReads += 1;
+      if (slot === "accessKeyId") return activeIamKey;
+      return origGet(slot);
+    };
+
+    const iamResolver = createBedrockMantleTokenResolver(iamCtx, {
+      authMode: "iam",
+      awsRegion: "us-east-1",
+      now: () => nowMs,
+    });
+
+    const firstToken = await iamResolver();
+    const secondToken = await iamResolver();
+    const thirdToken = await iamResolver();
+    assert.equal(firstToken, secondToken);
+    assert.equal(secondToken, thirdToken);
+    assert.equal(iamReads, 3);
+
+    // After 5m revalidation TTL with unchanged credentials, re-reads once and reuses same token
+    nowMs += 5 * 60 * 1000 + 1;
+    assert.equal(await iamResolver(), firstToken);
+    assert.equal(iamReads, 6);
+
+    // After another 5m with rotated IAM key, picks up rotated key and mints a fresh token
+    activeIamKey = "AKIAROTATEDKEYEXAMPLE";
+    nowMs += 5 * 60 * 1000 + 1;
+    const rotatedToken = await iamResolver();
+    assert.notEqual(rotatedToken, firstToken);
+    assert.equal(iamReads, 9);
+
+    // Explicit invalidation forces an immediate keyring read + token mint
+    nowMs += 1_000;
+    iamResolver.invalidate();
+    const afterInvalidate = await iamResolver();
+    assert.notEqual(afterInvalidate, rotatedToken);
+    assert.equal(iamReads, 12);
+
+    // Profile mode caches INI credentials, deduplicates concurrent calls, respects STS expiration, and does not cache failures
+    let iniLoads = 0;
+    let failNext = true;
+    const cachedIni = createCachedIniCredentialProvider("dev", {
+      now: () => nowMs,
+      loader: async () => {
+        iniLoads += 1;
+        if (failNext) {
+          failNext = false;
+          throw new Error("Transient SSO failure");
+        }
+        return {
+          accessKeyId: `AKIA_LOAD_${iniLoads}`,
+          secretAccessKey: "secret",
+          sessionToken: "sess-tok",
+          expiration: new Date(nowMs + 30 * 60 * 1000),
+        };
+      },
+    });
+
+    const profileResolver = createBedrockMantleTokenResolver(
+      createTestContext({ authMode: "profile", awsRegion: "us-east-1", awsProfile: "dev" }),
+      {
+        authMode: "profile",
+        awsRegion: "us-east-1",
+        awsProfile: "dev",
+        profileCredentialProvider: cachedIni.getCredentials,
+        now: () => nowMs,
+      },
+    );
+
+    await assert.rejects(() => profileResolver(), /Transient SSO failure/u);
+    assert.equal(iniLoads, 1);
+
+    // Concurrent calls share a single INI load + token mint
+    const [p1, p2] = await Promise.all([profileResolver(), profileResolver()]);
+    assert.equal(p1, p2);
+    assert.equal(iniLoads, 2);
+
+    // Within STS expiration margin (including [expiration - 10m, expiration - 5m) window) -> stays cached without re-mint loop
+    nowMs += 22 * 60 * 1000;
+    assert.equal(await profileResolver(), p1);
+    assert.equal(iniLoads, 2);
+
+    // Past STS expiration minus 5m margin -> refreshes INI credentials and mints new token in lockstep
+    nowMs += 4 * 60 * 1000;
+    const refreshed = await profileResolver();
+    assert.notEqual(refreshed, p1);
+    assert.equal(iniLoads, 3);
+
+    // Static profile credentials (no STS expiration) revalidate after 5m TTL instead of staying stale for ~12h
+    let staticIniLoads = 0;
+    let activeStaticProfileKey = "AKIA_STATIC_1";
+    const staticIni = createCachedIniCredentialProvider("static-dev", {
+      now: () => nowMs,
+      loader: async () => {
+        staticIniLoads += 1;
+        return {
+          accessKeyId: activeStaticProfileKey,
+          secretAccessKey: "static-secret",
+        };
+      },
+    });
+    const staticProfileResolver = createBedrockMantleTokenResolver(
+      createTestContext({ authMode: "profile", awsRegion: "us-east-1", awsProfile: "static-dev" }),
+      {
+        authMode: "profile",
+        awsRegion: "us-east-1",
+        awsProfile: "static-dev",
+        profileCredentialProvider: staticIni.getCredentials,
+        now: () => nowMs,
+      },
+    );
+
+    const staticTok1 = await staticProfileResolver();
+    assert.equal(staticIniLoads, 1);
+
+    // Within 5m static TTL -> cached without reloading profile
+    nowMs += 4 * 60 * 1000;
+    assert.equal(await staticProfileResolver(), staticTok1);
+    assert.equal(staticIniLoads, 1);
+
+    // Past 5m static TTL with unchanged key -> revalidates profile once and reuses token
+    nowMs += 1 * 60 * 1000 + 1;
+    assert.equal(await staticProfileResolver(), staticTok1);
+    assert.equal(staticIniLoads, 2);
+
+    // Past next 5m static TTL with rotated key -> picks up rotated static profile key and mints fresh token
+    activeStaticProfileKey = "AKIA_STATIC_2";
+    nowMs += 5 * 60 * 1000 + 1;
+    const staticTok2 = await staticProfileResolver();
+    assert.notEqual(staticTok2, staticTok1);
+    assert.equal(staticIniLoads, 3);
   });
 });
