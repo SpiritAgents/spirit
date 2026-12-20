@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   createExtensionWorkspace,
@@ -306,4 +306,223 @@ test("extension-transport MCP servers are collected and created from the activat
     extensionId: installed.id,
     server: "notes",
   });
+});
+
+test("manifest discovery cache returns stable frozen list on hit and invalidates on install, replace, toggle, remove, and disk edits", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const alphaV1Dir = join(preparedRoot, "alpha-v1");
+  const alphaV2Dir = join(preparedRoot, "alpha-v2");
+  const betaDir = join(preparedRoot, "beta");
+
+  await writePreparedExtension(alphaV1Dir, {
+    name: "cache-alpha",
+    version: "1.0.0",
+    displayName: "Cache Alpha",
+  });
+  await writePreparedExtension(alphaV2Dir, {
+    name: "cache-alpha",
+    version: "2.0.0",
+    displayName: "Cache Alpha",
+  });
+  await writePreparedExtension(betaDir, {
+    name: "cache-beta",
+    version: "1.0.0",
+    displayName: "Cache Beta",
+  });
+
+  const manager = createHostExtensionManager({ spiritDataDir });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: alphaV1Dir });
+
+  // Cache hit returns the exact same frozen array reference and resolves via O(1) index.
+  const firstList = await manager.list();
+  const secondList = await manager.list();
+  assert.equal(firstList, secondList);
+  assert.equal(Object.isFrozen(firstList), true);
+  assert.equal((await manager.get("personal/cache-alpha"))?.manifest.version, "1.0.0");
+
+  // Install invalidates cache immediately.
+  await manager.installPreparedDirectory({ preparedDirectoryPath: betaDir });
+  const afterInstall = await manager.list();
+  assert.notEqual(afterInstall, firstList);
+  assert.deepEqual(
+    afterInstall.map((item) => item.id),
+    ["personal/cache-alpha", "personal/cache-beta"],
+  );
+
+  // Replace invalidates cache immediately.
+  await manager.installPreparedDirectory({
+    preparedDirectoryPath: alphaV2Dir,
+    replaceExisting: true,
+  });
+  assert.equal((await manager.get("personal/cache-alpha"))?.manifest.version, "2.0.0");
+
+  // Toggle disable/enable invalidates cache immediately.
+  await manager.setEnabled("personal/cache-alpha", false);
+  assert.equal((await manager.get("personal/cache-alpha"))?.enabled, false);
+  await manager.setEnabled("personal/cache-alpha", true);
+  assert.equal((await manager.get("personal/cache-alpha"))?.enabled, true);
+
+  // Simulated cross-process toggle write to extensions-state.json is visible immediately (0ms lag).
+  const statePath = join(spiritDataDir, "extensions", "extensions-state.json");
+  await writeFile(
+    statePath,
+    JSON.stringify({ enabledOverrides: { "personal/cache-beta": false } }),
+    "utf8",
+  );
+  assert.equal((await manager.get("personal/cache-beta"))?.enabled, false);
+
+  // Out-of-band direct edit to an installed dump is picked up automatically by the fs watcher.
+  const alphaEntry = await manager.get("personal/cache-alpha");
+  assert.ok(alphaEntry);
+  await writeFile(alphaEntry.manifestPath, "{ invalid json", "utf8");
+  await vi.waitFor(
+    async () => {
+      const updated = await manager.get("personal/cache-alpha");
+      assert.equal(updated?.enabled, false);
+      assert.ok(updated?.loadError);
+    },
+    { timeout: 3_000, interval: 25 },
+  );
+
+  // Remove invalidates cache immediately.
+  await manager.remove("personal/cache-alpha");
+  assert.equal(await manager.get("personal/cache-alpha"), undefined);
+  assert.deepEqual(
+    (await manager.list()).map((item) => item.id),
+    ["personal/cache-beta"],
+  );
+
+  // Deleting and recreating extensionsDir replaces the directory watcher cleanly (new inode).
+  await rm(join(spiritDataDir, "extensions"), { recursive: true, force: true });
+  assert.deepEqual(await manager.list(), []);
+  await manager.installPreparedDirectory({ preparedDirectoryPath: betaDir });
+  const reinstalledBeta = await manager.get("personal/cache-beta");
+  assert.ok(reinstalledBeta);
+  await writeFile(reinstalledBeta.manifestPath, "{ invalid json", "utf8");
+  await vi.waitFor(
+    async () => {
+      const updated = await manager.get("personal/cache-beta");
+      assert.equal(updated?.enabled, false);
+      assert.ok(updated?.loadError);
+    },
+    { timeout: 3_000, interval: 25 },
+  );
+});
+
+test("parallel consumes validation fails before activating sibling providers when a required dependency is missing", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const providerActivatedKey = "__spiritPreselectSiblingProviderActivated";
+  try {
+    (globalThis as Record<string, unknown>)[providerActivatedKey] = 0;
+    const providerDir = join(preparedRoot, "valid-provider");
+    await writePreparedExtension(providerDir, {
+      name: "valid-provider",
+      displayName: "Valid Provider",
+      manifest: {
+        supportedHosts: ["desktop"],
+        exports: { "test.valid": { version: "1.0.0" } },
+      },
+      mainCode: `
+export function activate() {
+  globalThis.${providerActivatedKey} = (globalThis.${providerActivatedKey} ?? 0) + 1;
+  return { exports: { "test.valid": { ok: true } } };
+}
+`,
+    });
+    const consumerDir = join(preparedRoot, "broken-consumer");
+    await writePreparedExtension(consumerDir, {
+      name: "broken-consumer",
+      displayName: "Broken Consumer",
+      manifest: {
+        supportedHosts: ["desktop"],
+        consumes: {
+          "test.valid": "^1.0.0",
+          "test.missing": "^1.0.0",
+        },
+      },
+      mainCode: `export function activate() {}`,
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: providerDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: consumerDir });
+
+    await assert.rejects(
+      () => manager.run({ id: "personal/broken-consumer", host: {} }),
+      /Missing required extension API "test\.missing"/,
+    );
+    assert.equal((globalThis as Record<string, unknown>)[providerActivatedKey], 0);
+    await manager.deactivateAll();
+  } finally {
+    delete (globalThis as Record<string, unknown>)[providerActivatedKey];
+  }
+});
+
+test("parallel onStartup dispatch and system-prompt collection preserve deterministic sorted order", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const completionTraceKey = "__spiritParallelPromptCompletionTrace";
+  const startupTraceKey = "__spiritParallelStartupTrace";
+  try {
+    (globalThis as Record<string, unknown>)[completionTraceKey] = [];
+    (globalThis as Record<string, unknown>)[startupTraceKey] = [];
+
+    // Deliberately make alphabetically earlier extensions slower so parallel execution finishes out of order.
+    const specs = [
+      { name: "order-a", displayName: "Order A", delayMs: 60 },
+      { name: "order-b", displayName: "Order B", delayMs: 30 },
+      { name: "order-c", displayName: "Order C", delayMs: 5 },
+    ];
+    for (const spec of specs) {
+      const pkgDir = join(preparedRoot, spec.name);
+      await writePreparedExtension(pkgDir, {
+        name: spec.name,
+        displayName: spec.displayName,
+        manifest: {
+          supportedHosts: ["desktop"],
+          activationEvents: ["onStartup"],
+          requestedCapabilities: ["system-prompt"],
+        },
+        mainCode: `
+export async function activate() {
+  return {
+    async onEvent() {
+      await new Promise((resolve) => setTimeout(resolve, ${spec.delayMs}));
+      globalThis.${startupTraceKey}.push("${spec.name}");
+    },
+    async getSystemPrompt() {
+      await new Promise((resolve) => setTimeout(resolve, ${spec.delayMs}));
+      globalThis.${completionTraceKey}.push("${spec.name}");
+      return "Prompt from ${spec.displayName}";
+    },
+  };
+}
+`,
+      });
+      await installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: pkgDir });
+    }
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.dispatchEvent({ event: { type: "onStartup" }, host: {} });
+    const startupTrace = (globalThis as Record<string, unknown>)[startupTraceKey] as string[];
+    assert.deepEqual([...startupTrace].sort(), ["order-a", "order-b", "order-c"]);
+
+    const prompts = await manager.collectSystemPromptContributions({ host: {} });
+    assert.deepEqual(
+      prompts.map((entry) => entry.extensionId),
+      ["personal/order-a", "personal/order-b", "personal/order-c"],
+    );
+    assert.deepEqual(
+      prompts.map((entry) => entry.content),
+      ["Prompt from Order A", "Prompt from Order B", "Prompt from Order C"],
+    );
+    // Verify execution actually overlapped (fastest finished before slowest).
+    const completionTrace = (globalThis as Record<string, unknown>)[completionTraceKey] as string[];
+    assert.equal(completionTrace[0], "order-c");
+    assert.equal(completionTrace[completionTrace.length - 1], "order-a");
+
+    await manager.deactivateAll();
+  } finally {
+    delete (globalThis as Record<string, unknown>)[completionTraceKey];
+    delete (globalThis as Record<string, unknown>)[startupTraceKey];
+  }
 });

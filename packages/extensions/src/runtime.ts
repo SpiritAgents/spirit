@@ -100,6 +100,8 @@ export interface ActivatedExtensionCacheEntry {
   deactivation?: Promise<void> | undefined;
   /** Provider IDs this entry is currently awaiting during activation (for concurrent cycle detection). */
   activatingDependencies: Set<string>;
+  /** Reference counts per activating dependency so parallel consumes targeting one provider stay tracked. */
+  activatingDependencyCounts?: Map<string, number>;
   /** Active stack while this extension's activation is running; cleared once settled. */
   currentActivationStack?: readonly string[] | undefined;
   id: string;
@@ -379,46 +381,45 @@ export async function dispatchExtensionEvent<THostApi>(
     ? new Set(request.targetExtensionIds.map((id) => id.trim()).filter(Boolean))
     : undefined;
 
-  for (const extension of installed) {
+  const eligible = installed.filter((extension) => {
     if (!extension.enabled) {
-      continue;
+      return false;
     }
     if (targetIds && !targetIds.has(extension.id)) {
-      continue;
+      return false;
     }
-
-    const mainEntry = extension.manifest.main;
-    if (!mainEntry) {
-      continue;
+    if (!extension.manifest.main) {
+      return false;
     }
-
     const activationEvents = extension.manifest.activationEvents ?? [];
-    if (!activationEvents.includes(request.event.type)) {
-      continue;
-    }
+    return activationEvents.includes(request.event.type);
+  });
 
-    try {
-      const activated = await ensureActivatedExtension(
-        context,
-        extension,
-        activatedExtensions,
-        stateStore,
-        {
-          host: request.host,
-          contributionPoints,
-          locale: context.locale,
-          ...(request.logger ? { logger: request.logger } : {}),
-          log: (message) => {
-            request.logger?.log(`[extension:${extension.id}] ${message}`);
+  await Promise.allSettled(
+    eligible.map(async (extension) => {
+      try {
+        const activated = await ensureActivatedExtension(
+          context,
+          extension,
+          activatedExtensions,
+          stateStore,
+          {
+            host: request.host,
+            contributionPoints,
+            locale: context.locale,
+            ...(request.logger ? { logger: request.logger } : {}),
+            log: (message) => {
+              request.logger?.log(`[extension:${extension.id}] ${message}`);
+            },
+            activationEvent: request.event,
           },
-          activationEvent: request.event,
-        },
-      );
-      await activated.onEvent?.(request.event);
-    } catch (error) {
-      request.logger?.error(`[extension:${extension.id}] event failed`, error);
-    }
-  }
+        );
+        await activated.onEvent?.(request.event);
+      } catch (error) {
+        request.logger?.error(`[extension:${extension.id}] event failed`, error);
+      }
+    }),
+  );
 }
 
 export async function dispatchExtensionWebViewEvent<THostApi>(
@@ -450,48 +451,52 @@ export async function collectExtensionSystemPromptContributions<THostApi>(
 ): Promise<HostExtensionSystemPromptContribution[]> {
   const installed = await listInstalledExtensions(context);
   contributionPoints.sync(installed);
-  const contributions: HostExtensionSystemPromptContribution[] = [];
 
-  for (const extension of installed) {
-    if (!extension.enabled) {
-      continue;
-    }
-    if (!supportsSystemPromptContribution(extension.manifest) || !extension.manifest.main) {
-      continue;
-    }
+  const eligible = installed.filter(
+    (extension) =>
+      extension.enabled &&
+      supportsSystemPromptContribution(extension.manifest) &&
+      Boolean(extension.manifest.main),
+  );
 
-    try {
-      const activated = await ensureActivatedExtension(
-        context,
-        extension,
-        activatedExtensions,
-        stateStore,
-        {
-          host: request.host,
-          contributionPoints,
-          locale: context.locale,
-          ...(request.logger ? { logger: request.logger } : {}),
-          log: (message) => {
-            request.logger?.log(`[extension:${extension.id}] ${message}`);
+  // Preserve the deterministic sorted order of `installed` via index-ordered Promise.all.
+  const results = await Promise.all(
+    eligible.map(async (extension): Promise<HostExtensionSystemPromptContribution | undefined> => {
+      try {
+        const activated = await ensureActivatedExtension(
+          context,
+          extension,
+          activatedExtensions,
+          stateStore,
+          {
+            host: request.host,
+            contributionPoints,
+            locale: context.locale,
+            ...(request.logger ? { logger: request.logger } : {}),
+            log: (message) => {
+              request.logger?.log(`[extension:${extension.id}] ${message}`);
+            },
           },
-        },
-      );
-      const content = await resolveActivatedExtensionSystemPrompt(activated.activatedExtension);
-      if (!content) {
-        continue;
+        );
+        const content = await resolveActivatedExtensionSystemPrompt(activated.activatedExtension);
+        if (!content) {
+          return undefined;
+        }
+        return {
+          extensionId: extension.id,
+          extensionName: extension.manifest.displayName,
+          content,
+        };
+      } catch (error) {
+        request.logger?.error(`[extension:${extension.id}] collect system prompt failed`, error);
+        return undefined;
       }
+    }),
+  );
 
-      contributions.push({
-        extensionId: extension.id,
-        extensionName: extension.manifest.displayName,
-        content,
-      });
-    } catch (error) {
-      request.logger?.error(`[extension:${extension.id}] collect system prompt failed`, error);
-    }
-  }
-
-  return contributions;
+  return results.filter(
+    (entry): entry is HostExtensionSystemPromptContribution => entry !== undefined,
+  );
 }
 
 export async function deactivateAllExtensions(
@@ -856,17 +861,24 @@ async function resolveSingleConsumedApi<THostApi>(
     logger?: Pick<Console, "error" | "log">;
   },
   activatingStack: readonly string[],
+  preselectedProvider?: HostInstalledExtension,
 ): Promise<unknown> {
-  const chosen = selectApiProvider(
-    await listInstalledExtensions(context),
-    apiId,
-    consumeDecl.range,
-    consumerTarget.id,
-    consumeDecl.optional,
-  );
+  const chosen =
+    preselectedProvider ??
+    selectApiProvider(
+      await listInstalledExtensions(context),
+      apiId,
+      consumeDecl.range,
+      consumerTarget.id,
+      consumeDecl.optional,
+    );
   consumerEntry.lifecycle.signal.throwIfAborted();
   if (!chosen) return undefined;
   const chosenVersion = chosen.manifest.exports![apiId]!.version;
+  const depCounts =
+    consumerEntry.activatingDependencyCounts ??
+    (consumerEntry.activatingDependencyCounts = new Map<string, number>());
+  depCounts.set(chosen.id, (depCounts.get(chosen.id) ?? 0) + 1);
   consumerEntry.activatingDependencies.add(chosen.id);
   try {
     const providerEntry = await ensureActivatedExtension(
@@ -920,7 +932,13 @@ async function resolveSingleConsumedApi<THostApi>(
     }
     throw error;
   } finally {
-    consumerEntry.activatingDependencies.delete(chosen.id);
+    const remaining = (depCounts.get(chosen.id) ?? 1) - 1;
+    if (remaining <= 0) {
+      depCounts.delete(chosen.id);
+      consumerEntry.activatingDependencies.delete(chosen.id);
+    } else {
+      depCounts.set(chosen.id, remaining);
+    }
   }
 }
 
@@ -1281,24 +1299,56 @@ async function ensureActivatedExtension<THostApi>(
   options.activationSignal?.addEventListener("abort", abortActivation, { once: true });
   entry.activation = activationStackStorage.run(nextStack, async () => {
     if (target.manifest.consumes) {
-      for (const [apiId, consumeDecl] of Object.entries(target.manifest.consumes)) {
+      const consumeEntries = Object.entries(target.manifest.consumes);
+      if (consumeEntries.length > 0) {
         entry.lifecycle.signal.throwIfAborted();
-        await resolveSingleConsumedApi(
-          context,
-          target,
-          entry,
-          apiId,
-          consumeDecl,
-          activatedExtensions,
-          stateStore,
-          {
-            host: options.host,
-            activationSignal: options.activationSignal,
-            contributionPoints: options.contributionPoints,
-            locale: options.locale,
-            ...(options.logger ? { logger: options.logger } : {}),
-          },
-          nextStack,
+        const installedSnapshot = await listInstalledExtensions(context);
+        entry.lifecycle.signal.throwIfAborted();
+        // Validate and select all providers synchronously before activating any in parallel,
+        // so missing or incompatible required dependencies never activate unrelated siblings.
+        const selectedConsumes = consumeEntries
+          .map(([apiId, consumeDecl]) => ({
+            apiId,
+            consumeDecl,
+            provider: selectApiProvider(
+              installedSnapshot,
+              apiId,
+              consumeDecl.range,
+              target.id,
+              consumeDecl.optional,
+            ),
+          }))
+          .filter(
+            (
+              item,
+            ): item is {
+              apiId: string;
+              consumeDecl: HostExtensionConsumeDeclaration;
+              provider: HostInstalledExtension;
+            } => item.provider !== undefined,
+          );
+        await Promise.all(
+          selectedConsumes.map(async ({ apiId, consumeDecl, provider }) => {
+            entry.lifecycle.signal.throwIfAborted();
+            await resolveSingleConsumedApi(
+              context,
+              target,
+              entry,
+              apiId,
+              consumeDecl,
+              activatedExtensions,
+              stateStore,
+              {
+                host: options.host,
+                activationSignal: options.activationSignal,
+                contributionPoints: options.contributionPoints,
+                locale: options.locale,
+                ...(options.logger ? { logger: options.logger } : {}),
+              },
+              nextStack,
+              provider,
+            );
+          }),
         );
       }
     }
@@ -1378,6 +1428,7 @@ async function ensureActivatedExtension<THostApi>(
     entry.activationSettled = true;
     entry.currentActivationStack = undefined;
     entry.activatingDependencies.clear();
+    entry.activatingDependencyCounts?.clear();
     detachConsumedApis(entry);
     entry.lifecycle.abort();
     if (activatedExtensions.get(target.id) === entry) activatedExtensions.delete(target.id);

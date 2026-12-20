@@ -501,3 +501,109 @@ test("extensionExposesModelContext filters MCP-only extensions using isMcpServer
     true,
   );
 });
+
+test("parallel instruction collection preserves deterministic sorted order and first-wins shadowing under staggered async loads", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  for (const [suffix, label] of [
+    ["a", "Alpha"],
+    ["b", "Beta"],
+    ["c", "Gamma"],
+  ] as const) {
+    const dir = join(preparedRoot, `par-${suffix}`);
+    await writeExtensionPackage(dir, {
+      name: `par-${suffix}`,
+      requestedCapabilities: ["mcp", "hooks", "skills", "rules", "secret-storage"],
+      secretSlots: ["apiKey"],
+      contributes: {
+        mcp: [
+          ...mcpDeclaration(`unique-${suffix}`, "http"),
+          ...mcpDeclaration("shared-server", "http"),
+        ],
+        hooks: HOOKS_DECLARATION,
+        skills: [...skillsDeclaration(`skill-${suffix}`), ...skillsDeclaration("shared-skill")],
+        rules: RULES_DECLARATION,
+      },
+      files: {
+        "mcp.json": JSON.stringify({
+          servers: {
+            [`unique-${suffix}`]: {
+              transport: {
+                type: "http",
+                url: `http://127.0.0.1/${suffix}`,
+                headers: { Authorization: "Bearer ${extension-secret:apiKey}" },
+              },
+            },
+            "shared-server": {
+              transport: {
+                type: "http",
+                url: `http://127.0.0.1/shared-${suffix}`,
+                headers: { Authorization: "Bearer ${extension-secret:apiKey}" },
+              },
+            },
+          },
+        }),
+        "hooks.json": JSON.stringify({
+          version: 1,
+          hooks: { sessionStart: [{ command: `hooks/${suffix}.sh` }] },
+        }),
+        "AGENTS.md": `# ${label} rules\n`,
+        [`skills/skill-${suffix}/SKILL.md`]: `---\nname: skill-${suffix}\ndescription: ${label} unique.\n---\n\n${label}.\n`,
+        "skills/shared-skill/SKILL.md": `---\nname: shared-skill\ndescription: ${label} shared.\n---\n\n${label}.\n`,
+      },
+    });
+    await installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: dir });
+  }
+
+  const manager = createHostExtensionManager({ spiritDataDir });
+  const listed = await manager.list();
+  const secretCalls: string[] = [];
+  const logs: string[] = [];
+  const delays: Record<string, number> = {
+    "personal/par-a": 50,
+    "personal/par-b": 20,
+    "personal/par-c": 5,
+  };
+
+  const collected = await collectEnabledExtensionInstructionContributions(
+    [...listed].reverse(),
+    (message) => logs.push(message),
+    {
+      loadSecret: async (extensionId) => {
+        secretCalls.push(extensionId);
+        await new Promise((resolve) => setTimeout(resolve, delays[extensionId] ?? 0));
+        return `token-${extensionId}`;
+      },
+    },
+  );
+
+  // Deterministic sorted order preserved for hooks, skills, rules, and MCP server keys.
+  assert.deepEqual(
+    collected.hooks.map((hook) => hook.extensionId),
+    ["personal/par-a", "personal/par-b", "personal/par-c"],
+  );
+  assert.deepEqual(
+    collected.rules.map((rule) => rule.extensionId),
+    ["personal/par-a", "personal/par-b", "personal/par-c"],
+  );
+  assert.deepEqual(
+    collected.skills.map((skill) => `${skill.extensionId}:${skill.name}`),
+    [
+      "personal/par-a:shared-skill",
+      "personal/par-a:skill-a",
+      "personal/par-b:skill-b",
+      "personal/par-c:skill-c",
+    ],
+  );
+  assert.deepEqual(Object.keys(collected.mcp.servers), [
+    "unique-a",
+    "shared-server",
+    "unique-b",
+    "unique-c",
+  ]);
+  assert.equal(collected.mcpOwnership["shared-server"]?.extensionId, "personal/par-a");
+  // Shadowed shared-server entries on par-b and par-c should not invoke loadSecret for the shadowed server.
+  assert.equal(secretCalls.filter((id) => id === "personal/par-b").length, 1);
+  assert.equal(secretCalls.filter((id) => id === "personal/par-c").length, 1);
+  assert.equal(logs.filter((line) => line.includes("shadowed mcp server")).length, 2);
+  assert.equal(logs.filter((line) => line.includes("shadowed skill")).length, 2);
+});
