@@ -22,7 +22,12 @@ import {
   type NetworkEntry,
 } from "./page-diagnostics.js";
 import { pageInput } from "./page-input.js";
-import { ElementRefs, renderAccessibilitySnapshot, type ElementRefTarget } from "./snapshot.js";
+import {
+  ElementRefs,
+  findInAccessibilitySnapshot,
+  renderAccessibilitySnapshot,
+  type ElementRefTarget,
+} from "./snapshot.js";
 
 const PAGE_INPUT_SOURCE = pageInput.toString();
 
@@ -117,6 +122,10 @@ export class PageController {
   private dialogStore: PageDialog | undefined;
   private consoleSequence = 0;
   private readonly dialogListeners = new Set<() => void>();
+  private readonly navigationListeners = new Set<() => void>();
+  private readonly loadListeners = new Set<() => void>();
+  private readonly disposeListeners = new Set<() => void>();
+  private disposed = false;
   /** Main-frame navigations, including same-document ones; history steps wait for the next. */
   private mainNavigations = 0;
   private readonly unsubscribe: () => void;
@@ -132,8 +141,8 @@ export class PageController {
     await Promise.all([
       cdp.send("Page.enable"),
       cdp.send("Runtime.enable"),
-      cdp.send("Network.enable", { maxPostDataSize: 65_536 }),
       cdp.send("Log.enable"),
+      cdp.send("Network.enable", { maxPostDataSize: 65_536 }),
       cdp.send("DOM.enable"),
       cdp.send("Accessibility.enable"),
     ]);
@@ -142,7 +151,14 @@ export class PageController {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.unsubscribe();
+    for (const listener of this.disposeListeners) listener();
+    this.disposeListeners.clear();
+    this.navigationListeners.clear();
+    this.loadListeners.clear();
+    this.dialogListeners.clear();
   }
 
   get dialog(): PageDialog | undefined {
@@ -160,11 +176,23 @@ export class PageController {
           this.consoleLog.clear();
           this.networkLog.clear();
           this.dialogStore = undefined;
+          for (const listener of this.navigationListeners) listener();
         }
         return;
       }
       case "Page.navigatedWithinDocument":
-        if (params.frameId === this.mainFrameId) this.mainNavigations += 1;
+        if (params.frameId === this.mainFrameId) {
+          this.mainNavigations += 1;
+          for (const listener of this.navigationListeners) listener();
+        }
+        return;
+      case "Page.loadEventFired":
+        for (const listener of this.loadListeners) listener();
+        return;
+      case "Page.frameStoppedLoading":
+        if (!params.frameId || params.frameId === this.mainFrameId) {
+          for (const listener of this.loadListeners) listener();
+        }
         return;
       case "Page.javascriptDialogOpening":
         this.dialogStore = {
@@ -371,11 +399,44 @@ export class PageController {
     return this.host.getState();
   }
 
+  /** Waits until any listener set notifies, dispose runs, or `maxMs` elapses. */
+  private waitForSignal(
+    sources: readonly Set<() => void>[],
+    maxMs: number,
+  ): Promise<"event" | "timeout" | "disposed"> {
+    if (this.disposed) return Promise.resolve("disposed");
+    if (maxMs <= 0) return Promise.resolve("timeout");
+    return new Promise((resolve) => {
+      let settled = false;
+      const cleanups: Array<() => void> = [];
+      const done = (reason: "event" | "timeout" | "disposed") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        for (const cleanup of cleanups) cleanup();
+        resolve(reason);
+      };
+      const onEvent = () => done("event");
+      const onDispose = () => done("disposed");
+      for (const source of sources) {
+        source.add(onEvent);
+        cleanups.push(() => source.delete(onEvent));
+      }
+      this.disposeListeners.add(onDispose);
+      cleanups.push(() => this.disposeListeners.delete(onDispose));
+      const timer = setTimeout(() => done("timeout"), maxMs);
+      timer.unref?.();
+    });
+  }
+
   async waitForLoad(timeoutMs = LOAD_TIMEOUT_MS): Promise<PageState> {
     const deadline = Date.now() + timeoutMs;
     let state = await this.host.getState();
-    while (state.isLoading && Date.now() < deadline) {
-      await sleep(WAIT_POLL_MS);
+    while (state.isLoading && !this.disposed) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const reason = await this.waitForSignal([this.loadListeners], Math.min(remaining, 250));
+      if (reason === "disposed") break;
       state = await this.host.getState();
     }
     return state;
@@ -407,7 +468,12 @@ export class PageController {
     const before = this.mainNavigations;
     await start();
     const deadline = Date.now() + NAVIGATION_START_MS;
-    while (this.mainNavigations === before && Date.now() < deadline) await sleep(WAIT_POLL_MS);
+    while (this.mainNavigations === before && !this.disposed) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const reason = await this.waitForSignal([this.navigationListeners], remaining);
+      if (reason === "disposed") break;
+    }
     return this.waitForLoad();
   }
 
@@ -504,26 +570,27 @@ export class PageController {
     interactive?: boolean;
     maxChars: number;
   }): Promise<{ matches: string[]; truncated: boolean }> {
-    const needle = options.text.toLowerCase();
-    const { snapshot } = await this.snapshot({
-      ...(options.frameId ? { frameId: options.frameId } : {}),
-      ...(options.interactive ? { interactive: true } : {}),
-      maxChars: Number.MAX_SAFE_INTEGER,
-    });
-    const matches: string[] = [];
-    let length = 0;
-    let truncated = false;
-    for (const line of snapshot.split("\n")) {
-      if (!line.toLowerCase().includes(needle)) continue;
-      const trimmed = line.trim();
-      if (length + trimmed.length > options.maxChars) {
-        truncated = true;
-        break;
-      }
-      matches.push(trimmed);
-      length += trimmed.length + 1;
+    const frameId = this.requireFrameId(options.frameId);
+    let nodes: CdpAXNode[];
+    try {
+      ({ nodes } = await this.host.cdp.send<{ nodes: CdpAXNode[] }>(
+        "Accessibility.getFullAXTree",
+        frameId === this.mainFrameId ? {} : { frameId },
+      ));
+    } catch (error) {
+      throw new Error(
+        `Cannot read frame ${frameId}: ${error instanceof Error ? error.message : String(error)}. Cross-origin frames may need navigate to their URL.`,
+      );
     }
-    return { matches, truncated };
+    const childFrames = await this.childFramesByOwner(nodes);
+    return findInAccessibilitySnapshot(nodes, {
+      refs: this.refs,
+      frameId,
+      text: options.text,
+      maxChars: options.maxChars,
+      childFrames,
+      ...(options.interactive ? { interactive: true } : {}),
+    });
   }
 
   /**
@@ -535,12 +602,11 @@ export class PageController {
     fullPage?: boolean;
   }): Promise<{ data: string; width: number; height: number }> {
     const { cdp } = this.host;
-    const viewport = async () =>
-      (
-        await cdp.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>(
-          "Page.getLayoutMetrics",
-        )
-      ).cssVisualViewport;
+    const layoutMetrics = () =>
+      cdp.send<{
+        cssVisualViewport: { clientWidth: number; clientHeight: number };
+        cssContentSize: { width: number; height: number };
+      }>("Page.getLayoutMetrics");
     const pngOf = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(",") + 1);
     if (options.ref) {
       const target = this.requireRef(options.ref);
@@ -548,7 +614,9 @@ export class PageController {
       const { model } = await cdp.send<{ model: { border: number[] } }>("DOM.getBoxModel", {
         backendNodeId: target.backendNodeId,
       });
-      const { clientWidth, clientHeight } = await viewport();
+      const {
+        cssVisualViewport: { clientWidth, clientHeight },
+      } = await layoutMetrics();
       const xs = [model.border[0]!, model.border[2]!, model.border[4]!, model.border[6]!];
       const ys = [model.border[1]!, model.border[3]!, model.border[5]!, model.border[7]!];
       const x = Math.max(0, Math.min(...xs));
@@ -560,17 +628,19 @@ export class PageController {
       return { data, width: Math.round(width), height: Math.round(height) };
     }
     if (!options.fullPage) {
-      const { clientWidth, clientHeight } = await viewport();
+      const {
+        cssVisualViewport: { clientWidth, clientHeight },
+      } = await layoutMetrics();
       return {
         data: pngOf(await this.host.capture()),
         width: Math.round(clientWidth),
         height: Math.round(clientHeight),
       };
     }
-    const { clientWidth } = await viewport();
-    const { cssContentSize } = await cdp.send<{
-      cssContentSize: { width: number; height: number };
-    }>("Page.getLayoutMetrics");
+    const {
+      cssVisualViewport: { clientWidth },
+      cssContentSize,
+    } = await layoutMetrics();
     const height = Math.min(MAX_SCREENSHOT_EDGE, Math.ceil(cssContentSize.height));
     const width = Math.round(clientWidth);
     await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -594,9 +664,10 @@ export class PageController {
     let response: CdpEvaluateResult;
     if (options.ref) {
       const objectId = await this.resolveObjectId(this.requireRef(options.ref));
-      const declaration = await this.pickScriptShape(
+      const declaration = this.pickScriptShape(
         (kind) =>
           `(function () { const element = this; return ${wrapScript(options.script, kind)}; })`,
+        true,
       );
       response = await this.runScript("Runtime.callFunctionOn", {
         objectId,
@@ -606,10 +677,7 @@ export class PageController {
       });
     } else {
       const contextId = this.executionContextFor(options.frameId);
-      const expression = await this.pickScriptShape(
-        (kind) => wrapScript(options.script, kind),
-        contextId,
-      );
+      const expression = this.pickScriptShape((kind) => wrapScript(options.script, kind), false);
       response = await this.runScript("Runtime.evaluate", {
         expression,
         awaitPromise: true,
@@ -632,22 +700,22 @@ export class PageController {
     return contextId;
   }
 
-  /** Compiles without running to choose between the expression and statement forms. */
-  private async pickScriptShape(
+  /**
+   * Parses without executing via V8's local parser to choose between expression and statement
+   * forms without paying a `Runtime.compileScript` CDP round-trip on every evaluate.
+   */
+  private pickScriptShape(
     build: (kind: "expression" | "body") => string,
-    contextId?: number,
-  ): Promise<string> {
+    asExpressionValue: boolean,
+  ): string {
     const expression = build("expression");
-    const compiled = await this.host.cdp.send<{ exceptionDetails?: unknown }>(
-      "Runtime.compileScript",
-      {
-        expression,
-        sourceURL: "",
-        persistScript: false,
-        ...(contextId !== undefined ? { executionContextId: contextId } : {}),
-      },
-    );
-    return compiled.exceptionDetails ? build("body") : expression;
+    try {
+      // Constructing a Function validates V8 syntax without invoking the code.
+      Function(asExpressionValue ? `return ${expression}` : expression);
+      return expression;
+    } catch {
+      return build("body");
+    }
   }
 
   private boundedValue(result: CdpRemoteObject): { value: unknown; truncated: boolean } {
@@ -673,32 +741,142 @@ export class PageController {
       await sleep(delayMs);
       return { met: true, waited: `${delayMs}ms`, elapsedMs: Date.now() - startedAt };
     }
-    let waited = "load";
-    let check: () => Promise<boolean>;
     const hidden = condition.state === "hidden";
     if (condition.text !== undefined || condition.textGone !== undefined) {
       const text = condition.text ?? condition.textGone!;
       const present = condition.text !== undefined;
-      waited = present ? `text ${JSON.stringify(text)}` : `text gone ${JSON.stringify(text)}`;
-      check = async () => {
-        const { value } = await this.evaluateQuiet(
-          `(document.body?.innerText ?? "").includes(${JSON.stringify(text)})`,
-        );
-        return present ? value === true : value === false;
-      };
-    } else if (condition.selector !== undefined) {
-      waited = `${hidden ? "hidden" : "visible"} ${condition.selector}`;
+      const waited = present ? `text ${JSON.stringify(text)}` : `text gone ${JSON.stringify(text)}`;
+      const met = await this.waitWithObserver(
+        startedAt,
+        timeoutMs,
+        (remainingMs) => `(() => {
+          const target = ${JSON.stringify(text)};
+          const wantPresent = ${present};
+          const check = () => {
+            const has = (document.body?.innerText ?? "").includes(target);
+            return wantPresent ? has : !has;
+          };
+          if (check()) return true;
+          if (${remainingMs} <= 0) return "timeout";
+          return new Promise((resolve) => {
+            let done = false;
+            let coalesceTimer;
+            let observer;
+            const finish = (value) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              clearTimeout(coalesceTimer);
+              observer?.disconnect();
+              window.removeEventListener("pagehide", onUnload);
+              resolve(value);
+            };
+            const onUnload = () => finish("navigated");
+            const evaluate = () => {
+              coalesceTimer = undefined;
+              if (done) return;
+              if (check()) finish(true);
+            };
+            const schedule = () => {
+              if (done || coalesceTimer !== undefined) return;
+              // Coalesce with setTimeout instead of rAF because background tabs never paint.
+              coalesceTimer = setTimeout(evaluate, 16);
+            };
+            const root = document.documentElement || document;
+            if (typeof MutationObserver === "function" && root) {
+              observer = new MutationObserver(schedule);
+              observer.observe(root, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+                attributes: true,
+              });
+            }
+            window.addEventListener("pagehide", onUnload, { once: true });
+            const timer = setTimeout(() => finish(check() ? true : "timeout"), ${remainingMs});
+          });
+        })()`,
+      );
+      return { met, waited, elapsedMs: Date.now() - startedAt };
+    }
+    if (condition.selector !== undefined) {
+      const waited = `${hidden ? "hidden" : "visible"} ${condition.selector}`;
       const selector = JSON.stringify(condition.selector);
-      check = async () => {
-        const { value } = await this.evaluateQuiet(
-          `(() => { const el = document.querySelector(${selector}); if (!el) return false; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden"; })()`,
-        );
-        return hidden ? value !== true : value === true;
-      };
-    } else if (condition.ref !== undefined) {
-      waited = `${hidden ? "hidden" : "visible"} ${condition.ref}`;
+      const met = await this.waitWithObserver(
+        startedAt,
+        timeoutMs,
+        (remainingMs) => `(() => {
+          const wantHidden = ${hidden};
+          const check = () => {
+            const el = document.querySelector(${selector});
+            if (!el) return wantHidden;
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            const visible = r.width > 0 && r.height > 0 && s.visibility !== "hidden";
+            return wantHidden ? !visible : visible;
+          };
+          if (check()) return true;
+          if (${remainingMs} <= 0) return "timeout";
+          return new Promise((resolve) => {
+            let done = false;
+            let coalesceTimer;
+            let observer;
+            let resizeObserver;
+            let observedEl = null;
+            const syncResizeTarget = () => {
+              if (!resizeObserver) return;
+              const el = document.querySelector(${selector});
+              if (el !== observedEl) {
+                if (observedEl) resizeObserver.unobserve(observedEl);
+                observedEl = el;
+                if (observedEl) resizeObserver.observe(observedEl);
+              }
+            };
+            const finish = (value) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              clearTimeout(coalesceTimer);
+              observer?.disconnect();
+              resizeObserver?.disconnect();
+              document.removeEventListener("transitionend", schedule, true);
+              document.removeEventListener("animationend", schedule, true);
+              window.removeEventListener("pagehide", onUnload);
+              resolve(value);
+            };
+            const onUnload = () => finish("navigated");
+            const evaluate = () => {
+              coalesceTimer = undefined;
+              if (done) return;
+              if (check()) finish(true);
+              else syncResizeTarget();
+            };
+            const schedule = () => {
+              if (done || coalesceTimer !== undefined) return;
+              coalesceTimer = setTimeout(evaluate, 16);
+            };
+            const root = document.documentElement || document;
+            if (typeof MutationObserver === "function" && root) {
+              observer = new MutationObserver(schedule);
+              observer.observe(root, { childList: true, subtree: true, attributes: true });
+            }
+            if (typeof ResizeObserver === "function") {
+              resizeObserver = new ResizeObserver(schedule);
+              syncResizeTarget();
+            }
+            document.addEventListener("transitionend", schedule, true);
+            document.addEventListener("animationend", schedule, true);
+            window.addEventListener("pagehide", onUnload, { once: true });
+            const timer = setTimeout(() => finish(check() ? true : "timeout"), ${remainingMs});
+          });
+        })()`,
+      );
+      return { met, waited, elapsedMs: Date.now() - startedAt };
+    }
+    if (condition.ref !== undefined) {
+      const waited = `${hidden ? "hidden" : "visible"} ${condition.ref}`;
       const target = this.requireRef(condition.ref);
-      check = async () => {
+      const checkBoxModel = async (): Promise<boolean> => {
         try {
           const { model } = await this.host.cdp.send<{ model: { width: number; height: number } }>(
             "DOM.getBoxModel",
@@ -710,8 +888,98 @@ export class PageController {
           return hidden;
         }
       };
-    } else if (condition.url !== undefined) {
-      waited = `url ${condition.url}`;
+      if (await checkBoxModel()) {
+        return { met: true, waited, elapsedMs: Date.now() - startedAt };
+      }
+      while (!this.disposed) {
+        const remaining = timeoutMs - (Date.now() - startedAt);
+        if (remaining <= 0) {
+          return { met: false, waited, elapsedMs: Date.now() - startedAt };
+        }
+        const navBefore = this.mainNavigations;
+        let objectId: string | undefined;
+        try {
+          objectId = await this.resolveObjectId(target);
+        } catch {
+          return { met: hidden, waited, elapsedMs: Date.now() - startedAt };
+        }
+        const outcome = await this.runWaitScript(
+          "Runtime.callFunctionOn",
+          {
+            objectId,
+            functionDeclaration: `function (wantHidden, remainingMs) {
+              const check = () => {
+                if (!this.isConnected) return wantHidden;
+                const r = this.getBoundingClientRect();
+                const visible = r.width > 0 && r.height > 0;
+                return wantHidden ? !visible : visible;
+              };
+              if (check()) return true;
+              if (remainingMs <= 0) return "timeout";
+              return new Promise((resolve) => {
+                let done = false;
+                let coalesceTimer;
+                let observer;
+                let resizeObserver;
+                const doc = this.ownerDocument || document;
+                const win = doc.defaultView || window;
+                const finish = (value) => {
+                  if (done) return;
+                  done = true;
+                  clearTimeout(timer);
+                  clearTimeout(coalesceTimer);
+                  observer?.disconnect();
+                  resizeObserver?.disconnect();
+                  win.removeEventListener("pagehide", onUnload);
+                  resolve(value);
+                };
+                const onUnload = () => finish("navigated");
+                const evaluate = () => {
+                  coalesceTimer = undefined;
+                  if (done) return;
+                  if (check()) finish(true);
+                };
+                const schedule = () => {
+                  if (done || coalesceTimer !== undefined) return;
+                  coalesceTimer = setTimeout(evaluate, 16);
+                };
+                const root = doc.documentElement || doc;
+                if (typeof win.MutationObserver === "function" && root) {
+                  observer = new win.MutationObserver(schedule);
+                  observer.observe(root, { childList: true, subtree: true, attributes: true });
+                }
+                if (typeof win.ResizeObserver === "function") {
+                  resizeObserver = new win.ResizeObserver(schedule);
+                  resizeObserver.observe(this);
+                }
+                win.addEventListener("pagehide", onUnload, { once: true });
+                const timer = setTimeout(() => finish(check() ? true : "timeout"), remainingMs);
+              });
+            }`,
+            arguments: [{ value: hidden }, { value: remaining }],
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          remaining,
+        );
+        if (outcome === true) {
+          return { met: true, waited, elapsedMs: Date.now() - startedAt };
+        }
+        if (outcome === "timeout" || outcome === "disposed") {
+          return { met: false, waited, elapsedMs: Date.now() - startedAt };
+        }
+        if (outcome === "navigated" || this.mainNavigations !== navBefore) {
+          return { met: hidden, waited, elapsedMs: Date.now() - startedAt };
+        }
+        if (await checkBoxModel()) {
+          return { met: true, waited, elapsedMs: Date.now() - startedAt };
+        }
+        await sleep(Math.min(WAIT_POLL_MS, Math.max(0, timeoutMs - (Date.now() - startedAt))));
+      }
+      return { met: false, waited, elapsedMs: Date.now() - startedAt };
+    }
+    if (condition.url !== undefined) {
+      const waited = `url ${condition.url}`;
       const pattern = condition.url.includes("*")
         ? new RegExp(
             `^${condition.url
@@ -721,26 +989,118 @@ export class PageController {
             "u",
           )
         : undefined;
-      check = async () => {
+      const matchesUrl = async () => {
         const { url } = await this.host.getState();
         return pattern ? pattern.test(url) : url.includes(condition.url!);
       };
-    } else {
-      check = async () => {
-        const state = await this.host.getState();
-        if (state.isLoading) return false;
-        const { value } = await this.evaluateQuiet("document.readyState");
-        return value === "complete";
-      };
+      while (!this.disposed) {
+        if (await matchesUrl().catch(() => false)) {
+          return { met: true, waited, elapsedMs: Date.now() - startedAt };
+        }
+        const remaining = timeoutMs - (Date.now() - startedAt);
+        if (remaining <= 0) {
+          return { met: false, waited, elapsedMs: Date.now() - startedAt };
+        }
+        // Wake immediately on CDP navigation events; keep a relaxed fallback in case a host
+        // updates URL state without emitting CDP navigation notifications.
+        const reason = await this.waitForSignal(
+          [this.navigationListeners, this.loadListeners],
+          Math.min(remaining, 500),
+        );
+        if (reason === "disposed") break;
+      }
+      return { met: false, waited, elapsedMs: Date.now() - startedAt };
     }
-    while (true) {
-      if (await check().catch(() => false)) {
+    const waited = "load";
+    const isLoaded = async () => {
+      const state = await this.host.getState();
+      if (state.isLoading) return false;
+      const { value } = await this.evaluateQuiet("document.readyState");
+      return value === "complete";
+    };
+    while (!this.disposed) {
+      if (await isLoaded().catch(() => false)) {
         return { met: true, waited, elapsedMs: Date.now() - startedAt };
       }
-      if (Date.now() - startedAt >= timeoutMs) {
+      const remaining = timeoutMs - (Date.now() - startedAt);
+      if (remaining <= 0) {
         return { met: false, waited, elapsedMs: Date.now() - startedAt };
       }
-      await sleep(WAIT_POLL_MS);
+      const reason = await this.waitForSignal([this.loadListeners], Math.min(remaining, 250));
+      if (reason === "disposed") break;
+    }
+    return { met: false, waited, elapsedMs: Date.now() - startedAt };
+  }
+
+  private async waitWithObserver(
+    startedAt: number,
+    timeoutMs: number,
+    buildExpression: (remainingMs: number) => string,
+  ): Promise<boolean> {
+    while (!this.disposed) {
+      const remaining = Math.max(0, timeoutMs - (Date.now() - startedAt));
+      const outcome = await this.runWaitScript(
+        "Runtime.evaluate",
+        {
+          expression: buildExpression(remaining),
+          awaitPromise: true,
+          returnByValue: true,
+        },
+        remaining,
+      );
+      if (outcome === true) return true;
+      if (outcome === "timeout" || outcome === "disposed") return false;
+      const afterRemaining = timeoutMs - (Date.now() - startedAt);
+      if (afterRemaining <= 0) return false;
+      if (outcome === "navigated" || outcome === "error") {
+        // Wait briefly for the next document to commit/load before reinstalling the observer.
+        const reason = await this.waitForSignal(
+          [this.navigationListeners, this.loadListeners],
+          Math.min(afterRemaining, WAIT_POLL_MS),
+        );
+        if (reason === "disposed") return false;
+      } else {
+        await sleep(Math.min(WAIT_POLL_MS, afterRemaining));
+      }
+    }
+    return false;
+  }
+
+  private async runWaitScript(
+    method: "Runtime.evaluate" | "Runtime.callFunctionOn",
+    params: Record<string, unknown>,
+    remainingMs: number,
+  ): Promise<unknown> {
+    if (this.disposed) return "disposed";
+    const guardMs = remainingMs + 250;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onDispose: (() => void) | undefined;
+    const guard = new Promise<"timeout" | "disposed">((resolve) => {
+      onDispose = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve("disposed");
+      };
+      this.disposeListeners.add(onDispose);
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve("timeout");
+      }, guardMs);
+      timer.unref?.();
+    });
+    const scriptCall = this.runScript(method, params)
+      .then((response) => (response.exceptionDetails ? "error" : response.result.value))
+      .catch(() => "error");
+    try {
+      const outcome = await Promise.race([scriptCall, guard]);
+      settled = true;
+      return outcome;
+    } finally {
+      clearTimeout(timer);
+      if (onDispose) this.disposeListeners.delete(onDispose);
     }
   }
 

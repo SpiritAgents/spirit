@@ -16,6 +16,11 @@ export class ElementRefs {
   private readonly byRef = new Map<string, ElementRefTarget>();
   private nextIndex = 1;
 
+  peek(target: ElementRefTarget): string | undefined {
+    const key = `${target.frameId}\u0000${target.backendNodeId}`;
+    return this.byNode.get(key);
+  }
+
   refFor(target: ElementRefTarget): string {
     const key = `${target.frameId}\u0000${target.backendNodeId}`;
     const existing = this.byNode.get(key);
@@ -75,6 +80,11 @@ const BOOLEAN_STATES = [
   "focused",
   "modal",
 ] as const;
+
+const BOOLEAN_STATE_BIT = new Map<string, number>(
+  BOOLEAN_STATES.map((state, index) => [state, 1 << index]),
+);
+
 const MAX_NAME_CHARS = 200;
 
 export interface AccessibilitySnapshotOptions {
@@ -96,6 +106,36 @@ export interface AccessibilitySnapshot {
   rootFound: boolean;
 }
 
+export interface AccessibilityFindOptions {
+  refs: ElementRefs;
+  frameId: string;
+  text: string;
+  interactive?: boolean;
+  childFrames?: ReadonlyMap<number, string>;
+  maxChars: number;
+}
+
+export interface AccessibilityFindResult {
+  matches: string[];
+  truncated: boolean;
+}
+
+interface ExtractedNodeProps {
+  focusable: boolean;
+  checked: unknown;
+  pressed: unknown;
+  level: number | undefined;
+  stateMask: number;
+}
+
+const EMPTY_PROPS: ExtractedNodeProps = {
+  focusable: false,
+  checked: undefined,
+  pressed: undefined,
+  level: undefined,
+  stateMask: 0,
+};
+
 function stringValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
@@ -107,20 +147,93 @@ function clip(text: string): string {
   return collapsed.length > MAX_NAME_CHARS ? `${collapsed.slice(0, MAX_NAME_CHARS)}…` : collapsed;
 }
 
-function property(node: CdpAXNode, name: string): unknown {
-  return node.properties?.find((entry) => entry.name === name)?.value.value;
+/** Single-pass extraction of all AX properties needed for filtering and formatting. */
+function extractNodeProperties(node: CdpAXNode): ExtractedNodeProps {
+  const properties = node.properties;
+  if (!properties || properties.length === 0) return EMPTY_PROPS;
+  let focusable = false;
+  let checked: unknown;
+  let pressed: unknown;
+  let level: number | undefined;
+  let stateMask = 0;
+  for (let i = 0; i < properties.length; i += 1) {
+    const entry = properties[i]!;
+    const val = entry.value.value;
+    const stateBit = BOOLEAN_STATE_BIT.get(entry.name);
+    if (stateBit !== undefined) {
+      if (val === true) stateMask |= stateBit;
+      continue;
+    }
+    switch (entry.name) {
+      case "focusable":
+        if (val === true) focusable = true;
+        break;
+      case "checked":
+        if (checked === undefined) checked = val;
+        break;
+      case "pressed":
+        if (pressed === undefined) pressed = val;
+        break;
+      case "level":
+        if (level === undefined && typeof val === "number") level = val;
+        break;
+    }
+  }
+  return { focusable, checked, pressed, level, stateMask };
 }
 
-function isInteractive(node: CdpAXNode, role: string): boolean {
-  return INTERACTIVE_ROLES.has(role) || property(node, "focusable") === true;
+function formatNodeLine(
+  node: CdpAXNode,
+  role: string,
+  name: string,
+  props: ExtractedNodeProps,
+  childFrame: string | undefined,
+  ref: string | undefined,
+): string {
+  const parts = [role === "RootWebArea" ? "document" : role];
+  if (name) parts.push(JSON.stringify(name));
+  if (props.checked === "true" || props.checked === true) parts.push("[checked]");
+  else if (props.checked === "mixed") parts.push("[checked=mixed]");
+  if (props.pressed === "true" || props.pressed === true) parts.push("[pressed]");
+  if (props.stateMask !== 0) {
+    for (let i = 0; i < BOOLEAN_STATES.length; i += 1) {
+      if ((props.stateMask & (1 << i)) !== 0) parts.push(`[${BOOLEAN_STATES[i]}]`);
+    }
+  }
+  if (props.level !== undefined) parts.push(`[level=${props.level}]`);
+  if (ref !== undefined) parts.push(`[ref=${ref}]`);
+  if (childFrame) parts.push(`[frameId=${childFrame}]`);
+  let line = parts.join(" ");
+  const value = clip(stringValue(node.value?.value));
+  if (value && VALUE_ROLES.has(role) && value !== name) line += `: ${JSON.stringify(value)}`;
+  return line;
+}
+
+function buildNodeIndex(nodes: readonly CdpAXNode[]): {
+  byId: Map<string, CdpAXNode>;
+  roots: CdpAXNode[];
+} {
+  const byId = new Map<string, CdpAXNode>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    byId.set(node.nodeId, node);
+  }
+  const roots: CdpAXNode[] = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    if (!node.parentId || !byId.has(node.parentId)) {
+      roots.push(node);
+    }
+  }
+  return { byId, roots };
 }
 
 export function renderAccessibilitySnapshot(
   nodes: readonly CdpAXNode[],
   options: AccessibilitySnapshotOptions,
 ): AccessibilitySnapshot {
-  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
-  let roots = nodes.filter((node) => !node.parentId || !byId.has(node.parentId));
+  const { byId, roots: initialRoots } = buildNodeIndex(nodes);
+  let roots = initialRoots;
   let rootFound = true;
   if (options.rootBackendNodeId !== undefined) {
     const scoped = nodes.find((node) => node.backendDOMNodeId === options.rootBackendNodeId);
@@ -141,57 +254,38 @@ export function renderAccessibilitySnapshot(
     return true;
   };
 
-  const describe = (node: CdpAXNode, role: string, name: string): string => {
-    const parts = [role === "RootWebArea" ? "document" : role];
-    if (name) parts.push(JSON.stringify(name));
-    const checked = property(node, "checked");
-    if (checked === "true" || checked === true) parts.push("[checked]");
-    else if (checked === "mixed") parts.push("[checked=mixed]");
-    const pressed = property(node, "pressed");
-    if (pressed === "true" || pressed === true) parts.push("[pressed]");
-    for (const state of BOOLEAN_STATES) {
-      if (property(node, state) === true) parts.push(`[${state}]`);
-    }
-    const level = property(node, "level");
-    if (typeof level === "number") parts.push(`[level=${level}]`);
-    if (node.backendDOMNodeId !== undefined && role !== "RootWebArea") {
-      parts.push(
-        `[ref=${options.refs.refFor({ backendNodeId: node.backendDOMNodeId, frameId: options.frameId })}]`,
-      );
-    }
+  const describe = (node: CdpAXNode, role: string, name: string, props: ExtractedNodeProps) => {
+    const ref =
+      node.backendDOMNodeId !== undefined && role !== "RootWebArea"
+        ? options.refs.refFor({ backendNodeId: node.backendDOMNodeId, frameId: options.frameId })
+        : undefined;
     const childFrame =
       node.backendDOMNodeId !== undefined
         ? options.childFrames?.get(node.backendDOMNodeId)
         : undefined;
-    if (childFrame) parts.push(`[frameId=${childFrame}]`);
-    let line = parts.join(" ");
-    const value = clip(stringValue(node.value?.value));
-    if (value && VALUE_ROLES.has(role) && value !== name) line += `: ${JSON.stringify(value)}`;
-    return line;
+    return formatNodeLine(node, role, name, props, childFrame, ref);
   };
 
   const walk = (node: CdpAXNode, depth: number, parentName: string): boolean => {
     const role = stringValue(node.role?.value);
     if (SKIPPED_ROLES.has(role)) return true;
     const name = clip(stringValue(node.name?.value));
-    const children = (node.childIds ?? [])
-      .map((id) => byId.get(id))
-      .filter((child): child is CdpAXNode => child !== undefined);
+    const childIds = node.childIds;
     const walkChildren = (childDepth: number, childParentName: string): boolean => {
-      for (const child of children) {
-        if (!walk(child, childDepth, childParentName)) return false;
+      if (!childIds) return true;
+      for (let i = 0; i < childIds.length; i += 1) {
+        const child = byId.get(childIds[i]!);
+        if (child && !walk(child, childDepth, childParentName)) return false;
       }
       return true;
     };
 
     if (options.interactive) {
-      if (
-        !node.ignored &&
-        role !== "RootWebArea" &&
-        isInteractive(node, role) &&
-        node.backendDOMNodeId !== undefined
-      ) {
-        if (!push(`- ${describe(node, role, name)}`)) return false;
+      if (!node.ignored && role !== "RootWebArea" && node.backendDOMNodeId !== undefined) {
+        const props = extractNodeProperties(node);
+        if (INTERACTIVE_ROLES.has(role) || props.focusable) {
+          if (!push(`- ${describe(node, role, name, props)}`)) return false;
+        }
       }
       return walkChildren(0, name);
     }
@@ -202,12 +296,116 @@ export function renderAccessibilitySnapshot(
       if (!name || parentName.includes(name)) return true;
       return push(`${"  ".repeat(depth)}- text: ${JSON.stringify(name)}`);
     }
-    if (!push(`${"  ".repeat(depth)}- ${describe(node, role, name)}`)) return false;
+    const props = extractNodeProperties(node);
+    if (!push(`${"  ".repeat(depth)}- ${describe(node, role, name, props)}`)) return false;
     return walkChildren(depth + 1, name);
   };
 
-  for (const root of roots) {
-    if (!walk(root, 0, "")) break;
+  for (let i = 0; i < roots.length; i += 1) {
+    if (!walk(roots[i]!, 0, "")) break;
   }
   return { text: lines.join("\n"), truncated, rootFound };
+}
+
+/**
+ * Filters the AX tree during traversal without formatting or registering refs for non-matching
+ * nodes, stopping as soon as `maxChars` is reached.
+ */
+export function findInAccessibilitySnapshot(
+  nodes: readonly CdpAXNode[],
+  options: AccessibilityFindOptions,
+): AccessibilityFindResult {
+  const needle = options.text.toLowerCase();
+  const needsFreshRefForMatch = needle.includes("ref=") || needle.includes("[ref");
+  const { byId, roots } = buildNodeIndex(nodes);
+  const matches: string[] = [];
+  let length = 0;
+  let truncated = false;
+
+  const pushMatch = (trimmed: string): boolean => {
+    if (length + trimmed.length > options.maxChars) {
+      truncated = true;
+      return false;
+    }
+    matches.push(trimmed);
+    length += trimmed.length + 1;
+    return true;
+  };
+
+  const matchAndPush = (
+    node: CdpAXNode,
+    role: string,
+    name: string,
+    props: ExtractedNodeProps,
+  ): boolean => {
+    const canHaveRef = node.backendDOMNodeId !== undefined && role !== "RootWebArea";
+    const target = canHaveRef
+      ? { backendNodeId: node.backendDOMNodeId!, frameId: options.frameId }
+      : undefined;
+    const childFrame =
+      node.backendDOMNodeId !== undefined
+        ? options.childFrames?.get(node.backendDOMNodeId)
+        : undefined;
+    if (needsFreshRefForMatch) {
+      const ref = target ? options.refs.refFor(target) : undefined;
+      const line = `- ${formatNodeLine(node, role, name, props, childFrame, ref)}`;
+      if (!line.toLowerCase().includes(needle)) return true;
+      return pushMatch(line);
+    }
+    // Check with any already-assigned ref without allocating; for unassigned ref-capable nodes,
+    // use a NUL placeholder in the `[ref=...]` slot so adjacent text cannot false-match across it.
+    const existingRef = target ? options.refs.peek(target) : undefined;
+    const previewRef = existingRef ?? (target ? "\u0000" : undefined);
+    const previewLine = `- ${formatNodeLine(node, role, name, props, childFrame, previewRef)}`;
+    if (!previewLine.toLowerCase().includes(needle)) return true;
+    const ref = existingRef ?? (target ? options.refs.refFor(target) : undefined);
+    const line =
+      ref === previewRef
+        ? previewLine
+        : `- ${formatNodeLine(node, role, name, props, childFrame, ref)}`;
+    if (!line.toLowerCase().includes(needle)) return true;
+    return pushMatch(line);
+  };
+
+  const walk = (node: CdpAXNode, parentName: string): boolean => {
+    const role = stringValue(node.role?.value);
+    if (SKIPPED_ROLES.has(role)) return true;
+    const name = clip(stringValue(node.name?.value));
+    const childIds = node.childIds;
+    const walkChildren = (childParentName: string): boolean => {
+      if (!childIds) return true;
+      for (let i = 0; i < childIds.length; i += 1) {
+        const child = byId.get(childIds[i]!);
+        if (child && !walk(child, childParentName)) return false;
+      }
+      return true;
+    };
+
+    if (options.interactive) {
+      if (!node.ignored && role !== "RootWebArea" && node.backendDOMNodeId !== undefined) {
+        const props = extractNodeProperties(node);
+        if (INTERACTIVE_ROLES.has(role) || props.focusable) {
+          if (!matchAndPush(node, role, name, props)) return false;
+        }
+      }
+      return walkChildren(name);
+    }
+    if (node.ignored || (TRANSPARENT_ROLES.has(role) && !name)) {
+      return walkChildren(parentName);
+    }
+    if (role === "StaticText") {
+      if (!name || parentName.includes(name)) return true;
+      const line = `- text: ${JSON.stringify(name)}`;
+      if (!line.toLowerCase().includes(needle)) return true;
+      return pushMatch(line);
+    }
+    const props = extractNodeProperties(node);
+    if (!matchAndPush(node, role, name, props)) return false;
+    return walkChildren(name);
+  };
+
+  for (let i = 0; i < roots.length; i += 1) {
+    if (!walk(roots[i]!, "")) break;
+  }
+  return { matches, truncated };
 }
