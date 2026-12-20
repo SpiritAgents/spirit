@@ -52,9 +52,21 @@ export function createOpenRouterAnthropicReasoningFetch(
     if (typeof init?.body !== "string") {
       return baseFetch(input, init);
     }
+
+    const body = init.body;
+    if (
+      reasoning === "omit" &&
+      !body.includes('"reasoning"') &&
+      !body.includes('"reasoning_effort"') &&
+      !body.includes('"thinking"') &&
+      !body.includes("\\u")
+    ) {
+      return baseFetch(input, init);
+    }
+
     let parsed: JsonValue;
     try {
-      parsed = JSON.parse(init.body) as JsonValue;
+      parsed = JSON.parse(body) as JsonValue;
     } catch {
       return baseFetch(input, init);
     }
@@ -62,13 +74,26 @@ export function createOpenRouterAnthropicReasoningFetch(
       return baseFetch(input, init);
     }
 
-    const patched: JsonObject = { ...parsed };
-    delete patched.reasoning;
-    delete patched.reasoning_effort;
-    delete patched.thinking;
-    if (reasoning !== "omit") {
-      patched.reasoning = reasoning;
+    let changed = false;
+    if (Object.hasOwn(parsed, "reasoning")) {
+      delete parsed.reasoning;
+      changed = true;
     }
-    return baseFetch(input, { ...init, body: JSON.stringify(patched) });
+    if (Object.hasOwn(parsed, "reasoning_effort")) {
+      delete parsed.reasoning_effort;
+      changed = true;
+    }
+    if (Object.hasOwn(parsed, "thinking")) {
+      delete parsed.thinking;
+      changed = true;
+    }
+    if (reasoning !== "omit") {
+      parsed.reasoning = reasoning;
+      changed = true;
+    }
+    if (!changed) {
+      return baseFetch(input, init);
+    }
+    return baseFetch(input, { ...init, body: JSON.stringify(parsed) });
   };
 }

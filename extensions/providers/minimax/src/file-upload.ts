@@ -127,6 +127,73 @@ export async function prepareMiniMaxVideoMessages(
   return { messages: out, videoPlaceholders };
 }
 
+export const MINIMAX_VIDEO_PLACEHOLDER_PREFIX = "__SPIRIT_MINIMAX_VIDEO_";
+
+export function rewriteMiniMaxVideoPlaceholdersInRecord(
+  record: Record<string, unknown>,
+  videoPlaceholders: ReadonlyMap<string, string>,
+): boolean {
+  if (videoPlaceholders.size === 0 || !Array.isArray(record.messages)) {
+    return false;
+  }
+
+  let changed = false;
+  const rewrittenMessages = record.messages.map((rawMessage) => {
+    const message = asRecord(rawMessage);
+    if (!message) {
+      return rawMessage;
+    }
+    if (typeof message.content === "string") {
+      const videoUrl = videoPlaceholders.get(message.content);
+      if (videoUrl !== undefined) {
+        changed = true;
+        return {
+          ...message,
+          content: [{ type: "video", source: { type: "url", url: videoUrl } }],
+        };
+      }
+      return rawMessage;
+    }
+    if (!Array.isArray(message.content)) {
+      return rawMessage;
+    }
+    let messageChanged = false;
+    const rewrittenContent = message.content.map((rawBlock) => {
+      const block = asRecord(rawBlock);
+      if (!block) {
+        return rawBlock;
+      }
+      if (block.type === "text" && typeof block.text === "string") {
+        const videoUrl = videoPlaceholders.get(block.text);
+        if (videoUrl !== undefined) {
+          messageChanged = true;
+          return {
+            type: "video",
+            source: {
+              type: "url",
+              url: videoUrl,
+            },
+          };
+        }
+      }
+      return rawBlock;
+    });
+    if (!messageChanged) {
+      return rawMessage;
+    }
+    changed = true;
+    return {
+      ...message,
+      content: rewrittenContent,
+    };
+  });
+
+  if (changed) {
+    record.messages = rewrittenMessages;
+  }
+  return changed;
+}
+
 export function createMiniMaxVideoRewriteFetch(
   baseFetch: typeof globalThis.fetch,
   videoPlaceholders: ReadonlyMap<string, string>,
@@ -135,7 +202,11 @@ export function createMiniMaxVideoRewriteFetch(
     return baseFetch;
   }
   return async (input, init) => {
-    if (init?.method?.toUpperCase() === "GET" || typeof init?.body !== "string") {
+    if (
+      init?.method?.toUpperCase() === "GET" ||
+      typeof init?.body !== "string" ||
+      !init.body.includes(MINIMAX_VIDEO_PLACEHOLDER_PREFIX)
+    ) {
       return baseFetch(input, init);
     }
 
@@ -147,68 +218,13 @@ export function createMiniMaxVideoRewriteFetch(
     }
 
     const record = asRecord(parsed);
-    if (!record || !Array.isArray(record.messages)) {
-      return baseFetch(input, init);
-    }
-
-    let changed = false;
-    const rewrittenMessages = record.messages.map((rawMessage) => {
-      const message = asRecord(rawMessage);
-      if (!message) {
-        return rawMessage;
-      }
-      if (typeof message.content === "string") {
-        const videoUrl = videoPlaceholders.get(message.content);
-        if (videoUrl !== undefined) {
-          changed = true;
-          return {
-            ...message,
-            content: [{ type: "video", source: { type: "url", url: videoUrl } }],
-          };
-        }
-        return rawMessage;
-      }
-      if (!Array.isArray(message.content)) {
-        return rawMessage;
-      }
-      let messageChanged = false;
-      const rewrittenContent = message.content.map((rawBlock) => {
-        const block = asRecord(rawBlock);
-        if (!block) {
-          return rawBlock;
-        }
-        if (block.type === "text" && typeof block.text === "string") {
-          const videoUrl = videoPlaceholders.get(block.text);
-          if (videoUrl !== undefined) {
-            messageChanged = true;
-            return {
-              type: "video",
-              source: {
-                type: "url",
-                url: videoUrl,
-              },
-            };
-          }
-        }
-        return rawBlock;
-      });
-      if (!messageChanged) {
-        return rawMessage;
-      }
-      changed = true;
-      return {
-        ...message,
-        content: rewrittenContent,
-      };
-    });
-
-    if (!changed) {
+    if (!record || !rewriteMiniMaxVideoPlaceholdersInRecord(record, videoPlaceholders)) {
       return baseFetch(input, init);
     }
 
     return baseFetch(input, {
       ...init,
-      body: JSON.stringify({ ...record, messages: rewrittenMessages }),
+      body: JSON.stringify(record),
     });
   };
 }

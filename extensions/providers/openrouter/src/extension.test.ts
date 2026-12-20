@@ -11,6 +11,7 @@ import {
   OPENROUTER_PROVIDER_ID,
   parseOpenRouterCatalogPayload,
 } from "./extension.js";
+import { createOpenRouterAnthropicReasoningFetch } from "./reasoning.js";
 
 describe("openrouter provider extension", () => {
   const { startServer, createTestContext } = providerFixture("openrouter", "/api/v1", "sk-or-test");
@@ -398,5 +399,68 @@ describe("openrouter provider extension", () => {
         err.kind === "server" &&
         /non-object payload/u.test(err.message),
     );
+  });
+
+  it("rewrites OpenRouter Anthropic reasoning fields in place, passes malformed JSON untouched, and short-circuits unchanged omit payloads", async () => {
+    const captured: string[] = [];
+    const baseFetch: typeof globalThis.fetch = async (_input, init) => {
+      captured.push(String(init?.body ?? ""));
+      return new Response("ok", { status: 200 });
+    };
+
+    const reasoningFetch = createOpenRouterAnthropicReasoningFetch(
+      { enabled: true, effort: "high" },
+      baseFetch,
+    );
+
+    await reasoningFetch("http://127.0.0.1:1/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "anthropic/claude-sonnet-4.5",
+        messages: [{ role: "user", content: "hello" }],
+      }),
+    });
+    assert.deepEqual(JSON.parse(captured[0]!), {
+      model: "anthropic/claude-sonnet-4.5",
+      messages: [{ role: "user", content: "hello" }],
+      reasoning: { enabled: true, effort: "high" },
+    });
+
+    // Strips existing and unicode-escaped reasoning/thinking keys
+    await reasoningFetch("http://127.0.0.1:1/chat", {
+      method: "POST",
+      body: '{"model":"anthropic/claude-sonnet-4.5","\\u0072easoning_effort":"low","thinking":{"type":"enabled"}}',
+    });
+    assert.deepEqual(JSON.parse(captured[1]!), {
+      model: "anthropic/claude-sonnet-4.5",
+      reasoning: { enabled: true, effort: "high" },
+    });
+
+    // Malformed JSON payloads pass through untouched
+    for (const malformed of ["{not-json}", '{"a":1}{"b":2}', '{"a":[1,2}']) {
+      await reasoningFetch("http://127.0.0.1:1/chat", {
+        method: "POST",
+        body: malformed,
+      });
+      assert.equal(captured.at(-1), malformed);
+    }
+
+    // Omit fast-path: skips JSON.parse when no target keys or \u escapes appear
+    const omitFetch = createOpenRouterAnthropicReasoningFetch("omit", baseFetch);
+    const origParse = JSON.parse;
+    let parseCount = 0;
+    JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+      parseCount += 1;
+      return origParse(...args);
+    }) as typeof JSON.parse;
+    try {
+      const unchangedBody =
+        '{"model":"anthropic/claude-sonnet-4.5","messages":[{"role":"user","content":"hi"}]}';
+      await omitFetch("http://127.0.0.1:1/chat", { method: "POST", body: unchangedBody });
+      assert.equal(parseCount, 0);
+      assert.equal(captured.at(-1), unchangedBody);
+    } finally {
+      JSON.parse = origParse;
+    }
   });
 });

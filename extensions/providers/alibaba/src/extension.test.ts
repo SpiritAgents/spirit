@@ -135,4 +135,59 @@ describe("alibaba provider extension", () => {
       ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
     );
   });
+
+  it("applies prompt cache and body flags in a single JSON pass without double-parsing on agent turns", async () => {
+    const marker = "X".repeat(2048);
+    let largeParses = 0;
+    const origParse = JSON.parse;
+    const seenBodies: Array<Record<string, unknown>> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      seenBodies.push((await readJson(req)) as Record<string, unknown>);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-ali-single",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
+    });
+
+    const instance = await activate().providers[ALIBABA_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: true, codeInterpreterEnabled: true }),
+    );
+
+    JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+      if (typeof args[0] === "string" && args[0].includes(marker)) {
+        largeParses += 1;
+      }
+      return origParse(...args);
+    }) as typeof JSON.parse;
+
+    try {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "qwen3-max", profile: undefined },
+        knobs: {},
+        system: ["System"],
+        messages: [{ role: "user", content: [{ type: "text", text: marker }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    } finally {
+      JSON.parse = origParse;
+    }
+
+    // Exactly 1 JSON.parse in the combined Alibaba fetch wrapper (instead of 2 stacked wrappers)
+    assert.equal(largeParses, 1);
+    assert.equal(seenBodies[0]?.enable_search, true);
+    assert.equal(seenBodies[0]?.enable_code_interpreter, true);
+    assert.equal(JSON.stringify(seenBodies[0]).match(/"cache_control"/gu)?.length, 2);
+  });
 });
