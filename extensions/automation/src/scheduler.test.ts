@@ -14,7 +14,7 @@ import type {
   SpiritNotification,
 } from "@spiritagent/extension-sdk";
 
-import { AutomationScheduler } from "./scheduler.js";
+import { AutomationScheduler, MAX_TIMER_DELAY_MS, nextTimeScheduleDueAtMs } from "./scheduler.js";
 import { createTasks } from "./tasks.js";
 import type { TriggerRegistry } from "./triggers/index.js";
 
@@ -281,7 +281,7 @@ test("a provider change can take over scheduling after a peer adds the first tas
     results: [{ automationId: task.id, checkpoint: { cursor: 1 } }],
   });
 
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     await f.scheduler.tick(true);
     expect(f.poll).toHaveBeenCalledOnce();
@@ -417,4 +417,204 @@ test("deactivation drains an active run and suppresses notifications", async () 
   await f.scheduler.dispose();
   expect((await f.saved()).runs[0].status).toBe("failed");
   expect(f.notify).not.toHaveBeenCalled();
+});
+
+test("nextTimeScheduleDueAtMs computes exact next hourly, daily, and weekly boundaries", () => {
+  const base = new Date(2026, 5, 10, 10, 15, 30, 0).getTime(); // Wed June 10, 2026 10:15:30
+  expect(nextTimeScheduleDueAtMs({ kind: "hourly" }, base, base)).toBe(
+    new Date(2026, 5, 10, 11, 0, 0, 0).getTime(),
+  );
+  // Overdue schedule returns nowMs immediately.
+  const twoHoursAgo = base - 2 * 3_600_000;
+  expect(nextTimeScheduleDueAtMs({ kind: "hourly" }, twoHoursAgo, base)).toBe(base);
+
+  // Daily schedule later today vs tomorrow.
+  expect(nextTimeScheduleDueAtMs({ kind: "daily", hour: 18, minute: 30 }, base, base)).toBe(
+    new Date(2026, 5, 10, 18, 30, 0, 0).getTime(),
+  );
+  expect(nextTimeScheduleDueAtMs({ kind: "daily", hour: 9, minute: 0 }, base, base)).toBe(
+    new Date(2026, 5, 11, 9, 0, 0, 0).getTime(),
+  );
+
+  // Weekly schedule on Friday (5) vs earlier today (Wednesday = 3).
+  expect(
+    nextTimeScheduleDueAtMs({ kind: "weekly", weekday: 5, hour: 8, minute: 0 }, base, base),
+  ).toBe(new Date(2026, 5, 12, 8, 0, 0, 0).getTime());
+  expect(
+    nextTimeScheduleDueAtMs({ kind: "weekly", weekday: 3, hour: 9, minute: 0 }, base, base),
+  ).toBe(new Date(2026, 5, 17, 9, 0, 0, 0).getTime());
+});
+
+test("time-only schedules avoid idle 60s disk scans and reschedule on config updates", async () => {
+  const startNow = new Date(2026, 5, 10, 10, 0, 0, 0);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: startNow });
+  try {
+    const f = await fixture({ time: true });
+    await f.store.update(f.task.id, {
+      trigger: { kind: "time", schedule: { kind: "daily", hour: 22, minute: 0 } },
+    });
+    const scanSpy = vi.spyOn(f.store, "scanSchedule");
+
+    await f.scheduler.initialize();
+    await f.scheduler.tick();
+    scanSpy.mockClear();
+
+    // Advance 6 hours before the 22:00 due time — zero disk scans should occur.
+    await vi.advanceTimersByTimeAsync(6 * 3_600_000);
+    expect(scanSpy).not.toHaveBeenCalled();
+    expect(f.start).not.toHaveBeenCalled();
+
+    // Update the schedule to 16:05 (5 minutes from simulated 16:00) and refresh.
+    await f.store.update(f.task.id, {
+      trigger: { kind: "time", schedule: { kind: "daily", hour: 16, minute: 5 } },
+    });
+    await f.scheduler.refresh();
+    scanSpy.mockClear();
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(scanSpy).not.toHaveBeenCalled();
+    expect(f.start).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("long timer delays exceeding MAX_TIMER_DELAY_MS chunk safely without premature disk scans", async () => {
+  const startNow = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: startNow });
+  try {
+    const f = await fixture({ time: true });
+    await f.store.update(f.task.id, {
+      trigger: { kind: "time", schedule: { kind: "daily", hour: 22, minute: 0 } },
+    });
+    const scanSpy = vi.spyOn(f.store, "scanSchedule");
+    await f.scheduler.initialize();
+    await f.scheduler.tick();
+    scanSpy.mockClear();
+
+    // Force an internal target > MAX_TIMER_DELAY_MS away and verify intermediate wakeup does not scan.
+    const longTarget = Date.now() + MAX_TIMER_DELAY_MS + 60_000;
+    (f.scheduler as unknown as { armTimerFor(ms: number): void }).armTimerFor(longTarget);
+
+    await vi.advanceTimersByTimeAsync(MAX_TIMER_DELAY_MS);
+    expect(scanSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(scanSpy).toHaveBeenCalledOnce());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("transient scanSchedule error arms a recovery timer instead of halting the scheduler", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const f = await fixture();
+    await f.tick({ checkpoint: { cursor: 1 } });
+
+    const origScan = f.store.scanSchedule.bind(f.store);
+    const scanSpy = vi
+      .spyOn(f.store, "scanSchedule")
+      .mockRejectedValueOnce(new Error("transient disk error"))
+      .mockImplementation(origScan);
+
+    // Trigger timer callback -> scanSchedule throws once -> recovery timer must re-arm.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(scanSpy).toHaveBeenCalledTimes(1));
+
+    f.poll.mockResolvedValueOnce({
+      results: [{ automationId: f.task.id, checkpoint: { cursor: 2 } }],
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(f.poll).toHaveBeenCalledTimes(2));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("checkDue does not clobber a newer refresh schedule with stale definitions", async () => {
+  const startNow = new Date(2026, 5, 10, 10, 0, 0, 0);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: startNow });
+  try {
+    const f = await fixture();
+    await f.tick({ checkpoint: { cursor: 0 } });
+
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    f.poll.mockImplementationOnce(async () => {
+      entered.resolve();
+      await gate.promise;
+      return { results: [{ automationId: f.task.id, checkpoint: { cursor: 1 } }] };
+    });
+
+    const inFlightTick = f.scheduler.tick();
+    await entered.promise;
+
+    // While checkDue is mid-poll, switch the automation to a time schedule due in 5 minutes and refresh.
+    await f.store.update(f.task.id, {
+      trigger: { kind: "time", schedule: { kind: "daily", hour: 10, minute: 5 } },
+    });
+    await f.scheduler.refresh();
+
+    // Now finish the stale poll; it must not overwrite the 10:05 schedule with stale event polling.
+    gate.resolve();
+    await inFlightTick;
+
+    const scanSpy = vi.spyOn(f.store, "scanSchedule");
+    // Advancing 60s must NOT poll (we only have a 10:05 time schedule now).
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(scanSpy).not.toHaveBeenCalled();
+
+    // Advancing the remaining 4 minutes fires the 10:05 time schedule.
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("standby peer keeps 60s takeover timer without keepAlive across refresh()", async () => {
+  const startNow = new Date(2026, 5, 10, 10, 0, 0, 0);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: startNow });
+  try {
+    const f = await fixture({ time: true });
+    await f.store.update(f.task.id, {
+      trigger: { kind: "time", schedule: { kind: "daily", hour: 22, minute: 0 } },
+    });
+    await f.scheduler.tick();
+
+    const peerControl = new AbortController();
+    const peerRelease = vi.fn();
+    const peerKeepAlive = vi.fn(() => peerRelease);
+    const peer = new AutomationScheduler({
+      store: createHostAutomationStore(f.task.workspaceRoot),
+      background: { start: f.start, keepAlive: peerKeepAlive },
+      triggers: { list: f.list, poll: f.poll, registrationSignal: () => f.registration.signal },
+      context: { signal: peerControl.signal, locale: "en-US", log: vi.fn() },
+      changed: f.changed,
+      notify: f.notify,
+    });
+    try {
+      await peer.tick(); // fails to acquire lease -> enters standby
+      peerKeepAlive.mockClear();
+
+      // refresh() on standby peer must not acquire keepAlive or push takeover timer out to 22:00.
+      await peer.refresh();
+      expect(peerKeepAlive).not.toHaveBeenCalled();
+
+      // Release primary lease, then advance 60s — standby peer must take over promptly.
+      f.controller.abort();
+      await f.scheduler.dispose();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(peerKeepAlive).toHaveBeenCalledOnce());
+    } finally {
+      peerControl.abort();
+      await peer.dispose();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });
