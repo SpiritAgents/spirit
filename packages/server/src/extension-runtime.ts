@@ -78,13 +78,13 @@ export class DaemonExtensionRuntime {
     await this.seedPromise;
   }
 
-  /** Cleanly deactivates every active extension instance; idempotent. */
+  /** Cleanly deactivates every active extension instance and disposes the state store; idempotent. */
   async dispose(): Promise<void> {
     if (this.disposed) {
       return;
     }
     this.disposed = true;
     await this.seedPromise?.catch(() => undefined);
-    await this.manager.deactivateAll();
+    await this.manager.dispose();
   }
 }

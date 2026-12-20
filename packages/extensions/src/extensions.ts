@@ -200,7 +200,7 @@ export function createHostExtensionManager(
     await refreshWatchedApis(activatedExtensions, listed, signal);
   };
 
-  return {
+  const manager: HostExtensionManager = {
     contributionPoints: contributionPointsStore,
     refreshContributionPoints: syncContributionPoints,
     resolveApi<T>(apiId: string, range: string, host: unknown) {
@@ -360,5 +360,13 @@ export function createHostExtensionManager(
     async deactivateAll() {
       await deactivateAllExtensions(activatedExtensions);
     },
+    async dispose() {
+      try {
+        await manager.deactivateAll();
+      } finally {
+        stateStore.dispose?.();
+      }
+    },
   };
+  return manager;
 }

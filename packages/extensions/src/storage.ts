@@ -1,6 +1,15 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, watchFile } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unwatchFile,
+  watch,
+  watchFile,
+  type FSWatcher,
+} from "node:fs";
 import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic, writeJsonAtomic } from "@spiritagent/config/atomic-file";
@@ -35,6 +44,7 @@ export interface ExtensionStateStore {
     updater: (current: string | undefined) => string | undefined | Promise<string | undefined>,
   ): Promise<string | undefined>;
   hasSecret?(extensionId: string, key: string): Promise<boolean>;
+  dispose?(): void;
 }
 
 const KEYRING_SERVICE = "Spirit";
@@ -121,64 +131,247 @@ export function createKeyringExtensionStateStore(
       const value = getKeyringPassword(KEYRING_SERVICE, extensionSecretAccount(extensionId, key));
       return value !== undefined && value.length > 0;
     },
+    dispose() {
+      revisions.dispose();
+    },
   };
 }
 
-function createExtensionSecretRevisionChannel(
+const SECRET_REVISION_FILE_SUFFIX = ".secrets-revision.json";
+const SECRET_REVISION_FALLBACK_POLL_INTERVAL_MS = 2_000;
+
+export interface ExtensionSecretRevisionChannelOptions {
+  /** Test hook to override OS-native directory watching (e.g. to verify fallback polling). */
+  watchDirectory?: typeof watch;
+  fallbackPollIntervalMs?: number;
+}
+
+export function createExtensionSecretRevisionChannel(
   context: ExtensionManagementContext,
   onSecretsChanged?: (extensionId: string) => void,
+  options: ExtensionSecretRevisionChannelOptions = {},
 ) {
   const directory = resolveExtensionPaths(context).extensionStateDir;
   const origin = randomUUID();
   const latestRevisions = new Map<string, string>();
+  let disposed = false;
+  let watcher: FSWatcher | undefined;
+  let stopFallbackPoll: (() => void) | undefined;
+  let startupSyncTimer: ReturnType<typeof setTimeout> | undefined;
+
   if (onSecretsChanged) {
     mkdirSync(directory, { recursive: true });
-    let scanning = false;
-    const scan = async () => {
-      if (scanning) return;
-      scanning = true;
+    // Seed pre-existing revision files so startup catch-up only notifies for writes
+    // that arrive after this channel is created.
+    try {
+      for (const name of readdirSync(directory)) {
+        if (!name.endsWith(SECRET_REVISION_FILE_SUFFIX)) {
+          continue;
+        }
+        const revisionPath = path.join(directory, name);
+        try {
+          const revision = JSON.parse(readFileSync(revisionPath, "utf8")) as {
+            revision?: unknown;
+          };
+          if (typeof revision.revision === "string") {
+            latestRevisions.set(revisionPath, revision.revision);
+          }
+        } catch {
+          // Ignore partially written or unreadable pre-existing revision files.
+        }
+      }
+    } catch {
+      // Directory may have been removed concurrently.
+    }
+    const directoryBaseName = path.basename(directory);
+    let scanningAll = false;
+    let rescanAllRequested = false;
+    const inFlightFiles = new Set<string>();
+    const pendingFiles = new Set<string>();
+
+    const readRevisionFile = async (fileName: string): Promise<void> => {
+      if (disposed || !fileName.endsWith(SECRET_REVISION_FILE_SUFFIX)) {
+        return;
+      }
+      const baseName = path.basename(fileName);
+      if (inFlightFiles.has(baseName)) {
+        pendingFiles.add(baseName);
+        return;
+      }
+      inFlightFiles.add(baseName);
       try {
-        for (const name of await readdir(directory)) {
-          if (!name.endsWith(".secrets-revision.json")) continue;
-          const revisionPath = path.join(directory, name);
+        for (;;) {
+          if (disposed) {
+            return;
+          }
+          pendingFiles.delete(baseName);
+          const revisionPath = path.join(directory, baseName);
           try {
             const revision = JSON.parse(await readFile(revisionPath, "utf8")) as {
               origin: string;
               revision: string;
               extensionId: string;
             };
-            if (
-              revision.origin === origin ||
-              latestRevisions.get(revisionPath) === revision.revision
-            ) {
-              continue;
+            if (disposed) {
+              return;
             }
-            latestRevisions.set(revisionPath, revision.revision);
-            onSecretsChanged(revision.extensionId);
+            if (
+              revision.origin !== origin &&
+              latestRevisions.get(revisionPath) !== revision.revision
+            ) {
+              latestRevisions.set(revisionPath, revision.revision);
+              onSecretsChanged(revision.extensionId);
+            }
           } catch {
-            // A peer may replace the revision file again before this notification is read.
+            // A peer may replace or remove the revision file before this notification is read.
+          }
+          if (!pendingFiles.has(baseName) || disposed) {
+            return;
           }
         }
-      } catch {
-        // The data directory may be removed while the host is shutting down.
       } finally {
-        scanning = false;
+        inFlightFiles.delete(baseName);
       }
     };
-    watchFile(directory, { persistent: false, interval: 100 }, () => {
-      void scan();
-    });
+
+    const scanAll = async (): Promise<void> => {
+      if (disposed) {
+        return;
+      }
+      if (scanningAll) {
+        rescanAllRequested = true;
+        return;
+      }
+      scanningAll = true;
+      try {
+        for (;;) {
+          if (disposed) {
+            return;
+          }
+          rescanAllRequested = false;
+          try {
+            const names = await readdir(directory);
+            const revisionFiles = names.filter((name) =>
+              name.endsWith(SECRET_REVISION_FILE_SUFFIX),
+            );
+            await Promise.all(revisionFiles.map((name) => readRevisionFile(name)));
+          } catch {
+            // The data directory may be removed while the host is shutting down.
+          }
+          if (!rescanAllRequested || disposed) {
+            return;
+          }
+        }
+      } finally {
+        scanningAll = false;
+      }
+    };
+
+    const startFallbackPoll = () => {
+      if (disposed || stopFallbackPoll) {
+        return;
+      }
+      const interval = options.fallbackPollIntervalMs ?? SECRET_REVISION_FALLBACK_POLL_INTERVAL_MS;
+      const pollListener = () => {
+        if (!disposed) {
+          void scanAll();
+        }
+      };
+      watchFile(directory, { persistent: false, interval }, pollListener);
+      stopFallbackPoll = () => {
+        unwatchFile(directory, pollListener);
+      };
+      // Catch up immediately for writes that landed while transitioning into fallback polling.
+      void scanAll();
+    };
+
+    const watchDirectory = options.watchDirectory ?? watch;
+    try {
+      watcher = watchDirectory(directory, { persistent: false }, (_eventType, filename) => {
+        if (disposed) {
+          return;
+        }
+        const resolvedName = typeof filename === "string" ? filename : undefined;
+        if (resolvedName && resolvedName.length > 0) {
+          if (resolvedName.endsWith(SECRET_REVISION_FILE_SUFFIX)) {
+            void readRevisionFile(resolvedName);
+            return;
+          }
+          const atomicTmpMarker = `${SECRET_REVISION_FILE_SUFFIX}.`;
+          const markerIdx = resolvedName.indexOf(atomicTmpMarker);
+          if (markerIdx !== -1) {
+            void readRevisionFile(
+              resolvedName.slice(0, markerIdx + SECRET_REVISION_FILE_SUFFIX.length),
+            );
+            return;
+          }
+          if (resolvedName === directoryBaseName) {
+            void scanAll();
+          }
+          return;
+        }
+        void scanAll();
+      });
+      watcher.on("error", () => {
+        const current = watcher;
+        watcher = undefined;
+        try {
+          current?.close();
+        } catch {
+          // Ignore errors when closing a failed watcher.
+        }
+        if (!disposed && existsSync(directory)) {
+          startFallbackPoll();
+        }
+      });
+      // One-shot startup catch-up covers writes landing during macOS FSEvents async stream attach.
+      startupSyncTimer = setTimeout(() => {
+        startupSyncTimer = undefined;
+        if (!disposed) {
+          void scanAll();
+        }
+      }, 50);
+      startupSyncTimer.unref();
+    } catch {
+      startFallbackPoll();
+    }
   }
+
   return {
     async publish(extensionId: string) {
       const revisionPath = path.join(
         directory,
-        `${encodeExtensionStorageName(extensionId)}.secrets-revision.json`,
+        `${encodeExtensionStorageName(extensionId)}${SECRET_REVISION_FILE_SUFFIX}`,
       );
       await writeFileAtomic(
         revisionPath,
         JSON.stringify({ origin, revision: randomUUID(), extensionId }),
       );
+    },
+    dispose() {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      if (startupSyncTimer) {
+        clearTimeout(startupSyncTimer);
+        startupSyncTimer = undefined;
+      }
+      if (watcher) {
+        const current = watcher;
+        watcher = undefined;
+        try {
+          current.close();
+        } catch {
+          // Ignore errors when closing an already-closed watcher.
+        }
+      }
+      if (stopFallbackPoll) {
+        const stop = stopFallbackPoll;
+        stopFallbackPoll = undefined;
+        stop();
+      }
+      latestRevisions.clear();
     },
   };
 }
@@ -349,6 +542,7 @@ export function createAtomicExtensionStateStore(
     ...(store.hasSecret
       ? { hasSecret: (extensionId: string, key: string) => store.hasSecret!(extensionId, key) }
       : {}),
+    ...(store.dispose ? { dispose: () => store.dispose!() } : {}),
   };
 }
 

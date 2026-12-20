@@ -836,4 +836,6 @@ export interface HostExtensionManager {
   ): Promise<void>;
   deactivate(id: string): Promise<void>;
   deactivateAll(): Promise<void>;
+  /** Deactivates all active extensions and disposes the underlying state store (closing secret watchers). */
+  dispose(): Promise<void>;
 }
