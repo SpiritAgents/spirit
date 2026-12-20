@@ -25,6 +25,19 @@ import { normalizeMimeType } from "./web-fetch/resolve-url.js";
 const WEB_FETCH_IMAGE_CACHE_DIR = "tool-web-fetch-images";
 export const WEB_FETCH_IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const WEB_FETCH_IMAGE_CACHE_MAX_FILES = 128;
+const WEB_FETCH_IMAGE_PRUNE_CONCURRENCY = 16;
+const WEB_FETCH_IMAGE_PRUNE_MIN_INTERVAL_MS = 10_000;
+const WEB_FETCH_IMAGE_PRUNE_WRITE_BURST_THRESHOLD = 16;
+const MAX_TRACKED_IMAGE_CACHE_DIRS = 64;
+
+interface WebFetchImagePruneState {
+  inFlight: Promise<void> | undefined;
+  lastCompletedAtMs: number;
+  writesSincePrune: number;
+}
+
+const ensuredWebFetchImageDirs = new Set<string>();
+const webFetchImagePruneState = new Map<string, WebFetchImagePruneState>();
 
 export async function executeWebFetch(
   ctx: Pick<
@@ -101,17 +114,105 @@ export async function executeWebFetch(
   }
 }
 
+function rememberEnsuredImageDir(dir: string): void {
+  if (ensuredWebFetchImageDirs.size >= MAX_TRACKED_IMAGE_CACHE_DIRS) {
+    ensuredWebFetchImageDirs.clear();
+  }
+  ensuredWebFetchImageDirs.add(dir);
+}
+
+function startPersistedWebFetchedImagePrune(
+  cacheDir: string,
+  state: WebFetchImagePruneState,
+): void {
+  state.writesSincePrune = 0;
+  const run = prunePersistedWebFetchedImages(cacheDir)
+    .catch(() => {})
+    .finally(() => {
+      state.inFlight = undefined;
+      state.lastCompletedAtMs = Date.now();
+      if (state.writesSincePrune >= WEB_FETCH_IMAGE_PRUNE_WRITE_BURST_THRESHOLD) {
+        startPersistedWebFetchedImagePrune(cacheDir, state);
+      }
+    });
+  state.inFlight = run;
+}
+
+function schedulePersistedWebFetchedImagePrune(cacheDir: string): void {
+  let state = webFetchImagePruneState.get(cacheDir);
+  if (!state) {
+    if (webFetchImagePruneState.size >= MAX_TRACKED_IMAGE_CACHE_DIRS) {
+      for (const [key, entry] of webFetchImagePruneState) {
+        if (!entry.inFlight) {
+          webFetchImagePruneState.delete(key);
+        }
+      }
+    }
+    state = { inFlight: undefined, lastCompletedAtMs: 0, writesSincePrune: 0 };
+    webFetchImagePruneState.set(cacheDir, state);
+  }
+
+  state.writesSincePrune += 1;
+  if (state.inFlight) {
+    return;
+  }
+
+  const now = Date.now();
+  const intervalElapsed = now - state.lastCompletedAtMs >= WEB_FETCH_IMAGE_PRUNE_MIN_INTERVAL_MS;
+  if (!intervalElapsed && state.writesSincePrune < WEB_FETCH_IMAGE_PRUNE_WRITE_BURST_THRESHOLD) {
+    return;
+  }
+
+  startPersistedWebFetchedImagePrune(cacheDir, state);
+}
+
+async function runBounded<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  let cursor = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        await worker(items[index]!);
+      }
+    }),
+  );
+}
+
 async function persistWebFetchedImage(
   spiritDataDir: string,
   bytes: Uint8Array,
   extension: string,
 ): Promise<string> {
   const cacheDir = path.join(spiritDataDir, WEB_FETCH_IMAGE_CACHE_DIR);
-  await mkdir(cacheDir, { recursive: true });
+  if (!ensuredWebFetchImageDirs.has(cacheDir)) {
+    await mkdir(cacheDir, { recursive: true });
+    rememberEnsuredImageDir(cacheDir);
+  }
 
   const filePath = path.join(cacheDir, `${Date.now()}-${randomUUID()}${extension}`);
-  await writeFile(filePath, bytes);
-  await prunePersistedWebFetchedImages(cacheDir);
+  try {
+    await writeFile(filePath, bytes);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error;
+    }
+    ensuredWebFetchImageDirs.delete(cacheDir);
+    await mkdir(cacheDir, { recursive: true });
+    rememberEnsuredImageDir(cacheDir);
+    await writeFile(filePath, bytes);
+  }
+
+  // Prune asynchronously off the critical path so image web_fetch never blocks on directory scans.
+  schedulePersistedWebFetchedImagePrune(cacheDir);
   return filePath;
 }
 
@@ -121,33 +222,34 @@ export async function prunePersistedWebFetchedImages(cacheDir: string): Promise<
     const now = Date.now();
     const retained: Array<{ path: string; mtimeMs: number }> = [];
 
-    for (const entry of entries) {
+    await runBounded(entries, WEB_FETCH_IMAGE_PRUNE_CONCURRENCY, async (entry) => {
       const filePath = path.join(cacheDir, entry);
       try {
         const metadata = await lstat(filePath);
         if (!metadata.isFile()) {
-          continue;
+          return;
         }
 
         if (now - metadata.mtimeMs > WEB_FETCH_IMAGE_RETENTION_MS) {
           await unlink(filePath);
-          continue;
+          return;
         }
 
         retained.push({ path: filePath, mtimeMs: metadata.mtimeMs });
       } catch {
         // Cleanup failure must not affect this tool result.
       }
-    }
+    });
 
     retained.sort((left, right) => right.mtimeMs - left.mtimeMs);
-    for (const stale of retained.slice(WEB_FETCH_IMAGE_CACHE_MAX_FILES)) {
+    const excess = retained.slice(WEB_FETCH_IMAGE_CACHE_MAX_FILES);
+    await runBounded(excess, WEB_FETCH_IMAGE_PRUNE_CONCURRENCY, async (stale) => {
       try {
         await unlink(stale.path);
       } catch {
         // Cleanup failure must not affect this tool result.
       }
-    }
+    });
   } catch {
     // Cleanup failure must not affect this tool result.
   }

@@ -323,3 +323,103 @@ test("buildWebFetchOutput yields link budget to oversized content", () => {
   assert.equal(output.linksTruncated, true);
   assert.deepEqual(output.links, []);
 });
+
+test("single-DOM HTML extraction preserves navigation/footer links stripped by Readability and isolates baseUrl across calls", () => {
+  const html = `<!DOCTYPE html>
+<html>
+  <head>
+    <title>Article Title</title>
+    <base href="https://docs.example.com/v2/">
+  </head>
+  <body>
+    <header><nav><a href="nav-home">Nav Home</a></nav></header>
+    <main>
+      <article>
+        <h1>Main Heading</h1>
+        <p>${"Substantial body content for readability scoring. ".repeat(15)}<a href="api-ref">API Ref</a></p>
+      </article>
+    </main>
+    <footer><a href="https://other.example.com/legal">Legal Footer</a></footer>
+  </body>
+</html>`;
+
+  const output = JSON.parse(
+    convertFetchedPageToToolText({
+      url: "https://example.com/original",
+      finalUrl: "https://example.com/original",
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      raw: html,
+    }),
+  ) as { extraction: string; content: string; links: Array<{ text: string; url: string }> };
+
+  assert.equal(output.extraction, "readability");
+  assert.deepEqual(output.links, collectLinksFromHtml(html, "https://example.com/original"));
+  assert.ok(output.links.some((link) => link.url === "https://docs.example.com/v2/nav-home"));
+  assert.ok(output.links.some((link) => link.url === "https://docs.example.com/v2/api-ref"));
+  assert.ok(output.links.some((link) => link.url === "https://other.example.com/legal"));
+
+  // Subsequent call with a different baseUrl must not reuse the previous baseUrl in the shared TurndownService.
+  const second = JSON.parse(
+    convertFetchedPageToToolText({
+      url: "https://second.example.org/app/",
+      finalUrl: "https://second.example.org/app/",
+      status: 200,
+      contentType: "text/html",
+      raw: `<html><body><p><a href="page2">Page 2</a></p></body></html>`,
+    }),
+  ) as { content: string; links: Array<{ text: string; url: string }> };
+  assert.match(second.content, /\[Page 2\]\(https:\/\/second\.example\.org\/app\/page2\)/u);
+  assert.deepEqual(second.links, [{ text: "Page 2", url: "https://second.example.org/app/page2" }]);
+});
+
+test("buildWebFetchOutput incremental link budget accounts for linksTruncated true-to-false byte delta", () => {
+  const links = [
+    { text: "One", url: "https://example.com/1" },
+    { text: "Two", url: "https://example.com/2" },
+  ];
+  const basePayload = buildWebFetchOutput({
+    url: "https://example.com",
+    finalUrl: "https://example.com",
+    status: 200,
+    contentType: "text/markdown",
+    extracted: {
+      markdown: "# Body",
+      excerpt: "Drop me under tight budget",
+      extraction: "passthrough",
+    },
+    links,
+    maxOutputBytes: 10_000,
+  });
+  // Compute exact size when excerpt is dropped and all 2 links fit with linksTruncated:false.
+  const withoutExcerpt = buildWebFetchOutput({
+    url: "https://example.com",
+    finalUrl: "https://example.com",
+    status: 200,
+    contentType: "text/markdown",
+    extracted: { markdown: "# Body", extraction: "passthrough" },
+    links,
+    maxOutputBytes: 10_000,
+  });
+  const exactFullBytes = Buffer.byteLength(withoutExcerpt, "utf8");
+  assert.ok(Buffer.byteLength(basePayload, "utf8") > exactFullBytes);
+
+  // One byte below exactFullBytes forces tight path and must truncate the 2nd link (never overflow!).
+  const oneShort = buildWebFetchOutput({
+    url: "https://example.com",
+    finalUrl: "https://example.com",
+    status: 200,
+    contentType: "text/markdown",
+    extracted: {
+      markdown: "# Body",
+      excerpt: "Drop me under tight budget",
+      extraction: "passthrough",
+    },
+    links,
+    maxOutputBytes: exactFullBytes - 1,
+  });
+  assert.ok(Buffer.byteLength(oneShort, "utf8") <= exactFullBytes - 1);
+  const parsed = JSON.parse(oneShort) as { links: unknown[]; linksTruncated?: boolean };
+  assert.equal(parsed.links.length, 1);
+  assert.equal(parsed.linksTruncated, true);
+});

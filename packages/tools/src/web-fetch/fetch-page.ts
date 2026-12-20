@@ -1,7 +1,7 @@
 import {
   collectLinksFromHtml,
   collectLinksFromMarkdown,
-  extractWebContent,
+  extractWebContentWithHtmlLinks,
 } from "./extract-markdown.js";
 import { buildWebFetchOutput } from "./format-output.js";
 import { looksLikeHtml, normalizeMimeType } from "./resolve-url.js";
@@ -20,7 +20,14 @@ function mergeLinks(
 ): Array<{ text: string; url: string }> {
   const merged: Array<{ text: string; url: string }> = [];
   const seen = new Set<string>();
-  for (const link of [...primary, ...secondary]) {
+  for (const link of primary) {
+    if (seen.has(link.url)) {
+      continue;
+    }
+    seen.add(link.url);
+    merged.push(link);
+  }
+  for (const link of secondary) {
     if (seen.has(link.url)) {
       continue;
     }
@@ -31,11 +38,17 @@ function mergeLinks(
 }
 
 export function convertFetchedPageToToolText(page: FetchedWebPage): string {
-  const extracted = extractWebContent(page.raw, page.contentType, page.finalUrl);
+  const { extracted, htmlLinks } = extractWebContentWithHtmlLinks(
+    page.raw,
+    page.contentType,
+    page.finalUrl,
+  );
   const mime = normalizeMimeType(page.contentType);
 
   let links = collectLinksFromMarkdown(extracted.markdown, page.finalUrl);
-  if (mime.includes("html") || looksLikeHtml(page.raw)) {
+  if (htmlLinks !== undefined) {
+    links = mergeLinks(htmlLinks, links);
+  } else if (mime.includes("html") || looksLikeHtml(page.raw)) {
     links = mergeLinks(collectLinksFromHtml(page.raw, page.finalUrl), links);
   }
 

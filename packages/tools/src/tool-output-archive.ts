@@ -36,6 +36,16 @@ function buildToolOutputArchiveBody(
   ].join("\n");
 }
 
+const ensuredArchiveDirs = new Set<string>();
+const MAX_ENSURED_ARCHIVE_DIRS = 256;
+
+function rememberEnsuredArchiveDir(dir: string): void {
+  if (ensuredArchiveDirs.size >= MAX_ENSURED_ARCHIVE_DIRS) {
+    ensuredArchiveDirs.clear();
+  }
+  ensuredArchiveDirs.add(dir);
+}
+
 export async function persistToolOutputArchive(
   spiritDataDir: string,
   input: PersistToolOutputArchiveInput,
@@ -44,11 +54,25 @@ export async function persistToolOutputArchive(
     spiritDataDir,
     sanitizeSessionIdForFilename(input.sessionId),
   );
-  await mkdir(archivesDir, { recursive: true });
-
   const fileName = buildToolOutputArchiveFileName(input.toolCallId, input.messageIndex);
   const filePath = path.join(archivesDir, fileName);
-  const archivedAtUnixMs = Date.now();
-  await writeFile(filePath, buildToolOutputArchiveBody(input, archivedAtUnixMs), "utf8");
+  const body = buildToolOutputArchiveBody(input, Date.now());
+
+  if (!ensuredArchiveDirs.has(archivesDir)) {
+    await mkdir(archivesDir, { recursive: true });
+    rememberEnsuredArchiveDir(archivesDir);
+  }
+
+  try {
+    await writeFile(filePath, body, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error;
+    }
+    ensuredArchiveDirs.delete(archivesDir);
+    await mkdir(archivesDir, { recursive: true });
+    rememberEnsuredArchiveDir(archivesDir);
+    await writeFile(filePath, body, "utf8");
+  }
   return filePath;
 }
