@@ -370,6 +370,89 @@ describe("session task lifecycle", () => {
     await rejected;
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("delivers frozen immutable snapshots to callbacks and isolates returned task records", async () => {
+    const store = new MemoryBackgroundTaskStore();
+    const observedOutputs: Array<{
+      record: import("../background-tasks.js").BackgroundTaskRecord;
+      chunk: string;
+    }> = [];
+    const observedChanges: Array<import("../background-tasks.js").BackgroundTaskRecord> = [];
+    const manager = new SessionTaskManager({
+      ownerSessionId: "test",
+      store,
+      onOutput: (record, chunk) => observedOutputs.push({ record, chunk }),
+      onChanged: (record) => observedChanges.push(record),
+      onError: vi.fn(),
+    });
+    const scope = { runtimeId: "main" };
+    const id = await manager.launch(
+      {
+        runtimeId: "main",
+        toolCallId: "call_immut",
+        kind: "execute",
+        input: "echo hi",
+        argumentsJson: "{}",
+      },
+      async (context) => {
+        await context.writeOutput("chunk-1\n");
+        await context.update({ model: "demo::model" }, "blocked");
+        await context.writeOutput("chunk-2\n");
+        await waitForTaskDelay(2, context.signal);
+        return { output: createToolExecutionTextOutput("done"), exitCode: 0 };
+      },
+    );
+
+    const initial = manager.initialResult(id, scope, { delay: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    const bg = await initial;
+    expect(bg.kind).toBe("background");
+
+    // Callback records are frozen snapshots and historical snapshots do not drift across updates.
+    expect(observedOutputs.length).toBeGreaterThanOrEqual(2);
+    const firstOutputRecord = observedOutputs[0]!.record;
+    const secondOutputRecord = observedOutputs[1]!.record;
+    expect(Object.isFrozen(firstOutputRecord)).toBe(true);
+    expect(Object.isFrozen(firstOutputRecord.owner)).toBe(true);
+    expect(() => {
+      (firstOutputRecord as { status: string }).status = "failed";
+    }).toThrow(TypeError);
+    expect(() => {
+      firstOutputRecord.owner.pid = -1;
+    }).toThrow(TypeError);
+    expect(firstOutputRecord.status).toBe("running");
+    expect(secondOutputRecord.status).toBe("blocked");
+    expect(secondOutputRecord.model).toBe("demo::model");
+    expect(observedChanges.every((record) => Object.isFrozen(record))).toBe(true);
+
+    // Returned records from query methods are isolated from internal manager state.
+    const queried = manager.record(id, scope);
+    queried.status = "failed";
+    queried.owner.pid = 999_999;
+    expect(manager.record(id, scope).status).toBe("blocked");
+    expect(manager.record(id, scope).owner.pid).not.toBe(999_999);
+
+    const allRecords = manager.records();
+    allRecords[0]!.status = "stopped";
+    allRecords[0]!.owner.pid = 888_888;
+    expect(manager.record(id, scope).status).toBe("blocked");
+
+    expect(manager.hasPendingNotifications(scope)).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(manager.hasPendingNotifications(scope)).toBe(true);
+    expect(manager.hasPendingNotifications({ runtimeId: "other" })).toBe(false);
+
+    const pending = manager.pendingNotifications(scope);
+    expect(pending).toHaveLength(1);
+    pending[0]!.notificationDelivered = true;
+    pending[0]!.owner.pid = 777_777;
+    expect(manager.hasPendingNotifications(scope)).toBe(true);
+    expect(manager.pendingNotifications(scope)[0]!.notificationDelivered).toBeUndefined();
+
+    await manager.markNotified(id, scope);
+    expect(manager.hasPendingNotifications(scope)).toBe(false);
+    expect(manager.pendingNotifications(scope)).toEqual([]);
+  });
 });
 
 function executeCall(

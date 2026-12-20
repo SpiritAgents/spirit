@@ -60,6 +60,7 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
   takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
   ): readonly NestedAgentsNotification[] | undefined;
+  notifyStateChange?: () => void;
 }
 
 function hasOutstandingToolTurnWork<Config, State, ToolRequest>(
@@ -162,6 +163,7 @@ export function startBackgroundToolExecutionAsync<Config, State, ToolRequest>(
     if (runtime.pendingBackgroundToolExecution === pending) {
       pending.output = output;
       pending.failed = failed;
+      runtime.notifyStateChange?.();
     }
   });
 }
@@ -273,12 +275,14 @@ export function startManualBackgroundToolExecution<Config, State, ToolRequest>(
       if (runtime.pendingBackgroundToolExecution === pending) {
         pending.output = output;
         pending.failed = output.execution?.failed === true;
+        runtime.notifyStateChange?.();
       }
     })
     .catch((error: unknown) => {
       if (runtime.pendingBackgroundToolExecution === pending) {
         pending.output = createToolExecutionTextOutput(`[tool error] ${renderError(error)}`);
         pending.failed = true;
+        runtime.notifyStateChange?.();
       }
     });
 

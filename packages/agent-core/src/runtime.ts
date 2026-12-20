@@ -84,6 +84,7 @@ import {
   currentAuxKind as currentAuxKindInternal,
   currentAuxText as currentAuxTextInternal,
   handleStreamStallTimeout as handleStreamStallTimeoutInternal,
+  hasPendingRawEvents,
   pollPendingStreamingRound as pollPendingStreamingRoundInternal,
   startStreamingRound as startStreamingRoundInternal,
 } from "./runtime/streaming.js";
@@ -184,6 +185,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private childSessionsStore: RuntimeSubagentSessionArchiveEntry[];
   /** pendingToolCallContinuation is already cleared during a synchronous await of performToolExecution, so these are counted separately */
   private inFlightSynchronousToolExecutionsStore = 0;
+  /** Tracks async continuePendingApproval continuations so isBusy() stays true across internal awaits and abort() can clear them cleanly. */
+  private readonly inFlightApprovalContinuations = new Set<object>();
   private completedTurnResultStore: RuntimeTurnResult<State, ToolRequest> | undefined;
   private completedManualHistoryCompactionResultStore:
     | RuntimeManualHistoryCompactionResult
@@ -198,6 +201,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private foregroundAbortController = new AbortController();
   private readonly managedSessionTaskCalls = new WeakMap<object, ManagedCall>();
   private shuttingDown = false;
+  private stateChangeVersionStore = 0;
+  private readonly stateChangeWaiters = new Set<() => void>();
+  private approvalContinuationContextStore:
+    | ApprovalContinuationRuntime<Config, State, ToolRequest>
+    | undefined;
+  private turnMachineContextStore: TurnMachineRuntime<Config, State, ToolRequest> | undefined;
+  private backgroundToolsContextStore:
+    | BackgroundToolsRuntime<Config, State, ToolRequest>
+    | undefined;
+  private streamingContextStore: StreamingRuntime<Config, State, ToolRequest> | undefined;
+  private compactionContextStore: CompactionRuntime<Config, State, ToolRequest> | undefined;
+  private manualToolsContextStore: ManualToolsRuntime<Config, State, ToolRequest> | undefined;
+  private contextRuntimeStore: ContextRuntime<Config, State, ToolRequest> | undefined;
+  private toolExecutionContextStore: ToolExecutionRuntime<Config, State, ToolRequest> | undefined;
 
   constructor(
     options: AgentRuntimeOptions<Config, State, ToolRequest>,
@@ -434,6 +451,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private settleAllCodeModeWaiters(): void {
     this.approvals.clearCodeModeApprovals("Tool call aborted.");
     this.approvals.clearCodeModeQuestions();
+    this.notifyStateChange();
   }
 
   private async appendToolResultMessageWithOutputTruncation(
@@ -807,6 +825,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   isBusy(): boolean {
     return (
       this.inFlightSynchronousToolExecutionsStore > 0 ||
+      this.inFlightApprovalContinuations.size > 0 ||
       this.streaming.pendingRound !== undefined ||
       this.pendingToolAgentRound !== undefined ||
       this.pendingToolCallContinuation !== undefined ||
@@ -829,14 +848,19 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
     this.options.toolExecutor.abortRunningShell?.();
     if (this.options.backgroundTasks) {
+      const answeredToolCallIds = new Set<string>();
       for (const message of this.historyStore) {
-        if (message.role !== "assistant") continue;
-        for (const call of message.toolCalls ?? []) {
-          if (
-            !this.historyStore.some(
-              (result) => result.role === "tool" && result.toolCallId === call.id,
-            )
-          ) {
+        if (message.role === "tool" && message.toolCallId !== undefined) {
+          answeredToolCallIds.add(message.toolCallId);
+        }
+      }
+      const originalLength = this.historyStore.length;
+      for (let index = 0; index < originalLength; index += 1) {
+        const message = this.historyStore[index]!;
+        if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+        for (const call of message.toolCalls) {
+          if (!answeredToolCallIds.has(call.id)) {
+            answeredToolCallIds.add(call.id);
             this.historyStore.push({
               role: "tool",
               toolCallId: call.id,
@@ -877,6 +901,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.backgroundTools.statusText = undefined;
     this.clearPendingStreamingState();
     this.clearPendingNonStreamingState();
+    this.notifyStateChange();
   }
 
   hasPendingManualApproval(): boolean {
@@ -910,6 +935,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.childSessionsStore = [];
     this.options.nestedAgentsTracker?.resetForCompaction();
     this.restoreLastUserInput();
+    this.notifyStateChange();
   }
 
   replaceFromArchive(archive: ChatArchive): void {
@@ -949,6 +975,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }));
     this.options.nestedAgentsTracker?.restoreState(archive.nestedAgentsSeen ?? {});
     this.restoreLastUserInput();
+    this.notifyStateChange();
   }
 
   private mergeRetainedTaskMessages(history: LlmMessage[]): LlmMessage[] {
@@ -1283,7 +1310,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   hasPendingBackgroundTaskNotifications(): boolean {
     const tasks = this.options.backgroundTasks;
-    return Boolean(tasks && tasks.manager.pendingNotifications(tasks.scope).length > 0);
+    return Boolean(tasks && tasks.manager.hasPendingNotifications(tasks.scope));
   }
 
   async resumeBackgroundTaskNotifications(): Promise<boolean> {
@@ -1315,9 +1342,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
         !this.isBusy() &&
         !this.completedTurnResultStore &&
         !hasUnansweredAssistantToolCalls(this.historyStore) &&
-        this.options.backgroundTasks.manager.pendingNotifications(
+        this.options.backgroundTasks.manager.hasPendingNotifications(
           this.options.backgroundTasks.scope,
-        ).length > 0
+        )
       ) {
         await this.resumeBackgroundTaskNotifications();
       }
@@ -1342,9 +1369,24 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.approvals.pendingManualApproval &&
       (requestId === undefined || this.approvals.pendingManualApproval.requestId === requestId)
     ) {
-      const result = await this.continuePendingManualToolApproval(decision, requestId);
-      if (result.kind === "completed") this.backgroundTools.completedManualResult = result;
-      return;
+      // Only guard `allow` so `guidance` can call startUserTurn() (which requires !isBusy()) and `deny` stays idle.
+      const manualToken = decision.kind === "allow" ? {} : undefined;
+      if (manualToken) {
+        this.inFlightApprovalContinuations.add(manualToken);
+      }
+      try {
+        const result = await this.continuePendingManualToolApproval(decision, requestId);
+        if (result.kind === "completed") {
+          this.backgroundTools.completedManualResult = result;
+          this.notifyStateChange();
+        }
+        return;
+      } finally {
+        if (manualToken) {
+          this.inFlightApprovalContinuations.delete(manualToken);
+          this.notifyStateChange();
+        }
+      }
     }
     const pending = this.approvals.pendingApproval;
     if (!pending || (requestId !== undefined && pending.requestId !== requestId)) {
@@ -1355,38 +1397,45 @@ export class AgentRuntime<Config, State, ToolRequest> {
       );
     }
 
-    this.approvals.pendingApproval = undefined;
-    this.emitEvent({
-      kind: "approval-resolved",
-      toolCallId: pending.toolCallId,
-      toolName: pending.toolName,
-      request: pending.request,
-      decisionKind: decision.kind,
-      ...(pending.source === "code-mode" ? { codeModeInner: true } : {}),
-    });
+    const continuationToken = {};
+    this.inFlightApprovalContinuations.add(continuationToken);
+    try {
+      this.approvals.pendingApproval = undefined;
+      this.emitEvent({
+        kind: "approval-resolved",
+        toolCallId: pending.toolCallId,
+        toolName: pending.toolName,
+        request: pending.request,
+        decisionKind: decision.kind,
+        ...(pending.source === "code-mode" ? { codeModeInner: true } : {}),
+      });
 
-    if (pending.source === "code-mode") {
-      await this.continueCodeModePendingApproval(pending, decision);
-      return;
+      if (pending.source === "code-mode") {
+        await this.continueCodeModePendingApproval(pending, decision);
+        return;
+      }
+
+      this.completedTurnResultStore = undefined;
+
+      if (pending.source === "early-stream") {
+        pending.resolveEarlyDecision?.(decision);
+      }
+      // Always promote queued early/code-mode approvals once the single slot opens.
+      this.pumpApprovalQueues();
+      if (pending.source === "early-stream") {
+        return;
+      }
+
+      if (decision.kind === "allow") {
+        await this.continueAllowedFormalApproval(pending, decision);
+        return;
+      }
+
+      await this.continueRejectedFormalApproval(pending, decision);
+    } finally {
+      this.inFlightApprovalContinuations.delete(continuationToken);
+      this.notifyStateChange();
     }
-
-    this.completedTurnResultStore = undefined;
-
-    if (pending.source === "early-stream") {
-      pending.resolveEarlyDecision?.(decision);
-    }
-    // Always promote queued early/code-mode approvals once the single slot opens.
-    this.pumpApprovalQueues();
-    if (pending.source === "early-stream") {
-      return;
-    }
-
-    if (decision.kind === "allow") {
-      await this.continueAllowedFormalApproval(pending, decision);
-      return;
-    }
-
-    await this.continueRejectedFormalApproval(pending, decision);
   }
 
   private pumpApprovalQueues(): void {
@@ -1395,6 +1444,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       resolveTurnToolState: (turn, fallback) => this.resolveTurnToolState(turn, fallback),
     });
     this.promoteNextCodeModeApproval();
+    this.notifyStateChange();
   }
 
   private async continueCodeModePendingApproval(
@@ -1435,7 +1485,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
     State,
     ToolRequest
   > {
-    return AgentRuntime.buildApprovalContinuationContext(this);
+    return (this.approvalContinuationContextStore ??=
+      AgentRuntime.buildApprovalContinuationContext(this));
   }
 
   private static buildApprovalContinuationContext<Config, State, ToolRequest>(
@@ -1495,6 +1546,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.approvals.pendingQuestions = undefined;
     pending.resolveCodeModeQuestions(result);
     this.promoteNextCodeModeQuestions();
+    this.notifyStateChange();
   }
 
   async executeManualToolCommand(
@@ -1536,7 +1588,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private createTurnMachineContext(): TurnMachineRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildTurnMachineContext(this);
+    return (this.turnMachineContextStore ??= AgentRuntime.buildTurnMachineContext(this));
   }
 
   private static buildTurnMachineContext<Config, State, ToolRequest>(
@@ -1567,6 +1619,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set pendingToolAgentRound(value) {
         runtime.pendingToolAgentRound = value;
+        runtime.notifyStateChange();
       },
       appendTrace: (trace, turn) => runtime.appendTrace(trace, turn),
       clearStreamingUiState: () => runtime.clearStreamingUiState(),
@@ -1593,11 +1646,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
       compactHistoryImmediate: () => runtime.compactHistoryImmediate(),
       isBusy: () => runtime.isBusy(),
       poll: () => runtime.poll(),
+      notifyStateChange: () => runtime.notifyStateChange(),
+      stateChangeVersion: () => runtime.stateChangeVersionStore,
+      waitForStateChange: (observedVersion) => runtime.waitForStateChange(observedVersion),
     };
   }
 
   private createBackgroundToolsContext(): BackgroundToolsRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildBackgroundToolsContext(this);
+    return (this.backgroundToolsContextStore ??= AgentRuntime.buildBackgroundToolsContext(this));
   }
 
   private static buildBackgroundToolsContext<Config, State, ToolRequest>(
@@ -1624,6 +1680,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set pendingBackgroundToolExecution(value) {
         runtime.backgroundTools.pendingExecution = value;
+        runtime.notifyStateChange();
       },
       get deferredBackgroundToolExecutions() {
         return runtime.backgroundTools.deferredExecutions;
@@ -1636,6 +1693,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set completedManualToolCommandResultStore(value) {
         runtime.backgroundTools.completedManualResult = value;
+        runtime.notifyStateChange();
       },
       emitEvent: (event) => runtime.emitEvent(event),
       recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
@@ -1650,11 +1708,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
       resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
       takeCodeModeNestedAgentsNotifications: (toolCallId) =>
         runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+      notifyStateChange: () => runtime.notifyStateChange(),
     };
   }
 
   private createStreamingContext(): StreamingRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildStreamingContext(this);
+    return (this.streamingContextStore ??= AgentRuntime.buildStreamingContext(this));
   }
 
   private static buildStreamingContext<Config, State, ToolRequest>(
@@ -1681,24 +1740,28 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set pendingStreamingRound(value) {
         runtime.streaming.pendingRound = value;
+        runtime.notifyStateChange();
       },
       get pendingToolAgentRound() {
         return runtime.pendingToolAgentRound;
       },
       set pendingToolAgentRound(value) {
         runtime.pendingToolAgentRound = value;
+        runtime.notifyStateChange();
       },
       get pendingBackgroundToolExecution() {
         return runtime.backgroundTools.pendingExecution;
       },
       set pendingBackgroundToolExecution(value) {
         runtime.backgroundTools.pendingExecution = value;
+        runtime.notifyStateChange();
       },
       get pendingHistoryCompaction() {
         return runtime.pendingHistoryCompaction;
       },
       set pendingHistoryCompaction(value) {
         runtime.pendingHistoryCompaction = value;
+        runtime.notifyStateChange();
       },
       get pendingBackgroundToolStatusStore() {
         return runtime.backgroundTools.statusText;
@@ -1765,11 +1828,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ),
       performToolExecution: (request, toolName, toolCallId) =>
         runtime.performToolExecution(request, toolName, toolCallId),
+      notifyStateChange: () => runtime.notifyStateChange(),
     };
   }
 
   private createCompactionContext(): CompactionRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildCompactionContext(this);
+    return (this.compactionContextStore ??= AgentRuntime.buildCompactionContext(this));
   }
 
   private static buildCompactionContext<Config, State, ToolRequest>(
@@ -1796,12 +1860,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set pendingHistoryCompaction(value) {
         runtime.pendingHistoryCompaction = value;
+        runtime.notifyStateChange();
       },
       get completedManualHistoryCompactionResultStore() {
         return runtime.completedManualHistoryCompactionResultStore;
       },
       set completedManualHistoryCompactionResultStore(value) {
         runtime.completedManualHistoryCompactionResultStore = value;
+        runtime.notifyStateChange();
       },
       emitEvent: (event) => runtime.emitEvent(event),
       completeTurn: (result) => runtime.completeTurn(result),
@@ -1813,13 +1879,16 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.takeCompletedManualHistoryCompactionResult(),
       isBusy: () => runtime.isBusy(),
       poll: () => runtime.poll(),
+      notifyStateChange: () => runtime.notifyStateChange(),
+      stateChangeVersion: () => runtime.stateChangeVersionStore,
+      waitForStateChange: (observedVersion) => runtime.waitForStateChange(observedVersion),
       syncSessionTranscriptFromHistory: (history) =>
         runtime.syncSessionTranscriptFromHistory(history),
     };
   }
 
   private createManualToolsContext(): ManualToolsRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildManualToolsContext(this);
+    return (this.manualToolsContextStore ??= AgentRuntime.buildManualToolsContext(this));
   }
 
   private static buildManualToolsContext<Config, State, ToolRequest>(
@@ -1834,12 +1903,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       set pendingManualApproval(value) {
         runtime.approvals.pendingManualApproval = value;
+        runtime.notifyStateChange();
       },
       get completedManualToolCommandResultStore() {
         return runtime.backgroundTools.completedManualResult;
       },
       set completedManualToolCommandResultStore(value) {
         runtime.backgroundTools.completedManualResult = value;
+        runtime.notifyStateChange();
       },
       emitEvent: (event) => runtime.emitEvent(event),
       isBusy: () => runtime.isBusy(),
@@ -1852,11 +1923,13 @@ export class AgentRuntime<Config, State, ToolRequest> {
       takeCompletedManualToolCommandResult: () => runtime.takeCompletedManualToolCommandResult(),
       waitForCompletedTurnResult: () => runtime.waitForCompletedTurnResult(),
       poll: () => runtime.poll(),
+      stateChangeVersion: () => runtime.stateChangeVersionStore,
+      waitForStateChange: (observedVersion) => runtime.waitForStateChange(observedVersion),
     };
   }
 
   private createContextRuntime(): ContextRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildContextRuntime(this);
+    return (this.contextRuntimeStore ??= AgentRuntime.buildContextRuntime(this));
   }
 
   private static buildContextRuntime<Config, State, ToolRequest>(
@@ -1886,7 +1959,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private createToolExecutionContext(): ToolExecutionRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildToolExecutionContext(this);
+    return (this.toolExecutionContextStore ??= AgentRuntime.buildToolExecutionContext(this));
   }
 
   private static buildToolExecutionContext<Config, State, ToolRequest>(
@@ -1952,6 +2025,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
       ...(input.earlyToolExecutions ? { earlyToolExecutions: input.earlyToolExecutions } : {}),
     };
+    this.notifyStateChange();
   }
 
   private startBackgroundToolExecutionAsync(
@@ -2027,6 +2101,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.pendingUserTurnStore = undefined;
     }
     this.completedTurnResultStore = result;
+    this.notifyStateChange();
     void this.syncSessionTranscriptFromHistory();
   }
 
@@ -2069,6 +2144,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       toolExecutions: [],
       compactions: [],
     };
+    this.notifyStateChange();
   }
 
   private async prepareMcpPromptTurn(
@@ -2173,10 +2249,74 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   private emitEvent(event: RuntimeEvent<ToolRequest>): void {
     this.eventQueueStore.push(event);
+    this.notifyStateChange();
     this.options.onEvent?.(event);
   }
 
+  private notifyStateChange(): void {
+    this.stateChangeVersionStore += 1;
+    if (this.stateChangeWaiters.size === 0) {
+      return;
+    }
+    const waiters = [...this.stateChangeWaiters];
+    this.stateChangeWaiters.clear();
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }
+
+  private hasImmediatePollWork(): boolean {
+    const streaming = this.streaming.pendingRound;
+    if (streaming) {
+      if (hasPendingRawEvents(streaming)) {
+        return true;
+      }
+      if (
+        !streaming.completionHandled &&
+        streaming.completion !== undefined &&
+        streaming.streamConsumerFinished
+      ) {
+        return true;
+      }
+    }
+    if (this.pendingToolCallContinuation !== undefined) {
+      return true;
+    }
+    const round = this.pendingToolAgentRound;
+    if (round && !round.completionHandled && round.completion !== undefined) {
+      return true;
+    }
+    const compaction = this.pendingHistoryCompaction;
+    if (compaction && (compaction.result !== undefined || compaction.failure !== undefined)) {
+      return true;
+    }
+    const background = this.backgroundTools.pendingExecution;
+    if (
+      !streaming &&
+      background &&
+      background.output !== undefined &&
+      background.failed !== undefined
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  private waitForStateChange(observedVersion: number): Promise<void> {
+    if (
+      this.stateChangeVersionStore !== observedVersion ||
+      this.hasImmediatePollWork() ||
+      !this.isBusy()
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.stateChangeWaiters.add(resolve);
+    });
+  }
+
   private clearPendingNonStreamingState(): void {
+    this.inFlightApprovalContinuations.clear();
     this.pendingToolAgentRound = undefined;
     this.pendingToolCallContinuation = undefined;
     this.backgroundTools.clearAll();
@@ -2186,6 +2326,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.approvals.pendingQuestions = undefined;
     this.completedTurnResultStore = undefined;
     this.completedManualHistoryCompactionResultStore = undefined;
+    this.notifyStateChange();
   }
 
   private currentAuxKind(): AssistantAuxKind | undefined {
@@ -2255,6 +2396,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       );
     } finally {
       this.inFlightSynchronousToolExecutionsStore -= 1;
+      this.notifyStateChange();
     }
   }
 

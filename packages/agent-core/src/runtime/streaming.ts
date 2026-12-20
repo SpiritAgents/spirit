@@ -83,6 +83,13 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
     toolName: string,
     toolCallId?: string,
   ): Promise<ToolExecutionResult>;
+  notifyStateChange?: () => void;
+}
+
+export function hasPendingRawEvents<State, ToolRequest>(
+  pending: PendingStreamingRound<State, ToolRequest>,
+): boolean {
+  return pending.rawEvents.length > 0;
 }
 
 export function handleStreamStallTimeout<Config, State, ToolRequest>(
@@ -200,6 +207,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
             void started.completion
               .then((completion) => {
                 pending.completion = completion;
+                runtime.notifyStateChange?.();
               })
               .catch((error: unknown) => {
                 pending.completion = {
@@ -207,6 +215,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
                   error: renderError(error),
                   requestTrace: [],
                 };
+                runtime.notifyStateChange?.();
               });
           })
           .catch((error: unknown) => {
@@ -220,6 +229,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
               requestTrace: [],
             };
             pending.streamConsumerFinished = true;
+            runtime.notifyStateChange?.();
           });
         return;
       }
@@ -245,6 +255,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
             }
             pending.rawEvents.push({ kind: "done" });
           }
+          runtime.notifyStateChange?.();
         })
         .catch((error: unknown) => {
           pending.completion = {
@@ -253,6 +264,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
             requestTrace: [],
           };
           pending.streamConsumerFinished = true;
+          runtime.notifyStateChange?.();
         });
     },
   );
@@ -409,21 +421,24 @@ export function clearPendingStreamingState<Config, State, ToolRequest>(
 }
 
 export async function consumeStreamEvents<Config, State, ToolRequest>(
-  _runtime: StreamingRuntime<Config, State, ToolRequest>,
+  runtime: StreamingRuntime<Config, State, ToolRequest>,
   pending: PendingStreamingRound<State, ToolRequest>,
   eventStream: AsyncIterable<LlmStreamEvent>,
 ): Promise<void> {
   try {
     for await (const event of eventStream) {
       pending.rawEvents.push(event);
+      runtime.notifyStateChange?.();
     }
   } catch (error) {
     pending.rawEvents.push({
       kind: "error",
       error: renderError(error),
     });
+    runtime.notifyStateChange?.();
   } finally {
     pending.streamConsumerFinished = true;
+    runtime.notifyStateChange?.();
   }
 }
 
