@@ -63,18 +63,19 @@ export function isWorkspaceMcpTrustedSync(options: {
   spiritDataDir: string;
   workspaceRoot: string;
   rawText: string;
+  contentHash?: string;
 }): boolean {
   const workspaceRoot = options.workspaceRoot.trim();
   if (!workspaceRoot) {
     return false;
   }
-  const contentHash = computeWorkspaceMcpContentHash(options.rawText);
+  const contentHash = options.contentHash ?? computeWorkspaceMcpContentHash(options.rawText);
   const permanent = findPermanentWorkspaceCapabilityTrustSync(
     options.spiritDataDir,
     "mcp",
     workspaceRoot,
   );
-  if (permanent && permanent.contentHash === contentHash) {
+  if (permanent?.contentHash === contentHash) {
     return true;
   }
   return hasSessionCapabilityAllow("mcp", workspaceRoot, contentHash);
@@ -165,6 +166,7 @@ export async function syncWorkspaceMcpTrustAfterHostEdit(options: {
 }
 
 export function readWorkspaceMcpRawText(workspaceRoot: string): string | undefined {
+  // Always read directly from disk: callers use this for post-approval TOCTOU hash verification.
   const filePath = mcpWorkspaceConfigPath(workspaceRoot);
   try {
     return readFileSync(filePath, "utf8");

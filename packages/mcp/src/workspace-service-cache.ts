@@ -29,7 +29,10 @@ export class WorkspaceMcpServiceCache {
     const resolvedRoot = path.resolve(workspaceRoot);
     const enableMcpApps = options?.enableMcpApps === true;
     const includeWorkspace = options?.includeWorkspace !== false;
-    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}|${includeWorkspace ? "ws" : "no-ws"}\0${options?.trust?.sessionId ?? ""}`;
+    // When workspace config is excluded, session-scoped workspace trust can never apply, so
+    // background sessions safely share the `no-ws` service instead of duplicating MCP servers.
+    const effectiveTrust = includeWorkspace ? options?.trust : undefined;
+    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}|${includeWorkspace ? "ws" : "no-ws"}\0${effectiveTrust?.sessionId ?? ""}`;
     let service = this.cache.get(key);
     if (!service) {
       service = createHostMcpService(
@@ -41,7 +44,7 @@ export class WorkspaceMcpServiceCache {
           ...(this.extensionTransports ? { extensionTransports: this.extensionTransports } : {}),
           enableMcpApps,
         },
-        options?.trust,
+        effectiveTrust,
       );
       this.cache.set(key, service);
     }
