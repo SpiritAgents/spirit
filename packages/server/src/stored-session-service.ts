@@ -142,6 +142,7 @@ export async function executeStoredSessionCommand(
       if (isRecord(params["clientState"])) {
         store.updateSession(sessionId, { clientState: params["clientState"] });
       }
+      sessions.onStoredSessionUpdated(sessionId);
       return listItem(spiritDataDir, store.requireSession(sessionId));
     }
     case "session.deleteStored": {
@@ -161,6 +162,7 @@ export async function executeStoredSessionCommand(
       }
       const deleted = await store.deleteSession(sessionId);
       if (deleted) {
+        sessions.onStoredSessionDeleted(sessionId);
         void sessions.workspaceCatalog.notifyIfChanged().catch(() => {});
       }
       return { deleted };
