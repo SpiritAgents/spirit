@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "vitest";
 
-import { resolveWorkspaceExplorerIgnoreFlags } from "./workspace-ignore.js";
+import {
+  cachedIgnoreMatchersForRelativeDir,
+  filterWorkspaceFilePathsByIgnore,
+  resolveWorkspaceExplorerIgnoreFlags,
+} from "./workspace-ignore.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -99,5 +103,71 @@ test("Git and in-process Explorer agree on directory rules and local exclude pre
       await resolveWorkspaceExplorerIgnoreFlags(root, "", entries, { preferInProcess: true }),
       gitFlags,
     );
+  });
+});
+
+test("cachedIgnoreMatchersForRelativeDir populates and reuses ancestor entries incrementally", async () => {
+  await withTempWorkspace(async (root) => {
+    await mkdir(join(root, "a", "b", "c"), { recursive: true });
+    await mkdir(join(root, "a", "b", "d"), { recursive: true });
+    await writeFile(join(root, ".gitignore"), "*.log\n!keep.log\n", "utf8");
+    await writeFile(join(root, "a", ".gitignore"), "*.tmp\n", "utf8");
+    await writeFile(join(root, "a", "b", "d", ".gitignore"), "local-only.ts\n", "utf8");
+
+    const cache = new Map<string, Awaited<ReturnType<typeof cachedIgnoreMatchersForRelativeDir>>>();
+    const cMatchers = await cachedIgnoreMatchersForRelativeDir(root, "a/b/c", cache);
+
+    // Every ancestor prefix must be populated on the first deep lookup.
+    assert.ok(cache.has(""));
+    assert.ok(cache.has("a"));
+    assert.ok(cache.has("a/b"));
+    assert.ok(cache.has("a/b/c"));
+    // Directories without their own ignore files share their parent's matcher array reference.
+    assert.equal(cache.get("a/b"), cache.get("a"));
+    assert.equal(cMatchers, cache.get("a"));
+
+    // Mutate root .gitignore after caching: sibling lookup under `a/b/d` must inherit cached
+    // ancestors instead of re-reading root `.gitignore`, while still reading `a/b/d/.gitignore`.
+    await writeFile(join(root, ".gitignore"), "*.ts\n", "utf8");
+    const dMatchers = await cachedIgnoreMatchersForRelativeDir(root, "a\\b\\d\\", cache);
+    assert.equal(dMatchers.length, cMatchers.length + 1);
+    assert.equal(dMatchers[0], cMatchers[0]);
+    assert.equal(dMatchers[1], cMatchers[1]);
+    assert.equal(dMatchers[2]?.baseRelPath, "a/b/d");
+  });
+});
+
+test("filterWorkspaceFilePathsByIgnore applies nested .gitignore negation and .ignore precedence", async () => {
+  await withTempWorkspace(async (root) => {
+    await mkdir(join(root, "packages", "app", "sub"), { recursive: true });
+    await writeFile(join(root, ".gitignore"), "*.log\n!keep.log\ndist/\n", "utf8");
+    await writeFile(
+      join(root, "packages", "app", ".gitignore"),
+      "*.generated.ts\n!important.generated.ts\n",
+      "utf8",
+    );
+    await writeFile(join(root, "packages", "app", ".ignore"), "scratch.ts\n", "utf8");
+
+    const kept = await filterWorkspaceFilePathsByIgnore(root, [
+      "drop.log",
+      "keep.log",
+      "dist/index.js",
+      "packages/app/drop.log",
+      "packages/app/keep.log",
+      "packages/app/foo.generated.ts",
+      "packages/app/important.generated.ts",
+      "packages/app/sub/bar.generated.ts",
+      "packages/app/sub/important.generated.ts",
+      "packages/app/scratch.ts",
+      "packages/app/sub/index.ts",
+    ]);
+
+    assert.deepEqual(kept, [
+      "keep.log",
+      "packages/app/keep.log",
+      "packages/app/important.generated.ts",
+      "packages/app/sub/important.generated.ts",
+      "packages/app/sub/index.ts",
+    ]);
   });
 });

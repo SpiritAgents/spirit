@@ -155,7 +155,12 @@ async function resolveViaIgnoreLibrary(
   parentRelPath: string,
   entries: readonly WorkspaceExplorerIgnoreEntry[],
 ): Promise<boolean[]> {
-  const matchers = await cachedIgnoreMatchersForRelativeDir(workspaceRoot, parentRelPath);
+  const matcherCache = new Map<string, IgnoreMatcherEntry[]>();
+  const matchers = await cachedIgnoreMatchersForRelativeDir(
+    workspaceRoot,
+    parentRelPath,
+    matcherCache,
+  );
   return entries.map((entry) => {
     const relativePath = joinWorkspaceRelativePath(parentRelPath, entry.name);
     return shouldIgnoreWorkspacePath(relativePath, entry.kind === "dir", matchers);
@@ -167,26 +172,50 @@ export async function cachedIgnoreMatchersForRelativeDir(
   dirRelPath: string,
   cache?: Map<string, IgnoreMatcherEntry[]>,
 ): Promise<IgnoreMatcherEntry[]> {
-  const normalizedDirRelPath = dirRelPath.replace(/\\/gu, "/").trim();
+  const normalizedRaw = dirRelPath.replace(/\\/gu, "/").trim();
+  const segments = normalizedRaw
+    ? normalizedRaw.split("/").filter((segment) => segment.length > 0)
+    : [];
+  const normalizedDirRelPath = segments.join("/");
   const cached = cache?.get(normalizedDirRelPath);
   if (cached) {
     return cached;
   }
 
-  const segments = normalizedDirRelPath
-    ? normalizedDirRelPath.split("/").filter((segment) => segment.length > 0)
-    : [];
-  let matchers: IgnoreMatcherEntry[] = [];
-  let currentRelPath = "";
+  // Build ancestor chain from root ("") down to normalizedDirRelPath and reuse the deepest
+  // cached ancestor instead of re-reading and recompiling root + parent ignore files O(D) times.
+  const prefixes: string[] = [""];
+  let current = "";
+  for (const segment of segments) {
+    current = current ? `${current}/${segment}` : segment;
+    prefixes.push(current);
+  }
 
-  for (let index = 0; index <= segments.length; index += 1) {
-    matchers = [...matchers, ...(await readIgnoreMatchers(workspaceRoot, currentRelPath))];
-    if (index < segments.length) {
-      currentRelPath = currentRelPath ? `${currentRelPath}/${segments[index]}` : segments[index]!;
+  let inheritedIndex = prefixes.length - 1;
+  let matchers: IgnoreMatcherEntry[] = [];
+  while (inheritedIndex >= 0) {
+    const existing = cache?.get(prefixes[inheritedIndex]!);
+    if (existing !== undefined) {
+      matchers = existing;
+      break;
+    }
+    inheritedIndex -= 1;
+  }
+
+  const missingPrefixes = prefixes.slice(inheritedIndex + 1);
+  if (missingPrefixes.length > 0) {
+    const loaded = await Promise.all(
+      missingPrefixes.map((prefix) => readIgnoreMatchers(workspaceRoot, prefix)),
+    );
+    for (let index = 0; index < missingPrefixes.length; index += 1) {
+      const own = loaded[index]!;
+      if (own.length > 0) {
+        matchers = matchers.length > 0 ? [...matchers, ...own] : own;
+      }
+      cache?.set(missingPrefixes[index]!, matchers);
     }
   }
 
-  cache?.set(normalizedDirRelPath, matchers);
   return matchers;
 }
 
@@ -194,24 +223,25 @@ async function readIgnoreMatchers(
   workspaceRoot: string,
   currentDirRelPath: string,
 ): Promise<IgnoreMatcherEntry[]> {
-  const matchers: IgnoreMatcherEntry[] = [];
+  const reads: Array<Promise<IgnoreMatcherEntry | undefined>> = [];
 
   if (!currentDirRelPath) {
     // Repository-local excludes have lower precedence than .gitignore rules.
-    const excludeMatcher = await readIgnoreMatcher(
-      resolve(workspaceRoot, ".git", "info", "exclude"),
-      "",
-    );
-    if (excludeMatcher) {
-      matchers.push(excludeMatcher);
-    }
+    reads.push(readIgnoreMatcher(resolve(workspaceRoot, ".git", "info", "exclude"), ""));
   }
 
+  const dirSegments = currentDirRelPath ? currentDirRelPath.split("/") : [];
   for (const ignoreFileName of IGNORE_FILE_NAMES) {
-    const ignoreFileAbsolutePath = currentDirRelPath
-      ? resolve(workspaceRoot, ...currentDirRelPath.split("/"), ignoreFileName)
-      : resolve(workspaceRoot, ignoreFileName);
-    const matcher = await readIgnoreMatcher(ignoreFileAbsolutePath, currentDirRelPath);
+    const ignoreFileAbsolutePath =
+      dirSegments.length > 0
+        ? resolve(workspaceRoot, ...dirSegments, ignoreFileName)
+        : resolve(workspaceRoot, ignoreFileName);
+    reads.push(readIgnoreMatcher(ignoreFileAbsolutePath, currentDirRelPath));
+  }
+
+  const loaded = await Promise.all(reads);
+  const matchers: IgnoreMatcherEntry[] = [];
+  for (const matcher of loaded) {
     if (matcher) {
       matchers.push(matcher);
     }
@@ -283,14 +313,11 @@ export async function filterWorkspaceFilePathsByIgnore(
 
   for (const relativePath of relativePaths) {
     const normalized = relativePath.replace(/\\/gu, "/");
-    const parentDirRelPath = normalized.includes("/")
-      ? normalized.slice(0, normalized.lastIndexOf("/"))
-      : "";
-    const matchers = await cachedIgnoreMatchersForRelativeDir(
-      workspaceRoot,
-      parentDirRelPath,
-      matcherCache,
-    );
+    const slashIndex = normalized.lastIndexOf("/");
+    const parentDirRelPath = slashIndex >= 0 ? normalized.slice(0, slashIndex) : "";
+    const matchers =
+      matcherCache.get(parentDirRelPath) ??
+      (await cachedIgnoreMatchersForRelativeDir(workspaceRoot, parentDirRelPath, matcherCache));
     if (!shouldIgnoreWorkspacePath(normalized, false, matchers)) {
       kept.push(normalized);
     }
