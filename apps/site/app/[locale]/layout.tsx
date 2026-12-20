@@ -11,7 +11,6 @@ import {
 import { getRawMessages } from "@/i18n/messages";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
-import "streamdown/styles.css";
 import "@/index.css";
 
 export function generateStaticParams() {

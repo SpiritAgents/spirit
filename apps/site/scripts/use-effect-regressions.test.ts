@@ -46,6 +46,7 @@ function createTestVitePlugin(): Plugin {
   const virtualFitAddonId = "\0site-test:xterm-fit";
   const virtualCssId = "\0site-test:empty-css";
   const virtualNextLinkId = "\0site-test:next-link";
+  const virtualNextDynamicId = "\0site-test:next-dynamic";
   const virtualMarkdownId = "\0site-test:markdown";
   const virtualComposerId = "\0site-test:composer";
 
@@ -64,6 +65,9 @@ function createTestVitePlugin(): Plugin {
       }
       if (source === "next/link" || source.endsWith("/next/link.js")) {
         return virtualNextLinkId;
+      }
+      if (source === "next/dynamic" || source.endsWith("/next/dynamic.js")) {
+        return virtualNextDynamicId;
       }
       if (source === "@spiritagent/ui/composer") {
         return virtualComposerId;
@@ -86,6 +90,41 @@ function createTestVitePlugin(): Plugin {
           import { createElement } from "react";
           export default function MockNextLink({ href, children, ...props }) {
             return createElement("a", { href, ...props }, children);
+          }
+        `;
+      }
+      if (id === virtualNextDynamicId) {
+        return `
+          import { createElement, useEffect, useState } from "react";
+          export default function mockNextDynamic(loader) {
+            let Resolved = null;
+            let pending = null;
+            function load() {
+              if (!pending) {
+                pending = Promise.resolve(loader()).then((mod) => {
+                  Resolved = typeof mod === "function" ? mod : (mod?.default ?? null);
+                  return Resolved;
+                });
+              }
+              return pending;
+            }
+            return function DynamicComponent(props) {
+              const [Comp, setComp] = useState(() => Resolved);
+              useEffect(() => {
+                if (Resolved) {
+                  setComp(() => Resolved);
+                  return;
+                }
+                let active = true;
+                load().then((loaded) => {
+                  if (active && loaded) setComp(() => loaded);
+                });
+                return () => {
+                  active = false;
+                };
+              }, []);
+              return Comp ? createElement(Comp, props) : null;
+            };
           }
         `;
       }

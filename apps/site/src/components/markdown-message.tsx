@@ -1,5 +1,6 @@
 import type { ComponentProps, HTMLAttributes, ImgHTMLAttributes, InputHTMLAttributes } from "react";
 import { Streamdown, type Components } from "streamdown";
+import "streamdown/styles.css";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { cn } from "@spiritagent/ui/cn";

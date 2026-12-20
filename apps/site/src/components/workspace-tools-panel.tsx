@@ -14,11 +14,8 @@ import { Direction } from "radix-ui";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { FileText, GitBranch, Terminal } from "lucide-react";
+import dynamic from "next/dynamic";
 
-import { WorkspaceBrowserPreviewTab } from "@/components/workspace-browser-preview-tab";
-import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
-import { WorkspaceGitPreviewTab } from "@/components/workspace-git-preview-tab";
-import { WorkspaceTerminalTab } from "@/components/workspace-terminal-tab";
 import { protectBrandTokens } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
 import type { DesignModeDemoState } from "@/lib/design-mode-demo-state";
@@ -41,6 +38,29 @@ import {
 } from "@/lib/workspace-tool-tabs";
 import { cn } from "@spiritagent/ui/cn";
 import type { WorkspaceExplorerListResult } from "@/types/spirit-desktop";
+
+const WorkspaceBrowserPreviewTab = dynamic(
+  () =>
+    import("@/components/workspace-browser-preview-tab").then(
+      (mod) => mod.WorkspaceBrowserPreviewTab,
+    ),
+  { ssr: false },
+);
+
+const WorkspaceFilesPanel = dynamic(
+  () => import("@/components/workspace-files-panel").then((mod) => mod.WorkspaceFilesPanel),
+  { ssr: false },
+);
+
+const WorkspaceGitPreviewTab = dynamic(
+  () => import("@/components/workspace-git-preview-tab").then((mod) => mod.WorkspaceGitPreviewTab),
+  { ssr: false },
+);
+
+const WorkspaceTerminalTab = dynamic(
+  () => import("@/components/workspace-terminal-tab").then((mod) => mod.WorkspaceTerminalTab),
+  { ssr: false },
+);
 
 export type WorkspaceToolsTab = "files" | "terminal" | "git";
 
@@ -136,6 +156,10 @@ export function WorkspaceToolsDock({
     };
   });
   const [activeDesignTabId, setActiveDesignTabId] = useState(designTabsState.activeTabId);
+  const [hasOpened, setHasOpened] = useState(open);
+  if (open && !hasOpened) {
+    setHasOpened(true);
+  }
   const [isResizing, setIsResizing] = useState(false);
   const isRtl = Direction.useDirection() === "rtl";
   const resizeEdge = isRtl ? "right" : "left";
@@ -419,9 +443,11 @@ export function WorkspaceToolsDock({
           )}
           aria-live="polite"
         >
-          {dockMode === "designMode" && activeDesignTab
-            ? renderDesignTabPanel(activeDesignTab)
-            : renderLegacyTabPanel()}
+          {hasOpened
+            ? dockMode === "designMode" && activeDesignTab
+              ? renderDesignTabPanel(activeDesignTab)
+              : renderLegacyTabPanel()
+            : null}
         </div>
       </div>
     </div>

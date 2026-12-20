@@ -18,10 +18,10 @@ import {
 } from "@spiritagent/ui/chrome/history-navigation-buttons";
 import { ThreadSidebarToggleButton } from "@spiritagent/ui/chrome/thread-sidebar-toggle-button";
 import { Blocks, Settings } from "lucide-react";
+import dynamic from "next/dynamic";
 
 import { DesktopMacTrafficLights } from "@/components/desktop-mac-traffic-lights";
 import { DesktopConversationPreview } from "@/components/desktop-conversation-preview";
-import { DesktopModelsPreview } from "@/components/desktop-models-preview";
 import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrome-bar";
 import {
   HistoryBackShortcutKbd,
@@ -69,6 +69,11 @@ import type {
   WorkspaceExplorerEntry,
   WorkspaceExplorerListResult,
 } from "@/types/spirit-desktop";
+
+const DesktopModelsPreview = dynamic(
+  () => import("@/components/desktop-models-preview").then((mod) => mod.DesktopModelsPreview),
+  { ssr: false },
+);
 
 type NonSettingsSurface = "conversation" | "extensionPage" | "marketplace";
 type SurfaceMode = NonSettingsSurface | "settings";

@@ -7,7 +7,6 @@ import { DEFAULT_LOCALE, getLocaleDirection } from "@/i18n/config";
 import { getRawMessages, messagesByLocale } from "@/i18n/messages";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
-import "streamdown/styles.css";
 import "@/index.css";
 
 const defaultNotFound = messagesByLocale[DEFAULT_LOCALE].notFound;
