@@ -104,17 +104,106 @@ export function buildToolJsPath(
   };
 }
 
+export interface AllocatedToolJsPath {
+  jsPath: string;
+  namespaceIdent?: string;
+  toolIdent: string;
+  /** Raw last path segment, set when normalization changed it and no suffix was needed. */
+  rawAlias?: string;
+  collided: boolean;
+}
+
+function addAncestorPrefixes(path: string, prefixes: Set<string>): void {
+  let dot = path.indexOf(".");
+  while (dot !== -1) {
+    prefixes.add(path.slice(0, dot));
+    dot = path.indexOf(".", dot + 1);
+  }
+}
+
+function recordUsedToolJsPath(
+  path: string,
+  usedPaths: Set<string>,
+  usedPrefixes?: Set<string>,
+): void {
+  usedPaths.add(path);
+  if (usedPrefixes) {
+    addAncestorPrefixes(path, usedPrefixes);
+  }
+}
+
 /** A path is taken when it is used, or when it would be both a callable and a namespace object. */
-function isToolJsPathTaken(candidate: string, usedPaths: ReadonlySet<string>): boolean {
+function isToolJsPathTaken(
+  candidate: string,
+  usedPaths: ReadonlySet<string>,
+  usedPrefixes?: ReadonlySet<string>,
+): boolean {
   if (usedPaths.has(candidate)) {
     return true;
   }
-  for (const used of usedPaths) {
-    if (used.startsWith(`${candidate}.`) || candidate.startsWith(`${used}.`)) {
+  if (usedPrefixes) {
+    if (usedPrefixes.has(candidate)) {
       return true;
     }
+  } else {
+    const childPrefix = `${candidate}.`;
+    for (const used of usedPaths) {
+      if (used.startsWith(childPrefix)) {
+        return true;
+      }
+    }
+  }
+  let dot = candidate.indexOf(".");
+  while (dot !== -1) {
+    if (usedPaths.has(candidate.slice(0, dot))) {
+      return true;
+    }
+    dot = candidate.indexOf(".", dot + 1);
   }
   return false;
+}
+
+/**
+ * Stateful O(depth) allocator for unique tool JS paths that maintains both the
+ * allocated paths and their ancestor prefix index without mutating caller Sets.
+ */
+export class ToolJsPathAllocator {
+  private readonly usedPaths = new Set<string>();
+  private readonly usedPrefixes = new Set<string>();
+
+  constructor(initialPaths?: Iterable<string>) {
+    if (initialPaths) {
+      for (const path of initialPaths) {
+        this.add(path);
+      }
+    }
+  }
+
+  add(path: string): void {
+    recordUsedToolJsPath(path, this.usedPaths, this.usedPrefixes);
+  }
+
+  has(path: string): boolean {
+    return this.usedPaths.has(path);
+  }
+
+  get size(): number {
+    return this.usedPaths.size;
+  }
+
+  allocate(
+    namespace: string | undefined,
+    toolName: string,
+    reservedRootKeys?: ReadonlySet<string>,
+  ): AllocatedToolJsPath {
+    return allocateUniqueToolJsPath(
+      namespace,
+      toolName,
+      this.usedPaths,
+      reservedRootKeys,
+      this.usedPrefixes,
+    );
+  }
 }
 
 export function allocateUniqueToolJsPath(
@@ -122,14 +211,8 @@ export function allocateUniqueToolJsPath(
   toolName: string,
   usedPaths: Set<string>,
   reservedRootKeys?: ReadonlySet<string>,
-): {
-  jsPath: string;
-  namespaceIdent?: string;
-  toolIdent: string;
-  /** Raw last path segment, set when normalization changed it and no suffix was needed. */
-  rawAlias?: string;
-  collided: boolean;
-} {
+  usedPrefixes?: Set<string>,
+): AllocatedToolJsPath {
   const base = buildToolJsPath(namespace, toolName);
   let namespaceIdent = base.namespaceIdent;
   let namespaceCollided = false;
@@ -145,8 +228,8 @@ export function allocateUniqueToolJsPath(
   const prefix = namespaceIdent ? `${namespaceIdent}.` : "";
   const nestedSegments = rawToolSegments(namespace, toolName);
   const nestedPath = `${prefix}${base.jsPath.slice(base.jsPath.indexOf(".") + 1)}`;
-  if (namespaceIdent !== undefined && !isToolJsPathTaken(nestedPath, usedPaths)) {
-    usedPaths.add(nestedPath);
+  if (namespaceIdent !== undefined && !isToolJsPathTaken(nestedPath, usedPaths, usedPrefixes)) {
+    recordUsedToolJsPath(nestedPath, usedPaths, usedPrefixes);
     const rawLast = nestedSegments[nestedSegments.length - 1]!;
     return {
       jsPath: nestedPath,
@@ -161,8 +244,8 @@ export function allocateUniqueToolJsPath(
   const flatIdent = normalizeJsIdentifier(toolName);
   const flatPath = `${prefix}${flatIdent}`;
   const nestedClash = namespaceIdent !== undefined && nestedSegments.length > 1;
-  if (!isToolJsPathTaken(flatPath, usedPaths)) {
-    usedPaths.add(flatPath);
+  if (!isToolJsPathTaken(flatPath, usedPaths, usedPrefixes)) {
+    recordUsedToolJsPath(flatPath, usedPaths, usedPrefixes);
     const collided = namespaceCollided || nestedClash;
     return {
       jsPath: flatPath,
@@ -177,8 +260,8 @@ export function allocateUniqueToolJsPath(
   while (true) {
     const candidateToolIdent = `${flatIdent}_${suffix}`;
     const candidatePath = `${prefix}${candidateToolIdent}`;
-    if (!isToolJsPathTaken(candidatePath, usedPaths)) {
-      usedPaths.add(candidatePath);
+    if (!isToolJsPathTaken(candidatePath, usedPaths, usedPrefixes)) {
+      recordUsedToolJsPath(candidatePath, usedPaths, usedPrefixes);
       return {
         jsPath: candidatePath,
         ...(namespaceIdent !== undefined ? { namespaceIdent } : {}),
@@ -198,25 +281,47 @@ export function stripToolsPrefix(name: string): string {
   return trimmed;
 }
 
-export function assertJsonBoundaryValue(
-  value: unknown,
-  options?: { maxDepth?: number; maxBytes?: number; label?: string },
-): string {
-  const maxDepth = options?.maxDepth ?? DEFAULT_MAX_BOUNDARY_DEPTH;
+export function assertJsonBoundaryByteLength(
+  serialized: string,
+  options?: { maxBytes?: number; label?: string },
+): void {
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BOUNDARY_BYTES;
-  const label = options?.label ?? "payload";
-
-  validateBoundaryDepth(value, 0, maxDepth, label, new Set());
-  const serialized = JSON.stringify(value ?? null);
-  if (serialized === undefined) {
-    return "null";
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (astral surrogate pairs are 2 code
+  // units -> 4 UTF-8 bytes), so strings under maxBytes / 3 cannot exceed the byte limit.
+  if (serialized.length * 3 <= maxBytes) {
+    return;
   }
   const byteLength = Buffer.byteLength(serialized, "utf8");
   if (byteLength > maxBytes) {
+    const label = options?.label ?? "payload";
     throw new Error(
       `Code Mode ${label} exceeded boundary size limit (${byteLength} bytes > ${maxBytes} bytes).`,
     );
   }
+}
+
+export function assertJsonBoundaryDepth(
+  value: unknown,
+  options?: { maxDepth?: number; label?: string },
+): void {
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const maxDepth = options?.maxDepth ?? DEFAULT_MAX_BOUNDARY_DEPTH;
+  const label = options?.label ?? "payload";
+  validateBoundaryDepth(value, 0, maxDepth, label, new Set());
+}
+
+export function assertJsonBoundaryValue(
+  value: unknown,
+  options?: { maxDepth?: number; maxBytes?: number; label?: string },
+): string {
+  assertJsonBoundaryDepth(value, options);
+  const serialized = JSON.stringify(value ?? null);
+  if (serialized === undefined) {
+    return "null";
+  }
+  assertJsonBoundaryByteLength(serialized, options);
   return serialized;
 }
 

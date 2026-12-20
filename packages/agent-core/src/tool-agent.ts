@@ -1,4 +1,4 @@
-import { allocateUniqueToolJsPath } from "@spiritagent/code-mode";
+import { ToolJsPathAllocator } from "@spiritagent/code-mode";
 
 import { DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS } from "./code-mode.js";
 import { isJsonObject } from "./json-guards.js";
@@ -745,7 +745,7 @@ export function buildMcpCatalogSystemMessage(
 ): string | undefined {
   if (!catalog) return undefined;
 
-  const usedCatalogPaths = new Set<string>();
+  const catalogPaths = new ToolJsPathAllocator();
   const reservedRootKeys =
     catalog.reservedRootKeys !== undefined
       ? new Set(catalog.reservedRootKeys)
@@ -753,12 +753,7 @@ export function buildMcpCatalogSystemMessage(
   const mcpServers = catalog.servers.flatMap((server) => {
     const tools = server.tools.flatMap((tool) => {
       // Eager tools already have signatures in execute, but still reserve their callable paths.
-      const { jsPath } = allocateUniqueToolJsPath(
-        server.name,
-        tool.name,
-        usedCatalogPaths,
-        reservedRootKeys,
-      );
+      const { jsPath } = catalogPaths.allocate(server.name, tool.name, reservedRootKeys);
       return tool.eager ? [] : [{ jsPath, description: tool.description }];
     });
     return tools.length || server.resources.length || server.state === "error"
@@ -828,7 +823,7 @@ export function buildMcpCatalogSystemMessage(
     );
     for (const tool of server.tools) {
       const toolPath = escapeRuleAttribute(
-        allocateUniqueToolJsPath(server.name, tool.name, usedCatalogPaths, reservedRootKeys).jsPath,
+        catalogPaths.allocate(server.name, tool.name, reservedRootKeys).jsPath,
       );
       lines.push(`<tool path="${toolPath}">`);
       lines.push(tool.description.trimEnd());

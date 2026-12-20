@@ -181,10 +181,14 @@ export function buildDescribePayload(
   query: string | readonly string[],
 ): string {
   const targets = Array.isArray(query) ? query : [query];
-  const normalizedTargets = targets
-    .filter((entry): entry is string => typeof entry === "string")
-    .map((entry) => stripToolsPrefix(entry))
-    .filter((entry) => entry.length > 0);
+  const normalizedTargets = [
+    ...new Set(
+      targets
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => stripToolsPrefix(entry))
+        .filter((entry) => entry.length > 0),
+    ),
+  ];
 
   if (normalizedTargets.length === 0) {
     return "describe(name) expects a tool name, namespace, or array of tool names.";

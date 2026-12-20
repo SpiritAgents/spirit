@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { describe, test } from "vitest";
 
+import { getCodeModeWorkerPoolStats, shutdownCodeModeWorkerPool } from "./executor.js";
 import {
   computeCodeModeOutputBudgetBytes,
   DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
   DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP,
   formatCodeModeExecutionOutput,
+  prepareCodeModeExecutionOutput,
 } from "./format-result.js";
 import { buildToolJsPath } from "./identifier.js";
-import { allocateUniqueToolJsPath, executeCodeMode, type CodeModeToolDescriptor } from "./index.js";
+import {
+  allocateUniqueToolJsPath,
+  executeCodeMode,
+  ToolJsPathAllocator,
+  type CodeModeToolDescriptor,
+} from "./index.js";
 import { buildDescribePayload, compileToolTypeScriptSignature } from "./schema-to-ts.js";
+
+const execFileAsync = promisify(execFile);
 
 function sampleTools(): CodeModeToolDescriptor[] {
   return [
@@ -527,5 +539,320 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(result.truncated, true);
     assert.equal(archiveErrors.length, 1);
     assert.match((archiveErrors[0] as Error).message, /disk full/u);
+  });
+
+  test("reuses warm pooled workers across sequential runs while isolating VM state completely", async () => {
+    await shutdownCodeModeWorkerPool();
+    const tools = sampleTools();
+
+    const first = await executeCodeMode({
+      code: `
+        globalThis.__leakedSecret = "run-1-secret";
+        Object.prototype.__polluted = "bad";
+        Array.prototype.__extra = 42;
+        console.log("from-run-1");
+        return { desc: describe("read_file").includes("tools.read_file"), ok: true };
+      `,
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(first.ok, true, first.formattedText);
+    assert.deepEqual(first.value, { desc: true, ok: true });
+
+    const statsAfterFirst = getCodeModeWorkerPoolStats();
+    assert.equal(statsAfterFirst.idleCount, 1);
+
+    const second = await executeCodeMode({
+      code: `
+        const doc = describe("tracker.list_issues");
+        return {
+          leaked: typeof globalThis.__leakedSecret,
+          polluted: ({}).__polluted === undefined,
+          arrayClean: ([]).__extra === undefined,
+          hasEnum: doc.includes('"open" | "closed"'),
+        };
+      `,
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(second.ok, true, second.formattedText);
+    assert.deepEqual(second.value, {
+      leaked: "undefined",
+      polluted: true,
+      arrayClean: true,
+      hasEnum: true,
+    });
+    assert.equal(second.logs.length, 0);
+
+    const statsAfterSecond = getCodeModeWorkerPoolStats();
+    assert.equal(statsAfterSecond.totalSpawned, statsAfterFirst.totalSpawned);
+    assert.equal(statsAfterSecond.totalReused, statsAfterFirst.totalReused + 1);
+    assert.equal(statsAfterSecond.idleCount, 1);
+  });
+
+  test("retires workers on timeout, abort, and OOM and recovers cleanly on subsequent runs", async () => {
+    await shutdownCodeModeWorkerPool();
+    const tools = sampleTools();
+
+    // Warm one worker so we verify retirement of an existing pooled worker.
+    const warmup = await executeCodeMode({
+      code: "return 42;",
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(warmup.ok, true);
+
+    const beforeTimeout = getCodeModeWorkerPoolStats();
+    const timedOut = await executeCodeMode({
+      code: `while (true) { describe("read_file"); }`,
+      tools,
+      timeoutMs: 120,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(timedOut.ok, false);
+    assert.equal(timedOut.error?.code, "Timeout");
+    const afterTimeout = getCodeModeWorkerPoolStats();
+    assert.equal(afterTimeout.totalRetired, beforeTimeout.totalRetired + 1);
+    assert.equal(afterTimeout.idleCount, 0);
+
+    const beforeOom = getCodeModeWorkerPoolStats();
+    const oom = await executeCodeMode({
+      code: `const a = []; while (true) { a.push("x".repeat(1024 * 1024)); }`,
+      tools,
+      memoryLimitBytes: 8 * 1024 * 1024,
+      timeoutMs: 3000,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(oom.ok, false);
+    assert.equal(oom.error?.code, "OutOfMemory");
+    const afterOom = getCodeModeWorkerPoolStats();
+    assert.equal(afterOom.totalRetired, beforeOom.totalRetired + 1);
+    assert.equal(afterOom.idleCount, 0);
+
+    const beforeAbort = getCodeModeWorkerPoolStats();
+    const controller = new AbortController();
+    const aborted = await executeCodeMode({
+      code: `return await tools.read_file({ path: "slow" });`,
+      tools,
+      signal: controller.signal,
+      invokeTool: async ({ signal }) => {
+        setTimeout(() => controller.abort(), 30);
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { ok: false, error: "aborted" };
+      },
+    });
+    assert.equal(aborted.ok, false);
+    assert.equal(aborted.error?.code, "Aborted");
+    const afterAbort = getCodeModeWorkerPoolStats();
+    assert.equal(afterAbort.totalRetired, beforeAbort.totalRetired + 1);
+    assert.equal(afterAbort.idleCount, 0);
+
+    // Subsequent normal call succeeds and repopulates a fresh warm worker.
+    const recovered = await executeCodeMode({
+      code: `return await tools.read_file({ path: "ok.txt" });`,
+      tools,
+      invokeTool: async () => ({ ok: true, value: "recovered" }),
+    });
+    assert.equal(recovered.ok, true, recovered.formattedText);
+    assert.equal(recovered.value, "recovered");
+    assert.equal(getCodeModeWorkerPoolStats().idleCount, 1);
+  });
+
+  test("enforces boundary size limits on tool arguments and preserves UTF-8 emoji truncation", async () => {
+    let invokeCount = 0;
+    const rejected = await executeCodeMode({
+      code: `return await tools.read_file({ path: "x".repeat(5000) });`,
+      tools: sampleTools(),
+      maxBoundaryPayloadBytes: 1024,
+      invokeTool: async () => {
+        invokeCount += 1;
+        return { ok: true, value: "should-not-run" };
+      },
+    });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error?.code, "BoundaryViolation");
+    assert.equal(invokeCount, 0);
+
+    const emojiValue = `prefix-${"😀".repeat(1200)}-suffix`;
+    const prepared = prepareCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value: emojiValue,
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+      maxOutputBytes: 1200,
+    });
+    assert.equal(prepared.truncated, true);
+    const rendered = prepared.render("/tmp/example/archive.txt");
+    const direct = formatCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value: emojiValue,
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+      maxOutputBytes: 1200,
+      archivePath: "/tmp/example/archive.txt",
+    });
+    assert.equal(rendered.formattedText, direct.formattedText);
+    assert.equal(rendered.fullFormattedText, direct.fullFormattedText);
+    assert.equal(rendered.truncated, direct.truncated);
+    // Ensure no split surrogate characters (U+FFFD replacement char) were introduced.
+    assert.equal(rendered.formattedText.includes("\uFFFD"), false);
+  });
+
+  test("tracks prefix collisions across pre-populated, mutated, and large tool path sets", () => {
+    const prePopulated = new Set<string>(["alpha.beta.gamma"]);
+    const clashParent = allocateUniqueToolJsPath("alpha", "beta", prePopulated);
+    assert.equal(clashParent.jsPath, "alpha.beta_2");
+    assert.equal(clashParent.collided, true);
+
+    // Clearing the Set externally must invalidate cached prefixes.
+    prePopulated.clear();
+    const afterClear = allocateUniqueToolJsPath("alpha", "beta", prePopulated);
+    assert.equal(afterClear.jsPath, "alpha.beta");
+    assert.equal(afterClear.collided, false);
+
+    // Equal-size external delete + add mutations must also invalidate cached prefixes.
+    const swapped = new Set<string>(["alpha.beta.gamma"]);
+    assert.equal(allocateUniqueToolJsPath("alpha", "beta", swapped).jsPath, "alpha.beta_2");
+    swapped.delete("alpha.beta.gamma");
+    swapped.add("x.y.z");
+    assert.equal(allocateUniqueToolJsPath("x", "y", swapped).jsPath, "x.y_2");
+    assert.equal(allocateUniqueToolJsPath("alpha", "beta", swapped).jsPath, "alpha.beta");
+    assert.deepEqual(swapped, new Set(["alpha.beta_2", "x.y.z", "x.y_2", "alpha.beta"]));
+
+    // Verify allocateUniqueToolJsPath never monkey-patches caller Set instances.
+    assert.equal(Object.hasOwn(swapped, "add"), false);
+    assert.equal(Object.hasOwn(swapped, "delete"), false);
+    assert.equal(Object.hasOwn(swapped, "clear"), false);
+
+    // Allocate 500 tools across 20 namespaces via ToolJsPathAllocator with nested names and leaf clashes.
+    const allocator = new ToolJsPathAllocator();
+    const allocated: string[] = [];
+    for (let ns = 0; ns < 20; ns += 1) {
+      for (let i = 0; i < 25; i += 1) {
+        const name = i % 5 === 0 ? `group.action_${i}` : i === 1 ? "group" : `tool_${i}`;
+        const res = allocator.allocate(`server_${ns}`, name);
+        allocated.push(res.jsPath);
+      }
+    }
+    assert.equal(allocated.length, 500);
+    assert.equal(allocator.size, 500);
+    assert.equal(new Set(allocated).size, 500);
+    // Verify no allocated path is a dot-prefix of any other allocated path.
+    for (const candidate of allocated) {
+      let dot = candidate.indexOf(".");
+      while (dot !== -1) {
+        assert.equal(allocator.has(candidate.slice(0, dot)), false);
+        dot = candidate.indexOf(".", dot + 1);
+      }
+    }
+  });
+
+  test("settles orphaned tool promises before VM dispose so pooled workers stay reusable", async () => {
+    await shutdownCodeModeWorkerPool();
+    const tools = sampleTools();
+
+    const first = await executeCodeMode({
+      code: `
+        void tools.read_file({ path: "unawaited.txt" });
+        return "done-early";
+      `,
+      tools,
+      invokeTool: async ({ signal }) => {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { ok: false, error: "aborted" };
+      },
+    });
+    assert.equal(first.ok, true, first.formattedText);
+    assert.equal(first.value, "done-early");
+    assert.ok(first.warnings.some((warning) => /Cancelled 1 unawaited tool call/u.test(warning)));
+
+    const statsAfterFirst = getCodeModeWorkerPoolStats();
+    assert.equal(statsAfterFirst.idleCount, 1);
+
+    const second = await executeCodeMode({
+      code: `return 1 + 1;`,
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(second.ok, true);
+    assert.equal(second.value, 2);
+    assert.equal(getCodeModeWorkerPoolStats().totalReused, statsAfterFirst.totalReused + 1);
+  });
+
+  test("unrefs idle pooled workers so Node processes exit cleanly without explicit shutdown", async () => {
+    await shutdownCodeModeWorkerPool();
+    assert.equal(getCodeModeWorkerPoolStats().idleCount, 0);
+
+    const distEntryUrl = new URL("../dist/index.js", import.meta.url).href;
+    const script = `
+      import { executeCodeMode } from ${JSON.stringify(distEntryUrl)};
+      const res = await executeCodeMode({
+        code: "return 21 + 21;",
+        tools: [],
+        invokeTool: async () => ({ ok: true, value: null }),
+      });
+      if (!res.ok || res.value !== 42) {
+        console.error("unexpected", res);
+        process.exit(1);
+      }
+      console.log("EXITED_CLEANLY:" + res.value);
+    `;
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ["--input-type=module", "-e", script],
+      {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        timeout: 10_000,
+      },
+    );
+    assert.match(stdout, /EXITED_CLEANLY:42/u);
+  });
+
+  test("caps describe() target count/size and never resolves ok: true when aborted before describe()", async () => {
+    const tools = sampleTools();
+
+    const tooManyTargets = await executeCodeMode({
+      code: `return describe(Array.from({ length: 100 }, (_, i) => "missing_" + i));`,
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(tooManyTargets.ok, false);
+    assert.match(tooManyTargets.formattedText, /at most 64 targets/u);
+
+    const oversizedDescribe = await executeCodeMode({
+      code: `return describe("x".repeat(80_000));`,
+      tools,
+      invokeTool: async () => ({ ok: true, value: null }),
+    });
+    assert.equal(oversizedDescribe.ok, false);
+    assert.equal(oversizedDescribe.error?.code, "BoundaryViolation");
+
+    // Aborting during a tool call followed by straight-line `return describe(...)` must settle
+    // as Aborted, never ok: true with an empty string.
+    const controller = new AbortController();
+    const abortedThenDescribe = await executeCodeMode({
+      code: `
+        try {
+          await tools.read_file({ path: "a.txt" });
+        } catch {}
+        return describe("read_file");
+      `,
+      tools,
+      signal: controller.signal,
+      invokeTool: async () => {
+        controller.abort();
+        return { ok: false, error: "aborted" };
+      },
+    });
+    assert.equal(abortedThenDescribe.ok, false);
+    assert.equal(abortedThenDescribe.error?.code, "Aborted");
   });
 });
