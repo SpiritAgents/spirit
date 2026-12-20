@@ -11,6 +11,8 @@ import type {
 
 type Handler = (params: unknown, method: string) => Promise<unknown> | unknown;
 
+const EMPTY_BUFFER = Buffer.alloc(0);
+
 export class JsonRpcPeer {
   private readonly input: NodeJS.ReadableStream;
   private readonly output: NodeJS.WritableStream;
@@ -23,7 +25,11 @@ export class JsonRpcPeer {
     }
   >();
   private nextId = 1;
-  private buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private chunkHead = 0;
+  private headOffset = 0;
+  private bufferedBytes = 0;
+  private expectedBodyLength: number | undefined;
 
   constructor(input: NodeJS.ReadableStream, output: NodeJS.WritableStream) {
     this.input = input;
@@ -37,6 +43,7 @@ export class JsonRpcPeer {
     });
 
     this.input.on("end", () => {
+      this.resetBuffer();
       for (const [id, pending] of this.pending) {
         pending.reject(
           new Error(`JSON-RPC connection closed before a response to request ${id} was received.`),
@@ -83,30 +90,154 @@ export class JsonRpcPeer {
   }
 
   private onData(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    if (chunk.length === 0) {
+      return;
+    }
+
+    this.chunks.push(chunk);
+    this.bufferedBytes += chunk.length;
 
     while (true) {
-      const headerEnd = this.buffer.indexOf("\r\n\r\n");
-      if (headerEnd < 0) {
+      if (this.expectedBodyLength === undefined) {
+        const headerEnd = this.findHeaderEndOffset();
+        if (headerEnd < 0) {
+          return;
+        }
+
+        const headerText = this.consumeUtf8(headerEnd);
+        this.skipBytes(4);
+        const contentLength = this.parseContentLength(headerText);
+        if (contentLength === undefined) {
+          throw new Error(`JSON-RPC framing missing Content-Length: ${headerText}`);
+        }
+        this.expectedBodyLength = contentLength;
+      }
+
+      if (this.bufferedBytes < this.expectedBodyLength) {
         return;
       }
 
-      const headerText = this.buffer.subarray(0, headerEnd).toString("utf8");
-      const contentLength = this.parseContentLength(headerText);
-      if (contentLength === undefined) {
-        throw new Error(`JSON-RPC framing missing Content-Length: ${headerText}`);
-      }
-
-      const totalLength = headerEnd + 4 + contentLength;
-      if (this.buffer.length < totalLength) {
-        return;
-      }
-
-      const body = this.buffer.subarray(headerEnd + 4, totalLength).toString("utf8");
-      this.buffer = this.buffer.subarray(totalLength);
+      const bodyLength = this.expectedBodyLength;
+      this.expectedBodyLength = undefined;
+      const body = this.consumeUtf8(bodyLength);
       const message = JSON.parse(body) as JsonRpcMessage;
       void this.handleMessage(message);
     }
+  }
+
+  private findHeaderEndOffset(): number {
+    const first = this.chunks[this.chunkHead];
+    if (!first) {
+      return -1;
+    }
+
+    const inFirst = first.indexOf("\r\n\r\n", this.headOffset);
+    if (inFirst >= 0) {
+      return inFirst - this.headOffset;
+    }
+
+    if (this.chunkHead + 1 >= this.chunks.length) {
+      return -1;
+    }
+
+    // \r\n\r\n was not inside the first chunk, so any match spanning chunk boundaries must
+    // start within its last 3 bytes or in a subsequent chunk.
+    let matched = 0;
+    let offset = Math.max(0, first.length - this.headOffset - 3);
+    const firstScanStart = this.headOffset + offset;
+    for (let ci = this.chunkHead; ci < this.chunks.length; ci += 1) {
+      const buf = this.chunks[ci]!;
+      const start = ci === this.chunkHead ? firstScanStart : 0;
+      for (let i = start; i < buf.length; i += 1) {
+        const byte = buf[i]!;
+        if (
+          (matched === 0 && byte === 13) ||
+          (matched === 1 && byte === 10) ||
+          (matched === 2 && byte === 13) ||
+          (matched === 3 && byte === 10)
+        ) {
+          matched += 1;
+          if (matched === 4) {
+            return offset - 3;
+          }
+        } else {
+          matched = byte === 13 ? 1 : 0;
+        }
+        offset += 1;
+      }
+    }
+
+    return -1;
+  }
+
+  private consumeUtf8(byteLength: number): string {
+    if (byteLength === 0) {
+      return "";
+    }
+
+    const first = this.chunks[this.chunkHead]!;
+    const availableInFirst = first.length - this.headOffset;
+    if (availableInFirst >= byteLength) {
+      const text = first.toString("utf8", this.headOffset, this.headOffset + byteLength);
+      this.advanceHead(byteLength);
+      return text;
+    }
+
+    const combined = Buffer.allocUnsafe(byteLength);
+    let remaining = byteLength;
+    let targetOffset = 0;
+    while (remaining > 0) {
+      const current = this.chunks[this.chunkHead]!;
+      const available = current.length - this.headOffset;
+      const toCopy = Math.min(available, remaining);
+      current.copy(combined, targetOffset, this.headOffset, this.headOffset + toCopy);
+      targetOffset += toCopy;
+      remaining -= toCopy;
+      this.advanceHead(toCopy);
+    }
+    return combined.toString("utf8");
+  }
+
+  private skipBytes(byteLength: number): void {
+    let remaining = byteLength;
+    while (remaining > 0) {
+      const current = this.chunks[this.chunkHead]!;
+      const available = current.length - this.headOffset;
+      const step = Math.min(available, remaining);
+      remaining -= step;
+      this.advanceHead(step);
+    }
+  }
+
+  private advanceHead(bytes: number): void {
+    this.bufferedBytes -= bytes;
+    if (this.bufferedBytes === 0) {
+      this.chunks = [];
+      this.chunkHead = 0;
+      this.headOffset = 0;
+      return;
+    }
+
+    const current = this.chunks[this.chunkHead]!;
+    this.headOffset += bytes;
+    if (this.headOffset >= current.length) {
+      // Drop reference immediately so consumed slabs are eligible for GC.
+      this.chunks[this.chunkHead] = EMPTY_BUFFER;
+      this.chunkHead += 1;
+      this.headOffset = 0;
+      if (this.chunkHead >= 32 && this.chunkHead * 2 >= this.chunks.length) {
+        this.chunks = this.chunks.slice(this.chunkHead);
+        this.chunkHead = 0;
+      }
+    }
+  }
+
+  private resetBuffer(): void {
+    this.chunks = [];
+    this.chunkHead = 0;
+    this.headOffset = 0;
+    this.bufferedBytes = 0;
+    this.expectedBodyLength = undefined;
   }
 
   private parseContentLength(headerText: string): number | undefined {
