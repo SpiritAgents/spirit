@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -38,7 +38,11 @@ import {
   parseGitStatusPorcelainV2,
   readGitWorkspaceSnapshot,
 } from "./git-workspace.js";
-import { readWorkspaceGitSnapshot } from "./git.js";
+import {
+  mergeWorktreeBranchToMain,
+  pushWorkspaceGitBranch,
+  readWorkspaceGitSnapshot,
+} from "./git.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -233,7 +237,102 @@ test("readGitWorkspaceSnapshot counts multi-chunk and concurrent untracked files
       removed: 0,
     });
     assert.equal(gitCalls, 1);
+
+    // Modifying an untracked file invalidates the cached line count.
+    await writeFile(join(repoRoot, "small-0.txt"), "one\ntwo\nthree\nfour\n");
+    const updated = await readGitWorkspaceSnapshot(repoRoot);
+    assert.deepEqual(updated.workingTreeLineDelta, {
+      added: 26 + 1000,
+      removed: 0,
+    });
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("pushWorkspaceGitBranch and mergeWorktreeBranchToMain use lightweight prechecks", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-light-precheck-"));
+  const remoteRoot = await mkdtemp(join(tmpdir(), "spirit-git-light-remote-"));
+  const worktreeName = "spirit-light-merge";
+  const branchName = "spirit/light-merge";
+
+  try {
+    await runSetupGit(remoteRoot, ["init", "--bare"]);
+    await initRepo(repoRoot);
+    await runSetupGit(repoRoot, ["remote", "add", "origin", remoteRoot]);
+    const initial = await readGitWorkspaceSnapshot(repoRoot);
+    assert.ok(initial.branch);
+
+    // Warm push precheck on a single-remote repo spawns only the `git push` itself.
+    await writeFile(join(repoRoot, "untracked.txt"), "a\nb\nc\n");
+    gitCalls = 0;
+    await pushWorkspaceGitBranch(repoRoot);
+    assert.equal(gitCalls, 1);
+
+    // Dirty merge precheck spawns only a single `git status` call (no diff/branches/remotes).
+    gitCalls = 0;
+    await assert.rejects(
+      () => mergeWorktreeBranchToMain(repoRoot, branchName),
+      /uncommitted changes/u,
+    );
+    assert.equal(gitCalls, 1);
+
+    // Clean up untracked file and verify detached HEAD push is rejected before pushing.
+    await rm(join(repoRoot, "untracked.txt"));
+    const worktreePath = buildWorktreeRootPath(repoRoot, worktreeName);
+    await addGitWorktree(repoRoot, {
+      worktreePath,
+      branchName,
+      baseBranch: initial.branch,
+    });
+    await runSetupGit(worktreePath, ["checkout", "--detach"]);
+    gitCalls = 0;
+    await assert.rejects(() => pushWorkspaceGitBranch(worktreePath), /No branch to push/u);
+    assert.equal(gitCalls, 0);
+  } finally {
+    await rm(`${repoRoot}.worktrees`, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    });
+    await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await rm(remoteRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("nested bare repos and fake .git directories are rejected without poisoning outer cache", async () => {
+  const outerRepo = await mkdtemp(join(tmpdir(), "spirit-git-nested-bare-"));
+  const fakeDir = await mkdtemp(join(tmpdir(), "spirit-git-fake-dir-"));
+
+  try {
+    await initRepo(outerRepo);
+    await runSetupGit(outerRepo, ["remote", "add", "origin", outerRepo]);
+
+    const nestedBare = join(outerRepo, "nested-bare.git");
+    await mkdir(nestedBare, { recursive: true });
+    await runSetupGit(nestedBare, ["init", "--bare"]);
+    await runSetupGit(nestedBare, ["remote", "add", "bare-remote", outerRepo]);
+
+    // Snapshotting and pushing from the nested bare repo (and its subdir) must report non-repo.
+    const bareSnap = await readGitWorkspaceSnapshot(nestedBare);
+    assert.equal(bareSnap.isRepository, false);
+    const bareSubdirSnap = await readGitWorkspaceSnapshot(join(nestedBare, "refs"));
+    assert.equal(bareSubdirSnap.isRepository, false);
+    await assert.rejects(() => pushWorkspaceGitBranch(nestedBare), /Not a git repository/u);
+
+    // Outer repo snapshot must retain its own remote and branches (unpoisoned by nested bare repo).
+    const outerSnap = await readGitWorkspaceSnapshot(outerRepo);
+    assert.equal(outerSnap.isRepository, true);
+    assert.equal(outerSnap.pushRemote, "origin");
+
+    // A fake `.git/HEAD` directory without objects/refs is rejected as non-repository.
+    await mkdir(join(fakeDir, ".git"), { recursive: true });
+    await writeFile(join(fakeDir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    assert.equal((await readGitWorkspaceSnapshot(fakeDir)).isRepository, false);
+    await assert.rejects(() => pushWorkspaceGitBranch(fakeDir), /Not a git repository/u);
+  } finally {
+    await rm(outerRepo, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await rm(fakeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

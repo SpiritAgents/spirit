@@ -15,6 +15,7 @@ const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
 const LINE_COUNT_CONCURRENCY = 8;
 export const MAX_UNTRACKED_LINE_COUNT_BYTES = 1024 * 1024;
 const GIT_METADATA_CACHE_MAX_REPOS = 64;
+const UNTRACKED_LINE_COUNT_CACHE_MAX_ENTRIES = 2048;
 const MAX_REFS_HEADS_DIRS = 256;
 const BASE_SENSITIVITY_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 
@@ -128,7 +129,7 @@ export function gitBranchLabelForBasicInfo(
   return snapshot.branch?.trim() || DETACHED_GIT_HEAD_BASIC_INFO_LABEL;
 }
 
-function isInsideDotGitPath(workspaceRoot: string): boolean {
+export function isInsideDotGitPath(workspaceRoot: string): boolean {
   const segments = path.resolve(workspaceRoot).split(path.sep);
   return segments.includes(".git");
 }
@@ -185,7 +186,7 @@ function sortBranches(branches: readonly string[], currentBranch?: string): stri
   return sorted;
 }
 
-interface GitDirInfo {
+export interface GitDirInfo {
   gitDir: string;
   commonDir: string;
   primaryRepoRoot: string;
@@ -201,7 +202,42 @@ interface CachedGitMetadataEntry {
   defaultBranch?: string;
 }
 
+interface CachedUntrackedLineCountEntry {
+  fingerprint: string;
+  lines: number;
+}
+
 const gitMetadataCache = new Map<string, CachedGitMetadataEntry>();
+const untrackedLineCountCache = new Map<string, CachedUntrackedLineCountEntry>();
+
+function getCachedUntrackedLineCount(
+  absolutePath: string,
+  fingerprint: string,
+): number | undefined {
+  const existing = untrackedLineCountCache.get(absolutePath);
+  if (!existing || existing.fingerprint !== fingerprint) {
+    return undefined;
+  }
+  untrackedLineCountCache.delete(absolutePath);
+  untrackedLineCountCache.set(absolutePath, existing);
+  return existing.lines;
+}
+
+function setCachedUntrackedLineCount(
+  absolutePath: string,
+  fingerprint: string,
+  lines: number,
+): void {
+  untrackedLineCountCache.delete(absolutePath);
+  untrackedLineCountCache.set(absolutePath, { fingerprint, lines });
+  while (untrackedLineCountCache.size > UNTRACKED_LINE_COUNT_CACHE_MAX_ENTRIES) {
+    const oldestKey = untrackedLineCountCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    untrackedLineCountCache.delete(oldestKey);
+  }
+}
 
 function getOrCreateGitMetadataCacheEntry(gitDirInfo: GitDirInfo): CachedGitMetadataEntry {
   const cacheKey = gitDirInfo.gitDir;
@@ -264,22 +300,48 @@ export function parseGitCommonDirContent(content: string, gitDir: string): strin
   return path.resolve(gitDir, rawCommonDir);
 }
 
-async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | undefined> {
-  let currentDir = path.resolve(workspaceRoot);
+async function isValidGitMetadataDir(gitDir: string, commonDir: string = gitDir): Promise<boolean> {
+  try {
+    const headStat = await stat(path.join(gitDir, "HEAD"));
+    if (!headStat.isFile()) {
+      return false;
+    }
+    const [headContent, objectsStat, refsStat, reftableStat] = await Promise.all([
+      readFile(path.join(gitDir, "HEAD"), "utf8").catch(() => undefined),
+      stat(path.join(commonDir, "objects")).catch(() => undefined),
+      stat(path.join(commonDir, "refs")).catch(() => undefined),
+      stat(path.join(commonDir, "reftable")).catch(() => undefined),
+    ]);
+    if (!headContent || !objectsStat?.isDirectory()) {
+      return false;
+    }
+    if (!refsStat?.isDirectory() && !reftableStat?.isDirectory()) {
+      return false;
+    }
+    const firstLine = headContent.split(/\r?\n/u, 1)[0]?.trim() ?? "";
+    return firstLine.startsWith("ref:") || /^[0-9a-f]{40,64}$/iu.test(firstLine);
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | undefined> {
+  let currentDir = await canonicalPath(workspaceRoot);
 
   while (true) {
     const dotGitPath = path.join(currentDir, ".git");
     try {
       const info = await stat(dotGitPath);
       if (info.isDirectory()) {
-        const gitDir = await canonicalPath(dotGitPath);
-        return {
-          gitDir,
-          commonDir: gitDir,
-          primaryRepoRoot: path.dirname(gitDir),
-        };
-      }
-      if (info.isFile()) {
+        if (await isValidGitMetadataDir(dotGitPath)) {
+          const gitDir = await canonicalPath(dotGitPath);
+          return {
+            gitDir,
+            commonDir: gitDir,
+            primaryRepoRoot: path.dirname(gitDir),
+          };
+        }
+      } else if (info.isFile()) {
         const content = await readFile(dotGitPath, "utf8");
         const resolvedGitDir = parseGitDirFileContent(content, currentDir);
         if (!resolvedGitDir) {
@@ -296,6 +358,9 @@ async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | un
         } catch {
           // Non-worktree gitdir files (e.g. submodules) have no commondir file.
         }
+        if (!(await isValidGitMetadataDir(gitDir, commonDir))) {
+          return undefined;
+        }
         const basename = path.basename(commonDir).toLowerCase();
         const primaryRepoRoot = basename === ".git" ? path.dirname(commonDir) : commonDir;
         return {
@@ -305,7 +370,12 @@ async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | un
         };
       }
     } catch {
-      // No .git at this level; walk up.
+      // No .git at this level; check whether this directory itself is a bare repo before walking up.
+    }
+
+    // Stop walking if we hit a bare repository root (including one nested inside another repo).
+    if (await isValidGitMetadataDir(currentDir)) {
+      return undefined;
     }
 
     const parentDir = path.dirname(currentDir);
@@ -358,17 +428,32 @@ async function fingerprintRefsHeadsTree(refsHeadsDir: string): Promise<string | 
   return parts.join("|");
 }
 
-async function readBranchesFingerprint(gitDirInfo: GitDirInfo): Promise<string | undefined> {
-  const [headFp, packedRefsFp, reftableFp, refsHeadsFp] = await Promise.all([
-    statFingerprint(path.join(gitDirInfo.gitDir, "HEAD")),
-    statFingerprint(path.join(gitDirInfo.commonDir, "packed-refs")),
-    statFingerprint(path.join(gitDirInfo.commonDir, "reftable", "tables.list")),
-    fingerprintRefsHeadsTree(path.join(gitDirInfo.commonDir, "refs", "heads")),
+export async function readCommonBranchesFingerprint(
+  commonDir: string,
+): Promise<string | undefined> {
+  const [packedRefsFp, reftableFp, refsHeadsFp] = await Promise.all([
+    statFingerprint(path.join(commonDir, "packed-refs")),
+    statFingerprint(path.join(commonDir, "reftable", "tables.list")),
+    fingerprintRefsHeadsTree(path.join(commonDir, "refs", "heads")),
   ]);
   if (refsHeadsFp === undefined) {
     return undefined;
   }
-  return `${headFp}|${packedRefsFp}|${reftableFp}|${refsHeadsFp}`;
+  return `${packedRefsFp}|${reftableFp}|${refsHeadsFp}`;
+}
+
+async function readBranchesFingerprint(
+  gitDirInfo: GitDirInfo,
+  commonBranchesFpPromise?: Promise<string | undefined>,
+): Promise<string | undefined> {
+  const [headFp, commonFp] = await Promise.all([
+    statFingerprint(path.join(gitDirInfo.gitDir, "HEAD")),
+    commonBranchesFpPromise ?? readCommonBranchesFingerprint(gitDirInfo.commonDir),
+  ]);
+  if (commonFp === undefined) {
+    return undefined;
+  }
+  return `${headFp}|${commonFp}`;
 }
 
 async function readRemotesFingerprint(gitDirInfo: GitDirInfo): Promise<string> {
@@ -393,43 +478,80 @@ async function readLocalBranchRefs(workspaceRoot: string): Promise<string[]> {
     .filter((line) => line.length > 0);
 }
 
-async function readCachedLocalBranchRefs(
+interface DeferredCachedResult<T> {
+  value: T;
+  commit?: () => void;
+}
+
+async function readCachedLocalBranchRefsWithCommit(
   workspaceRoot: string,
   gitDirInfo: GitDirInfo | undefined,
-): Promise<string[]> {
+  commonBranchesFpPromise?: Promise<string | undefined>,
+): Promise<DeferredCachedResult<string[]>> {
   if (!gitDirInfo) {
-    return readLocalBranchRefs(workspaceRoot);
+    return { value: await readLocalBranchRefs(workspaceRoot) };
   }
-  const fingerprint = await readBranchesFingerprint(gitDirInfo);
+  const fingerprint = await readBranchesFingerprint(gitDirInfo, commonBranchesFpPromise);
   if (fingerprint === undefined) {
-    return readLocalBranchRefs(workspaceRoot);
+    return { value: await readLocalBranchRefs(workspaceRoot) };
   }
   const cacheEntry = getOrCreateGitMetadataCacheEntry(gitDirInfo);
   if (cacheEntry.branches && cacheEntry.branchesFingerprint === fingerprint) {
-    return cacheEntry.branches;
+    return { value: cacheEntry.branches };
   }
   const branches = await readLocalBranchRefs(workspaceRoot);
-  cacheEntry.branchesFingerprint = fingerprint;
-  cacheEntry.branches = branches;
-  return branches;
+  return {
+    value: branches,
+    commit: () => {
+      cacheEntry.branchesFingerprint = fingerprint;
+      cacheEntry.branches = branches;
+    },
+  };
+}
+
+async function readCachedLocalBranchRefs(
+  workspaceRoot: string,
+  gitDirInfo: GitDirInfo | undefined,
+  commonBranchesFpPromise?: Promise<string | undefined>,
+): Promise<string[]> {
+  const result = await readCachedLocalBranchRefsWithCommit(
+    workspaceRoot,
+    gitDirInfo,
+    commonBranchesFpPromise,
+  );
+  result.commit?.();
+  return result.value;
+}
+
+async function readCachedGitRemotesWithCommit(
+  workspaceRoot: string,
+  gitDirInfo: GitDirInfo | undefined,
+): Promise<DeferredCachedResult<string[]>> {
+  if (!gitDirInfo) {
+    return { value: await listGitRemotes(workspaceRoot) };
+  }
+  const fingerprint = await readRemotesFingerprint(gitDirInfo);
+  const cacheEntry = getOrCreateGitMetadataCacheEntry(gitDirInfo);
+  if (cacheEntry.remotes && cacheEntry.remotesFingerprint === fingerprint) {
+    return { value: cacheEntry.remotes };
+  }
+  const remotes = await listGitRemotes(workspaceRoot);
+  return {
+    value: remotes,
+    commit: () => {
+      cacheEntry.remotesFingerprint = fingerprint;
+      cacheEntry.remotes = remotes;
+    },
+  };
 }
 
 async function readCachedGitRemotes(
   workspaceRoot: string,
   gitDirInfo: GitDirInfo | undefined,
 ): Promise<string[]> {
-  if (!gitDirInfo) {
-    return listGitRemotes(workspaceRoot);
-  }
-  const fingerprint = await readRemotesFingerprint(gitDirInfo);
-  const cacheEntry = getOrCreateGitMetadataCacheEntry(gitDirInfo);
-  if (cacheEntry.remotes && cacheEntry.remotesFingerprint === fingerprint) {
-    return cacheEntry.remotes;
-  }
-  const remotes = await listGitRemotes(workspaceRoot);
-  cacheEntry.remotesFingerprint = fingerprint;
-  cacheEntry.remotes = remotes;
-  return remotes;
+  const result = await readCachedGitRemotesWithCommit(workspaceRoot, gitDirInfo);
+  result.commit?.();
+  return result.value;
 }
 
 export interface GitWorkingTreeChange {
@@ -466,8 +588,16 @@ function sliceAfterNthSpace(record: string, spaceCount: number): string | undefi
   return record.slice(cursor + 1);
 }
 
+export interface ParseGitStatusOptions {
+  /** Sort `changes` case-insensitively by path (default: true). Pass false when callers discard order. */
+  sortChanges?: boolean;
+}
+
 /** Parses `git status --porcelain=v2 --branch -z` without unquoting or trimming paths. */
-export function parseGitStatusPorcelainV2(stdout: string): ParsedGitStatusPorcelainV2 {
+export function parseGitStatusPorcelainV2(
+  stdout: string,
+  options?: ParseGitStatusOptions,
+): ParsedGitStatusPorcelainV2 {
   let hasCommit = false;
   let branch: string | undefined;
   let upstream: string | undefined;
@@ -563,7 +693,9 @@ export function parseGitStatusPorcelainV2(stdout: string): ParsedGitStatusPorcel
     }
   }
 
-  changes.sort((left, right) => BASE_SENSITIVITY_COLLATOR.compare(left.path, right.path));
+  if (options?.sortChanges !== false && changes.length > 1) {
+    changes.sort((left, right) => BASE_SENSITIVITY_COLLATOR.compare(left.path, right.path));
+  }
   return {
     hasCommit,
     ...(branch ? { branch } : {}),
@@ -686,7 +818,14 @@ async function countTextFileLines(absolutePath: string): Promise<number> {
   try {
     const info = await stat(absolutePath);
     if (!info.isFile() || info.size === 0 || info.size > MAX_UNTRACKED_LINE_COUNT_BYTES) {
+      untrackedLineCountCache.delete(absolutePath);
       return 0;
+    }
+
+    const fingerprint = `${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.ino}`;
+    const cached = getCachedUntrackedLineCount(absolutePath, fingerprint);
+    if (cached !== undefined) {
+      return cached;
     }
 
     const handle = await open(absolutePath, "r");
@@ -695,12 +834,14 @@ async function countTextFileLines(absolutePath: string): Promise<number> {
       const buffer = Buffer.allocUnsafe(Math.min(info.size, LINE_COUNT_CHUNK_BYTES));
       const firstRead = await handle.read(buffer, 0, headerLength, 0);
       if (firstRead.bytesRead === 0) {
+        setCachedUntrackedLineCount(absolutePath, fingerprint, 0);
         return 0;
       }
 
       const headerSlice = buffer.subarray(0, firstRead.bytesRead);
       // Git's default binary detection checks the first 8,000 bytes for NUL.
       if (headerSlice.includes(0)) {
+        setCachedUntrackedLineCount(absolutePath, fingerprint, 0);
         return 0;
       }
 
@@ -731,11 +872,13 @@ async function countTextFileLines(absolutePath: string): Promise<number> {
       if (lastByte !== 10) {
         lines += 1;
       }
+      setCachedUntrackedLineCount(absolutePath, fingerprint, lines);
       return lines;
     } finally {
       await handle.close();
     }
   } catch {
+    untrackedLineCountCache.delete(absolutePath);
     return 0;
   }
 }
@@ -772,36 +915,48 @@ export async function readGitWorkingTreeLineDelta(
     hasTrackedChanges?: boolean;
   },
 ): Promise<GitWorkingTreeLineDelta> {
-  let delta: GitWorkingTreeLineDelta = { added: 0, removed: 0 };
-
   const shouldDiffTracked = options.hasTrackedChanges ?? true;
-  if (shouldDiffTracked) {
-    if (options.hasCommit) {
-      const { stdout } = await runGit(repoRoot, ["diff", "--numstat", "HEAD"]);
-      delta = parseGitDiffNumstat(stdout);
-    } else {
-      const [{ stdout: unstaged }, { stdout: staged }] = await Promise.all([
-        runGit(repoRoot, ["diff", "--numstat"]),
-        runGit(repoRoot, ["diff", "--cached", "--numstat"]),
-      ]);
-      delta = sumGitWorkingTreeLineDelta(
-        parseGitDiffNumstat(unstaged),
-        parseGitDiffNumstat(staged),
-      );
-    }
-  }
-
   const untrackedPaths =
     options.untrackedPaths ??
-    parseGitStatusPorcelainV2(options.statusOutput)
+    parseGitStatusPorcelainV2(options.statusOutput, { sortChanges: false })
       .changes.filter((change) => change.code === "??")
       .map((change) => change.path);
 
-  delta.added += await sumUntrackedFileLines(repoRoot, untrackedPaths);
-  return delta;
+  const trackedDeltaPromise: Promise<GitWorkingTreeLineDelta> = !shouldDiffTracked
+    ? Promise.resolve({ added: 0, removed: 0 })
+    : options.hasCommit
+      ? runGit(repoRoot, ["diff", "--numstat", "HEAD"]).then(({ stdout }) =>
+          parseGitDiffNumstat(stdout),
+        )
+      : Promise.all([
+          runGit(repoRoot, ["diff", "--numstat"]),
+          runGit(repoRoot, ["diff", "--cached", "--numstat"]),
+        ]).then(([{ stdout: unstaged }, { stdout: staged }]) =>
+          sumGitWorkingTreeLineDelta(parseGitDiffNumstat(unstaged), parseGitDiffNumstat(staged)),
+        );
+
+  const [delta, untrackedAdded] = await Promise.all([
+    trackedDeltaPromise,
+    sumUntrackedFileLines(repoRoot, untrackedPaths),
+  ]);
+
+  return {
+    added: delta.added + untrackedAdded,
+    removed: delta.removed,
+  };
 }
 
-export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWorkspaceSnapshot> {
+export interface ReadGitWorkspaceSnapshotOptions {
+  /** Pre-resolved `.git` directory info to avoid repeated filesystem walks. */
+  gitDirInfo?: GitDirInfo;
+  /** Shared promise for `readCommonBranchesFingerprint(gitDirInfo.commonDir)`. */
+  commonBranchesFpPromise?: Promise<string | undefined>;
+}
+
+export async function readGitWorkspaceSnapshot(
+  repoRoot: string,
+  options?: ReadGitWorkspaceSnapshotOptions,
+): Promise<GitWorkspaceSnapshot> {
   const emptySnapshot = (): GitWorkspaceSnapshot => ({
     isRepository: false,
     hasChanges: false,
@@ -812,32 +967,45 @@ export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWor
   });
 
   try {
-    let gitDirInfo: GitDirInfo | undefined;
+    let gitDirInfo: GitDirInfo | undefined = options?.gitDirInfo;
     let statusOutput: string;
+    let rawBranches: string[];
+    let remotes: string[];
+
     if (!process.env.GIT_DIR) {
-      gitDirInfo = await resolveGitDirInfo(repoRoot);
+      if (isInsideDotGitPath(repoRoot)) {
+        return emptySnapshot();
+      }
+      gitDirInfo ??= await resolveGitDirInfo(repoRoot);
       if (!gitDirInfo) {
         return emptySnapshot();
       }
-      ({ stdout: statusOutput } = await runGit(repoRoot, [
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "-z",
-        "--untracked-files=all",
-      ]));
+      const statusArgs = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"];
+      const [statusResult, branchesResult, remotesResult] = await Promise.all([
+        runGit(repoRoot, statusArgs),
+        readCachedLocalBranchRefsWithCommit(repoRoot, gitDirInfo, options?.commonBranchesFpPromise),
+        readCachedGitRemotesWithCommit(repoRoot, gitDirInfo),
+      ]);
+      // Commit metadata cache only after `git status` confirms this is a valid work tree.
+      branchesResult.commit?.();
+      remotesResult.commit?.();
+      statusOutput = statusResult.stdout;
+      rawBranches = branchesResult.value;
+      remotes = remotesResult.value;
     } else {
-      [{ stdout: statusOutput }, gitDirInfo] = await Promise.all([
+      let statusResult: { stdout: string };
+      [statusResult, gitDirInfo] = await Promise.all([
         runGit(repoRoot, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
-        resolveGitDirInfo(repoRoot),
+        gitDirInfo ? Promise.resolve(gitDirInfo) : resolveGitDirInfo(repoRoot),
+      ]);
+      statusOutput = statusResult.stdout;
+      [rawBranches, remotes] = await Promise.all([
+        readCachedLocalBranchRefs(repoRoot, gitDirInfo, options?.commonBranchesFpPromise),
+        readCachedGitRemotes(repoRoot, gitDirInfo),
       ]);
     }
 
-    const parsedStatus = parseGitStatusPorcelainV2(statusOutput);
-    const [rawBranches, remotes] = await Promise.all([
-      readCachedLocalBranchRefs(repoRoot, gitDirInfo),
-      readCachedGitRemotes(repoRoot, gitDirInfo),
-    ]);
+    const parsedStatus = parseGitStatusPorcelainV2(statusOutput, { sortChanges: false });
 
     const branch = parsedStatus.branch;
     const branches = sortBranches(rawBranches, branch);
@@ -888,6 +1056,129 @@ export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWor
     };
   } catch {
     return emptySnapshot();
+  }
+}
+
+export interface GitPushPrecheckResult {
+  isRepository: boolean;
+  branch?: string;
+  pushRemote?: string;
+}
+
+export async function readGitPushPrecheck(
+  workspaceRoot: string,
+  options: { needBranch: boolean; needRemote: boolean },
+): Promise<GitPushPrecheckResult> {
+  if (!process.env.GIT_DIR && !isInsideDotGitPath(workspaceRoot)) {
+    const gitDirInfo = await resolveGitDirInfo(workspaceRoot);
+    if (!gitDirInfo) {
+      return { isRepository: false };
+    }
+
+    const rawHead = await readFile(path.join(gitDirInfo.gitDir, "HEAD"), "utf8").catch(
+      () => undefined,
+    );
+
+    if (rawHead !== undefined) {
+      const trimmedHead = rawHead.trim();
+      let branch: string | undefined;
+      if (options.needBranch) {
+        if (trimmedHead.startsWith("ref: refs/heads/")) {
+          branch = trimmedHead.slice("ref: refs/heads/".length).trim() || undefined;
+        } else if (/^[0-9a-f]{40,64}$/iu.test(trimmedHead)) {
+          branch = undefined;
+        } else {
+          branch = await readBranchName(workspaceRoot).catch(() => undefined);
+        }
+        if (!branch) {
+          return { isRepository: true };
+        }
+      }
+
+      let pushRemote: string | undefined;
+      if (options.needRemote) {
+        const remotes = await readCachedGitRemotes(workspaceRoot, gitDirInfo);
+        if (remotes.length === 1) {
+          pushRemote = remotes[0];
+        } else if (remotes.length > 1) {
+          const upstream = await runGit(workspaceRoot, [
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+          ])
+            .then(({ stdout }) => stdout.trim() || undefined)
+            .catch(() => undefined);
+          const { upstreamRemote } = splitUpstreamRef(upstream, remotes);
+          pushRemote = resolveGitPushRemote(remotes, upstreamRemote);
+        }
+      }
+
+      return {
+        isRepository: true,
+        ...(branch ? { branch } : {}),
+        ...(pushRemote ? { pushRemote } : {}),
+      };
+    }
+  }
+
+  try {
+    const [{ stdout: statusOutput }, gitDirInfo] = await Promise.all([
+      runGit(workspaceRoot, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no"]),
+      options.needRemote ? resolveGitDirInfo(workspaceRoot) : Promise.resolve(undefined),
+    ]);
+    const parsed = parseGitStatusPorcelainV2(statusOutput, { sortChanges: false });
+    let pushRemote: string | undefined;
+    if (options.needRemote) {
+      const remotes = await readCachedGitRemotes(workspaceRoot, gitDirInfo);
+      const { upstreamRemote } = splitUpstreamRef(parsed.upstream, remotes);
+      pushRemote = resolveGitPushRemote(remotes, upstreamRemote);
+    }
+    return {
+      isRepository: true,
+      ...(parsed.branch ? { branch: parsed.branch } : {}),
+      ...(pushRemote ? { pushRemote } : {}),
+    };
+  } catch {
+    return { isRepository: false };
+  }
+}
+
+export interface GitMergePrecheckResult {
+  isRepository: boolean;
+  hasChanges: boolean;
+  branch?: string;
+  gitDirInfo?: GitDirInfo;
+}
+
+export async function readGitMergePrecheck(repoRoot: string): Promise<GitMergePrecheckResult> {
+  try {
+    let gitDirInfo: GitDirInfo | undefined;
+    if (!process.env.GIT_DIR) {
+      if (isInsideDotGitPath(repoRoot)) {
+        return { isRepository: false, hasChanges: false };
+      }
+      gitDirInfo = await resolveGitDirInfo(repoRoot);
+      if (!gitDirInfo) {
+        return { isRepository: false, hasChanges: false };
+      }
+    }
+    const { stdout } = await runGit(repoRoot, [
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "-z",
+      "--untracked-files=normal",
+    ]);
+    const parsed = parseGitStatusPorcelainV2(stdout, { sortChanges: false });
+    return {
+      isRepository: true,
+      hasChanges: parsed.changes.length > 0,
+      ...(parsed.branch ? { branch: parsed.branch } : {}),
+      ...(gitDirInfo ? { gitDirInfo } : {}),
+    };
+  } catch {
+    return { isRepository: false, hasChanges: false };
   }
 }
 
@@ -970,14 +1261,24 @@ export async function resolvePrimaryRepoRoot(workspaceRoot: string): Promise<str
   return normalizedCommonDir;
 }
 
-export async function resolveDefaultBranch(repoRoot: string): Promise<string> {
-  const gitDirInfo = await resolveGitDirInfo(repoRoot);
+export interface ResolveDefaultBranchOptions {
+  /** Pre-resolved `.git` directory info for `repoRoot`. */
+  gitDirInfo?: GitDirInfo;
+  /** Shared promise for `readCommonBranchesFingerprint(gitDirInfo.commonDir)`. */
+  commonBranchesFpPromise?: Promise<string | undefined>;
+}
+
+export async function resolveDefaultBranch(
+  repoRoot: string,
+  options?: ResolveDefaultBranchOptions,
+): Promise<string> {
+  const gitDirInfo = options?.gitDirInfo ?? (await resolveGitDirInfo(repoRoot));
   let defaultBranchFingerprint: string | undefined;
   let cacheEntry: CachedGitMetadataEntry | undefined;
 
   if (gitDirInfo) {
     const [branchesFp, originHeadFp] = await Promise.all([
-      readBranchesFingerprint(gitDirInfo),
+      readBranchesFingerprint(gitDirInfo, options?.commonBranchesFpPromise),
       statFingerprint(path.join(gitDirInfo.commonDir, "refs", "remotes", "origin", "HEAD")),
     ]);
     if (branchesFp !== undefined) {
@@ -1004,7 +1305,11 @@ export async function resolveDefaultBranch(repoRoot: string): Promise<string> {
   }
 
   if (!resolved) {
-    const branches = await readCachedLocalBranchRefs(repoRoot, gitDirInfo);
+    const branches = await readCachedLocalBranchRefs(
+      repoRoot,
+      gitDirInfo,
+      options?.commonBranchesFpPromise,
+    );
     if (branches.includes("main")) {
       resolved = "main";
     } else if (branches.includes("master")) {
@@ -1132,6 +1437,8 @@ export async function removeGitWorktree(
 export interface ReadWorktreeContextOptions {
   /** Reuse an already-known current branch instead of spawning `git branch --show-current`. */
   knownBranch?: string | null;
+  /** Reuse pre-resolved `.git` directory info instead of walking the filesystem again. */
+  gitDirInfo?: GitDirInfo;
 }
 
 export async function readWorktreeContext(
@@ -1139,12 +1446,18 @@ export async function readWorktreeContext(
   options?: ReadWorktreeContextOptions,
 ): Promise<WorktreeContext> {
   try {
-    const repoRoot = await resolvePrimaryRepoRoot(workspaceRoot);
-    const branch =
+    const repoRootPromise = options?.gitDirInfo
+      ? Promise.resolve(options.gitDirInfo.primaryRepoRoot)
+      : resolvePrimaryRepoRoot(workspaceRoot);
+    const branchPromise =
       options && "knownBranch" in options
-        ? (options.knownBranch ?? undefined)
-        : await readBranchName(workspaceRoot);
-    const resolvedWorkspace = await canonicalPath(workspaceRoot);
+        ? Promise.resolve(options.knownBranch ?? undefined)
+        : readBranchName(workspaceRoot);
+    const [repoRoot, branch, resolvedWorkspace] = await Promise.all([
+      repoRootPromise,
+      branchPromise,
+      canonicalPath(workspaceRoot),
+    ]);
     const resolvedRepoRoot = await canonicalPath(repoRoot);
     const isWorktree = resolvedWorkspace !== resolvedRepoRoot;
 
