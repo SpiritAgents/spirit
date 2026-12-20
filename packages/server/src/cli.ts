@@ -1,8 +1,5 @@
 import { resolveSpiritDataDir, resolveServerVersion } from "./config.js";
 import { product } from "@spiritagent/product";
-import { rotateToken, tokenFilePath } from "./auth-token.js";
-import { isProcessAlive, listInstances } from "./instance-registry.js";
-import { startDaemon } from "./daemon.js";
 
 const USAGE = `spirit-server — ${product.name} shared daemon
 
@@ -68,6 +65,10 @@ async function runServe(args: string[]): Promise<void> {
   // Session-domain storage uses the same process data root as the daemon RPC state.
   process.env.SPIRIT_DATA_DIR = dataDir;
   const version = resolveServerVersion();
+  const [{ startDaemon }, { tokenFilePath }] = await Promise.all([
+    import("./daemon.js"),
+    import("./auth-token.js"),
+  ]);
   const daemon = await startDaemon({
     dataDir,
     version,
@@ -91,6 +92,7 @@ async function runServe(args: string[]): Promise<void> {
 }
 
 async function runPs(): Promise<void> {
+  const { listInstances } = await import("./instance-registry.js");
   const dataDir = resolveSpiritDataDir();
   const instances = await listInstances(dataDir);
   if (instances.length === 0) {
@@ -106,6 +108,7 @@ async function runPs(): Promise<void> {
 }
 
 async function runKill(args: string[]): Promise<void> {
+  const { isProcessAlive, listInstances } = await import("./instance-registry.js");
   const dataDir = resolveSpiritDataDir();
   const targetId = args[0];
   const instances = await listInstances(dataDir);
@@ -127,6 +130,7 @@ async function runKill(args: string[]): Promise<void> {
 }
 
 async function runRotateToken(): Promise<void> {
+  const { rotateToken, tokenFilePath } = await import("./auth-token.js");
   const dataDir = resolveSpiritDataDir();
   await rotateToken(dataDir);
   console.log(`rotated token at ${tokenFilePath(dataDir)}`);

@@ -306,9 +306,17 @@ export async function connectOrSpawnServer(
   }
   child.unref();
 
+  const INITIAL_SPAWN_POLL_MS = 10;
+  const MAX_SPAWN_POLL_MS = 100;
   const deadline = Date.now() + (options.connectTimeoutMs ?? 15_000);
+  let pollDelayMs = INITIAL_SPAWN_POLL_MS;
   while (Date.now() < deadline) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      break;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(pollDelayMs, remainingMs)));
+    pollDelayMs = Math.min(pollDelayMs * 2, MAX_SPAWN_POLL_MS);
     const connected = await connectToRegisteredServer(dataDir, child.pid);
     if (connected) {
       return connected;
@@ -321,11 +329,10 @@ async function connectToRegisteredServer(
   dataDir: string,
   preferredPid?: number,
 ): Promise<ConnectedServer | undefined> {
-  const token = await readCurrentToken(dataDir);
-  if (!token) {
+  const [token, instances] = await Promise.all([readCurrentToken(dataDir), listInstances(dataDir)]);
+  if (!token || instances.length === 0) {
     return undefined;
   }
-  const instances = await listInstances(dataDir);
   const ordered =
     preferredPid === undefined
       ? [...instances].reverse()

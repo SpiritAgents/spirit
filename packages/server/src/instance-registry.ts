@@ -90,37 +90,39 @@ export async function listInstances(
   options: ListInstancesOptions = {},
 ): Promise<ServerInstanceRecord[]> {
   const prune = options.prune ?? true;
+  const dir = instancesDir(dataDir);
   let files: string[];
   try {
-    files = await readdir(instancesDir(dataDir));
+    files = await readdir(dir);
   } catch {
     return [];
   }
-  const records: ServerInstanceRecord[] = [];
-  for (const file of files) {
-    if (!file.endsWith(".json")) {
-      continue;
-    }
-    let raw: string;
-    try {
-      raw = await readFile(join(instancesDir(dataDir), file), "utf8");
-    } catch (err) {
-      // A daemon shutting down concurrently may unregister its record between readdir and readFile.
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        continue;
+  const jsonFiles = files.filter((file) => file.endsWith(".json"));
+  const results = await Promise.all(
+    jsonFiles.map(async (file): Promise<ServerInstanceRecord | null> => {
+      const filePath = join(dir, file);
+      let raw: string;
+      try {
+        raw = await readFile(filePath, "utf8");
+      } catch (err) {
+        // A daemon shutting down concurrently may unregister its record between readdir and readFile.
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+          return null;
+        }
+        throw err;
       }
-      throw err;
-    }
-    const record = parseRecord(raw);
-    if (!record) {
-      continue;
-    }
-    if (prune && !isProcessAlive(record.pid)) {
-      await rm(join(instancesDir(dataDir), file), { force: true });
-      continue;
-    }
-    records.push(record);
-  }
+      const record = parseRecord(raw);
+      if (!record) {
+        return null;
+      }
+      if (prune && !isProcessAlive(record.pid)) {
+        await rm(filePath, { force: true });
+        return null;
+      }
+      return record;
+    }),
+  );
+  const records = results.filter((record): record is ServerInstanceRecord => record !== null);
   records.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   return records;
 }
