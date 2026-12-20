@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, test } from "vitest";
 
 import { hooksUserConfigPath } from "@spiritagent/config/data-paths";
 
-import { validateHooksConfig } from "./loader.js";
+import { loadHooksConfigFileAt, validateHooksConfig } from "./loader.js";
 
 test("validateHooksConfig reports missing script paths", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-validate-"));
@@ -84,4 +84,39 @@ test("validateHooksConfig uses per-scope hook indexes", async () => {
 
   assert.equal(userEntry?.index, 0);
   assert.equal(workspaceEntry?.index, 0);
+});
+
+test("loadHooksConfigFileAt caches unchanged files and invalidates on edit or deletion", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "spirit-hooks-cache-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "hooks.json");
+
+  await writeFile(
+    configPath,
+    JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: "hooks/a.sh" }] } }),
+    "utf8",
+  );
+  const past = new Date(Date.now() - 10_000);
+  await utimes(configPath, past, past);
+
+  const first = loadHooksConfigFileAt(configPath);
+  const second = loadHooksConfigFileAt(configPath);
+  assert.equal(first, second);
+  assert.equal(first.hooks.preToolUse?.[0]?.command, "hooks/a.sh");
+
+  await writeFile(
+    configPath,
+    JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: "hooks/b.sh" }] } }),
+    "utf8",
+  );
+  const newer = new Date(Date.now() - 5_000);
+  await utimes(configPath, newer, newer);
+
+  const updated = loadHooksConfigFileAt(configPath);
+  assert.notEqual(updated, first);
+  assert.equal(updated.hooks.preToolUse?.[0]?.command, "hooks/b.sh");
+
+  await unlink(configPath);
+  const deleted = loadHooksConfigFileAt(configPath);
+  assert.deepEqual(deleted.hooks, {});
 });
