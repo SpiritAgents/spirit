@@ -22,7 +22,11 @@ import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 import { rememberEditCommandState } from "./application-menu.js";
 import { readClipboardFilePathsFromReader } from "./clipboard-file-paths.js";
 import { recordRendererError, type RendererErrorReport } from "./crash-report.js";
-import { clampUiLayoutScaleValue, type DesktopConfigFlagsReader } from "./desktop-config-flags.js";
+import {
+  clampUiLayoutScaleValue,
+  type DesktopBootstrapFlags,
+  type DesktopConfigFlagsReader,
+} from "./desktop-config-flags.js";
 import { buildRemoteControlParams, createDesktopInvokeDispatcher } from "./desktop-ipc-dispatch.js";
 import { emailComposerUrl } from "./email-composer.js";
 import type { ExtensionWebViewManager } from "./extension-web-view.js";
@@ -60,6 +64,12 @@ export interface HostEventSubscriptionDeps {
   desktopHostService: DesktopHostServiceModule;
   runtimeState: MainRuntimeState;
   onSessionListUpdated: () => void;
+}
+
+export function broadcastDesktopBootstrapFlagsUpdate(patch: Partial<DesktopBootstrapFlags>): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    safeSendToWindow(window, "desktop:bootstrap-flags-updated", patch);
+  }
 }
 
 export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps): void {
@@ -429,7 +439,11 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
   deps.runtimeState.osPrefersDark = nativeTheme.shouldUseDarkColors;
   nativeTheme.on("updated", () => {
     if (nativeTheme.themeSource === "system") {
-      deps.runtimeState.osPrefersDark = nativeTheme.shouldUseDarkColors;
+      const nextDark = nativeTheme.shouldUseDarkColors;
+      if (deps.runtimeState.osPrefersDark !== nextDark) {
+        deps.runtimeState.osPrefersDark = nextDark;
+        broadcastDesktopBootstrapFlagsUpdate({ osPrefersDark: nextDark });
+      }
     }
   });
 
@@ -469,7 +483,10 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
       const dark =
         request.nativeTheme === "system" ? nativeTheme.shouldUseDarkColors : request.dark;
       if (request.nativeTheme === "system") {
-        deps.runtimeState.osPrefersDark = dark;
+        if (deps.runtimeState.osPrefersDark !== dark) {
+          deps.runtimeState.osPrefersDark = dark;
+          broadcastDesktopBootstrapFlagsUpdate({ osPrefersDark: dark });
+        }
       }
       const window = BrowserWindow.fromWebContents(event.sender);
       if (!window) {

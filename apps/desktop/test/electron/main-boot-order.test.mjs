@@ -142,3 +142,22 @@ test("second-instance commands recreate a closed window and dispatch to its repl
     assert.deepEqual(sessions, [sessionId]);
   `);
 });
+
+test("primary startup opens the main window without blocking on webHost remote-control sync and reads config once", () => {
+  runMain(`
+    const ready = await launch({ enableWebHost: true, blockRemoteControl: true });
+    await ready();
+    const windows = BrowserWindow.getAllWindows();
+    assert.equal(windows.length, 1);
+    assert.equal(timeline.filter((event) => event === "config").length, 1);
+  `);
+});
+
+test("early before-quit during startup aborts remaining bootstrap cleanly", () => {
+  runMain(`
+    await launch({ enableWebHost: true, blockRemoteControl: true });
+    beforeQuit();
+    await nextTurn();
+    assert.equal(BrowserWindow.getAllWindows().length, 0);
+  `);
+});
