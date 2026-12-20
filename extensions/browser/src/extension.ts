@@ -25,7 +25,7 @@ export function createBrowserExtension(
   const scanner =
     dependencies.scanner ??
     createLocalListenersScanner({
-      warmUp: dependencies.warmUpScanner ?? true,
+      warmUp: dependencies.warmUpScanner ?? false,
       log: context.log,
     });
 
