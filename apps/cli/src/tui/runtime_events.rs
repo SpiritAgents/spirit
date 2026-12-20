@@ -1,5 +1,5 @@
 use super::*;
-use crate::host_runtime::{remove_aux_for_removed_message, upsert_tool_message};
+use crate::host_runtime::remove_aux_for_removed_message;
 
 pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
     let events = shell.runtime.drain_events();
@@ -8,9 +8,9 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
     let mut providers_changed_refresh_picker = false;
     for event in events {
         match event {
-            RuntimeEvent::PushMessage(msg) => shell.messages.push(msg),
+            RuntimeEvent::PushMessage(msg) => shell.push_message(msg),
             RuntimeEvent::UpsertToolMessage { message, insert } => {
-                upsert_tool_message(&mut shell.messages, message, insert);
+                shell.upsert_tool_message(message, insert);
             }
             RuntimeEvent::OpenAskQuestions {
                 request_id,
@@ -103,7 +103,9 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                 if let Some(idx) = shell.pending_assistant_msg_index {
                     if let Some(msg) = shell.messages.get_mut(idx) {
                         msg.content = content;
-                        msg.tool_block = None;
+                        if msg.tool_block.take().is_some() {
+                            shell.tool_index.rebuild(&shell.messages);
+                        }
                     }
                 } else {
                     shell
@@ -132,7 +134,7 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                             idx,
                         );
                         remove_aux_for_removed_message(&mut shell.assistant_aux_by_message, idx);
-                        shell.messages.remove(idx);
+                        shell.remove_message(idx);
                     }
                 }
             }

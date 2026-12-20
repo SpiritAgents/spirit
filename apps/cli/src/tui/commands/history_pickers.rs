@@ -262,7 +262,7 @@ impl TuiShell {
                 && message.content.trim() == command.trim()
         });
         if should_pop {
-            self.messages.pop();
+            self.pop_message();
         }
     }
 }

@@ -222,16 +222,17 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    pub fn mcp_status_snapshot(&mut self) -> McpStatusSnapshot {
-        match self.mcp_call("mcpStatusSnapshot", Value::Null) {
-            Ok(value) => serde_json::from_value(value).unwrap_or_default(),
+    pub fn mcp_status_snapshot(&mut self) -> Result<McpStatusSnapshot> {
+        let value = match self.mcp_call("mcpStatusSnapshot", Value::Null) {
+            Ok(value) => value,
             Err(err) => {
                 logging::log_event(&format!(
                     "[daemon-runtime] read mcpStatusSnapshot failed: {}",
                     err
                 ));
-                McpStatusSnapshot::default()
+                return Err(err);
             }
-        }
+        };
+        serde_json::from_value(value).map_err(Into::into)
     }
 }

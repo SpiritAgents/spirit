@@ -1,5 +1,6 @@
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 
 use crate::{
     ask_questions::AskQuestionsRequest,
@@ -90,45 +91,185 @@ pub(crate) fn extract_provider_tool_host_ui(
     (headlines, suppress_expand)
 }
 
+fn tool_call_id_of(message: &ThreadMessage) -> Option<&str> {
+    message
+        .tool_block
+        .as_ref()
+        .and_then(|tool| tool.tool_call_id.as_deref())
+        .filter(|id| !id.is_empty())
+}
+
+fn merge_existing_tool_metadata(existing: &ThreadMessage, next: &mut ThreadMessage) {
+    if let (Some(prev), Some(next_block)) = (existing.tool_block.as_ref(), next.tool_block.as_mut())
+    {
+        if next_block.parent_tool_call_id.is_none() {
+            next_block.parent_tool_call_id = prev.parent_tool_call_id.clone();
+        }
+        if next_block.tool_card_headlines.is_none() {
+            next_block.tool_card_headlines = prev.tool_card_headlines.clone();
+        }
+        if next_block.suppress_expand.is_none() {
+            next_block.suppress_expand = prev.suppress_expand;
+        }
+    }
+}
+
+/// Owned index of tool messages and the active foreground moveable `execute` tool,
+/// maintained directly alongside `TuiShell::messages`.
+#[derive(Default)]
+pub(crate) struct ToolMessageIndex {
+    by_id: HashMap<String, usize>,
+    moveable_execute_idx: Option<usize>,
+    moveable_execute_dirty: bool,
+}
+
+impl ToolMessageIndex {
+    pub(crate) fn clear(&mut self) {
+        self.by_id.clear();
+        self.moveable_execute_idx = None;
+        self.moveable_execute_dirty = false;
+    }
+
+    pub(crate) fn rebuild(&mut self, messages: &[ThreadMessage]) {
+        self.by_id.clear();
+        self.moveable_execute_idx = None;
+        self.moveable_execute_dirty = false;
+        for (idx, message) in messages.iter().enumerate() {
+            if let Some(id) = tool_call_id_of(message) {
+                self.by_id.entry(id.to_string()).or_insert(idx);
+            }
+            if self.moveable_execute_idx.is_none()
+                && crate::move_background::is_moveable_background_tool_message(message)
+            {
+                self.moveable_execute_idx = Some(idx);
+            }
+        }
+    }
+
+    pub(crate) fn on_push(&mut self, new_idx: usize, message: &ThreadMessage) {
+        if let Some(id) = tool_call_id_of(message) {
+            self.by_id.entry(id.to_string()).or_insert(new_idx);
+        }
+        if self.moveable_execute_idx.is_none()
+            && !self.moveable_execute_dirty
+            && crate::move_background::is_moveable_background_tool_message(message)
+        {
+            self.moveable_execute_idx = Some(new_idx);
+        }
+    }
+
+    pub(crate) fn on_remove(&mut self, removed_idx: usize, removed: &ThreadMessage) {
+        if let Some(id) = tool_call_id_of(removed)
+            && self.by_id.get(id).copied() == Some(removed_idx)
+        {
+            self.by_id.remove(id);
+        }
+        for idx in self.by_id.values_mut() {
+            if *idx > removed_idx {
+                *idx -= 1;
+            }
+        }
+        match self.moveable_execute_idx {
+            Some(idx) if idx == removed_idx => {
+                self.moveable_execute_idx = None;
+                self.moveable_execute_dirty = true;
+            }
+            Some(idx) if idx > removed_idx => {
+                self.moveable_execute_idx = Some(idx - 1);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn on_pop(&mut self, popped_idx: usize, popped: &ThreadMessage) {
+        if let Some(id) = tool_call_id_of(popped)
+            && self.by_id.get(id).copied() == Some(popped_idx)
+        {
+            self.by_id.remove(id);
+        }
+        if self.moveable_execute_idx == Some(popped_idx) {
+            self.moveable_execute_idx = None;
+            self.moveable_execute_dirty = true;
+        }
+    }
+
+    pub(crate) fn upsert(
+        &mut self,
+        messages: &mut Vec<ThreadMessage>,
+        mut message: ThreadMessage,
+        insert: bool,
+    ) {
+        if let Some(target_id) = tool_call_id_of(&message)
+            && let Some(&idx) = self.by_id.get(target_id)
+            && messages.get(idx).and_then(tool_call_id_of) == Some(target_id)
+        {
+            let existing = &mut messages[idx];
+            let was_moveable =
+                crate::move_background::is_moveable_background_tool_message(existing);
+            let is_moveable = crate::move_background::is_moveable_background_tool_message(&message);
+            merge_existing_tool_metadata(existing, &mut message);
+            *existing = message;
+            if !self.moveable_execute_dirty {
+                if was_moveable && !is_moveable {
+                    if self.moveable_execute_idx == Some(idx) {
+                        self.moveable_execute_idx = None;
+                        self.moveable_execute_dirty = true;
+                    }
+                } else if !was_moveable
+                    && is_moveable
+                    && self.moveable_execute_idx.is_none_or(|cur| idx < cur)
+                {
+                    self.moveable_execute_idx = Some(idx);
+                }
+            }
+            return;
+        }
+
+        if insert {
+            // Append only: message indices key pending-assistant and aux state, so execute inner
+            // cards are grouped under their parent at render time instead.
+            let new_idx = messages.len();
+            self.on_push(new_idx, &message);
+            messages.push(message);
+        }
+    }
+
+    pub(crate) fn moveable_execute_target<'a>(
+        &mut self,
+        messages: &'a [ThreadMessage],
+    ) -> Option<(usize, &'a str)> {
+        if self.moveable_execute_dirty {
+            self.moveable_execute_idx = messages
+                .iter()
+                .position(crate::move_background::is_moveable_background_tool_message);
+            self.moveable_execute_dirty = false;
+        }
+        let idx = self.moveable_execute_idx?;
+        let id = messages
+            .get(idx)
+            .and_then(crate::move_background::moveable_background_tool_call_id)?;
+        Some((idx, id))
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn upsert_tool_message(
     messages: &mut Vec<ThreadMessage>,
     mut message: ThreadMessage,
     insert: bool,
 ) {
-    let id = message
-        .tool_block
-        .as_ref()
-        .and_then(|tool| tool.tool_call_id.as_deref())
-        .filter(|id| !id.is_empty())
-        .map(str::to_string);
-    if let Some(target_id) = id.as_deref()
-        && let Some(existing) = messages.iter_mut().rev().find(|entry| {
-            entry
-                .tool_block
-                .as_ref()
-                .and_then(|tool| tool.tool_call_id.as_deref())
-                == Some(target_id)
-        })
-    {
-        if let (Some(prev), Some(next)) =
-            (existing.tool_block.as_ref(), message.tool_block.as_mut())
-        {
-            if next.parent_tool_call_id.is_none() {
-                next.parent_tool_call_id = prev.parent_tool_call_id.clone();
-            }
-            if next.tool_card_headlines.is_none() {
-                next.tool_card_headlines = prev.tool_card_headlines.clone();
-            }
-            if next.suppress_expand.is_none() {
-                next.suppress_expand = prev.suppress_expand;
-            }
-        }
+    let existing_idx = tool_call_id_of(&message).and_then(|target_id| {
+        messages
+            .iter()
+            .position(|entry| tool_call_id_of(entry) == Some(target_id))
+    });
+    if let Some(idx) = existing_idx {
+        let existing = &mut messages[idx];
+        merge_existing_tool_metadata(existing, &mut message);
         *existing = message;
         return;
     }
     if insert {
-        // Append only: message indices key pending-assistant and aux state, so execute inner
-        // cards are grouped under their parent at render time instead.
         messages.push(message);
     }
 }
