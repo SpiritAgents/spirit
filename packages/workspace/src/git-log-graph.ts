@@ -1,4 +1,5 @@
 import { runGit } from "./git-runner.js";
+import { isInsideDotGitPath, resolveGitDirInfo } from "./git-workspace.js";
 
 const FIELD_SEP = "\x1f";
 export const GIT_HISTORY_PAGE_SIZE = 200;
@@ -112,24 +113,32 @@ export function orderCommitsForGraph(commits: readonly GitCommitRecord[]): GitCo
   };
 
   const appendBranchSubgraph = (startOid: string): void => {
-    const reachable = new Set<string>();
+    if (added.has(startOid) || !byOid.has(startOid)) {
+      return;
+    }
+    const seen = new Set<string>();
+    const branchCommits: GitCommitRecord[] = [];
     const stack = [startOid];
     while (stack.length > 0) {
       const oid = stack.pop()!;
-      if (reachable.has(oid) || !byOid.has(oid)) {
+      if (added.has(oid) || seen.has(oid)) {
         continue;
       }
-      reachable.add(oid);
-      const commit = byOid.get(oid)!;
+      const commit = byOid.get(oid);
+      if (!commit) {
+        continue;
+      }
+      seen.add(oid);
+      branchCommits.push(commit);
       for (const parent of commit.parents) {
-        if (!reachable.has(parent)) {
+        if (!added.has(parent) && !seen.has(parent)) {
           stack.push(parent);
         }
       }
     }
-    const branchCommits = [...reachable]
-      .map((oid) => byOid.get(oid)!)
-      .sort((left, right) => (logIndex.get(left.oid) ?? 0) - (logIndex.get(right.oid) ?? 0));
+    branchCommits.sort(
+      (left, right) => (logIndex.get(left.oid) ?? 0) - (logIndex.get(right.oid) ?? 0),
+    );
     for (const commit of branchCommits) {
       append(commit.oid);
     }
@@ -355,9 +364,19 @@ export async function readGitCommitHistory(
     logCommits: [],
   };
   try {
-    const { stdout: repoFlag } = await runGit(repoRoot, ["rev-parse", "--is-inside-work-tree"]);
-    if (repoFlag.trim() !== "true") {
-      return empty;
+    if (process.env.GIT_DIR) {
+      const { stdout: repoFlag } = await runGit(repoRoot, ["rev-parse", "--is-inside-work-tree"]);
+      if (repoFlag.trim() !== "true") {
+        return empty;
+      }
+    } else {
+      if (isInsideDotGitPath(repoRoot)) {
+        return empty;
+      }
+      const gitDirInfo = await resolveGitDirInfo(repoRoot);
+      if (!gitDirInfo) {
+        return empty;
+      }
     }
 
     const logArgs = [
@@ -367,6 +386,7 @@ export async function readGitCommitHistory(
       ...(skip > 0 ? [`--skip=${String(skip)}`] : []),
       `-n${String(maxCount)}`,
       `--format=format:%H${FIELD_SEP}%P${FIELD_SEP}%s${FIELD_SEP}%an${FIELD_SEP}%ai${FIELD_SEP}%D`,
+      "--",
     ];
 
     const { stdout } = await runGit(repoRoot, logArgs);

@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,6 +10,7 @@ import {
   type GitCommitRecord,
   layoutGitCommitGraph,
   mergeGitLogCommitPages,
+  orderCommitsForGraph,
   readGitCommitHistory,
 } from "./git-log-graph.js";
 
@@ -93,7 +94,60 @@ test("history follows HEAD through merges and deduplicates overlapping pages", a
     assert.equal(page.hasMore, true);
     const page2 = await readGitCommitHistory(repoRoot, { maxCount: 3, skip: 1 });
     assert.deepEqual(mergeGitLogCommitPages(page.logCommits, page2.logCommits), history.logCommits);
+
+    // Reject .git metadata directories as non-working-tree paths.
+    const dotGitHistory = await readGitCommitHistory(join(repoRoot, ".git"), { maxCount: 10 });
+    assert.equal(dotGitHistory.isRepository, false);
+
+    // Reject a nested bare repo and its subdirectories, while allowing normal dirs with HEAD + objects/.
+    const nestedBare = join(repoRoot, "nested.git");
+    await mkdir(nestedBare, { recursive: true });
+    await runGit(nestedBare, ["init", "--bare"]);
+    assert.equal((await readGitCommitHistory(nestedBare, { maxCount: 10 })).isRepository, false);
+    assert.equal(
+      (await readGitCommitHistory(join(nestedBare, "refs"), { maxCount: 10 })).isRepository,
+      false,
+    );
+
+    const normalSubdir = join(repoRoot, "app");
+    await mkdir(join(normalSubdir, "objects"), { recursive: true });
+    await writeFile(join(normalSubdir, "HEAD"), "not a git head\n");
+    assert.equal((await readGitCommitHistory(normalSubdir, { maxCount: 10 })).isRepository, true);
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
+});
+
+test("readGitCommitHistory returns non-repository for bare repos and non-git directories", async () => {
+  const bareRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-bare-"));
+  const plainDir = await mkdtemp(join(tmpdir(), "spirit-domain-git-plain-"));
+  try {
+    await runGit(bareRoot, ["init", "--bare"]);
+    const bareHistory = await readGitCommitHistory(bareRoot, { maxCount: 10 });
+    assert.equal(bareHistory.isRepository, false);
+
+    const plainHistory = await readGitCommitHistory(plainDir, { maxCount: 10 });
+    assert.equal(plainHistory.isRepository, false);
+  } finally {
+    await rm(bareRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await rm(plainDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("orderCommitsForGraph visits merged side branches once and preserves topological order", () => {
+  // Two feature branches forked from the same base and merged sequentially into main.
+  const commits: GitCommitRecord[] = [
+    commit("merge2", "merge1", "feat2"),
+    commit("feat2", "base"),
+    commit("merge1", "main1", "feat1"),
+    commit("feat1", "base"),
+    commit("main1", "base"),
+    commit("base", "root"),
+    commit("root"),
+  ];
+  const ordered = orderCommitsForGraph(commits);
+  assert.deepEqual(
+    ordered.map((entry) => entry.oid),
+    ["merge2", "feat2", "base", "root", "merge1", "feat1", "main1"],
+  );
 });
