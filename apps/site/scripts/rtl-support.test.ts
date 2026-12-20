@@ -184,8 +184,10 @@ test("shapeRtlLineForSatori shapes Arabic letters, ligatures, marks, BiDi runs, 
   );
 });
 
-test("renderOgImage renders valid 1200x630 PNGs for Arabic section and docs OG routes", async () => {
+test("renderOgImage renders valid 1200x630 PNGs for home, Arabic section, and docs OG routes", async () => {
   const cases: Parameters<typeof renderOgImage>[0][] = [
+    { kind: "home", locale: "en-US", path: "", alt: "Spirit" },
+    { kind: "home", locale: "ar", path: "", alt: "Spirit" },
     { kind: "section", locale: "ar", path: "download", title: "تنزيل" },
     { kind: "detail", locale: "ar", path: "docs/agent/tools", title: "الأدوات", groups: ["الوكيل"] },
   ];
