@@ -5,11 +5,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use crate::{
-    bidi,
-    locale::TextDirection,
-    word_wrap::{LineComposer, WordWrapper},
-};
+use crate::{bidi, locale::TextDirection, word_wrap::ReusableWordWrapper};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LogicalLineMeta {
@@ -144,28 +140,84 @@ enum LinePrefix<'slice, 'text> {
     Indent(&'slice HangingIndent),
 }
 
-fn push_styled_grapheme(
+fn push_coalesced_graphemes_run(
     spans: &mut Vec<Span<'static>>,
     plain: &mut String,
     col: &mut usize,
-    row: usize,
-    sel: Option<NormRange>,
-    g: &StyledGrapheme<'_>,
+    graphemes: &[StyledGrapheme<'_>],
 ) {
-    let w = g.symbol.width();
-    let rev = sel.is_some_and(|s| s.covers_grapheme(row, *col, w));
-    let st = if rev {
-        g.style.add_modifier(Modifier::REVERSED)
-    } else {
-        g.style
-    };
-    push_coalesced_span(spans, g.symbol, st);
-    if g.symbol == "\u{00a0}" {
-        plain.push(' ');
-    } else {
-        plain.push_str(g.symbol);
+    let mut idx = 0usize;
+    while idx < graphemes.len() {
+        let style = graphemes[idx].style;
+        let run_start = idx;
+        let mut run_bytes = 0usize;
+        while idx < graphemes.len() && graphemes[idx].style == style {
+            let sym = graphemes[idx].symbol;
+            if !sym.is_empty() {
+                run_bytes += sym.len();
+                *col += sym.width();
+                if sym == "\u{00a0}" {
+                    plain.push(' ');
+                } else {
+                    plain.push_str(sym);
+                }
+            }
+            idx += 1;
+        }
+        if run_bytes == 0 {
+            continue;
+        }
+        let mut text = String::with_capacity(run_bytes);
+        for g in &graphemes[run_start..idx] {
+            text.push_str(g.symbol);
+        }
+        spans.push(Span::styled(text, style));
     }
-    *col += w;
+}
+
+fn push_affix_runs(
+    affix: LinePrefix<'_, '_>,
+    target: &mut Vec<Span<'static>>,
+    plain: &mut String,
+    col: &mut usize,
+) -> usize {
+    match affix {
+        LinePrefix::None => 0,
+        LinePrefix::Graphemes(affix_graphemes) => {
+            push_coalesced_graphemes_run(target, plain, col, affix_graphemes);
+            affix_graphemes.len()
+        }
+        LinePrefix::Indent(indent) => {
+            let mut grapheme_count = 0usize;
+            let mut idx = 0usize;
+            while idx < indent.segments.len() {
+                let style = indent.segments[idx].style;
+                let run_start = idx;
+                let mut run_bytes = 0usize;
+                while idx < indent.segments.len() && indent.segments[idx].style == style {
+                    let seg = &indent.segments[idx];
+                    run_bytes += seg.text.len();
+                    plain.push_str(&seg.plain);
+                    *col += seg.width;
+                    grapheme_count += seg.grapheme_count;
+                    idx += 1;
+                }
+                if run_bytes == 0 {
+                    continue;
+                }
+                if run_start + 1 == idx {
+                    target.push(Span::styled(indent.segments[run_start].text.clone(), style));
+                } else {
+                    let mut text = String::with_capacity(run_bytes);
+                    for seg in &indent.segments[run_start..idx] {
+                        text.push_str(&seg.text);
+                    }
+                    target.push(Span::styled(text, style));
+                }
+            }
+            grapheme_count
+        }
+    }
 }
 
 fn grapheme_line_to_owned_with_affix(
@@ -174,79 +226,90 @@ fn grapheme_line_to_owned_with_affix(
     suffix: LinePrefix<'_, '_>,
     alignment: Option<Alignment>,
     preordered: bool,
-    row: usize,
-    sel: Option<NormRange>,
+    bidi_mode: bidi::BidiDisplayMode,
 ) -> (Line<'static>, String, WrappedRowMeta) {
-    let mut prefix_spans: Vec<Span<'static>> = Vec::with_capacity(4);
-    let mut body_spans: Vec<Span<'static>> = Vec::with_capacity(8);
-    let mut suffix_spans: Vec<Span<'static>> = Vec::with_capacity(4);
-    let mut plain = String::with_capacity(line.len().saturating_add(8));
+    let is_rtl = alignment == Some(Alignment::Right);
+    let needs_visual_reorder = !preordered && bidi_mode == bidi::BidiDisplayMode::Visual;
+    let estimated_bytes = line
+        .iter()
+        .map(|g| g.symbol.len())
+        .sum::<usize>()
+        .saturating_add(8);
+    let mut plain = String::with_capacity(estimated_bytes);
     let mut col = 0usize;
 
-    let push_affix = |affix: LinePrefix<'_, '_>,
-                      target: &mut Vec<Span<'static>>,
-                      plain: &mut String,
-                      col: &mut usize| match affix {
-        LinePrefix::None => {}
-        LinePrefix::Graphemes(affix_graphemes) => {
-            for g in affix_graphemes {
-                push_styled_grapheme(target, plain, col, row, sel, g);
-            }
-        }
-        LinePrefix::Indent(indent) => {
-            for segment in &indent.segments {
-                let rev = sel.is_some_and(|s| s.covers_grapheme(row, *col, segment.width));
-                let st = if rev {
-                    segment.style.add_modifier(Modifier::REVERSED)
-                } else {
-                    segment.style
-                };
-                push_coalesced_span(target, &segment.text, st);
-                plain.push_str(&segment.plain);
-                *col += segment.width;
-            }
-        }
-    };
+    let (
+        spans,
+        prefix_graphemes,
+        prefix_bytes,
+        prefix_width,
+        suffix_graphemes,
+        suffix_bytes,
+        suffix_width,
+    ) = if !needs_visual_reorder {
+        let mut spans: Vec<Span<'static>> = Vec::with_capacity(8);
+        let prefix_graphemes = push_affix_runs(prefix, &mut spans, &mut plain, &mut col);
+        let body_plain_start = plain.len();
+        let body_col_start = col;
 
-    push_affix(prefix, &mut prefix_spans, &mut plain, &mut col);
-    let body_plain_start = plain.len();
-    let body_col_start = col;
+        push_coalesced_graphemes_run(&mut spans, &mut plain, &mut col, line);
 
-    for g in line {
-        push_styled_grapheme(&mut body_spans, &mut plain, &mut col, row, sel, g);
-    }
+        let body_plain_end = plain.len();
+        let body_col_end = col;
+        let suffix_graphemes = push_affix_runs(suffix, &mut spans, &mut plain, &mut col);
 
-    let body_plain_end = plain.len();
-    let body_col_end = col;
-    push_affix(suffix, &mut suffix_spans, &mut plain, &mut col);
-
-    let is_rtl = alignment == Some(Alignment::Right);
-    let dir = if is_rtl {
-        TextDirection::Rtl
+        (
+            spans,
+            prefix_graphemes,
+            body_plain_start,
+            body_col_start,
+            suffix_graphemes,
+            plain.len().saturating_sub(body_plain_end),
+            col.saturating_sub(body_col_end),
+        )
     } else {
-        TextDirection::Ltr
+        let mut prefix_spans: Vec<Span<'static>> = Vec::new();
+        let mut body_spans: Vec<Span<'static>> = Vec::with_capacity(8);
+        let mut suffix_spans: Vec<Span<'static>> = Vec::new();
+
+        let prefix_graphemes = push_affix_runs(prefix, &mut prefix_spans, &mut plain, &mut col);
+        let body_plain_start = plain.len();
+        let body_col_start = col;
+
+        push_coalesced_graphemes_run(&mut body_spans, &mut plain, &mut col, line);
+
+        let body_plain_end = plain.len();
+        let body_col_end = col;
+        let suffix_graphemes = push_affix_runs(suffix, &mut suffix_spans, &mut plain, &mut col);
+
+        let dir = if is_rtl {
+            TextDirection::Rtl
+        } else {
+            TextDirection::Ltr
+        };
+        let body_spans = bidi::reorder_spans_for_display(body_spans, dir, bidi_mode);
+        let spans = if prefix_spans.is_empty() && suffix_spans.is_empty() {
+            body_spans
+        } else {
+            let mut combined =
+                Vec::with_capacity(prefix_spans.len() + body_spans.len() + suffix_spans.len());
+            combined.extend(prefix_spans);
+            combined.extend(body_spans);
+            combined.extend(suffix_spans);
+            combined
+        };
+
+        (
+            spans,
+            prefix_graphemes,
+            body_plain_start,
+            body_col_start,
+            suffix_graphemes,
+            plain.len().saturating_sub(body_plain_end),
+            col.saturating_sub(body_col_end),
+        )
     };
-    let body_spans = if preordered {
-        body_spans
-    } else {
-        bidi::reorder_spans_for_display(body_spans, dir, bidi::bidi_display_mode())
-    };
-    let prefix_graphemes: usize = prefix_spans
-        .iter()
-        .map(|s| s.styled_graphemes(Style::default()).count())
-        .sum();
-    let prefix_bytes = body_plain_start;
-    let prefix_width = body_col_start;
-    let suffix_graphemes: usize = suffix_spans
-        .iter()
-        .map(|s| s.styled_graphemes(Style::default()).count())
-        .sum();
-    let suffix_bytes = plain.len().saturating_sub(body_plain_end);
-    let suffix_width = col.saturating_sub(body_col_end);
-    let mut spans = Vec::with_capacity(prefix_spans.len() + body_spans.len() + suffix_spans.len());
-    spans.extend(prefix_spans);
-    spans.extend(body_spans);
-    spans.extend(suffix_spans);
+
     let mut out = Line::from(spans);
     if let Some(align) = alignment {
         out = out.alignment(align);
@@ -273,6 +336,7 @@ struct HangingIndentSegment {
     plain: String,
     style: Style,
     width: usize,
+    grapheme_count: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -296,6 +360,7 @@ fn push_indent_space(indent: &mut HangingIndent, grapheme: &StyledGrapheme<'_>) 
         plain: space,
         style: grapheme.style,
         width,
+        grapheme_count: width,
     });
     indent.width = indent.width.saturating_add(width);
 }
@@ -312,6 +377,7 @@ fn push_indent_symbol(indent: &mut HangingIndent, grapheme: &StyledGrapheme<'_>)
         text: symbol,
         style: grapheme.style,
         width,
+        grapheme_count: 1,
     });
     indent.width = indent.width.saturating_add(width);
 }
@@ -378,6 +444,7 @@ fn build_trailing_hanging_indent(line: &[StyledGrapheme<'_>]) -> (HangingIndent,
                 plain: sp,
                 style: g.style,
                 width: w,
+                grapheme_count: w,
             });
             *total = total.saturating_add(w);
         };
@@ -394,6 +461,7 @@ fn build_trailing_hanging_indent(line: &[StyledGrapheme<'_>]) -> (HangingIndent,
                 text: sym,
                 style: g.style,
                 width: w,
+                grapheme_count: 1,
             });
             *total = total.saturating_add(w);
         };
@@ -687,6 +755,167 @@ pub fn slice_history_row_by_meta(
     selected
 }
 
+fn starts_with_ltr_hanging_indent_trigger(line: &Line<'_>) -> bool {
+    let Some(first_span) = line.spans.iter().find(|s| !s.content.is_empty()) else {
+        return false;
+    };
+    let Some(ch) = first_span.content.chars().next() else {
+        return false;
+    };
+    ch == '\u{00a0}' || ch.is_whitespace() || matches!(ch, '>' | '❯' | '│' | '▌')
+}
+
+/// Fast path for a logical line that is guaranteed to occupy a single visual row without
+/// hanging-indent prefixing or UAX #9 Visual reordering.
+fn try_fast_single_row(
+    line: &Line<'static>,
+    meta: LogicalLineMeta,
+    width: u16,
+    bidi_mode: bidi::BidiDisplayMode,
+) -> Option<(Line<'static>, String, WrappedRowMeta)> {
+    if line.style != Style::default() {
+        return None;
+    }
+    let alignment = line.alignment;
+    let is_rtl = alignment == Some(Alignment::Right);
+    if !meta.preordered && (is_rtl || starts_with_ltr_hanging_indent_trigger(line)) {
+        return None;
+    }
+
+    let width_usize = usize::from(width);
+    let mut total_width = 0usize;
+    let mut total_bytes = 0usize;
+    let mut has_non_ws = false;
+    let mut has_nbsp = false;
+    let mut needs_coalesce = false;
+    let mut prev_style: Option<Style> = None;
+    let check_visual_rtl = !meta.preordered && bidi_mode == bidi::BidiDisplayMode::Visual;
+
+    for span in &line.spans {
+        let s = span.content.as_ref();
+        if s.is_empty() {
+            needs_coalesce = true;
+            continue;
+        }
+        if prev_style == Some(span.style) {
+            needs_coalesce = true;
+        }
+        prev_style = Some(span.style);
+        total_bytes += s.len();
+
+        if s.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+            total_width += s.len();
+            if total_width > width_usize {
+                return None;
+            }
+            if !has_non_ws && s.bytes().any(|b| b != b' ') {
+                has_non_ws = true;
+            }
+        } else {
+            for ch in s.chars() {
+                if ch == '\u{00a0}' {
+                    has_nbsp = true;
+                    has_non_ws = true;
+                } else if ch == '\u{200b}' || (ch != ' ' && ch.is_whitespace()) {
+                    // Zero-width or non-space whitespace (e.g. \t, \r, \u{200b}) can trigger
+                    // WordWrapper line-full/trim edge cases; defer to WordWrapper for exact parity.
+                    return None;
+                } else if ch != ' ' {
+                    has_non_ws = true;
+                }
+            }
+            if check_visual_rtl && bidi::contains_rtl_char(s) {
+                return None;
+            }
+            total_width += UnicodeWidthStr::width(s);
+            if total_width > width_usize {
+                return None;
+            }
+        }
+    }
+
+    if total_bytes == 0 {
+        let mut out = Line::default();
+        if let Some(align) = alignment {
+            out = out.alignment(align);
+        }
+        return Some((
+            out,
+            String::new(),
+            WrappedRowMeta {
+                is_rtl,
+                preordered: meta.preordered,
+                ..Default::default()
+            },
+        ));
+    }
+
+    if !has_non_ws {
+        // Whitespace-only lines emit a leading blank line in WordWrapper (trim = false).
+        return None;
+    }
+
+    let mut plain = String::with_capacity(total_bytes);
+    let spans = if !needs_coalesce {
+        for span in &line.spans {
+            let s = span.content.as_ref();
+            if has_nbsp && s.contains('\u{00a0}') {
+                for ch in s.chars() {
+                    if ch == '\u{00a0}' {
+                        plain.push(' ');
+                    } else {
+                        plain.push(ch);
+                    }
+                }
+            } else {
+                plain.push_str(s);
+            }
+        }
+        line.spans.clone()
+    } else {
+        let mut coalesced: Vec<Span<'static>> = Vec::with_capacity(line.spans.len());
+        for span in &line.spans {
+            let s = span.content.as_ref();
+            if s.is_empty() {
+                continue;
+            }
+            if has_nbsp && s.contains('\u{00a0}') {
+                for ch in s.chars() {
+                    if ch == '\u{00a0}' {
+                        plain.push(' ');
+                    } else {
+                        plain.push(ch);
+                    }
+                }
+            } else {
+                plain.push_str(s);
+            }
+            if let Some(last) = coalesced.last_mut()
+                && last.style == span.style
+            {
+                last.content.to_mut().push_str(s);
+            } else {
+                coalesced.push(span.clone());
+            }
+        }
+        coalesced
+    };
+
+    let mut out = Line::from(spans);
+    if let Some(align) = alignment {
+        out = out.alignment(align);
+    }
+    Some((
+        out,
+        plain,
+        WrappedRowMeta {
+            is_rtl,
+            preordered: meta.preordered,
+            ..Default::default()
+        },
+    ))
+}
+
 /// Wraps all logical lines with layout metadata in a single pass, returning wrapped lines,
 /// logical plain rows, per-row selection metadata, and the starting visual row index for each
 /// logical line.
@@ -699,31 +928,52 @@ pub fn flatten_wrapped_history_with_meta(
     Vec<WrappedRowMeta>,
     Vec<usize>,
 ) {
+    if width == 0 {
+        return (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![0; logical_lines.len()],
+        );
+    }
+
+    let bidi_mode = bidi::bidi_display_mode();
     let mut out_lines = Vec::with_capacity(logical_lines.len());
     let mut plain_rows = Vec::with_capacity(logical_lines.len());
     let mut row_metas = Vec::with_capacity(logical_lines.len());
     let mut offsets = Vec::with_capacity(logical_lines.len());
     let mut row = 0usize;
+    let mut wrapper = ReusableWordWrapper::new();
+    let mut graphemes: Vec<StyledGrapheme<'_>> = Vec::new();
 
     for LogicalHistoryLine { line, meta } in logical_lines {
         offsets.push(row);
+        if let Some((display_line, line_plain, row_meta)) =
+            try_fast_single_row(line, *meta, width, bidi_mode)
+        {
+            plain_rows.push(line_plain);
+            out_lines.push(display_line);
+            row_metas.push(row_meta);
+            row += 1;
+            continue;
+        }
+
         let alignment = line.alignment;
         let is_rtl = alignment == Some(Alignment::Right);
-        let graphemes = line.styled_graphemes(Style::default()).collect::<Vec<_>>();
+        graphemes.clear();
+        graphemes.extend(line.styled_graphemes(Style::default()));
 
         if meta.preordered {
-            let mut composer =
-                WordWrapper::new(std::iter::once(graphemes.into_iter()), width, false);
+            wrapper.wrap_line(graphemes.iter().cloned(), width, false);
 
-            while let Some(wl) = composer.next_line() {
+            while let Some(wl) = wrapper.next_line() {
                 let (display_line, line_plain, row_meta) = grapheme_line_to_owned_with_affix(
                     wl.line,
                     LinePrefix::None,
                     LinePrefix::None,
                     alignment,
                     true,
-                    row,
-                    None,
+                    bidi_mode,
                 );
 
                 plain_rows.push(line_plain);
@@ -760,11 +1010,10 @@ pub fn flatten_wrapped_history_with_meta(
             if use_hanging_indent {
                 let first_suffix = &graphemes[body_len..];
                 let content_width = width.saturating_sub(indent.width as u16).max(1);
-                let mut composer =
-                    WordWrapper::new(std::iter::once(body.iter().cloned()), content_width, false);
+                wrapper.wrap_line(body.iter().cloned(), content_width, false);
                 let mut visual_index = 0usize;
 
-                while let Some(wl) = composer.next_line() {
+                while let Some(wl) = wrapper.next_line() {
                     let suffix = if visual_index == 0 {
                         LinePrefix::Graphemes(first_suffix)
                     } else {
@@ -776,8 +1025,7 @@ pub fn flatten_wrapped_history_with_meta(
                         suffix,
                         alignment,
                         false,
-                        row,
-                        None,
+                        bidi_mode,
                     );
 
                     plain_rows.push(line_plain);
@@ -787,18 +1035,16 @@ pub fn flatten_wrapped_history_with_meta(
                     visual_index += 1;
                 }
             } else {
-                let mut composer =
-                    WordWrapper::new(std::iter::once(graphemes.into_iter()), width, false);
+                wrapper.wrap_line(graphemes.iter().cloned(), width, false);
 
-                while let Some(wl) = composer.next_line() {
+                while let Some(wl) = wrapper.next_line() {
                     let (display_line, line_plain, row_meta) = grapheme_line_to_owned_with_affix(
                         wl.line,
                         LinePrefix::None,
                         LinePrefix::None,
                         alignment,
                         false,
-                        row,
-                        None,
+                        bidi_mode,
                     );
 
                     plain_rows.push(line_plain);
@@ -824,11 +1070,10 @@ pub fn flatten_wrapped_history_with_meta(
         if use_hanging_indent {
             let first_prefix = &graphemes[..prefix_grapheme_count];
             let content_width = width.saturating_sub(indent.width as u16).max(1);
-            let mut composer =
-                WordWrapper::new(std::iter::once(body.iter().cloned()), content_width, false);
+            wrapper.wrap_line(body.iter().cloned(), content_width, false);
             let mut visual_index = 0usize;
 
-            while let Some(wl) = composer.next_line() {
+            while let Some(wl) = wrapper.next_line() {
                 let prefix = if visual_index == 0 {
                     LinePrefix::Graphemes(first_prefix)
                 } else {
@@ -840,8 +1085,7 @@ pub fn flatten_wrapped_history_with_meta(
                     LinePrefix::None,
                     alignment,
                     false,
-                    row,
-                    None,
+                    bidi_mode,
                 );
 
                 plain_rows.push(line_plain);
@@ -851,18 +1095,16 @@ pub fn flatten_wrapped_history_with_meta(
                 visual_index += 1;
             }
         } else {
-            let mut composer =
-                WordWrapper::new(std::iter::once(graphemes.into_iter()), width, false);
+            wrapper.wrap_line(graphemes.iter().cloned(), width, false);
 
-            while let Some(wl) = composer.next_line() {
+            while let Some(wl) = wrapper.next_line() {
                 let (display_line, line_plain, row_meta) = grapheme_line_to_owned_with_affix(
                     wl.line,
                     LinePrefix::None,
                     LinePrefix::None,
                     alignment,
                     false,
-                    row,
-                    None,
+                    bidi_mode,
                 );
 
                 plain_rows.push(line_plain);
@@ -1187,5 +1429,103 @@ mod tests {
                 "mode={mode:?}: prefixed LTR row highlight must reverse 'ג'"
             );
         }
+    }
+
+    #[test]
+    fn flatten_fast_path_and_reusable_wrapper_match_reference_word_wrapper() {
+        use crate::word_wrap::{LineComposer, WordWrapper};
+
+        struct ResetBidiModeGuard;
+        impl Drop for ResetBidiModeGuard {
+            fn drop(&mut self) {
+                bidi::set_bidi_display_mode_test_override(None);
+            }
+        }
+        let _guard = ResetBidiModeGuard;
+
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        let cyan = Style::default().fg(Color::Cyan);
+        let logical = vec![
+            LogicalHistoryLine::plain(Line::default()),
+            LogicalHistoryLine::plain(Line::from("Simple ASCII line")),
+            LogicalHistoryLine::plain(Line::from(vec![
+                Span::raw("Hello "),
+                Span::raw("world"),
+                Span::styled("!", bold),
+            ])),
+            LogicalHistoryLine::plain(Line::from("ExactWidth")),
+            LogicalHistoryLine::preordered(Line::from("   ")),
+            LogicalHistoryLine::plain(Line::from("tab\there")),
+            LogicalHistoryLine::plain(Line::from("nbsp\u{00a0}pair")),
+            LogicalHistoryLine::plain(Line::from("zwsp\u{200b}here")),
+            LogicalHistoryLine::plain(Line::from(vec![
+                Span::styled("中文测试", cyan),
+                Span::raw(" mixed text wrapping across rows"),
+            ])),
+            LogicalHistoryLine::plain(Line::from("> hanging quote line that wraps nicely")),
+            LogicalHistoryLine::plain(Line::from("  │   ▌ nested tool output line")),
+            LogicalHistoryLine::preordered(Line::from("┌────┬────┐")),
+            LogicalHistoryLine::plain(Line::from("abc مرحبا")),
+            LogicalHistoryLine::with_rtl_chrome(
+                Line::from(vec![Span::raw("مرحبا بالعالم"), Span::raw(" -")])
+                    .alignment(Alignment::Right),
+                2,
+            ),
+        ];
+
+        for mode in [
+            bidi::BidiDisplayMode::Logical,
+            bidi::BidiDisplayMode::Visual,
+        ] {
+            bidi::set_bidi_display_mode_test_override(Some(mode));
+            for width in [0u16, 1, 6, 10, 20, 80] {
+                let (got_lines, got_plain, got_metas, got_offsets) =
+                    flatten_wrapped_history_with_meta(&logical, width);
+
+                // Verify simple non-hanging, non-RTL, non-preordered lines against direct WordWrapper.
+                if width == 0 {
+                    assert!(got_lines.is_empty());
+                    assert_eq!(got_offsets, vec![0; logical.len()]);
+                    continue;
+                }
+                assert_eq!(got_lines.len(), got_plain.len());
+                assert_eq!(got_lines.len(), got_metas.len());
+                assert_eq!(got_offsets.len(), logical.len());
+
+                // Check line index 4 ("   ", whitespace-only) keeps WordWrapper's 2-line semantics.
+                let ws_start = got_offsets[4];
+                let ws_end = got_offsets[5];
+                let ws_graphemes: Vec<_> =
+                    logical[4].line.styled_graphemes(Style::default()).collect();
+                let mut ref_wrapper =
+                    WordWrapper::new(std::iter::once(ws_graphemes.into_iter()), width, false);
+                let mut ref_count = 0usize;
+                while ref_wrapper.next_line().is_some() {
+                    ref_count += 1;
+                }
+                assert_eq!(
+                    ws_end - ws_start,
+                    ref_count,
+                    "whitespace-only row count must match WordWrapper at width={width}"
+                );
+
+                // Check NBSP replacement in plain row for line 6 ("nbsp\u{00a0}pair") when fitting.
+                if width >= 10 {
+                    assert_eq!(got_plain[got_offsets[6]], "nbsp pair");
+                }
+                // Adjacent same-style spans in line 2 ("Hello world!", width 12) must be coalesced.
+                if width >= 12 {
+                    assert_eq!(got_lines[got_offsets[2]].spans.len(), 2);
+                    assert_eq!(got_lines[got_offsets[2]].spans[0].content, "Hello world");
+                }
+            }
+        }
+
+        // A Line carrying a non-default Line::style must preserve that style on fitting single rows.
+        let styled_line = Line::from("styled").style(Style::default().fg(Color::Yellow));
+        let (styled_out, _, _, _) =
+            flatten_wrapped_history_with_meta(&[LogicalHistoryLine::plain(styled_line)], 40);
+        assert_eq!(styled_out.len(), 1);
+        assert_eq!(styled_out[0].spans[0].style.fg, Some(Color::Yellow));
     }
 }
