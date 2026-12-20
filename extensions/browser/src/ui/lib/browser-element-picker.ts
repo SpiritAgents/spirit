@@ -13,16 +13,17 @@ export type PickerMarqueeResult = MarqueeRect & {
   outerHTML: string;
 };
 
-const PICKER_OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
-
 /** The native WebView covers renderer DOM, so the picker overlay runs inside the page. */
 export function buildPickerInjectScript(): string {
+  // Resolve tokens in the extension document before crossing into the guest page.
+  const theme = getComputedStyle(document.documentElement);
+  const ring = theme.getPropertyValue("--selection-overlay-ring").trim();
+  const fill = theme.getPropertyValue("--selection-overlay-fill").trim();
   return `
 (function() {
   if (window.__spiritPickerCleanup) window.__spiritPickerCleanup();
 
   var MARQUEE_THRESHOLD = ${MIN_MARQUEE_PX};
-  var OVERLAY_RING = '${PICKER_OVERLAY_RING}';
   var startX = 0;
   var startY = 0;
   var pointerDown = false;
@@ -36,6 +37,9 @@ export function buildPickerInjectScript(): string {
   overlayEl.setAttribute('aria-hidden', 'true');
   overlayEl.style.cssText =
     'position:fixed;left:0;top:0;width:0;height:0;opacity:0;pointer-events:none;z-index:2147483647;box-sizing:border-box;';
+  overlayEl.style.boxShadow = ${JSON.stringify(ring)};
+  overlayEl.style.background = ${JSON.stringify(fill)};
+  overlayEl.style.borderRadius = '2px';
   document.documentElement.appendChild(overlayEl);
 
   function paintOverlayGeometry(rect) {
@@ -43,9 +47,6 @@ export function buildPickerInjectScript(): string {
     overlayEl.style.top = rect.y + 'px';
     overlayEl.style.width = rect.width + 'px';
     overlayEl.style.height = rect.height + 'px';
-    overlayEl.style.boxShadow = OVERLAY_RING;
-    overlayEl.style.background = 'rgba(147,197,253,0.15)';
-    overlayEl.style.borderRadius = '2px';
   }
 
   function enableOverlayMotionNextFrame() {

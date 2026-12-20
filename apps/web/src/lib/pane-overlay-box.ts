@@ -5,16 +5,13 @@ export type OverlayBoxRect = {
   height: number;
 };
 
-const OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
-const OVERLAY_FILL = "rgba(147,197,253,0.15)";
-
 export function applyOverlayBoxGeometry(el: HTMLElement, rect: OverlayBoxRect): void {
   el.style.left = `${rect.x}px`;
   el.style.top = `${rect.y}px`;
   el.style.width = `${rect.width}px`;
   el.style.height = `${rect.height}px`;
-  el.style.boxShadow = OVERLAY_RING;
-  el.style.background = OVERLAY_FILL;
+  el.style.boxShadow = "var(--selection-overlay-ring)";
+  el.style.background = "var(--selection-overlay-fill)";
   el.style.borderRadius = "2px";
 }
 

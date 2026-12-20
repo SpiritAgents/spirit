@@ -83,7 +83,7 @@ const markdownComponents = {
   a: ({ className, href, children, ...props }: ComponentProps<"a">) => (
     <a
       className={cn(
-        "break-words text-primary underline underline-offset-2 hover:opacity-90",
+        "break-words text-spirit-blue no-underline underline-offset-2 hover:underline",
         className,
       )}
       href={href}

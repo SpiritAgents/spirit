@@ -81,6 +81,9 @@
 :root {
   --background: oklch(1 0 0);
   --foreground: #2b2b2b;
+  --spirit-blue: #002fa7;
+  --selection-overlay-ring: inset 0 0 0 2px #60a5fa;
+  --selection-overlay-fill: rgba(147, 197, 253, 0.15);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
@@ -140,6 +143,9 @@ html.dark,
 [data-spirit-appearance="dark"] {
   --background: #000000;
   --foreground: #e4e4e4;
+  --spirit-blue: #8abaff;
+  --selection-overlay-ring: inset 0 0 0 2px var(--spirit-blue);
+  --selection-overlay-fill: color-mix(in srgb, var(--spirit-blue) 15%, transparent);
   --card: #090909;
   --card-foreground: #d4d4d4;
   --popover: #000000;
@@ -224,6 +230,7 @@ html.spirit-desktop-native.spirit-desktop-translucency
 }
 
 @theme inline {
+  --color-spirit-blue: var(--spirit-blue);
   --color-chrome-border: var(--chrome-border);
   --color-chrome-emphasis: var(--chrome-emphasis);
   --color-chrome-label: var(--chrome-label);

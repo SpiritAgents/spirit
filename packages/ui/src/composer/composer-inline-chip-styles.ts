@@ -6,9 +6,9 @@ export const COMPOSER_CHIP_ICON_SIZE_PX = 12;
 // both values to extend the selection tint over the entire chip.
 const INLINE_CHIP_LAYOUT = `inline whitespace-nowrap px-0.5 py-0.5 text-sm ${FONT_WEIGHT_NORMAL} leading-none mx-0.5 [--chip-pad:2px] [--chip-mx:2px]`;
 
-export const COMPOSER_INLINE_CHIP_TEXT_CLASS = "text-blue-500 dark:text-blue-400";
+export const COMPOSER_INLINE_CHIP_TEXT_CLASS = "text-spirit-blue";
 
-export const COMPOSER_INLINE_CHIP_ICON_CLASS = "text-blue-500 dark:text-blue-400";
+export const COMPOSER_INLINE_CHIP_ICON_CLASS = "text-spirit-blue";
 
 export const COMPOSER_INLINE_CHIP_CLASS = `${INLINE_CHIP_LAYOUT} ${COMPOSER_INLINE_CHIP_TEXT_CLASS}`;
 

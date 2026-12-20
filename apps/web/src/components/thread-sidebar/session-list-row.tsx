@@ -12,6 +12,7 @@ import {
   setSidebarSessionDragData,
 } from "@/lib/sidebar-session-drag";
 import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
+import { SessionRowStatusDot } from "@spiritagent/ui/chrome/thread-sidebar-primitives";
 import { cn } from "@spiritagent/ui/cn";
 
 import {
@@ -21,22 +22,6 @@ import {
   sidebarInteractionMotionClass,
   sidebarItemDefaultTextClass,
 } from "@spiritagent/ui/chrome/sidebar-styles";
-
-type SessionRowStatusTone = "blocked" | "completed";
-
-function sessionRowStatusDotClass(tone: SessionRowStatusTone): string {
-  return tone === "blocked" ? "bg-yellow-500" : "bg-blue-500";
-}
-
-function SessionRowStatusDot({ tone, label }: { tone: SessionRowStatusTone; label: string }) {
-  return (
-    <span
-      className={cn("size-2 shrink-0 rounded-full", sessionRowStatusDotClass(tone))}
-      role="status"
-      aria-label={label}
-    />
-  );
-}
 
 export type SessionListLoadMoreProps = {
   tabStopId: string;

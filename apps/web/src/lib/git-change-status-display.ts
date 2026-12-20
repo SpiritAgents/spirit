@@ -15,7 +15,7 @@ export function gitChangeStatusTitle(code: string): string {
 
 export function gitChangeStatusClassName(code: string): string {
   if (code === "??") {
-    return "text-blue-600 dark:text-blue-400";
+    return "text-blue-600 dark:text-spirit-blue";
   }
   if (code.includes("D")) {
     return "text-destructive";
