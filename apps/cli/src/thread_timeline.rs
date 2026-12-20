@@ -1,10 +1,15 @@
 //! The daemon hydrates timelines and replays the presentation journal. The CLI
 //! normalizes shell cards and sends incremental changes to the projected turns.
 
+use std::collections::{HashMap, hash_map::DefaultHasher};
+use std::hash::{Hash, Hasher};
+
 use crate::host_runtime::normalize_shell_tool_snapshot;
 use crate::rewind::{
-    ConversationMessageRole, ConversationMessageSnapshot, MessageAuxSnapshot, ToolBlockSnapshot,
+    ConversationMessageRole, ConversationMessageSnapshot, MessageAuxSnapshot, PersistedRow,
+    ToolBlockSnapshot, TurnErrorDetailSnapshot,
 };
+use crate::view::{AssistantAuxData, MessageRole, ThreadMessage};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,28 +73,132 @@ pub fn normalize_desktop_messages_for_persistence(
 ) -> Vec<ConversationMessageSnapshot> {
     messages
         .iter()
-        .filter(|message| {
+        .filter_map(|message| {
             let aux = sanitize_aux(message.aux.as_ref());
-            !(message.role == ConversationMessageRole::Assistant
+            if message.role == ConversationMessageRole::Assistant
                 && message.content.trim().is_empty()
                 && message.tool.is_none()
-                && aux.is_none())
-        })
-        .map(|message| ConversationMessageSnapshot {
-            id: message.id,
-            role: message.role,
-            content: message.content.clone(),
-            tool: message.tool.clone(),
-            aux: sanitize_aux(message.aux.as_ref()),
-            pending: false,
+                && aux.is_none()
+            {
+                return None;
+            }
+            Some(ConversationMessageSnapshot {
+                id: message.id,
+                role: message.role,
+                content: message.content.clone(),
+                tool: message.tool.clone(),
+                aux,
+                pending: false,
+            })
         })
         .collect()
+}
+
+/// Counts persisted timeline turns in O(N) with zero message/tool/aux cloning, matching
+/// `build_persisted_timeline(messages).len()` exactly.
+pub fn count_persisted_timeline_turns(messages: &[ConversationMessageSnapshot]) -> usize {
+    let mut turns = 0usize;
+    let mut has_current_turn = false;
+    let mut current_turn_has_user = false;
+    let mut current_turn_has_rows = false;
+
+    for message in messages {
+        if message.role == ConversationMessageRole::Assistant
+            && message.content.trim().is_empty()
+            && message.tool.is_none()
+            && !has_non_empty_aux(message.aux.as_ref())
+        {
+            continue;
+        }
+        if message.role == ConversationMessageRole::User {
+            if has_current_turn {
+                turns += 1;
+            }
+            has_current_turn = true;
+            current_turn_has_user = true;
+            current_turn_has_rows = false;
+            continue;
+        }
+
+        if !has_current_turn {
+            has_current_turn = true;
+            current_turn_has_user = false;
+            current_turn_has_rows = false;
+        }
+        if assistant_message_produces_row(
+            &message.content,
+            message.tool.is_some(),
+            message.aux.as_ref(),
+        ) {
+            current_turn_has_rows = true;
+        }
+    }
+
+    if has_current_turn && (current_turn_has_user || current_turn_has_rows) {
+        turns += 1;
+    }
+    turns
+}
+
+/// Zero-clone O(N) counter for `turn_rewind_target`, matching
+/// `build_persisted_timeline(&persisted_snapshots(conversation_snapshots(messages, aux, None), rows)).len()`.
+pub fn count_persisted_timeline_turns_from_view(
+    messages: &[ThreadMessage],
+    assistant_aux_by_message: &HashMap<usize, AssistantAuxData>,
+    rows: &[Option<PersistedRow>],
+) -> usize {
+    let mut turns = 0usize;
+    let mut has_current_turn = false;
+    let mut current_turn_has_user = false;
+    let mut current_turn_has_rows = false;
+
+    for ((index, message), row) in messages.iter().enumerate().zip(rows) {
+        if row.is_none() {
+            continue;
+        }
+        if message.role == MessageRole::User {
+            if has_current_turn {
+                turns += 1;
+            }
+            has_current_turn = true;
+            current_turn_has_user = true;
+            current_turn_has_rows = false;
+            continue;
+        }
+
+        let aux = assistant_aux_by_message.get(&index);
+        let has_tool = message.tool_block.is_some();
+        let content_empty = message.content.trim().is_empty();
+        if content_empty && !has_tool && !has_non_empty_aux_data(aux) {
+            continue;
+        }
+        if !has_current_turn {
+            has_current_turn = true;
+            current_turn_has_user = false;
+            current_turn_has_rows = false;
+        }
+        if has_tool
+            || !content_empty
+            || aux.is_some_and(|a| {
+                a.compaction
+                    .as_deref()
+                    .is_some_and(|v| !v.trim().is_empty())
+                    || a.thinking.as_deref().is_some_and(|v| !v.trim().is_empty())
+            })
+        {
+            current_turn_has_rows = true;
+        }
+    }
+
+    if has_current_turn && (current_turn_has_user || current_turn_has_rows) {
+        turns += 1;
+    }
+    turns
 }
 
 pub fn build_persisted_timeline(
     messages: &[ConversationMessageSnapshot],
 ) -> Vec<PersistedTimelineTurn> {
-    let normalized = normalize_desktop_messages_for_persistence(messages);
     let mut turns = Vec::new();
     let mut current_turn: Option<PersistedTimelineTurn> = None;
     let mut current_segment: Option<PersistedTimelineSegment> = None;
@@ -104,7 +213,15 @@ pub fn build_persisted_timeline(
         }
     };
 
-    for message in normalized {
+    for message in messages {
+        if message.role == ConversationMessageRole::Assistant
+            && message.content.trim().is_empty()
+            && message.tool.is_none()
+            && !has_non_empty_aux(message.aux.as_ref())
+        {
+            continue;
+        }
+
         if message.role == ConversationMessageRole::User {
             if let Some(mut turn) = current_turn.take() {
                 if let Some(segment) = current_segment.take() {
@@ -192,8 +309,24 @@ pub fn build_persisted_timeline(
     turns
 }
 
+fn assistant_message_produces_row(
+    content: &str,
+    has_tool: bool,
+    aux: Option<&MessageAuxSnapshot>,
+) -> bool {
+    if has_tool || !content.trim().is_empty() {
+        return true;
+    }
+    aux.is_some_and(|a| {
+        a.compaction
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+            || a.thinking.as_deref().is_some_and(|v| !v.trim().is_empty())
+    })
+}
+
 fn row_from_assistant_message(
-    message: ConversationMessageSnapshot,
+    message: &ConversationMessageSnapshot,
     turn_id: u64,
     segment_id: u64,
     created_order: u64,
@@ -213,9 +346,9 @@ fn row_from_assistant_message(
         aux: None,
     };
 
-    if let Some(tool) = message.tool {
+    if let Some(tool) = &message.tool {
         return Some(PersistedTimelineRow {
-            tool: Some(tool),
+            tool: Some(tool.clone()),
             ..base("tool", Some("tools"))
         });
     }
@@ -245,7 +378,7 @@ fn row_from_assistant_message(
     }
 
     Some(PersistedTimelineRow {
-        content: Some(message.content),
+        content: Some(message.content.clone()),
         aux,
         ..base("assistant-text", Some("after-tools"))
     })
@@ -295,11 +428,12 @@ pub(crate) fn reproject_view_timeline(
     build_persisted_timeline(&snapshots)
 }
 
-/// Tracks which turns the daemon already holds so pushes send only newly added
-/// or modified turns without overwriting turns authored by other clients.
+/// Tracks which turns the daemon already holds via 64-bit structural hashes so
+/// pushes send only newly added or modified turns without retaining serialized
+/// session JSON in memory or re-serializing unchanged turns.
 #[derive(Debug, Default)]
 pub(crate) struct TimelinePushState {
-    known_turns: Vec<String>,
+    known_turn_hashes: Vec<u64>,
     position_offset: isize,
     protected_turns: usize,
     pending: PendingPush,
@@ -317,17 +451,24 @@ enum PendingPush {
 pub(crate) struct TimelinePush {
     pub(crate) turn_count: usize,
     pub(crate) turns: Vec<(usize, serde_json::Value)>,
-    known_turns: Vec<String>,
+    new_len: usize,
+    changed_hashes: Vec<(usize, u64)>,
 }
 
 impl TimelinePushState {
     pub(crate) fn from_stored(stored_turns: usize, projected: &[PersistedTimelineTurn]) -> Self {
-        let known_turns = serialize_turns(projected);
-        let aligned = known_turns.len() == stored_turns;
+        let aligned = projected.len() == stored_turns;
+        let protected_turns = if aligned { 0 } else { projected.len() };
+        let known_turn_hashes = if aligned {
+            projected.iter().map(hash_timeline_turn).collect()
+        } else {
+            // Protected prefix indices are never diffed in `plan`.
+            vec![0; projected.len()]
+        };
         Self {
-            position_offset: stored_turns as isize - known_turns.len() as isize,
-            protected_turns: if aligned { 0 } else { known_turns.len() },
-            known_turns,
+            position_offset: stored_turns as isize - known_turn_hashes.len() as isize,
+            protected_turns,
+            known_turn_hashes,
             pending: PendingPush::None,
         }
     }
@@ -355,7 +496,12 @@ impl TimelinePushState {
         };
         match send(&push) {
             Ok(sent) => {
-                self.known_turns = push.known_turns;
+                self.known_turn_hashes.resize(push.new_len, 0);
+                for &(index, hash) in &push.changed_hashes {
+                    if index < self.known_turn_hashes.len() {
+                        self.known_turn_hashes[index] = hash;
+                    }
+                }
                 self.pending = PendingPush::None;
                 Ok(Some(sent))
             }
@@ -374,42 +520,263 @@ impl TimelinePushState {
         if timeline.len() < self.protected_turns {
             return None;
         }
-        let known_turns = serialize_turns(timeline);
-        let turns = timeline
-            .iter()
-            .zip(&known_turns)
-            .enumerate()
-            .skip(self.protected_turns)
-            .filter(|(index, (_, serialized))| self.known_turns.get(*index) != Some(*serialized))
-            .map(|(index, (turn, _))| {
-                (
+        let mut turns = Vec::new();
+        let mut changed_hashes = Vec::new();
+
+        for (index, turn) in timeline.iter().enumerate().skip(self.protected_turns) {
+            let hash = hash_timeline_turn(turn);
+            if self.known_turn_hashes.get(index).copied() != Some(hash) {
+                changed_hashes.push((index, hash));
+                turns.push((
                     self.stored_turns_before(index),
                     serde_json::to_value(turn).unwrap_or(serde_json::Value::Null),
-                )
-            })
-            .collect::<Vec<_>>();
-        if turns.is_empty() && known_turns.len() == self.known_turns.len() {
+                ));
+            }
+        }
+        if turns.is_empty() && timeline.len() == self.known_turn_hashes.len() {
             return None;
         }
         Some(TimelinePush {
-            turn_count: self.stored_turns_before(known_turns.len()),
+            turn_count: self.stored_turns_before(timeline.len()),
             turns,
-            known_turns,
+            new_len: timeline.len(),
+            changed_hashes,
         })
     }
 }
 
-fn serialize_turns(turns: &[PersistedTimelineTurn]) -> Vec<String> {
-    turns
-        .iter()
-        .map(|turn| serde_json::to_string(turn).unwrap_or_default())
-        .collect()
+fn hash_json_value(value: &serde_json::Value, h: &mut DefaultHasher) {
+    match value {
+        serde_json::Value::Null => 0u8.hash(h),
+        serde_json::Value::Bool(b) => {
+            1u8.hash(h);
+            b.hash(h);
+        }
+        serde_json::Value::Number(n) => {
+            2u8.hash(h);
+            if let Some(u) = n.as_u64() {
+                0u8.hash(h);
+                u.hash(h);
+            } else if let Some(i) = n.as_i64() {
+                1u8.hash(h);
+                i.hash(h);
+            } else if let Some(f) = n.as_f64() {
+                2u8.hash(h);
+                f.to_bits().hash(h);
+            }
+        }
+        serde_json::Value::String(s) => {
+            3u8.hash(h);
+            s.len().hash(h);
+            s.hash(h);
+        }
+        serde_json::Value::Array(items) => {
+            4u8.hash(h);
+            items.len().hash(h);
+            for item in items {
+                hash_json_value(item, h);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            5u8.hash(h);
+            map.len().hash(h);
+            for (k, v) in map {
+                k.len().hash(h);
+                k.hash(h);
+                hash_json_value(v, h);
+            }
+        }
+    }
+}
+
+fn hash_tool_snapshot(tool: &ToolBlockSnapshot, h: &mut DefaultHasher) {
+    let ToolBlockSnapshot {
+        metadata,
+        tool_call_id,
+        parent_tool_call_id,
+        tool_name,
+        tool_card_headlines,
+        phase,
+        headline,
+        detail_lines,
+        image_paths,
+        video_paths,
+        args_excerpt,
+        output_excerpt,
+        suppress_expand,
+    } = tool;
+    metadata.len().hash(h);
+    for (k, v) in metadata {
+        k.len().hash(h);
+        k.hash(h);
+        hash_json_value(v, h);
+    }
+    tool_call_id.hash(h);
+    parent_tool_call_id.hash(h);
+    tool_name.hash(h);
+    tool_card_headlines.hash(h);
+    (*phase as u8).hash(h);
+    headline.hash(h);
+    detail_lines.hash(h);
+    image_paths.hash(h);
+    video_paths.hash(h);
+    args_excerpt.hash(h);
+    output_excerpt.hash(h);
+    suppress_expand.hash(h);
+}
+
+fn hash_aux_snapshot(aux: &MessageAuxSnapshot, h: &mut DefaultHasher) {
+    let MessageAuxSnapshot {
+        thinking,
+        compaction,
+        turn_error,
+        turn_error_detail,
+    } = aux;
+    thinking.hash(h);
+    compaction.hash(h);
+    turn_error.hash(h);
+    if let Some(TurnErrorDetailSnapshot {
+        code,
+        status,
+        param,
+        request_id,
+        provider_id,
+    }) = turn_error_detail
+    {
+        1u8.hash(h);
+        code.hash(h);
+        status.hash(h);
+        param.hash(h);
+        request_id.hash(h);
+        provider_id.hash(h);
+    } else {
+        0u8.hash(h);
+    }
+}
+
+fn hash_timeline_row(row: &PersistedTimelineRow, h: &mut DefaultHasher) {
+    let PersistedTimelineRow {
+        row_id,
+        message_id,
+        turn_id,
+        segment_id,
+        kind,
+        section,
+        created_order,
+        content,
+        pending,
+        tool,
+        aux,
+    } = row;
+    row_id.hash(h);
+    message_id.hash(h);
+    turn_id.hash(h);
+    segment_id.hash(h);
+    kind.hash(h);
+    section.hash(h);
+    created_order.hash(h);
+    content.hash(h);
+    pending.hash(h);
+    match tool {
+        Some(tool) => {
+            1u8.hash(h);
+            hash_tool_snapshot(tool, h);
+        }
+        None => 0u8.hash(h),
+    }
+    match aux {
+        Some(aux) => {
+            1u8.hash(h);
+            hash_aux_snapshot(aux, h);
+        }
+        None => 0u8.hash(h),
+    }
+}
+
+pub(crate) fn hash_timeline_turn(turn: &PersistedTimelineTurn) -> u64 {
+    let PersistedTimelineTurn {
+        turn_id,
+        created_order,
+        completed_at,
+        user_row,
+        segments,
+    } = turn;
+    let mut h = DefaultHasher::new();
+    turn_id.hash(&mut h);
+    created_order.hash(&mut h);
+    completed_at.hash(&mut h);
+    match user_row {
+        Some(row) => {
+            1u8.hash(&mut h);
+            hash_timeline_row(row, &mut h);
+        }
+        None => 0u8.hash(&mut h),
+    }
+    segments.len().hash(&mut h);
+    for PersistedTimelineSegment {
+        segment_id,
+        turn_id,
+        kind,
+        status,
+        created_order,
+        rows,
+    } in segments
+    {
+        segment_id.hash(&mut h);
+        turn_id.hash(&mut h);
+        kind.hash(&mut h);
+        status.hash(&mut h);
+        created_order.hash(&mut h);
+        rows.len().hash(&mut h);
+        for row in rows {
+            hash_timeline_row(row, &mut h);
+        }
+    }
+    h.finish()
+}
+
+fn has_non_empty_aux(aux: Option<&MessageAuxSnapshot>) -> bool {
+    let Some(aux) = aux else {
+        return false;
+    };
+    aux.thinking
+        .as_deref()
+        .is_some_and(|v| !v.trim().is_empty())
+        || aux
+            .compaction
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+        || aux.turn_error == Some(true)
+        || aux.turn_error_detail.is_some()
+}
+
+fn has_non_empty_aux_data(aux: Option<&AssistantAuxData>) -> bool {
+    let Some(aux) = aux else {
+        return false;
+    };
+    aux.thinking
+        .as_deref()
+        .is_some_and(|v| !v.trim().is_empty())
+        || aux
+            .compaction
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+        || aux.turn_error == Some(true)
+        || aux.turn_error_detail.is_some()
 }
 
 fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> {
     let aux = aux?;
-    let thinking = aux.thinking.clone().filter(|v| !v.trim().is_empty());
-    let compaction = aux.compaction.clone().filter(|v| !v.trim().is_empty());
+    let thinking = aux
+        .thinking
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .map(str::to_owned);
+    let compaction = aux
+        .compaction
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .map(str::to_owned);
     let turn_error = aux.turn_error.filter(|v| *v);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
@@ -622,5 +989,131 @@ mod tests {
             .expect("retry succeeds");
         assert_eq!(sent_positions, vec![3]);
         assert!(!state.is_pending());
+    }
+
+    #[test]
+    fn count_persisted_timeline_turns_matches_build_across_edge_cases() {
+        let aux_error = MessageAuxSnapshot {
+            turn_error: Some(true),
+            ..Default::default()
+        };
+        let aux_thinking = MessageAuxSnapshot {
+            thinking: Some("pondering".to_string()),
+            ..Default::default()
+        };
+        let aux_whitespace = MessageAuxSnapshot {
+            thinking: Some("   ".to_string()),
+            ..Default::default()
+        };
+
+        let cases: Vec<Vec<ConversationMessageSnapshot>> = vec![
+            vec![],
+            vec![snapshot(1, ConversationMessageRole::Assistant, "   ")],
+            vec![ConversationMessageSnapshot {
+                id: 1,
+                role: ConversationMessageRole::Assistant,
+                content: String::new(),
+                tool: None,
+                aux: Some(aux_whitespace.clone()),
+                pending: false,
+            }],
+            vec![ConversationMessageSnapshot {
+                id: 1,
+                role: ConversationMessageRole::Assistant,
+                content: String::new(),
+                tool: None,
+                aux: Some(aux_error.clone()),
+                pending: false,
+            }],
+            vec![
+                ConversationMessageSnapshot {
+                    id: 1,
+                    role: ConversationMessageRole::Assistant,
+                    content: String::new(),
+                    tool: None,
+                    aux: Some(aux_error.clone()),
+                    pending: false,
+                },
+                snapshot(2, ConversationMessageRole::User, "hi"),
+            ],
+            vec![
+                ConversationMessageSnapshot {
+                    id: 1,
+                    role: ConversationMessageRole::Assistant,
+                    content: String::new(),
+                    tool: None,
+                    aux: Some(aux_thinking.clone()),
+                    pending: false,
+                },
+                snapshot(2, ConversationMessageRole::User, "first"),
+                snapshot(3, ConversationMessageRole::Assistant, "reply"),
+                snapshot(4, ConversationMessageRole::User, "second"),
+            ],
+        ];
+
+        for (case_idx, msgs) in cases.iter().enumerate() {
+            assert_eq!(
+                count_persisted_timeline_turns(msgs),
+                build_persisted_timeline(msgs).len(),
+                "case {case_idx} mismatch"
+            );
+        }
+
+        // Also verify count_persisted_timeline_turns_from_view parity with rewind notices.
+        let notice = ThreadMessage::new(MessageRole::Agent, "Session loaded");
+        let view_msgs = vec![
+            ThreadMessage::new(MessageRole::User, "First"),
+            ThreadMessage::new(MessageRole::Agent, "Reply 1"),
+            notice.clone(),
+            ThreadMessage::new(MessageRole::User, "Second"),
+            ThreadMessage::new(MessageRole::Agent, ""),
+        ];
+        let mut aux_map = HashMap::new();
+        aux_map.insert(
+            4,
+            AssistantAuxData {
+                thinking: Some("Deep thought".to_string()),
+                ..Default::default()
+            },
+        );
+        let rows = crate::rewind::persisted_rows(
+            &view_msgs,
+            std::slice::from_ref(&notice),
+            &crate::rewind::MessageIds::default(),
+        );
+        let snapshots = crate::rewind::persisted_snapshots(
+            crate::rewind::conversation_snapshots(&view_msgs, &aux_map, None),
+            &rows,
+        );
+        assert_eq!(
+            count_persisted_timeline_turns_from_view(&view_msgs, &aux_map, &rows),
+            build_persisted_timeline(&snapshots).len()
+        );
+    }
+
+    #[test]
+    fn timeline_push_state_tracks_dirty_tail_mid_edit_and_truncation() {
+        let initial = exchanges(&[("Q1", "A1"), ("Q2", "A2"), ("Q3", "A3")]);
+        let mut state = TimelinePushState::from_stored(initial.len(), &initial);
+        assert!(state.plan(&initial).is_none());
+
+        // Mid-history edit must be detected via structural hash.
+        let edited = exchanges(&[("Q1", "A1"), ("Q2", "A2-edited"), ("Q3", "A3")]);
+        let push = state.plan(&edited).expect("mid-history edit detected");
+        assert_eq!(push.turn_count, 3);
+        assert_eq!(
+            push.turns.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(),
+            vec![1]
+        );
+        state.push(&edited, |_| Ok(())).expect("push edited");
+        assert!(state.plan(&edited).is_none());
+
+        // Truncation (e.g. rewind) with unchanged prefix must still plan a count update.
+        let truncated = exchanges(&[("Q1", "A1")]);
+        let trunc_push = state.plan(&truncated).expect("truncation detected");
+        assert_eq!(trunc_push.turn_count, 1);
+        assert!(trunc_push.turns.is_empty());
+        state.push(&truncated, |_| Ok(())).expect("push truncation");
+        assert!(state.plan(&truncated).is_none());
     }
 }
