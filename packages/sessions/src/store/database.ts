@@ -116,6 +116,28 @@ const MIGRATIONS: readonly string[] = [
     owner_pid INTEGER NOT NULL
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  CREATE INDEX IF NOT EXISTS sessions_initialized_updated
+    ON sessions (initialized, updated_at DESC, id);
+  CREATE INDEX IF NOT EXISTS sessions_initialized_workspace_updated
+    ON sessions (initialized, workspace_root, updated_at DESC, id);
+  CREATE INDEX IF NOT EXISTS rewind_checkpoints_session_sequence
+    ON rewind_checkpoints (session_id, sequence);
+  DELETE FROM rewind_checkpoints
+  WHERE EXISTS (
+    SELECT 1 FROM rewind_checkpoints AS newer
+    WHERE newer.session_id = rewind_checkpoints.session_id
+      AND newer.message_id = rewind_checkpoints.message_id
+      AND (
+        newer.sequence > rewind_checkpoints.sequence
+        OR (newer.sequence = rewind_checkpoints.sequence AND newer.id > rewind_checkpoints.id)
+      )
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS rewind_checkpoints_session_message
+    ON rewind_checkpoints (session_id, message_id);
+  CREATE INDEX IF NOT EXISTS rewind_file_changes_session_sequence
+    ON rewind_file_changes (session_id, sequence);
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

@@ -5,6 +5,7 @@ import { createEmptySessionBundle } from "./session-bundle.js";
 import {
   createPersistedSessionState,
   markTimelinesPersisted,
+  persistDesktopSessionBundle,
   pushChangedTimelines,
   type TimelinePushTarget,
 } from "./session-persistence.js";
@@ -175,4 +176,69 @@ test("markTimelinesPersisted reuses normalized snapshots for unchanged turns", (
     serialized.mockRestore();
   }
   assert.equal(bundle.persisted.timeline?.length, 2);
+});
+
+test("persistDesktopSessionBundle skips timeline normalization while runtime is busy or projecting", async () => {
+  const bundle = createEmptySessionBundle("/workspace");
+  bundle.storedInDaemon = true;
+  bundle.messageTimeline.beginUserTurn("hello");
+  bundle.messageTimeline.materializeCompletedAssistantText("world");
+  markTimelinesPersisted(bundle, 0);
+
+  bundle.messageTimeline.beginUserTurn("streaming");
+  const runtime = createRuntime();
+  runtime.busy = true;
+  runtime.sequence = 2;
+
+  const snapshotSpy = vi.spyOn(bundle.messageTimeline, "snapshot");
+  try {
+    await persistDesktopSessionBundle(bundle, runtime);
+    runtime.busy = false;
+    runtime.projecting = true;
+    await persistDesktopSessionBundle(bundle, runtime);
+    assert.equal(snapshotSpy.mock.calls.length, 0);
+    assert.equal(runtime.pushes.length, 0);
+
+    runtime.projecting = false;
+    await persistDesktopSessionBundle(bundle, runtime);
+    assert.equal(snapshotSpy.mock.calls.length, 1);
+    assert.equal(runtime.pushes.length, 1);
+
+    // A subsequent idle persist with no timeline/sequence change skips snapshot & push completely.
+    snapshotSpy.mockClear();
+    await persistDesktopSessionBundle(bundle, runtime);
+    assert.equal(snapshotSpy.mock.calls.length, 0);
+    assert.equal(runtime.pushes.length, 1);
+  } finally {
+    snapshotSpy.mockRestore();
+  }
+});
+
+test("pushChangedTimelines caches >4096-node turns and detects deep in-place mutations", () => {
+  const persisted = createPersistedSessionState();
+  persisted.timeline = undefined;
+  const runtime = createRuntime();
+  const largeTurn = {
+    userRow: { content: "big" },
+    rows: Array.from({ length: 5_000 }, (_, index) => ({ id: index, label: `r-${index}` })),
+  };
+  const timeline = [largeTurn];
+
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.equal(runtime.pushes.length, 1);
+
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    pushChangedTimelines(persisted, runtime, { timeline });
+    assert.equal(stringifySpy.mock.calls.length, 0);
+    assert.equal(runtime.pushes.length, 1);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+
+  largeTurn.rows[4_999]!.label = "mutated";
+  pushChangedTimelines(persisted, runtime, { timeline });
+  assert.equal(runtime.pushes.length, 2);
+  assert.equal(runtime.pushes[1]?.turns.length, 1);
+  assert.equal(runtime.pushes[1]?.turns[0]?.position, 0);
 });

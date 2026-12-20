@@ -597,3 +597,310 @@ it("avoids re-stringifying unchanged turns in replaceTimeline while detecting in
   store.replaceTimeline(id, turns, { presentationSequence: 3 });
   expect((store.readTimeline(id)?.turns[5] as { content?: string })?.content).toBe("mutated-turn");
 });
+
+it("upgrades an existing v1 database with composite indexes idempotently and removes temp sorts", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "session-store-v1-upgrade-"));
+  cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
+
+  // Build a v1 database using only the original schema (without v2 composite indexes).
+  const dbPath = sessionsDatabasePath(dataDir);
+  await mkdir(path.dirname(dbPath), { recursive: true });
+  const legacyDb = new DatabaseSync(dbPath);
+  legacyDb.exec(`
+    CREATE TABLE sessions (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      workspace_root TEXT NOT NULL,
+      title TEXT,
+      title_source TEXT,
+      git_branch TEXT,
+      work_location TEXT,
+      worktree_path TEXT,
+      worktree_branch TEXT,
+      model_ref TEXT,
+      approval_level TEXT,
+      pinned_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      origin TEXT,
+      initialized INTEGER NOT NULL DEFAULT 0,
+      history_head INTEGER,
+      runtime_state TEXT,
+      client_state TEXT,
+      todos TEXT,
+      presentation_sequence INTEGER NOT NULL DEFAULT 0,
+      timeline_revision INTEGER NOT NULL DEFAULT 0,
+      timeline_presentation_sequence INTEGER NOT NULL DEFAULT 0,
+      timeline_updated_at INTEGER,
+      rewind_next_sequence INTEGER NOT NULL DEFAULT 1
+    ) STRICT;
+    CREATE INDEX sessions_listing ON sessions (initialized, kind, updated_at DESC);
+    CREATE TABLE history_entries (
+      id INTEGER PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      parent_id INTEGER,
+      hash TEXT NOT NULL,
+      payload TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX history_entries_session ON history_entries (session_id);
+    CREATE TABLE subagent_sessions (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      subagent_session_id TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      history_head INTEGER,
+      PRIMARY KEY (session_id, subagent_session_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE timeline_turns (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      hash TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY (session_id, scope, position)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE presentation_events (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      sequence INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY (session_id, sequence)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE rewind_checkpoints (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      sequence INTEGER NOT NULL,
+      message_id INTEGER NOT NULL,
+      message_index INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      history_head INTEGER,
+      timeline_turns INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      PRIMARY KEY (session_id, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE rewind_file_changes (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      sequence INTEGER NOT NULL,
+      record TEXT NOT NULL,
+      before_hash TEXT,
+      after_hash TEXT,
+      PRIMARY KEY (session_id, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE file_contents (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      hash TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      content BLOB,
+      PRIMARY KEY (session_id, hash)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE background_tasks (
+      session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      record TEXT NOT NULL,
+      PRIMARY KEY (session_id, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE session_leases (
+      session_id TEXT PRIMARY KEY,
+      token TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      owner_pid INTEGER NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    PRAGMA user_version = 1;
+  `);
+  const existingId = randomUUID();
+  legacyDb
+    .prepare(
+      `INSERT INTO sessions (id, kind, workspace_root, created_at, updated_at, initialized)
+       VALUES (?, 'default', '/workspace', 1, 10, 1)`,
+    )
+    .run(existingId);
+  // Seed a malformed legacy duplicate (session_id, message_id) pair to verify v2 deduplication.
+  legacyDb
+    .prepare(
+      `INSERT INTO rewind_checkpoints (session_id, id, sequence, message_id, message_index, created_at, history_head, timeline_turns, state)
+       VALUES (?, 'cp-old', 1, 7, 0, 100, NULL, 0, '{"subagents":[],"todos":[],"runtimeState":null}'),
+              (?, 'cp-new', 2, 7, 0, 200, NULL, 1, '{"subagents":[],"todos":[],"runtimeState":null}')`,
+    )
+    .run(existingId, existingId);
+  legacyDb.close();
+
+  const upgraded = new SessionStore(dataDir);
+  cleanups.push(() => upgraded.close());
+  expect(upgraded.listSessions().map((s) => s.id)).toEqual([existingId]);
+  expect(upgraded.listRewindCheckpoints(existingId).map((cp) => cp.id)).toEqual(["cp-new"]);
+  upgraded.close();
+
+  // Re-opening is idempotent and preserves schema version and all v2 indexes.
+  const reopened = new SessionStore(dataDir);
+  cleanups.push(() => reopened.close());
+  const version = Number(query(dataDir, "PRAGMA user_version")[0]?.user_version);
+  expect(version).toBe(2);
+
+  const indexNames = new Set(
+    query(dataDir, "SELECT name FROM sqlite_master WHERE type = 'index'").map((r) =>
+      String(r.name),
+    ),
+  );
+  for (const expectedIndex of [
+    "sessions_initialized_updated",
+    "sessions_initialized_workspace_updated",
+    "rewind_checkpoints_session_sequence",
+    "rewind_checkpoints_session_message",
+    "rewind_file_changes_session_sequence",
+  ]) {
+    expect(indexNames.has(expectedIndex)).toBe(true);
+  }
+
+  const checkPlan = (sql: string) =>
+    query(dataDir, `EXPLAIN QUERY PLAN ${sql}`).map((row) => String(row.detail));
+  expect(
+    checkPlan(
+      `SELECT id FROM rewind_checkpoints WHERE session_id = '${existingId}' ORDER BY sequence`,
+    ).join(" | "),
+  ).not.toContain("TEMP B-TREE");
+  expect(
+    checkPlan(
+      `SELECT sequence FROM rewind_file_changes WHERE session_id = '${existingId}' AND sequence > 0 ORDER BY sequence`,
+    ).join(" | "),
+  ).not.toContain("TEMP B-TREE");
+  expect(
+    checkPlan(
+      `SELECT id FROM sessions WHERE initialized = 1 AND kind IN ('default', 'automation') AND workspace_root = '/workspace' ORDER BY updated_at DESC, id`,
+    ).join(" | "),
+  ).not.toContain("TEMP B-TREE");
+  expect(
+    checkPlan(
+      `DELETE FROM rewind_checkpoints WHERE session_id = '${existingId}' AND message_id = 7`,
+    ).join(" | "),
+  ).toContain("rewind_checkpoints_session_message");
+});
+
+it("loads inline, external, duplicated, and absent file contents in listFileChangesAfter with error parity", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  const largeA = `A:${"x".repeat(280 * 1024)}`;
+  const largeB = `B:${"y".repeat(280 * 1024)}`;
+
+  const cp1 = store.saveRewindCheckpoint(id, {
+    point: store.captureRewindPoint(id),
+    messageId: 1,
+    messageIndex: 0,
+    timelineTurns: 0,
+  });
+  await store.recordFileChange(id, fileChange("inline.ts", "small-1", "small-2"));
+  const cp2 = store.saveRewindCheckpoint(id, {
+    point: store.captureRewindPoint(id),
+    messageId: 2,
+    messageIndex: 1,
+    timelineTurns: 0,
+  });
+  await store.recordFileChange(id, fileChange("big-1.ts", largeA, largeB));
+  await store.recordFileChange(id, fileChange("big-2.ts", largeB, "small-2"));
+  await store.recordFileChange(id, {
+    ...fileChange("created.ts", "", "fresh"),
+    before: { exists: false, file: false },
+    after: { exists: true, file: true, content: "fresh" },
+  });
+
+  const allChanges = await store.listFileChangesAfter(id, cp1.sequence);
+  expect(allChanges).toHaveLength(4);
+  expect(allChanges[0]?.before.content).toBe("small-1");
+  expect(allChanges[0]?.after.content).toBe("small-2");
+  expect(allChanges[1]?.before.content).toBe(largeA);
+  expect(allChanges[1]?.after.content).toBe(largeB);
+  expect(allChanges[2]?.before.content).toBe(largeB);
+  expect(allChanges[2]?.after.content).toBe("small-2");
+  expect(allChanges[3]?.before.content).toBeUndefined();
+  expect(allChanges[3]?.after.content).toBe("fresh");
+
+  // Rewind to cp2 removes external blobs only referenced after cp2 while retaining inline before cp2.
+  await store.rewindToCheckpoint(id, cp2.sequence ? cp2.id : cp1.id);
+  expect(await readdir(sessionBlobsDir(dataDir, id))).toEqual([]);
+  expect(await store.listFileChangesAfter(id, 0)).toHaveLength(1);
+
+  // Deleting the backing file_contents row still surfaces Missing rewind file content.
+  const db = new DatabaseSync(sessionsDatabasePath(dataDir));
+  db.exec("DELETE FROM file_contents");
+  db.close();
+  await expect(store.listFileChangesAfter(id, 0)).rejects.toThrow("Missing rewind file content");
+});
+
+it("caches >4096-node history entries and timeline turns while detecting deep in-place mutations", async () => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  const largeEntry = {
+    role: "user" as const,
+    content: [
+      {
+        type: "text" as const,
+        text: "big-entry",
+        meta: Array.from({ length: 5_000 }, (_, i) => ({ idx: i, val: `v-${i}` })),
+      },
+    ],
+  } as ChatArchive["llmHistory"][number];
+  const entries = [largeEntry, user("second")];
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: entries });
+
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    const appended = user("third");
+    store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: [...entries, appended] });
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    expect(stringifySpy).toHaveBeenCalledWith(appended);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+
+  // Deep in-place mutation past node 4096 must be detected and persisted.
+  const meta = (
+    largeEntry.content as unknown as Array<{ meta: Array<{ idx: number; val: string }> }>
+  )[0]!.meta;
+  meta[4_999]!.val = "mutated-deep";
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: entries });
+  const restored = store.readArchive(id);
+  const restoredMeta = (
+    restored.llmHistory[0]!.content as unknown as Array<{
+      meta: Array<{ idx: number; val: string }>;
+    }>
+  )[0]!.meta;
+  expect(restoredMeta[4_999]!.val).toBe("mutated-deep");
+
+  // Same >4096-node caching & mutation detection for replaceTimeline.
+  const largeTurn = {
+    turnId: 1,
+    rows: Array.from({ length: 5_000 }, (_, i) => ({ idx: i, label: `t-${i}` })),
+  };
+  store.replaceTimeline(id, [largeTurn], { presentationSequence: 1 });
+  const tlSpy = vi.spyOn(JSON, "stringify");
+  try {
+    const secondTurn = { turnId: 2, rows: [] };
+    store.replaceTimeline(id, [largeTurn, secondTurn], { presentationSequence: 2 });
+    expect(tlSpy).toHaveBeenCalledTimes(1);
+    expect(tlSpy).toHaveBeenCalledWith(secondTurn);
+  } finally {
+    tlSpy.mockRestore();
+  }
+  largeTurn.rows[4_999]!.label = "mutated-turn-deep";
+  store.replaceTimeline(id, [largeTurn], { presentationSequence: 3 });
+  const restoredTurn = store.readTimeline(id)?.turns[0] as {
+    rows: Array<{ label: string }>;
+  };
+  expect(restoredTurn.rows[4_999]!.label).toBe("mutated-turn-deep");
+});
+
+it("clears cached history chains when an outer transaction rolls back after saveArchive", async () => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  store.saveArchive(id, archive(["seed"]));
+
+  expect(() =>
+    store.transaction(() => {
+      store.saveArchive(id, archive(["seed", "rolled-back"]));
+      throw new Error("outer-failure");
+    }),
+  ).toThrow("outer-failure");
+
+  expect(historyTexts(store.readArchive(id))).toEqual(["seed"]);
+  store.saveArchive(id, archive(["seed", "committed"]));
+  expect(historyTexts(store.readArchive(id))).toEqual(["seed", "committed"]);
+});
