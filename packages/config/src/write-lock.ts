@@ -8,8 +8,18 @@ import { configFilePath } from "./data-paths.js";
 const DEFAULT_STALE_LOCK_MS = 30_000;
 const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
 const DEFAULT_POLL_INTERVAL_MS = 25;
+const MAX_ENSURED_LOCK_DIRS = 256;
+const MAX_POST_CREATE_SKIP_MS = 500;
 
 const activeLockTokens = new Set<string>();
+const ensuredLockDirs = new Set<string>();
+
+interface InProcessLockQueue {
+  held: boolean;
+  waiters: Array<() => void>;
+}
+
+const inProcessLockQueues = new Map<string, InProcessLockQueue>();
 
 export interface FileWriteLockOptions {
   timeoutMs?: number;
@@ -44,21 +54,110 @@ export function spiritConfigLockPath(spiritDataDir: string): string {
   return `${configFilePath(spiritDataDir)}.lock`;
 }
 
+async function ensureLockDirectory(lockPath: string): Promise<void> {
+  const dir = path.resolve(path.dirname(lockPath));
+  if (ensuredLockDirs.has(dir)) {
+    return;
+  }
+  await mkdir(dir, { recursive: true });
+  if (ensuredLockDirs.size >= MAX_ENSURED_LOCK_DIRS) {
+    ensuredLockDirs.clear();
+  }
+  ensuredLockDirs.add(dir);
+}
+
+async function acquireInProcessLockSlot(
+  lockKey: string,
+  deadline: number,
+  timeoutMessage: string,
+): Promise<void> {
+  let queue = inProcessLockQueues.get(lockKey);
+  if (!queue) {
+    inProcessLockQueues.set(lockKey, { held: true, waiters: [] });
+    return;
+  }
+  if (!queue.held) {
+    queue.held = true;
+    return;
+  }
+
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    throw new FileLockBusyError(timeoutMessage);
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const onGrant = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const current = inProcessLockQueues.get(lockKey);
+      if (current) {
+        const index = current.waiters.indexOf(onGrant);
+        if (index !== -1) {
+          current.waiters.splice(index, 1);
+        }
+        if (!current.held && current.waiters.length === 0) {
+          inProcessLockQueues.delete(lockKey);
+        }
+      }
+      reject(new FileLockBusyError(timeoutMessage));
+    }, remainingMs);
+    queue.waiters.push(onGrant);
+  });
+}
+
+function releaseInProcessLockSlot(lockKey: string): void {
+  const queue = inProcessLockQueues.get(lockKey);
+  if (!queue) {
+    return;
+  }
+  const next = queue.waiters.shift();
+  if (next) {
+    next();
+    return;
+  }
+  queue.held = false;
+  inProcessLockQueues.delete(lockKey);
+}
+
 /**
- * Cross-process `O_EXCL` file lock with token ownership verification, dead-PID detection,
- * stale-lock age expiration, and serialized recovery lock cleanup.
+ * Cross-process `O_EXCL` file lock with in-process FIFO queueing, token ownership verification,
+ * dead-PID detection, stale-lock age expiration, and serialized recovery lock cleanup.
  */
 export async function withFileWriteLock<T>(
   lockPath: string,
   work: () => Promise<T>,
   options: FileWriteLockOptions = {},
 ): Promise<T> {
-  await mkdir(path.dirname(lockPath), { recursive: true });
-  const owner = await acquireFileWriteLock(lockPath, true, options);
+  const lockKey = path.resolve(lockPath);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
+  const timeoutMessage =
+    options.timeoutMessage ?? `Timed out waiting for file write lock (${path.basename(lockPath)}).`;
+  const deadline = Date.now() + timeoutMs;
+
+  await acquireInProcessLockSlot(lockKey, deadline, timeoutMessage);
   try {
-    return await work();
+    await ensureLockDirectory(lockPath);
+    const remainingOptions: FileWriteLockOptions = {
+      ...options,
+      timeoutMs: Math.max(0, deadline - Date.now()),
+      timeoutMessage,
+    };
+    const owner = await acquireFileWriteLock(lockPath, true, remainingOptions);
+    try {
+      return await work();
+    } finally {
+      await releaseFileWriteLock(owner);
+    }
   } finally {
-    await releaseFileWriteLock(owner);
+    releaseInProcessLockSlot(lockKey);
   }
 }
 
@@ -70,7 +169,7 @@ export async function withFileWriteLock<T>(
 export async function tryAcquireFileLease(
   lockPath: string,
 ): Promise<(() => Promise<void>) | undefined> {
-  await mkdir(path.dirname(lockPath), { recursive: true });
+  await ensureLockDirectory(lockPath);
   let owner: LockOwner;
   try {
     owner = await acquireFileWriteLock(lockPath, true, { timeoutMs: 0 }, true);
@@ -106,14 +205,25 @@ async function acquireFileWriteLock(
   const timeoutMessage =
     options.timeoutMessage ?? `Timed out waiting for file write lock (${path.basename(lockPath)}).`;
   const deadline = Date.now() + timeoutMs;
+  let retriedMissingDir = false;
 
   for (;;) {
     let handle: Awaited<ReturnType<typeof open>>;
     const token = randomUUID();
+    const openStartedAt = Date.now();
     try {
       handle = await open(lockPath, "wx");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" && !retriedMissingDir) {
+        // Parent directory may have been deleted since it was cached.
+        retriedMissingDir = true;
+        const dir = path.resolve(path.dirname(lockPath));
+        ensuredLockDirs.delete(dir);
+        await ensureLockDirectory(lockPath);
+        continue;
+      }
+      if (code !== "EEXIST") {
         throw error;
       }
       const inspection = await inspectLockState(lockPath, staleMs, lease);
@@ -149,7 +259,14 @@ async function acquireFileWriteLock(
     try {
       activeLockTokens.add(token);
       await handle.writeFile(JSON.stringify({ pid: process.pid, createdAt: Date.now(), token }));
-      if (await isLockOwner(owner)) {
+      // O_EXCL guarantees exclusive creation and activeLockTokens protects our fresh file from
+      // same-PID reclamation. Only re-read to confirm ownership if the write could have aged
+      // close to staleMs (or for recovery locks).
+      const fastAcquireSafe =
+        allowRecovery &&
+        staleMs > 0 &&
+        Date.now() - openStartedAt < Math.min(staleMs / 2, MAX_POST_CREATE_SKIP_MS);
+      if (fastAcquireSafe || (await isLockOwner(owner))) {
         return owner;
       }
       await releaseFileWriteLock(owner);
@@ -252,14 +369,45 @@ async function isLockOwner(owner: LockOwner): Promise<boolean> {
   }
 }
 
+async function isLockOwnerByInode(owner: LockOwner): Promise<boolean | undefined> {
+  if (process.platform === "win32") {
+    return undefined;
+  }
+  try {
+    // While owner.handle remains open, POSIX kernels cannot recycle its inode, so matching
+    // (dev, ino) proves owner.path is still the exact file created by our O_EXCL open().
+    const [handleStat, pathStat] = await Promise.all([owner.handle.stat(), stat(owner.path)]);
+    if (!handleStat.ino) {
+      return undefined;
+    }
+    return handleStat.dev === pathStat.dev && handleStat.ino === pathStat.ino;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    return undefined;
+  }
+}
+
 async function releaseFileWriteLock(owner: LockOwner): Promise<void> {
   try {
-    try {
-      await owner.handle.close();
-    } finally {
-      if (await isLockOwner(owner)) {
-        await rm(owner.path, { force: true });
+    if (process.platform !== "win32") {
+      try {
+        // Keep the FD open while verifying and unlinking on POSIX so the kernel pins the inode
+        // and no peer can reclaim or recycle it between the ownership check and unlink.
+        const ownedByInode = await isLockOwnerByInode(owner);
+        if (ownedByInode === true || (ownedByInode === undefined && (await isLockOwner(owner)))) {
+          await rm(owner.path, { force: true });
+        }
+      } finally {
+        await owner.handle.close();
       }
+      return;
+    }
+
+    await owner.handle.close();
+    if (await isLockOwner(owner)) {
+      await rm(owner.path, { force: true });
     }
   } finally {
     activeLockTokens.delete(owner.token);
