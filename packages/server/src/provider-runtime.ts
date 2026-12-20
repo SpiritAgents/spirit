@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getLlmFetch } from "@spiritagent/agent-core";
@@ -301,6 +302,27 @@ function createProviderLogger(log?: (message: string) => void): ProviderLogger {
 
 const DEFAULT_BACKGROUND_REFRESH_COOLDOWN_MS = 60_000;
 const DEFAULT_PERIODIC_CATALOG_CHECK_INTERVAL_MS = 5 * 60_000;
+const RACY_STAT_WINDOW_MS = 25;
+
+function statSignature(stats: BigIntStats): string {
+  return `${stats.mtimeNs}:${stats.ctimeNs}:${stats.size}:${stats.ino}`;
+}
+
+function isSettledStat(stats: BigIntStats, nowMs = Date.now()): boolean {
+  const mtimeMs = Number(stats.mtimeNs / 1_000_000n);
+  return mtimeMs <= nowMs && nowMs - mtimeMs >= RACY_STAT_WINDOW_MS;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    deepFreeze(child);
+  }
+  return value;
+}
 
 export interface DaemonProviderRuntimeOptions {
   spiritDataDir: string;
@@ -338,6 +360,10 @@ export class DaemonProviderRuntime {
   >();
   private readonly lastBackgroundRefreshAttemptMs = new Map<string, number>();
   private periodicCatalogTimer: ReturnType<typeof setInterval> | undefined;
+  private cachedConfig: ExtensionSpiritConfigFile | undefined;
+  private cachedConfigStatKey: string | undefined;
+  private configCacheGeneration = 0;
+  private revisionCounter = 0;
   private disposed = false;
 
   constructor(options: DaemonProviderRuntimeOptions) {
@@ -362,6 +388,7 @@ export class DaemonProviderRuntime {
       ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
       onCatalogChanged: (event) => {
+        this.revisionCounter += 1;
         for (const listener of this.catalogChangedListeners) {
           try {
             listener(event);
@@ -382,22 +409,68 @@ export class DaemonProviderRuntime {
     };
   }
 
-  /** Reads `config.json` and classifies it as missing or validated extension-provider format. */
+  /** Monotonic revision bumped on catalog, credential, and extension refreshes. */
+  get stateRevision(): number {
+    return this.revisionCounter;
+  }
+
+  /** Marks derived provider/extension caches stale after extension or secret updates. */
+  bumpStateRevision(): void {
+    this.revisionCounter += 1;
+  }
+
+  /** Reads `config.json` (stat-cached with racy-stat guard) and classifies it as missing or validated extension-provider format. */
   async readConfig(): Promise<SpiritConfigReadResult> {
     const filePath = configFilePath(this.spiritDataDir);
+    const preGeneration = this.configCacheGeneration;
+    let preStat: BigIntStats;
+    try {
+      preStat = await stat(filePath, { bigint: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedConfig = undefined;
+        this.cachedConfigStatKey = undefined;
+        return { kind: "missing" };
+      }
+      throw error;
+    }
+    const preKey = statSignature(preStat);
+    if (
+      this.cachedConfig &&
+      this.cachedConfigStatKey === preKey &&
+      this.configCacheGeneration === preGeneration
+    ) {
+      return { kind: "extension", config: this.cachedConfig };
+    }
     let rawText: string;
     try {
       rawText = await readFile(filePath, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedConfig = undefined;
+        this.cachedConfigStatKey = undefined;
         return { kind: "missing" };
       }
       throw error;
     }
     const raw = JSON.parse(rawText) as unknown;
+    const config = validateExtensionProviderConfigShell(raw);
+    const postStat = await stat(filePath, { bigint: true }).catch(() => undefined);
+    if (
+      postStat &&
+      this.configCacheGeneration === preGeneration &&
+      statSignature(postStat) === preKey &&
+      isSettledStat(postStat)
+    ) {
+      this.cachedConfig = deepFreeze(config);
+      this.cachedConfigStatKey = preKey;
+    } else {
+      this.cachedConfig = undefined;
+      this.cachedConfigStatKey = undefined;
+    }
     return {
       kind: "extension",
-      config: validateExtensionProviderConfigShell(raw),
+      config,
     };
   }
 
@@ -466,6 +539,10 @@ export class DaemonProviderRuntime {
   /** Clears any background refresh cooldown for an instance so updated credentials/config refresh immediately. */
   clearBackgroundRefreshCooldown(instanceId: string): void {
     this.lastBackgroundRefreshAttemptMs.delete(instanceId);
+    this.configCacheGeneration += 1;
+    this.cachedConfig = undefined;
+    this.cachedConfigStatKey = undefined;
+    this.revisionCounter += 1;
   }
 
   /** A Workbench can launch against a daemon that has outlived the previous app process. */
