@@ -72,3 +72,34 @@ test("a denied pre-tool hook returns a hook denial before the host can execute",
   assert.ok(gate.error instanceof HookDeniedError);
   assert.equal(gate.error.userMessage, "blocked");
 });
+
+test("runPreToolUseGate skips JSON parsing without a hookRunner and reuses parsed input with one", async () => {
+  const toolExecutor = new HostExecutor();
+  const call = { id: "c1", name: "read_file", argumentsJson: '{"path":"README.md"}' };
+
+  const originalParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCount += 1;
+    return originalParse(...args);
+  }) as typeof JSON.parse;
+  try {
+    const noHookGate = await runPreToolUseGate({ options: { toolExecutor } }, call, call);
+    assert.equal(noHookGate.kind, "ready");
+    assert.equal(parseCount, 0);
+
+    const hookRunner = createScriptedHookRunner({
+      runPreToolUse: async () => emptyHookRunResult(),
+    });
+    const withHookGate = await runPreToolUseGate(
+      { options: { hookRunner, toolExecutor } },
+      call,
+      call,
+    );
+    assert.equal(withHookGate.kind, "ready");
+    assert.deepEqual(withHookGate.effectiveToolInput, { path: "README.md" });
+    assert.equal(parseCount, 1);
+  } finally {
+    JSON.parse = originalParse;
+  }
+});

@@ -14,6 +14,7 @@ import { HookDeniedError } from "./errors.js";
 import {
   appendHookAdditionalContexts,
   applyUpdatedToolRequest,
+  resolveHookRunner,
   runPostToolUseHook,
   runPreToolUseHook,
   toolInputFromArgumentsJson,
@@ -133,6 +134,13 @@ export async function runPreToolUseGate<ToolRequest>(
   request: ToolRequest,
   parseUpdatedRequest?: (updatedInput: JsonObject) => Promise<ToolRequest>,
 ): Promise<PreToolUseGateResult<ToolRequest>> {
+  if (!resolveHookRunner(runtime.options)) {
+    return {
+      kind: "ready",
+      request,
+    };
+  }
+
   try {
     const toolInput = toolInputFromArgumentsJson(call.argumentsJson);
     const preHook = await runPreToolUseHook(runtime.options, call, toolInput);
@@ -144,7 +152,7 @@ export async function runPreToolUseGate<ToolRequest>(
     );
 
     let resolvedRequest = request;
-    let effectiveToolInput: JsonObject | undefined;
+    let effectiveToolInput: JsonObject = toolInput;
     if (preHook.updatedInput) {
       effectiveToolInput = preHook.updatedInput;
       resolvedRequest = parseUpdatedRequest
@@ -164,7 +172,7 @@ export async function runPreToolUseGate<ToolRequest>(
     }
     return {
       ...gate,
-      ...(effectiveToolInput ? { effectiveToolInput } : {}),
+      effectiveToolInput,
     };
   } catch (error) {
     if (error instanceof HookDeniedError) {
@@ -182,6 +190,9 @@ export async function runPostToolUseSideEffects<ToolRequest>(
   durationMs: number,
   failed: boolean,
 ): Promise<void> {
+  if (!resolveHookRunner(runtime.options)) {
+    return;
+  }
   const postHook = await runPostToolUseHook(runtime.options, {
     toolName: call.name,
     toolCallId: call.id,
