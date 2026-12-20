@@ -16,6 +16,7 @@ const PTY_OUTPUT_FLUSH_INTERVAL_MS = 12;
 const PTY_OUTPUT_FLUSH_MAX_CHARS = 64 * 1024;
 const PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS = 256 * 1024;
 const PTY_PROCESS_TITLE_MIN_INTERVAL_MS = 2_000;
+const PTY_PROCESS_TITLE_MAX_DEFER_MS = PTY_PROCESS_TITLE_MIN_INTERVAL_MS * 2;
 const PTY_PROCESS_TITLE_ACTIVITY_DEBOUNCE_MS = 250;
 export const DEFAULT_PTY_COLS = 80;
 export const DEFAULT_PTY_ROWS = 24;
@@ -96,6 +97,148 @@ function loadPtyModule(): typeof import("node-pty") {
   return require("node-pty") as typeof import("node-pty");
 }
 
+function isHighSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xd800 && codeUnit <= 0xdbff;
+}
+
+/**
+ * O(1)-amortized chunk queue with a `(headIndex, headOffset)` cursor so bounded PTY IPC
+ * flushes avoid O(N^2) full-queue `join("")` + tail re-slicing under multi-megabyte bursts.
+ */
+export class PtyOutputChunkQueue {
+  private chunks: string[] = [];
+  private headIndex = 0;
+  private headOffset = 0;
+  private totalChars = 0;
+
+  get length(): number {
+    return this.totalChars;
+  }
+
+  push(chunk: string): void {
+    if (!chunk) {
+      return;
+    }
+    this.chunks.push(chunk);
+    this.totalChars += chunk.length;
+  }
+
+  clear(): void {
+    this.chunks = [];
+    this.headIndex = 0;
+    this.headOffset = 0;
+    this.totalChars = 0;
+  }
+
+  drainAll(): string {
+    if (this.totalChars === 0) {
+      return "";
+    }
+    if (this.headIndex === this.chunks.length - 1) {
+      const chunk = this.chunks[this.headIndex]!;
+      const out = this.headOffset === 0 ? chunk : chunk.slice(this.headOffset);
+      this.clear();
+      return out;
+    }
+    const parts: string[] = [];
+    for (let i = this.headIndex; i < this.chunks.length; i += 1) {
+      const chunk = this.chunks[i]!;
+      parts.push(
+        i === this.headIndex && this.headOffset > 0 ? chunk.slice(this.headOffset) : chunk,
+      );
+    }
+    this.clear();
+    return parts.join("");
+  }
+
+  take(maxChars: number): string {
+    if (this.totalChars === 0 || maxChars <= 0) {
+      return "";
+    }
+    if (this.totalChars <= maxChars) {
+      return this.drainAll();
+    }
+
+    const headChunk = this.chunks[this.headIndex]!;
+    const headAvail = headChunk.length - this.headOffset;
+    if (headAvail >= maxChars) {
+      let takeLen = maxChars;
+      if (takeLen > 1 && isHighSurrogate(headChunk.charCodeAt(this.headOffset + takeLen - 1))) {
+        takeLen -= 1;
+      }
+      const out = headChunk.slice(this.headOffset, this.headOffset + takeLen);
+      this.headOffset += takeLen;
+      this.totalChars -= takeLen;
+      if (this.headOffset >= headChunk.length) {
+        this.chunks[this.headIndex] = "";
+        this.headIndex += 1;
+        this.headOffset = 0;
+        this.compactIfNeeded();
+      }
+      return out;
+    }
+
+    const parts: string[] = [];
+    let remaining = maxChars;
+    let emittedChars = 0;
+
+    while (remaining > 0 && this.headIndex < this.chunks.length) {
+      const chunk = this.chunks[this.headIndex]!;
+      const avail = chunk.length - this.headOffset;
+      if (avail < remaining) {
+        parts.push(this.headOffset === 0 ? chunk : chunk.slice(this.headOffset));
+        this.chunks[this.headIndex] = "";
+        this.headIndex += 1;
+        this.headOffset = 0;
+        remaining -= avail;
+        emittedChars += avail;
+        this.totalChars -= avail;
+        continue;
+      }
+
+      let takeLen = remaining;
+      if (
+        isHighSurrogate(chunk.charCodeAt(this.headOffset + takeLen - 1)) &&
+        emittedChars + takeLen > 1
+      ) {
+        takeLen -= 1;
+      }
+      if (takeLen === 0) {
+        break;
+      }
+      const slice =
+        this.headOffset === 0 && takeLen === chunk.length
+          ? chunk
+          : chunk.slice(this.headOffset, this.headOffset + takeLen);
+      parts.push(slice);
+      this.headOffset += takeLen;
+      this.totalChars -= takeLen;
+      if (this.headOffset >= chunk.length) {
+        this.chunks[this.headIndex] = "";
+        this.headIndex += 1;
+        this.headOffset = 0;
+      }
+      break;
+    }
+
+    this.compactIfNeeded();
+    return parts.length === 1 ? parts[0]! : parts.join("");
+  }
+
+  private compactIfNeeded(): void {
+    if (this.headIndex >= this.chunks.length) {
+      this.chunks = [];
+      this.headIndex = 0;
+      this.headOffset = 0;
+      return;
+    }
+    if (this.headIndex >= 64 && this.headIndex * 2 >= this.chunks.length) {
+      this.chunks = this.chunks.slice(this.headIndex);
+      this.headIndex = 0;
+    }
+  }
+}
+
 export class WorkspacePtyManager {
   private readonly sessions = new Map<string, PtySession>();
   private readonly loadPty: () => PtySpawner;
@@ -170,12 +313,12 @@ export class WorkspacePtyManager {
     const id = randomUUID();
     const wcId = webContents.id;
 
-    let pendingChunks: string[] = [];
-    let pendingChars = 0;
+    const outputQueue = new PtyOutputChunkQueue();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     let flushImmediate = false;
     let paused = false;
     let disposed = false;
+    let processTitleDeferred = false;
 
     const clearFlushTimer = (): void => {
       if (flushTimer !== null) {
@@ -199,70 +342,15 @@ export class WorkspacePtyManager {
 
     const drainAllOutputSync = (): void => {
       clearFlushTimer();
-      if (pendingChars === 0) {
+      if (outputQueue.length === 0) {
         resumeIfPaused();
         return;
       }
-      const merged = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
-      pendingChunks = [];
-      pendingChars = 0;
+      const merged = outputQueue.drainAll();
       if (!webContents.isDestroyed() && merged.length > 0) {
         webContents.send("desktop:pty-data", { id, data: merged });
       }
       resumeIfPaused();
-    };
-
-    const flushOutputTick = (): void => {
-      flushTimer = null;
-      flushImmediate = false;
-      if (disposed || pendingChars === 0 || webContents.isDestroyed()) {
-        pendingChunks = [];
-        pendingChars = 0;
-        resumeIfPaused();
-        return;
-      }
-
-      const merged = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
-      if (merged.length <= PTY_OUTPUT_FLUSH_MAX_CHARS) {
-        pendingChunks = [];
-        pendingChars = 0;
-        webContents.send("desktop:pty-data", { id, data: merged });
-        resumeIfPaused();
-        return;
-      }
-
-      let splitAt = PTY_OUTPUT_FLUSH_MAX_CHARS;
-      const lastCode = merged.charCodeAt(splitAt - 1);
-      if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-        splitAt -= 1;
-      }
-      const head = merged.slice(0, splitAt);
-      const tail = merged.slice(splitAt);
-      pendingChunks = [tail];
-      pendingChars = tail.length;
-      webContents.send("desktop:pty-data", { id, data: head });
-      flushImmediate = true;
-      flushTimer = setTimeout(flushOutputTick, 0);
-    };
-
-    const scheduleFlush = (immediate: boolean): void => {
-      if (disposed) {
-        return;
-      }
-      if (immediate) {
-        if (flushTimer !== null && flushImmediate) {
-          return;
-        }
-        clearFlushTimer();
-        flushImmediate = true;
-        flushTimer = setTimeout(flushOutputTick, 0);
-        return;
-      }
-      if (flushTimer !== null) {
-        return;
-      }
-      flushImmediate = false;
-      flushTimer = setTimeout(flushOutputTick, PTY_OUTPUT_FLUSH_INTERVAL_MS);
     };
 
     let lastProcessTitle = "";
@@ -286,7 +374,15 @@ export class WorkspacePtyManager {
       if (disposed || webContents.isDestroyed()) {
         return;
       }
-      lastProcessTitleCheckAt = Date.now();
+      const now = Date.now();
+      if (
+        (paused || outputQueue.length >= PTY_OUTPUT_FLUSH_MAX_CHARS) &&
+        now - lastProcessTitleCheckAt < PTY_PROCESS_TITLE_MAX_DEFER_MS
+      ) {
+        processTitleDeferred = true;
+        return;
+      }
+      lastProcessTitleCheckAt = now;
       let raw = "";
       try {
         raw = pty.process;
@@ -313,13 +409,60 @@ export class WorkspacePtyManager {
       processTitleTimer = setTimeout(emitProcessTitle, delay);
     };
 
+    const flushOutputTick = (): void => {
+      flushTimer = null;
+      flushImmediate = false;
+      if (disposed || outputQueue.length === 0 || webContents.isDestroyed()) {
+        outputQueue.clear();
+        resumeIfPaused();
+        return;
+      }
+
+      const frame = outputQueue.take(PTY_OUTPUT_FLUSH_MAX_CHARS);
+      webContents.send("desktop:pty-data", { id, data: frame });
+      if (outputQueue.length === 0) {
+        resumeIfPaused();
+        if (processTitleDeferred) {
+          processTitleDeferred = false;
+          if (Date.now() - lastProcessTitleCheckAt >= PTY_PROCESS_TITLE_MIN_INTERVAL_MS) {
+            clearProcessTitleTimer();
+            emitProcessTitle();
+          } else {
+            scheduleProcessTitleCheck();
+          }
+        }
+        return;
+      }
+      flushImmediate = true;
+      flushTimer = setTimeout(flushOutputTick, 0);
+    };
+
+    const scheduleFlush = (immediate: boolean): void => {
+      if (disposed) {
+        return;
+      }
+      if (immediate) {
+        if (flushTimer !== null && flushImmediate) {
+          return;
+        }
+        clearFlushTimer();
+        flushImmediate = true;
+        flushTimer = setTimeout(flushOutputTick, 0);
+        return;
+      }
+      if (flushTimer !== null) {
+        return;
+      }
+      flushImmediate = false;
+      flushTimer = setTimeout(flushOutputTick, PTY_OUTPUT_FLUSH_INTERVAL_MS);
+    };
+
     const forward = (data: string): void => {
       if (disposed || !data || webContents.isDestroyed()) {
         return;
       }
-      pendingChunks.push(data);
-      pendingChars += data.length;
-      if (!paused && pendingChars >= PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS) {
+      outputQueue.push(data);
+      if (!paused && outputQueue.length >= PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS) {
         paused = true;
         try {
           pty.pause();
@@ -327,8 +470,16 @@ export class WorkspacePtyManager {
           /* ignore */
         }
       }
-      scheduleFlush(pendingChars >= PTY_OUTPUT_FLUSH_MAX_CHARS);
-      scheduleProcessTitleCheck();
+      const isBurst = outputQueue.length >= PTY_OUTPUT_FLUSH_MAX_CHARS;
+      scheduleFlush(isBurst);
+      if (paused || isBurst) {
+        processTitleDeferred = true;
+        if (Date.now() - lastProcessTitleCheckAt >= PTY_PROCESS_TITLE_MAX_DEFER_MS) {
+          scheduleProcessTitleCheck();
+        }
+      } else {
+        scheduleProcessTitleCheck();
+      }
     };
 
     pty.onData(forward);
@@ -352,9 +503,9 @@ export class WorkspacePtyManager {
           disposed = true;
           clearFlushTimer();
           clearProcessTitleTimer();
-          pendingChunks = [];
-          pendingChars = 0;
+          outputQueue.clear();
           paused = false;
+          processTitleDeferred = false;
           try {
             pty.kill();
           } catch {
