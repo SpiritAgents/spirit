@@ -9,6 +9,7 @@ import {
   providerUnifiedSlotAccount,
   setProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
+import { createHostExtensionManager } from "@spiritagent/extensions";
 import { ModelKnobValidationError, type ProviderStreamEvent } from "@spiritagent/provider";
 
 import { ProviderInstanceUnavailableError } from "./errors.js";
@@ -1294,6 +1295,211 @@ export function activate() {
       await Promise.all([explicitDispose, regDispose]);
     }
     assert.equal(state.disposeCount, 1);
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+  }
+});
+
+test("inspectInstance inspects a single instance, deduplicates keyring reads, and inspectInstances preserves order", async () => {
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
+
+  for (const name of ["prov-a", "prov-b", "prov-c"]) {
+    const extDir = path.join(srcDir, name);
+    await writePreparedProviderExtension(extDir, {
+      name,
+      messages: {
+        "en-US": {
+          metadata: { displayName: `${name} Ext`, description: "Test", keyword: "provider" },
+          provider: { displayName: `${name} Cloud`, keyLabel: "API Key" },
+        },
+        "zh-Hans-CN": {
+          metadata: { displayName: `${name} 扩展`, description: "Test", keyword: "提供商" },
+          provider: { displayName: `${name} 云`, keyLabel: "API 密钥" },
+        },
+      },
+      providers: [
+        {
+          id: name,
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [{ key: "apiKey", required: true }],
+        },
+      ],
+    });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  }
+
+  const { store } = createMemoryKeyringStore();
+  store.setPassword(
+    PROVIDER_KEYRING_SERVICE,
+    providerUnifiedSlotAccount("inst-a", "apiKey"),
+    "secret-a",
+  );
+  store.setPassword(
+    PROVIDER_KEYRING_SERVICE,
+    providerUnifiedSlotAccount("inst-b", "apiKey"),
+    "secret-b",
+  );
+
+  let keyringReads = 0;
+  const countingStore = {
+    getPassword(service: string, account: string) {
+      keyringReads += 1;
+      return store.getPassword(service, account);
+    },
+    setPassword: store.setPassword.bind(store),
+    deletePassword: store.deletePassword.bind(store),
+  };
+
+  const registry = createRegistry({ keyringStore: countingStore });
+  const config: ExtensionSpiritConfigCore = {
+    schemaVersion: 1,
+    providers: [
+      { id: "inst-c", extensionId: "built-in/prov-c", provider: "prov-c", config: {} },
+      { id: "inst-a", extensionId: "built-in/prov-a", provider: "prov-a", config: {} },
+      { id: "inst-b", extensionId: "built-in/prov-b", provider: "prov-b", config: {} },
+    ],
+  };
+
+  keyringReads = 0;
+  const all = await registry.inspectInstances(config);
+  assert.deepEqual(
+    all.map((item) => item.id),
+    ["inst-c", "inst-a", "inst-b"],
+  );
+  assert.deepEqual(
+    all.map((item) => item.credentialsConfigured),
+    [false, true, true],
+  );
+  // Exactly 1 keyring probe per provider slot (reused between fingerprint and credentialsConfigured)
+  assert.equal(keyringReads, 3);
+
+  keyringReads = 0;
+  const single = await registry.inspectInstance(config, "inst-b", "zh-Hans-CN");
+  assert.ok(single);
+  assert.equal(single.id, "inst-b");
+  assert.equal(single.credentialsConfigured, true);
+  assert.equal(single.contribution?.displayName, "prov-b 云");
+  assert.equal(single.contribution?.defaultDisplayName, "prov-b Cloud");
+  assert.equal(keyringReads, 1);
+
+  assert.equal(await registry.inspectInstance(config, "does-not-exist"), undefined);
+});
+
+test("getInstance fast-path reuses live instance and invalidates on config change, disable, reinstall, or uninstall", async () => {
+  const { spiritDataDir, srcDir, manager, createRegistry } = await providerWorkspace();
+  const stateKey = "__spiritFastPathTest";
+  try {
+    const state = { createCount: 0, disposeCount: 0 };
+    (globalThis as Record<string, unknown>)[stateKey] = state;
+
+    const extDir = path.join(srcDir, "fast-ext");
+    await writePreparedProviderExtension(extDir, {
+      name: "fast-ext",
+      messages: baseMessages("Fast Provider"),
+      providers: [
+        {
+          id: "fast",
+          capabilities: ["chat"],
+          models: { catalog: false, manual: true },
+          credentialSlots: [],
+        },
+      ],
+      entry: `
+export function activate() {
+  return {
+    providers: {
+      fast: {
+        createInstance() {
+          globalThis.${stateKey}.createCount += 1;
+          return {
+            chat: { async *streamTurn() {} },
+            dispose() {
+              globalThis.${stateKey}.disposeCount += 1;
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+    });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const registry = createRegistry();
+    const externalManager = createHostExtensionManager({ spiritDataDir });
+
+    const configObj: Record<string, string> = { endpoint: "http://127.0.0.1:8080" };
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "fast-1",
+          extensionId: "built-in/fast-ext",
+          provider: "fast",
+          config: configObj,
+          manualModels: [{ name: "m1" }],
+        },
+      ],
+    };
+
+    const h1 = await registry.getInstance(config, "fast-1");
+    assert.equal(state.createCount, 1);
+
+    // Hot cache hit reuses the live instance without re-activation
+    const h2 = await registry.getInstance(config, "fast-1");
+    assert.equal(h2.instance, h1.instance);
+    assert.equal(state.createCount, 1);
+
+    // In-place mutation of config object invalidates fast-path and recreates instance
+    configObj.endpoint = "http://127.0.0.1:9090";
+    const h3 = await registry.getInstance(config, "fast-1");
+    assert.notEqual(h3.instance, h1.instance);
+    assert.equal(state.createCount, 2);
+
+    // In-place mutation of provider identity invalidates fast-path and triggers re-resolution
+    config.providers[0]!.provider = "other-provider";
+    await assert.rejects(
+      () => registry.getInstance(config, "fast-1"),
+      (error) =>
+        error instanceof ProviderInstanceUnavailableError &&
+        error.reason === "contribution-missing",
+    );
+    config.providers[0]!.provider = "fast";
+
+    // External disable (without aborting in-memory lifecycleSignal) invalidates fast-path and retires stale instance
+    const disposeCountBeforeDisable = state.disposeCount;
+    await externalManager.setEnabled("built-in/fast-ext", false);
+    await assert.rejects(
+      () => registry.getInstance(config, "fast-1"),
+      (error) =>
+        error instanceof ProviderInstanceUnavailableError && error.reason === "extension-disabled",
+    );
+    assert.equal(state.disposeCount, disposeCountBeforeDisable + 1);
+
+    // Re-enabling externally allows fresh activation
+    await externalManager.setEnabled("built-in/fast-ext", true);
+    const h4 = await registry.getInstance(config, "fast-1");
+    assert.equal(state.createCount, 3);
+
+    // External reinstall updates installedAtUnixMs and invalidates fast-path even without lifecycleSignal abort
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await externalManager.installPreparedDirectory({
+      preparedDirectoryPath: extDir,
+      replaceExisting: true,
+    });
+    const h5 = await registry.getInstance(config, "fast-1");
+    assert.notEqual(h5.instance, h4.instance);
+    assert.equal(state.createCount, 4);
+
+    // External uninstall invalidates fast-path and reports extension-missing
+    await externalManager.remove("built-in/fast-ext");
+    await assert.rejects(
+      () => registry.getInstance(config, "fast-1"),
+      (error) =>
+        error instanceof ProviderInstanceUnavailableError && error.reason === "extension-missing",
+    );
   } finally {
     delete (globalThis as Record<string, unknown>)[stateKey];
   }
