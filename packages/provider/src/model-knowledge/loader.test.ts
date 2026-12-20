@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { describeModelFromKnowledge } from "./profile-from-knowledge.js";
+import { getModelKnowledgeSources, lookupModelKnowledge } from "./records.js";
 import {
   loadModelKnowledgeRecords,
   loadModelKnowledgeSource,
@@ -206,4 +207,132 @@ test("bundled Gemini knowledge matches gemini-helium with minimal..xhigh efforts
 
   const nonMatching = describeModelFromKnowledge("gemini-helium2");
   assert.deepEqual(nonMatching?.effort?.values, ["none", "low", "medium", "high"]);
+});
+
+test("lookupModelKnowledge matches linear scan across all 11 bundled sources with 100% parity and freezes cached payloads", () => {
+  const sources = getModelKnowledgeSources();
+  assert.equal(sources.length, 11);
+
+  const linearLookup = (modelId: string) => {
+    for (const source of sources) {
+      const match = lookupModelKnowledgeSource(source, modelId);
+      if (match !== undefined) {
+        return match;
+      }
+    }
+    return undefined;
+  };
+
+  const testIds = [
+    // amazon-nova.json
+    "amazon.nova-pro-v1:0",
+    "us.amazon.nova-lite-v1:0",
+    "eu.amazon.nova_micro",
+    "amazon/amazon.nova-premier",
+    "amazon.novax",
+    // anthropic-claude.json
+    "claude-opus-4-6",
+    "claude-sonnet-4-5-20250929",
+    "anthropic/claude-haiku-4.5",
+    "anthropic.claude-opus-4-6-v1",
+    "us.anthropic.claude-sonnet-4-6-v1:0",
+    "claude-fable-5-2",
+    "claude-mythos-preview",
+    "claude-opus-5.5 (fast)",
+    "claude-opus-4.8 (batch)",
+    "CLAUDE-SONNET-4-6",
+    // Adversarial priority check: starts with 'o' AND has Bedrock anthropic/amazon/deepseek prefix
+    "o1.anthropic.claude-opus-4-6",
+    "o1.anthropic.claude-unknown-999",
+    "o1.amazon.nova-pro-v1:0",
+    "o1.deepseek.r1-v1:0",
+    // deepseek.json
+    "deepseek-v4-chat",
+    "deepseek-r1",
+    "deepseek/deepseek-r1-0528",
+    "deepseek.r1-v1:0",
+    "us.deepseek.r1-v1:0",
+    "deepseek-reasoner",
+    "deepseek-chat",
+    // google-gemini.json
+    "gemini-helium",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "gemini-3.7-flash",
+    "gemini-3.5-flash",
+    "gemini-3.0-pro",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-pro",
+    "gemini-2.0-flash",
+    "gemini-omni",
+    "gemini-decision",
+    // meta-muse.json
+    "muse-spark-2-contributor",
+    "muse-spark-1.2",
+    "muse-spark-1.5",
+    "muse-wonder-1",
+    "muse-ember-2",
+    // minimax.json
+    "minimax-m2.5",
+    "minimax-m2.7-highspeed",
+    "minimax-m3.1-flash",
+    "minimax-m3-pro",
+    // moonshot-kimi.json
+    "kimi-k3.1-pro",
+    "kimi-k3",
+    "kimi-k2.7-code",
+    "kimi-k2.5",
+    "kimi-k2.9-preview",
+    // openai-gpt.json
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6-cyber",
+    "gpt-5.5-pro",
+    "gpt-5.4-2026-01-15",
+    "gpt-5.4-mini",
+    "gpt-5-nano",
+    "gpt-4.1-mini",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-mini",
+    "o3",
+    "o3-pro",
+    "o4-mini",
+    "openai/o1-preview",
+    "openai.gpt-6.1-sol",
+    "openai.gpt-5.7",
+    "chat-latest",
+    "openai/chat-latest",
+    "chat-latest-extra",
+    "open-weights-model",
+    // xai-grok.json
+    "grok-4",
+    "x-ai/grok-3-mini",
+    // xiaomi.json
+    "mimo-v2-pro",
+    "mimo-v2-flash",
+    "mimo-v2-flash-preview",
+    // zai-glm.json
+    "glm-4.5",
+    "glm-5",
+    "glm-4.4",
+    // Non-matches & edge inputs
+    "",
+    "   ",
+    "unknown-model-1",
+    "route/unknown-model-2",
+    "publishers/google/models/gemini-2.5-pro",
+    "a_b.amazon.nova-pro",
+    "a_b.anthropic.claude-opus-4-6",
+  ];
+
+  for (const id of testIds) {
+    const expected = linearLookup(id);
+    const actualCold = lookupModelKnowledge(id);
+    const actualWarm = lookupModelKnowledge(id);
+    assert.deepEqual(actualCold, expected, `Cold parity mismatch for ${JSON.stringify(id)}`);
+    assert.equal(actualWarm, actualCold, `Warm cache identity mismatch for ${JSON.stringify(id)}`);
+    if (actualCold !== undefined) {
+      assert.equal(Object.isFrozen(actualCold), true);
+    }
+  }
 });

@@ -1,4 +1,8 @@
-import { loadModelKnowledgeSource, lookupModelKnowledgeSource } from "./loader.js";
+import {
+  loadModelKnowledgeSource,
+  lookupModelKnowledgeSourceNormalized,
+  normalizeModelKnowledgeModelId,
+} from "./loader.js";
 import type { CompiledModelKnowledgeSource, ModelKnowledgeDeclaration } from "./types.js";
 
 import rawAmazonNova from "./amazon-nova.json" with { type: "json" };
@@ -13,49 +17,122 @@ import rawXaiGrok from "./xai-grok.json" with { type: "json" };
 import rawXiaomi from "./xiaomi.json" with { type: "json" };
 import rawZaiGlm from "./zai-glm.json" with { type: "json" };
 
-const amazonNova = loadModelKnowledgeSource(rawAmazonNova, "amazon-nova.json");
-const anthropicClaude = loadModelKnowledgeSource(rawAnthropicClaude, "anthropic-claude.json");
-const deepseek = loadModelKnowledgeSource(rawDeepseek, "deepseek.json");
-const googleGemini = loadModelKnowledgeSource(rawGoogleGemini, "google-gemini.json");
-const metaMuse = loadModelKnowledgeSource(rawMetaMuse, "meta-muse.json");
-const minimax = loadModelKnowledgeSource(rawMinimax, "minimax.json");
-const moonshotKimi = loadModelKnowledgeSource(rawMoonshotKimi, "moonshot-kimi.json");
-const openAiGpt = loadModelKnowledgeSource(rawOpenaiGpt, "openai-gpt.json");
-const xaiGrok = loadModelKnowledgeSource(rawXaiGrok, "xai-grok.json");
-const xiaomi = loadModelKnowledgeSource(rawXiaomi, "xiaomi.json");
-const zaiGlm = loadModelKnowledgeSource(rawZaiGlm, "zai-glm.json");
-
 export interface ModelKnowledgeSource extends CompiledModelKnowledgeSource {
   /** Data file name, also used as the load-error context. */
   readonly source: string;
 }
 
+interface LazyModelKnowledgeSourceEntry {
+  readonly source: string;
+  readonly raw: unknown;
+  compiled?: ModelKnowledgeSource;
+}
+
 /**
- * Every bundled data file in lookup order. The order is deterministic (alphabetical by file
- * name) but never decides a match: model-family prefixes are disjoint across files. Within a
- * file, records are authored specific-first and the first match wins.
+ * Every bundled data file in deterministic alphabetical order. Compilation (schema validation and
+ * regex compilation) happens lazily per source on first use instead of eagerly at module import.
  */
-export const MODEL_KNOWLEDGE_SOURCES: readonly ModelKnowledgeSource[] = [
-  { source: "amazon-nova.json", ...amazonNova },
-  { source: "anthropic-claude.json", ...anthropicClaude },
-  { source: "deepseek.json", ...deepseek },
-  { source: "google-gemini.json", ...googleGemini },
-  { source: "meta-muse.json", ...metaMuse },
-  { source: "minimax.json", ...minimax },
-  { source: "moonshot-kimi.json", ...moonshotKimi },
-  { source: "openai-gpt.json", ...openAiGpt },
-  { source: "xai-grok.json", ...xaiGrok },
-  { source: "xiaomi.json", ...xiaomi },
-  { source: "zai-glm.json", ...zaiGlm },
+const LAZY_MODEL_KNOWLEDGE_SOURCES: readonly LazyModelKnowledgeSourceEntry[] = [
+  { source: "amazon-nova.json", raw: rawAmazonNova },
+  { source: "anthropic-claude.json", raw: rawAnthropicClaude },
+  { source: "deepseek.json", raw: rawDeepseek },
+  { source: "google-gemini.json", raw: rawGoogleGemini },
+  { source: "meta-muse.json", raw: rawMetaMuse },
+  { source: "minimax.json", raw: rawMinimax },
+  { source: "moonshot-kimi.json", raw: rawMoonshotKimi },
+  { source: "openai-gpt.json", raw: rawOpenaiGpt },
+  { source: "xai-grok.json", raw: rawXaiGrok },
+  { source: "xiaomi.json", raw: rawXiaomi },
+  { source: "zai-glm.json", raw: rawZaiGlm },
 ];
+
+function deepFreezeValue<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      deepFreezeValue(value[i]);
+    }
+  } else {
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      if (Object.prototype.hasOwnProperty.call(record, key)) {
+        deepFreezeValue(record[key]);
+      }
+    }
+  }
+  return value;
+}
+
+function getCompiledSource(index: number): ModelKnowledgeSource {
+  const entry = LAZY_MODEL_KNOWLEDGE_SOURCES[index]!;
+  if (entry.compiled === undefined) {
+    const loaded = loadModelKnowledgeSource(entry.raw, entry.source);
+    for (const record of loaded.records) {
+      deepFreezeValue(record.declare);
+    }
+    if (loaded.defaults) {
+      deepFreezeValue(loaded.defaults.declare);
+    }
+    entry.compiled = { source: entry.source, ...loaded };
+  }
+  return entry.compiled;
+}
+
+let allCompiledSources: readonly ModelKnowledgeSource[] | undefined;
+
+/** Returns every bundled model-knowledge source in deterministic lookup order (lazily compiled). */
+export function getModelKnowledgeSources(): readonly ModelKnowledgeSource[] {
+  if (allCompiledSources === undefined) {
+    const sources: ModelKnowledgeSource[] = [];
+    for (let i = 0; i < LAZY_MODEL_KNOWLEDGE_SOURCES.length; i += 1) {
+      sources.push(getCompiledSource(i));
+    }
+    allCompiledSources = Object.freeze(sources);
+  }
+  return allCompiledSources;
+}
+
+const MAX_LOOKUP_CACHE_ENTRIES = 4096;
+const lookupCache = new Map<string, ModelKnowledgeDeclaration | undefined>();
+
+function lookupNormalizedUncached(normalized: string): ModelKnowledgeDeclaration | undefined {
+  if (normalized.length === 0) {
+    return undefined;
+  }
+
+  for (let i = 0; i < LAZY_MODEL_KNOWLEDGE_SOURCES.length; i += 1) {
+    const match = lookupModelKnowledgeSourceNormalized(getCompiledSource(i), normalized);
+    if (match !== undefined) {
+      return match;
+    }
+  }
+
+  return undefined;
+}
 
 /** First matching declaration payload across all bundled data files; `undefined` when no record matches. */
 export function lookupModelKnowledge(modelId: string): ModelKnowledgeDeclaration | undefined {
-  for (const source of MODEL_KNOWLEDGE_SOURCES) {
-    const declaration = lookupModelKnowledgeSource(source, modelId);
-    if (declaration !== undefined) {
-      return declaration;
+  const normalized = normalizeModelKnowledgeModelId(modelId);
+  if (lookupCache.has(normalized)) {
+    const cached = lookupCache.get(normalized);
+    if (lookupCache.size > MAX_LOOKUP_CACHE_ENTRIES >>> 1) {
+      lookupCache.delete(normalized);
+      lookupCache.set(normalized, cached);
+    }
+    return cached;
+  }
+
+  const resolved = lookupNormalizedUncached(normalized);
+  const frozen = resolved !== undefined ? deepFreezeValue(resolved) : undefined;
+  if (lookupCache.size >= MAX_LOOKUP_CACHE_ENTRIES) {
+    const oldestKey = lookupCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      lookupCache.delete(oldestKey);
     }
   }
-  return undefined;
+  lookupCache.set(normalized, frozen);
+  return frozen;
 }
