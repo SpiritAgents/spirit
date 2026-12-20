@@ -117,6 +117,7 @@ export interface ResolveProviderSessionBindingInput {
   modelRef?: ModelRef;
   effort?: EffortToken;
   requireConfiguredModel?: boolean;
+  deferCatalogRefresh?: boolean;
   getLatestInputTokens: () => number | undefined;
 }
 
@@ -181,10 +182,14 @@ export async function resolveProviderSessionBinding(
       (inspected.catalog?.state === "unloaded" || inspected.catalog?.state === "loading") &&
       !inspected.models.some((m) => m.name === targetRef.name)
     ) {
-      await providerRuntime.registry.refreshCatalog(extConfig, inspected.id);
-      inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-      cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
-      inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+      if (input.deferCatalogRefresh && !input.requireConfiguredModel) {
+        providerRuntime.scheduleBackgroundCatalogRefreshIfNeeded(extConfig, [inspected]);
+      } else {
+        await providerRuntime.registry.refreshCatalog(extConfig, inspected.id);
+        inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
+        cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
+        inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+      }
     }
     if (!inspected) {
       unconfiguredError = new ProviderInstanceUnavailableError(

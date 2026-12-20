@@ -279,6 +279,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
             : {}),
           ...(params["requireExisting"] === true ? { requireExisting: true } : {}),
           ...(params["requireConfiguredModel"] === true ? { requireConfiguredModel: true } : {}),
+          ...(params["deferCatalogRefresh"] === true ? { deferCatalogRefresh: true } : {}),
           ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
           ...(approvalLevel === "bypass-approval" || approvalLevel === "default"
             ? { approvalLevel }

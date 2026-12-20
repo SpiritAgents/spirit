@@ -204,6 +204,8 @@ export interface RegistryGenerateVideoRequest extends Omit<
 
 export interface RefreshCatalogOptions {
   force?: boolean;
+  /** Keep inspections on the last snapshot without publishing transient progress. */
+  silent?: boolean;
   signal?: AbortSignal;
   throwOnError?: boolean;
 }
@@ -234,6 +236,7 @@ interface PendingCatalogRefresh {
   promise: Promise<ProviderModelArchiveRecord | undefined>;
   activeWaiters: number;
   settled: boolean;
+  readonly silent: boolean;
   observedRefreshing: boolean;
 }
 
@@ -499,8 +502,8 @@ export class ProviderHostRegistry {
       let catalog: ProviderCatalogStatus | undefined;
       if (supportsCatalog) {
         const pendingRefresh = this.pendingCatalogRefreshes.get(entry.id);
-        const refreshing = pendingRefresh !== undefined;
-        if (pendingRefresh) {
+        const refreshing = pendingRefresh !== undefined && !pendingRefresh.silent;
+        if (refreshing) {
           pendingRefresh.observedRefreshing = true;
         }
         if (!archiveRecord) {
@@ -1251,6 +1254,7 @@ export class ProviderHostRegistry {
         promise: Promise.resolve(undefined),
         activeWaiters: 0,
         settled: false,
+        silent: options.silent === true,
         observedRefreshing: false,
       };
       this.pendingCatalogRefreshes.set(instanceId, createdEntry);
@@ -1313,6 +1317,17 @@ export class ProviderHostRegistry {
             );
             const previous = await this.archive.read(entry.id, latestFingerprint, configHash);
             const fetchedAtUnixMs = this.now();
+            const ttlMs = parseCatalogTtlMs(contribution.catalogTtl);
+            const changed =
+              previous === undefined || canonicalJson(previous.models) !== canonicalJson(models);
+            if (
+              createdEntry.silent &&
+              !changed &&
+              previous.ttlMs === ttlMs &&
+              this.archive.isFresh(previous, fetchedAtUnixMs)
+            ) {
+              return previous;
+            }
             const nextRecord = await this.archive.write({
               instanceId: entry.id,
               extensionId: entry.extensionId,
@@ -1320,12 +1335,9 @@ export class ProviderHostRegistry {
               fetchedAtUnixMs,
               credentialFingerprint: latestFingerprint,
               configHash,
-              ttlMs: parseCatalogTtlMs(contribution.catalogTtl),
+              ttlMs,
               models,
             });
-            const changed =
-              previous === undefined ||
-              canonicalJson(previous.models) !== canonicalJson(nextRecord.models);
             if (changed) {
               changedEvent = {
                 instanceId: entry.id,

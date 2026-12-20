@@ -189,6 +189,11 @@ export function createRpcFrameHandler(deps: RpcDispatcherDeps) {
             state.workspaceRoot = params["workspaceRoot"];
           }
           registry.setClientState(conn, state);
+          const refreshSince = params["refreshCatalogsSinceUnixMs"];
+          // A daemon launched by this client already refreshes after extension startup.
+          if (typeof refreshSince === "number" && refreshSince > Date.parse(startedAt)) {
+            providerRuntime.scheduleConfiguredCatalogRefresh(refreshSince);
+          }
           const result: ServerInitializeResult = {
             protocolVersion: PROTOCOL_VERSION,
             instanceId,

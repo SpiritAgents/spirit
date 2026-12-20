@@ -247,14 +247,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       if (closed) {
         return;
       }
-      // Background catalog refresh for configured extension-provider instances only (never writes config.json).
-      void providerRuntime.refreshConfiguredCatalogsInBackground().catch((error: unknown) => {
-        if (!closed) {
-          log(
-            `[spirit-server] background provider catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      });
+      providerRuntime.scheduleConfiguredCatalogRefresh(Date.parse(startedAt));
       providerRuntime.startPeriodicCatalogRefresh();
     })
     .catch((error: unknown) => {

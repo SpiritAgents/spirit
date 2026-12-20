@@ -207,6 +207,12 @@ catalog-backed model availability, ordering, and objective capabilities; catalog
 refreshes never write back to `config.json`. Extension packages live in a single
 unified `<dataDir>/extensions/` tree.
 
+On daemon or Workbench startup, the daemon refreshes enabled, configured
+provider catalogs in the background, even when the archive is fresh. Workbench
+can open a draft from the local snapshot while discovery runs. Only catalog
+changes trigger live updates during background refresh. The provider TTL still
+governs subsequent checks while the daemon stays running.
+
 Writers merge their owned section into the latest locked document and preserve
 unknown sections (`providers` is mutated through targeted RPCs rather than
 full-document replacement). Internal keyring accounts use

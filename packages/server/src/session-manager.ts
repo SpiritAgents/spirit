@@ -315,6 +315,7 @@ export interface CreateSessionParams {
   sessionId?: string;
   requireExisting?: boolean;
   requireConfiguredModel?: boolean;
+  deferCatalogRefresh?: boolean;
   title?: string;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -421,6 +422,7 @@ async function waitForBoundedToolingCache(
  */
 export class SessionManager {
   private readonly sessions = new Map<string, ServerSession>();
+  private catalogRevision = 0;
   private readonly attachments = new Map<string, Set<string>>();
   private noClientsRemaining = false;
   private readonly backgroundSessions: BackgroundSessions;
@@ -792,6 +794,7 @@ export class SessionManager {
     const includeWorkspaceScope = !isNoWorkspace;
     const allowWorkspaceHooks: boolean | undefined = isNoWorkspace ? false : undefined;
     const includeWorkspaceMcp = !isNoWorkspace;
+    const catalogRevision = this.catalogRevision;
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
@@ -800,6 +803,7 @@ export class SessionManager {
       setThreadTitle: (title) => this.rename(sessionId, title),
       ...(requireExisting ? { requireExisting: true } : {}),
       ...(params.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
+      ...(params.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
       ...(params.origin ? { origin: params.origin } : {}),
       ...(params.workLocation ? { workLocation: params.workLocation } : {}),
       ...(params.worktreePath ? { worktreePath: params.worktreePath } : {}),
@@ -896,6 +900,14 @@ export class SessionManager {
     session.pump.unref();
     this.sessions.set(sessionId, session);
     this.bindSessionAccess(session, runtimeResult);
+    // Discovery can finish between the initial archive read and registration in sessions.
+    if (runtimeResult.unconfiguredError && catalogRevision !== this.catalogRevision) {
+      await this.rebindReadySessions([session]).catch((error: unknown) => {
+        this.callbacks.log?.(
+          `[spirit-server] session refresh after catalog update failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }
     return { ...info };
   }
 
@@ -3291,21 +3303,30 @@ export class SessionManager {
    * absent from catalog) once their target model returns to a ready inspected provider instance.
    */
   async rebindUnconfiguredSessions(instanceId?: string): Promise<void> {
-    const candidates = Array.from(this.sessions.entries()).filter(
-      ([, session]) =>
+    this.catalogRevision += 1;
+    const candidates = Array.from(this.sessions.values()).filter(
+      (session) =>
         !session.closing &&
         session.runtimeResult.unconfiguredError !== undefined &&
         !session.turns.isBusy(),
     );
+    await this.rebindReadySessions(candidates, instanceId);
+  }
+
+  private async rebindReadySessions(
+    candidates: ServerSession[],
+    instanceId?: string,
+  ): Promise<void> {
     if (candidates.length === 0) {
       return;
     }
     const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
     const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
-    for (const [sessionId, session] of candidates) {
+    for (const session of candidates) {
+      const { sessionId } = session.info;
       if (
         session.closing ||
-        !this.sessions.has(sessionId) ||
+        this.sessions.get(sessionId) !== session ||
         session.runtimeResult.unconfiguredError === undefined ||
         session.turns.isBusy()
       ) {

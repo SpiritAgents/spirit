@@ -303,6 +303,7 @@ export async function sharedDesktopServerClient(dataDir: string): Promise<Server
         await client.call("server.initialize", {
           clientKind: "desktop",
           clientId: `desktop-${process.pid}`,
+          refreshCatalogsSinceUnixMs: Math.floor(performance.timeOrigin),
         });
         client.onDisconnect(() => {
           if (sharedClientPromise === connecting) {
@@ -473,6 +474,7 @@ export async function openRemoteDesktopRuntime(
   const client = await sharedDesktopServerClient(input.dataDir);
   const created = await client.call<SessionCreateResult>("session.create", {
     sessionId: input.sessionId,
+    deferCatalogRefresh: input.sessionKind === undefined || input.sessionKind === "default",
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
     ...(input.effort !== undefined ? { effort: input.effort } : {}),

@@ -99,6 +99,8 @@ export interface ServerRuntimeOptions {
   requireExisting?: boolean;
   /** Reject creation before runtime initialization if the active model or credentials are unavailable. */
   requireConfiguredModel?: boolean;
+  /** Allow a draft to open from the archive while catalog discovery runs in the background. */
+  deferCatalogRefresh?: boolean;
   taskOwner?: BackgroundTaskOwner;
   modelRef?: ModelRef;
   /** Per-session effort override (e.g., from an automation definition); overrides the model's config.json effort. */
@@ -609,6 +611,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(options.modelRef ? { modelRef: options.modelRef } : {}),
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       ...(options.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
+      ...(options.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
       getLatestInputTokens: () => latestInputTokens,
     });
     const {

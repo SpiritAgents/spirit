@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import type { ProviderChangedNotification } from "@spiritagent/api/types";
+import type {
+  ProviderChangedNotification,
+  ProviderListInstancesResponse,
+} from "@spiritagent/api/types";
 import type { KeyringStore } from "@spiritagent/config/credentials";
 
 import { readCurrentToken } from "../src/auth-token.js";
@@ -428,7 +431,7 @@ async function writeMinimalCatalogExtension(
             async testConnection() {},
             catalog: {
               async list() {
-                return structuredClone(globalThis[${JSON.stringify(options.stateKey)}] || []);
+                return structuredClone(await globalThis[${JSON.stringify(options.stateKey)}]());
               },
             },
             chat: {
@@ -453,7 +456,11 @@ async function writeMinimalCatalogExtension(
   );
 }
 
-async function startProviderDaemon(name: string, writeExtension: (dir: string) => Promise<void>) {
+async function startProviderDaemon(
+  name: string,
+  writeExtension: (dir: string) => Promise<void>,
+  beforeStart?: (runtime: DaemonProviderRuntime) => Promise<void>,
+) {
   const root = await tempDir();
   const dataDir = path.join(root, "d");
   const workspaceRoot = path.join(root, "w");
@@ -478,6 +485,7 @@ async function startProviderDaemon(name: string, writeExtension: (dir: string) =
     keyringStore: createMemoryKeyringStore(),
   });
   onTestFinished(() => closeSessionStore(dataDir));
+  await beforeStart?.(providerRuntime);
   const daemon = await startDaemon({
     dataDir,
     version: "0.0.0-test",
@@ -500,21 +508,41 @@ async function startMinimalCatalogDaemon(options: {
   name: string;
   providerId: string;
   initialModels: Array<Record<string, unknown>>;
+  beforeStart?: (runtime: DaemonProviderRuntime) => Promise<void>;
   credentialSlots?: Array<{ key: string; required?: boolean }>;
   catalogTtl?: string;
 }) {
   const stateKey = `__spiritCatalog_${options.providerId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  const setCatalog = (models: Array<Record<string, unknown>>) => {
-    (globalThis as Record<string, unknown>)[stateKey] = models;
+  let models = options.initialModels;
+  let gate: Promise<void> | undefined;
+  let calls = 0;
+  (globalThis as Record<string, unknown>)[stateKey] = async () => {
+    calls++;
+    await gate;
+    return models;
   };
-  setCatalog(options.initialModels);
+  const setCatalog = (next: typeof models) => {
+    models = next;
+  };
+  const holdCatalog = (next: typeof models) => {
+    const initialCalls = calls;
+    setCatalog(next);
+    let release!: () => void;
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    onTestFinished(release);
+    return { release, calls: () => calls - initialCalls };
+  };
   onTestFinished(() => {
     delete (globalThis as Record<string, unknown>)[stateKey];
   });
-  const daemon = await startProviderDaemon(options.name, (dir) =>
-    writeMinimalCatalogExtension(dir, { ...options, stateKey }),
+  const daemon = await startProviderDaemon(
+    options.name,
+    (dir) => writeMinimalCatalogExtension(dir, { ...options, stateKey }),
+    options.beforeStart,
   );
-  return { ...daemon, setCatalog };
+  return { ...daemon, setCatalog, holdCatalog };
 }
 
 function watchCatalogChanges(client: ServerRpcClient, instanceId: string) {
@@ -1082,6 +1110,92 @@ describe("daemon provider.* RPC suite", () => {
       ctx,
     );
     assert.equal(changedCount, 3);
+  });
+
+  it("refreshes a fresh archive on daemon startup and again on a new app launch without blocking reads", async () => {
+    const entry = {
+      id: "launch",
+      extensionId: "built-in/launch-provider",
+      provider: "launch",
+      config: {},
+    };
+    const config = { schemaVersion: 1 as const, providers: [entry] };
+    const profile = (name: string) => ({ name, capabilities: ["languageModel"] });
+    const { client, holdCatalog } = await startMinimalCatalogDaemon({
+      name: "launch-provider",
+      providerId: "launch",
+      initialModels: [profile("first-launch")],
+      beforeStart: async (runtime) => {
+        await writeFile(path.join(runtime.spiritDataDir, "config.json"), JSON.stringify(config));
+        const archive = await runtime.registry.refreshCatalog(config, entry.id, {
+          throwOnError: true,
+        });
+        assert.ok(archive);
+        await runtime.registry.archive.write({
+          ...archive,
+          models: [{ name: "cached", capabilities: ["languageModel"] }],
+        });
+      },
+    });
+    const list = async () => {
+      const { instances } = await client.call<ProviderListInstancesResponse>(
+        PROVIDER_LIST_INSTANCES,
+        {},
+      );
+      const [instance] = instances;
+      assert.ok(instance);
+      assert.equal(instance.catalog?.refreshing, false);
+      return instance.models.map((model) => model.name);
+    };
+    await expect.poll(list).toEqual(["first-launch"]);
+    const waitForCatalogChange = watchCatalogChanges(client, entry.id);
+    const pending = holdCatalog([profile("first-launch"), profile("new-model")]);
+    const launch = { refreshCatalogsSinceUnixMs: Date.now() };
+    try {
+      await client.call(SERVER_INITIALIZE, launch);
+      await expect.poll(pending.calls).toBe(1);
+      assert.deepEqual(await list(), ["first-launch"]);
+    } finally {
+      pending.release();
+    }
+    await waitForCatalogChange();
+    assert.deepEqual(await list(), ["first-launch", "new-model"]);
+    assert.equal(pending.calls(), 1);
+  });
+
+  it("opens a draft with no archive before discovery completes and binds it on notification", async () => {
+    const { client, workspaceRoot, holdCatalog } = await startMinimalCatalogDaemon({
+      name: "draft-provider",
+      providerId: "draft",
+      initialModels: [],
+    });
+    const modelRef = { providerId: "draft", name: "draft-model" };
+    await client.call(PROVIDER_CONNECT, {
+      extensionId: "built-in/draft-provider",
+      providerId: "draft",
+      config: {},
+      primeCatalog: false,
+      setActiveModel: modelRef,
+    });
+    const waitForCatalogChange = watchCatalogChanges(client, "draft");
+    const pending = holdCatalog([{ name: "draft-model", capabilities: ["languageModel"] }]);
+    const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
+      workspaceRoot,
+      modelRef,
+      deferCatalogRefresh: true,
+    });
+    try {
+      await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
+      await expect.poll(pending.calls).toBe(1);
+    } finally {
+      pending.release();
+    }
+    await waitForCatalogChange();
+    const result = await client.call<{ accepted: boolean }>(SESSION_SUBMIT_USER_TURN, {
+      sessionId: created.sessionId,
+      text: "Use the newly discovered model",
+    });
+    assert.equal(result.accepted, true);
   });
 
   it("broadcasts catalog changes without persisting models and stores only explicit preferences", async () => {

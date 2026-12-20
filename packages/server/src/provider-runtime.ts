@@ -463,83 +463,72 @@ export class DaemonProviderRuntime {
       checked.get(`${extensionId}\0${providerId}`) === true;
   }
 
-  private needsBackgroundCatalogRefresh(instance: InspectedProviderInstance): boolean {
-    if (
-      !instance.enabled ||
-      instance.status !== "ready" ||
-      !instance.credentialsConfigured ||
-      !instance.catalog ||
-      instance.catalog.refreshing
-    ) {
-      return false;
-    }
-    return instance.catalog.state === "unloaded" || instance.catalog.stale === true;
-  }
-
   /** Clears any background refresh cooldown for an instance so updated credentials/config refresh immediately. */
   clearBackgroundRefreshCooldown(instanceId: string): void {
     this.lastBackgroundRefreshAttemptMs.delete(instanceId);
   }
 
-  /** Background catalog refresh for configured extension-provider instances (never mutates config.json). */
-  async refreshConfiguredCatalogsInBackground(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
-    const read = await this.readConfig();
-    if (read.kind !== "extension" || read.config.providers.length === 0) {
-      return;
-    }
-    const instances = await this.registry.inspectInstances(read.config);
-    if (this.disposed) {
-      return;
-    }
-    const now = this.registry.now();
-    const eligibleIds: string[] = [];
-    for (const instance of instances) {
-      if (!this.needsBackgroundCatalogRefresh(instance)) {
-        continue;
+  /** A Workbench can launch against a daemon that has outlived the previous app process. */
+  scheduleConfiguredCatalogRefresh(startedAtUnixMs?: number): void {
+    void this.refreshConfiguredCatalogsInBackground(startedAtUnixMs).catch((error: unknown) => {
+      if (!this.disposed) {
+        this.logFn?.(
+          `[provider-host:warn] background catalog inspection failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
-      this.lastBackgroundRefreshAttemptMs.set(instance.id, now);
-      eligibleIds.push(instance.id);
-    }
-    if (eligibleIds.length === 0) {
-      return;
-    }
-    await Promise.all(
-      eligibleIds.map((instanceId) => this.registry.refreshCatalog(read.config, instanceId)),
-    );
+    });
+  }
+
+  private async refreshConfiguredCatalogsInBackground(startedAtUnixMs?: number): Promise<void> {
+    if (this.disposed) return;
+    const read = await this.readConfig();
+    if (read.kind !== "extension" || read.config.providers.length === 0) return;
+    const instances = await this.registry.inspectInstances(read.config);
+    this.scheduleBackgroundCatalogRefreshIfNeeded(read.config, instances, startedAtUnixMs);
   }
 
   /**
-   * Triggers non-blocking background catalog refreshes for stale or unloaded catalog instances
-   * observed during static inspection, gated by a per-instance cooldown so offline errors or
-   * zero-TTL configs never spin in a refresh loop.
+   * A launch bypasses the archive TTL and retry cooldown. Count any attempt since launch
+   * so a cold daemon start, app handshake and concurrent inspections share the same work.
    */
   scheduleBackgroundCatalogRefreshIfNeeded(
     config: ExtensionSpiritConfigFile,
     instances: readonly InspectedProviderInstance[],
+    startedAtUnixMs?: number,
   ): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     const now = this.registry.now();
     for (const instance of instances) {
-      if (!this.needsBackgroundCatalogRefresh(instance)) {
+      if (
+        !instance.enabled ||
+        instance.status !== "ready" ||
+        !instance.credentialsConfigured ||
+        !instance.catalog ||
+        instance.catalog.refreshing
+      ) {
         continue;
       }
       const lastAttempt = this.lastBackgroundRefreshAttemptMs.get(instance.id);
-      if (lastAttempt !== undefined && now - lastAttempt < this.backgroundRefreshCooldownMs) {
-        continue;
+      if (startedAtUnixMs !== undefined) {
+        if (lastAttempt !== undefined && lastAttempt >= startedAtUnixMs) continue;
+      } else {
+        if (instance.catalog.state !== "unloaded" && !instance.catalog.stale) continue;
+        if (lastAttempt !== undefined && now - lastAttempt < this.backgroundRefreshCooldownMs)
+          continue;
       }
       this.lastBackgroundRefreshAttemptMs.set(instance.id, now);
-      void this.registry.refreshCatalog(config, instance.id).catch((error: unknown) => {
-        if (!this.disposed) {
-          this.logFn?.(
-            `[provider-host:warn] background catalog refresh failed for ${instance.id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      });
+      void this.registry
+        .refreshCatalog(config, instance.id, {
+          force: startedAtUnixMs !== undefined,
+          silent: true,
+        })
+        .catch((error: unknown) => {
+          if (!this.disposed) {
+            this.logFn?.(
+              `[provider-host:warn] background catalog refresh failed for ${instance.id}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        });
     }
   }
 
@@ -549,16 +538,7 @@ export class DaemonProviderRuntime {
       return;
     }
     this.periodicCatalogTimer = setInterval(() => {
-      if (this.disposed) {
-        return;
-      }
-      void this.refreshConfiguredCatalogsInBackground().catch((error: unknown) => {
-        if (!this.disposed) {
-          this.logFn?.(
-            `[provider-host:warn] periodic catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      });
+      this.scheduleConfiguredCatalogRefresh();
     }, this.periodicCatalogCheckIntervalMs);
     this.periodicCatalogTimer.unref?.();
   }

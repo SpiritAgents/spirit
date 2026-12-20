@@ -384,7 +384,7 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
   );
 });
 
-test("refreshCatalog notifies onCatalogChanged when an observed in-flight refresh settles unchanged or fails", async () => {
+test("inspections see progress and settlement only for visible refreshes", async () => {
   const state = { shouldFail: false, gate: Promise.resolve(), onEntered: () => {} };
   const notified: string[] = [];
   const body = `createInstance(){return{catalog:{async list(){state.onEntered();await state.gate;if(state.shouldFail)throw new Error("upstream unavailable");return[{name:"stable-model",capabilities:["languageModel"]}];}},chat:{async *streamTurn(){}}};}`;
@@ -401,17 +401,27 @@ test("refreshCatalog notifies onCatalogChanged when an observed in-flight refres
       await registry.refreshCatalog(cfg, "settle-cat", { force: true, throwOnError: true });
       assert.deepEqual(notified, ["settle-cat"]);
 
-      for (const shouldFail of [false, true]) {
-        const [entered, gate] = [deferred(), deferred()];
-        notified.length = 0;
-        Object.assign(state, { onEntered: entered.resolve, gate: gate.promise, shouldFail });
-        const refresh = registry.refreshCatalog(cfg, "settle-cat", { force: true });
-        await entered.promise;
-        assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, true);
-        gate.resolve();
-        await refresh;
-        assert.deepEqual(notified, ["settle-cat"]);
-        assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, false);
+      const initial = (await registry.inspectInstances(cfg))[0];
+      const write = vi.spyOn(registry.archive, "write");
+      for (const silent of [true, false]) {
+        for (const shouldFail of [false, true]) {
+          const [entered, gate] = [deferred(), deferred()];
+          notified.length = 0;
+          Object.assign(state, { onEntered: entered.resolve, gate: gate.promise, shouldFail });
+          const refresh = registry.refreshCatalog(cfg, "settle-cat", { force: true, silent });
+          await entered.promise;
+          const pending = (await registry.inspectInstances(cfg))[0];
+          assert.equal(pending?.catalog?.refreshing, !silent);
+          assert.deepEqual(pending?.models, initial?.models);
+          gate.resolve();
+          await refresh;
+          assert.deepEqual(notified, silent ? [] : ["settle-cat"]);
+          if (silent) {
+            assert.equal(write.mock.calls.length, 0);
+            assert.deepEqual((await registry.inspectInstances(cfg))[0], initial);
+          }
+          assert.equal((await registry.inspectInstances(cfg))[0]?.catalog?.refreshing, false);
+        }
       }
     },
   );
