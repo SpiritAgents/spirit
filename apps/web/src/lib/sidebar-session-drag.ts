@@ -10,6 +10,10 @@ export function setSidebarSessionDragData(
   dataTransfer.effectAllowed = "copy";
 }
 
+export function hasSidebarSessionDragData(dataTransfer: DataTransfer): boolean {
+  return dataTransfer.types.includes(SIDEBAR_SESSION_DRAG_MIME);
+}
+
 export function isSidebarSessionDragBlockedTarget(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&

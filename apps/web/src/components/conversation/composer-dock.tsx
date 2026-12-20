@@ -51,12 +51,14 @@ import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visib
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@spiritagent/ui/cn";
 import { useFocusedPaneComposerFloatingActive } from "@/contexts/focused-pane-composer-context";
+import { useComposerSessionDrop } from "@/hooks/composer/use-composer-session-drop";
 import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 export type ComposerDockProps = {
   isEmptySession: boolean;
+  onPaneFocus?: () => void;
   doodleText: string;
   showWorkspaceBindingControls: boolean;
   paneSessionId?: string;
@@ -146,6 +148,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(function ComposerDock(
   {
     isEmptySession,
+    onPaneFocus,
     doodleText,
     showWorkspaceBindingControls,
     paneSessionId,
@@ -217,6 +220,14 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const dockElementRef = useRef<HTMLDivElement | null>(null);
   const localRichInputRef = useRef<ComposerRichInputHandle | null>(null);
+  const sessionDrop = useComposerSessionDrop(
+    localRichInputRef,
+    paneSessionId ?? snapshot?.activeSession?.sessionId,
+    !activeSessionReadOnly && !floatingComposerActive
+      ? { onComposerDragOver, onComposerDrop }
+      : null,
+    onPaneFocus,
+  );
   const composerChromeRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -406,6 +417,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     <div
       ref={setDockRef}
       data-spirit-surface="composer-dock"
+      data-session-drop={sessionDrop ? "" : undefined}
       className={cn(
         "pointer-events-none absolute inset-x-0 z-10 bg-transparent",
         isEmptySession
@@ -658,6 +670,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     onComposerPaste,
                     onComposerDragOver,
                     onComposerDrop,
+                    ...sessionDrop,
                   }}
                   paneSessionId={paneSessionId}
                   useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}

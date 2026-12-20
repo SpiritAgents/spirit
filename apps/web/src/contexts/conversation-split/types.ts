@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
+import type { AtReferenceSessionCandidate } from "@/lib/composer-at-reference-demo";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
 import type {
@@ -60,6 +61,7 @@ export type ConversationSplitContextValue = {
   paneDropTarget: { paneId: string; zone: PaneDropZone } | null;
   setPaneDropTarget: (target: { paneId: string; zone: PaneDropZone } | null) => void;
   sidebarSessionDragActive: boolean;
+  draggedSessionReference: AtReferenceSessionCandidate | null;
   startSidebarSessionDrag: (payload: SidebarSessionDragPayload) => void;
   clearSidebarSessionDrag: () => void;
   completeSidebarSessionDrop: (targetPaneId: string, zone: PaneRepositionZone) => Promise<void>;

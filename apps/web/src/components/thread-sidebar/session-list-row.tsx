@@ -1,4 +1,11 @@
-import { memo, useLayoutEffect, useRef, type DragEvent, type KeyboardEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { useOptionalSessionListGitTooltipContext } from "@/components/session-list-git-tooltip";
@@ -194,6 +201,29 @@ export const SessionListRow = memo(function SessionListRow({
     }
   };
 
+  const ownsSessionDragRef = useRef(false);
+  const clearSidebarSessionDrag = split?.clearSidebarSessionDrag;
+  const handleSessionDragEnd = useCallback(() => {
+    if (ownsSessionDragRef.current) {
+      ownsSessionDragRef.current = false;
+      clearSidebarSessionDrag?.();
+    }
+  }, [clearSidebarSessionDrag]);
+
+  // A drop can finish in another component before the source receives dragend.
+  useLayoutEffect(() => {
+    if (!split?.sidebarSessionDragActive) {
+      ownsSessionDragRef.current = false;
+    }
+  }, [split?.sidebarSessionDragActive]);
+
+  // A paged-out or replaced button can no longer bubble dragend to React.
+  useLayoutEffect(() => {
+    if (!renaming) {
+      return handleSessionDragEnd;
+    }
+  }, [handleSessionDragEnd, renaming]);
+
   const handleSessionDragStart = (event: DragEvent<HTMLButtonElement>) => {
     if (!split || !sessionDragEnabled || isSidebarSessionDragBlockedTarget(event.target)) {
       event.preventDefault();
@@ -201,11 +231,8 @@ export const SessionListRow = memo(function SessionListRow({
     }
     const payload = { kind: "stored" as const, sessionId };
     setSidebarSessionDragData(event.dataTransfer, payload);
+    ownsSessionDragRef.current = true;
     split.startSidebarSessionDrag(payload);
-  };
-
-  const handleSessionDragEnd = () => {
-    split?.clearSidebarSessionDrag();
   };
 
   if (renaming) {

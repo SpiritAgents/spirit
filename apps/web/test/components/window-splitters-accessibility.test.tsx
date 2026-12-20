@@ -33,6 +33,7 @@ const mockSplitState = {
   paneDragActive: false,
   paneDragSourcePaneId: null as string | null,
   sidebarSessionDragActive: false,
+  draggedSessionReference: null,
   focusPane: vi.fn(),
   beginSideChat: vi.fn(),
   splitPane: vi.fn(),
@@ -49,6 +50,7 @@ const mockSplitState = {
 
 vi.mock("@/contexts/conversation-split-context", () => ({
   useConversationSplit: () => mockSplitState,
+  useOptionalConversationSplit: () => mockSplitState,
 }));
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { useDarwinConversationSplitChrome } from "@/hooks/useDarwinConversationSplitChrome";
+import { sessionCandidateFromListItem } from "@/lib/composer-at-reference-demo";
 import {
   collectPaneSessionIds,
   collectSplitLayoutLeaves,
@@ -277,6 +278,15 @@ export function ConversationSplitProvider({
   const paneCount = layout ? countPanes(layout) : 0;
   useDarwinConversationSplitChrome(paneCount);
 
+  const draggedSessionReference = useMemo(() => {
+    const payload = drag.sidebarSessionDragPayload;
+    if (payload?.kind !== "stored") {
+      return null;
+    }
+    const source = runtime.sessions.find((session) => session.sessionId === payload.sessionId);
+    return source ? sessionCandidateFromListItem(source) : null;
+  }, [drag.sidebarSessionDragPayload, runtime.sessions]);
+
   const value = useMemo<ConversationSplitContextValue>(
     () => ({
       layout,
@@ -304,6 +314,7 @@ export function ConversationSplitProvider({
       paneDropTarget: drag.paneDropTarget,
       setPaneDropTarget: drag.setPaneDropTarget,
       sidebarSessionDragActive: drag.sidebarSessionDragActive,
+      draggedSessionReference,
       startSidebarSessionDrag: drag.startSidebarSessionDrag,
       clearSidebarSessionDrag: drag.clearSidebarSessionDrag,
       completeSidebarSessionDrop: actions.completeSidebarSessionDrop,
@@ -341,6 +352,7 @@ export function ConversationSplitProvider({
       drag.paneDropTarget,
       drag.setPaneDropTarget,
       drag.sidebarSessionDragActive,
+      draggedSessionReference,
       drag.startPaneDrag,
       drag.startSidebarSessionDrag,
       focusedPaneId,

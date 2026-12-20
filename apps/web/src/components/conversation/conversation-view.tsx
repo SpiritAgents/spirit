@@ -1020,6 +1020,7 @@ export function ConversationView({
               {showComposerDock && !navPlaceholderActive && !approvalPreviewDemoActive ? (
                 <ComposerDock
                   ref={handleComposerDockRef}
+                  onPaneFocus={onPaneFocus}
                   isEmptySession={isEmptySession}
                   doodleText={composerDock.doodleText}
                   showWorkspaceBindingControls={composerDock.showWorkspaceBindingControls}

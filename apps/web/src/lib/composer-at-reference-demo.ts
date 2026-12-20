@@ -22,6 +22,20 @@ export function atReferenceNeedle(rawQuery: string): string {
   return rawQuery.replace(/^@/u, "").trim().toLowerCase();
 }
 
+export function sessionCandidateFromListItem(
+  session: SessionListItem,
+): AtReferenceSessionCandidate | null {
+  const transcriptPath = session.transcriptPath?.trim();
+  if (!transcriptPath) {
+    return null;
+  }
+  return {
+    path: transcriptPath.replace(/\\/gu, "/"),
+    title: session.displayName.trim() || session.sessionId,
+    sessionId: session.sessionId,
+  };
+}
+
 export function sessionCandidatesFromListItems(
   sessions: readonly SessionListItem[],
   excludeSessionId?: string | null,
@@ -29,20 +43,13 @@ export function sessionCandidatesFromListItems(
   const excluded = excludeSessionId?.trim() ?? "";
   const out: AtReferenceSessionCandidate[] = [];
   for (const session of sessions) {
-    const sessionId = session.sessionId;
-    if (excluded && sessionId === excluded) {
+    if (excluded && session.sessionId === excluded) {
       continue;
     }
-    const transcriptPath = session.transcriptPath?.trim();
-    if (!transcriptPath) {
-      continue;
+    const candidate = sessionCandidateFromListItem(session);
+    if (candidate) {
+      out.push(candidate);
     }
-    const title = session.displayName.trim() || sessionId;
-    out.push({
-      path: transcriptPath.replace(/\\/gu, "/"),
-      title,
-      sessionId,
-    });
   }
   return out;
 }
