@@ -41,7 +41,7 @@ export function createGitHubAutomationProvider(
       const token = await auth.token();
       if (!token) throw new Error("Authorize GitHub before creating a repository Automation.");
       try {
-        await getRepositoryPermissions(token, config);
+        await getRepositoryPermissions(token, config, { bypassCache: true });
       } catch (error) {
         throw await explainGitHubApiError(error, auth.clear);
       }

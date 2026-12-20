@@ -9,6 +9,7 @@ import type { AutomationTriggersApi } from "@spiritagent/extension-sdk/automatio
 import { GITHUB_OAUTH_CLIENT_ID } from "./oauth-config.js";
 import { requestGitHubDeviceCode, pollGitHubDeviceToken } from "./device-flow.js";
 import { fetchGitHubUserLogin, GitHubOAuthError } from "./oauth.js";
+import { createGitHubHttpCache } from "./github-cache.js";
 import { withGitHubRequest } from "./github-fetch.js";
 import {
   createGitHubCredentialManager,
@@ -46,12 +47,14 @@ export function createGitHubExtension(
   let pendingView: SpiritDesktopViewSession | undefined;
   let pendingController: AbortController | undefined;
   const clientId = dependencies.clientId ?? GITHUB_OAUTH_CLIENT_ID;
+  const httpCache = createGitHubHttpCache({ now: dependencies.now });
   const automationPollEtagCache = new Map<string, GitHubAutomationIssuesEtagEntry>();
   const credentialManager = createGitHubCredentialManager({
     secrets: context.secrets,
     clientId,
     now: dependencies.now,
     onAuthorizationChange: () => {
+      httpCache.clear();
       automationPollEtagCache.clear();
       refreshTriggerAuthorization();
     },
@@ -70,14 +73,16 @@ export function createGitHubExtension(
     token: () => credentialManager.token(),
     status: () => credentialManager.status(),
     clear: async () => {
+      httpCache.clear();
+      automationPollEtagCache.clear();
       refreshScheduler.clear();
       await credentialManager.clear();
     },
   };
-  const service = createGitHubService(
-    auth,
-    dependencies.readOrigin ? { readOrigin: dependencies.readOrigin } : {},
-  );
+  const service = createGitHubService(auth, {
+    ...(dependencies.readOrigin ? { readOrigin: dependencies.readOrigin } : {}),
+    onRepoMutation: ({ owner, repo }) => httpCache.invalidateRepo(owner, repo),
+  });
   const request = <T>(signal: AbortSignal, run: () => T): T => {
     const lifetime = AbortSignal.any([context.signal, signal]);
     lifetime.throwIfAborted();
@@ -86,6 +91,7 @@ export function createGitHubExtension(
         fetch: dependencies.fetch,
         signal: lifetime,
         refreshAccessToken: credentialManager.refreshAfterRejected,
+        cache: httpCache,
       },
       run,
     );

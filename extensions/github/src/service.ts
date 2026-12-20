@@ -155,7 +155,10 @@ export interface GitHubCredentialReader {
 
 export function createGitHubService(
   auth: GitHubCredentialReader,
-  options: { readOrigin?: (root: string) => Promise<string | null> } = {},
+  options: {
+    readOrigin?: (root: string) => Promise<string | null>;
+    onRepoMutation?: (repository: GitHubRepositoryRef) => void;
+  } = {},
 ) {
   const loadGitHubAccessToken = () => auth.token();
   const getGitHubAuthStatusFromStorage = () => auth.status();
@@ -383,7 +386,9 @@ export function createGitHubService(
 
     try {
       const accessToken = await requireGitHubAccessToken();
-      return await mergePullRequest(accessToken, { owner, repo }, number, { mergeMethod });
+      const result = await mergePullRequest(accessToken, { owner, repo }, number, { mergeMethod });
+      options.onRepoMutation?.({ owner, repo });
+      return result;
     } catch (error) {
       throw await handleGitHubApiError(error);
     }
@@ -403,6 +408,7 @@ export function createGitHubService(
         throw new Error("Pull request node ID is unavailable.");
       }
       await markPullRequestReadyForReview(accessToken, nodeId);
+      options.onRepoMutation?.({ owner, repo });
       return await getPullRequestDetail(accessToken, { owner, repo }, number);
     } catch (error) {
       throw await handleGitHubApiError(error);

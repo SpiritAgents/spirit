@@ -23,9 +23,13 @@ export function viewerCanMergeFromPermissions(
 export async function getRepositoryPermissions(
   accessToken: string,
   repository: GitHubRepositoryRef,
+  options?: { bypassCache?: boolean },
 ): Promise<GitHubRepositoryPermissionsApi["permissions"]> {
   const url = `${GITHUB_API_BASE_URL}/repos/${repository.owner}/${repository.repo}`;
-  const response = await githubFetch(url, { headers: githubApiHeaders(accessToken) });
+  const response = await githubFetch(url, {
+    headers: githubApiHeaders(accessToken),
+    ...(options?.bypassCache ? { bypassCache: true } : {}),
+  });
   const payload = await readGitHubJson<GitHubRepositoryPermissionsApi>(response);
   return payload.permissions ?? null;
 }

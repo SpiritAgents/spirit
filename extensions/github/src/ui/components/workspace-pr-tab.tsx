@@ -31,7 +31,7 @@ import type {
   MergeGitHubPullRequestRequest,
 } from "../types.js";
 import { WorkspacePrDetailSkeleton } from "./workspace-pr-detail-skeleton.js";
-import { WorkspacePrDetailView } from "./workspace-pr-detail-view.js";
+import { WorkspacePrDetailView, type WorkspacePrDetailTab } from "./workspace-pr-detail-view.js";
 import { WorkspacePrListView } from "./workspace-pr-list-view.js";
 
 export type WorkspacePrTabProps = {
@@ -128,6 +128,7 @@ export function WorkspacePrTab({
     loadingMoreChecks,
     loadingMoreConversation,
     clearBundle,
+    ensureTabLoaded,
     loadPullRequestBundle,
     loadPullRequestData,
     loadMoreChecks,
@@ -197,6 +198,13 @@ export function WorkspacePrTab({
   const handleLoadMoreConversation = useCallback(
     () => loadMoreConversation(resolveActiveRequest()),
     [loadMoreConversation, resolveActiveRequest],
+  );
+
+  const handleDetailTabChange = useCallback(
+    (tab: WorkspacePrDetailTab) => {
+      void ensureTabLoaded(tab, resolveActiveRequest());
+    },
+    [ensureTabLoaded, resolveActiveRequest],
   );
 
   const isInitialPrLoad =
@@ -293,6 +301,7 @@ export function WorkspacePrTab({
                 onMerge={actions.handleMergePullRequest}
                 onMarkReady={actions.handleMarkPullRequestReady}
                 onPrDiffAddToThread={onPrDiffAddToThread}
+                onActiveTabChange={handleDetailTabChange}
                 className="min-h-0 flex-1"
               />
             </div>
