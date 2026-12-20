@@ -10,7 +10,10 @@ import {
   filterNewGitHubAutomationEvents,
   githubAutomationRepoKey,
   listRepositoryIssuesForAutomation,
+  type GitHubAutomationIssuesEtagEntry,
 } from "./automation-events.js";
+
+export const MAX_AUTOMATION_REPO_POLL_CONCURRENCY = 5;
 
 type GitHubTarget = AutomationTriggerPollTarget & {
   config: { owner: string; repo: string; event: GitHubAutomationEvent };
@@ -59,12 +62,14 @@ function providerEvent(target: GitHubTarget, item: { number: number; htmlUrl: st
   } satisfies AutomationTriggerProviderEvent;
 }
 
-/** Poll once per repository and checkpoint only events consumed by the scheduler. */
+/** Poll once per repository with bounded concurrency and checkpoint only consumed events. */
 export async function pollGitHubAutomationTriggerProvider(input: {
   triggers: AutomationTriggerPollTarget[];
   signal: AbortSignal;
   loadAccessToken: () => Promise<string | undefined>;
   clearAuthorization: () => Promise<void>;
+  etagCache?: Map<string, GitHubAutomationIssuesEtagEntry>;
+  maxConcurrency?: number;
 }): Promise<AutomationTriggerPollOutput> {
   const accessToken = await input.loadAccessToken();
   if (!accessToken) {
@@ -96,35 +101,57 @@ export async function pollGitHubAutomationTriggerProvider(input: {
     groups.set(key, group);
   }
 
-  for (const group of groups.values()) {
+  const groupList = [...groups.values()];
+  const groupOutputs: Array<AutomationTriggerPollOutput["results"]> = Array.from(
+    { length: groupList.length },
+    () => [],
+  );
+  const clearAuthorization = async () => {
+    input.etagCache?.clear();
+    await input.clearAuthorization();
+  };
+
+  async function pollGroup(group: GitHubTarget[]): Promise<AutomationTriggerPollOutput["results"]> {
+    const groupResults: AutomationTriggerPollOutput["results"] = [];
     const first = group[0]!;
     const { owner, repo } = first.config;
+    const uninitialized = group.filter((target) => target.lastSeenNumber === undefined);
+    const initialized = group.filter((target) => target.lastSeenNumber !== undefined);
     let pending = group;
     try {
-      const uninitialized = group.filter((target) => target.lastSeenNumber === undefined);
-      if (uninitialized.length > 0) {
-        const lastSeenNumber = await fetchRepositoryMaxIssueNumber(accessToken, owner, repo, {
+      input.signal.throwIfAborted();
+      if (initialized.length === 0) {
+        const lastSeenNumber = await fetchRepositoryMaxIssueNumber(accessToken!, owner, repo, {
           signal: input.signal,
         });
         for (const target of uninitialized) {
-          results.push({
+          groupResults.push({
             automationId: target.automationId,
             checkpoint: { lastSeenNumber },
           });
         }
+        return groupResults;
       }
 
-      const initialized = group.filter((target) => target.lastSeenNumber !== undefined);
-      pending = initialized;
-      if (initialized.length === 0) {
-        continue;
-      }
       const sinceNumber = Math.min(
         ...initialized.map((target) => target.lastSeenNumber ?? Number.MAX_SAFE_INTEGER),
       );
-      const fetchedItems = await listRepositoryIssuesForAutomation(accessToken, owner, repo, {
+      const fetchedItems = await listRepositoryIssuesForAutomation(accessToken!, owner, repo, {
         sinceNumber,
         signal: input.signal,
+        etagCache: input.etagCache,
+        onFirstPage:
+          uninitialized.length > 0
+            ? ({ maxIssueNumber }) => {
+                for (const target of uninitialized) {
+                  groupResults.push({
+                    automationId: target.automationId,
+                    checkpoint: { lastSeenNumber: maxIssueNumber },
+                  });
+                }
+                pending = initialized;
+              }
+            : undefined,
       });
       // Concurrent repository activity can shift REST page boundaries between requests.
       const items = [...new Map(fetchedItems.map((item) => [item.number, item])).values()];
@@ -135,18 +162,40 @@ export async function pollGitHubAutomationTriggerProvider(input: {
           target.config.event,
           lastSeenNumber,
         ).map((item) => providerEvent(target, item));
-        results.push({
+        groupResults.push({
           automationId: target.automationId,
           ...(events.length > 0 ? { events } : { checkpoint: { lastSeenNumber } }),
         });
       }
     } catch (error) {
       input.signal.throwIfAborted();
-      const message = (await explainGitHubApiError(error, input.clearAuthorization)).message;
+      const message = (await explainGitHubApiError(error, clearAuthorization)).message;
       for (const target of pending) {
-        results.push({ automationId: target.automationId, error: message });
+        groupResults.push({ automationId: target.automationId, error: message });
       }
     }
+    return groupResults;
+  }
+
+  const concurrency = Math.max(
+    1,
+    Math.min(input.maxConcurrency ?? MAX_AUTOMATION_REPO_POLL_CONCURRENCY, groupList.length),
+  );
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (true) {
+        const currentIndex = nextIndex;
+        if (currentIndex >= groupList.length) return;
+        nextIndex = currentIndex + 1;
+        input.signal.throwIfAborted();
+        groupOutputs[currentIndex] = await pollGroup(groupList[currentIndex]!);
+      }
+    }),
+  );
+
+  for (const groupResult of groupOutputs) {
+    results.push(...groupResult);
   }
   return { results };
 }

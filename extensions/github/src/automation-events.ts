@@ -1,6 +1,36 @@
+import { createHash } from "node:crypto";
+
 import { githubApiHeaders, githubFetch, readGitHubJson } from "./github-api.js";
 import { GITHUB_API_BASE_URL } from "./oauth-config.js";
 import type { GitHubAutomationEvent } from "./automation-types.js";
+
+const MAX_AUTOMATION_ETAG_ENTRIES = 256;
+
+export interface GitHubAutomationIssuesEtagEntry {
+  etag: string;
+  tokenFingerprint: string;
+  perPage: number;
+  items: GitHubAutomationIssueItem[];
+  maxIssueNumber: number;
+}
+
+function fingerprintAccessToken(accessToken: string): string {
+  return createHash("sha256").update(accessToken).digest("hex");
+}
+
+function readMaxIssueNumberFromPayload(payload: GitHubIssueApiItem[]): number {
+  let maxNumber = 0;
+  for (const item of payload) {
+    if (
+      typeof item.number === "number" &&
+      Number.isInteger(item.number) &&
+      item.number > maxNumber
+    ) {
+      maxNumber = item.number;
+    }
+  }
+  return maxNumber;
+}
 
 export interface GitHubAutomationIssueItem {
   number: number;
@@ -36,12 +66,22 @@ export async function listRepositoryIssuesForAutomation(
   accessToken: string,
   owner: string,
   repo: string,
-  options?: { sinceNumber?: number; perPage?: number; maxPages?: number; signal?: AbortSignal },
+  options?: {
+    sinceNumber?: number;
+    perPage?: number;
+    maxPages?: number;
+    signal?: AbortSignal;
+    etagCache?: Map<string, GitHubAutomationIssuesEtagEntry>;
+    onFirstPage?: (info: { maxIssueNumber: number }) => void;
+  },
 ): Promise<GitHubAutomationIssueItem[]> {
   const sinceNumber = options?.sinceNumber ?? 0;
   const perPage = options?.perPage ?? 100;
   const maxPages = options?.maxPages ?? 10;
   const allItems: GitHubAutomationIssueItem[] = [];
+  const repoKey = githubAutomationRepoKey(owner, repo);
+  const etagCache = options?.etagCache;
+  const tokenFingerprint = etagCache ? fingerprintAccessToken(accessToken) : "";
 
   for (let page = 1; page <= maxPages; page += 1) {
     const url = new URL(
@@ -53,14 +93,72 @@ export async function listRepositoryIssuesForAutomation(
     url.searchParams.set("per_page", String(perPage));
     url.searchParams.set("page", String(page));
 
+    const headers = githubApiHeaders(accessToken);
+    const cachedPage1 = page === 1 && etagCache ? etagCache.get(repoKey) : undefined;
+    const usableCachedPage1 =
+      cachedPage1 &&
+      cachedPage1.tokenFingerprint === tokenFingerprint &&
+      cachedPage1.perPage === perPage
+        ? cachedPage1
+        : undefined;
+    if (usableCachedPage1) {
+      headers["If-None-Match"] = usableCachedPage1.etag;
+    }
+
     const response = await githubFetch(url, {
-      headers: githubApiHeaders(accessToken),
+      headers,
       signal: options?.signal,
     });
-    const payload = await readGitHubJson<GitHubIssueApiItem[]>(response);
-    const pageItems = payload
-      .map((item) => mapIssueItem(item))
-      .filter((item): item is GitHubAutomationIssueItem => item !== undefined);
+
+    let pageItems: GitHubAutomationIssueItem[];
+    let firstPageMaxIssueNumber = 0;
+
+    if (page === 1 && response.status === 304 && usableCachedPage1) {
+      etagCache!.delete(repoKey);
+      etagCache!.set(repoKey, usableCachedPage1);
+      pageItems = usableCachedPage1.items;
+      firstPageMaxIssueNumber = usableCachedPage1.maxIssueNumber;
+    } else {
+      if (
+        !response.ok &&
+        page === 1 &&
+        etagCache &&
+        (response.status === 401 ||
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 410)
+      ) {
+        etagCache.delete(repoKey);
+      }
+      const payload = await readGitHubJson<GitHubIssueApiItem[]>(response);
+      pageItems = payload
+        .map((item) => mapIssueItem(item))
+        .filter((item): item is GitHubAutomationIssueItem => item !== undefined);
+      if (page === 1) {
+        firstPageMaxIssueNumber = readMaxIssueNumberFromPayload(payload);
+        if (etagCache) {
+          const etag = response.headers.get("etag")?.trim();
+          etagCache.delete(repoKey);
+          if (etag) {
+            if (etagCache.size >= MAX_AUTOMATION_ETAG_ENTRIES) {
+              const oldest = etagCache.keys().next().value;
+              if (oldest !== undefined) etagCache.delete(oldest);
+            }
+            etagCache.set(repoKey, {
+              etag,
+              tokenFingerprint,
+              perPage,
+              items: pageItems,
+              maxIssueNumber: firstPageMaxIssueNumber,
+            });
+          }
+        }
+      }
+    }
+
+    if (page === 1) {
+      options?.onFirstPage?.({ maxIssueNumber: firstPageMaxIssueNumber });
+    }
     if (pageItems.length === 0) {
       break;
     }

@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { type GitHubAutomationIssuesEtagEntry } from "./automation-events.js";
 import { withGitHubRequest } from "./github-fetch.js";
 import { pollGitHubAutomationTriggerProvider } from "./extension-poller.js";
 
-test("GitHub adapter baselines new triggers and maps ordered provider events", async () => {
+test("GitHub adapter baselines new triggers and maps ordered provider events in one fetch", async () => {
+  let calls = 0;
   await withGitHubRequest(
     {
       fetch: async (input) => {
+        calls += 1;
         const url = new URL(input instanceof URL ? input : String(input));
-        if (url.searchParams.get("per_page") === "1") {
-          return Response.json([{ number: 2, html_url: "https://example/2", pull_request: {} }]);
-        }
+        assert.equal(url.searchParams.get("per_page"), "100");
         return Response.json([
           { number: 2, html_url: "https://example/2", pull_request: {}, created_at: "2026-01-01" },
         ]);
@@ -34,6 +35,7 @@ test("GitHub adapter baselines new triggers and maps ordered provider events", a
         clearAuthorization: async () => {},
         loadAccessToken: async () => "test-token",
       });
+      assert.equal(calls, 1);
       assert.deepEqual(output.results[0], {
         automationId: "baseline",
         checkpoint: { lastSeenNumber: 2 },
@@ -148,14 +150,20 @@ test("overlapping API pages cannot publish the same provider event twice", async
   );
 });
 
-test("a successful baseline is reported once when the initialized group fetch fails", async () => {
+test("a successful page-1 baseline is reported once when a subsequent page fetch fails", async () => {
   await withGitHubRequest(
     {
       fetch: async (input) => {
         const url = new URL(String(input));
-        return url.searchParams.get("per_page") === "1"
-          ? Response.json([{ number: 8 }])
-          : Response.json({ message: "Offline transport failure" }, { status: 500 });
+        if (url.searchParams.get("page") === "1") {
+          return Response.json(
+            Array.from({ length: 100 }, (_, index) => ({
+              number: 200 - index,
+              html_url: `https://example.test/events/${200 - index}`,
+            })),
+          );
+        }
+        return Response.json({ message: "Offline transport failure" }, { status: 500 });
       },
     },
     async () => {
@@ -181,7 +189,7 @@ test("a successful baseline is reported once when the initialized group fetch fa
       );
       assert.deepEqual(output.results[0], {
         automationId: "fresh",
-        checkpoint: { lastSeenNumber: 8 },
+        checkpoint: { lastSeenNumber: 200 },
       });
       assert.match(output.results[1].error ?? "", /Offline transport failure/);
     },
@@ -316,6 +324,142 @@ test("invalid targets are isolated from healthy GitHub automations", async () =>
         [{ lastSeenNumber: 8 }],
       );
       assert.equal(calls, 1);
+    },
+  );
+});
+
+test("poller runs repository checks concurrently with bounded concurrency and deterministic order", async () => {
+  let active = 0;
+  let peak = 0;
+  await withGitHubRequest(
+    {
+      fetch: async (input) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        const url = new URL(String(input));
+        const match = url.pathname.match(/\/repo-(\d+)\//);
+        const index = Number(match?.[1] ?? 0);
+        await new Promise((resolve) => setTimeout(resolve, 15 - (index % 3) * 4));
+        active -= 1;
+        return Response.json([
+          { number: 10 + index, html_url: `https://example.test/repo-${index}/${10 + index}` },
+        ]);
+      },
+    },
+    async () => {
+      const triggers = Array.from({ length: 8 }, (_, index) => ({
+        automationId: `auto-${index}`,
+        config: { owner: "spirit", repo: `repo-${index}`, event: "issue_created" },
+        state: { lastSeenNumber: 9 },
+      }));
+      const output = await pollGitHubAutomationTriggerProvider({
+        triggers,
+        signal: new AbortController().signal,
+        loadAccessToken: async () => "test-token",
+        clearAuthorization: async () => {},
+        maxConcurrency: 3,
+      });
+      assert.equal(peak, 3);
+      assert.deepEqual(
+        output.results.map((entry) => entry.automationId),
+        triggers.map((entry) => entry.automationId),
+      );
+    },
+  );
+});
+
+test("poller sends If-None-Match ETags, reuses cached page-1 items on 304, and isolates tokens", async () => {
+  const etagCache = new Map<string, GitHubAutomationIssuesEtagEntry>();
+  const sentHeaders: Array<string | null> = [];
+  let token = "token-user-a";
+  await withGitHubRequest(
+    {
+      fetch: async (_input, init) => {
+        const ifNoneMatch = new Headers(init?.headers).get("If-None-Match");
+        sentHeaders.push(ifNoneMatch);
+        if (ifNoneMatch === '"etag-v1"') {
+          return new Response(null, { status: 304, headers: { ETag: '"etag-v1"' } });
+        }
+        return new Response(
+          JSON.stringify([
+            { number: 10, html_url: "https://example.test/issues/10" },
+            { number: 9, html_url: "https://example.test/issues/9" },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json", ETag: '"etag-v1"' } },
+        );
+      },
+    },
+    async () => {
+      const tick1 = await pollGitHubAutomationTriggerProvider({
+        triggers: [
+          {
+            automationId: "auto-a",
+            config: { owner: "spirit", repo: "demo", event: "issue_created" },
+            state: { lastSeenNumber: 10 },
+          },
+        ],
+        signal: new AbortController().signal,
+        loadAccessToken: async () => token,
+        clearAuthorization: async () => {},
+        etagCache,
+      });
+      assert.deepEqual(tick1.results, [
+        { automationId: "auto-a", checkpoint: { lastSeenNumber: 10 } },
+      ]);
+
+      // Second tick receives 304 and still serves a newly added trigger with an earlier checkpoint + a baseline trigger.
+      const tick2 = await pollGitHubAutomationTriggerProvider({
+        triggers: [
+          {
+            automationId: "auto-a",
+            config: { owner: "spirit", repo: "demo", event: "issue_created" },
+            state: { lastSeenNumber: 10 },
+          },
+          {
+            automationId: "auto-b",
+            config: { owner: "spirit", repo: "demo", event: "issue_created" },
+            state: { lastSeenNumber: 8 },
+          },
+          {
+            automationId: "auto-baseline",
+            config: { owner: "spirit", repo: "demo", event: "issue_created" },
+          },
+        ],
+        signal: new AbortController().signal,
+        loadAccessToken: async () => token,
+        clearAuthorization: async () => {},
+        etagCache,
+      });
+      const byId = new Map(tick2.results.map((r) => [r.automationId, r]));
+      assert.deepEqual(byId.get("auto-a"), {
+        automationId: "auto-a",
+        checkpoint: { lastSeenNumber: 10 },
+      });
+      assert.deepEqual(
+        byId.get("auto-b")?.events?.map((e) => e.checkpoint.lastSeenNumber),
+        [9, 10],
+      );
+      assert.deepEqual(byId.get("auto-baseline"), {
+        automationId: "auto-baseline",
+        checkpoint: { lastSeenNumber: 10 },
+      });
+
+      // Switching token must not send the previous account's ETag.
+      token = "token-user-b";
+      await pollGitHubAutomationTriggerProvider({
+        triggers: [
+          {
+            automationId: "auto-a",
+            config: { owner: "spirit", repo: "demo", event: "issue_created" },
+            state: { lastSeenNumber: 10 },
+          },
+        ],
+        signal: new AbortController().signal,
+        loadAccessToken: async () => token,
+        clearAuthorization: async () => {},
+        etagCache,
+      });
+      assert.deepEqual(sentHeaders, [null, '"etag-v1"', null]);
     },
   );
 });

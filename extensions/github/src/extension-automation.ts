@@ -5,6 +5,7 @@ import type {
 } from "@spiritagent/extension-sdk/automation";
 import { FALLBACK_LANGUAGE, isValidLanguage } from "@spiritagent/i18n";
 import { resources } from "./locales.js";
+import type { GitHubAutomationIssuesEtagEntry } from "./automation-events.js";
 import { getRepositoryPermissions } from "./repository-permissions.js";
 import { pollGitHubAutomationTriggerProvider } from "./extension-poller.js";
 import type { GitHubService, GitHubCredentialReader } from "./service.js";
@@ -31,7 +32,9 @@ function labels(locale?: string) {
 export function createGitHubAutomationProvider(
   service: GitHubService,
   auth: GitHubCredentialReader,
+  options: { etagCache?: Map<string, GitHubAutomationIssuesEtagEntry> } = {},
 ): AutomationTriggerProvider {
+  const etagCache = options.etagCache ?? new Map<string, GitHubAutomationIssuesEtagEntry>();
   return {
     async validate(input) {
       const config = parseConfig(input.config);
@@ -102,6 +105,7 @@ export function createGitHubAutomationProvider(
         signal: input.signal,
         loadAccessToken: auth.token,
         clearAuthorization: auth.clear,
+        etagCache,
       }),
   };
 }

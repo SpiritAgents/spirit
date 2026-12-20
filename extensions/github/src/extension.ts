@@ -19,6 +19,7 @@ import {
 import { createGitHubRefreshScheduler } from "./refresh-scheduler.js";
 import { createGitHubService } from "./service.js";
 import { parseGitHubPullRequestUrl } from "./pull-request-url.js";
+import type { GitHubAutomationIssuesEtagEntry } from "./automation-events.js";
 import { createGitHubAutomationProvider } from "./extension-automation.js";
 
 export type { GitHubCredentials };
@@ -45,11 +46,15 @@ export function createGitHubExtension(
   let pendingView: SpiritDesktopViewSession | undefined;
   let pendingController: AbortController | undefined;
   const clientId = dependencies.clientId ?? GITHUB_OAUTH_CLIENT_ID;
+  const automationPollEtagCache = new Map<string, GitHubAutomationIssuesEtagEntry>();
   const credentialManager = createGitHubCredentialManager({
     secrets: context.secrets,
     clientId,
     now: dependencies.now,
-    onAuthorizationChange: refreshTriggerAuthorization,
+    onAuthorizationChange: () => {
+      automationPollEtagCache.clear();
+      refreshTriggerAuthorization();
+    },
   });
   const readCredentials = () => credentialManager.read();
   function refreshTriggerAuthorization() {
@@ -190,7 +195,9 @@ export function createGitHubExtension(
     }
   }
 
-  const automation = createGitHubAutomationProvider(service, auth);
+  const automation = createGitHubAutomationProvider(service, auth, {
+    etagCache: automationPollEtagCache,
+  });
   context.apis.watch<AutomationTriggersApi>("automation.triggers", (api) => {
     api?.register("activity", {
       isAuthorized: () =>
