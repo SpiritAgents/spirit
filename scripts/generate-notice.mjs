@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseAllDocuments } from "yaml";
 
@@ -111,8 +112,9 @@ function hashContent(text) {
  * workspace package as `unsavedDependencies`, which would pull the whole monorepo
  * into each package's NOTICE.
  */
-function loadLockfile(workspaceRoot) {
-  const documents = parseAllDocuments(readFileSync(path.join(workspaceRoot, "pnpm-lock.yaml"), "utf8"))
+async function loadLockfile(workspaceRoot) {
+  const raw = await readFile(path.join(workspaceRoot, "pnpm-lock.yaml"), "utf8");
+  const documents = parseAllDocuments(raw)
     .map((doc) => doc.toJSON())
     .filter((doc) => doc && typeof doc === "object");
   // pnpm 12 prepends a packageManagerDependencies document; the project graph is last.
@@ -352,7 +354,7 @@ function resolveExcludedNames(pkgJson, extraExcludedPackageNames) {
   return new Set([pkgJson.name, ...workspaceLocalDependencyNames(pkgJson), ...extraExcludedPackageNames]);
 }
 
-function buildEntriesFromLockfile({
+async function buildEntriesFromLockfile({
   workspaceRoot,
   pkgRoot,
   productionOnly,
@@ -360,7 +362,7 @@ function buildEntriesFromLockfile({
   excludedNames,
   excludePlatformSpecificPackages,
 }) {
-  const lockfile = loadLockfile(workspaceRoot);
+  const lockfile = await loadLockfile(workspaceRoot);
   const packages = collectLockfilePackages({
     lockfile,
     importerKey: importerKeyFor(pkgRoot, workspaceRoot),
@@ -403,11 +405,88 @@ function buildEntriesFromLockfile({
   );
 }
 
-function formatNoticeWithOxfmt(noticePath, workspaceRoot) {
-  execFileSync("pnpm", ["exec", "oxfmt", path.resolve(noticePath)], {
+function readTextIfExists(filePath) {
+  try {
+    return readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function writeTextIfChanged(filePath, text) {
+  if (readTextIfExists(filePath) === text) {
+    return false;
+  }
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, text, "utf8");
+  return true;
+}
+
+function runOxfmtStdin(command, args, cwd, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(Buffer.concat(stdoutChunks).toString("utf8"));
+      } else {
+        const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
+        reject(new Error(`oxfmt exited with code ${code}${stderr ? `: ${stderr}` : ""}`));
+      }
+    });
+    child.stdin.end(input, "utf8");
+  });
+}
+
+function loadOxfmtOptions(workspaceRoot) {
+  const configPath = path.join(workspaceRoot, ".oxfmtrc.json");
+  if (!existsSync(configPath)) return {};
+  try {
+    const raw = readJson(configPath);
+    const { $schema: _schema, ignorePatterns: _ignorePatterns, ...options } = raw;
+    return options;
+  } catch {
+    return {};
+  }
+}
+
+async function formatNoticeTextWithOxfmt(noticeText, noticePath, workspaceRoot) {
+  const resolvedNoticePath = path.resolve(noticePath);
+  try {
+    const { format } = await import("oxfmt");
+    if (typeof format === "function") {
+      const result = await format(resolvedNoticePath, noticeText, loadOxfmtOptions(workspaceRoot));
+      if (!result.errors?.length && typeof result.code === "string") {
+        return result.code;
+      }
+    }
+  } catch {
+    // Fall back to direct binary or pnpm exec when oxfmt cannot be imported in-process.
+  }
+
+  const oxfmtEntry = path.join(workspaceRoot, "node_modules", "oxfmt", "bin", "oxfmt");
+  if (existsSync(oxfmtEntry)) {
+    return runOxfmtStdin(
+      process.execPath,
+      [oxfmtEntry, "--stdin-filepath", resolvedNoticePath],
+      workspaceRoot,
+      noticeText,
+    );
+  }
+  writeTextIfChanged(noticePath, noticeText);
+  execFileSync("pnpm", ["exec", "oxfmt", resolvedNoticePath], {
     cwd: workspaceRoot,
     stdio: "inherit",
   });
+  return readFileSync(noticePath, "utf8");
 }
 
 export async function generateNotice({
@@ -426,7 +505,7 @@ export async function generateNotice({
   const workspaceRoot = findWorkspaceRoot(pkgRoot) ?? pkgRoot;
 
   try {
-    const entries = buildEntriesFromLockfile({
+    const entries = await buildEntriesFromLockfile({
       workspaceRoot,
       pkgRoot,
       productionOnly,
@@ -437,18 +516,21 @@ export async function generateNotice({
     const noticeText = buildNoticeText(entries, displayName, productionOnly, recursive);
 
     const noticePath = path.join(pkgRoot, "NOTICE.md");
-    writeFileSync(noticePath, noticeText, "utf8");
-    formatNoticeWithOxfmt(noticePath, workspaceRoot);
+    const finalText = await formatNoticeTextWithOxfmt(noticeText, noticePath, workspaceRoot);
 
-    if (extraNoticePaths.length > 0) {
-      const finalText = readFileSync(noticePath, "utf8");
-      for (const extraPath of extraNoticePaths) {
-        mkdirSync(path.dirname(extraPath), { recursive: true });
-        writeFileSync(extraPath, finalText, "utf8");
+    const noticeChanged = writeTextIfChanged(noticePath, finalText);
+    let extraChanged = false;
+    for (const extraPath of extraNoticePaths) {
+      if (writeTextIfChanged(extraPath, finalText)) {
+        extraChanged = true;
       }
     }
 
-    console.log(`Wrote NOTICE.md (${entries.length} packages)`);
+    if (noticeChanged || extraChanged) {
+      console.log(`Wrote NOTICE.md (${entries.length} packages)`);
+    } else {
+      console.log(`NOTICE.md up to date (${entries.length} packages)`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(`Failed to generate NOTICE.md for ${displayName}`);
