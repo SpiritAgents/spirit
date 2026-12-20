@@ -91,12 +91,25 @@ export const ROW_KIND_ORDER: Record<DesktopTimelineRowKind, number> = {
   tool: 5,
 };
 
-export function orderedTurns(turns: readonly DesktopTimelineTurn[]): DesktopTimelineTurn[] {
-  return [...turns].sort((left, right) => left.createdOrder - right.createdOrder);
+export function orderedTurns(
+  turns: readonly DesktopTimelineTurn[],
+): readonly DesktopTimelineTurn[] {
+  for (let index = 1; index < turns.length; index += 1) {
+    if (turns[index - 1]!.createdOrder > turns[index]!.createdOrder) {
+      return [...turns].sort((left, right) => left.createdOrder - right.createdOrder);
+    }
+  }
+  return turns;
 }
 
-export function orderedSegments(turn: DesktopTimelineTurn): DesktopTimelineSegment[] {
-  return [...turn.segments].sort((left, right) => left.createdOrder - right.createdOrder);
+export function orderedSegments(turn: DesktopTimelineTurn): readonly DesktopTimelineSegment[] {
+  const { segments } = turn;
+  for (let index = 1; index < segments.length; index += 1) {
+    if (segments[index - 1]!.createdOrder > segments[index]!.createdOrder) {
+      return [...segments].sort((left, right) => left.createdOrder - right.createdOrder);
+    }
+  }
+  return segments;
 }
 
 function segmentRowsNeedInsertionOrder(segment: DesktopTimelineSegment): boolean {
@@ -260,6 +273,32 @@ export function isRenderableAssistantRow(row: DesktopTimelineRow): boolean {
     row.aux?.thinking?.trim() ||
     row.aux?.compaction?.trim(),
   );
+}
+
+/** Matches `cloneRowForPersistence` in `chat-schema.ts` without cloning or allocating snapshots. */
+export function isPersistableTimelineRow(row: DesktopTimelineRow): boolean {
+  switch (row.kind) {
+    case "assistant-text":
+      if (row.aux?.turnErrorRetry !== undefined) {
+        return false;
+      }
+      return typeof row.content === "string" && row.content.trim().length > 0;
+    case "user":
+      return (
+        (typeof row.content === "string" && row.content.trim().length > 0) ||
+        Boolean(row.localFileAttachments?.length)
+      );
+    case "assistant-thinking":
+      return Boolean(row.aux?.thinking?.trim());
+    case "assistant-compaction":
+      return Boolean(row.aux?.compaction?.trim());
+    case "tool":
+      return Boolean(row.tool);
+    case "standalone-subagent-status":
+      return typeof row.content === "string" && row.content.trim().length > 0;
+    default:
+      return false;
+  }
 }
 
 export function rowToMessage(
