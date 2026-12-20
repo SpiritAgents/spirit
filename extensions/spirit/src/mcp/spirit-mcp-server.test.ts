@@ -40,9 +40,13 @@ async function connectHarness(options: HarnessOptions = {}) {
   const moveCalls: Array<{ sessionId: string; target: SpiritWorkspaceTarget }> = [];
   const abortController = new AbortController();
 
+  let listCalls = 0;
   const host = {
     workspaces: {
-      list: async () => [...workspaces],
+      list: async () => {
+        listCalls += 1;
+        return [...workspaces];
+      },
       onChange: (listener: (entries: SpiritWorkspaceEntry[]) => void) => {
         changeListeners.add(listener);
         return () => {
@@ -126,6 +130,10 @@ async function connectHarness(options: HarnessOptions = {}) {
     request,
     notifications,
     moveCalls,
+    getListCalls: () => listCalls,
+    resetListCalls: () => {
+      listCalls = 0;
+    },
     getListenerCount: () => changeListeners.size,
     setWorkspaces: (next: SpiritWorkspaceEntry[]) => {
       workspaces = [...next];
@@ -626,6 +634,143 @@ test("locales safely preserve $-patterns and ignore Object.prototype keys", asyn
       });
       assert.deepEqual(fallbackPrompt.result, dollarPrompt.result);
     }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("move_workspace uses live cached workspaces on hit and only calls host.workspaces.list() on miss", async () => {
+  const wsA = path.resolve("/repos/alpha");
+  const wsB = path.resolve("/repos/beta");
+  const wsC = path.resolve("/repos/gamma");
+  const harness = await connectHarness({
+    initialWorkspaces: [
+      { path: wsA, label: "alpha" },
+      { path: wsB, label: "beta" },
+    ],
+    session: {
+      sessionId: "sess-cache",
+      sessionKind: "default",
+      workspaceRoot: wsA,
+      workspaceBinding: "workspace",
+      workLocation: "local",
+    },
+  });
+
+  try {
+    assert.equal(harness.getListCalls(), 1, "initial connect lists workspaces once");
+    harness.resetListCalls();
+    const sessionMeta = {
+      [SPIRIT_SESSION_KEY]: { sessionId: "sess-cache", sessionKind: "default" },
+    };
+
+    // Steady-state access resolve + move_workspace for cached workspace makes zero list() calls.
+    const access = await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsB },
+      locale: "en-US",
+      _meta: sessionMeta,
+    });
+    assert.match(approvalTitle(access.result), /beta/);
+
+    const moved = (await harness.request("tools/call", {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsB },
+      _meta: sessionMeta,
+    })) as { result?: { isError?: boolean } };
+    assert.notEqual(moved.result?.isError, true);
+    assert.equal(harness.getListCalls(), 0);
+
+    // Live onChange updates the cache so newly added workspaces also avoid list() calls.
+    harness.setWorkspaces([
+      { path: wsA, label: "alpha" },
+      { path: wsB, label: "beta" },
+      { path: wsC, label: "gamma" },
+    ]);
+    await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsC },
+      locale: "en-US",
+      _meta: sessionMeta,
+    });
+    assert.equal(harness.getListCalls(), 0);
+
+    // Silent addition (missed event) falls back to host.workspaces.list() once on miss, then caches.
+    const wsD = path.resolve("/repos/delta");
+    harness.setWorkspacesSilently([
+      { path: wsA, label: "alpha" },
+      { path: wsB, label: "beta" },
+      { path: wsC, label: "gamma" },
+      { path: wsD, label: "delta" },
+    ]);
+    await harness.request(SPIRIT_ACCESS_RESOLVE_METHOD, {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsD },
+      locale: "en-US",
+      _meta: sessionMeta,
+    });
+    assert.equal(harness.getListCalls(), 1);
+    await harness.request("tools/call", {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsD },
+      _meta: sessionMeta,
+    });
+    assert.equal(harness.getListCalls(), 1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("move_workspace resyncs stale cached workspaces when host.sessions.moveWorkspace fails", async () => {
+  const wsA = path.resolve("/repos/alpha");
+  const wsDeleted = path.resolve("/repos/deleted");
+  const harness = await connectHarness({
+    initialWorkspaces: [
+      { path: wsA, label: "alpha" },
+      { path: wsDeleted, label: "deleted" },
+    ],
+    session: {
+      sessionId: "sess-stale",
+      sessionKind: "default",
+      workspaceRoot: wsA,
+      workspaceBinding: "workspace",
+      workLocation: "local",
+    },
+    onMoveWorkspace: async (_sid, target) => {
+      if (target.kind === "workspace" && target.workspaceRoot === wsDeleted) {
+        throw new Error("Workspace directory no longer exists.");
+      }
+      throw new Error("unexpected");
+    },
+  });
+
+  try {
+    harness.resetListCalls();
+    harness.setWorkspacesSilently([{ path: wsA, label: "alpha" }]);
+
+    const sessionMeta = {
+      [SPIRIT_SESSION_KEY]: { sessionId: "sess-stale", sessionKind: "default" },
+    };
+    const failed = (await harness.request("tools/call", {
+      name: MOVE_WORKSPACE_TOOL_NAME,
+      arguments: { workspace: wsDeleted },
+      _meta: sessionMeta,
+    })) as { result?: { isError?: boolean } };
+    assert.equal(failed.result?.isError, true);
+    assert.equal(
+      harness.getListCalls(),
+      1,
+      "failed moveWorkspace should resync stale workspace cache",
+    );
+
+    const listed = (await harness.request("tools/list")).result as {
+      tools: Array<{
+        name: string;
+        inputSchema: { properties?: { workspace?: { enum?: string[] } } };
+      }>;
+    };
+    const tool = listed.tools.find((entry) => entry.name === MOVE_WORKSPACE_TOOL_NAME);
+    assert.deepEqual(tool?.inputSchema.properties?.workspace?.enum, [wsA, NO_WORKSPACE_TARGET]);
   } finally {
     await harness.close();
   }

@@ -118,6 +118,9 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
   registerThreadTools(server, context);
 
   let currentPaths: string[] = [];
+  let currentPathSet = new Set<string>();
+  let workspacesSynced = false;
+  let inFlightWorkspaceSync: Promise<void> | undefined;
   let workspaceChangeVersion = 0;
   let unsubscribeWorkspaces: (() => void) | undefined;
   let closed = false;
@@ -142,7 +145,15 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
         throw new Error("Missing caller session context for move_workspace.");
       }
       const target = await resolveTargetWorkspace(args.workspace);
-      const moved = await host.sessions.moveWorkspace(sessionContext.sessionId, target);
+      let moved: Awaited<ReturnType<typeof host.sessions.moveWorkspace>>;
+      try {
+        moved = await host.sessions.moveWorkspace(sessionContext.sessionId, target);
+      } catch (error) {
+        if (target.kind === "workspace") {
+          await syncWorkspacesFromList().catch(() => undefined);
+        }
+        throw error;
+      }
       const payload = {
         unchanged: moved.unchanged,
         previousWorkspace:
@@ -170,16 +181,31 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
       return;
     }
     currentPaths = nextPaths;
+    currentPathSet = new Set(nextPaths);
     moveWorkspaceTool.update({
       paramsSchema: fromJsonSchema<Args>(buildMoveWorkspaceInputSchema(currentPaths) as never),
     });
   };
 
   const syncWorkspacesFromList = async (): Promise<void> => {
-    const versionBeforeList = workspaceChangeVersion;
-    const existing = await host.workspaces.list();
-    if (!closed && !context.signal.aborted && workspaceChangeVersion === versionBeforeList) {
-      applyWorkspaces(existing);
+    if (inFlightWorkspaceSync) {
+      return inFlightWorkspaceSync;
+    }
+    const sync = (async () => {
+      const versionBeforeList = workspaceChangeVersion;
+      const existing = await host.workspaces.list();
+      if (!closed && !context.signal.aborted && workspaceChangeVersion === versionBeforeList) {
+        applyWorkspaces(existing);
+        workspacesSynced = true;
+      }
+    })();
+    inFlightWorkspaceSync = sync;
+    try {
+      await sync;
+    } finally {
+      if (inFlightWorkspaceSync === sync) {
+        inFlightWorkspaceSync = undefined;
+      }
     }
   };
 
@@ -190,8 +216,20 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
     if (rawWorkspace === NO_WORKSPACE_TARGET) {
       return { kind: "none" };
     }
-    await syncWorkspacesFromList();
-    if (!path.isAbsolute(rawWorkspace) || !currentPaths.includes(rawWorkspace)) {
+    if (!path.isAbsolute(rawWorkspace)) {
+      throw new Error(`Unknown workspace: ${rawWorkspace}`);
+    }
+    // Check the live cache (seeded on connect and kept fresh via onChange) before falling back
+    // to host.workspaces.list() on a miss.
+    if (!workspacesSynced || !currentPathSet.has(rawWorkspace)) {
+      const joinedInFlight = inFlightWorkspaceSync !== undefined;
+      await syncWorkspacesFromList();
+      // If we joined a list() that started before a silent addition, issue one fresh check.
+      if (joinedInFlight && !currentPathSet.has(rawWorkspace)) {
+        await syncWorkspacesFromList();
+      }
+    }
+    if (!currentPathSet.has(rawWorkspace)) {
       throw new Error(`Unknown workspace: ${rawWorkspace}`);
     }
     return { kind: "workspace", workspaceRoot: rawWorkspace };
@@ -274,6 +312,7 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
         }
         workspaceChangeVersion += 1;
         applyWorkspaces(entries);
+        workspacesSynced = true;
       });
       context.signal.addEventListener("abort", onExtensionAbort, { once: true });
     }
@@ -286,6 +325,7 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
       }
       if (workspaceChangeVersion === versionBeforeList) {
         applyWorkspaces(initial);
+        workspacesSynced = true;
       }
       await connect(transport);
       if (closed || context.signal.aborted) {
