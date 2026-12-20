@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createDesktopHttpHost, type DesktopHttpHost } from "./http-host.js";
+import { ExtensionUiGrantRegistry } from "./extension-ui-grants.js";
+import {
+  createDesktopHttpHost,
+  createDesktopHttpRequestHandler,
+  type DesktopHttpHost,
+} from "./http-host.js";
 import { closeDesktopWebHostDeviceConnections } from "./web-host-state.js";
 
 describe("Web Host extension UI grants", () => {
@@ -239,5 +244,53 @@ describe("Web Host extension UI grants", () => {
 
     closeDesktopWebHostDeviceConnections("dev-b");
     expect((await fetch(`${baseUrl}${urlB}`)).status).toBe(401);
+  });
+
+  it("prunes expired grants across default and mixed custom TTLs without dropping valid grants", () => {
+    const registry = new ExtensionUiGrantRegistry(1_000);
+    const iconScope = {
+      kind: "tab-icon" as const,
+      extensionId: view.extensionId,
+      iconPath: "icons/logo.svg",
+    };
+
+    // Uniform default-TTL grants prune cleanly once expired.
+    const first = registry.mint("dev-1", iconScope, { now: 1_000 });
+    const second = registry.mint("dev-1", iconScope, { now: 1_500 });
+    const third = registry.mint("dev-1", iconScope, { now: 2_100 });
+    expect(registry.getValid(first.token, 2_100)).toBeUndefined();
+    expect(registry.getValid(second.token, 2_100)?.token).toBe(second.token);
+    expect(registry.getValid(third.token, 2_100)?.token).toBe(third.token);
+
+    // Out-of-order custom TTL: shorter-lived grant minted AFTER a longer-lived grant still prunes on time.
+    const longLived = registry.mint("dev-2", iconScope, { now: 3_000, ttlMs: 10_000 });
+    const shortLived = registry.mint("dev-2", iconScope, { now: 3_000, ttlMs: 500 });
+    registry.mint("dev-2", iconScope, { now: 3_600, ttlMs: 1_000 });
+    expect(registry.getValid(shortLived.token, 3_600)).toBeUndefined();
+    expect(registry.getValid(longLived.token, 3_600)?.token).toBe(longLived.token);
+  });
+
+  it("unsubscribes internal revocation listeners when standalone request handler is disposed", () => {
+    const localRevokeListeners = new Set<(deviceId: string) => void>();
+    const handler = createDesktopHttpRequestHandler({
+      host: "127.0.0.1",
+      invokeHostCommand: async () => ({}),
+      auth: {
+        requestAccess: async () => ({ code: "TOKEN_REQUIRED" }),
+        onDeviceRevoked(listener) {
+          localRevokeListeners.add(listener);
+          return () => {
+            localRevokeListeners.delete(listener);
+          };
+        },
+      },
+    });
+
+    expect(localRevokeListeners.size).toBe(1);
+    handler.dispose();
+    expect(localRevokeListeners.size).toBe(0);
+    // Disposing twice is idempotent.
+    handler.dispose();
+    expect(localRevokeListeners.size).toBe(0);
   });
 });
