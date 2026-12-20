@@ -1,4 +1,7 @@
+import type { BigIntStats } from "node:fs";
+import { stat } from "node:fs/promises";
 import { release as osRelease } from "node:os";
+import path from "node:path";
 
 import {
   buildDreamCollectorSystemMessage,
@@ -11,7 +14,7 @@ import {
   type McpService,
 } from "@spiritagent/agent-core";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
-import { normalizeAgentsAttribution } from "@spiritagent/config";
+import { configFilePath, normalizeAgentsAttribution } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
   collectEnabledExtensionInstructionContributions,
@@ -97,6 +100,7 @@ export async function createRuntimeInstructionState(
       extensionName: entry.extensionName,
       content: entry.content,
     }));
+    providerRuntime.bumpStateRevision?.();
     return installed;
   };
 
@@ -155,6 +159,7 @@ export async function createRuntimeInstructionState(
     enabledRules.push(...overlay.rules);
     enabledSkillCatalog.length = 0;
     enabledSkillCatalog.push(...overlay.skills);
+    providerRuntime.bumpStateRevision?.();
   };
 
   if (!isDreamCollector) {
@@ -262,6 +267,94 @@ export function resolveRuntimeAttribution(
   return { commitEnabled: commit.enabled, prEnabled: pr.enabled };
 }
 
+const HOOK_CACHE_RACY_STAT_WINDOW_MS = 25;
+type ExtensionHookDefinition = Awaited<
+  ReturnType<typeof collectEnabledExtensionInstructionContributions>
+>["hooks"][number];
+const EMPTY_HOOK_DEFINITIONS: readonly ExtensionHookDefinition[] = [];
+
+interface ExtensionHookCacheEntry {
+  readonly extensionManager: HostExtensionManager;
+  readonly extensionStateStore: ExtensionStateStore | undefined;
+  signature: string | undefined;
+  hooksByEvent: Map<string, ExtensionHookDefinition[]> | undefined;
+  inFlightSignature: string | undefined;
+  inFlight: Promise<Map<string, ExtensionHookDefinition[]>> | undefined;
+}
+
+const extensionHookCacheByProviderRuntime = new WeakMap<
+  DaemonProviderRuntime,
+  ExtensionHookCacheEntry
+>();
+
+function isSettledHookStat(stats: BigIntStats, nowMs: number): boolean {
+  const mtimeMs = Number(stats.mtimeNs / 1_000_000n);
+  return mtimeMs <= nowMs && nowMs - mtimeMs >= HOOK_CACHE_RACY_STAT_WINDOW_MS;
+}
+
+async function readPathStatToken(
+  filePath: string,
+  nowMs: number,
+): Promise<{ token: string; settled: boolean }> {
+  try {
+    const info = await stat(filePath, { bigint: true });
+    return {
+      token: `${info.mtimeNs}:${info.ctimeNs}:${info.size}:${info.ino}`,
+      settled: isSettledHookStat(info, nowMs),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { token: "ENOENT", settled: true };
+    }
+    return { token: "", settled: false };
+  }
+}
+
+async function readExtensionHookCacheSignature(
+  spiritDataDir: string,
+  providerRuntime: DaemonProviderRuntime,
+): Promise<{ signature: string; settled: boolean }> {
+  const nowMs = Date.now();
+  const extensionsDir = path.join(spiritDataDir, "extensions");
+  const [cfg, extIndex, extState, extStateDir] = await Promise.all([
+    readPathStatToken(configFilePath(spiritDataDir), nowMs),
+    readPathStatToken(path.join(extensionsDir, "extensions.json"), nowMs),
+    readPathStatToken(path.join(extensionsDir, "extensions-state.json"), nowMs),
+    readPathStatToken(path.join(extensionsDir, "extension-state"), nowMs),
+  ]);
+  const settled = cfg.settled && extIndex.settled && extState.settled && extStateDir.settled;
+  const rev = providerRuntime.stateRevision ?? 0;
+  return {
+    signature: `${rev}|${cfg.token}|${extIndex.token}|${extState.token}|${extStateDir.token}`,
+    settled,
+  };
+}
+
+function getOrCreateHookCacheEntry(
+  providerRuntime: DaemonProviderRuntime,
+  extensionManager: HostExtensionManager,
+  extensionStateStore: ExtensionStateStore | undefined,
+): ExtensionHookCacheEntry {
+  const existing = extensionHookCacheByProviderRuntime.get(providerRuntime);
+  if (
+    existing &&
+    existing.extensionManager === extensionManager &&
+    existing.extensionStateStore === extensionStateStore
+  ) {
+    return existing;
+  }
+  const fresh: ExtensionHookCacheEntry = {
+    extensionManager,
+    extensionStateStore,
+    signature: undefined,
+    hooksByEvent: undefined,
+    inFlightSignature: undefined,
+    inFlight: undefined,
+  };
+  extensionHookCacheByProviderRuntime.set(providerRuntime, fresh);
+  return fresh;
+}
+
 export function createRuntimeHookRunner(input: {
   spiritDataDir: string;
   workspaceRoot: string;
@@ -283,6 +376,34 @@ export function createRuntimeHookRunner(input: {
     providerRuntime,
   } = input;
 
+  const assembleExtensionHooksByEvent = async (): Promise<
+    Map<string, ExtensionHookDefinition[]>
+  > => {
+    const installed = await extensionManager!.list();
+    const isProviderInstanceConfigured =
+      await providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
+    const contributions = await collectEnabledExtensionInstructionContributions(
+      installed,
+      (message: string) => log(message),
+      {
+        loadSecret: (extensionId, key) =>
+          extensionStateStore?.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
+        isProviderInstanceConfigured,
+      },
+    );
+    const byEvent = new Map<string, ExtensionHookDefinition[]>();
+    for (let i = 0; i < contributions.hooks.length; i += 1) {
+      const hook = contributions.hooks[i]!;
+      let list = byEvent.get(hook.event);
+      if (!list) {
+        list = [];
+        byEvent.set(hook.event, list);
+      }
+      list.push(hook);
+    }
+    return byEvent;
+  };
+
   return createHookRunner({
     spiritDataDir,
     workspaceRoot,
@@ -293,19 +414,43 @@ export function createRuntimeHookRunner(input: {
       if (!extensionManager) {
         return [];
       }
-      const installed = await extensionManager.list();
-      const isProviderInstanceConfigured =
-        await providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
-      const contributions = await collectEnabledExtensionInstructionContributions(
-        installed,
-        (message: string) => log(message),
-        {
-          loadSecret: (extensionId, key) =>
-            extensionStateStore?.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
-          isProviderInstanceConfigured,
-        },
+      const cache = getOrCreateHookCacheEntry(
+        providerRuntime,
+        extensionManager,
+        extensionStateStore,
       );
-      return contributions.hooks.filter((hook) => hook.event === event);
+      const pre = await readExtensionHookCacheSignature(spiritDataDir, providerRuntime);
+      if (cache.hooksByEvent && cache.signature === pre.signature) {
+        return [...(cache.hooksByEvent.get(event) ?? EMPTY_HOOK_DEFINITIONS)];
+      }
+      if (pre.settled && cache.inFlight && cache.inFlightSignature === pre.signature) {
+        const shared = await cache.inFlight;
+        return [...(shared.get(event) ?? EMPTY_HOOK_DEFINITIONS)];
+      }
+      const loadPromise = assembleExtensionHooksByEvent().then(async (byEvent) => {
+        const post = await readExtensionHookCacheSignature(spiritDataDir, providerRuntime);
+        if (post.settled && pre.signature === post.signature) {
+          cache.signature = post.signature;
+          cache.hooksByEvent = byEvent;
+        } else if (cache.inFlight === loadPromise || cache.signature === pre.signature) {
+          cache.signature = undefined;
+          cache.hooksByEvent = undefined;
+        }
+        return byEvent;
+      });
+      if (pre.settled) {
+        cache.inFlightSignature = pre.signature;
+        cache.inFlight = loadPromise;
+      }
+      try {
+        const byEvent = await loadPromise;
+        return [...(byEvent.get(event) ?? EMPTY_HOOK_DEFINITIONS)];
+      } finally {
+        if (cache.inFlight === loadPromise) {
+          cache.inFlight = undefined;
+          cache.inFlightSignature = undefined;
+        }
+      }
     },
   });
 }

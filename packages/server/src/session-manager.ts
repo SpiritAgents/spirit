@@ -3287,6 +3287,7 @@ export class SessionManager {
     return this.trackExtensionOperation(async () => {
       const { signal } = this.extensionLifecycle;
       await this.extensionRuntime.manager.refreshContributionPoints(signal);
+      this.extensionRuntime.notifyStateChanged();
       await this.refreshHostedMcpServers();
       await this.activateStartupExtensions();
       if (signal.aborted) return;

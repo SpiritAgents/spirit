@@ -140,33 +140,78 @@ export function createHostProviderAssetsAccessor(
     path.join(resolvedDataDir, dirName),
   );
   const allowedHandles = new Map<string, AllowedRequestAssetTarget>();
+  let cachedDataDirReal: string | undefined;
+  const cachedRootReals = new Map<string, string>();
+
+  async function getDataDirReal(): Promise<string | undefined> {
+    if (cachedDataDirReal !== undefined) {
+      return cachedDataDirReal;
+    }
+    const resolved = await resolveExistingRealPath(resolvedDataDir);
+    if (resolved !== undefined) {
+      cachedDataDirReal = resolved;
+    }
+    return resolved;
+  }
+
+  async function getRootReal(root: string): Promise<string | undefined> {
+    const cached = cachedRootReals.get(root);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const resolved = await resolveExistingRealPath(root);
+    if (resolved !== undefined) {
+      cachedRootReals.set(root, resolved);
+    }
+    return resolved;
+  }
 
   async function resolveConfinedPath(
     candidatePath: string,
     roots: readonly string[],
   ): Promise<string> {
     const resolvedCandidate = path.resolve(candidatePath);
-    const dataDirReal = await resolveExistingRealPath(resolvedDataDir);
-    const candidateRoots = [...roots];
-    if (dataDirReal && dataDirReal !== resolvedDataDir) {
-      for (const root of roots) {
+    const dataDirReal = await getDataDirReal();
+    const matchedRoots: string[] = [];
+    for (let i = 0; i < roots.length; i += 1) {
+      const root = roots[i]!;
+      if (isPathInsideDirectory(resolvedCandidate, root)) {
+        matchedRoots.push(root);
+        continue;
+      }
+      if (dataDirReal && dataDirReal !== resolvedDataDir) {
         const rel = path.relative(resolvedDataDir, root);
-        if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
-          candidateRoots.push(path.join(dataDirReal, rel));
+        if (
+          !rel.startsWith("..") &&
+          !path.isAbsolute(rel) &&
+          isPathInsideDirectory(resolvedCandidate, path.join(dataDirReal, rel))
+        ) {
+          matchedRoots.push(root);
         }
       }
     }
-    if (!candidateRoots.some((root) => isPathInsideDirectory(resolvedCandidate, root))) {
+    if (matchedRoots.length === 0) {
       throw new Error(
         `Provider asset ref is outside allowed host asset directories: ${candidatePath}`,
       );
     }
 
+    // Always resolve the candidate path fresh so symlinks created after cache warm-up cannot escape.
     const candidateReal = await realpath(resolvedCandidate);
-    for (const root of roots) {
-      const rootReal = await resolveExistingRealPath(root);
+    for (let i = 0; i < matchedRoots.length; i += 1) {
+      const rootReal = await getRootReal(matchedRoots[i]!);
       if (rootReal && isPathInsideDirectory(candidateReal, rootReal)) {
         return candidateReal;
+      }
+    }
+    if (matchedRoots.length < roots.length) {
+      const remainingRoots = roots.filter((root) => !matchedRoots.includes(root));
+      const remainingReals = await Promise.all(remainingRoots.map((root) => getRootReal(root)));
+      for (let i = 0; i < remainingReals.length; i += 1) {
+        const rootReal = remainingReals[i];
+        if (rootReal && isPathInsideDirectory(candidateReal, rootReal)) {
+          return candidateReal;
+        }
       }
     }
     throw new Error(`Provider asset ref escapes allowed host asset directories: ${candidatePath}`);
@@ -364,6 +409,7 @@ export class DaemonProviderRuntime {
   private cachedConfigStatKey: string | undefined;
   private configCacheGeneration = 0;
   private revisionCounter = 0;
+  private readonly unsubscribeExtensionState: (() => void) | undefined;
   private disposed = false;
 
   constructor(options: DaemonProviderRuntimeOptions) {
@@ -399,6 +445,9 @@ export class DaemonProviderRuntime {
       },
     });
     this.auth = new ProviderAuthorizationOrchestrator(this.registry);
+    this.unsubscribeExtensionState = options.extensionRuntime.onStateChanged?.(() => {
+      this.bumpStateRevision();
+    });
   }
 
   /** Subscribes to effective catalog changes written to `<dataDir>/provider-models/`. */
@@ -630,6 +679,7 @@ export class DaemonProviderRuntime {
       clearInterval(this.periodicCatalogTimer);
       this.periodicCatalogTimer = undefined;
     }
+    this.unsubscribeExtensionState?.();
     this.catalogChangedListeners.clear();
     await this.registry.dispose();
   }
