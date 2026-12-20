@@ -28,7 +28,6 @@ import {
   encodeUtf8,
   sliceUtf8Head,
   sliceUtf8Tail,
-  utf8ByteLength,
 } from "./context-budget.js";
 
 const TOOL_TRUNCATION_HEAD_RATIO_NUM = 2;
@@ -372,12 +371,12 @@ export function buildToolAgentMessages(input: {
         ...orderedSections,
       ),
     },
-    ...input.historyMessages.map((message) => cloneJsonValue(message)),
+    ...input.historyMessages,
   ];
 }
 
 export function startToolAgentState(messages: JsonValue[], userInput: string): ToolAgentState {
-  const nextMessages = messages.map((message) => cloneJsonValue(message));
+  const nextMessages = messages.slice();
   const lastRole = nextMessages.at(-1);
   const needAppendUser = !isJsonObject(lastRole) || lastRole.role !== "user";
   if (needAppendUser) {
@@ -392,7 +391,7 @@ export function startToolAgentState(messages: JsonValue[], userInput: string): T
 
 export function continueToolAgentState(messages: JsonValue[]): ToolAgentState {
   return {
-    messages: messages.map((message) => cloneJsonValue(message)),
+    messages: messages.slice(),
     steps: 0,
   };
 }
@@ -403,23 +402,25 @@ export function appendToolResultMessages(
 ): ToolAgentState {
   if (results.length === 0) {
     return {
-      messages: state.messages.map((message) => cloneJsonValue(message)),
+      messages: state.messages.slice(),
       steps: state.steps,
     };
   }
 
+  const nextMessages = state.messages.slice();
+  for (const result of results) {
+    nextMessages.push({
+      role: "tool",
+      tool_call_id: result.toolCallId,
+      content: result.content,
+      ...(result.providerState !== undefined
+        ? { providerState: cloneLlmProviderState(result.providerState) }
+        : {}),
+    });
+  }
+
   return {
-    messages: [
-      ...state.messages.map((message) => cloneJsonValue(message)),
-      ...results.map((result) => ({
-        role: "tool",
-        tool_call_id: result.toolCallId,
-        content: result.content,
-        ...(result.providerState !== undefined
-          ? { providerState: cloneLlmProviderState(result.providerState) }
-          : {}),
-      })),
-    ],
+    messages: nextMessages,
     steps: state.steps,
   };
 }
@@ -434,10 +435,7 @@ export function appendToolResultMessage(
 
 export function appendUserMessage(state: ToolAgentState, content: string): ToolAgentState {
   return {
-    messages: [
-      ...state.messages.map((message) => cloneJsonValue(message)),
-      { role: "user", content },
-    ],
+    messages: [...state.messages, { role: "user", content }],
     steps: state.steps,
   };
 }
@@ -596,12 +594,12 @@ export function truncateToolAgentStateForContextRetry(state: ToolAgentState): {
   let changed = false;
   const messages = state.messages.map((message) => {
     if (!isJsonObject(message) || typeof message.content !== "string") {
-      return cloneJsonValue(message);
+      return message;
     }
 
     const replacement = truncateMessageContentForRetry(message.role, message.content);
     if (replacement === undefined) {
-      return { ...message };
+      return message;
     }
 
     changed = true;
@@ -626,7 +624,6 @@ export function truncateHistoryForCompaction(history: LlmMessage[]): {
 } {
   let changed = false;
   const nextHistory = history.map((message) => {
-    const contentText = llmMessageTextContent(message.content);
     if (message.role !== "tool") {
       return {
         role: message.role,
@@ -647,6 +644,7 @@ export function truncateHistoryForCompaction(history: LlmMessage[]): {
       };
     }
 
+    const contentText = llmMessageTextContent(message.content);
     const replacement = buildContextRetryExcerpt(contentText);
     if (replacement === undefined) {
       return {
@@ -1224,16 +1222,32 @@ export { isJsonObject } from "./json-guards.js";
 
 export function cloneJsonValue(value: JsonValue): JsonValue {
   if (Array.isArray(value)) {
-    return value.map((item) => cloneJsonValue(item));
+    const copy: JsonValue[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      copy.push(cloneJsonValue(value[index]!));
+    }
+    return copy;
   }
 
   if (!isJsonObject(value)) {
     return value;
   }
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entryValue]) => [key, cloneJsonValue(entryValue)]),
-  );
+  const copy: JsonObject = {};
+  for (const key of Object.keys(value)) {
+    const cloned = cloneJsonValue(value[key]!);
+    if (key === "__proto__") {
+      Object.defineProperty(copy, key, {
+        value: cloned,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      copy[key] = cloned;
+    }
+  }
+  return copy;
 }
 
 export function findLastMatchingIndex<T>(items: T[], predicate: (item: T) => boolean): number {
@@ -1311,32 +1325,84 @@ function truncateMessageContentForRetry(
   return undefined;
 }
 
+function countTextLines(text: string): number {
+  let lines = 1;
+  let index = text.indexOf("\n");
+  while (index !== -1) {
+    lines += 1;
+    index = text.indexOf("\n", index + 1);
+  }
+  return lines;
+}
+
+function isHighSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xd800 && codeUnit <= 0xdbff;
+}
+
+function isLowSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xdc00 && codeUnit <= 0xdfff;
+}
+
+/** Fast check whether `text` exceeds `CONTEXT_INJECTION_MAX_BYTES` in UTF-8 without encoding the string. */
+export function exceedsContextInjectionByteLimit(text: string): boolean {
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (surrogate pairs use 2 units -> 4 bytes).
+  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+    return false;
+  }
+  return Buffer.byteLength(text, "utf8") > CONTEXT_INJECTION_MAX_BYTES;
+}
+
 export function buildContextRetryExcerpt(text: string, archivePath?: string): string | undefined {
-  const textBytes = encodeUtf8(text);
-  if (textBytes.length <= CONTEXT_INJECTION_MAX_BYTES) {
+  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+    return undefined;
+  }
+  const totalBytes = Buffer.byteLength(text, "utf8");
+  if (totalBytes <= CONTEXT_INJECTION_MAX_BYTES) {
     return undefined;
   }
 
-  const totalLines = text.split(/\r?\n/).length;
+  const totalLines = countTextLines(text);
   const label = TOOL_OUTPUT_TRUNCATION_LABEL;
   const archiveHint = archivePath?.trim()
     ? `\nFull output archived at: ${archivePath.trim()}\n${TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE}`
     : "";
-  const overhead = utf8ByteLength(label) + utf8ByteLength(archiveHint) + 160;
+  const overhead = Buffer.byteLength(label, "utf8") + Buffer.byteLength(archiveHint, "utf8") + 160;
   const usable = Math.max(CONTEXT_INJECTION_MAX_BYTES - overhead, 256);
   const headBytes = Math.floor(
     (usable * TOOL_TRUNCATION_HEAD_RATIO_NUM) / TOOL_TRUNCATION_HEAD_RATIO_DEN,
   );
   const tailBytes = Math.max(usable - headBytes, 0);
-  const headSlice = sliceUtf8Head(textBytes, headBytes);
-  const tailSlice = sliceUtf8Tail(textBytes, tailBytes);
+
+  // Encode only the bounded prefix/suffix needed for slicing (each UTF-16 code unit produces >= 1 UTF-8 byte).
+  let prefixEnd = Math.min(text.length, headBytes);
+  if (
+    prefixEnd > 0 &&
+    prefixEnd < text.length &&
+    isHighSurrogate(text.charCodeAt(prefixEnd - 1)) &&
+    isLowSurrogate(text.charCodeAt(prefixEnd))
+  ) {
+    prefixEnd += 1;
+  }
+  const headSlice = sliceUtf8Head(encodeUtf8(text.slice(0, prefixEnd)), headBytes);
+
+  let suffixStart = Math.max(0, text.length - tailBytes);
+  if (
+    suffixStart > 0 &&
+    suffixStart < text.length &&
+    isLowSurrogate(text.charCodeAt(suffixStart)) &&
+    isHighSurrogate(text.charCodeAt(suffixStart - 1))
+  ) {
+    suffixStart -= 1;
+  }
+  const tailSlice =
+    tailBytes > 0
+      ? sliceUtf8Tail(encodeUtf8(text.slice(suffixStart)), tailBytes)
+      : new Uint8Array(0);
+
   const head = decodeUtf8(headSlice);
   const tail = decodeUtf8(tailSlice);
-  const omittedBytes = Math.max(textBytes.length - headSlice.length - tailSlice.length, 0);
-  const omittedLines = Math.max(
-    totalLines - head.split(/\r?\n/).length - tail.split(/\r?\n/).length,
-    0,
-  );
+  const omittedBytes = Math.max(totalBytes - headSlice.length - tailSlice.length, 0);
+  const omittedLines = Math.max(totalLines - countTextLines(head) - countTextLines(tail), 0);
 
   const middle = `${label} omitted_bytes=${omittedBytes} omitted_lines≈${omittedLines}${archiveHint}`;
 
