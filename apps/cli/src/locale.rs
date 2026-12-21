@@ -33,25 +33,29 @@ const RTL_SCRIPT_SUBTAGS: [&str; 6] = ["arab", "hebr", "syrc", "thaa", "nkoo", "
 /// Returns `true` when the given BCP 47 / POSIX locale tag uses right-to-left script direction.
 /// Explicit 4-letter script subtags (e.g. `ku-Arab`, `ar-Latn`) take precedence over the primary language.
 pub fn is_rtl_locale(locale: &str) -> bool {
-    let cleaned = strip_posix_locale_suffix(locale).replace('_', "-");
+    let cleaned = strip_posix_locale_suffix(locale);
     if cleaned.is_empty() {
         return false;
     }
-    let lower = cleaned.to_ascii_lowercase();
-    let subtags: Vec<&str> = lower.split('-').filter(|s| !s.is_empty()).collect();
-    let Some(&primary) = subtags.first() else {
+    let mut subtags = cleaned
+        .split(['-', '_'])
+        .filter(|segment| !segment.is_empty());
+    let Some(primary) = subtags.next() else {
         return false;
     };
 
-    if let Some(&script) = subtags[1..]
-        .iter()
-        .take_while(|s| s.len() > 1)
-        .find(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+    if let Some(script) = subtags
+        .take_while(|segment| segment.len() > 1)
+        .find(|segment| segment.len() == 4 && segment.bytes().all(|b| b.is_ascii_alphabetic()))
     {
-        return RTL_SCRIPT_SUBTAGS.contains(&script);
+        return RTL_SCRIPT_SUBTAGS
+            .iter()
+            .any(|candidate| script.eq_ignore_ascii_case(candidate));
     }
 
-    RTL_PRIMARY_SUBTAGS.contains(&primary)
+    RTL_PRIMARY_SUBTAGS
+        .iter()
+        .any(|candidate| primary.eq_ignore_ascii_case(candidate))
 }
 
 pub fn locale_direction(locale: &str) -> TextDirection {

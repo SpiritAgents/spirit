@@ -15,10 +15,13 @@ use crate::{
         CliExtensionCliUiHookEntry, CliExtensionEntry, CliExtensionSkillSlashEntry,
         CliMarketplaceCatalogEntry, CliMarketplaceSource,
     },
-    host_runtime::{RuntimeEvent, ToolUiRequest, build_tool_result_block, format_tool_ui_message},
+    host_runtime::{
+        RuntimeEvent, ToolMessageIndex, ToolUiRequest, build_tool_result_block,
+        format_tool_ui_message,
+    },
     locale, logging,
     mcp_types::{ManagedMcpServer, McpDiscoveredPrompt},
-    move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
+    move_background::MoveBackgroundHintState,
     ports::{
         AppPaths, ApprovalLevel, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome,
         SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode,
@@ -69,6 +72,7 @@ pub use inline::{
     INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt,
     next_inline_viewport_height,
 };
+pub use input::ClipboardPasteResult;
 pub use terminal_guard::TerminalGuard;
 
 use conversation::ConversationUiState;
@@ -93,9 +97,12 @@ pub struct TuiShell {
     thinking_spinner_index: u8,
     last_spinner_tick: Instant,
     move_background_hint: MoveBackgroundHintState,
+    tool_index: ToolMessageIndex,
     last_move_bg_hint_visible: bool,
     last_completed_assistant_msg_index: Option<usize>,
-    last_mcp_status_revision: u64,
+    mcp_status_sync: mcp_actions::McpStatusSyncState,
+    workspace_trust_form_was_active: bool,
+    was_reconnecting: bool,
     slash: slash::SlashState,
     session_display_name: Option<String>,
     session_title_source: Option<String>,
@@ -163,9 +170,12 @@ impl TuiShell {
             thinking_spinner_index: 0,
             last_spinner_tick: Instant::now(),
             move_background_hint: MoveBackgroundHintState::default(),
+            tool_index: ToolMessageIndex::default(),
             last_move_bg_hint_visible: false,
             last_completed_assistant_msg_index: None,
-            last_mcp_status_revision: 0,
+            mcp_status_sync: mcp_actions::McpStatusSyncState::default(),
+            workspace_trust_form_was_active: false,
+            was_reconnecting: false,
             slash: slash::SlashState::default(),
             session_display_name: None,
             session_title_source: None,
@@ -244,6 +254,15 @@ impl TuiShell {
         let cli_ui_hooks = compile_cli_ui_hooks(&extension_entries);
         let initial_mcp_status = runtime.mcp_status_snapshot();
         let workspace_binding = runtime.session_workspace_binding();
+        let now = Instant::now();
+        let mcp_status_sync = match &initial_mcp_status {
+            Ok(snapshot) => mcp_actions::McpStatusSyncState::from_initial_snapshot(snapshot, now),
+            Err(_) => {
+                let mut sync = mcp_actions::McpStatusSyncState::default();
+                sync.request_sync(now);
+                sync
+            }
+        };
 
         let mut shell = Self {
             input: InputState::new(),
@@ -255,11 +274,14 @@ impl TuiShell {
             show_aux_details: true,
             pending_assistant_msg_index: None,
             thinking_spinner_index: 0,
-            last_spinner_tick: Instant::now(),
+            last_spinner_tick: now,
             move_background_hint: MoveBackgroundHintState::default(),
+            tool_index: ToolMessageIndex::default(),
             last_move_bg_hint_visible: false,
             last_completed_assistant_msg_index: None,
-            last_mcp_status_revision: initial_mcp_status.revision,
+            mcp_status_sync,
+            workspace_trust_form_was_active: false,
+            was_reconnecting: false,
             slash: slash::SlashState::default(),
             session_display_name: None,
             session_title_source: None,
@@ -304,7 +326,11 @@ impl TuiShell {
             ));
         }
 
-        shell.refresh_prompt_slash_commands(&initial_mcp_status);
+        if let Ok(snapshot) = initial_mcp_status {
+            shell.refresh_prompt_slash_commands(&snapshot);
+        } else {
+            shell.refresh_prompt_slash_commands(&crate::ports::McpStatusSnapshot::default());
+        }
         Ok(shell)
     }
 
@@ -364,6 +390,7 @@ impl TuiShell {
         if self.current_slash_query().is_some() {
             self.refresh_suggestions();
         }
+        self.mcp_status_sync.request_sync(Instant::now());
         Ok(())
     }
 
@@ -383,6 +410,7 @@ impl TuiShell {
         if self.current_slash_query().is_some() {
             self.refresh_suggestions();
         }
+        self.mcp_status_sync.request_sync(Instant::now());
         Ok(())
     }
 
@@ -464,8 +492,9 @@ impl TuiShell {
     }
 
     pub fn poll_runtime(&mut self) -> bool {
-        let mut changed = self.runtime.poll();
-        if self.apply_runtime_events() {
+        let runtime_polled = self.runtime.poll();
+        let mut changed = runtime_polled;
+        if self.apply_runtime_events() || (runtime_polled && self.refresh_todo_items()) {
             changed = true;
         }
         if self.poll_pending_provider_auth() {
@@ -474,7 +503,21 @@ impl TuiShell {
         if self.sync_workspace_capability_trust_prompt() {
             changed = true;
         }
-        if self.sync_mcp_status() {
+        let now = Instant::now();
+        let reconnecting = self.runtime.is_reconnecting();
+        if self.was_reconnecting && !reconnecting {
+            self.mcp_status_sync.request_sync(now);
+        }
+        self.was_reconnecting = reconnecting;
+        let trust_form_active = matches!(
+            self.forms.active.as_ref().map(|form| &form.kind),
+            Some(BottomFormKind::WorkspaceCapabilityTrust { .. })
+        );
+        if self.workspace_trust_form_was_active && !trust_form_active {
+            self.mcp_status_sync.request_sync(now);
+        }
+        self.workspace_trust_form_was_active = trust_form_active;
+        if !reconnecting && self.maybe_poll_mcp_status(now) {
             changed = true;
         }
         if self.sync_remote_control_confirmation() {
@@ -508,14 +551,61 @@ impl TuiShell {
         if self.sync_workspace_capability_trust_prompt() {
             changed = true;
         }
-        if self.sync_mcp_status() {
-            changed = true;
-        }
         if !self.can_interrupt_current_turn() && self.interrupt_escape_armed_at.is_some() {
             self.clear_interrupt_escape_arm();
             changed = true;
         }
         changed
+    }
+
+    pub(super) fn push_message(&mut self, message: ThreadMessage) {
+        let idx = self.messages.len();
+        self.tool_index.on_push(idx, &message);
+        self.messages.push(message);
+    }
+
+    pub(super) fn pop_message(&mut self) -> Option<ThreadMessage> {
+        let popped = self.messages.pop()?;
+        let popped_idx = self.messages.len();
+        self.tool_index.on_pop(popped_idx, &popped);
+        Some(popped)
+    }
+
+    pub(super) fn remove_message(&mut self, idx: usize) -> ThreadMessage {
+        let removed = self.messages.remove(idx);
+        self.tool_index.on_remove(idx, &removed);
+        removed
+    }
+
+    pub(super) fn clear_messages(&mut self) {
+        self.messages.clear();
+        self.tool_index.clear();
+    }
+
+    pub(super) fn replace_messages(&mut self, messages: Vec<ThreadMessage>) {
+        self.messages = messages;
+        self.tool_index.rebuild(&self.messages);
+    }
+
+    pub(super) fn upsert_tool_message(&mut self, message: ThreadMessage, insert: bool) {
+        self.tool_index.upsert(&mut self.messages, message, insert);
+    }
+
+    fn reset_mcp_status_sync_from_runtime(&mut self) {
+        let now = Instant::now();
+        match self.runtime.mcp_status_snapshot() {
+            Ok(snapshot) => {
+                self.mcp_status_sync =
+                    mcp_actions::McpStatusSyncState::from_initial_snapshot(&snapshot, now);
+                self.refresh_prompt_slash_commands(&snapshot);
+            }
+            Err(_) => {
+                let mut sync = mcp_actions::McpStatusSyncState::default();
+                sync.request_sync(now);
+                self.mcp_status_sync = sync;
+                self.refresh_prompt_slash_commands(&crate::ports::McpStatusSnapshot::default());
+            }
+        }
     }
 
     pub fn tick(&mut self) -> bool {
@@ -524,7 +614,11 @@ impl TuiShell {
         if self.flush_pending_provider_config_sync() {
             changed = true;
         }
-        self.move_background_hint.sync(&self.messages, now);
+        let target_id = self
+            .tool_index
+            .moveable_execute_target(&self.messages)
+            .map(|(_, id)| id);
+        self.move_background_hint.sync_target(target_id, now);
         let hint_visible = self.move_background_hint.visible(now);
         if hint_visible != self.last_move_bg_hint_visible {
             self.last_move_bg_hint_visible = hint_visible;
@@ -561,7 +655,8 @@ impl TuiShell {
     }
 
     pub fn move_foreground_tool_to_background(&mut self) {
-        let Some(tool_call_id) = first_moveable_background_tool_call_id(&self.messages) else {
+        let Some((_, tool_call_id)) = self.tool_index.moveable_execute_target(&self.messages)
+        else {
             return;
         };
         let tool_call_id = tool_call_id.to_string();
@@ -623,7 +718,7 @@ impl TuiShell {
 
     fn reset_conversation_ui_for_new_session(&mut self) {
         self.reset_primary_picker_overlay();
-        self.messages.clear();
+        self.clear_messages();
         self.message_ids = MessageIds::default();
         self.assistant_aux_by_message.clear();
         self.clear_input_history();
@@ -638,11 +733,13 @@ impl TuiShell {
         self.pending_assistant_msg_index = None;
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
+        self.todo_items.clear();
+        self.todo_strip_expanded = false;
         self.context_usage = None;
         if self.inline_mode {
             self.inline_scrollback.reset();
         }
-        self.last_mcp_status_revision = self.runtime.mcp_status_snapshot().revision;
+        self.reset_mcp_status_sync_from_runtime();
         self.scroll_history_to_bottom();
     }
 
@@ -820,6 +917,8 @@ impl TuiShell {
         self.pending_assistant_msg_index = None;
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
+        self.todo_items.clear();
+        self.todo_strip_expanded = false;
         self.context_usage = None;
         self.session_notices.clear();
         self.clear_input_history();
@@ -910,7 +1009,10 @@ impl TuiShell {
 
         if self.messages.is_empty() {
             self.push_session_notice(t!("tui.session.loaded_empty").into_owned());
+        } else {
+            self.refresh_todo_items();
         }
+        self.reset_mcp_status_sync_from_runtime();
         self.apply_runtime_events();
         self.session_display_name = Some(document.session.display_name.clone());
         self.session_title_source = document.title_source.clone();
@@ -953,6 +1055,7 @@ impl TuiShell {
         }
         self.push_timeline_if_due();
         if self.maybe_resync_live_desktop_timeline() {
+            self.refresh_todo_items();
             changed = true;
         }
         changed
@@ -1022,6 +1125,7 @@ impl TuiShell {
         if self.workspace_binding != WorkspaceBinding::None {
             let _ = self.runtime.prime_workspace_file_reference_index();
         }
+        self.mcp_status_sync.request_sync(Instant::now());
         let display = if self.workspace_binding == WorkspaceBinding::None {
             t!("tui.session.no_workspace").into_owned()
         } else if let Some(branch) = change.git_branch.as_deref() {
@@ -1095,7 +1199,7 @@ impl TuiShell {
             .runtime
             .submit_user_turn(user_turn, explicit_images, rewind);
         if submit_result.is_err() {
-            self.messages.pop();
+            self.pop_message();
         }
         self.apply_runtime_events();
         submit_result
@@ -1117,10 +1221,17 @@ impl TuiShell {
         rewind::persisted_rows(&self.messages, &self.session_notices, &self.message_ids)
     }
 
-    fn refresh_todo_items(&mut self) {
-        self.todo_items = self.runtime.list_session_todos().unwrap_or_default();
+    fn refresh_todo_items(&mut self) -> bool {
+        let Ok(next_todos) = self.runtime.list_session_todos() else {
+            return false;
+        };
+        let next_expanded = !next_todos.is_empty();
+        let changed = !todo_records_equal(&self.todo_items, &next_todos)
+            || self.todo_strip_expanded != next_expanded;
+        self.todo_items = next_todos;
         // No expand/collapse keybinding in TUI — always show the full list when todos exist.
-        self.todo_strip_expanded = !self.todo_items.is_empty();
+        self.todo_strip_expanded = next_expanded;
+        changed
     }
 
     fn archive_messages_for_message_count(&self, message_count: usize) -> Vec<(String, String)> {
@@ -1186,7 +1297,7 @@ impl TuiShell {
 
     fn restore_conversation_from_snapshots(&mut self, snapshots: &[ConversationMessageSnapshot]) {
         let (messages, assistant_aux_by_message) = rewind::restore_conversation(snapshots);
-        self.messages = messages;
+        self.replace_messages(messages);
         self.message_ids = MessageIds::from_snapshots(snapshots);
         // Session notices (load/fork confirmations) survive rebuilds so a
         // live timeline resync does not silently erase them; only the latest
@@ -1624,6 +1735,18 @@ fn parse_cli_ui_hook_token_role(role: &str) -> Option<CliUiHookTokenRole> {
     }
 }
 
+fn todo_records_equal(a: &[rewind::HostTodoRecord], b: &[rewind::HostTodoRecord]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(left, right)| {
+            left.id == right.id
+                && left.title == right.title
+                && left.status == right.status
+                && left.created_at_unix_ms == right.created_at_unix_ms
+                && left.updated_at_unix_ms == right.updated_at_unix_ms
+                && left.completed_at_unix_ms == right.completed_at_unix_ms
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{rewindable_user_rows, turn_rewind_target};
@@ -1757,5 +1880,477 @@ mod tests {
             ),
             Some(("Generated title".to_string(), "llm".to_string()))
         );
+    }
+
+    #[test]
+    fn poll_runtime_skips_mcp_and_todo_rpcs_during_idle_and_streaming_but_refreshes_on_todo_write()
+    {
+        use crate::daemon::{
+            client::DaemonClient,
+            ws::test_support::{
+                SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+                write_server_frame,
+            },
+        };
+        use serde_json::{Value, json};
+        use std::{
+            net::TcpListener,
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+            },
+            thread,
+            time::Duration,
+        };
+
+        let mcp_calls = Arc::new(AtomicUsize::new(0));
+        let todo_calls = Arc::new(AtomicUsize::new(0));
+        let mcp_srv = Arc::clone(&mcp_calls);
+        let todo_srv = Arc::clone(&todo_calls);
+        let (tx, rx) = std::sync::mpsc::channel::<Value>();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_millis(5)))
+                .unwrap();
+
+            loop {
+                while let Ok(notif) = rx.try_recv() {
+                    let payload = notif.to_string();
+                    write_server_frame(&mut socket, SERVER_OPCODE_TEXT, payload.as_bytes(), true)
+                        .unwrap();
+                }
+                match read_client_frame(&mut socket) {
+                    Ok(frame) => {
+                        if frame.opcode == SERVER_OPCODE_CLOSE {
+                            break;
+                        }
+                        let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                        let id = req["id"].as_u64().unwrap();
+                        let method = req["method"].as_str().unwrap_or("");
+                        let result = match method {
+                            "session.mcp" => {
+                                mcp_srv.fetch_add(1, Ordering::Relaxed);
+                                json!({
+                                    "revision": 1,
+                                    "state": "ready",
+                                    "configuredServers": 1,
+                                    "loadedServers": 1,
+                                    "cachedTools": 1,
+                                    "lastError": null
+                                })
+                            }
+                            "host.listSessionTodos" => {
+                                todo_srv.fetch_add(1, Ordering::Relaxed);
+                                json!({
+                                    "todos": [{
+                                        "id": "todo-1",
+                                        "title": "Ship fix",
+                                        "status": "in_progress",
+                                        "createdAtUnixMs": 1,
+                                        "updatedAtUnixMs": 1
+                                    }]
+                                })
+                            }
+                            _ => json!({}),
+                        };
+                        let resp =
+                            json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true)
+                            .unwrap();
+                    }
+                    Err(err)
+                        if err.downcast_ref::<std::io::Error>().is_some_and(|io_err| {
+                            matches!(
+                                io_err.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                            )
+                        }) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut shell = super::TuiShell::test_over_client(client, "sess-gating");
+        shell.sync_mcp_status();
+        mcp_calls.store(0, Ordering::Relaxed);
+
+        // Idle polls must not call session.mcp or host.listSessionTodos.
+        for _ in 0..20 {
+            assert!(!shell.poll_runtime());
+        }
+        assert_eq!(mcp_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(todo_calls.load(Ordering::Relaxed), 0);
+
+        // Streaming chunks must not trigger host.listSessionTodos or session.mcp.
+        tx.send(json!({
+            "jsonrpc": "2.0",
+            "method": "runtime.event",
+            "params": {
+                "sessionId": "sess-gating",
+                "presentationSequence": 1,
+                "event": { "kind": "begin-assistant-response" }
+            }
+        }))
+        .unwrap();
+        for seq in 2..=11u64 {
+            tx.send(json!({
+                "jsonrpc": "2.0",
+                "method": "runtime.event",
+                "params": {
+                    "sessionId": "sess-gating",
+                    "presentationSequence": seq,
+                    "event": { "kind": "assistant-chunk", "text": "a" }
+                }
+            }))
+            .unwrap();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            shell.poll_runtime();
+            if shell
+                .messages
+                .first()
+                .is_some_and(|msg| msg.content.len() == 10)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(shell.messages[0].content, "aaaaaaaaaa");
+        assert_eq!(mcp_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(todo_calls.load(Ordering::Relaxed), 0);
+
+        // Completing todo_write must trigger a single todo refresh even with hidden tool card.
+        tx.send(json!({
+            "jsonrpc": "2.0",
+            "method": "runtime.event",
+            "params": {
+                "sessionId": "sess-gating",
+                "presentationSequence": 12,
+                "event": {
+                    "kind": "tool-execution-finished",
+                    "execution": {
+                        "toolCallId": "todo-call-1",
+                        "toolName": "todo_write",
+                        "request": { "name": "todo_write", "todos": [] },
+                        "output": "ok",
+                        "failed": false
+                    }
+                }
+            }
+        }))
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            shell.poll_runtime();
+            if !shell.todo_items.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(shell.todo_items.len(), 1);
+        assert_eq!(shell.todo_items[0].title, "Ship fix");
+        assert_eq!(todo_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(mcp_calls.load(Ordering::Relaxed), 0);
+
+        // Turn completion triggers one refresh.
+        tx.send(json!({
+            "jsonrpc": "2.0",
+            "method": "runtime.event",
+            "params": {
+                "sessionId": "sess-gating",
+                "presentationSequence": 13,
+                "event": { "kind": "assistant-response-completed" }
+            }
+        }))
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            shell.poll_runtime();
+            if todo_calls.load(Ordering::Relaxed) >= 2 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(todo_calls.load(Ordering::Relaxed), 2);
+        assert_eq!(mcp_calls.load(Ordering::Relaxed), 0);
+
+        drop(shell);
+        drop(tx);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn tool_message_index_tracks_upsert_and_removal_transitions() {
+        use crate::host_runtime::ToolMessageIndex;
+        use crate::view::{ToolUiBlock, ToolUiPhase};
+        use serde_json::Map;
+
+        fn tool_msg(id: &str, name: &str, phase: ToolUiPhase) -> ThreadMessage {
+            ThreadMessage::with_tool_block(
+                MessageRole::Agent,
+                String::new(),
+                ToolUiBlock {
+                    metadata: Map::new(),
+                    tool_call_id: Some(id.to_string()),
+                    parent_tool_call_id: None,
+                    tool_name: name.to_string(),
+                    tool_card_headlines: None,
+                    phase,
+                    headline: String::new(),
+                    detail_lines: Vec::new(),
+                    image_paths: Vec::new(),
+                    video_paths: Vec::new(),
+                    args_excerpt: None,
+                    output_excerpt: None,
+                    suppress_expand: None,
+                },
+            )
+        }
+
+        let mut messages = vec![
+            ThreadMessage::new(MessageRole::User, "run"),
+            tool_msg("read-1", "read_file", ToolUiPhase::Succeeded),
+        ];
+        let mut index = ToolMessageIndex::default();
+        index.rebuild(&messages);
+
+        index.upsert(
+            &mut messages,
+            tool_msg("exec-1", "execute", ToolUiPhase::Running),
+            true,
+        );
+        assert_eq!(messages.len(), 3);
+        assert_eq!(
+            index.moveable_execute_target(&messages),
+            Some((2, "exec-1"))
+        );
+
+        // Removing an earlier message shifts indices; upsert must still update in place.
+        let removed = messages.remove(0);
+        index.on_remove(0, &removed);
+        assert_eq!(
+            index.moveable_execute_target(&messages),
+            Some((1, "exec-1"))
+        );
+        index.upsert(
+            &mut messages,
+            tool_msg("exec-1", "execute", ToolUiPhase::Succeeded),
+            true,
+        );
+        assert_eq!(messages.len(), 2);
+        assert_eq!(index.moveable_execute_target(&messages), None);
+
+        // Inserting an ID-less tool message after rebuild must preserve existing tool lookups.
+        index.rebuild(&messages);
+        let mut idless = tool_msg("", "shell", ToolUiPhase::Succeeded);
+        idless.tool_block.as_mut().unwrap().tool_call_id = None;
+        index.upsert(&mut messages, idless, true);
+        assert_eq!(messages.len(), 3);
+        index.upsert(
+            &mut messages,
+            tool_msg("read-1", "read_file", ToolUiPhase::Failed),
+            true,
+        );
+        assert_eq!(
+            messages.len(),
+            3,
+            "existing tool message must update in place rather than duplicate"
+        );
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Failed)
+        );
+    }
+
+    #[test]
+    fn tool_message_index_handles_remove_plus_push_same_length_without_duplicating_tools() {
+        use crate::daemon::{
+            client::DaemonClient,
+            ws::test_support::{SERVER_OPCODE_CLOSE, accept_ws_handshake, read_client_frame},
+        };
+        use crate::view::{ToolUiBlock, ToolUiPhase};
+        use serde_json::Map;
+        use std::{net::TcpListener, thread};
+
+        fn tool_msg(id: &str, name: &str, phase: ToolUiPhase) -> ThreadMessage {
+            ThreadMessage::with_tool_block(
+                MessageRole::Agent,
+                String::new(),
+                ToolUiBlock {
+                    metadata: Map::new(),
+                    tool_call_id: Some(id.to_string()),
+                    parent_tool_call_id: None,
+                    tool_name: name.to_string(),
+                    tool_card_headlines: None,
+                    phase,
+                    headline: String::new(),
+                    detail_lines: Vec::new(),
+                    image_paths: Vec::new(),
+                    video_paths: Vec::new(),
+                    args_excerpt: None,
+                    output_excerpt: None,
+                    suppress_expand: None,
+                },
+            )
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            while let Ok(frame) = read_client_frame(&mut socket) {
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+            }
+        });
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut shell = super::TuiShell::test_over_client(client, "sess-move-bg-shift");
+
+        // Index 0: empty pending assistant; Index 1: read-1; Index 2: running execute exec-1.
+        shell.push_message(ThreadMessage::new(MessageRole::Agent, String::new()));
+        shell.upsert_tool_message(tool_msg("read-1", "read_file", ToolUiPhase::Running), true);
+        shell.upsert_tool_message(tool_msg("exec-1", "execute", ToolUiPhase::Running), true);
+        assert_eq!(shell.messages.len(), 3);
+        assert_eq!(
+            shell.tool_index.moveable_execute_target(&shell.messages),
+            Some((2, "exec-1"))
+        );
+
+        // Simulate RemovePendingAssistant removing index 0 and another message push keeping len == 3.
+        shell.remove_message(0);
+        shell.push_message(ThreadMessage::new(MessageRole::Agent, "next"));
+        assert_eq!(shell.messages.len(), 3);
+        assert_eq!(
+            shell.tool_index.moveable_execute_target(&shell.messages),
+            Some((1, "exec-1"))
+        );
+
+        // Subsequent upserts for shifted tool messages MUST update in place rather than duplicate.
+        shell.upsert_tool_message(
+            tool_msg("read-1", "read_file", ToolUiPhase::Succeeded),
+            true,
+        );
+        assert_eq!(
+            shell.messages.len(),
+            3,
+            "same-length remove+push must not cause duplicate tool messages on upsert"
+        );
+        assert_eq!(
+            shell.messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Succeeded)
+        );
+
+        shell.upsert_tool_message(tool_msg("exec-1", "execute", ToolUiPhase::Succeeded), true);
+        assert_eq!(shell.messages.len(), 3);
+        assert_eq!(
+            shell.messages[1].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Succeeded)
+        );
+        assert_eq!(
+            shell.tool_index.moveable_execute_target(&shell.messages),
+            None
+        );
+
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn todo_cache_failure_neither_retries_per_chunk_nor_caches_false_empty() {
+        use crate::daemon::{
+            client::DaemonClient,
+            ws::test_support::{
+                SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+                write_server_frame,
+            },
+        };
+        use serde_json::{Value, json};
+        use std::{
+            net::TcpListener,
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+            },
+            thread,
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_srv = Arc::clone(&calls);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("");
+                let resp = match method {
+                    "host.listSessionTodos" => {
+                        let attempt = calls_srv.fetch_add(1, Ordering::Relaxed);
+                        if attempt == 0 {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": { "code": -32000, "message": "temporary failure" }
+                            })
+                        } else {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": { "todos": [] }
+                            })
+                        }
+                    }
+                    "session.exportArchive" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "messages": [],
+                            "assistantAux": [],
+                            "llmHistory": [],
+                            "approvalLevel": "default",
+                            "subagentSessions": [],
+                            "desktopMessages": []
+                        }
+                    }),
+                    _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+                }
+                .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime =
+            crate::daemon::runtime::DaemonRuntime::test_over_client(client, "sess-todo-err");
+
+        // Trigger a dirty fetch via live archive load; first attempt fails.
+        let _ = runtime.fetch_live_chat_archive().unwrap();
+        assert!(runtime.list_session_todos().is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        // Subsequent calls before the next dirty trigger must NOT hit the RPC again or return fake Ok([]).
+        assert!(runtime.list_session_todos().is_err());
+        assert!(runtime.list_session_todos().is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        drop(runtime);
+        server.join().unwrap();
     }
 }

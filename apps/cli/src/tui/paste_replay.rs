@@ -1,7 +1,10 @@
 //! Paste-replay state machine for terminals that replay clipboard text as raw key events.
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use std::time::{Duration, Instant};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 use crate::logging;
 
@@ -66,7 +69,7 @@ struct PasteTrackingState {
 #[derive(Debug)]
 struct RecentBurst {
     target: PasteTarget,
-    chars: Vec<char>,
+    chars: VecDeque<char>,
     first_seen_at: Instant,
     last_seen_at: Instant,
 }
@@ -132,15 +135,17 @@ impl PasteReplayTracker {
                     && now.duration_since(burst.last_seen_at) <= IMPLICIT_PASTE_MAX_GAP =>
             {
                 if burst.chars.len() >= MAX_RECENT_BURST_CHARS {
-                    burst.chars.remove(0);
+                    burst.chars.pop_front();
                 }
-                burst.chars.push(ch);
+                burst.chars.push_back(ch);
                 burst.last_seen_at = now;
             }
             _ => {
+                let mut chars = VecDeque::with_capacity(16);
+                chars.push_back(ch);
                 self.recent_burst = Some(RecentBurst {
                     target,
-                    chars: vec![ch],
+                    chars,
                     first_seen_at: now,
                     last_seen_at: now,
                 });
@@ -228,8 +233,7 @@ impl PasteReplayTracker {
             return PasteKeyHandling::Passthrough;
         };
         let first_line = &clipboard_chars[..first_newline_idx];
-        let burst_chars = burst.as_ref().map_or(&[][..], |b| b.chars.as_slice());
-        if !burst_chars.ends_with(first_line) {
+        if !burst_ends_with(burst.as_ref(), first_line) {
             return PasteKeyHandling::Passthrough;
         }
         if first_line.len() < 2
@@ -360,6 +364,37 @@ pub fn key_to_paste_unit(key: &KeyEvent) -> Option<char> {
         KeyCode::Enter => Some('\n'),
         _ => None,
     }
+}
+
+fn burst_ends_with(burst: Option<&RecentBurst>, suffix: &[char]) -> bool {
+    if suffix.is_empty() {
+        return true;
+    }
+    let Some(burst) = burst else {
+        return false;
+    };
+    burst.chars.len() >= suffix.len()
+        && burst
+            .chars
+            .iter()
+            .rev()
+            .zip(suffix.iter().rev())
+            .all(|(left, right)| left == right)
+}
+
+pub fn next_paste_units_in_batch(events: &[Event]) -> Vec<Option<char>> {
+    let mut next_units = vec![None; events.len()];
+    let mut next_unit = None;
+    for (slot, evt) in next_units.iter_mut().zip(events.iter()).rev() {
+        *slot = next_unit;
+        if let Event::Key(key) = evt
+            && matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+            && let Some(unit) = key_to_paste_unit(key)
+        {
+            next_unit = Some(unit);
+        }
+    }
+    next_units
 }
 
 pub fn next_paste_unit_in_batch(remaining: &[Event]) -> Option<char> {
@@ -796,5 +831,58 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn next_paste_units_in_batch_matches_linear_suffix_scan() {
+        let events = vec![
+            Event::FocusGained,
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: KeyEventState::NONE,
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Release,
+                state: KeyEventState::NONE,
+            }),
+            Event::Key(ctrl_v()),
+            Event::Resize(80, 24),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Repeat,
+                state: KeyEventState::NONE,
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('b'),
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: KeyEventState::NONE,
+            }),
+        ];
+        let precomputed = next_paste_units_in_batch(&events);
+        let expected: Vec<Option<char>> = (0..events.len())
+            .map(|idx| next_paste_unit_in_batch(&events[idx + 1..]))
+            .collect();
+        assert_eq!(precomputed, expected);
+    }
+
+    #[test]
+    fn recent_burst_evicts_oldest_chars_at_capacity_and_matches_tail() {
+        let mut tracker = PasteReplayTracker::default();
+        let now = Instant::now();
+        for _ in 0..(MAX_RECENT_BURST_CHARS + 32) {
+            tracker.record_burst_char('x', PasteTarget::MainInput, now);
+        }
+        tracker.record_burst_char('a', PasteTarget::MainInput, now);
+        tracker.record_burst_char('b', PasteTarget::MainInput, now);
+        let burst = tracker.recent_burst.as_ref().expect("active burst");
+        assert_eq!(burst.chars.len(), MAX_RECENT_BURST_CHARS);
+        assert!(burst_ends_with(Some(burst), &['a', 'b']));
+        assert!(!burst_ends_with(Some(burst), &['a', 'c']));
     }
 }

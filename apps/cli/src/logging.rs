@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::cell::RefCell;
 use std::{
     env,
     fs::{self, OpenOptions},
@@ -16,6 +18,19 @@ const MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024;
 const ENV_DEBUG_INPUT: &str = "SPIRIT_DEBUG_INPUT";
 
 static LOG_WRITER: OnceLock<Mutex<LogWriter>> = OnceLock::new();
+static INPUT_DEBUG_LOGGING_ENABLED: OnceLock<bool> = OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static INPUT_DEBUG_LOGGING_TEST_OVERRIDE: RefCell<Option<bool>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_input_debug_logging_test_override(value: Option<bool>) {
+    INPUT_DEBUG_LOGGING_TEST_OVERRIDE.with(|cell| {
+        *cell.borrow_mut() = value;
+    });
+}
 
 pub fn log_file_path() -> PathBuf {
     log_file_path_in(&crate::mcp::spirit_data_dir())
@@ -26,9 +41,16 @@ fn log_file_path_in(data_dir: &Path) -> PathBuf {
 }
 
 pub fn input_debug_logging_enabled() -> bool {
-    env::var(ENV_DEBUG_INPUT)
-        .ok()
-        .is_some_and(|value| is_truthy_flag(&value))
+    #[cfg(test)]
+    if let Some(override_value) = INPUT_DEBUG_LOGGING_TEST_OVERRIDE.with(|cell| *cell.borrow()) {
+        return override_value;
+    }
+
+    *INPUT_DEBUG_LOGGING_ENABLED.get_or_init(|| {
+        env::var(ENV_DEBUG_INPUT)
+            .ok()
+            .is_some_and(|value| is_truthy_flag(&value))
+    })
 }
 
 fn is_truthy_flag(value: &str) -> bool {
@@ -250,5 +272,21 @@ mod tests {
             assert_eq!(file_mode, 0o600);
             assert_eq!(backup_mode, 0o600);
         }
+    }
+
+    #[test]
+    fn input_debug_logging_test_override_takes_precedence() {
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                set_input_debug_logging_test_override(None);
+            }
+        }
+        let _guard = ResetGuard;
+
+        set_input_debug_logging_test_override(Some(true));
+        assert!(input_debug_logging_enabled());
+        set_input_debug_logging_test_override(Some(false));
+        assert!(!input_debug_logging_enabled());
     }
 }

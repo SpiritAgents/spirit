@@ -1,11 +1,20 @@
 use std::{
+    collections::VecDeque,
     io::{self, Write},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
 use crate::{bidi, locale::TextDirection};
 
 const INTERRUPT_ESCAPE_ARM_WINDOW: Duration = Duration::from_millis(800);
+const MAX_INPUT_HISTORY_ENTRIES: usize = 500;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClipboardPasteResult {
+    Image(PathBuf),
+    Text(String),
+}
 
 fn char_to_byte_index(text: &str, char_index: usize) -> usize {
     bidi::char_to_byte_index(text, char_index)
@@ -21,7 +30,7 @@ pub(crate) struct InputState {
     pub(crate) shell_mode_active: bool,
     wrap_width: Option<usize>,
     preferred_col: Option<usize>,
-    history: Vec<String>,
+    history: VecDeque<String>,
     history_index: Option<usize>,
     history_draft: Option<String>,
 }
@@ -34,7 +43,7 @@ impl InputState {
             shell_mode_active: false,
             wrap_width: None,
             preferred_col: None,
-            history: Vec::new(),
+            history: VecDeque::new(),
             history_index: None,
             history_draft: None,
         }
@@ -212,7 +221,10 @@ impl InputState {
             return;
         }
 
-        self.history.push(entry);
+        if self.history.len() >= MAX_INPUT_HISTORY_ENTRIES {
+            self.history.pop_front();
+        }
+        self.history.push_back(entry);
         self.cancel_history_navigation();
     }
 
@@ -434,11 +446,46 @@ impl TuiShell {
             .map_err(|e| e.to_string())?
             .get_text()
             .map_err(|e| e.to_string())?;
-        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        let normalized = clipboard::normalize_pasted_text(&text);
         self.insert_text_at_cursor(&normalized);
         self.clamp_cursor();
         self.refresh_suggestions();
         Ok(())
+    }
+
+    /// Opens the OS clipboard once for Ctrl+V in the main composer, preferring an
+    /// image payload and falling back to normalized text without re-opening the clipboard.
+    pub fn paste_from_os_clipboard(&mut self) -> Result<ClipboardPasteResult, String> {
+        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+        if let Ok(image_data) = clipboard.get_image()
+            && let Some(image_path) = clipboard::save_clipboard_rgba_image(
+                image_data.width,
+                image_data.height,
+                image_data.bytes.as_ref(),
+                &clipboard::clipboard_images_dir(),
+            )
+        {
+            self.add_pending_image_with_feedback(image_path.clone());
+            return Ok(ClipboardPasteResult::Image(image_path));
+        }
+
+        let text = clipboard.get_text().map_err(|e| e.to_string())?;
+        let normalized = clipboard::normalize_pasted_text(&text);
+        self.insert_text_at_cursor(&normalized);
+        self.clamp_cursor();
+        self.refresh_suggestions();
+        Ok(ClipboardPasteResult::Text(normalized))
+    }
+
+    /// Opens the OS clipboard once for Ctrl+V in a bottom form and returns the normalized
+    /// pasted text so replay suppression does not re-read the clipboard.
+    pub fn paste_bottom_form_from_os_clipboard(&mut self) -> Result<String, String> {
+        let text = arboard::Clipboard::new()
+            .map_err(|e| e.to_string())?
+            .get_text()
+            .map_err(|e| e.to_string())?;
+        self.bottom_form_insert_text(&text);
+        Ok(clipboard::normalize_pasted_text(&text))
     }
 
     pub fn insert_newline_at_cursor(&mut self) {
@@ -978,6 +1025,20 @@ mod tests {
 
         assert!(!input.recall_next_history());
         assert_eq!(input.value, "second entry!");
+    }
+
+    #[test]
+    fn input_history_caps_at_maximum_and_evicts_oldest_entries() {
+        let mut input = InputState::new();
+        for i in 0..(super::MAX_INPUT_HISTORY_ENTRIES + 25) {
+            input.push_history_entry(format!("entry-{i}"));
+        }
+        assert_eq!(input.history.len(), super::MAX_INPUT_HISTORY_ENTRIES);
+        assert_eq!(input.history.front().map(String::as_str), Some("entry-25"));
+        assert_eq!(input.history.back().map(String::as_str), Some("entry-524"));
+
+        assert!(input.recall_previous_history());
+        assert_eq!(input.value, "entry-524");
     }
 
     #[test]

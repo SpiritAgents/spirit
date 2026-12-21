@@ -4,21 +4,28 @@ use crate::view::{ThreadMessage, ToolUiPhase};
 
 const MOVE_BACKGROUND_HINT_DELAY: Duration = Duration::from_secs(10);
 
+pub(crate) fn is_moveable_background_tool_message(message: &ThreadMessage) -> bool {
+    moveable_background_tool_call_id(message).is_some()
+}
+
+pub(crate) fn moveable_background_tool_call_id(message: &ThreadMessage) -> Option<&str> {
+    let tool = message.tool_block.as_ref()?;
+    if tool.tool_name != "execute"
+        || tool.phase != ToolUiPhase::Running
+        || tool.metadata.contains_key("backgroundTask")
+        || tool.metadata.contains_key("taskNotification")
+    {
+        return None;
+    }
+    tool.tool_call_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|tool_call_id| !tool_call_id.is_empty())
+}
+
+#[cfg(test)]
 pub(crate) fn first_moveable_background_tool_call_id(messages: &[ThreadMessage]) -> Option<&str> {
-    messages.iter().find_map(|message| {
-        let tool = message.tool_block.as_ref()?;
-        if tool.tool_name != "execute"
-            || tool.phase != ToolUiPhase::Running
-            || tool.metadata.contains_key("backgroundTask")
-            || tool.metadata.contains_key("taskNotification")
-        {
-            return None;
-        }
-        tool.tool_call_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|tool_call_id| !tool_call_id.is_empty())
-    })
+    messages.iter().find_map(moveable_background_tool_call_id)
 }
 
 #[derive(Default)]
@@ -27,12 +34,16 @@ pub(crate) struct MoveBackgroundHintState {
 }
 
 impl MoveBackgroundHintState {
+    #[cfg(test)]
     pub(crate) fn sync(&mut self, messages: &[ThreadMessage], now: Instant) {
-        let target_id = first_moveable_background_tool_call_id(messages).map(str::to_owned);
-        if self.target_id() == target_id.as_deref() {
+        self.sync_target(first_moveable_background_tool_call_id(messages), now);
+    }
+
+    pub(crate) fn sync_target(&mut self, target_id: Option<&str>, now: Instant) {
+        if self.target_id() == target_id {
             return;
         }
-        self.target = target_id.map(|tool_call_id| (tool_call_id, now));
+        self.target = target_id.map(|tool_call_id| (tool_call_id.to_owned(), now));
     }
 
     pub(crate) fn visible(&self, now: Instant) -> bool {

@@ -8,6 +8,7 @@ use crate::{
     logging,
     ports::{ChatArchive, ThreadSessionListItem},
     rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome},
+    runtime_sync::TodoCacheState,
     thread_timeline::{self, PersistedTimelineTurn, TimelinePushState},
 };
 
@@ -44,6 +45,8 @@ impl DaemonRuntime {
         let (archive, stored) = self.export_live_archive(&[], &[])?;
         self.recovered_presentation_sequence = self.exported_presentation_sequence;
         self.sync.events.clear();
+        self.sync.todos_dirty = true;
+        self.sync.todo_cache = TodoCacheState::FreshEmpty;
         self.rebase_timeline(
             stored.turn_count,
             archive.desktop_messages.as_deref().unwrap_or_default(),
@@ -87,6 +90,7 @@ impl DaemonRuntime {
             result.projected_messages.unwrap_or_default(),
         );
         self.rebase_timeline(result.timeline.len(), &snapshots, result.revision);
+        self.sync.todos_dirty = true;
         if snapshots.is_empty() {
             return Ok(None);
         }
@@ -215,12 +219,45 @@ impl DaemonRuntime {
             .session_id
             .clone()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        let value = self.call_rpc(
-            RpcScope::Direct,
-            "host.listSessionTodos",
-            json!({ "sessionId": session_id }),
-        )?;
-        let parsed: HostTodoListResponse = serde_json::from_value(value)?;
+        if !self.sync.todos_dirty {
+            match &self.sync.todo_cache {
+                TodoCacheState::Loaded {
+                    session_id: cached_id,
+                    todos,
+                } if cached_id == &session_id => return Ok(todos.clone()),
+                TodoCacheState::FreshEmpty => return Ok(Vec::new()),
+                TodoCacheState::Failed {
+                    session_id: failed_id,
+                } if failed_id == &session_id => {
+                    return Err(anyhow!(
+                        "session todos fetch failed; awaiting next todo-relevant update"
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let parsed: HostTodoListResponse = match self
+            .call_rpc(
+                RpcScope::Direct,
+                "host.listSessionTodos",
+                json!({ "sessionId": session_id }),
+            )
+            .and_then(|value| Ok(serde_json::from_value(value)?))
+        {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                // Avoid retrying a failing RPC on every subsequent streaming chunk, and
+                // invalidate any previously loaded cache so callers never observe stale todos.
+                self.sync.todos_dirty = false;
+                self.sync.todo_cache = TodoCacheState::Failed { session_id };
+                return Err(err);
+            }
+        };
+        self.sync.todos_dirty = false;
+        self.sync.todo_cache = TodoCacheState::Loaded {
+            session_id,
+            todos: parsed.todos.clone(),
+        };
         Ok(parsed.todos)
     }
 
@@ -232,8 +269,13 @@ impl DaemonRuntime {
         self.call_rpc(
             RpcScope::Direct,
             "host.replaceSessionTodos",
-            json!({ "sessionId": session_id, "records": records }),
+            json!({ "sessionId": session_id, "records": &records }),
         )?;
+        self.sync.todos_dirty = false;
+        self.sync.todo_cache = TodoCacheState::Loaded {
+            session_id,
+            todos: records,
+        };
         Ok(())
     }
 
@@ -255,6 +297,13 @@ impl DaemonRuntime {
             result.desktop_message_timeline_revision,
         );
         self.sync_snapshot_remote()?;
+        self.sync.todos_dirty = false;
+        if let Some(session_id) = self.session_id.clone() {
+            self.sync.todo_cache = TodoCacheState::Loaded {
+                session_id,
+                todos: result.todos.clone(),
+            };
+        }
         Ok(RewindRestoreOutcome {
             messages,
             todos: result.todos,
@@ -312,5 +361,143 @@ impl DaemonRuntime {
             }),
         )?;
         Ok(serde_json::from_value(value)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use std::{
+        net::TcpListener,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        thread,
+    };
+
+    use crate::daemon::{
+        client::DaemonClient,
+        runtime::DaemonRuntime,
+        ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        },
+    };
+
+    #[test]
+    fn list_session_todos_invalidates_stale_loaded_cache_after_rpc_error_and_retries_on_dirty() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_srv = Arc::clone(&calls);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("");
+                let resp = match method {
+                    "host.listSessionTodos" => {
+                        let attempt = calls_srv.fetch_add(1, Ordering::Relaxed);
+                        match attempt {
+                            0 => json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "todos": [{
+                                        "id": "todo-1",
+                                        "title": "initial task",
+                                        "status": "pending",
+                                        "createdAtUnixMs": 1,
+                                        "updatedAtUnixMs": 1
+                                    }]
+                                }
+                            }),
+                            1 => json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": { "code": -32000, "message": "transient rpc failure" }
+                            }),
+                            _ => json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "todos": [{
+                                        "id": "todo-1",
+                                        "title": "initial task",
+                                        "status": "completed",
+                                        "createdAtUnixMs": 1,
+                                        "updatedAtUnixMs": 2,
+                                        "completedAtUnixMs": 2
+                                    }]
+                                }
+                            }),
+                        }
+                    }
+                    "session.exportArchive" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "messages": [],
+                            "assistantAux": [],
+                            "llmHistory": [],
+                            "approvalLevel": "default",
+                            "subagentSessions": [],
+                            "desktopMessages": []
+                        }
+                    }),
+                    "session.getDesktopTimeline" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "revision": 2,
+                            "timeline": [],
+                            "projectedMessages": []
+                        }
+                    }),
+                    _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+                }
+                .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = DaemonRuntime::test_over_client(client, "sess-todo-stale");
+
+        // First dirty fetch loads v1 todos into cache.
+        let _ = runtime.fetch_live_chat_archive().unwrap();
+        let v1 = runtime.list_session_todos().unwrap();
+        assert_eq!(v1.len(), 1);
+        assert_eq!(v1[0].status, "pending");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        // Next dirty trigger fails transiently: must invalidate stale Loaded cache instead of serving v1.
+        let _ = runtime.fetch_live_desktop_timeline().unwrap();
+        assert!(runtime.list_session_todos().is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert!(
+            runtime.list_session_todos().is_err(),
+            "stale loaded todos must not be returned after a dirty refresh fails"
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+
+        // Subsequent dirty trigger retries cleanly and returns updated v2 todos.
+        let _ = runtime.fetch_live_desktop_timeline().unwrap();
+        let v2 = runtime.list_session_todos().unwrap();
+        assert_eq!(v2.len(), 1);
+        assert_eq!(v2[0].status, "completed");
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+
+        drop(runtime);
+        server.join().unwrap();
     }
 }

@@ -26,7 +26,7 @@ pub fn load_multiline_clipboard_text() -> Option<String> {
     normalized.contains('\n').then_some(normalized)
 }
 
-fn clipboard_images_dir() -> PathBuf {
+pub(super) fn clipboard_images_dir() -> PathBuf {
     std::env::temp_dir().join("spirit").join("clipboard-images")
 }
 
@@ -90,7 +90,7 @@ fn cleanup_stale_clipboard_images_in_with_liveness(
 }
 
 /// Saves RGBA pixel bytes (as returned by `arboard::Clipboard::get_image`) into a PNG file.
-fn save_clipboard_rgba_image(
+pub(super) fn save_clipboard_rgba_image(
     width: usize,
     height: usize,
     rgba_bytes: &[u8],

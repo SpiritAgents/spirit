@@ -10,12 +10,12 @@ use std::{
 };
 
 use spirit::ports::{ApprovalLevel, TuiMode};
-use spirit::tui::clipboard::{load_clipboard_image, load_clipboard_text, normalize_pasted_text};
+use spirit::tui::clipboard::normalize_pasted_text;
 use spirit::tui::paste_replay::{
     PasteKeyHandling, PasteReplayTracker, PasteTarget, maybe_log_event_batch,
-    next_paste_unit_in_batch, paste_target,
+    next_paste_units_in_batch, paste_target,
 };
-use spirit::tui::{InlineRecreate, TerminalGuard};
+use spirit::tui::{ClipboardPasteResult, InlineRecreate, TerminalGuard};
 use spirit::{
     AutomationCommand, ConfigCommand, ExtensionCommand, GitCommand, GlobalCliOptions, HookCommand,
     McpCommand, ModelCommand, PermissionCommand, RemoteCommand, SessionCommand, SkillCommand,
@@ -485,8 +485,9 @@ fn run_shell(
             }
         }
 
-        process_event_batch(shell, events, &mut paste_tracker);
-        dirty = true;
+        if process_event_batch(shell, events, &mut paste_tracker) {
+            dirty = true;
+        }
     }
 
     if viewport.inline {
@@ -500,25 +501,38 @@ fn process_event_batch(
     shell: &mut TuiShell,
     events: Vec<Event>,
     paste_tracker: &mut PasteReplayTracker,
-) {
+) -> bool {
     maybe_log_event_batch(shell, &events);
     let mut pending_text = String::new();
     let mut bracketed_paste_chars = 0usize;
     let mut bracketed_paste_lines = 0usize;
+    let mut changed = false;
     let now = Instant::now();
 
     paste_tracker.expire_if_idle(now);
+    let next_batch_units = (events.len() > 1).then(|| next_paste_units_in_batch(&events));
 
-    for index in 0..events.len() {
-        let next_batch_unit = next_paste_unit_in_batch(&events[index + 1..]);
-        match &events[index] {
-            Event::Resize(_, _) => continue,
+    for (index, event) in events.iter().enumerate() {
+        let next_batch_unit = next_batch_units.as_ref().and_then(|units| units[index]);
+        match event {
+            Event::Resize(_, _) => {
+                changed = true;
+                continue;
+            }
             Event::Mouse(mouse) => {
                 if shell.is_inline_mode() {
                     continue;
                 }
+                if !is_handled_mouse_event_kind(
+                    mouse.kind,
+                    shell.blocks_conversation_mouse_selection(),
+                ) {
+                    continue;
+                }
                 flush_pending_text(shell, &mut pending_text);
-                handle_mouse_event(shell, *mouse);
+                if handle_mouse_event(shell, *mouse) {
+                    changed = true;
+                }
             }
             Event::Paste(text) => {
                 if shell.is_subagent_view_active() {
@@ -527,6 +541,7 @@ fn process_event_batch(
                         bracketed_paste_chars += normalized.chars().count();
                         bracketed_paste_lines += normalized.lines().count().max(1);
                         shell.paste_text_into_subagent_approval(&normalized);
+                        changed = true;
                     }
                     continue;
                 }
@@ -536,6 +551,7 @@ fn process_event_batch(
                         bracketed_paste_chars += normalized.chars().count();
                         bracketed_paste_lines += normalized.lines().count().max(1);
                         shell.marketplace_insert_filter_text(&normalized);
+                        changed = true;
                     }
                     continue;
                 }
@@ -550,16 +566,18 @@ fn process_event_batch(
                 };
                 paste_tracker.prime_explicit_replay_suppression(&normalized, target, now);
                 pending_text.push_str(&normalized);
+                changed = true;
             }
             Event::Key(key) => {
                 let key = *key;
-                if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+                if !is_active_key_event_kind(key.kind) {
                     continue;
                 }
 
                 match paste_tracker.intercept_key(&key, paste_target(shell), now, next_batch_unit) {
                     PasteKeyHandling::InsertText(text) => {
                         pending_text.push_str(&text);
+                        changed = true;
                         continue;
                     }
                     PasteKeyHandling::Suppress => continue,
@@ -577,6 +595,7 @@ fn process_event_batch(
                 {
                     flush_pending_text(shell, &mut pending_text);
                     shell.enter_shell_mode();
+                    changed = true;
                     continue;
                 }
 
@@ -586,13 +605,15 @@ fn process_event_batch(
                     && let Some(ch) = batched_text_char(&key)
                 {
                     pending_text.push(ch);
+                    changed = true;
                     continue;
                 }
 
                 flush_pending_text(shell, &mut pending_text);
                 process_key_event(shell, key, paste_tracker, now);
+                changed = true;
             }
-            _ => {}
+            Event::FocusGained | Event::FocusLost => {}
         }
     }
 
@@ -604,41 +625,67 @@ fn process_event_batch(
             bracketed_paste_lines.max(1)
         ));
     }
+    changed
 }
 
-fn handle_mouse_event(shell: &mut TuiShell, mouse: crossterm::event::MouseEvent) {
+fn is_active_key_event_kind(kind: KeyEventKind) -> bool {
+    matches!(kind, KeyEventKind::Press | KeyEventKind::Repeat)
+}
+
+fn is_handled_mouse_event_kind(kind: MouseEventKind, blocks_selection: bool) -> bool {
+    match kind {
+        MouseEventKind::ScrollUp
+        | MouseEventKind::ScrollDown
+        | MouseEventKind::Up(MouseButton::Left) => true,
+        MouseEventKind::Down(MouseButton::Left)
+        | MouseEventKind::Drag(MouseButton::Left)
+        | MouseEventKind::Up(MouseButton::Right) => !blocks_selection,
+        _ => false,
+    }
+}
+
+fn handle_mouse_event(shell: &mut TuiShell, mouse: crossterm::event::MouseEvent) -> bool {
     match mouse.kind {
         MouseEventKind::ScrollUp => {
             if !shell.scroll_active_overlay_up(3) {
                 shell.scroll_history_up(3);
             }
+            true
         }
         MouseEventKind::ScrollDown => {
             if !shell.scroll_active_overlay_down(3) {
                 shell.scroll_history_down(3);
             }
+            true
         }
         MouseEventKind::Down(MouseButton::Left) => {
             if !shell.blocks_conversation_mouse_selection() {
                 shell.conversation_left_down(mouse.column, mouse.row);
+                return true;
             }
+            false
         }
         MouseEventKind::Drag(MouseButton::Left) => {
             if !shell.blocks_conversation_mouse_selection() {
                 shell.conversation_left_drag(mouse.column, mouse.row);
+                return true;
             }
+            false
         }
         MouseEventKind::Up(MouseButton::Left) => {
             shell.conversation_left_up();
+            true
         }
         MouseEventKind::Up(MouseButton::Right) => {
-            if !shell.blocks_conversation_mouse_selection()
-                && let Err(e) = shell.copy_conversation_selection()
-            {
-                logging::log_event(&format!("clipboard copy failed: {}", e));
+            if !shell.blocks_conversation_mouse_selection() {
+                if let Err(e) = shell.copy_conversation_selection() {
+                    logging::log_event(&format!("clipboard copy failed: {}", e));
+                }
+                return true;
             }
+            false
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -996,15 +1043,17 @@ fn handle_bottom_form_key(
         KeyCode::Char(ch)
             if ch.eq_ignore_ascii_case(&'v') && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
-            if let Err(e) = shell.paste_bottom_form_from_clipboard() {
-                logging::log_event(&format!("clipboard paste failed: {}", e));
-            } else if let Some(text) = load_clipboard_text() {
-                let target = if shell.bottom_form_preserves_newline() {
-                    PasteTarget::BottomFormMultiline
-                } else {
-                    PasteTarget::BottomFormSingleLine
-                };
-                paste_tracker.prime_explicit_replay_suppression(&text, target, now);
+            match shell.paste_bottom_form_from_os_clipboard() {
+                Ok(text) if !text.is_empty() => {
+                    let target = if shell.bottom_form_preserves_newline() {
+                        PasteTarget::BottomFormMultiline
+                    } else {
+                        PasteTarget::BottomFormSingleLine
+                    };
+                    paste_tracker.prime_explicit_replay_suppression(&text, target, now);
+                }
+                Ok(_) => {}
+                Err(e) => logging::log_event(&format!("clipboard paste failed: {}", e)),
             }
         }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -1054,12 +1103,17 @@ fn handle_main_input_key(
         KeyCode::Char(ch)
             if ch.eq_ignore_ascii_case(&'v') && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
-            if let Some(image_path) = load_clipboard_image() {
-                shell.add_pending_image_with_feedback(image_path);
-            } else if let Err(e) = shell.paste_from_clipboard() {
-                logging::log_event(&format!("clipboard paste failed: {}", e));
-            } else if let Some(text) = load_clipboard_text() {
-                paste_tracker.prime_explicit_replay_suppression(&text, PasteTarget::MainInput, now);
+            match shell.paste_from_os_clipboard() {
+                Ok(ClipboardPasteResult::Image(_)) => {}
+                Ok(ClipboardPasteResult::Text(text)) if !text.is_empty() => {
+                    paste_tracker.prime_explicit_replay_suppression(
+                        &text,
+                        PasteTarget::MainInput,
+                        now,
+                    );
+                }
+                Ok(ClipboardPasteResult::Text(_)) => {}
+                Err(e) => logging::log_event(&format!("clipboard paste failed: {}", e)),
             }
         }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => shell.request_quit(),
@@ -1461,5 +1515,48 @@ mod tests {
         })
         .unwrap();
         assert_eq!(interactive_tty, None);
+    }
+
+    #[test]
+    fn ignored_key_and_mouse_events_do_not_trigger_dirty_redraws() {
+        assert!(is_active_key_event_kind(KeyEventKind::Press));
+        assert!(is_active_key_event_kind(KeyEventKind::Repeat));
+        assert!(!is_active_key_event_kind(KeyEventKind::Release));
+
+        assert!(!is_handled_mouse_event_kind(MouseEventKind::Moved, false));
+        assert!(!is_handled_mouse_event_kind(MouseEventKind::Moved, true));
+        assert!(!is_handled_mouse_event_kind(
+            MouseEventKind::Down(MouseButton::Middle),
+            false
+        ));
+        assert!(is_handled_mouse_event_kind(MouseEventKind::ScrollUp, true));
+        assert!(is_handled_mouse_event_kind(
+            MouseEventKind::ScrollDown,
+            true
+        ));
+        assert!(is_handled_mouse_event_kind(
+            MouseEventKind::Down(MouseButton::Left),
+            false
+        ));
+        assert!(!is_handled_mouse_event_kind(
+            MouseEventKind::Down(MouseButton::Left),
+            true
+        ));
+        assert!(is_handled_mouse_event_kind(
+            MouseEventKind::Drag(MouseButton::Left),
+            false
+        ));
+        assert!(!is_handled_mouse_event_kind(
+            MouseEventKind::Drag(MouseButton::Left),
+            true
+        ));
+        assert!(is_handled_mouse_event_kind(
+            MouseEventKind::Up(MouseButton::Right),
+            false
+        ));
+        assert!(!is_handled_mouse_event_kind(
+            MouseEventKind::Up(MouseButton::Right),
+            true
+        ));
     }
 }

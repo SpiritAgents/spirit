@@ -1177,8 +1177,7 @@ impl TuiShell {
         );
         let output = serde_json::to_string_pretty(&result)
             .unwrap_or_else(|_| "{\"status\":\"skipped\"}".to_string());
-        crate::host_runtime::upsert_tool_message(
-            &mut self.messages,
+        self.upsert_tool_message(
             ThreadMessage::with_tool_block(
                 MessageRole::Agent,
                 format_tool_ui_message(&request_value, &tool_name, &output),

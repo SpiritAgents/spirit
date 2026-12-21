@@ -4,6 +4,7 @@
 
 #[cfg(test)]
 use std::cell::RefCell;
+use std::sync::OnceLock;
 
 use ratatui::{
     layout::Alignment,
@@ -38,16 +39,22 @@ pub fn set_bidi_display_mode_test_override(mode: Option<BidiDisplayMode>) {
     });
 }
 
+static CACHED_BIDI_DISPLAY_MODE: OnceLock<BidiDisplayMode> = OnceLock::new();
+
+fn read_bidi_display_mode_from_env() -> BidiDisplayMode {
+    match std::env::var(ENV_CLI_BIDI_MODE) {
+        Ok(value) if value.trim().eq_ignore_ascii_case("visual") => BidiDisplayMode::Visual,
+        _ => BidiDisplayMode::Logical,
+    }
+}
+
 pub fn bidi_display_mode() -> BidiDisplayMode {
     #[cfg(test)]
     if let Some(override_mode) = BIDI_DISPLAY_MODE_TEST_OVERRIDE.with(|cell| *cell.borrow()) {
         return override_mode;
     }
 
-    match std::env::var(ENV_CLI_BIDI_MODE) {
-        Ok(value) if value.trim().eq_ignore_ascii_case("visual") => BidiDisplayMode::Visual,
-        _ => BidiDisplayMode::Logical,
-    }
+    *CACHED_BIDI_DISPLAY_MODE.get_or_init(read_bidi_display_mode_from_env)
 }
 
 /// Controls how paragraph base direction is determined for multi-line editors.
