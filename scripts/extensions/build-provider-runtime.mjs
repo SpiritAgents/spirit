@@ -26,7 +26,7 @@ async function collectRelativeFiles(rootDir, prefix = "") {
 }
 
 /**
- * Bundle shared provider runtime modules into a single deduplicated ESM directory
+ * Bundle shared built-in extension runtime modules into a single deduplicated ESM directory
  * (`built-in/extensions/.shared/`) and emit a `.content-hash` digest for O(1) startup sync.
  */
 export async function buildBuiltInProviderRuntime({ outDir }) {
@@ -36,24 +36,40 @@ export async function buildBuiltInProviderRuntime({ outDir }) {
     input[chunkName] = `${virtualPrefix}${specifier}`;
   }
 
-  const importerAnchor = path.join(repoRoot, "extensions", "providers", "openai", "package.json");
+  // Ordered anchors cover hoisted SDKs, provider-only SDKs, and connector workspace packages.
+  const importerAnchors = [
+    path.join(repoRoot, "extensions", "providers", "openai", "package.json"),
+    path.join(repoRoot, "extensions", "providers", "google", "package.json"),
+    path.join(repoRoot, "extensions", "exa", "package.json"),
+    path.join(repoRoot, "extensions", "automation", "package.json"),
+    path.join(repoRoot, "packages", "extensions", "package.json"),
+  ];
 
   await rm(outDir, { recursive: true, force: true });
   await build({
     configFile: false,
     root: repoRoot,
     logLevel: "warn",
+    resolve: {
+      conditions: ["module", "node", "development|production"],
+      mainFields: ["module", "main"],
+    },
     plugins: [
       {
         name: "spirit-shared-runtime-virtual-entries",
         enforce: "pre",
-        resolveId(id, importer) {
+        async resolveId(id, importer) {
           const idx = id.indexOf(virtualPrefix);
           if (idx >= 0) {
             return `\0${id.slice(idx)}`;
           }
           if (importer && importer.startsWith(`\0${virtualPrefix}`)) {
-            return this.resolve(id, importerAnchor, { skipSelf: true });
+            for (const anchor of importerAnchors) {
+              const resolved = await this.resolve(id, anchor, { skipSelf: true });
+              if (resolved) {
+                return resolved;
+              }
+            }
           }
           return null;
         },
@@ -72,6 +88,7 @@ export async function buildBuiltInProviderRuntime({ outDir }) {
       emptyOutDir: true,
       minify: true,
       rolldownOptions: {
+        platform: "node",
         input,
         external: [/^node:/, ...builtinModules],
         preserveEntrySignatures: "exports-only",
@@ -85,12 +102,15 @@ export async function buildBuiltInProviderRuntime({ outDir }) {
   });
 
   const files = await collectRelativeFiles(outDir);
+  const contents = await Promise.all(
+    files.map((rel) => readFile(path.join(outDir, ...rel.split("/")))),
+  );
   const hash = createHash("sha256");
-  for (const rel of files) {
+  for (let i = 0; i < files.length; i += 1) {
     hash.update("file\0");
-    hash.update(rel);
+    hash.update(files[i]);
     hash.update("\0");
-    hash.update(await readFile(path.join(outDir, ...rel.split("/"))));
+    hash.update(contents[i]);
     hash.update("\0");
   }
   const digest = hash.digest("hex");
