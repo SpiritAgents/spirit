@@ -1,23 +1,39 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, type TestProjectConfiguration } from "vitest/config";
+import { configDefaults, defineConfig, type TestProjectConfiguration } from "vitest/config";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
-function discoverCollectionDirs(): string[] {
-  const dirs = [path.join(repoRoot, "packages"), path.join(repoRoot, "extensions")];
+interface CollectionSpec {
+  dir: string;
+  groupName: string;
+}
+
+function discoverCollections(): CollectionSpec[] {
+  const collections: CollectionSpec[] = [
+    { dir: path.join(repoRoot, "packages"), groupName: "packages-node" },
+    { dir: path.join(repoRoot, "extensions"), groupName: "extensions-node" },
+  ];
   const providerExtsDir = path.join(repoRoot, "extensions", "providers");
   if (fs.existsSync(providerExtsDir)) {
-    dirs.push(providerExtsDir);
+    collections.push({ dir: providerExtsDir, groupName: "providers-node" });
   }
-  return dirs;
+  return collections;
 }
 
 function discoverVitestProjects(): TestProjectConfiguration[] {
   const projects: TestProjectConfiguration[] = [];
+  const defaultNodeExclude = [
+    ...configDefaults.exclude,
+    "**/dist/**",
+    "**/dist-electron/**",
+    "**/.next/**",
+  ];
 
-  for (const collectionDir of discoverCollectionDirs()) {
+  for (const { dir: collectionDir, groupName } of discoverCollections()) {
+    const groupedIncludes: string[] = [];
+
     for (const entry of fs.readdirSync(collectionDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const pkgRoot = path.join(collectionDir, entry.name);
@@ -34,14 +50,22 @@ function discoverVitestProjects(): TestProjectConfiguration[] {
       if (fs.existsSync(configPath)) {
         projects.push(configPath);
       } else {
-        projects.push({
-          root: pkgRoot,
-          test: {
-            name: pkg.name,
-            environment: "node",
-          },
-        });
+        const relDir = path.relative(repoRoot, pkgRoot).split(path.sep).join("/");
+        groupedIncludes.push(`${relDir}/**/*.{test,spec}.?(c|m)[jt]s?(x)`);
       }
+    }
+
+    if (groupedIncludes.length > 0) {
+      groupedIncludes.sort();
+      projects.push({
+        root: repoRoot,
+        test: {
+          name: groupName,
+          environment: "node",
+          include: groupedIncludes,
+          exclude: defaultNodeExclude,
+        },
+      });
     }
   }
 
