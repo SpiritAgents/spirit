@@ -287,13 +287,15 @@ export function useComposerSuggestions({
         ? 0
         : slashSelection.index;
 
+  const defaultReferenceIndex =
+    fileReferenceMenuView === "sessions" && atReferenceMenuItems.length > 1 ? 1 : 0;
   const fileReferenceSelectedIndex =
     atReferenceMenuItems.length === 0
       ? -1
       : fileReferenceSelection.queryKey !== fileReferenceQueryKey ||
           fileReferenceSelection.index < 0 ||
           fileReferenceSelection.index >= atReferenceMenuItems.length
-        ? 0
+        ? defaultReferenceIndex
         : fileReferenceSelection.index;
 
   const slashSelectionContextRef = useRef({
@@ -643,6 +645,7 @@ export function useComposerSuggestions({
       applySessionReferenceSuggestion({
         path: item.path,
         title: item.title,
+        sessionId: item.sessionId,
       });
     },
     [

@@ -347,3 +347,55 @@ test("derives selection without extra renders during streaming and typing", asyn
   });
   expect(result.current.suggestionMenu?.selectedIndex).toBe(1);
 });
+
+test("thread navigation steps back before dismissing and commits the chosen session identity", () => {
+  const session = {
+    sessionId: "thread-2",
+    displayName: "Review",
+    transcriptPath: "/threads/review.jsonl",
+    modifiedAtUnixMs: 1000,
+    workspaceRoot: "/workspace",
+  };
+  const runtime = makeRuntimeStub({ sessions: [session] });
+  const snapshot = makeSnapshot({ workspaceBinding: "none", workspaceRoot: "" });
+  const { ref, handle } = makeRichInputRef();
+  const segments: RichSegment[] = [{ kind: "text", value: "@" }];
+  const { result } = renderHook(() =>
+    useComposerSuggestions({
+      runtime,
+      snapshot,
+      activeSessionReadOnly: false,
+      composerSegments: segments,
+      composerText: "@",
+      setComposerSegments: vi.fn(),
+      setComposerText: vi.fn(),
+      getLiveComposerSegments: () => segments,
+      composerRichInputRef: ref,
+      resetComposerAfterSend: vi.fn(),
+      ensureConversationSurface: vi.fn(),
+      handleNewThread: vi.fn(),
+    }),
+  );
+  const press = (key: string) =>
+    act(() => {
+      const event = makeKeyEvent(key);
+      handleSuggestionKeyDown(event.event, result.current.suggestionMenu);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+    });
+  press("Enter");
+  expect(result.current.suggestionMenu?.items.map((item) => item.kind)).toEqual([
+    "back",
+    "session",
+  ]);
+  press("Escape");
+  expect(result.current.suggestionMenu?.items.map((item) => item.kind)).toEqual(["sessions-entry"]);
+  press("Enter");
+  press("Enter");
+  expect(handle.insertSessionReference).toHaveBeenCalledWith(
+    { sessionId: session.sessionId, path: session.transcriptPath, title: session.displayName },
+    { start: 0, end: 1, raw: "@" },
+    true,
+  );
+  press("Escape");
+  expect(result.current.suggestionMenu).toBeUndefined();
+});
