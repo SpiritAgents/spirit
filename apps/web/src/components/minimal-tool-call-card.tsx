@@ -1,6 +1,15 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Square } from "@spiritagent/icons/square";
-import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { DelayToolDuration } from "./delay-tool-duration";
 
 import { Command, SquareArrowOutUpRight } from "lucide-react";
@@ -37,7 +46,7 @@ import { desktopShellPlatform } from "@/lib/desktop-shell";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { buildToolCallDiffLines } from "@spiritagent/ui/rendering/diff-display-lines";
-import { resolveToolLineDeltaForDisplay } from "@/lib/edit-file-line-delta";
+import { resolveToolLineDeltaForDisplay, type EditFileLineDelta } from "@/lib/edit-file-line-delta";
 import {
   type FileToolDiffSource,
   isFileDiffTool,
@@ -69,7 +78,7 @@ import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
-export function MoveToBackgroundButton({
+export const MoveToBackgroundButton = memo(function MoveToBackgroundButton({
   toolCallId,
   onMoveToBackground,
   showShortcut,
@@ -118,7 +127,7 @@ export function MoveToBackgroundButton({
       </TooltipContent>
     </Tooltip>
   );
-}
+});
 
 const summaryClass = "text-[13px] leading-relaxed text-muted-foreground";
 
@@ -168,7 +177,7 @@ const summaryResultDetailToneClass: Record<ToolSummaryResultDetailTone, string> 
   failed: toolCardFailedStatusClass,
 };
 
-export function ToolCallSummaryRow({
+export const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
   tool,
   headline,
   detail,
@@ -179,6 +188,7 @@ export function ToolCallSummaryRow({
   detailTone = "default",
   hideLineDelta = false,
   hideLspBadge = false,
+  editLineDelta: editLineDeltaProp,
 }: {
   tool: ToolBlockSnapshot;
   headline: string;
@@ -190,9 +200,17 @@ export function ToolCallSummaryRow({
   detailTone?: ToolSummaryDetailTone;
   hideLineDelta?: boolean;
   hideLspBadge?: boolean;
+  /** Precomputed line delta from parent; omits redundant JSON parsing when supplied. */
+  editLineDelta?: EditFileLineDelta | null;
 }) {
   const { t } = useTranslation();
-  const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
+  const resolvedEditLineDelta = useMemo(
+    () =>
+      hideLineDelta || editLineDeltaProp !== undefined
+        ? (editLineDeltaProp ?? undefined)
+        : resolveToolLineDeltaForDisplay(tool),
+    [editLineDeltaProp, hideLineDelta, tool],
+  );
   const statusSuffix =
     tool.phase === "failed" && !tool.taskNotification ? t("settings.failed") : undefined;
   const statusSuffixTone: ToolSummaryStatusSuffixTone | undefined = statusSuffix
@@ -224,9 +242,9 @@ export function ToolCallSummaryRow({
           statusSuffixTone={statusSuffixTone}
         />
       </span>
-      {editLineDelta && !hideLineDelta ? (
+      {resolvedEditLineDelta && !hideLineDelta ? (
         <span className="shrink-0">
-          <EditFileLineDeltaBadge delta={editLineDelta} />
+          <EditFileLineDeltaBadge delta={resolvedEditLineDelta} />
         </span>
       ) : null}
       {!hideLspBadge && shouldShowLspDiagnosticsOnToolCard(tool) ? (
@@ -236,9 +254,9 @@ export function ToolCallSummaryRow({
       ) : null}
     </span>
   );
-}
+});
 
-export function MinimalToolSummary({
+export const MinimalToolSummary = memo(function MinimalToolSummary({
   headline,
   detail,
   detailNode,
@@ -301,9 +319,9 @@ export function MinimalToolSummary({
       ) : null}
     </span>
   );
-}
+});
 
-function ProviderToolExpandedBody({
+const ProviderToolExpandedBody = memo(function ProviderToolExpandedBody({
   tool,
   shimmerActive,
 }: {
@@ -332,15 +350,19 @@ function ProviderToolExpandedBody({
           <ToolCallDetailScrollPre>{output}</ToolCallDetailScrollPre>
         </div>
       ) : shimmerActive ? (
-        <p className="text-[13px] leading-relaxed text-muted-foreground/70 spirit-thinking-shimmer-text">
+        <p className="text-[13px] leading-relaxed spirit-thinking-shimmer-text">
           {t("tool.waitingForOutput")}
         </p>
       ) : null}
     </div>
   );
-}
+});
 
-function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
+const GenericToolExpandedBody = memo(function GenericToolExpandedBody({
+  tool,
+}: {
+  tool: ToolBlockSnapshot;
+}) {
   const { t } = useTranslation();
   const mcpInputJson = useMemo(
     () => resolveLazyMcpToolCallInputJson(tool.argsExcerpt),
@@ -357,7 +379,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
     () => (tool.toolName === "ask_questions" ? resolveAskQuestionsAnswerGroups(tool) : undefined),
     [tool],
   );
-  const detailLines = genericExpandableDetailLines(tool);
+  const detailLines = useMemo(() => genericExpandableDetailLines(tool), [tool]);
 
   if (askQuestionsGroups) {
     return (
@@ -451,9 +473,13 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
       ) : null}
     </div>
   );
-}
+});
 
-function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
+const FileToolDiffScrollView = memo(function FileToolDiffScrollView({
+  diff,
+}: {
+  diff: FileToolDiffSource;
+}) {
   const lines = useMemo(
     () => buildToolCallDiffLines(diff.original, diff.modified),
     [diff.original, diff.modified],
@@ -480,9 +506,15 @@ function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
       />
     </div>
   );
-}
+});
 
-function FileToolDiffExpandedBody({ tool, open }: { tool: ToolBlockSnapshot; open: boolean }) {
+const FileToolDiffExpandedBody = memo(function FileToolDiffExpandedBody({
+  tool,
+  open,
+}: {
+  tool: ToolBlockSnapshot;
+  open: boolean;
+}) {
   const { t } = useTranslation();
   const diffMounted = useCollapsibleChildMount(open);
   const [cachedDiff, setCachedDiff] = useState<FileToolDiffSource | null>(null);
@@ -532,9 +564,9 @@ function FileToolDiffExpandedBody({ tool, open }: { tool: ToolBlockSnapshot; ope
   }
 
   return <GenericToolExpandedBody tool={tool} />;
-}
+});
 
-function ShellToolExpandedBody({
+const ShellToolExpandedBody = memo(function ShellToolExpandedBody({
   tool,
   command,
   onAbortShell,
@@ -553,7 +585,7 @@ function ShellToolExpandedBody({
     const raw = tool.outputExcerpt?.trim();
     return raw ? { text: raw, truncated: false } : null;
   }, [tool.outputExcerpt]);
-  const detailLines = shellToolExpandableDetailLines(tool, command);
+  const detailLines = useMemo(() => shellToolExpandableDetailLines(tool, command), [command, tool]);
   const showArgsExcerpt = !command && Boolean(tool.argsExcerpt?.trim());
 
   const commandLine = command?.trim();
@@ -636,9 +668,9 @@ function ShellToolExpandedBody({
       ) : null}
     </div>
   );
-}
+});
 
-export function ExecuteToolExpandedBody({
+export const ExecuteToolExpandedBody = memo(function ExecuteToolExpandedBody({
   tool,
   open,
 }: {
@@ -664,15 +696,21 @@ export function ExecuteToolExpandedBody({
         const result = await readHostTextFile(outputPath);
         if (cancelled) return;
         consecutiveErrors = 0;
-        setSavedOutput({ path: outputPath, text: result.text });
-        setOutputError(undefined);
+        setSavedOutput((prev) =>
+          prev?.path === outputPath && prev.text === result.text
+            ? prev
+            : { path: outputPath, text: result.text },
+        );
+        setOutputError((prev) => (prev === undefined ? prev : undefined));
       } catch (error) {
         if (cancelled) return;
         consecutiveErrors += 1;
-        setOutputError({
-          path: outputPath,
-          message: error instanceof Error ? error.message : String(error),
-        });
+        const message = error instanceof Error ? error.message : String(error);
+        setOutputError((prev) =>
+          prev?.path === outputPath && prev.message === message
+            ? prev
+            : { path: outputPath, message },
+        );
         delayMs = Math.min(10_000, 1_000 * 2 ** Math.min(consecutiveErrors, 4));
       }
       if (!cancelled && taskRunning) timer = setTimeout(read, delayMs);
@@ -687,9 +725,11 @@ export function ExecuteToolExpandedBody({
   const executeOutput = useMemo(() => {
     if (task) {
       if (savedOutput?.path === task.outputPath) {
+        const maxChars = 512 * 1024;
+        const truncated = savedOutput.text.length > maxChars;
         return {
-          text: savedOutput.text.slice(-512 * 1024),
-          truncated: savedOutput.text.length > 512 * 1024,
+          text: truncated ? savedOutput.text.slice(-maxChars) : savedOutput.text,
+          truncated,
         };
       }
       return tool.backgroundTaskOutput ?? null;
@@ -745,9 +785,9 @@ export function ExecuteToolExpandedBody({
       ) : null}
     </div>
   );
-}
+});
 
-export function MinimalToolCallCard({
+export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   tool,
   workspaceRoot = "",
   onOpenSubagentViewer,
@@ -760,8 +800,13 @@ export function MinimalToolCallCard({
   onOpenReadFile?: (target: EditorFileTarget) => void;
   onAbortShell?: (toolCallId: string) => void;
 }) {
-  const { t } = useTranslation();
-  const summary = getToolCallSummaryParts(tool);
+  const { t, i18n } = useTranslation();
+  const summary = useMemo(
+    () => getToolCallSummaryParts(tool),
+    // getToolCallSummaryParts reads global i18n state; re-run on language switches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- explicit language invalidation for global i18n helper
+    [i18n.language, i18n.resolvedLanguage, tool],
+  );
   const shimmerActive = toolCallPhaseShowsShimmer(tool.phase);
   const isShell = tool.toolName === "shell";
   const isExecute = tool.toolName === EXECUTE_TOOL_NAME;
@@ -789,7 +834,7 @@ export function MinimalToolCallCard({
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],
   );
-  const expandable = toolHasExpandableContent(tool);
+  const expandable = useMemo(() => toolHasExpandableContent(tool), [tool]);
   const [open, setOpen] = useState(false);
   const showLspHover = shouldShowLspDiagnosticsOnToolCard(tool);
   const lspHoverItemId = tool.toolCallId ?? tool.toolName;
@@ -807,6 +852,7 @@ export function MinimalToolCallCard({
       detailTone={isShell ? "shell-command" : tool.taskNotification ? "single-line" : "default"}
       hideLineDelta={canOpenFileDiffNav}
       hideLspBadge={canOpenFileDiffNav}
+      editLineDelta={editLineDelta ?? null}
     />
   );
 
@@ -817,10 +863,41 @@ export function MinimalToolCallCard({
       </span>
     ) : null;
 
-  const toggleFileDiffExpand = (event?: { stopPropagation: () => void }) => {
+  const toggleFileDiffExpand = useCallback((event?: { stopPropagation: () => void }) => {
     event?.stopPropagation();
     setOpen((value) => !value);
-  };
+  }, []);
+
+  const expandedBody = useMemo(
+    () =>
+      expandable ? (
+        <div className="pt-1.5">
+          {isShell ? (
+            <ShellToolExpandedBody tool={tool} command={shellCommand} onAbortShell={onAbortShell} />
+          ) : isExecute ? (
+            <ExecuteToolExpandedBody tool={tool} open={open} />
+          ) : isFileDiff ? (
+            <FileToolDiffExpandedBody tool={tool} open={open} />
+          ) : isProviderToolCard ? (
+            <ProviderToolExpandedBody tool={tool} shimmerActive={shimmerActive} />
+          ) : (
+            <GenericToolExpandedBody tool={tool} />
+          )}
+        </div>
+      ) : null,
+    [
+      expandable,
+      isExecute,
+      isFileDiff,
+      isProviderToolCard,
+      isShell,
+      onAbortShell,
+      open,
+      shellCommand,
+      shimmerActive,
+      tool,
+    ],
+  );
 
   const expandChevronButton = (
     <button
@@ -881,22 +958,6 @@ export function MinimalToolCallCard({
       </FileToolLspDiagnosticsHover>
     );
   }
-
-  const expandedBody = (
-    <div className="pt-1.5">
-      {isShell ? (
-        <ShellToolExpandedBody tool={tool} command={shellCommand} onAbortShell={onAbortShell} />
-      ) : isExecute ? (
-        <ExecuteToolExpandedBody tool={tool} open={open} />
-      ) : isFileDiff ? (
-        <FileToolDiffExpandedBody tool={tool} open={open} />
-      ) : isProviderToolCard ? (
-        <ProviderToolExpandedBody tool={tool} shimmerActive={shimmerActive} />
-      ) : (
-        <GenericToolExpandedBody tool={tool} />
-      )}
-    </div>
-  );
 
   const collapsibleTriggerButton = canOpenSubagentViewer ? (
     <div className="group inline-flex max-w-full min-w-0 items-center gap-1">
@@ -1006,4 +1067,4 @@ export function MinimalToolCallCard({
       {collapsibleInner}
     </FileToolLspDiagnosticsHover>
   );
-}
+});
