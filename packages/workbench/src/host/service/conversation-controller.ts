@@ -68,7 +68,6 @@ import {
   startWorktreeBootstrapTurnCommand,
   type WorktreeBootstrapHostContext,
 } from "@spiritagent/sessions/host/worktree-bootstrap-orchestrator";
-import { resolvePendingApprovalSessionId } from "@spiritagent/sessions/lib/pane-pending-turn-routing";
 import {
   gitBranchLabelForBasicInfo,
   localFileAttachmentFromPath,
@@ -392,10 +391,12 @@ export class ConversationController {
           }
         }
 
-        const hydratedText = await hydrateSessionReferenceWiresInUserText(request.text);
         const bundle = this.ctx.activeBundle();
-        const explicitWorkspaceFiles = await this.resolveMergedExplicitWorkspaceFiles(request);
-        const turnSkills = await this.resolveTurnSkillsFromChipAliases(request.skillChipAliases);
+        const [hydratedText, explicitWorkspaceFiles, turnSkills] = await Promise.all([
+          hydrateSessionReferenceWiresInUserText(request.text),
+          this.resolveMergedExplicitWorkspaceFiles(request),
+          this.resolveTurnSkillsFromChipAliases(request.skillChipAliases),
+        ]);
         let snapshot: DesktopSnapshot;
         if (canEnqueueUserTurn(bundle)) {
           snapshot = await enqueueUserTurnCommand(this.sessionTurnContext(), {
@@ -617,10 +618,25 @@ export class ConversationController {
     return tickSessionCommand(this.sessionTurnContext(), bundle, options);
   }
 
+  private resolvePendingApprovalSessionIdFromState(): string | undefined {
+    const activeBundle = this.ctx.sessionRegistry.getActive();
+    if (activeBundle?.runtime?.currentPendingApproval()) {
+      return activeBundle.activeSession?.sessionId?.trim() || undefined;
+    }
+    for (const sessionId of this.ctx.sessions.visiblePaneSessionIds()) {
+      if (sessionId === activeBundle?.id) {
+        continue;
+      }
+      const bundle = this.ctx.sessionRegistry.get(sessionId);
+      if (bundle?.runtime?.currentPendingApproval()) {
+        return sessionId;
+      }
+    }
+    return undefined;
+  }
+
   async replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot> {
-    const sessionId =
-      request.sessionId?.trim() ??
-      resolvePendingApprovalSessionId(this.ctx.runtime.buildSnapshot());
+    const sessionId = request.sessionId?.trim() ?? this.resolvePendingApprovalSessionIdFromState();
     if (sessionId) {
       await withOptionalPaneSessionActivation(
         this.ctx.sessions.paneSessionScopeContext(),
@@ -739,15 +755,19 @@ export class ConversationController {
       return [];
     }
 
-    const attachments: PendingWorkspaceFile[] = [];
-    for (const localFilePath of localFilePaths) {
-      try {
-        attachments.push(await localFileAttachmentFromPath(localFilePath));
-      } catch {
-        // Consistent with @ file references: silently ignore files that do not exist, are unreadable, or are unsupported.
-      }
-    }
-    return attachments;
+    const resolved = await Promise.all(
+      localFilePaths.map(async (localFilePath) => {
+        try {
+          return await localFileAttachmentFromPath(localFilePath);
+        } catch {
+          // Consistent with @ file references: silently ignore files that do not exist, are unreadable, or are unsupported.
+          return undefined;
+        }
+      }),
+    );
+    return resolved.filter(
+      (attachment): attachment is PendingWorkspaceFile => attachment !== undefined,
+    );
   }
 
   private async resolveReferencedWorkspaceFileAttachments(
@@ -758,17 +778,19 @@ export class ConversationController {
     }
 
     const state = this.ctx.requireState();
-    const attachments: PendingWorkspaceFile[] = [];
-    for (const referencePath of referencePaths) {
-      try {
-        attachments.push(
-          await workspaceFileReferenceAttachmentFromPath(state.workspaceRoot, referencePath),
-        );
-      } catch {
-        // Only workspaceFile chips explicitly inserted by the composer reach this path; silently ignore parse failures.
-      }
-    }
-    return attachments;
+    const resolved = await Promise.all(
+      referencePaths.map(async (referencePath) => {
+        try {
+          return await workspaceFileReferenceAttachmentFromPath(state.workspaceRoot, referencePath);
+        } catch {
+          // Only workspaceFile chips explicitly inserted by the composer reach this path; silently ignore parse failures.
+          return undefined;
+        }
+      }),
+    );
+    return resolved.filter(
+      (attachment): attachment is PendingWorkspaceFile => attachment !== undefined,
+    );
   }
 
   private mergeExplicitWorkspaceFiles(
@@ -792,10 +814,11 @@ export class ConversationController {
   private async resolveMergedExplicitWorkspaceFiles(
     request: Pick<SubmitUserTurnRequest, "localFilePaths" | "referencedWorkspaceFilePaths">,
   ): Promise<PendingWorkspaceFile[]> {
-    return this.mergeExplicitWorkspaceFiles(
-      await this.resolveExplicitLocalFileAttachments(request.localFilePaths),
-      await this.resolveReferencedWorkspaceFileAttachments(request.referencedWorkspaceFilePaths),
-    );
+    const [localFiles, referencedFiles] = await Promise.all([
+      this.resolveExplicitLocalFileAttachments(request.localFilePaths),
+      this.resolveReferencedWorkspaceFileAttachments(request.referencedWorkspaceFilePaths),
+    ]);
+    return this.mergeExplicitWorkspaceFiles(localFiles, referencedFiles);
   }
 
   private skillNameFromChipAlias(alias: string): string {
@@ -813,7 +836,7 @@ export class ConversationController {
       return [];
     }
 
-    const turnSkills: ToolAgentActiveSkill[] = [];
+    const uniqueSkills: Array<ReturnType<ConversationController["requireEnabledSkillEntry"]>> = [];
     const seen = new Set<string>();
     for (const alias of aliases) {
       let skillName: string;
@@ -828,13 +851,24 @@ export class ConversationController {
       }
       seen.add(key);
       try {
-        const skill = this.requireEnabledSkillEntry(skillName);
-        turnSkills.push(await buildActiveSkillPayload(skill));
+        uniqueSkills.push(this.requireEnabledSkillEntry(skillName));
       } catch {
         // Silently ignore skill chips that are not enabled or do not exist.
       }
     }
-    return turnSkills;
+    if (uniqueSkills.length === 0) {
+      return [];
+    }
+    const resolved = await Promise.all(
+      uniqueSkills.map(async (skill) => {
+        try {
+          return await buildActiveSkillPayload(skill);
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    return resolved.filter((skill): skill is ToolAgentActiveSkill => skill !== undefined);
   }
 
   private requireEnabledSkillEntry(skillName: string): {

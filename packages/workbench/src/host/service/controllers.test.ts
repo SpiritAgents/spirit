@@ -16,6 +16,7 @@ import { ExtensionsMcpController } from "./extensions-mcp-controller.js";
 import { GitWorkspaceController } from "./git-workspace-controller.js";
 import { ProvidersConfigController } from "./providers-config-controller.js";
 import { RemoteControlController } from "./remote-control-controller.js";
+import { SessionsController } from "./sessions-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service-context.js";
 
 const tempDirs: string[] = [];
@@ -795,5 +796,93 @@ describe("ProvidersConfigController.syncLocale snapshot ordering", () => {
     const snapshot = await controller.syncLocale({ locale: "en-US" });
     assert.deepEqual(order, ["relocalize", "emit:1", "build:2"]);
     assert.equal(snapshot.snapshotRevision, 2);
+  });
+});
+
+describe("SessionsController & ConversationController direct state probes (W2X-15)", () => {
+  it("checks runtime pending approval/questions directly in forkSessionContext.isConversationBusy without calling buildSnapshot", () => {
+    const buildSnapshotSpy = vi.fn(() => {
+      throw new Error("buildSnapshot must not be called");
+    });
+    let busy = false;
+    let approval: unknown;
+    let questions: unknown;
+    const bundle = {
+      id: "sess-1",
+      runtime: {
+        isBusy: () => busy,
+        currentPendingApproval: () => approval,
+        currentPendingQuestions: () => questions,
+      },
+    } as unknown as SessionBundle;
+    const ctx = {
+      activeRuntime: () => bundle.runtime,
+      sessionRegistry: { getActive: () => bundle },
+      runtime: { buildSnapshot: buildSnapshotSpy },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new SessionsController(ctx);
+    const forkCtx = (
+      controller as unknown as { forkSessionContext(): { isConversationBusy(): boolean } }
+    ).forkSessionContext();
+
+    assert.equal(forkCtx.isConversationBusy(), false);
+    approval = { requestId: "req-1" };
+    assert.equal(forkCtx.isConversationBusy(), true);
+    approval = undefined;
+    questions = { requestId: "q-1" };
+    assert.equal(forkCtx.isConversationBusy(), true);
+    questions = undefined;
+    busy = true;
+    assert.equal(forkCtx.isConversationBusy(), true);
+    assert.equal(buildSnapshotSpy.mock.calls.length, 0);
+  });
+
+  it("resolves pending approval session ID from active or visible pane bundles without calling buildSnapshot", () => {
+    const buildSnapshotSpy = vi.fn(() => {
+      throw new Error("buildSnapshot must not be called");
+    });
+    const foreground = {
+      id: "pane-1",
+      activeSession: { sessionId: "pane-1" },
+      runtime: { currentPendingApproval: () => undefined },
+    } as unknown as SessionBundle;
+    const background = {
+      id: "pane-2",
+      activeSession: { sessionId: "pane-2" },
+      runtime: { currentPendingApproval: () => ({ requestId: "req-bg" }) },
+    } as unknown as SessionBundle;
+    const bundles = new Map<string, SessionBundle>([
+      ["pane-1", foreground],
+      ["pane-2", background],
+    ]);
+    const ctx = {
+      sessionRegistry: {
+        getActive: () => foreground,
+        get: (id: string) => bundles.get(id),
+      },
+      sessions: {
+        visiblePaneSessionIds: () => ["pane-1", "pane-2"],
+      },
+      runtime: {
+        buildSnapshot: buildSnapshotSpy,
+        emitCapabilityTrustSnapshotUpdate: () => {},
+      },
+      tasks: { applyTasksCapabilityTrustDecision: async () => {} },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new ConversationController(ctx);
+    const resolveSessionId = (
+      controller as unknown as { resolvePendingApprovalSessionIdFromState(): string | undefined }
+    ).resolvePendingApprovalSessionIdFromState.bind(controller);
+
+    assert.equal(resolveSessionId(), "pane-2");
+
+    (foreground.runtime as { currentPendingApproval: () => unknown }).currentPendingApproval =
+      () => ({
+        requestId: "req-fg",
+      });
+    assert.equal(resolveSessionId(), "pane-1");
+    assert.equal(buildSnapshotSpy.mock.calls.length, 0);
   });
 });
