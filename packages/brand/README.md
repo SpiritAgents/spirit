@@ -11,6 +11,13 @@ and favicons keep a minimum one-pixel stroke.
 Edit the geometry in `src/mark.js` and run `pnpm --filter @spiritagent/brand generate`
 to refresh the standalone artwork, favicons and built-in Spirit extension icon.
 
+## Apple App Icon
+
+Open `assets/Spirit.icon` in Icon Composer. This shared square document keeps the
+same padded outline for macOS and iOS. Let the system render the glass and the
+appearance-specific lighting. Desktop compiles both the named asset catalog and
+the fallback ICNS with Xcode 26 or later.
+
 ## License
 
 The MIT License covers the source code in this package. It does not cover the Spirit

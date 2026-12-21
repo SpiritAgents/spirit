@@ -33,3 +33,15 @@ test("both standalone marks keep the same transparent negative space", async () 
   assert.equal(black[48 * 128 + 48], 0);
   assert.ok(black.includes(255));
 });
+
+test("the Apple layer shares the standard logo's silhouette before system lighting", async () => {
+  const mask = await sharp(readFileSync(new URL("Spirit.icon/Assets/Arrow.svg", assets)))
+    .extractChannel("alpha")
+    .raw()
+    .toBuffer();
+  const flat = await sharp(readFileSync(new URL("logo-dark.svg", assets)))
+    .greyscale()
+    .raw()
+    .toBuffer();
+  assert.ok(mask.equals(flat));
+});

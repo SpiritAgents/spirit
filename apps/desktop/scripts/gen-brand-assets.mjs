@@ -17,11 +17,14 @@ const trayDir = path.join(buildDir, "tray");
 
 const brandRoot = path.join(desktopRoot, "..", "..", "packages", "brand");
 const brandAssetsDir = path.join(brandRoot, "assets");
+const appleIcon = path.join(brandAssetsDir, "Spirit.icon");
 const dmgBackgroundSvg = path.join(brandAssetsDir, "dmg-background.svg");
 const STAMP_FILE = path.join(buildDir, ".brand-assets-stamp.json");
 
 const BRAND_INPUT_FILES = [
   dmgBackgroundSvg,
+  path.join(appleIcon, "icon.json"),
+  path.join(appleIcon, "Assets", "Arrow.svg"),
   path.join(brandRoot, "src", "mark.js"),
   fileURLToPath(import.meta.url),
 ];
@@ -40,7 +43,7 @@ export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = proc
     path.join(outBuildDir, "background@2x.png"),
   ];
   if (platform === "darwin") {
-    outputs.push(path.join(outBuildDir, "icon.icns"));
+    outputs.push(path.join(outBuildDir, "Spirit.icns"), path.join(outBuildDir, "Assets.car"));
   }
   return outputs;
 }
@@ -80,19 +83,6 @@ export function isBrandAssetsUpToDate({
 }
 
 const ICO_SIZES = [16, 32, 48, 256];
-/** Apple iconset slots; keep the canvas square and opaque so Dock/Finder apply the system squircle. */
-const MAC_ICONSET_SIZES = [
-  ["icon_16x16.png", 16],
-  ["icon_16x16@2x.png", 32],
-  ["icon_32x32.png", 32],
-  ["icon_32x32@2x.png", 64],
-  ["icon_128x128.png", 128],
-  ["icon_128x128@2x.png", 256],
-  ["icon_256x256.png", 256],
-  ["icon_256x256@2x.png", 512],
-  ["icon_512x512.png", 512],
-  ["icon_512x512@2x.png", 1024],
-];
 /** DMG background bottom white band: content area 380pt + 28pt = window 408pt */
 const BG_BOTTOM_PAD = 28;
 
@@ -116,27 +106,38 @@ async function genPackagerIcons() {
   console.log(`Wrote ${path.relative(desktopRoot, iconIcoPath)} (${ICO_SIZES.join("/")})`);
 }
 
-/**
- * Rasterize logo-dark.svg into a full Apple iconset and compile it with iconutil.
- * The PNGs stay square and opaque: baking a squircle here (or feeding the PNG to app.dock.setIcon)
- * produces the hard-cornered Dock tile that bypasses macOS's own mask.
- */
-async function genMacIcns() {
-  if (process.platform !== "darwin") {
-    return;
-  }
-  const iconsetDir = path.join(buildDir, "icon.iconset");
-  fs.rmSync(iconsetDir, { recursive: true, force: true });
-  fs.mkdirSync(iconsetDir, { recursive: true });
+// Both bundles need the named catalog for appearance switching and the ICNS for older systems.
+function genMacIcon() {
+  if (process.platform !== "darwin") return;
+  const output = fs.mkdtempSync(path.join(buildDir, "apple-icon-"));
   try {
-    for (const [fileName, size] of MAC_ICONSET_SIZES) {
-      await sharp(await renderAppIconPng(size)).toFile(path.join(iconsetDir, fileName));
+    execFileSync(
+      "xcrun",
+      [
+        "actool",
+        appleIcon,
+        "--compile",
+        output,
+        "--output-partial-info-plist",
+        path.join(output, "Info.plist"),
+        "--app-icon",
+        "Spirit",
+        "--platform",
+        "macosx",
+        "--target-device",
+        "mac",
+        "--minimum-deployment-target",
+        "12.0",
+        "--output-format",
+        "human-readable-text",
+      ],
+      { stdio: "inherit" },
+    );
+    for (const file of ["Spirit.icns", "Assets.car"]) {
+      fs.renameSync(path.join(output, file), path.join(buildDir, file));
     }
-    const icnsPath = path.join(buildDir, "icon.icns");
-    execFileSync("iconutil", ["-c", "icns", iconsetDir, "-o", icnsPath], { stdio: "pipe" });
-    console.log(`Wrote ${path.relative(desktopRoot, icnsPath)}`);
   } finally {
-    fs.rmSync(iconsetDir, { recursive: true, force: true });
+    fs.rmSync(output, { recursive: true, force: true });
   }
 }
 
@@ -202,7 +203,7 @@ async function main() {
   }
   fs.mkdirSync(buildDir, { recursive: true });
   await genPackagerIcons();
-  await genMacIcns();
+  genMacIcon();
   await genTrayIcons();
   await genDmgBackground();
   fs.writeFileSync(STAMP_FILE, `${JSON.stringify(stamp, null, 2)}\n`);

@@ -51,6 +51,7 @@ Docked panels attach to the active workspace:
 - **pnpm** 12.4.2 (install at the repo root with `npm install --global pnpm@12.4.2`)
 - **Rust toolchain** — only when building the CLI from the monorepo root; not required for Desktop-only development after dependencies are built
 - **Windows, macOS, or Linux** — Electron targets all three; some features (embedded shell, in-app browser) require the Electron shell
+- **Xcode 26 or later on macOS** — select a full Xcode installation for Icon Composer asset compilation.
 
 ## Development
 
