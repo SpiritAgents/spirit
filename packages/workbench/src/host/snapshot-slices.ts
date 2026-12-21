@@ -15,6 +15,10 @@ import {
 } from "@spiritagent/sessions/host/storage";
 import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import { buildWebHostSnapshot } from "@spiritagent/sessions/host/service-utils";
+import {
+  getDesktopWebHostRuntimeStatusRevision,
+  isDesktopWebHostDeviceOnline,
+} from "@spiritagent/sessions/host/web-host-state";
 
 function isSettingsInstructionScope<T extends { source: { scope: string } }>(
   entry: T,
@@ -74,6 +78,7 @@ interface CachedConfigProjection {
   providers: DesktopSnapshot["config"]["providers"];
   models: DesktopSnapshot["config"]["models"];
   remoteControl: DesktopSnapshot["remoteControl"];
+  webHostRuntimeStatusRevision: number;
   dreamsSettings: DesktopSnapshot["dreams"]["settings"];
   attribution: DesktopSnapshot["attribution"];
   webToolExposure: DesktopSnapshot["webToolExposure"];
@@ -182,6 +187,7 @@ export function projectConfigSlices(
       providers,
       models,
       remoteControl: buildWebHostSnapshot(config.webHost),
+      webHostRuntimeStatusRevision: getDesktopWebHostRuntimeStatusRevision(),
       dreamsSettings: {
         enabled: config.dreams.enabled === true,
         debugMode: config.dreams.debugMode === true,
@@ -224,10 +230,31 @@ export function projectConfigSlices(
   const configSlice = cachedConfigSlice.slice;
 
   // `buildWebHostSnapshot` also reflects live runtime status and device online state outside
-  // `config.webHost`, so recompute and preserve reference identity only when unchanged.
-  const nextRemoteControl = buildWebHostSnapshot(config.webHost);
-  if (!sameWebHostSnapshot(cached.remoteControl, nextRemoteControl)) {
-    cached.remoteControl = nextRemoteControl;
+  // `config.webHost`; skip reconstruction when neither runtime status revision nor device online state changed.
+  const webHostStatusRevision = getDesktopWebHostRuntimeStatusRevision();
+  let remoteControlMayHaveChanged = cached.webHostRuntimeStatusRevision !== webHostStatusRevision;
+  if (!remoteControlMayHaveChanged && config.webHost.devices.length > 0) {
+    const cachedDevices = cached.remoteControl.devices;
+    if (cachedDevices.length !== config.webHost.devices.length) {
+      remoteControlMayHaveChanged = true;
+    } else {
+      for (let i = 0; i < config.webHost.devices.length; i += 1) {
+        const expectedStatus = isDesktopWebHostDeviceOnline(config.webHost.devices[i]!.id)
+          ? "online"
+          : "offline";
+        if (cachedDevices[i]!.status !== expectedStatus) {
+          remoteControlMayHaveChanged = true;
+          break;
+        }
+      }
+    }
+  }
+  if (remoteControlMayHaveChanged) {
+    cached.webHostRuntimeStatusRevision = webHostStatusRevision;
+    const nextRemoteControl = buildWebHostSnapshot(config.webHost);
+    if (!sameWebHostSnapshot(cached.remoteControl, nextRemoteControl)) {
+      cached.remoteControl = nextRemoteControl;
+    }
   }
 
   return {

@@ -17,13 +17,19 @@ let runtimeStatus: DesktopWebHostStatusSnapshot = {
   host: DEFAULT_DESKTOP_WEB_HOST,
   port: DEFAULT_DESKTOP_WEB_PORT,
 };
+let runtimeStatusRevision = 0;
 
 export function setDesktopWebHostRuntimeStatus(status: DesktopWebHostStatusSnapshot): void {
   runtimeStatus = { ...status };
+  runtimeStatusRevision += 1;
 }
 
 export function getDesktopWebHostRuntimeStatus(): DesktopWebHostStatusSnapshot {
   return { ...runtimeStatus };
+}
+
+export function getDesktopWebHostRuntimeStatusRevision(): number {
+  return runtimeStatusRevision;
 }
 
 export function isDesktopWebHostDeviceOnline(deviceId: string): boolean {

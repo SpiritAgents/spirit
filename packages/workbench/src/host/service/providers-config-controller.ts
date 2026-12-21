@@ -1,5 +1,10 @@
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
-import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
+import {
+  findProviderEntry,
+  isEmptyModelRef,
+  modelRefKey,
+  modelRefsEqual,
+} from "@spiritagent/config";
 import type {
   DesktopSnapshot,
   ModelRef,
@@ -58,6 +63,7 @@ import {
 import type { WorkbenchServiceContext } from "./service-context.js";
 
 const PROVIDER_CHANGED_NOTIFICATION = "provider.changed";
+const PROVIDER_LIST_INSTANCES_CACHE_TTL_MS = 5_000;
 
 type LocalMutationNotificationReason = "config" | "auth";
 type BufferedProviderChangedNotification = {
@@ -106,6 +112,22 @@ export class ProvidersConfigController {
       }
     | undefined;
   private providerRevisionValue = 0;
+  private providerInstancesCacheEpoch = 0;
+  private readonly providerInstancesCache = new Map<
+    string,
+    {
+      epoch: number;
+      fetchedAtMs: number;
+      response: ProviderListInstancesResponse;
+    }
+  >();
+  private readonly providerInstancesInFlight = new Map<
+    string,
+    {
+      epoch: number;
+      promise: Promise<ProviderListInstancesResponse>;
+    }
+  >();
   private readonly localMutationDepthByReason: Record<LocalMutationNotificationReason, number> = {
     config: 0,
     auth: 0,
@@ -135,6 +157,7 @@ export class ProvidersConfigController {
 
   shutdown(): void {
     this.disposed = true;
+    this.invalidateProviderInstancesCache();
     this.bufferedProviderChangedByReason.config.length = 0;
     this.bufferedProviderChangedByReason.auth.length = 0;
     this.activeModelsRefreshTrackers.clear();
@@ -148,6 +171,7 @@ export class ProvidersConfigController {
     if (this.disposed || this.subscribedClient === client) {
       return;
     }
+    this.invalidateProviderInstancesCache();
     this.unsubscribeClientNotifications?.();
     this.subscribedClient = client;
     this.unsubscribeClientNotifications = client.onNotification((notification) => {
@@ -192,11 +216,16 @@ export class ProvidersConfigController {
   }
 
   private handleProviderChangedNotification(params: unknown): void {
-    if (this.disposed || !this.ctx.state()) {
+    if (this.disposed) {
       return;
     }
     const parsed = parseProviderChangedNotification(params);
     if (!parsed) {
+      return;
+    }
+    // Always invalidate cached instances eagerly, even before host state initializes or runSerialized acquires.
+    this.invalidateProviderInstancesCache();
+    if (!this.ctx.state()) {
       return;
     }
     if (parsed.reason === "catalog") {
@@ -324,6 +353,7 @@ export class ProvidersConfigController {
               patch,
             },
           );
+          this.invalidateProviderInstancesCache();
           this.providerRevisionValue += 1;
           markSynced(instanceId);
           return result;
@@ -342,6 +372,7 @@ export class ProvidersConfigController {
     return this.ctx.runSerialized(async () => {
       if (nextLocale && i18n.language !== nextLocale) {
         await i18n.changeLanguage(nextLocale);
+        this.invalidateProviderInstancesCache();
       }
       if (!this.ctx.state()) {
         await this.ctx.ensureInitialized();
@@ -410,6 +441,7 @@ export class ProvidersConfigController {
   }
 
   private cacheProfilesFromModelsRefresh(response: ProviderModelsRefreshResponse): void {
+    this.invalidateProviderInstancesCache();
     const instanceKeyPrefix = modelRefKey({ providerId: response.instanceId, name: "" });
     for (const key of this.providerModelProfilesByRef.keys()) {
       if (key.startsWith(instanceKeyPrefix)) {
@@ -437,15 +469,47 @@ export class ProvidersConfigController {
     }
   }
 
+  invalidateProviderInstancesCache(): void {
+    this.providerInstancesCacheEpoch += 1;
+    this.providerInstancesCache.clear();
+    this.providerInstancesInFlight.clear();
+  }
+
   private invalidateProviderProfileCache(): void {
     this.providerModelProfilesByRef.clear();
     this.contextUsageCatalogAttempted.clear();
+    this.invalidateProviderInstancesCache();
+  }
+
+  private responseWithCurrentRoleRefs(
+    response: ProviderListInstancesResponse,
+  ): ProviderListInstancesResponse {
+    const config = this.ctx.state()?.config;
+    if (!config) {
+      return response;
+    }
+    return {
+      instances: response.instances,
+      ...(config.activeModel && !isEmptyModelRef(config.activeModel)
+        ? { activeModel: config.activeModel }
+        : {}),
+      ...(config.secondaryLanguageModel && !isEmptyModelRef(config.secondaryLanguageModel)
+        ? { secondaryLanguageModel: config.secondaryLanguageModel }
+        : {}),
+      ...(config.imageGenerationModel && !isEmptyModelRef(config.imageGenerationModel)
+        ? { imageGenerationModel: config.imageGenerationModel }
+        : {}),
+      ...(config.videoGenerationModel && !isEmptyModelRef(config.videoGenerationModel)
+        ? { videoGenerationModel: config.videoGenerationModel }
+        : {}),
+    };
   }
 
   private async syncAfterProviderMutation(options?: {
     instanceId?: string;
     inferencePreferenceOnly?: boolean;
   }): Promise<void> {
+    this.invalidateProviderInstancesCache();
     if (!this.ctx.state()) {
       return;
     }
@@ -514,12 +578,46 @@ export class ProvidersConfigController {
   async providerListInstances(
     request?: ProviderListInstancesRequest,
   ): Promise<ProviderListInstancesResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderListInstancesResponse>(
+    const localeKey = request?.locale?.trim() || i18n.language || "";
+    const epoch = this.providerInstancesCacheEpoch;
+    const now = Date.now();
+    const cached = this.providerInstancesCache.get(localeKey);
+    if (
+      cached &&
+      cached.epoch === epoch &&
+      now - cached.fetchedAtMs < PROVIDER_LIST_INSTANCES_CACHE_TTL_MS
+    ) {
+      return this.responseWithCurrentRoleRefs(cached.response);
+    }
+    const inFlight = this.providerInstancesInFlight.get(localeKey);
+    if (inFlight && inFlight.epoch === epoch) {
+      return this.responseWithCurrentRoleRefs(await inFlight.promise);
+    }
+    const rpcRequest: ProviderListInstancesRequest = localeKey
+      ? { ...request, locale: localeKey }
+      : (request ?? {});
+    const requestPromise = this.callDaemonProviderRpc<ProviderListInstancesResponse>(
       "provider.listInstances",
-      request ?? {},
-    );
-    this.cacheProfilesFromInstances(response.instances);
-    return response;
+      rpcRequest,
+    )
+      .then((response) => {
+        this.cacheProfilesFromInstances(response.instances);
+        if (this.providerInstancesCacheEpoch === epoch && !this.disposed) {
+          this.providerInstancesCache.set(localeKey, {
+            epoch,
+            fetchedAtMs: Date.now(),
+            response,
+          });
+        }
+        return response;
+      })
+      .finally(() => {
+        if (this.providerInstancesInFlight.get(localeKey)?.promise === requestPromise) {
+          this.providerInstancesInFlight.delete(localeKey);
+        }
+      });
+    this.providerInstancesInFlight.set(localeKey, { epoch, promise: requestPromise });
+    return requestPromise;
   }
 
   async providerConnect(request: ProviderConnectRequest): Promise<ProviderConnectResponse> {
@@ -528,6 +626,7 @@ export class ProvidersConfigController {
         "provider.connect",
         request,
       );
+      this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({ instanceId: response.instance.id });
       markSynced(response.instance.id);
       return response;
@@ -542,6 +641,7 @@ export class ProvidersConfigController {
         "provider.disconnect",
         request,
       );
+      this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({ instanceId: request.instanceId });
       markSynced(request.instanceId);
       return response;
@@ -574,6 +674,7 @@ export class ProvidersConfigController {
         "provider.models.refresh",
         request,
       );
+      this.invalidateProviderInstancesCache();
       if (tracker.catalogSyncPromise) {
         await tracker.catalogSyncPromise;
       }
@@ -613,6 +714,7 @@ export class ProvidersConfigController {
         "provider.manualModels.add",
         request,
       );
+      this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({ instanceId: request.instanceId });
       markSynced(request.instanceId);
       return response;
@@ -627,6 +729,7 @@ export class ProvidersConfigController {
         "provider.manualModels.remove",
         request,
       );
+      this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({ instanceId: request.instanceId });
       markSynced(request.instanceId);
       return response;
@@ -641,6 +744,7 @@ export class ProvidersConfigController {
         "provider.models.updatePreferences",
         request,
       );
+      this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({
         instanceId: request.instanceId,
         inferencePreferenceOnly: true,
@@ -657,6 +761,7 @@ export class ProvidersConfigController {
         request,
       );
       if (response.status === "completed" || response.step?.type === "completed") {
+        this.invalidateProviderInstancesCache();
         await this.syncAfterProviderMutation({ instanceId: response.instanceId });
         markSynced(response.instanceId);
       }
@@ -671,6 +776,7 @@ export class ProvidersConfigController {
         request,
       );
       if (response.status === "completed" || response.step?.type === "completed") {
+        this.invalidateProviderInstancesCache();
         await this.syncAfterProviderMutation({ instanceId: response.instanceId });
         markSynced(response.instanceId);
       }

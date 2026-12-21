@@ -187,6 +187,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       callDaemonProviderRpc: (method, params) =>
         controllers.providers.callDaemonProviderRpc(method, params),
       providerListInstances: () => controllers.providers.providerListInstances(),
+      invalidateProviderInstancesCache: () =>
+        controllers.providers.invalidateProviderInstancesCache(),
       providerModelsList: (request) => controllers.providers.providerModelsList(request),
       providerWorktreeGenerateNames: (request) =>
         controllers.providers.providerWorktreeGenerateNames(request),

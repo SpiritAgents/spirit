@@ -61,6 +61,24 @@ describe("ExtensionsMcpController malformed MCP config handling", () => {
       const fixed = controller.listMcpServersCached(workspaceRoot, "project");
       assert.deepEqual(fixed.items, []);
       assert.equal(fixed.errorMessage, undefined);
+
+      // Valid cached results skip statSync within TTL until invalidated or TTL expires.
+      await writeFile(
+        path.join(workspaceRoot, ".spirit", "mcp.json"),
+        JSON.stringify({
+          servers: {
+            demo: { transport: { type: "stdio", command: "echo", args: ["ok"] } },
+          },
+        }),
+        "utf8",
+      );
+      const stillCached = controller.listMcpServersCached(workspaceRoot, "project");
+      assert.deepEqual(stillCached.items, []);
+
+      controller.invalidateConfigListCaches();
+      const refreshed = controller.listMcpServersCached(workspaceRoot, "project");
+      assert.equal(refreshed.items.length, 1);
+      assert.equal(refreshed.items[0]?.name, "demo");
     } finally {
       await controller.shutdown();
     }
