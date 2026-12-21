@@ -29,11 +29,14 @@ import {
   type MarkdownSize,
   type MarkdownTone,
 } from "./markdown-message-components.js";
-import { extractCompletedMarkdownUrlsKey } from "./markdown-completed-urls.js";
+import { createCompletedMarkdownUrlsScanner } from "./markdown-completed-urls.js";
 import { createSpiritRemarkPluginsForStreamdown } from "./markdown-remark-plugins.js";
 import { streamdownRehypePlugins } from "./markdown-streamdown-plugins.js";
 import { streamdownUrlTransform } from "./markdown-url-transform.js";
-import { createSpiritStreamdownCodeComponent } from "./spirit-streamdown-code-component.js";
+import {
+  createSpiritStreamdownCodeComponent,
+  MarkdownThemeContext,
+} from "./spirit-streamdown-code-component.js";
 
 const streamdownMathPlugin = math;
 
@@ -81,6 +84,18 @@ function createStreamingLatch(initialStreaming: boolean) {
       if (streaming) {
         latched = true;
       }
+    },
+  };
+}
+
+function createCommittedContentTracker(initialContent: string) {
+  let committed = initialContent;
+  return {
+    hasChanged(content: string): boolean {
+      return committed !== content;
+    },
+    commit(content: string) {
+      committed = content;
     },
   };
 }
@@ -134,23 +149,24 @@ export function SpiritStreamdownMarkdown({
   // (`streaming: true -> false`) does not switch Streamdown from block list to monolithic static
   // rendering and unmount/remount code blocks and Mermaid diagrams.
   const [streamingLatch] = useState(() => createStreamingLatch(streaming));
+  const [contentTracker] = useState(() => createCommittedContentTracker(content));
+  const [completedUrlsScanner] = useState(() => createCompletedMarkdownUrlsScanner());
   const streamdownMode = streamingLatch.isActive(streaming) ? "streaming" : "static";
   useLayoutEffect(() => {
     streamingLatch.commit(streaming);
-  }, [streaming, streamingLatch]);
+    contentTracker.commit(content);
+  }, [content, contentTracker, streaming, streamingLatch]);
 
   // In Streamdown's block mode, block state updates inside an effect/transition when `content`
   // changes. If `content` also changed on the same render that `streaming` flipped `true -> false`,
   // defer flipping link streaming context to the same transition so link previews fetch the final
-  // URL rather than the previous commit's partial URL.
-  const [prevContent, setPrevContent] = useState(content);
+  // URL rather than the previous commit's partial URL. Guarding on `!streaming` avoids calling
+  // `setState` during render on every streaming token delta.
   const [pendingFinalContent, setPendingFinalContent] = useState<string | null>(null);
-  if (prevContent !== content) {
-    setPrevContent(content);
-    if (streamdownMode === "streaming" && !streaming) {
+  const contentChangedSinceCommit = contentTracker.hasChanged(content);
+  if (streamdownMode === "streaming" && !streaming && contentChangedSinceCommit) {
+    if (pendingFinalContent !== content) {
       setPendingFinalContent(content);
-    } else if (pendingFinalContent !== null) {
-      setPendingFinalContent(null);
     }
   } else if ((streaming || streamdownMode !== "streaming") && pendingFinalContent !== null) {
     setPendingFinalContent(null);
@@ -167,7 +183,7 @@ export function SpiritStreamdownMarkdown({
   }, [pendingFinalContent]);
 
   const linkStreaming = streaming || deferLinkStreamingEnd;
-  const completedUrlsKey = linkStreaming ? extractCompletedMarkdownUrlsKey(content) : "";
+  const completedUrlsKey = linkStreaming ? completedUrlsScanner.getKey(content) : "";
   const completedUrls = useMemo(
     () => (completedUrlsKey ? new Set(completedUrlsKey.split("\u0000")) : null),
     [completedUrlsKey],
@@ -209,7 +225,6 @@ export function SpiritStreamdownMarkdown({
       code: createSpiritStreamdownCodeComponent(
         spiritStreamdownCodePlugin,
         inlineCode,
-        resolvedDark,
         enableMermaid,
       ),
     };
@@ -223,7 +238,6 @@ export function SpiritStreamdownMarkdown({
     readLocalVideoPreviewUrl,
     readManagedImagePreviewDataUrl,
     readManagedVideoPreviewUrl,
-    resolvedDark,
     size,
     tone,
     linkComponent,
@@ -234,32 +248,34 @@ export function SpiritStreamdownMarkdown({
 
   return (
     <div data-spirit-markdown-root data-spirit-selectable="text" className="min-w-0">
-      <MarkdownStreamingContext.Provider value={linkStreaming}>
-        <MarkdownCompletedUrlsContext.Provider value={completedUrls}>
-          <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
-            <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
-              <Streamdown
-                dir={dir}
-                className={markdownMessageRootClassName(tone, className, size)}
-                mode={streamdownMode}
-                plugins={streamdownPlugins}
-                remarkPlugins={remarkPlugins}
-                components={components}
-                urlTransform={streamdownUrlTransform}
-                rehypePlugins={streamdownRehypePlugins}
-                controls={spiritStreamdownControls}
-                lineNumbers={false}
-                parseIncompleteMarkdown={streaming}
-                isAnimating={isAnimating}
-                animated={animated}
-                BlockComponent={DirectionAwareStreamdownBlock}
-              >
-                {content}
-              </Streamdown>
-            </DirectionProvider>
-          </StreamdownBlockComponentContext.Provider>
-        </MarkdownCompletedUrlsContext.Provider>
-      </MarkdownStreamingContext.Provider>
+      <MarkdownThemeContext.Provider value={resolvedDark}>
+        <MarkdownStreamingContext.Provider value={linkStreaming}>
+          <MarkdownCompletedUrlsContext.Provider value={completedUrls}>
+            <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
+              <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
+                <Streamdown
+                  dir={dir}
+                  className={markdownMessageRootClassName(tone, className, size)}
+                  mode={streamdownMode}
+                  plugins={streamdownPlugins}
+                  remarkPlugins={remarkPlugins}
+                  components={components}
+                  urlTransform={streamdownUrlTransform}
+                  rehypePlugins={streamdownRehypePlugins}
+                  controls={spiritStreamdownControls}
+                  lineNumbers={false}
+                  parseIncompleteMarkdown={streaming}
+                  isAnimating={isAnimating}
+                  animated={animated}
+                  BlockComponent={DirectionAwareStreamdownBlock}
+                >
+                  {content}
+                </Streamdown>
+              </DirectionProvider>
+            </StreamdownBlockComponentContext.Provider>
+          </MarkdownCompletedUrlsContext.Provider>
+        </MarkdownStreamingContext.Provider>
+      </MarkdownThemeContext.Provider>
     </div>
   );
 }

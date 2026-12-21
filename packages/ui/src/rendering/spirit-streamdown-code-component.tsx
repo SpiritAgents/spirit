@@ -1,10 +1,24 @@
-import { createElement, isValidElement, type ComponentType, type ReactNode } from "react";
+import {
+  createContext,
+  createElement,
+  isValidElement,
+  useContext,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import type { Element } from "hast";
 import type { CodeHighlighterPlugin } from "streamdown";
 import { useIsCodeFenceIncomplete } from "streamdown";
 
 import { MarkdownMermaidBlock } from "./markdown-mermaid-block.js";
 import { SpiritMessageCodeBlock } from "./spirit-message-code-block.js";
+
+/**
+ * Propagates resolved dark mode directly to fenced Mermaid blocks without placing
+ * `resolvedDark` in Streamdown's `components` memo, keeping markdown component identities
+ * stable across Light/Dark theme toggles.
+ */
+export const MarkdownThemeContext = createContext<boolean>(false);
 
 const FENCE_LANGUAGE_PATTERN = /language-([^\s]+)/;
 
@@ -36,13 +50,32 @@ type StreamdownCodeProps = {
   "data-block"?: boolean;
 };
 
+function ThemedMarkdownMermaidBlock({
+  code,
+  language,
+  isIncomplete,
+}: {
+  code: string;
+  language: string;
+  isIncomplete: boolean;
+}) {
+  const resolvedDark = useContext(MarkdownThemeContext);
+  return (
+    <MarkdownMermaidBlock
+      code={code}
+      language={language}
+      isIncomplete={isIncomplete}
+      resolvedDark={resolvedDark}
+    />
+  );
+}
+
 /**
  * Overrides Streamdown block code: passing only inlineCode leaves block on the built-in handler, so components.code must be passed to intercept fenced blocks uniformly.
  */
 export function createSpiritStreamdownCodeComponent(
   codePlugin: CodeHighlighterPlugin,
   inlineCode: ComponentType<StreamdownCodeProps>,
-  resolvedDark: boolean,
   enableMermaid = true,
 ): ComponentType<StreamdownCodeProps> {
   return function SpiritStreamdownCode(props: StreamdownCodeProps) {
@@ -57,12 +90,7 @@ export function createSpiritStreamdownCodeComponent(
 
     if (enableMermaid && language === "mermaid") {
       return (
-        <MarkdownMermaidBlock
-          code={code}
-          language={language}
-          isIncomplete={isIncomplete}
-          resolvedDark={resolvedDark}
-        />
+        <ThemedMarkdownMermaidBlock code={code} language={language} isIncomplete={isIncomplete} />
       );
     }
 
