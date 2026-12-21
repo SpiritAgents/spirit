@@ -8,11 +8,34 @@ import {
   buildPickerInjectScript,
   PICKER_INJECT_CSS,
   type PickerMarqueeResult,
+  type PickerScriptOutcome,
 } from "../lib/browser-element-picker.js";
 import { warnBrowserError } from "../lib/browser-errors.js";
 
 const PICKER_CLEANUP_SCRIPT =
-  "if(window.__spiritPickerCleanup){window.__spiritPickerCleanup();window.__spiritPickerCleanup=null;}window.__spiritPickerDone=false;";
+  "if(window.__spiritPickerCleanup){window.__spiritPickerCleanup();window.__spiritPickerCleanup=null;}";
+
+function isPickedElement(outcome: unknown): outcome is PickerMarqueeResult {
+  if (!outcome || typeof outcome !== "object") {
+    return false;
+  }
+  const record = outcome as Partial<PickerMarqueeResult>;
+  return (
+    typeof record.tagName === "string" &&
+    Boolean(record.tagName) &&
+    typeof record.outerHTML === "string" &&
+    Boolean(record.outerHTML)
+  );
+}
+
+function isCancelledOutcome(outcome: unknown): boolean {
+  return Boolean(
+    outcome &&
+    typeof outcome === "object" &&
+    "cancelled" in outcome &&
+    (outcome as { cancelled?: unknown }).cancelled === true,
+  );
+}
 
 export interface UseElementPickerOptions {
   webViewRef: RefObject<SpiritDesktopWebViewPageApi | null>;
@@ -77,22 +100,14 @@ export function useElementPicker({
 
     let cssKey: string | undefined;
     let cancelled = false;
-    let frameId = 0;
-    let syncInFlight = false;
+    let guestSettled = false;
     activePickerWebViewRef.current = wv;
 
-    void (async () => {
-      try {
-        await wv.executeScript(buildPickerInjectScript());
-        if (cancelled) {
-          if (activePickerWebViewRef.current !== wv) {
-            void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
-              warnBrowserError("picker cleanup cancelled script", error);
-            });
-          }
-          return;
-        }
-        const key = await wv.insertCss(PICKER_INJECT_CSS);
+    // Insert crosshair CSS concurrently with the event-driven picker script; the script
+    // returns a Promise that resolves once the user picks an element or cancels.
+    void wv
+      .insertCss(PICKER_INJECT_CSS)
+      .then((key) => {
         if (cancelled) {
           if (typeof key === "string" && key) {
             void wv.removeCss(key).catch((error: unknown) => {
@@ -102,8 +117,58 @@ export function useElementPicker({
           return;
         }
         cssKey = typeof key === "string" ? key : undefined;
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          warnBrowserError("picker inject CSS", error);
+        }
+      });
+
+    void (async () => {
+      try {
+        const outcome = (await wv.executeScript(buildPickerInjectScript())) as PickerScriptOutcome;
+        if (cancelled) {
+          // If the picker script resolved late without guest cleanup (e.g. a queued inject
+          // finished after host cancel), run cleanup once more unless another session owns wv.
+          if (outcome !== null && activePickerWebViewRef.current !== wv) {
+            void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
+              warnBrowserError("picker cleanup cancelled script", error);
+            });
+          }
+          return;
+        }
+
+        if (outcome === null || isCancelledOutcome(outcome)) {
+          guestSettled = true;
+          onExitPicker();
+          return;
+        }
+
+        if (isPickedElement(outcome)) {
+          guestSettled = true;
+          try {
+            const screenshotDataUrl = await wv.capture({
+              x: outcome.x,
+              y: outcome.y,
+              width: Math.max(outcome.width, 1),
+              height: Math.max(outcome.height, 1),
+            });
+            if (!cancelled) {
+              await attachPickedElement(outcome, screenshotDataUrl);
+            }
+          } catch (error) {
+            warnBrowserError("picker capture or attach", error);
+          }
+          if (!cancelled) {
+            onExitPicker();
+          }
+        }
       } catch (error) {
-        warnBrowserError("picker inject", error);
+        if (!cancelled) {
+          warnBrowserError("picker inject", error);
+          guestSettled = true;
+          onExitPicker();
+        }
       }
     })();
 
@@ -114,65 +179,17 @@ export function useElementPicker({
     };
     window.addEventListener("keydown", handleKeyDown, true);
 
-    const tick = () => {
-      if (cancelled) {
-        return;
-      }
-      frameId = requestAnimationFrame(tick);
-      if (syncInFlight) {
-        return;
-      }
-      syncInFlight = true;
-      void (async () => {
-        try {
-          const done = await wv.executeScript("window.__spiritPickerDone || false");
-          if (done && !cancelled) {
-            const result = (await wv.executeScript(
-              "window.__spiritPickerResult",
-            )) as PickerMarqueeResult | null;
-            if (cancelled) {
-              return;
-            }
-            await wv.executeScript(PICKER_CLEANUP_SCRIPT);
-            if (result && result.tagName && result.outerHTML && !cancelled) {
-              try {
-                const screenshotDataUrl = await wv.capture({
-                  x: result.x,
-                  y: result.y,
-                  width: Math.max(result.width, 1),
-                  height: Math.max(result.height, 1),
-                });
-                if (!cancelled) {
-                  await attachPickedElement(result, screenshotDataUrl);
-                }
-              } catch (error) {
-                warnBrowserError("picker capture or attach", error);
-              }
-              if (!cancelled) {
-                onExitPicker();
-              }
-            }
-          }
-        } catch (error) {
-          warnBrowserError("picker tick", error);
-        } finally {
-          syncInFlight = false;
-        }
-      })();
-    };
-
-    frameId = requestAnimationFrame(tick);
-
     return () => {
       cancelled = true;
       if (activePickerWebViewRef.current === wv) {
         activePickerWebViewRef.current = null;
       }
-      cancelAnimationFrame(frameId);
       window.removeEventListener("keydown", handleKeyDown, true);
-      void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
-        warnBrowserError("picker cleanup script", error);
-      });
+      if (!guestSettled) {
+        void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
+          warnBrowserError("picker cleanup script", error);
+        });
+      }
       if (cssKey) {
         void wv.removeCss(cssKey).catch((error: unknown) => {
           warnBrowserError("picker remove CSS", error);

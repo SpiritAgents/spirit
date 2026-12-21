@@ -2,9 +2,11 @@ import { markdownToPlainText } from "@spiritagent/api/lib/markdown-plain-text";
 import {
   buildAutomationTriggerMessage,
   defaultAutomationRunTriggerContext,
+  mostRecentDueAt,
   shouldFireNow,
   type AutomationRunSource,
   type AutomationRunTriggerContext,
+  type AutomationTimeSchedule,
   type AutomationTriggerPollResult,
   type AutomationDefinition,
   type AutomationExtensionTrigger,
@@ -44,15 +46,71 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const EVENT_POLL_INTERVAL_MS = 60_000;
+/** Node.js `setTimeout` overflows signed 32-bit delays (`> 2^31 - 1 ms`) to 1 ms. */
+export const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const ONE_HOUR_MS = 3_600_000;
+/** Backward wall-clock jump threshold that triggers recomputing next due times from schedules. */
+const CLOCK_JUMP_BACK_THRESHOLD_MS = 5_000;
+
+/**
+ * Computes the next timestamp (UTC ms) at which a time-based automation should fire,
+ * using local wall-clock Date semantics consistent with `mostRecentDueAt` / `shouldFireNow`.
+ */
+export function nextTimeScheduleDueAtMs(
+  schedule: AutomationTimeSchedule,
+  lastFiredMs: number | undefined,
+  nowMs: number,
+): number {
+  if (shouldFireNow(schedule, lastFiredMs, nowMs)) {
+    return nowMs;
+  }
+  if (schedule.kind === "hourly") {
+    let candidate = mostRecentDueAt(schedule, nowMs) + ONE_HOUR_MS;
+    if (candidate <= nowMs) candidate += ONE_HOUR_MS;
+    // Guard against ambiguous DST fall-back hours where `mostRecentDueAt` may still equal last hour.
+    for (let i = 0; i < 3 && !shouldFireNow(schedule, nowMs, candidate); i += 1) {
+      candidate += ONE_HOUR_MS;
+    }
+    return candidate;
+  }
+  const now = new Date(nowMs);
+  const daysUntilScheduledDay =
+    schedule.kind === "daily" ? 0 : (schedule.weekday - now.getDay() + 7) % 7;
+  const daysBetweenRuns = schedule.kind === "daily" ? 1 : 7;
+  const dueAt = (daysAhead: number): number =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + daysAhead,
+      schedule.hour,
+      schedule.minute,
+      0,
+      0,
+    ).getTime();
+  let daysAhead = daysUntilScheduledDay;
+  let candidate = dueAt(daysAhead);
+  if (candidate <= nowMs || !shouldFireNow(schedule, lastFiredMs, candidate)) {
+    daysAhead += daysBetweenRuns;
+    candidate = dueAt(daysAhead);
+  }
+  return candidate;
+}
+
 /** One scheduler for the lifetime of the extension, independent of attached windows and sessions. */
 export class AutomationScheduler {
-  private timer?: ReturnType<typeof setInterval>;
+  private timer?: ReturnType<typeof setTimeout>;
+  private scheduledTargetAtMs?: number;
+  private cachedDefinitions: AutomationDefinition[] = [];
+  private disposed = false;
+  private standby = false;
   private release?: () => void;
   private releaseSchedule?: () => Promise<void>;
   private pendingTick?: Promise<void>;
   private providersChanged = false;
   private readonly work = new Set<Promise<unknown>>();
   private readonly running = new Map<string, AbortController>();
+  private readonly deferredRunningIds = new Set<string>();
   private readonly notifiedErrors = new Map<string, { error: string }>();
   private revision = 0;
 
@@ -65,6 +123,7 @@ export class AutomationScheduler {
   }
 
   private async relinquishSchedule() {
+    this.standby = false;
     const release = this.releaseSchedule;
     this.releaseSchedule = undefined;
     await release?.();
@@ -76,26 +135,131 @@ export class AutomationScheduler {
     return definitions;
   }
 
-  private ensureTimer() {
-    if (this.timer) return;
-    this.timer = setInterval(() => void this.tick(), 60_000);
-    this.timer.unref();
+  private clearTimer() {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.scheduledTargetAtMs = undefined;
+  }
+
+  private armRelativeTimer(delayMs: number) {
+    this.clearTimer();
+    if (this.disposed || this.options.context.signal.aborted) return;
+    const clamped = Math.min(Math.max(0, delayMs), MAX_TIMER_DELAY_MS);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.disposed || this.options.context.signal.aborted) return;
+      void this.tick();
+    }, clamped);
+    this.timer.unref?.();
+  }
+
+  /**
+   * Arms a single dynamic `setTimeout` for a wall-clock `targetAtMs`, safely chunking delays
+   * that exceed Node's 32-bit signed int limit (`MAX_TIMER_DELAY_MS`) without scanning disk on
+   * intermediate chunks or early timer wakeups.
+   */
+  private armTimerFor(targetAtMs: number) {
+    this.clearTimer();
+    if (this.disposed || this.options.context.signal.aborted) return;
+    this.scheduledTargetAtMs = targetAtMs;
+    const now = Date.now();
+    const remaining = Math.max(0, targetAtMs - now);
+    const delayMs = Math.min(remaining, MAX_TIMER_DELAY_MS);
+    const isChunk = remaining > MAX_TIMER_DELAY_MS;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.disposed || this.options.context.signal.aborted) return;
+      const currentNow = Date.now();
+      const target = this.scheduledTargetAtMs;
+      if (target !== undefined && (isChunk || currentNow < target)) {
+        const left = target - currentNow;
+        if (left > 0) {
+          // If wall clock jumped backward significantly and we have cached schedules, recompute
+          // target due time; otherwise re-arm for the remaining chunk without scanning disk.
+          if (
+            !isChunk &&
+            left > CLOCK_JUMP_BACK_THRESHOLD_MS &&
+            this.cachedDefinitions.length > 0
+          ) {
+            this.scheduleFromDefinitions(this.cachedDefinitions, currentNow);
+          } else {
+            this.armTimerFor(target);
+          }
+          return;
+        }
+      }
+      this.scheduledTargetAtMs = undefined;
+      void this.tick();
+    }, delayMs);
+    this.timer.unref?.();
+  }
+
+  private scheduleFromDefinitions(
+    definitions: readonly AutomationDefinition[],
+    now = Date.now(),
+    justFiredIds?: ReadonlySet<string>,
+  ) {
+    this.cachedDefinitions = [...definitions];
+    if (definitions.length === 0) {
+      this.clearTimer();
+      return;
+    }
+    let earliestDueAt = Number.POSITIVE_INFINITY;
+    let hasEventTriggers = false;
+    for (const definition of definitions) {
+      const { trigger } = definition;
+      if (trigger.kind !== "time") {
+        hasEventTriggers = true;
+        continue;
+      }
+      const effectiveLastFired =
+        justFiredIds?.has(definition.id) || this.running.has(definition.id)
+          ? now
+          : (definition.lastFiredAtUnixMs ?? definition.createdAtUnixMs);
+      const dueAt = nextTimeScheduleDueAtMs(trigger.schedule, effectiveLastFired, now);
+      if (dueAt < earliestDueAt) earliestDueAt = dueAt;
+    }
+    if (hasEventTriggers) {
+      const eventDueAt = now + EVENT_POLL_INTERVAL_MS;
+      if (earliestDueAt < eventDueAt) {
+        this.armTimerFor(earliestDueAt);
+      } else {
+        this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
+      }
+      return;
+    }
+    if (Number.isFinite(earliestDueAt)) {
+      this.armTimerFor(earliestDueAt);
+    } else {
+      this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
+    }
   }
 
   async refresh(): Promise<void> {
     const revision = ++this.revision;
     const enabled = await this.scanSchedule();
-    if (this.options.context.signal.aborted || revision !== this.revision) return;
+    if (this.disposed || this.options.context.signal.aborted || revision !== this.revision) return;
     for (const id of this.notifiedErrors.keys()) {
       if (!enabled.some((task) => task.id === id && task.triggerError))
         this.notifiedErrors.delete(id);
     }
     if (enabled.length > 0) {
-      if (!this.timer || this.releaseSchedule) this.release ??= this.options.background.keepAlive();
-      this.ensureTimer();
+      if (this.standby && !this.releaseSchedule) {
+        // Standby peer must retain 60s takeover polling without holding keepAlive.
+        this.cachedDefinitions = [...enabled];
+        if (!this.timer) this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
+      } else {
+        if (!this.timer || this.releaseSchedule) {
+          this.release ??= this.options.background.keepAlive();
+        }
+        this.scheduleFromDefinitions(enabled);
+      }
     } else {
-      clearInterval(this.timer);
-      this.timer = undefined;
+      this.cachedDefinitions = [];
+      this.standby = false;
+      this.clearTimer();
       this.release?.();
       this.release = undefined;
       await this.relinquishSchedule();
@@ -107,7 +271,8 @@ export class AutomationScheduler {
   }
 
   async dispose(): Promise<void> {
-    clearInterval(this.timer);
+    this.disposed = true;
+    this.clearTimer();
     this.release?.();
     for (const controller of this.running.values()) controller.abort();
     await this.pendingTick;
@@ -139,9 +304,19 @@ export class AutomationScheduler {
         this.providersChanged = false;
         await this.checkDue(startup).catch((error: unknown) => this.report(error));
         startup = true;
-      } while (this.providersChanged && !this.options.context.signal.aborted);
+      } while (this.providersChanged && !this.disposed && !this.options.context.signal.aborted);
     } finally {
       this.pendingTick = undefined;
+      // Recover if a transient error (e.g. scanSchedule / tryAcquireSchedule / record) left the
+      // scheduler active or in standby without an armed timer.
+      if (
+        !this.disposed &&
+        !this.options.context.signal.aborted &&
+        !this.timer &&
+        (this.releaseSchedule !== undefined || this.cachedDefinitions.length > 0 || this.standby)
+      ) {
+        this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
+      }
     }
   }
 
@@ -151,35 +326,43 @@ export class AutomationScheduler {
 
   private async checkDue(startup: boolean) {
     const { store, context, triggers } = this.options;
-    if (context.signal.aborted) return;
+    if (this.disposed || context.signal.aborted) return;
     if (!this.releaseSchedule) {
       const release = await store.tryAcquireSchedule();
       if (!release) {
-        // A peer owns the schedule. Keep the unref'ed timer for takeover while
-        // this daemon has clients, but do not keep a second daemon alive.
+        // A peer owns the schedule. Keep an unref'ed takeover timer while this daemon has
+        // clients, but do not keep a second daemon alive.
+        this.standby = true;
         this.release?.();
         this.release = undefined;
+        this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
         return;
       }
-      if (context.signal.aborted) return release();
+      if (this.disposed || context.signal.aborted) return release();
+      this.standby = false;
       this.releaseSchedule = release;
       // A provider can trigger this check before we see a peer's first task.
       // A lease holder must keep polling even if its initial scan fails.
-      this.ensureTimer();
+      if (!this.timer) this.armRelativeTimer(EVENT_POLL_INTERVAL_MS);
     }
+    const revisionBeforeScan = this.revision;
     const definitions = await this.scanSchedule();
     if (!definitions.length) {
       await this.refresh();
       return;
     }
-    if (context.signal.aborted || !this.releaseSchedule) return;
+    if (this.disposed || context.signal.aborted || !this.releaseSchedule) return;
     this.release ??= this.options.background.keepAlive();
     const providers = new Map(triggers.list().map((item) => [item.kind, item]));
     const groups = new Map<RegisteredAutomationTriggerContribution, EventDefinition[]>();
     const now = Date.now();
+    const justFiredIds = new Set<string>();
     for (const definition of definitions) {
-      if (context.signal.aborted) return;
-      if (this.running.has(definition.id)) continue;
+      if (this.disposed || context.signal.aborted) return;
+      if (this.running.has(definition.id)) {
+        this.deferredRunningIds.add(definition.id);
+        continue;
+      }
       const { trigger } = definition;
       if (trigger.kind === "time") {
         if (
@@ -189,6 +372,7 @@ export class AutomationScheduler {
             now,
           )
         ) {
+          justFiredIds.add(definition.id);
           void this.launch(definition, { kind: "schedule", now }).catch((error: unknown) =>
             this.report(error),
           );
@@ -216,6 +400,13 @@ export class AutomationScheduler {
         }
       }),
     );
+    if (!this.disposed && !context.signal.aborted && this.releaseSchedule !== undefined) {
+      if (this.revision === revisionBeforeScan) {
+        this.scheduleFromDefinitions(definitions, Date.now(), justFiredIds);
+      } else if (!this.timer && this.cachedDefinitions.length > 0) {
+        this.scheduleFromDefinitions(this.cachedDefinitions, Date.now(), justFiredIds);
+      }
+    }
   }
 
   /** Establish the cursor before reporting a newly enabled event task as ready. */
@@ -391,6 +582,13 @@ export class AutomationScheduler {
         await releaseRun?.();
       } finally {
         this.running.delete(expected.id);
+        if (
+          this.deferredRunningIds.delete(expected.id) &&
+          !this.disposed &&
+          !context.signal.aborted
+        ) {
+          void this.tick();
+        }
       }
     };
     try {

@@ -545,9 +545,13 @@ function doesLightModeMutationIntroduceDark(record: MutationRecord): boolean {
   return false;
 }
 
+const MAX_DIRTY_BACKDROP_ROOTS = 64;
 let backdropObserver: MutationObserver | null = null;
 let backdropObserverMode: "none" | "light" | "dark" = "none";
 let backdropRafId: number | null = null;
+let backdropFullSyncNeeded = false;
+let backdropNeedsCleanup = false;
+const dirtyBackdropRoots = new Set<Element>();
 let waitingForBackdropBody = false;
 let reducedTransparencyQuery: MediaQueryList | null = null;
 
@@ -562,6 +566,9 @@ function cancelPendingBackdropSync(): void {
     cancelFrame?.(backdropRafId);
     backdropRafId = null;
   }
+  backdropFullSyncNeeded = false;
+  backdropNeedsCleanup = false;
+  dirtyBackdropRoots.clear();
 }
 
 function stopBackdropBodyObserver(): void {
@@ -592,7 +599,7 @@ function detachBackdropDomContentLoaded(): void {
 }
 
 function onReducedTransparencyChange(): void {
-  scheduleBackdropSync();
+  scheduleBackdropSync(true);
 }
 
 function attachReducedTransparencyListener(): void {
@@ -629,7 +636,70 @@ function stopBackdropDetection(): void {
   clearBackdropAttributes();
 }
 
-function scheduleBackdropSync(): void {
+function markBackdropDirtyRoot(node: Element, needsCleanup: boolean): void {
+  if (needsCleanup) backdropNeedsCleanup = true;
+  if (backdropFullSyncNeeded) return;
+  if (
+    node === document.body ||
+    node === document.documentElement ||
+    typeof node.querySelectorAll !== "function"
+  ) {
+    backdropFullSyncNeeded = true;
+    dirtyBackdropRoots.clear();
+    return;
+  }
+  dirtyBackdropRoots.add(node);
+  if (dirtyBackdropRoots.size > MAX_DIRTY_BACKDROP_ROOTS) {
+    backdropFullSyncNeeded = true;
+    dirtyBackdropRoots.clear();
+  }
+}
+
+function collectDirtyBackdropMutations(records: readonly MutationRecord[]): boolean {
+  let relevant = false;
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i]!;
+    if (!isRelevantDarkModeMutation(record)) continue;
+    if (record.type === "childList") {
+      const addedNodes = record.addedNodes;
+      let addedElement = false;
+      if (addedNodes) {
+        for (let j = 0; j < addedNodes.length; j += 1) {
+          const added = addedNodes[j];
+          if (isElementNode(added)) {
+            addedElement = true;
+            relevant = true;
+            markBackdropDirtyRoot(added, false);
+          }
+        }
+      }
+      // Removed nodes are detached so they need no attribute updates; only schedule a check if
+      // dark appearance may have relied on a dark island inside the body rather than <html>.
+      if (!addedElement && hasElementNodes(record.removedNodes)) {
+        const root = document.documentElement;
+        if (!root || !matchesDarkAppearance(root)) {
+          relevant = true;
+          backdropFullSyncNeeded = true;
+          dirtyBackdropRoots.clear();
+        }
+      }
+      continue;
+    }
+    if (record.type === "attributes" && isElementNode(record.target)) {
+      relevant = true;
+      const attr = record.attributeName;
+      const canLoseSelectorMatch = attr === "class" || attr === "data-spirit-translucent-text";
+      markBackdropDirtyRoot(record.target, canLoseSelectorMatch);
+    }
+  }
+  return relevant;
+}
+
+function scheduleBackdropSync(fullSync = false): void {
+  if (fullSync) {
+    backdropFullSyncNeeded = true;
+    dirtyBackdropRoots.clear();
+  }
   if (closed || backdropRafId !== null) return;
   if (backdropObserverMode === "light") return;
   if (backdropObserverMode === "none" && (!isNativeTranslucencyActive() || !hasDarkAppearance())) {
@@ -648,8 +718,96 @@ function scheduleBackdropSync(): void {
   }
 }
 
+function pruneDirtyBackdropRoots(roots: ReadonlySet<Element>): Element[] {
+  const pruned: Element[] = [];
+  for (const root of roots) {
+    if ("isConnected" in root && root.isConnected === false) continue;
+    let coveredByAncestor = false;
+    let parent = parentElementCrossingShadow(root);
+    while (parent) {
+      if (roots.has(parent)) {
+        coveredByAncestor = true;
+        break;
+      }
+      parent = parentElementCrossingShadow(parent);
+    }
+    if (!coveredByAncestor) pruned.push(root);
+  }
+  return pruned;
+}
+
+function syncBackdropScope(
+  scope: Document | Element,
+  needsCleanup: boolean,
+  isOpaque: (el: Element) => boolean,
+): void {
+  const visited = needsCleanup ? new Set<Element>() : null;
+  const processCandidate = (el: Element): void => {
+    if (el.tagName === "ASIDE" || el.hasAttribute("data-spirit-no-plus-lighter")) {
+      if (el.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)) {
+        el.removeAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR);
+      }
+      return;
+    }
+    const isFormControl = isPlaceholderFormControl(el);
+    if (!isFormControl && (matchesExcludedBgSurface(el) || isOpaque(el))) {
+      if (el.hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR)) {
+        el.removeAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR);
+      }
+      return;
+    }
+    visited?.add(el);
+    let current: Element | null = isFormControl ? el : parentElementCrossingShadow(el);
+    let translucent = true;
+    while (current) {
+      if (isOpaque(current)) {
+        translucent = false;
+        break;
+      }
+      current = parentElementCrossingShadow(current);
+    }
+    const next = translucent ? "true" : "false";
+    if (el.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR) !== next) {
+      el.setAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR, next);
+    }
+  };
+
+  const isElementScope = scope !== document;
+  if (
+    isElementScope &&
+    typeof (scope as Element).matches === "function" &&
+    (scope as Element).matches(TRANSLUCENT_TEXT_BLEND_SELECTOR)
+  ) {
+    processCandidate(scope as Element);
+  }
+  for (const el of scope.querySelectorAll(TRANSLUCENT_TEXT_BLEND_SELECTOR)) {
+    processCandidate(el);
+  }
+  if (needsCleanup && visited) {
+    if (
+      isElementScope &&
+      (scope as Element).hasAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR) &&
+      !visited.has(scope as Element)
+    ) {
+      (scope as Element).removeAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR);
+    }
+    for (const el of scope.querySelectorAll(`[${NATIVE_TRANSLUCENT_BACKDROP_ATTR}]`)) {
+      if (!visited.has(el)) {
+        el.removeAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR);
+      }
+    }
+  }
+}
+
 function syncExtensionBackdrop(): void {
   backdropRafId = null;
+  const fullSync = backdropFullSyncNeeded || dirtyBackdropRoots.size === 0;
+  const needsCleanup = fullSync || backdropNeedsCleanup;
+  const roots = fullSync ? [] : pruneDirtyBackdropRoots(dirtyBackdropRoots);
+  backdropFullSyncNeeded = false;
+  backdropNeedsCleanup = false;
+  dirtyBackdropRoots.clear();
+
   if (
     closed ||
     typeof document.querySelectorAll !== "function" ||
@@ -666,38 +824,18 @@ function syncExtensionBackdrop(): void {
     return;
   }
   const opaqueCache = new WeakMap<Element, boolean>();
-  const visited = new Set<Element>();
   const isOpaque = (el: Element): boolean => {
     if (opaqueCache.has(el)) return opaqueCache.get(el)!;
     const result = hasOpaqueBackdropStyle(window.getComputedStyle(el));
     opaqueCache.set(el, result);
     return result;
   };
-  for (const el of document.querySelectorAll(TRANSLUCENT_TEXT_BLEND_SELECTOR)) {
-    if (el.tagName === "ASIDE" || el.hasAttribute("data-spirit-no-plus-lighter")) continue;
-    const isFormControl = isPlaceholderFormControl(el);
-    if (!isFormControl && (matchesExcludedBgSurface(el) || isOpaque(el))) {
-      continue;
-    }
-    visited.add(el);
-    let current: Element | null = isFormControl ? el : parentElementCrossingShadow(el);
-    let translucent = true;
-    while (current) {
-      if (isOpaque(current)) {
-        translucent = false;
-        break;
-      }
-      current = parentElementCrossingShadow(current);
-    }
-    const next = translucent ? "true" : "false";
-    if (el.getAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR) !== next) {
-      el.setAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR, next);
-    }
+  if (fullSync) {
+    syncBackdropScope(document, true, isOpaque);
+    return;
   }
-  for (const el of document.querySelectorAll(`[${NATIVE_TRANSLUCENT_BACKDROP_ATTR}]`)) {
-    if (!visited.has(el)) {
-      el.removeAttribute(NATIVE_TRANSLUCENT_BACKDROP_ATTR);
-    }
+  for (let i = 0; i < roots.length; i += 1) {
+    syncBackdropScope(roots[i]!, needsCleanup, isOpaque);
   }
 }
 
@@ -745,11 +883,8 @@ function ensureBackdropDetection(deferSync = false): void {
       });
     } else {
       backdropObserver = new Observer((records) => {
-        for (const record of records) {
-          if (isRelevantDarkModeMutation(record)) {
-            scheduleBackdropSync();
-            return;
-          }
+        if (collectDirtyBackdropMutations(records)) {
+          scheduleBackdropSync();
         }
       });
       backdropObserver.observe(document.body, {
@@ -768,8 +903,10 @@ function ensureBackdropDetection(deferSync = false): void {
     return;
   }
   if (deferSync) {
-    scheduleBackdropSync();
+    scheduleBackdropSync(true);
   } else {
+    backdropFullSyncNeeded = true;
+    dirtyBackdropRoots.clear();
     syncExtensionBackdrop();
   }
 }

@@ -12,8 +12,14 @@ afterEach(() => {
 test("useElementPicker exits on Escape even when cleanup fails", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const webView = createWebViewMock();
+  let resolvePicker!: (value: unknown) => void;
   vi.mocked(webView.executeScript)
-    .mockResolvedValueOnce(false)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePicker = resolve;
+        }),
+    )
     .mockRejectedValueOnce(new Error("Cleanup failed"));
   webView.removeCss = vi.fn(async () => {
     throw new Error("Remove CSS failed");
@@ -41,40 +47,28 @@ test("useElementPicker exits on Escape even when cleanup fails", async () => {
   });
   expect(result.current.isPickerActive).toBe(true);
   expect(webView.insertCss).toHaveBeenCalledOnce();
+  expect(webView.executeScript).toHaveBeenCalledOnce();
 
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    resolvePicker(null);
     await Promise.resolve();
   });
   expect(result.current.isPickerActive).toBe(false);
   expect(webView.removeCss).toHaveBeenCalledWith("css-key-1");
 });
 
-test("useElementPicker captures selected element, attaches it, and resets on navigation", async () => {
-  let rafCallback: FrameRequestCallback | undefined;
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-    rafCallback = cb;
-    return 1;
-  });
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+test("useElementPicker awaits a single event-driven Promise without rAF polling, attaches element, and resets on navigation", async () => {
+  const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+  let resolvePicker!: (value: unknown) => void;
 
   const webView = createWebViewMock();
-  webView.executeScript = vi.fn(async (code: string) => {
-    if (code === "window.__spiritPickerDone || false") {
-      return true;
-    }
-    if (code === "window.__spiritPickerResult") {
-      return {
-        x: 10,
-        y: 20,
-        width: 100,
-        height: 40,
-        tagName: "BUTTON",
-        outerHTML: "<button>Click</button>",
-      };
-    }
-    return undefined;
-  });
+  webView.executeScript = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        resolvePicker = resolve;
+      }),
+  );
 
   const page = { addAttachment: vi.fn(async () => undefined) };
   const webViewRef = { current: webView };
@@ -99,16 +93,24 @@ test("useElementPicker captures selected element, attaches it, and resets on nav
     await Promise.resolve();
   });
   expect(result.current.isPickerActive).toBe(true);
+  expect(rafSpy).not.toHaveBeenCalled();
+  expect(webView.executeScript).toHaveBeenCalledOnce();
 
   await act(async () => {
-    rafCallback?.(16);
-    await Promise.resolve();
-    await Promise.resolve();
+    resolvePicker({
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 40,
+      tagName: "BUTTON",
+      outerHTML: "<button>Click</button>",
+    });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
   });
 
+  expect(webView.executeScript).toHaveBeenCalledOnce();
   expect(webView.capture).toHaveBeenCalledWith({ x: 10, y: 20, width: 100, height: 40 });
   expect(page.addAttachment).toHaveBeenCalledWith({
     kind: "browserElement",
@@ -125,6 +127,69 @@ test("useElementPicker captures selected element, attaches it, and resets on nav
   expect(result.current.isPickerActive).toBe(true);
 
   rerender({ navigationToken: 1 });
+  expect(result.current.isPickerActive).toBe(false);
+});
+
+test("useElementPicker exits cleanly when guest reports cancellation or script rejects", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  let resolvePicker!: (value: unknown) => void;
+  const webView = createWebViewMock();
+  webView.executeScript = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        resolvePicker = resolve;
+      }),
+  );
+  const page = { addAttachment: vi.fn(async () => undefined) };
+  const webViewRef = { current: webView };
+
+  const { result } = renderHook(() =>
+    useElementPicker({
+      webViewRef,
+      page,
+      showNewTab: false,
+      webViewReady: true,
+      visible: true,
+      pageUrl: "http://127.0.0.1:3000/",
+      navigationToken: 0,
+    }),
+  );
+
+  await act(async () => {
+    result.current.togglePicker();
+    await Promise.resolve();
+  });
+  expect(result.current.isPickerActive).toBe(true);
+
+  await act(async () => {
+    resolvePicker({ cancelled: true });
+    await Promise.resolve();
+  });
+  expect(result.current.isPickerActive).toBe(false);
+  expect(webView.capture).not.toHaveBeenCalled();
+  expect(page.addAttachment).not.toHaveBeenCalled();
+
+  // Guest cleanup resolving to null also exits picker mode.
+  await act(async () => {
+    result.current.togglePicker();
+    await Promise.resolve();
+  });
+  expect(result.current.isPickerActive).toBe(true);
+  await act(async () => {
+    resolvePicker(null);
+    await Promise.resolve();
+  });
+  expect(result.current.isPickerActive).toBe(false);
+
+  // Script rejection (e.g. guest navigation/crash) exits picker mode instead of getting stuck.
+  webView.executeScript = vi.fn(async () => {
+    throw new Error("Execution context destroyed");
+  });
+  await act(async () => {
+    result.current.togglePicker();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
   expect(result.current.isPickerActive).toBe(false);
 });
 
@@ -177,13 +242,12 @@ test("useElementPicker removes late CSS if exited while insertCss is in flight",
   expect(webView.removeCss).toHaveBeenCalledWith("late-css-key");
 });
 
-test("useElementPicker cleans up injected overlay if exited while buildPickerInjectScript is in flight", async () => {
-  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
-  let resolveInject!: () => void;
+test("useElementPicker cleans up injected overlay if exited while buildPickerInjectScript resolves late", async () => {
+  let resolveInject!: (value: unknown) => void;
   const webView = createWebViewMock();
   vi.mocked(webView.executeScript).mockImplementationOnce(
     () =>
-      new Promise<void>((resolve) => {
+      new Promise((resolve) => {
         resolveInject = resolve;
       }),
   );
@@ -216,43 +280,29 @@ test("useElementPicker cleans up injected overlay if exited while buildPickerInj
   expect(scripts).toHaveLength(2);
   expect(scripts[1]?.[0]).not.toBe(scripts[0]?.[0]);
 
-  // When the cancelled inject script resolves late, cleanup script must run again so no overlay leaks.
+  // When a cancelled inject script resolves late with non-null, cleanup runs again so no overlay leaks.
   await act(async () => {
-    resolveInject();
+    resolveInject(true);
     await Promise.resolve();
     await Promise.resolve();
   });
   expect(scripts).toHaveLength(3);
   expect(scripts[2]).toEqual(scripts[1]);
-  expect(webView.insertCss).not.toHaveBeenCalled();
 });
 
 test("useElementPicker does not exit a reopened picker when a cancelled capture resolves late", async () => {
-  let rafCallback: FrameRequestCallback | undefined;
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-    rafCallback = cb;
-    return 1;
-  });
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
-
   let resolveCapture!: (dataUrl: string) => void;
-  let pickerDone = true;
+  let resolveFirstPicker!: (value: unknown) => void;
   const webView = createWebViewMock();
-  webView.executeScript = vi.fn(async (code: string) => {
-    if (code === "window.__spiritPickerDone || false") {
-      return pickerDone;
+  let callIndex = 0;
+  webView.executeScript = vi.fn(async () => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      return new Promise((resolve) => {
+        resolveFirstPicker = resolve;
+      });
     }
-    if (code === "window.__spiritPickerResult") {
-      return {
-        x: 5,
-        y: 5,
-        width: 50,
-        height: 20,
-        tagName: "DIV",
-        outerHTML: "<div>Box</div>",
-      };
-    }
-    return undefined;
+    return new Promise(() => undefined);
   });
   webView.capture = vi.fn(
     () =>
@@ -283,14 +333,19 @@ test("useElementPicker does not exit a reopened picker when a cancelled capture 
   });
 
   await act(async () => {
-    rafCallback?.(16);
-    await Promise.resolve();
+    resolveFirstPicker({
+      x: 5,
+      y: 5,
+      width: 50,
+      height: 20,
+      tagName: "DIV",
+      outerHTML: "<div>Box</div>",
+    });
     await Promise.resolve();
     await Promise.resolve();
   });
   expect(webView.capture).toHaveBeenCalledOnce();
 
-  pickerDone = false;
   await act(async () => {
     result.current.exitPicker();
     await Promise.resolve();
@@ -312,31 +367,14 @@ test("useElementPicker does not exit a reopened picker when a cancelled capture 
 });
 
 test("useElementPicker does not reinject on pageUrl changes and attaches with the latest pageUrl", async () => {
-  let rafCallback: FrameRequestCallback | undefined;
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-    rafCallback = cb;
-    return 1;
-  });
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
-
-  let pickerDone = false;
+  let resolvePicker!: (value: unknown) => void;
   const webView = createWebViewMock();
-  webView.executeScript = vi.fn(async (code: string) => {
-    if (code === "window.__spiritPickerDone || false") {
-      return pickerDone;
-    }
-    if (code === "window.__spiritPickerResult") {
-      return {
-        x: 1,
-        y: 2,
-        width: 30,
-        height: 15,
-        tagName: "SPAN",
-        outerHTML: "<span>Item</span>",
-      };
-    }
-    return undefined;
-  });
+  webView.executeScript = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        resolvePicker = resolve;
+      }),
+  );
 
   const page = { addAttachment: vi.fn(async () => undefined) };
   const webViewRef = { current: webView };
@@ -370,11 +408,15 @@ test("useElementPicker does not reinject on pageUrl changes and attaches with th
   expect(webView.insertCss).toHaveBeenCalledTimes(1);
   expect(webView.removeCss).not.toHaveBeenCalled();
 
-  pickerDone = true;
   await act(async () => {
-    rafCallback?.(16);
-    await Promise.resolve();
-    await Promise.resolve();
+    resolvePicker({
+      x: 1,
+      y: 2,
+      width: 30,
+      height: 15,
+      tagName: "SPAN",
+      outerHTML: "<span>Item</span>",
+    });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();

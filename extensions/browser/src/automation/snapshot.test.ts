@@ -3,7 +3,11 @@ import { test } from "vitest";
 
 import type { CdpAXNode } from "./cdp.js";
 import { parseKeyChord } from "./keys.js";
-import { ElementRefs, renderAccessibilitySnapshot } from "./snapshot.js";
+import {
+  ElementRefs,
+  findInAccessibilitySnapshot,
+  renderAccessibilitySnapshot,
+} from "./snapshot.js";
 
 function node(
   nodeId: string,
@@ -102,6 +106,52 @@ test("scopes a snapshot to one element subtree", () => {
     maxChars: 10_000,
   });
   assert.equal(missing.rootFound, false);
+});
+
+test("findInAccessibilitySnapshot filters directly without registering refs for non-matching nodes", () => {
+  const refs = new ElementRefs();
+  const found = findInAccessibilitySnapshot(tree, {
+    refs,
+    frameId: "main",
+    text: "pay",
+    maxChars: 10_000,
+  });
+  assert.deepEqual(found, {
+    matches: ['- button "Pay" [disabled] [ref=e1]'],
+    truncated: false,
+  });
+  assert.deepEqual(refs.resolve("e1"), { backendNodeId: 14, frameId: "main" });
+  assert.equal(refs.resolve("e2"), undefined);
+
+  const limited = findInAccessibilitySnapshot(tree, {
+    refs: new ElementRefs(),
+    frameId: "main",
+    text: "e",
+    interactive: true,
+    maxChars: 60,
+  });
+  assert.equal(limited.truncated, true);
+  assert.equal(limited.matches.length, 1);
+
+  // Matches already-assigned bare refs without allocating new refs, and never false-matches across
+  // the `[ref=...]` gap.
+  const preRefd = new ElementRefs();
+  renderAccessibilitySnapshot(tree, { refs: preRefd, frameId: "main", maxChars: 10_000 });
+  const bareRef = findInAccessibilitySnapshot(tree, {
+    refs: preRefd,
+    frameId: "main",
+    text: "e4",
+    maxChars: 10_000,
+  });
+  assert.deepEqual(bareRef.matches, ['- button "Pay" [disabled] [ref=e4]']);
+
+  const gapQuery = findInAccessibilitySnapshot(tree, {
+    refs: new ElementRefs(),
+    frameId: "main",
+    text: '[required]: "dev@example.com"',
+    maxChars: 10_000,
+  });
+  assert.deepEqual(gapQuery.matches, []);
 });
 
 test("parses key chords and refuses clipboard shortcuts", () => {
