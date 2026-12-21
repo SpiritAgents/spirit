@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 FORBIDDEN = re.compile(
     "[\u200b-\u200f\u00ad\ufeff\u2060"
@@ -51,11 +52,39 @@ def tracked_files(root):
     return nul_split_paths(raw)
 
 
-def staged_files(root):
+def staged_entries(root):
     raw = subprocess.check_output(
-        ["git", "-C", root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        [
+            "git",
+            "-C",
+            root,
+            "diff",
+            "--cached",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--diff-filter=ACMR",
+            "-z",
+        ],
     )
-    return nul_split_paths(raw)
+    if not raw:
+        return []
+    tokens = raw.split(b"\0")
+    entries = []
+    idx = 0
+    while idx + 1 < len(tokens):
+        meta = tokens[idx]
+        path_bytes = tokens[idx + 1]
+        idx += 2
+        if not meta or not path_bytes:
+            continue
+        fields = meta.split(b" ")
+        if len(fields) < 5:
+            continue
+        # meta format: :<oldmode> <newmode> <oldoid> <newoid> <status>
+        new_oid = fields[3]
+        entries.append((path_bytes.decode("utf-8", "surrogateescape"), new_oid))
+    return entries
 
 
 def format_codepoint(cp):
@@ -63,11 +92,17 @@ def format_codepoint(cp):
 
 
 def scan_bytes(relpath, data):
+    # Every forbidden code point is non-ASCII (>= U+0080), so pure-ASCII buffers
+    # (including pure-ASCII binaries) can never match.
+    if data.isascii():
+        return []
     if b"\x00" in data[:8192]:
         return []
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
+        return []
+    if FORBIDDEN.search(text) is None:
         return []
 
     hits = []
@@ -90,28 +125,110 @@ def scan_file(root, relpath):
     return scan_bytes(relpath, data)
 
 
-def scan_staged(root, relpath):
+def scan_staged_entries(root, entries):
+    if not entries:
+        return []
+    proc = subprocess.Popen(
+        ["git", "-C", root, "cat-file", "--batch"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+
+    stop_writing = threading.Event()
+
+    def write_oids():
+        try:
+            for _, oid in entries:
+                if stop_writing.is_set():
+                    break
+                proc.stdin.write(oid + b"\n")
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+    writer = threading.Thread(target=write_oids, daemon=True)
+    writer.start()
+
+    hits = []
+    failed = False
+    completed = False
     try:
-        data = subprocess.check_output(
-            ["git", "-C", root, "show", ":%s" % relpath],
-        )
-    except subprocess.CalledProcessError as exc:
-        print("%s: failed to read staged blob: %s" % (relpath, exc), file=sys.stderr)
+        for relpath, _ in entries:
+            header = proc.stdout.readline()
+            if not header:
+                print(
+                    "%s: failed to read staged blob: unexpected EOF from git cat-file"
+                    % relpath,
+                    file=sys.stderr,
+                )
+                failed = True
+                break
+            parts = header.rstrip(b"\r\n").split(b" ")
+            if len(parts) < 3 or parts[1] == b"missing":
+                print(
+                    "%s: failed to read staged blob: %s"
+                    % (relpath, header.decode("utf-8", "replace").strip()),
+                    file=sys.stderr,
+                )
+                failed = True
+                break
+            size = int(parts[2])
+            data = proc.stdout.read(size)
+            trailing = proc.stdout.read(1)
+            if len(data) != size or trailing != b"\n":
+                print(
+                    "%s: failed to read staged blob: truncated object stream" % relpath,
+                    file=sys.stderr,
+                )
+                failed = True
+                break
+            hits.extend(scan_bytes(relpath, data))
+        completed = not failed
+    finally:
+        proc.stdout.close()
+        if not completed:
+            stop_writing.set()
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+        writer.join()
+        rc = proc.wait()
+
+    if failed or rc != 0:
+        if not failed:
+            print(
+                "git cat-file --batch failed with exit code %d" % rc,
+                file=sys.stderr,
+            )
         return None
-    return scan_bytes(relpath, data)
+    return hits
 
 
 def main():
     staged = "--staged" in sys.argv[1:]
     root = repo_root()
-    hits = []
-    paths = staged_files(root) if staged else tracked_files(root)
-    scan = scan_staged if staged else scan_file
-    for relpath in paths:
-        found = scan(root, relpath)
-        if found is None:
+    if staged:
+        hits = scan_staged_entries(root, staged_entries(root))
+        if hits is None:
             return 1
-        hits.extend(found)
+    else:
+        hits = []
+        for relpath in tracked_files(root):
+            found = scan_file(root, relpath)
+            if found is None:
+                return 1
+            hits.extend(found)
 
     for path, line_no, col, code in hits:
         print("%s:%d:%d %s" % (path, line_no, col, code), file=sys.stderr)

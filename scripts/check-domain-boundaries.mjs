@@ -243,6 +243,39 @@ function findStronglyConnectedComponents(nodes, adjacency) {
   return cycles;
 }
 
+function createSourceAnalysisCache() {
+  const sources = new Map();
+  const specifiers = new Map();
+  return {
+    readSource(file) {
+      let source = sources.get(file);
+      if (source === undefined) {
+        source = fs.readFileSync(file, "utf8");
+        sources.set(file, source);
+      }
+      return source;
+    },
+    getSpecifiers(file) {
+      let parsed = specifiers.get(file);
+      if (parsed === undefined) {
+        parsed = extractModuleSpecifiers(this.readSource(file));
+        specifiers.set(file, parsed);
+      }
+      return parsed;
+    },
+  };
+}
+
+function hasMoreThanLines(text, minLines) {
+  let count = 0;
+  let index = -1;
+  while ((index = text.indexOf("\n", index + 1)) !== -1) {
+    count += 1;
+    if (count >= minLines) return true;
+  }
+  return false;
+}
+
 /**
  * Detect intra-package static value-import/re-export cycles (SCCs) across workspace packages.
  * Ignores `import type`, `export type`, all-type named specifiers, and dynamic `import(...)`.
@@ -250,6 +283,7 @@ function findStronglyConnectedComponents(nodes, adjacency) {
 export function findIntraPackageCycles(
   rootDir = defaultRoot,
   knownCycles = KNOWN_INTRA_PACKAGE_CYCLES,
+  cache = createSourceAnalysisCache(),
 ) {
   const root = path.resolve(rootDir);
   const allowlistSets = knownCycles.map((group) => new Set(group));
@@ -268,7 +302,7 @@ export function findIntraPackageCycles(
 
     for (const file of files) {
       const deps = new Set();
-      const specifiers = extractModuleSpecifiers(fs.readFileSync(file, "utf8"));
+      const specifiers = cache.getSpecifiers(file);
       for (const entry of specifiers) {
         if (entry.kind === "dynamic-import" || entry.typeOnly) continue;
         const target = resolveLocalModule(file, entry.specifier, pkg.pkgRoot, fileSet);
@@ -299,6 +333,7 @@ export function findIntraPackageCycles(
 
 export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   const root = path.resolve(rootDir);
+  const cache = createSourceAnalysisCache();
   const packages = new Map();
   const errors = [];
 
@@ -402,7 +437,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
       oauthUiReachableFiles.add(uiEntry);
       while (queue.length > 0) {
         const current = queue.pop();
-        const specifiers = extractModuleSpecifiers(fs.readFileSync(current, "utf8"));
+        const specifiers = cache.getSpecifiers(current);
         for (const entry of specifiers) {
           if (entry.typeOnly) continue;
           const target = resolveLocalModule(current, entry.specifier, oauthPkg.pkgRoot, oauthFileSet);
@@ -433,8 +468,8 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
     const domain = directory;
     for (const file of sourceFiles(path.join(pkgRoot, "src"))) {
       const relative = path.relative(root, file).replaceAll(path.sep, "/");
-      const source = fs.readFileSync(file, "utf8");
-      for (const { specifier, typeOnly } of extractModuleSpecifiers(source)) {
+      const isTestFile = /\.test\.[cm]?[jt]sx?$/u.test(file);
+      for (const { specifier, typeOnly } of cache.getSpecifiers(file)) {
         if (
           (collection === "extensions" || collection === "extensions/providers") &&
           (specifier === "@spiritagent/extension-toolkit" ||
@@ -463,10 +498,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
         ) {
           errors.push(`${relative}: ${internalDependency} is not declared in ${name}'s manifest`);
         }
-        if (
-          !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
-          (specifier === name || specifier.startsWith(`${name}/`))
-        ) {
+        if (!isTestFile && (specifier === name || specifier.startsWith(`${name}/`))) {
           errors.push(`${relative}: package self-import ${specifier}; use a direct module path`);
         }
         if (
@@ -481,12 +513,11 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
           !typeOnly &&
           !sessionStoreOwners.has(name) &&
           !relative.startsWith(sessionStoreDirectory) &&
-          !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
+          !isTestFile &&
           importsSessionStore(relative, specifier)
         ) {
           errors.push(`${relative}: only the daemon may use the session store`);
         }
-        const isTestFile = /\.test\.[cm]?[jt]sx?$/u.test(file);
         const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
         if (!isTestFile && extensionUiPathPattern.test(relative)) {
           if (specifier === "@spiritagent/oauth") {
@@ -535,7 +566,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   for (const directory of ["apps/desktop/electron", "apps/desktop/src"]) {
     for (const file of sourceFiles(path.join(root, directory))) {
       const relative = path.relative(root, file).replaceAll(path.sep, "/");
-      for (const { specifier, typeOnly } of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+      for (const { specifier, typeOnly } of cache.getSpecifiers(file)) {
         if (!typeOnly && importsSessionStore(relative, specifier)) {
           errors.push(`${relative}: only the daemon may use the session store`);
         }
@@ -583,9 +614,9 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   const filesBySha256 = new Map();
   for (const relativeDir of DUPLICATE_CHECK_DIRS) {
     for (const file of nonTestTypeScriptFiles(path.join(root, relativeDir))) {
-      const source = fs.readFileSync(file, "utf8");
-      const normalized = source.replaceAll("\r\n", "\n");
-      if (normalized.split("\n").length <= DUPLICATE_MIN_LINES) continue;
+      const source = cache.readSource(file);
+      const normalized = source.includes("\r\n") ? source.replaceAll("\r\n", "\n") : source;
+      if (!hasMoreThanLines(normalized, DUPLICATE_MIN_LINES)) continue;
       const digest = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
       const relative = path.relative(root, file).replaceAll(path.sep, "/");
       const group = filesBySha256.get(digest) ?? [];
@@ -600,7 +631,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
     errors.push(`byte-identical duplicate files (>${DUPLICATE_MIN_LINES} LOC): ${group.join(", ")}`);
   }
 
-  const cycleResult = findIntraPackageCycles(root);
+  const cycleResult = findIntraPackageCycles(root, KNOWN_INTRA_PACKAGE_CYCLES, cache);
   errors.push(...cycleResult.violations);
 
   return {
