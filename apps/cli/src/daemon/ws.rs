@@ -4,7 +4,8 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_FRAME_PAYLOAD: usize = 64 * 1024 * 1024;
@@ -273,15 +274,66 @@ impl WsStream {
 
     /// Performs the HTTP upgrade handshake using buffered reads. `auth_token`, when
     /// set, is sent as `Authorization: Bearer` instead of a query parameter.
+    #[cfg(test)]
     pub(crate) fn connect(
         host: &str,
         port: u16,
         path: &str,
         auth_token: Option<&str>,
     ) -> Result<Self> {
-        let mut stream =
-            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?;
+        Self::connect_inner(host, port, path, auth_token, None)
+    }
+
+    /// Connects with an explicit TCP connect timeout and bounded HTTP upgrade handshake timeout,
+    /// clearing socket timeouts once upgraded so the live session never experiences spurious timeouts.
+    pub(crate) fn connect_with_timeout(
+        host: &str,
+        port: u16,
+        path: &str,
+        auth_token: Option<&str>,
+        connect_timeout: Duration,
+    ) -> Result<Self> {
+        Self::connect_inner(host, port, path, auth_token, Some(connect_timeout))
+    }
+
+    fn connect_inner(
+        host: &str,
+        port: u16,
+        path: &str,
+        auth_token: Option<&str>,
+        connect_timeout: Option<Duration>,
+    ) -> Result<Self> {
+        let mut stream = if let Some(timeout) = connect_timeout {
+            let mut last_err = None;
+            let mut connected = None;
+            for addr in (host, port)
+                .to_socket_addrs()
+                .with_context(|| format!("resolve {host}:{port}"))?
+            {
+                match TcpStream::connect_timeout(&addr, timeout) {
+                    Ok(s) => {
+                        connected = Some(s);
+                        break;
+                    }
+                    Err(err) => last_err = Some(err),
+                }
+            }
+            connected
+                .ok_or_else(|| {
+                    last_err
+                        .map(anyhow::Error::from)
+                        .unwrap_or_else(|| anyhow!("no addresses resolved for {host}:{port}"))
+                })
+                .with_context(|| format!("connect {host}:{port}"))?
+        } else {
+            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?
+        };
         stream.set_nodelay(true).ok();
+        if let Some(timeout) = connect_timeout {
+            let handshake_timeout = timeout.max(Duration::from_secs(2));
+            stream.set_read_timeout(Some(handshake_timeout)).ok();
+            stream.set_write_timeout(Some(handshake_timeout)).ok();
+        }
 
         let sec_key = BASE64.encode(uuid::Uuid::new_v4().as_bytes());
         let auth_header = auth_token
@@ -317,6 +369,11 @@ impl WsStream {
         });
         if accept.as_deref() != Some(expected_accept.as_str()) {
             bail!("ws handshake accept-key mismatch");
+        }
+        if connect_timeout.is_some() {
+            let sock = buffered.get_mut();
+            sock.set_read_timeout(None).ok();
+            sock.set_write_timeout(None).ok();
         }
         Ok(Self {
             reader: WsReader {

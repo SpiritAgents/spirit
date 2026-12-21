@@ -174,11 +174,29 @@ pub(crate) struct DaemonClient {
 }
 
 impl DaemonClient {
+    #[cfg(test)]
     pub(crate) fn connect(host: &str, port: u16, token: &str) -> Result<Self> {
         if !is_loopback_host(host) {
             return Err(anyhow!("daemon host must be loopback: {host}"));
         }
         let ws = WsStream::connect(host, port, "/", Some(token))?;
+        Self::from_ws_stream(ws)
+    }
+
+    pub(crate) fn connect_with_timeout(
+        host: &str,
+        port: u16,
+        token: &str,
+        connect_timeout: Duration,
+    ) -> Result<Self> {
+        if !is_loopback_host(host) {
+            return Err(anyhow!("daemon host must be loopback: {host}"));
+        }
+        let ws = WsStream::connect_with_timeout(host, port, "/", Some(token), connect_timeout)?;
+        Self::from_ws_stream(ws)
+    }
+
+    fn from_ws_stream(ws: WsStream) -> Result<Self> {
         let (mut writer_stream, mut reader) = ws.into_split()?;
 
         let (tx, rx) = mpsc::channel::<Result<Value>>();
@@ -421,6 +439,11 @@ impl DaemonClient {
     /// Returns true once `close()` was called or either background I/O thread has exited.
     pub(crate) fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Returns true when the connection is still open and has no buffered transport error.
+    pub(crate) fn is_healthy(&self) -> bool {
+        !self.is_closed() && self.pending_error.is_none()
     }
 
     /// Blocks for the next server notification, with a timeout so callers can
