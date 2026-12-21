@@ -32,20 +32,6 @@
 
 :root {
   --site-muted: rgb(0 0 0 / 50%);
-  /* Glass Logo: black-alpha glass in light mode (white alpha is invisible on a white background) */
-  --spirit-glass-fill-0: rgba(0, 0, 0, 0.06);
-  --spirit-glass-fill-40: rgba(0, 0, 0, 0.018);
-  --spirit-glass-fill-100: rgba(15, 25, 50, 0.012);
-  --spirit-glass-inner-0: rgba(0, 0, 0, 0.03);
-  --spirit-glass-inner-100: rgba(15, 30, 60, 0.018);
-  --spirit-glass-fresnel-0: rgba(70, 110, 190, 0.24);
-  --spirit-glass-fresnel-25: rgba(200, 110, 110, 0.084);
-  --spirit-glass-fresnel-55: rgba(110, 190, 140, 0.084);
-  --spirit-glass-fresnel-100: rgba(140, 110, 200, 0.18);
-  --spirit-glass-stroke-crisp: rgba(0, 0, 0, 0.27);
-  --spirit-glass-stroke-soft: rgba(0, 0, 0, 0.09);
-  --spirit-glass-shimmer-mid: rgba(0, 0, 0, 0.021);
-  --spirit-glass-shimmer-peak: rgba(0, 0, 0, 0.039);
   --terminal-bg: #ffffff;
   --terminal-fg: #0a0a0a;
   --terminal-cursor: #0a0a0a;
@@ -156,19 +142,6 @@ html.dark,
   /* Web body uses pure white. Desktop / embedded preview use #e4e4e4, which looks washed-out on the web. */
   --foreground: #ffffff;
   --site-muted: rgb(255 255 255 / 50%);
-  --spirit-glass-fill-0: rgba(255, 255, 255, 0.16);
-  --spirit-glass-fill-40: rgba(255, 255, 255, 0.04);
-  --spirit-glass-fill-100: rgba(220, 230, 255, 0.02);
-  --spirit-glass-inner-0: rgba(255, 255, 255, 0.06);
-  --spirit-glass-inner-100: rgba(200, 220, 255, 0.03);
-  --spirit-glass-fresnel-0: rgba(190, 215, 255, 0.35);
-  --spirit-glass-fresnel-25: rgba(255, 200, 200, 0.1);
-  --spirit-glass-fresnel-55: rgba(200, 255, 215, 0.1);
-  --spirit-glass-fresnel-100: rgba(215, 200, 255, 0.25);
-  --spirit-glass-stroke-crisp: rgba(255, 255, 255, 0.65);
-  --spirit-glass-stroke-soft: rgba(255, 255, 255, 0.2);
-  --spirit-glass-shimmer-mid: rgba(255, 255, 255, 0.035);
-  --spirit-glass-shimmer-peak: rgba(255, 255, 255, 0.065);
   --terminal-bg: #0a0a0a;
   --terminal-fg: #fafafa;
   --terminal-cursor: #fafafa;
@@ -371,38 +344,6 @@ html.dark,
       color: var(--muted-foreground);
       -webkit-text-fill-color: unset;
       transform: none;
-    }
-  }
-
-  /* Glass Logo Shimmer: skeleton-style wide soft sweep */
-  @keyframes spirit-glass-shimmer-sweep {
-    0% {
-      transform: translateX(-350px) skewX(-18deg);
-      animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
-    }
-    30% {
-      transform: translateX(350px) skewX(-18deg);
-    }
-    70% {
-      transform: translateX(350px) skewX(-18deg);
-      animation-timing-function: linear;
-    }
-    70.01% {
-      transform: translateX(-350px) skewX(-18deg);
-    }
-    100% {
-      transform: translateX(-350px) skewX(-18deg);
-    }
-  }
-
-  .spirit-glass-shimmer {
-    animation: spirit-glass-shimmer-sweep 4s linear infinite;
-    will-change: transform;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spirit-glass-shimmer {
-      animation: none;
     }
   }
 }
