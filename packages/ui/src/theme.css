@@ -383,24 +383,50 @@ html.spirit-desktop-native.spirit-desktop-translucency
   }
 }
 
-[data-slot="skeleton"] {
+@keyframes spirit-skeleton-sweep {
+  from {
+    transform: translate3d(var(--skeleton-shimmer-from-x, -100%), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--skeleton-shimmer-to-x, 100%), 0, 0);
+  }
+}
+
+@layer components {
+  :where([data-slot="skeleton"]) {
+    position: relative;
+    overflow: hidden;
+  }
+}
+
+[data-slot="skeleton"]::after {
+  content: "";
+  position: absolute;
+  inset-block: -90%;
+  left: 0;
+  width: var(--skeleton-shimmer-band, 55%);
+  pointer-events: none;
   background-image: radial-gradient(
     ellipse 58% 72% at 50% 50%,
     var(--skeleton-shimmer, color-mix(in oklab, white 78%, transparent)) 0%,
     transparent 72%
   );
   background-repeat: no-repeat;
-  background-size: var(--skeleton-shimmer-band, 55%) 280%;
-  background-position: var(--skeleton-shimmer-local-x, -999px) 50%;
+  background-size: 100% 100%;
+  transform: translate3d(var(--skeleton-shimmer-from-x, -9999px), 0, 0);
+  animation: spirit-skeleton-sweep 1.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    var(--skeleton-shimmer-delay, 0s) infinite;
 }
 
-html.spirit-reduce-motion [data-slot="skeleton"] {
-  background-image: none;
+html.spirit-reduce-motion [data-slot="skeleton"]::after {
+  display: none;
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-spirit-reduce-motion="off"]) [data-slot="skeleton"] {
-    background-image: none;
+  html:not([data-spirit-reduce-motion="off"]) [data-slot="skeleton"]::after {
+    display: none;
+    animation: none;
   }
 }
 

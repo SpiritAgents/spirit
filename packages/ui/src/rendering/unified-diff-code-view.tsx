@@ -1,7 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { DiffDisplayLine } from "./diff-display-lines.js";
-import { renderHighlightedCodeLines } from "./spirit-message-code-highlight.js";
+import { renderHighlightedCodeLine } from "./spirit-message-code-highlight.js";
 import { cn } from "../cn.js";
 
 import type { DiffLineHighlightTokens } from "./diff-line-highlight.js";
@@ -86,7 +86,6 @@ const UnifiedDiffLineRow = memo(function UnifiedDiffLineRow({
   isHighlightedTarget,
 }: UnifiedDiffLineRowProps) {
   const gutterLabel = gutter === "unified" ? unifiedGutterLabel(line) : null;
-  const tokenResult = useMemo(() => ({ tokens: [highlighted] }), [highlighted]);
 
   return (
     <div
@@ -101,10 +100,24 @@ const UnifiedDiffLineRow = memo(function UnifiedDiffLineRow({
       {gutter === "unified" ? (
         <span className="unified-diff-gutter">{gutterLabel ?? ""}</span>
       ) : null}
-      <code className="unified-diff-code">{renderHighlightedCodeLines(tokenResult)}</code>
+      <code className="unified-diff-code">{renderHighlightedCodeLine(highlighted)}</code>
     </div>
   );
 });
+
+function hasPrecedingSiblingInsideContainer(
+  element: HTMLElement,
+  scrollContainer: HTMLElement,
+): boolean {
+  let current: HTMLElement | null = element;
+  while (current && current !== scrollContainer) {
+    if (current.previousElementSibling !== null) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
 
 function VirtualizedUnifiedDiffCodeView({
   lines,
@@ -132,33 +145,68 @@ function VirtualizedUnifiedDiffCodeView({
 
     const scrollContainer = findVerticalScrollContainer(rootEl);
     let rafId: number | null = null;
+    let rowHeightMeasured = false;
+    let hasCachedLayoutRects = false;
+    let rootOffsetWithinScrollPx = 0;
+    let cachedViewportHeightPx = FALLBACK_VIEWPORT_HEIGHT_PX;
+    let canUseCachedOffset =
+      scrollContainer !== null && !hasPrecedingSiblingInsideContainer(rootEl, scrollContainer);
 
-    const updateVisibleRange = (): void => {
-      rafId = null;
+    const measureGeometry = (): void => {
       const firstRow = rootEl.querySelector(".unified-diff-line");
       if (firstRow instanceof HTMLElement) {
         const measuredHeight = firstRow.getBoundingClientRect().height || firstRow.offsetHeight;
-        if (measuredHeight > 0 && Math.abs(measuredHeight - rowHeightRef.current) >= 0.5) {
-          rowHeightRef.current = measuredHeight;
-          setRowHeightPx(measuredHeight);
+        if (measuredHeight > 0) {
+          rowHeightMeasured = true;
+          if (Math.abs(measuredHeight - rowHeightRef.current) >= 0.5) {
+            rowHeightRef.current = measuredHeight;
+            setRowHeightPx(measuredHeight);
+          }
         }
+      }
+
+      if (scrollContainer) {
+        canUseCachedOffset = !hasPrecedingSiblingInsideContainer(rootEl, scrollContainer);
+        const rootRect = rootEl.getBoundingClientRect();
+        const scrollRect = scrollContainer.getBoundingClientRect();
+        hasCachedLayoutRects = scrollRect.height > 0 || rootRect.height > 0;
+        rootOffsetWithinScrollPx = hasCachedLayoutRects
+          ? Math.max(0, rootRect.top - scrollRect.top + scrollContainer.scrollTop)
+          : 0;
+        cachedViewportHeightPx =
+          scrollContainer.clientHeight > 0
+            ? scrollContainer.clientHeight
+            : FALLBACK_VIEWPORT_HEIGHT_PX;
+      }
+    };
+
+    const updateVisibleRange = (remeasureGeometry = false): void => {
+      rafId = null;
+      if (remeasureGeometry || !rowHeightMeasured) {
+        measureGeometry();
       }
 
       const rowHeight = rowHeightRef.current;
       let relativeScrollTop = 0;
-      let viewportHeight = FALLBACK_VIEWPORT_HEIGHT_PX;
+      let viewportHeight = cachedViewportHeightPx;
 
       if (scrollContainer) {
-        const rootRect = rootEl.getBoundingClientRect();
-        const scrollRect = scrollContainer.getBoundingClientRect();
-        const hasLayoutRects = scrollRect.height > 0 || rootRect.height > 0;
-        relativeScrollTop = hasLayoutRects
-          ? Math.max(0, scrollRect.top - rootRect.top)
-          : Math.max(0, scrollContainer.scrollTop);
-        viewportHeight =
-          scrollContainer.clientHeight > 0
-            ? scrollContainer.clientHeight
-            : FALLBACK_VIEWPORT_HEIGHT_PX;
+        if (canUseCachedOffset) {
+          relativeScrollTop = hasCachedLayoutRects
+            ? Math.max(0, scrollContainer.scrollTop - rootOffsetWithinScrollPx)
+            : Math.max(0, scrollContainer.scrollTop);
+        } else {
+          const rootRect = rootEl.getBoundingClientRect();
+          const scrollRect = scrollContainer.getBoundingClientRect();
+          const hasLiveRects = scrollRect.height > 0 || rootRect.height > 0;
+          relativeScrollTop = hasLiveRects
+            ? Math.max(0, scrollRect.top - rootRect.top)
+            : Math.max(0, scrollContainer.scrollTop);
+        }
+        if (scrollContainer.clientHeight > 0) {
+          viewportHeight = scrollContainer.clientHeight;
+          cachedViewportHeightPx = viewportHeight;
+        }
       }
 
       const firstVisible = Math.floor(relativeScrollTop / rowHeight);
@@ -176,22 +224,36 @@ function VirtualizedUnifiedDiffCodeView({
       );
     };
 
-    updateVisibleRangeRef.current = updateVisibleRange;
+    updateVisibleRangeRef.current = () => updateVisibleRange(false);
 
-    const scheduleUpdate = (): void => {
+    let pendingRemeasure = false;
+    const scheduleUpdate = (remeasure = false): void => {
+      if (remeasure) {
+        pendingRemeasure = true;
+      }
       if (rafId !== null) {
         return;
       }
-      rafId = requestAnimationFrame(updateVisibleRange);
+      rafId = requestAnimationFrame(() => {
+        const shouldRemeasure = pendingRemeasure;
+        pendingRemeasure = false;
+        updateVisibleRange(shouldRemeasure);
+      });
     };
 
-    updateVisibleRange();
+    const onScroll = (): void => scheduleUpdate(false);
+    const onResize = (): void => scheduleUpdate(true);
 
-    scrollContainer?.addEventListener("scroll", scheduleUpdate, { passive: true });
+    updateVisibleRange(true);
+
+    scrollContainer?.addEventListener("scroll", onScroll, { passive: true });
     let resizeObserver: ResizeObserver | null = null;
     if (scrollContainer && typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(scheduleUpdate);
+      resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(scrollContainer);
+      if (rootEl.parentElement && rootEl.parentElement !== scrollContainer) {
+        resizeObserver.observe(rootEl.parentElement);
+      }
     }
 
     return () => {
@@ -199,7 +261,7 @@ function VirtualizedUnifiedDiffCodeView({
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
-      scrollContainer?.removeEventListener("scroll", scheduleUpdate);
+      scrollContainer?.removeEventListener("scroll", onScroll);
       resizeObserver?.disconnect();
     };
   }, []);

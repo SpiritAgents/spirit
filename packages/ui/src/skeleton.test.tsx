@@ -23,13 +23,17 @@ it("keeps the skeleton sweep registered across ref changes and stops it on unmou
   expect(vi.getTimerCount()).toBe(1);
   vi.advanceTimersToNextFrame();
   expect(element.style.getPropertyValue("--skeleton-shimmer-band")).not.toBe("");
+  expect(element.style.getPropertyValue("--skeleton-shimmer-from-x")).not.toBe("");
+  expect(element.style.getPropertyValue("--skeleton-shimmer-to-x")).not.toBe("");
+  expect(vi.getTimerCount()).toBe(0);
 
   show(callbackRef);
   expect(objectRef.current).toBeNull();
   expect(callbackRef).toHaveBeenLastCalledWith(element);
-  expect(vi.getTimerCount()).toBe(1);
+  expect(element.style.getPropertyValue("--skeleton-shimmer-band")).not.toBe("");
 
   unmount();
   expect(callbackRef).toHaveBeenLastCalledWith(null);
+  expect(element.style.getPropertyValue("--skeleton-shimmer-band")).toBe("");
   expect(vi.getTimerCount()).toBe(0);
 });

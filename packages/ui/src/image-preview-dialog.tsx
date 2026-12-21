@@ -73,7 +73,10 @@ function computeImagePreviewCssSize(
   return { width: cssW, height: cssH };
 }
 
-export function useImagePreviewAspectRatio(src: string | null): CSSProperties | undefined {
+export function useImagePreviewAspectRatio(
+  src: string | null,
+  active = true,
+): CSSProperties | undefined {
   const [previewResult, setPreviewResult] = useState<{
     src: string | null;
     size: { width: number; height: number } | null;
@@ -82,46 +85,64 @@ export function useImagePreviewAspectRatio(src: string | null): CSSProperties | 
 
   useEffect(() => {
     let cancelled = false;
-    if (!src) {
+    if (!active || !src) {
       return () => {
         cancelled = true;
       };
     }
 
-    const image = new Image();
-    image.onload = () => {
-      if (!cancelled && image.naturalWidth > 0 && image.naturalHeight > 0) {
-        setPreviewResult({
-          src,
-          size: computeImagePreviewCssSize(image.naturalWidth, image.naturalHeight),
-        });
+    let resizeRafId: number | null = null;
+    const commitSize = () => {
+      if (cancelled || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+        return;
       }
+      const nextSize = computeImagePreviewCssSize(image.naturalWidth, image.naturalHeight);
+      setPreviewResult((prev) =>
+        prev.src === src &&
+        prev.size?.width === nextSize.width &&
+        prev.size?.height === nextSize.height
+          ? prev
+          : { src, size: nextSize },
+      );
     };
+
+    const image = new Image();
+    image.onload = commitSize;
     image.onerror = () => {
       if (!cancelled) {
-        setPreviewResult({ src, size: null });
+        setPreviewResult((prev) =>
+          prev.src === src && prev.size === null ? prev : { src, size: null },
+        );
       }
     };
     image.src = src;
 
     const onViewportChange = () => {
-      if (cancelled || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+      if (
+        cancelled ||
+        image.naturalWidth <= 0 ||
+        image.naturalHeight <= 0 ||
+        resizeRafId !== null
+      ) {
         return;
       }
-      setPreviewResult({
-        src,
-        size: computeImagePreviewCssSize(image.naturalWidth, image.naturalHeight),
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = null;
+        commitSize();
       });
     };
-    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("resize", onViewportChange, { passive: true });
 
     return () => {
       cancelled = true;
+      if (resizeRafId !== null) {
+        window.cancelAnimationFrame(resizeRafId);
+      }
       image.onload = null;
       image.onerror = null;
       window.removeEventListener("resize", onViewportChange);
     };
-  }, [src]);
+  }, [active, src]);
 
   return previewSize
     ? {
@@ -156,16 +177,10 @@ export function ImagePreviewDialog({
   onSave,
   saving = false,
 }: ImagePreviewDialogProps) {
-  const viewerFrameStyle = useImagePreviewAspectRatio(src);
-  const [copied, setCopied] = useState(false);
-  const [copiedScope, setCopiedScope] = useState<{ src: string | null; open: boolean }>({
-    src,
-    open,
-  });
-  if (copiedScope.src !== src || copiedScope.open !== open) {
-    setCopiedScope({ src, open });
-    setCopied(false);
-  }
+  const viewerFrameStyle = useImagePreviewAspectRatio(src, open);
+  const copiedScopeKey = `${open ? 1 : 0}:${src ?? ""}`;
+  const [copiedForKey, setCopiedForKey] = useState<string | null>(null);
+  const copied = copiedForKey === copiedScopeKey;
   const copyResetTimerRef = useRef<number | null>(null);
   const copyRequestIdRef = useRef(0);
 
@@ -192,16 +207,17 @@ export function ImagePreviewDialog({
       return;
     }
     const requestId = ++copyRequestIdRef.current;
+    const scopeKey = copiedScopeKey;
     clearCopyResetTimer();
     void copyImageToClipboard(src)
       .then(() => {
         if (copyRequestIdRef.current !== requestId) {
           return;
         }
-        setCopied(true);
+        setCopiedForKey(scopeKey);
         copyResetTimerRef.current = window.setTimeout(() => {
           copyResetTimerRef.current = null;
-          setCopied(false);
+          setCopiedForKey(null);
         }, 1500);
       })
       .catch((error: unknown) => {

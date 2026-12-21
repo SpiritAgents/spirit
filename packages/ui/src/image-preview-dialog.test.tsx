@@ -91,3 +91,74 @@ describe("copyImageToClipboard", () => {
     },
   );
 });
+
+it("skips duplicate Image decoding and window resize listeners while ImagePreviewDialog is closed", () => {
+  let imageLoads = 0;
+  let resizeAdds = 0;
+  let resizeRemoves = 0;
+  const OriginalImage = globalThis.Image;
+  const origAdd = window.addEventListener.bind(window);
+  const origRemove = window.removeEventListener.bind(window);
+  globalThis.Image = class MockImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    naturalWidth = 640;
+    naturalHeight = 480;
+    set src(_value: string) {
+      imageLoads += 1;
+    }
+  } as unknown as typeof Image;
+  const addSpy = vi.spyOn(window, "addEventListener").mockImplementation((type, listener, opts) => {
+    if (type === "resize") {
+      resizeAdds += 1;
+    }
+    return origAdd(type, listener as EventListenerOrEventListenerObject, opts);
+  });
+  const removeSpy = vi
+    .spyOn(window, "removeEventListener")
+    .mockImplementation((type, listener, opts) => {
+      if (type === "resize") {
+        resizeRemoves += 1;
+      }
+      return origRemove(type, listener as EventListenerOrEventListenerObject, opts);
+    });
+
+  try {
+    render(
+      <ImagePreviewDialog
+        open={false}
+        onOpenChange={() => {}}
+        src="data:image/png;base64,AAA="
+        closeLabel="Close"
+      />,
+    );
+    expect(imageLoads).toBe(0);
+    expect(resizeAdds).toBe(0);
+
+    render(
+      <ImagePreviewDialog
+        open
+        onOpenChange={() => {}}
+        src="data:image/png;base64,AAA="
+        closeLabel="Close"
+      />,
+    );
+    expect(imageLoads).toBe(1);
+    expect(resizeAdds).toBe(1);
+
+    render(
+      <ImagePreviewDialog
+        open={false}
+        onOpenChange={() => {}}
+        src="data:image/png;base64,AAA="
+        closeLabel="Close"
+      />,
+    );
+    expect(resizeRemoves).toBe(1);
+  } finally {
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+    globalThis.Image = OriginalImage;
+    unmount();
+  }
+});

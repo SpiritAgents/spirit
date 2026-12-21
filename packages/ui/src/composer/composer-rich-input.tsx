@@ -29,7 +29,6 @@ import { ComposerCommandsPlugin } from "./lexical/plugins/composer-commands-plug
 import { ComposerNoInlineFormatPlugin } from "./lexical/plugins/composer-no-inline-format-plugin.js";
 import { ComposerOnChangePlugin } from "./lexical/plugins/composer-on-change-plugin.js";
 import { ComposerSegmentsHydratePlugin } from "./lexical/plugins/composer-segments-hydrate-plugin.js";
-import { SlashSelectionPlugin } from "./lexical/plugins/slash-selection-plugin.js";
 import { useComposerKeyDownCommand } from "./use-composer-keydown-command.js";
 import {
   useComposerRichInputHandle,
@@ -167,7 +166,8 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       isComposingRef.current = false;
       setIsComposing(false);
       sync.handleEditorChange(editor);
-    }, [editor, sync.handleEditorChange]);
+      sync.reportSelectionChange();
+    }, [editor, sync.handleEditorChange, sync.reportSelectionChange]);
 
     const uiDir = useDirection();
     const isEmpty =
@@ -249,7 +249,9 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
         <ComposerNoInlineFormatPlugin />
         <ComposerOnChangePlugin
           skipEditorSyncRef={skipEditorSyncRef}
+          isComposingRef={isComposingRef}
           onEditorChange={sync.handleEditorChange}
+          reportSelectionChange={onSelectionChange ? sync.reportSelectionChange : undefined}
         />
         <ComposerSegmentsHydratePlugin
           editorRef={editorRef}
@@ -262,16 +264,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
           segmentsRef={sync.segmentsRef}
           commitSegments={sync.commitSegments}
         />
-        <ComposerClipboardPlugin
-          segmentsRef={sync.segmentsRef}
-          commitSegments={sync.commitSegments}
-          onPaste={onPaste}
-        />
-        <SlashSelectionPlugin
-          contentEditableRef={contentEditableRef}
-          reportSelectionChange={sync.reportSelectionChange}
-          enabled={Boolean(onSelectionChange)}
-        />
+        <ComposerClipboardPlugin onPaste={onPaste} />
       </div>
     );
   },

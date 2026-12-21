@@ -57,25 +57,28 @@ export function resolveAdaptivePillMultiline(input: {
   return false;
 }
 
-export function measureComposerEditorLineMetrics(
-  editorEl: HTMLElement | null,
-): AdaptivePillDomMetrics {
-  if (!editorEl) {
-    return { editorMultiline: false, singleLineContentWidthPx: null };
-  }
-
-  const editorRect = editorEl.getBoundingClientRect();
-  if (editorRect.width <= 0) {
-    return { editorMultiline: false, singleLineContentWidthPx: null };
-  }
-
+export function measureComposerEditorLineHeightPx(editorEl: HTMLElement): number {
   const computed = getComputedStyle(editorEl);
   const parsedFontSize = parseFloat(computed.fontSize);
   const fontSize = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 14;
   const parsedLineHeight = parseFloat(computed.lineHeight);
-  const lineHeight =
-    Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : fontSize * 1.625;
-  const multilineHeightThreshold = lineHeight * ADAPTIVE_PILL_MULTILINE_HEIGHT_RATIO;
+  return Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+    ? parsedLineHeight
+    : fontSize * 1.625;
+}
+
+export function measureComposerEditorLineMetrics(
+  editorEl: HTMLElement | null,
+  options?: {
+    /** Skip Range width measurement when staying in single-line mode where available-width hysteresis is unused. */
+    measureSingleLineWidth?: boolean;
+    /** Pre-measured computed line-height (px) to avoid per-keystroke getComputedStyle calls. */
+    cachedLineHeightPx?: number | null;
+  },
+): AdaptivePillDomMetrics {
+  if (!editorEl) {
+    return { editorMultiline: false, singleLineContentWidthPx: null };
+  }
 
   if (editorEl.children.length > 1) {
     return { editorMultiline: true, singleLineContentWidthPx: null };
@@ -92,6 +95,17 @@ export function measureComposerEditorLineMetrics(
     return { editorMultiline: true, singleLineContentWidthPx: null };
   }
 
+  const editorRect = editorEl.getBoundingClientRect();
+  if (editorRect.width <= 0) {
+    return { editorMultiline: false, singleLineContentWidthPx: null };
+  }
+
+  const lineHeight =
+    options?.cachedLineHeightPx != null && options.cachedLineHeightPx > 0
+      ? options.cachedLineHeightPx
+      : measureComposerEditorLineHeightPx(editorEl);
+  const multilineHeightThreshold = lineHeight * ADAPTIVE_PILL_MULTILINE_HEIGHT_RATIO;
+
   const paragraphRect = paragraph.getBoundingClientRect();
   if (paragraphRect.height > multilineHeightThreshold) {
     return { editorMultiline: true, singleLineContentWidthPx: null };
@@ -99,6 +113,10 @@ export function measureComposerEditorLineMetrics(
 
   if (editorEl.scrollWidth > editorEl.clientWidth + 1) {
     return { editorMultiline: true, singleLineContentWidthPx: null };
+  }
+
+  if (options?.measureSingleLineWidth === false) {
+    return { editorMultiline: false, singleLineContentWidthPx: null };
   }
 
   const range = document.createRange();

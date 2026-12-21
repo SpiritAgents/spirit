@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 
 import {
   ModelPickerInspectorPanel,
@@ -37,8 +36,12 @@ import { isMacNavigatorPlatform, modSlashShortcutKbdKeys } from "../platform.js"
 import {
   buildModelCatalogDetailMap,
   buildModelCatalogDisplayTitleMap,
+  buildModelCatalogEntryIndex,
+  findModelCatalogEntryDirect,
+  modelCatalogDisplayTitle,
   modelCatalogScopeEntryKey,
   modelDisplayTitleFromMap,
+  modelHasCatalogDetail,
 } from "./model-catalog-detail.js";
 import { ModelPickerLabelsProvider, useModelPickerLabels } from "./labels.js";
 import { ModelPickerRuntimeProvider, useModelPickerRuntime } from "./runtime.js";
@@ -77,8 +80,8 @@ function modelPickerItemRef(model: ModelPickerItem): ModelRef {
 
 function resolveModelPickerDetailTooltipWidthClass(
   activeItem: unknown,
-  models: readonly ModelPickerItem[],
-  catalogDetailByModelName: Map<string, ModelCatalogEntry>,
+  modelsByRefKey: ReadonlyMap<string, ModelPickerItem>,
+  catalogDetailByModelName: ReadonlyMap<string, ModelCatalogEntry>,
   activeModelRef: ModelRef,
   activeEffort: ModelEffortSelection | undefined,
 ): string {
@@ -87,9 +90,7 @@ function resolveModelPickerDetailTooltipWidthClass(
     return "w-max";
   }
   const model = applyActiveEffortOverride(
-    models.find((entry) =>
-      modelRefsEqual(modelPickerItemRef(entry), modelPickerItemRef(hoveredModel)),
-    ) ?? hoveredModel,
+    modelsByRefKey.get(modelRefKey(modelPickerItemRef(hoveredModel))) ?? hoveredModel,
     activeModelRef,
     activeEffort,
   );
@@ -158,6 +159,50 @@ const ModelPickerRow = memo(function ModelPickerRow({
   );
 });
 
+const ModelPickerGroupSection = memo(function ModelPickerGroupSection({
+  providerId,
+  label,
+  items,
+  displayTitleByModelName,
+  catalogDetailByModelName,
+  activeProfileRef,
+  activeModelRef,
+  activeEffort,
+  onSelectModel,
+}: {
+  providerId: string;
+  label: string;
+  items: readonly ModelPickerItem[];
+  displayTitleByModelName: ReadonlyMap<string, string>;
+  catalogDetailByModelName: ReadonlyMap<string, ModelCatalogEntry>;
+  activeProfileRef: ModelRef | undefined;
+  activeModelRef: ModelRef;
+  activeEffort?: ModelEffortSelection;
+  onSelectModel: (ref: ModelRef) => void;
+}) {
+  return (
+    <div className="mb-2 last:mb-0">
+      <div className={DESKTOP_OVERLAY_LIST_GROUP_LABEL}>{label}</div>
+      {items.map((model) => {
+        const displayTitle = modelDisplayTitleFromMap(model, displayTitleByModelName);
+        const modelRef = modelPickerItemRef(model);
+        const catalogEntry = catalogDetailByModelName.get(modelCatalogScopeEntryKey(model));
+        const effectiveModel = applyActiveEffortOverride(model, activeModelRef, activeEffort);
+        return (
+          <ModelPickerRow
+            key={`${providerId}:${modelRefKey(modelRef)}`}
+            model={effectiveModel}
+            displayTitle={displayTitle}
+            isActive={modelRefsEqual(activeProfileRef, modelRef)}
+            outOfRange={hasOutOfRangeKnobSelection(effectiveModel, catalogEntry)}
+            onSelectModel={onSelectModel}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
 /** Optional global-shortcut wiring (Desktop's Cmd+/ focus bridge); absent = no registration. */
 export type ModelPickerShortcutTarget = {
   register(handlers: { open(): void; getRoot(): HTMLElement | null }): string;
@@ -218,7 +263,200 @@ function applyActiveEffortOverride(
   };
 }
 
-export function ModelPickerMenu({
+/**
+ * Mounted inside FilteredOverlayMenu's Radix DropdownMenuContent portal so closed pickers
+ * pay zero catalog-indexing or DOM cost while Radix Presence keeps the list populated
+ * throughout the 100ms close exit animation.
+ */
+const ModelPickerMenuListContent = memo(function ModelPickerMenuListContent({
+  models,
+  catalogHints,
+  providers,
+  providerCatalog,
+  activeModelProfile,
+  activeModelRef,
+  activeEffort,
+  lastInputTokens,
+  modelFilter,
+  detailTooltipSide,
+  menuContentClassName,
+  onSelectModel,
+  onModelEffortSelect,
+  onModelModeSelect,
+  onModelThinkingEnabledSelect,
+  onModelServiceTierSelect,
+}: {
+  models: readonly ModelPickerModelProfile[];
+  catalogHints?: readonly ModelCatalogHint[];
+  providers?: readonly ProviderEntryMeta[];
+  providerCatalog?: readonly ProviderPickerCatalogRow[];
+  activeModelProfile: ModelPickerModelProfile | undefined;
+  activeModelRef: ModelRef;
+  activeEffort?: ModelEffortSelection;
+  lastInputTokens?: number;
+  modelFilter: string;
+  detailTooltipSide: "left" | "right";
+  menuContentClassName?: string;
+  onSelectModel: (ref: ModelRef) => void;
+  onModelEffortSelect?: (ref: ModelRef, effort: ModelEffortSelection) => void;
+  onModelModeSelect?: (ref: ModelRef, mode: string | undefined) => void;
+  onModelThinkingEnabledSelect?: (
+    ref: ModelRef,
+    enabled: boolean | undefined,
+  ) => void | Promise<boolean>;
+  onModelServiceTierSelect?: (
+    ref: ModelRef,
+    serviceTier: ModelServiceTier | undefined,
+  ) => void | Promise<boolean>;
+}) {
+  const labels = useModelPickerLabels();
+  const runtime = useModelPickerRuntime();
+
+  const catalogEntryIndex = useMemo(
+    () => buildModelCatalogEntryIndex(catalogHints),
+    [catalogHints],
+  );
+  const displayTitleByModelName = useMemo(
+    () => buildModelCatalogDisplayTitleMap(runtime, models, catalogHints, catalogEntryIndex),
+    [catalogEntryIndex, catalogHints, models, runtime],
+  );
+  const catalogDetailByModelName = useMemo(
+    () => buildModelCatalogDetailMap(models, catalogHints, catalogEntryIndex),
+    [catalogEntryIndex, catalogHints, models],
+  );
+  const modelGroups = useMemo(
+    () => groupModelsForPicker(models, displayTitleByModelName, providers, providerCatalog),
+    [displayTitleByModelName, models, providers, providerCatalog],
+  );
+  const { modelsByRefKey, providerLabelByProviderId, searchHaystackByRefKey } = useMemo(() => {
+    const byRef = new Map<string, ModelPickerItem>();
+    const haystack = new Map<string, { titleLower: string; nameLower: string }>();
+    for (const model of models) {
+      const key = modelRefKey(modelPickerItemRef(model));
+      byRef.set(key, model);
+      haystack.set(key, {
+        titleLower: modelDisplayTitleFromMap(model, displayTitleByModelName).toLowerCase(),
+        nameLower: model.name.toLowerCase(),
+      });
+    }
+    const providerLabels = new Map<string, string>();
+    for (const group of modelGroups) {
+      providerLabels.set(group.providerId, group.label);
+    }
+    return {
+      modelsByRefKey: byRef,
+      providerLabelByProviderId: providerLabels,
+      searchHaystackByRefKey: haystack,
+    };
+  }, [displayTitleByModelName, modelGroups, models]);
+
+  const filteredModelGroups = useMemo(() => {
+    const query = modelFilter.trim().toLowerCase();
+    if (!query) {
+      return modelGroups;
+    }
+    return modelGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((model) => {
+          const entry = searchHaystackByRefKey.get(modelRefKey(modelPickerItemRef(model)));
+          if (entry) {
+            return entry.titleLower.includes(query) || entry.nameLower.includes(query);
+          }
+          const title = modelDisplayTitleFromMap(model, displayTitleByModelName).toLowerCase();
+          return title.includes(query) || model.name.toLowerCase().includes(query);
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [displayTitleByModelName, modelFilter, modelGroups, searchHaystackByRefKey]);
+
+  const activeProfileRef = activeModelProfile ? modelPickerItemRef(activeModelProfile) : undefined;
+
+  return (
+    <>
+      {filteredModelGroups.length === 0 ? (
+        <p className="px-2 py-4 text-center text-xs text-muted-foreground">{labels.noMatches}</p>
+      ) : null}
+      <Tooltip<ModelPickerItem>
+        getItemId={(model) => modelRefKey(modelPickerItemRef(model))}
+        delayDuration={0}
+      >
+        <Tooltip.Zone>
+          {filteredModelGroups.length === 0
+            ? null
+            : filteredModelGroups.map((group) => (
+                <ModelPickerGroupSection
+                  key={group.providerId}
+                  providerId={group.providerId}
+                  label={group.label}
+                  items={group.items}
+                  displayTitleByModelName={displayTitleByModelName}
+                  catalogDetailByModelName={catalogDetailByModelName}
+                  activeProfileRef={activeProfileRef}
+                  activeModelRef={activeModelRef}
+                  activeEffort={activeEffort}
+                  onSelectModel={onSelectModel}
+                />
+              ))}
+        </Tooltip.Zone>
+        <TooltipContent
+          appearance="detail"
+          side={detailTooltipSide}
+          align="start"
+          sideOffset={8}
+          collisionPadding={16}
+          className={cn("z-[200] max-w-[min(20rem,calc(100vw-2rem))] p-3", menuContentClassName)}
+          resolveClassName={(activeItem) =>
+            resolveModelPickerDetailTooltipWidthClass(
+              activeItem,
+              modelsByRefKey,
+              catalogDetailByModelName,
+              activeModelRef,
+              activeEffort,
+            )
+          }
+        >
+          {(activeItem) => {
+            const hoveredModel = activeItem as ModelPickerItem | null;
+            if (!hoveredModel) {
+              return null;
+            }
+            const model = applyActiveEffortOverride(
+              modelsByRefKey.get(modelRefKey(modelPickerItemRef(hoveredModel))) ?? hoveredModel,
+              activeModelRef,
+              activeEffort,
+            );
+            const providerLabel =
+              providerLabelByProviderId.get(model.providerId) ?? model.providerId;
+            const catalogEntry = catalogDetailByModelName.get(modelCatalogScopeEntryKey(model));
+
+            // The shared tooltip host renders outside this picker's provider subtree.
+            return (
+              <ModelPickerRuntimeProvider value={runtime}>
+                <ModelPickerLabelsProvider value={labels}>
+                  <ModelPickerInspectorPanel
+                    model={model}
+                    catalogEntry={catalogEntry}
+                    lastInputTokens={lastInputTokens}
+                    providerLabel={providerLabel}
+                    onEffortChange={(modelRef, effort) => {
+                      onModelEffortSelect?.(modelRef, effort);
+                    }}
+                    {...(onModelModeSelect ? { onModeChange: onModelModeSelect } : {})}
+                    onThinkingEnabledChange={onModelThinkingEnabledSelect}
+                    onServiceTierChange={onModelServiceTierSelect}
+                  />
+                </ModelPickerLabelsProvider>
+              </ModelPickerRuntimeProvider>
+            );
+          }}
+        </TooltipContent>
+      </Tooltip>
+    </>
+  );
+});
+
+export const ModelPickerMenu = memo(function ModelPickerMenu({
   models,
   modelsLoaded = true,
   catalogHints,
@@ -261,55 +499,30 @@ export function ModelPickerMenu({
     [isControlled, onOpenChange],
   );
 
-  const activeModelProfile = models.find((model) =>
-    modelRefsEqual(modelPickerItemRef(model), activeModelRef),
+  const activeModelProfile = useMemo(
+    () => models.find((model) => modelRefsEqual(modelPickerItemRef(model), activeModelRef)),
+    [activeModelRef, models],
   );
-  const displayTitleByModelName = useMemo(
-    () => buildModelCatalogDisplayTitleMap(runtime, models, catalogHints),
-    [catalogHints, models, runtime],
-  );
-  const catalogDetailByModelName = useMemo(
-    () => buildModelCatalogDetailMap(models, catalogHints),
-    [catalogHints, models],
-  );
-  const modelGroups = useMemo(
-    () => groupModelsForPicker(models, displayTitleByModelName, providers, providerCatalog),
-    [displayTitleByModelName, models, providers, providerCatalog],
-  );
-  const filteredModelGroups = useMemo(() => {
-    const query = modelFilter.trim().toLowerCase();
-    if (!query) {
-      return modelGroups;
-    }
-    return modelGroups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((model) => {
-          const title = modelDisplayTitleFromMap(model, displayTitleByModelName).toLowerCase();
-          return title.includes(query) || model.name.toLowerCase().includes(query);
-        }),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [displayTitleByModelName, modelFilter, modelGroups]);
 
   const dir = useDirection();
   const detailTooltipSide = dir === "rtl" ? "left" : "right";
+  const modelFilterRef = useRef(modelFilter);
+  useLayoutEffect(() => {
+    modelFilterRef.current = modelFilter;
+  }, [modelFilter]);
+
   const handleModelFilterChange = useCallback(
     (next: string) => {
-      if (next !== modelFilter) {
-        flushSync(() => {
-          tooltipActions?.dismissActiveItem();
-        });
+      if (next !== modelFilterRef.current) {
+        tooltipActions?.dismissIfOpen();
       }
       setModelFilter(next);
     },
-    [modelFilter, tooltipActions],
+    [tooltipActions],
   );
 
   const dismissOpenListTooltip = useCallback(() => {
-    flushSync(() => {
-      tooltipActions?.dismissActiveItem();
-    });
+    tooltipActions?.dismissIfOpen();
   }, [tooltipActions]);
 
   const handleSelectModel = useCallback(
@@ -349,6 +562,27 @@ export function ModelPickerMenu({
     }
   }, [shortcutTarget]);
 
+  const activeDirectCatalogEntry = useMemo(
+    () =>
+      activeModelProfile
+        ? findModelCatalogEntryDirect(activeModelProfile, catalogHints)
+        : undefined,
+    [activeModelProfile, catalogHints],
+  );
+
+  const activeCatalogEntry = useMemo(
+    () => (modelHasCatalogDetail(activeDirectCatalogEntry) ? activeDirectCatalogEntry : undefined),
+    [activeDirectCatalogEntry],
+  );
+
+  const activeDisplayTitle = useMemo(
+    () =>
+      activeModelProfile
+        ? modelCatalogDisplayTitle(runtime, activeModelProfile, activeDirectCatalogEntry)
+        : undefined,
+    [activeDirectCatalogEntry, activeModelProfile, runtime],
+  );
+
   const activeModelUnavailable =
     modelsLoaded &&
     Boolean(activeModelRef.providerId.trim() && activeModelRef.name.trim()) &&
@@ -378,9 +612,6 @@ export function ModelPickerMenu({
     );
   }
 
-  const activeCatalogEntry = activeModelProfile
-    ? catalogDetailByModelName.get(modelCatalogScopeEntryKey(activeModelProfile))
-    : undefined;
   const effectiveActiveModelProfile = activeModelProfile
     ? applyActiveEffortOverride(activeModelProfile, activeModelRef, activeEffort)
     : undefined;
@@ -446,10 +677,7 @@ export function ModelPickerMenu({
                   ) : null}
                   {effectiveActiveModelProfile ? (
                     <ModelPickerTriggerLabel
-                      name={modelDisplayTitleFromMap(
-                        effectiveActiveModelProfile,
-                        displayTitleByModelName,
-                      )}
+                      name={activeDisplayTitle ?? effectiveActiveModelProfile.name}
                       effort={activeEffort ?? selectedModelEffort(effectiveActiveModelProfile)}
                       model={effectiveActiveModelProfile}
                       lastInputTokens={lastInputTokens}
@@ -482,110 +710,28 @@ export function ModelPickerMenu({
           </Tooltip>
         }
       >
-        {filteredModelGroups.length === 0 ? (
-          <p className="px-2 py-4 text-center text-xs text-muted-foreground">{labels.noMatches}</p>
-        ) : null}
-        <Tooltip<ModelPickerItem>
-          getItemId={(model) => modelRefKey(modelPickerItemRef(model))}
-          delayDuration={0}
-        >
-          <Tooltip.Zone>
-            {filteredModelGroups.length === 0
-              ? null
-              : filteredModelGroups.map((group) => (
-                  <div key={group.providerId} className="mb-2 last:mb-0">
-                    <div className={DESKTOP_OVERLAY_LIST_GROUP_LABEL}>{group.label}</div>
-                    {group.items.map((model) => {
-                      const displayTitle = modelDisplayTitleFromMap(model, displayTitleByModelName);
-                      const modelRef = modelPickerItemRef(model);
-                      const catalogEntry = catalogDetailByModelName.get(
-                        modelCatalogScopeEntryKey(model),
-                      );
-                      const effectiveModel = applyActiveEffortOverride(
-                        model,
-                        activeModelRef,
-                        activeEffort,
-                      );
-                      return (
-                        <ModelPickerRow
-                          key={`${group.providerId}:${modelRefKey(modelRef)}`}
-                          model={effectiveModel}
-                          displayTitle={displayTitle}
-                          isActive={modelRefsEqual(
-                            activeModelProfile ? modelPickerItemRef(activeModelProfile) : undefined,
-                            modelRef,
-                          )}
-                          outOfRange={hasOutOfRangeKnobSelection(effectiveModel, catalogEntry)}
-                          onSelectModel={handleSelectModel}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-          </Tooltip.Zone>
-          <TooltipContent
-            appearance="detail"
-            side={detailTooltipSide}
-            align="start"
-            sideOffset={8}
-            collisionPadding={16}
-            className={cn("z-[200] max-w-[min(20rem,calc(100vw-2rem))] p-3", menuContentClassName)}
-            resolveClassName={(activeItem) =>
-              resolveModelPickerDetailTooltipWidthClass(
-                activeItem,
-                models,
-                catalogDetailByModelName,
-                activeModelRef,
-                activeEffort,
-              )
-            }
-          >
-            {(activeItem) => {
-              const hoveredModel = activeItem as ModelPickerItem | null;
-              if (!hoveredModel) {
-                return null;
-              }
-              const model = applyActiveEffortOverride(
-                models.find((entry) =>
-                  modelRefsEqual(modelPickerItemRef(entry), modelPickerItemRef(hoveredModel)),
-                ) ?? hoveredModel,
-                activeModelRef,
-                activeEffort,
-              );
-              const group = filteredModelGroups.find((entry) =>
-                entry.items.some((item) =>
-                  modelRefsEqual(modelPickerItemRef(item), modelPickerItemRef(model)),
-                ),
-              );
-              const providerLabel = group?.label ?? model.providerId;
-              const catalogEntry = catalogDetailByModelName.get(modelCatalogScopeEntryKey(model));
-
-              // The shared tooltip host renders outside this picker's provider subtree.
-              return (
-                <ModelPickerRuntimeProvider value={runtime}>
-                  <ModelPickerLabelsProvider value={labels}>
-                    <ModelPickerInspectorPanel
-                      model={model}
-                      catalogEntry={catalogEntry}
-                      lastInputTokens={lastInputTokens}
-                      providerLabel={providerLabel}
-                      onEffortChange={(modelRef, effort) => {
-                        onModelEffortSelect?.(modelRef, effort);
-                      }}
-                      {...(onModelModeSelect ? { onModeChange: onModelModeSelect } : {})}
-                      onThinkingEnabledChange={onModelThinkingEnabledSelect}
-                      onServiceTierChange={onModelServiceTierSelect}
-                    />
-                  </ModelPickerLabelsProvider>
-                </ModelPickerRuntimeProvider>
-              );
-            }}
-          </TooltipContent>
-        </Tooltip>
+        <ModelPickerMenuListContent
+          models={models}
+          catalogHints={catalogHints}
+          providers={providers}
+          providerCatalog={providerCatalog}
+          activeModelProfile={activeModelProfile}
+          activeModelRef={activeModelRef}
+          activeEffort={activeEffort}
+          lastInputTokens={lastInputTokens}
+          modelFilter={modelFilter}
+          detailTooltipSide={detailTooltipSide}
+          menuContentClassName={menuContentClassName}
+          onSelectModel={handleSelectModel}
+          onModelEffortSelect={onModelEffortSelect}
+          onModelModeSelect={onModelModeSelect}
+          onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
+          onModelServiceTierSelect={onModelServiceTierSelect}
+        />
       </FilteredOverlayMenu>
     </div>
   );
-}
+});
 
 function ModelPickerTriggerLabel({
   name,

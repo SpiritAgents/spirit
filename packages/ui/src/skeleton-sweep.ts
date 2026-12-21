@@ -1,11 +1,13 @@
-// One viewport-space band is shared by every mounted Skeleton. Restart only after
-// the highlight has fully cleared the rightmost target so leftover cannot loop.
+// One viewport-space band is shared by every mounted Skeleton. Geometry is measured once on
+// mount/resize/direction changes and driven by a GPU-composited CSS transform animation so
+// mounted skeletons incur zero per-frame JS layout reads or main-thread repaints.
 
 const SKELETON_SHIMMER_BAND_RATIO = 0.55;
 const SKELETON_SHIMMER_CYCLE_SEC = 1.2;
-const SKELETON_SHIMMER_EASE = [0.45, 0.05, 0.55, 0.95] as const;
-const LOCAL_X_VAR = "--skeleton-shimmer-local-x";
 const BAND_VAR = "--skeleton-shimmer-band";
+const FROM_X_VAR = "--skeleton-shimmer-from-x";
+const TO_X_VAR = "--skeleton-shimmer-to-x";
+const DELAY_VAR = "--skeleton-shimmer-delay";
 const REDUCE_MOTION_CLASS = "spirit-reduce-motion";
 const REDUCE_MOTION_ATTR = "data-spirit-reduce-motion";
 const REDUCE_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -20,44 +22,17 @@ type SweepMeasurement = {
   right: number;
   width: number;
   items: MeasuredTarget[];
+  hidden: HTMLElement[];
 };
-
-function bezier1d(t: number, a: number, b: number): number {
-  const rest = 1 - t;
-  return 3 * rest * rest * t * a + 3 * rest * t * t * b + t * t * t;
-}
-
-function bezier1dDerivative(t: number, a: number, b: number): number {
-  const rest = 1 - t;
-  return 3 * rest * rest * a + 6 * rest * t * (b - a) + 3 * t * t * (1 - b);
-}
-
-function cubicBezierProgress(time: number, x1: number, y1: number, x2: number, y2: number): number {
-  if (time <= 0) {
-    return 0;
-  }
-  if (time >= 1) {
-    return 1;
-  }
-  let guess = time;
-  for (let i = 0; i < 6; i += 1) {
-    const current = bezier1d(guess, x1, x2);
-    const slope = bezier1dDerivative(guess, x1, x2);
-    if (slope === 0) {
-      break;
-    }
-    guess = Math.min(1, Math.max(0, guess - (current - time) / slope));
-  }
-  return bezier1d(guess, y1, y2);
-}
 
 const targets = new Set<HTMLElement>();
 
 let rafId = 0;
-let progress = 0;
-let lastTs = 0;
-let classObserver: MutationObserver | null = null;
+let sweepEpochMs = 0;
+let rootObserver: MutationObserver | null = null;
+let targetResizeObserver: ResizeObserver | null = null;
 let reducedMotionMediaQuery: MediaQueryList | null = null;
+let windowResizeAttached = false;
 
 function prefersReducedMotion(): boolean {
   const root = typeof document === "undefined" ? null : document.documentElement;
@@ -74,10 +49,12 @@ function measureTargets(): SweepMeasurement | null {
   let left = Infinity;
   let right = -Infinity;
   const items: MeasuredTarget[] = [];
+  const hidden: HTMLElement[] = [];
 
   for (const el of targets) {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
+      hidden.push(el);
       continue;
     }
     left = Math.min(left, rect.left);
@@ -86,142 +63,172 @@ function measureTargets(): SweepMeasurement | null {
   }
 
   if (!Number.isFinite(left) || !Number.isFinite(right) || items.length === 0) {
-    return null;
+    return hidden.length > 0 ? { left: 0, right: 0, width: 0, items, hidden } : null;
   }
 
-  return { left, right, width: right - left, items };
+  return { left, right, width: right - left, items, hidden };
 }
 
-function shimmerBandPx(unionWidth: number): number {
-  return unionWidth * SKELETON_SHIMMER_BAND_RATIO;
+function clearElementProperties(el: HTMLElement): void {
+  el.style.removeProperty(BAND_VAR);
+  el.style.removeProperty(FROM_X_VAR);
+  el.style.removeProperty(TO_X_VAR);
+  el.style.removeProperty(DELAY_VAR);
 }
 
-function paint(items: readonly MeasuredTarget[], x: number, bandPx: number): void {
-  const band = `${bandPx}px`;
-  for (const item of items) {
-    item.el.style.setProperty(BAND_VAR, band);
-    item.el.style.setProperty(LOCAL_X_VAR, `${x - item.left}px`);
-  }
-}
-
-function clearTargetProperties(): void {
+function clearAllTargetProperties(): void {
   for (const el of targets) {
-    el.style.removeProperty(LOCAL_X_VAR);
-    el.style.removeProperty(BAND_VAR);
+    clearElementProperties(el);
   }
+  sweepEpochMs = 0;
 }
 
-function stopLoop(clearProperties = false): void {
+function cancelPendingMeasure(): void {
   if (rafId !== 0) {
     globalThis.cancelAnimationFrame(rafId);
     rafId = 0;
   }
-  lastTs = 0;
-  progress = 0;
-  if (clearProperties) {
-    clearTargetProperties();
+}
+
+function computePhaseDelay(nowMs: number): string {
+  if (sweepEpochMs === 0) {
+    sweepEpochMs = nowMs;
+    return "0s";
+  }
+  const elapsedSec = Math.max(0, (nowMs - sweepEpochMs) / 1000);
+  const phaseSec = elapsedSec % SKELETON_SHIMMER_CYCLE_SEC;
+  return phaseSec === 0 ? "0s" : `-${phaseSec.toFixed(4)}s`;
+}
+
+function applyMeasurement(ts: number): void {
+  rafId = 0;
+  if (targets.size === 0 || prefersReducedMotion()) {
+    cancelPendingMeasure();
+    if (targets.size > 0) {
+      clearAllTargetProperties();
+    }
+    return;
+  }
+
+  const measurement = measureTargets();
+  if (!measurement) {
+    return;
+  }
+
+  for (const hiddenEl of measurement.hidden) {
+    clearElementProperties(hiddenEl);
+  }
+  if (measurement.items.length === 0) {
+    return;
+  }
+
+  const bandPx = measurement.width * SKELETON_SHIMMER_BAND_RATIO;
+  const start = measurement.left - bandPx;
+  const end = measurement.right;
+  const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+  const fromViewportX = isRtl ? end : start;
+  const toViewportX = isRtl ? start : end;
+  const band = `${bandPx}px`;
+  const delay = computePhaseDelay(ts);
+
+  for (const item of measurement.items) {
+    item.el.style.setProperty(BAND_VAR, band);
+    item.el.style.setProperty(FROM_X_VAR, `${fromViewportX - item.left}px`);
+    item.el.style.setProperty(TO_X_VAR, `${toViewportX - item.left}px`);
+    // Only assign animation-delay when starting a skeleton's animation (newly mounted,
+    // newly visible, or after reduced-motion reset); mutating delay on an already-running
+    // animation shifts activeTime without resetting startTime and desynchronizes targets.
+    if (!item.el.style.getPropertyValue(DELAY_VAR)) {
+      item.el.style.setProperty(DELAY_VAR, delay);
+    }
   }
 }
 
-function syncMotionPreference(): void {
+function scheduleMeasure(): void {
+  if (rafId !== 0 || targets.size === 0 || prefersReducedMotion()) {
+    return;
+  }
+  rafId = globalThis.requestAnimationFrame(applyMeasurement);
+}
+
+function syncMotionAndDirection(): void {
   if (targets.size === 0) {
-    stopLoop();
+    cancelPendingMeasure();
     return;
   }
   if (prefersReducedMotion()) {
-    stopLoop(true);
+    cancelPendingMeasure();
+    clearAllTargetProperties();
   } else {
-    ensureLoop();
+    scheduleMeasure();
   }
 }
 
-function attachMotionListeners(): void {
-  if (
-    !classObserver &&
-    typeof document !== "undefined" &&
-    typeof MutationObserver !== "undefined"
-  ) {
+function attachListeners(): void {
+  if (!rootObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
     const root = document.documentElement;
     if (root) {
-      classObserver = new MutationObserver(syncMotionPreference);
-      classObserver.observe(root, {
+      rootObserver = new MutationObserver(syncMotionAndDirection);
+      rootObserver.observe(root, {
         attributes: true,
-        attributeFilter: ["class", REDUCE_MOTION_ATTR],
+        attributeFilter: ["class", REDUCE_MOTION_ATTR, "dir"],
       });
     }
+  }
+  if (!targetResizeObserver && typeof ResizeObserver !== "undefined") {
+    targetResizeObserver = new ResizeObserver(scheduleMeasure);
   }
   if (!reducedMotionMediaQuery) {
     const mediaQuery = globalThis.matchMedia?.(REDUCE_MOTION_QUERY) ?? null;
     if (mediaQuery) {
       reducedMotionMediaQuery = mediaQuery;
-      mediaQuery.addEventListener?.("change", syncMotionPreference);
+      mediaQuery.addEventListener?.("change", syncMotionAndDirection);
     }
   }
+  if (!windowResizeAttached && typeof window !== "undefined") {
+    windowResizeAttached = true;
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
+  }
 }
 
-function detachMotionListeners(): void {
-  if (classObserver) {
-    classObserver.disconnect();
-    classObserver = null;
+function detachListeners(): void {
+  if (rootObserver) {
+    rootObserver.disconnect();
+    rootObserver = null;
+  }
+  if (targetResizeObserver) {
+    targetResizeObserver.disconnect();
+    targetResizeObserver = null;
   }
   if (reducedMotionMediaQuery) {
-    reducedMotionMediaQuery.removeEventListener?.("change", syncMotionPreference);
+    reducedMotionMediaQuery.removeEventListener?.("change", syncMotionAndDirection);
     reducedMotionMediaQuery = null;
   }
-}
-
-function tick(ts: number): void {
-  rafId = 0;
-  if (targets.size === 0 || prefersReducedMotion()) {
-    stopLoop(targets.size > 0);
-    return;
+  if (windowResizeAttached && typeof window !== "undefined") {
+    windowResizeAttached = false;
+    window.removeEventListener("resize", scheduleMeasure);
   }
-
-  const dt = lastTs === 0 ? 0 : Math.min(0.05, (ts - lastTs) / 1000);
-  lastTs = ts;
-
-  const measurement = measureTargets();
-  if (!measurement) {
-    rafId = globalThis.requestAnimationFrame(tick);
-    return;
-  }
-
-  progress += dt / SKELETON_SHIMMER_CYCLE_SEC;
-  if (progress >= 1) {
-    progress = 0;
-  }
-  const bandPx = shimmerBandPx(measurement.width);
-  const start = measurement.left - bandPx;
-  const end = measurement.right;
-  const eased = cubicBezierProgress(progress, ...SKELETON_SHIMMER_EASE);
-  const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
-  const x = isRtl ? end - (end - start) * eased : start + (end - start) * eased;
-  paint(measurement.items, x, bandPx);
-  rafId = globalThis.requestAnimationFrame(tick);
-}
-
-function ensureLoop(): void {
-  if (rafId !== 0 || prefersReducedMotion()) {
-    return;
-  }
-  lastTs = 0;
-  rafId = globalThis.requestAnimationFrame(tick);
 }
 
 export function registerSkeletonSweepTarget(el: HTMLElement): () => void {
   const wasEmpty = targets.size === 0;
   targets.add(el);
   if (wasEmpty) {
-    attachMotionListeners();
+    sweepEpochMs = 0;
+    attachListeners();
   }
-  ensureLoop();
+  targetResizeObserver?.observe(el);
+  scheduleMeasure();
   return () => {
     targets.delete(el);
-    el.style.removeProperty(LOCAL_X_VAR);
-    el.style.removeProperty(BAND_VAR);
+    targetResizeObserver?.unobserve(el);
+    clearElementProperties(el);
     if (targets.size === 0) {
-      stopLoop();
-      detachMotionListeners();
+      cancelPendingMeasure();
+      sweepEpochMs = 0;
+      detachListeners();
+    } else {
+      scheduleMeasure();
     }
   };
 }

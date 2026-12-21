@@ -1,7 +1,6 @@
 import type { CodeHighlighterPlugin } from "streamdown";
 import type { BundledLanguage, BundledTheme, LanguageRegistration, TokensResult } from "shiki";
-import { createHighlighterCore, type HighlighterCore } from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import type { HighlighterCore } from "shiki/core";
 
 import { SPIRIT_SHIKI_PLUS_THEMES } from "./spirit-shiki-themes.js";
 
@@ -115,9 +114,48 @@ const SUPPORTED_LANGUAGES = Object.freeze([
 
 const MAX_TOKENS_CACHE_ENTRIES = 500;
 const tokensCache = new Map<string, TokensResult>();
+const inFlight = new Set<string>();
+const inFlightShouldCache = new Map<string, boolean>();
 const subscribers = new Map<string, Set<(result: TokensResult) => void>>();
 const languageLoadPromises = new Map<string, Promise<void>>();
 let highlighterPromise: Promise<HighlighterCore> | null = null;
+let skipCacheDepth = 0;
+
+/**
+ * Runs a Shiki highlight request without inserting newly computed tokens into the shared
+ * LRU cache (used for intermediate streaming prefixes so they do not evict completed blocks).
+ */
+export function withUncachedShikiHighlight<T>(fn: () => T): T {
+  skipCacheDepth += 1;
+  try {
+    return fn();
+  } finally {
+    skipCacheDepth -= 1;
+  }
+}
+
+function hashCodeContent(code: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < code.length; i += 1) {
+    hash ^= code.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function plainErrorFallbackResult(code: string): TokensResult {
+  const emptyStyle = Object.freeze({});
+  return {
+    tokens: code.split("\n").map((line) => [
+      {
+        content: line,
+        color: "inherit",
+        htmlStyle: emptyStyle,
+        offset: 0,
+      },
+    ]),
+  };
+}
 
 function resolveCanonicalLanguage(language: string): string | undefined {
   const normalized = language.trim().toLowerCase();
@@ -137,9 +175,19 @@ function getThemeName(theme: BundledTheme | { name?: string }): string {
 }
 
 function makeTokensCacheKey(code: string, lang: string, themes: [string, string]): string {
-  const head = code.slice(0, 100);
-  const tail = code.length > 100 ? code.slice(-100) : "";
-  return `${lang}:${themes[0]}:${themes[1]}:${code.length}:${head}:${tail}`;
+  const head = code.slice(0, 64);
+  const tail = code.length > 64 ? code.slice(-64) : "";
+  return `${lang}:${themes[0]}:${themes[1]}:${code.length}:${hashCodeContent(code).toString(36)}:${head}:${tail}`;
+}
+
+function getCachedTokens(key: string): TokensResult | undefined {
+  const hit = tokensCache.get(key);
+  if (hit === undefined) {
+    return undefined;
+  }
+  tokensCache.delete(key);
+  tokensCache.set(key, hit);
+  return hit;
 }
 
 function setCachedTokens(key: string, result: TokensResult): void {
@@ -153,12 +201,29 @@ function setCachedTokens(key: string, result: TokensResult): void {
   }
 }
 
+/** Read-only synchronous cache lookup without triggering async Shiki loading. */
+export function peekCachedShikiTokens(options: {
+  code: string;
+  language: BundledLanguage;
+  themes: [BundledTheme, BundledTheme];
+}): TokensResult | null {
+  const canonical = resolveCanonicalLanguage(options.language) ?? "text";
+  const themeNames: [string, string] = [
+    getThemeName(options.themes[0]),
+    getThemeName(options.themes[1]),
+  ];
+  const cacheKey = makeTokensCacheKey(options.code, canonical, themeNames);
+  return getCachedTokens(cacheKey) ?? null;
+}
+
 function getHighlighterCore(): Promise<HighlighterCore> {
   highlighterPromise ??= Promise.all([
+    import("shiki/core"),
+    import("shiki/engine/javascript"),
     import("@shikijs/themes/light-plus"),
     import("@shikijs/themes/dark-plus"),
   ])
-    .then(([lightPlus, darkPlus]) =>
+    .then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, lightPlus, darkPlus]) =>
       createHighlighterCore({
         themes: [lightPlus, darkPlus],
         langs: [],
@@ -217,11 +282,12 @@ export const spiritShikiCodePlugin: CodeHighlighterPlugin = {
     const canonical = resolveCanonicalLanguage(language) ?? "text";
     const themeNames: [string, string] = [getThemeName(themes[0]), getThemeName(themes[1])];
     const cacheKey = makeTokensCacheKey(code, canonical, themeNames);
-    const cached = tokensCache.get(cacheKey);
+    const cached = getCachedTokens(cacheKey);
     if (cached) {
       return cached;
     }
 
+    const shouldCache = skipCacheDepth === 0;
     if (callback) {
       let set = subscribers.get(cacheKey);
       if (!set) {
@@ -230,6 +296,16 @@ export const spiritShikiCodePlugin: CodeHighlighterPlugin = {
       }
       set.add(callback);
     }
+
+    if (inFlight.has(cacheKey)) {
+      if (shouldCache) {
+        inFlightShouldCache.set(cacheKey, true);
+      }
+      return null;
+    }
+
+    inFlight.add(cacheKey);
+    inFlightShouldCache.set(cacheKey, shouldCache);
 
     void getHighlighterCore()
       .then(async (highlighter) => {
@@ -242,7 +318,12 @@ export const spiritShikiCodePlugin: CodeHighlighterPlugin = {
             dark: themeNames[1],
           },
         });
-        setCachedTokens(cacheKey, result);
+        const persist = inFlightShouldCache.get(cacheKey) ?? shouldCache;
+        inFlight.delete(cacheKey);
+        inFlightShouldCache.delete(cacheKey);
+        if (persist) {
+          setCachedTokens(cacheKey, result);
+        }
         const waiting = subscribers.get(cacheKey);
         if (waiting) {
           subscribers.delete(cacheKey);
@@ -253,7 +334,16 @@ export const spiritShikiCodePlugin: CodeHighlighterPlugin = {
       })
       .catch((error) => {
         console.error("[Spirit Shiki] Failed to highlight code:", error);
-        subscribers.delete(cacheKey);
+        inFlight.delete(cacheKey);
+        inFlightShouldCache.delete(cacheKey);
+        const waiting = subscribers.get(cacheKey);
+        if (waiting) {
+          subscribers.delete(cacheKey);
+          const fallback = plainErrorFallbackResult(code);
+          for (const listener of waiting) {
+            listener(fallback);
+          }
+        }
       });
 
     return null;

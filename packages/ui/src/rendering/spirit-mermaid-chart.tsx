@@ -1,8 +1,10 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -50,7 +52,11 @@ const MERMAID_SVG_LAYOUT_CLASS_INLINE =
   "[&_svg]:block [&_svg]:h-auto [&_svg]:w-auto [&_svg]:max-w-full";
 
 function hashChart(source: string): number {
-  return source.split("").reduce((acc, ch) => (acc << 5) - acc + ch.charCodeAt(0), 0) | 0;
+  let acc = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    acc = ((acc << 5) - acc + source.charCodeAt(i)) | 0;
+  }
+  return acc;
 }
 
 function MermaidPanZoom({
@@ -75,19 +81,55 @@ function MermaidPanZoom({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
   const activePointerIdRef = useRef<number | null>(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
+
+  useLayoutEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useLayoutEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
 
   const minZoom = 0.5;
   const maxZoom = 3;
   const zoomStep = 0.1;
 
   const adjustZoom = useCallback((delta: number) => {
-    setZoom((current) => Math.max(minZoom, Math.min(maxZoom, current + delta)));
+    if (activePointerIdRef.current !== null) {
+      const currentPan = panRef.current;
+      setPan((prev) => (prev.x === currentPan.x && prev.y === currentPan.y ? prev : currentPan));
+    }
+    setZoom((current) => {
+      const next = Math.max(minZoom, Math.min(maxZoom, current + delta));
+      zoomRef.current = next;
+      return next;
+    });
   }, []);
 
   const resetView = useCallback(() => {
+    const activeId = activePointerIdRef.current;
+    if (activeId !== null) {
+      activePointerIdRef.current = null;
+      const target = contentRef.current;
+      if (
+        target instanceof HTMLElement &&
+        typeof target.hasPointerCapture === "function" &&
+        target.hasPointerCapture(activeId)
+      ) {
+        target.releasePointerCapture(activeId);
+      }
+      setIsDragging(false);
+    }
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    if (contentRef.current) {
+      contentRef.current.style.transform = "translate(0px, 0px) scale(1)";
+    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, []);
@@ -103,25 +145,22 @@ function MermaidPanZoom({
     [adjustZoom, fullscreen],
   );
 
-  const handlePointerDown = useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0 || event.isPrimary === false) {
-        return;
+  const handlePointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.isPrimary === false) {
+      return;
+    }
+    activePointerIdRef.current = event.pointerId;
+    dragStartRef.current = { x: event.clientX, y: event.clientY };
+    panStartRef.current = panRef.current;
+    setIsDragging(true);
+    if (typeof event.currentTarget.setPointerCapture === "function") {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events without an active browser pointer cannot be captured.
       }
-      activePointerIdRef.current = event.pointerId;
-      dragStartRef.current = { x: event.clientX, y: event.clientY };
-      panStartRef.current = pan;
-      setIsDragging(true);
-      if (typeof event.currentTarget.setPointerCapture === "function") {
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // Synthetic pointer events without an active browser pointer cannot be captured.
-        }
-      }
-    },
-    [pan],
-  );
+    }
+  }, []);
 
   const handlePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerIdRef.current !== event.pointerId) {
@@ -130,10 +169,13 @@ function MermaidPanZoom({
     event.preventDefault();
     const dx = event.clientX - dragStartRef.current.x;
     const dy = event.clientY - dragStartRef.current.y;
-    setPan({
-      x: panStartRef.current.x + dx,
-      y: panStartRef.current.y + dy,
-    });
+    const nextX = panStartRef.current.x + dx;
+    const nextY = panStartRef.current.y + dy;
+    panRef.current = { x: nextX, y: nextY };
+    // Mutate transform directly during pointer drag so complex Mermaid SVGs do not re-render at 60-120Hz.
+    if (contentRef.current) {
+      contentRef.current.style.transform = `translate(${nextX}px, ${nextY}px) scale(${zoomRef.current})`;
+    }
   }, []);
 
   const endDrag = useCallback((pointerId?: number) => {
@@ -145,6 +187,8 @@ function MermaidPanZoom({
       return;
     }
     activePointerIdRef.current = null;
+    const finalPan = panRef.current;
+    setPan((prev) => (prev.x === finalPan.x && prev.y === finalPan.y ? prev : finalPan));
     setIsDragging(false);
     const target = contentRef.current;
     if (
@@ -248,7 +292,7 @@ function MermaidPanZoom({
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: "center center",
           touchAction: "none",
-          willChange: "transform",
+          willChange: isDragging ? "transform" : undefined,
         }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -262,7 +306,7 @@ function MermaidPanZoom({
   );
 }
 
-export function SpiritMermaidChart({
+export const SpiritMermaidChart = memo(function SpiritMermaidChart({
   chart,
   mermaidConfig,
   resolvedDark,
@@ -290,8 +334,9 @@ export function SpiritMermaidChart({
   const chartId = useId().replace(/:/g, "");
   const renderSeqRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
-  const cacheKey = `${resolvedDark ? "d" : "l"}:${hashChart(chart)}:${chart.length}:${chart}`;
-  const heightBlockKey = `mermaid:${resolvedDark ? "d" : "l"}:${hashChart(chart)}:${chart.length}`;
+  const chartHash = useMemo(() => hashChart(chart), [chart]);
+  const cacheKey = `${resolvedDark ? "d" : "l"}:${chartHash}:${chart.length}:${chart}`;
+  const heightBlockKey = `mermaid:${resolvedDark ? "d" : "l"}:${chartHash}:${chart.length}`;
   const [retryKey, setRetryKey] = useState(0);
   const cachedSvg = retryKey === 0 ? getCachedMermaidSvg(cacheKey) : undefined;
   const hasCachedSvg = cachedSvg !== undefined;
@@ -355,7 +400,7 @@ export function SpiritMermaidChart({
         // Unique per invocation: mermaid.render reuses its temp DOM by id, so overlapping
         // renders of one chart (e.g. a config change mid-flight) must not share an id.
         renderSeqRef.current += 1;
-        const id = `spirit-mermaid-${Math.abs(hashChart(chart))}-${chartId}-${retryKey}-${renderSeqRef.current}`;
+        const id = `spirit-mermaid-${Math.abs(chartHash)}-${chartId}-${retryKey}-${renderSeqRef.current}`;
         const { svg: renderedSvg } = await mermaid.render(id, chart);
         if (!cancelled) {
           setCachedMermaidSvg(cacheKey, renderedSvg);
@@ -378,7 +423,17 @@ export function SpiritMermaidChart({
     return () => {
       cancelled = true;
     };
-  }, [cacheKey, chart, chartId, hasCachedSvg, mermaidConfig, resolvedDark, retryKey, shouldRender]);
+  }, [
+    cacheKey,
+    chart,
+    chartHash,
+    chartId,
+    hasCachedSvg,
+    mermaidConfig,
+    resolvedDark,
+    retryKey,
+    shouldRender,
+  ]);
 
   useLayoutEffect(() => {
     if (fullscreen || !svg || !scrollAnchor) {
@@ -470,4 +525,4 @@ export function SpiritMermaidChart({
       </MermaidPanZoom>
     </div>
   );
-}
+});

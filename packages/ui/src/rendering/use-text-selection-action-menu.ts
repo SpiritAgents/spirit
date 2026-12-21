@@ -43,34 +43,42 @@ export function useTextSelectionActionMenu({
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<SelectionAnchorRect | null>(null);
   const [selectionText, setSelectionText] = useState("");
+  const openRef = useRef(open);
   const selectionRef = useRef<Selection | null>(null);
   const callbacksRef = useRef({ isSelectionAllowed, readSelectionText });
   useLayoutEffect(() => {
+    openRef.current = open;
     callbacksRef.current = { isSelectionAllowed, readSelectionText };
-  }, [isSelectionAllowed, readSelectionText]);
+  }, [isSelectionAllowed, open, readSelectionText]);
 
   const dismiss = useCallback(() => {
+    if (!openRef.current && selectionRef.current === null) {
+      return;
+    }
+    openRef.current = false;
+    selectionRef.current = null;
     setOpen(false);
     setAnchor(null);
     setSelectionText("");
-    selectionRef.current = null;
   }, []);
 
   const syncFromSelection = useCallback(() => {
     const root = rootRef.current;
     const selection = typeof window !== "undefined" ? window.getSelection() : null;
-    if (!enabled || !root || !selection || selection.isCollapsed) {
+    if (
+      !enabled ||
+      !root ||
+      !selection ||
+      selection.isCollapsed ||
+      !root.contains(selection.anchorNode) ||
+      !root.contains(selection.focusNode)
+    ) {
       dismiss();
       return;
     }
 
     const text = callbacksRef.current.readSelectionText(selection);
     if (!text) {
-      dismiss();
-      return;
-    }
-
-    if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
       dismiss();
       return;
     }
@@ -87,6 +95,7 @@ export function useTextSelectionActionMenu({
       return;
     }
 
+    openRef.current = true;
     selectionRef.current = selection;
     setSelectionText(text);
     setAnchor(nextAnchor);
@@ -104,6 +113,8 @@ export function useTextSelectionActionMenu({
   }
   useEffect(() => {
     if (!enabled) {
+      openRef.current = false;
+      selectionRef.current = null;
       return;
     }
 
@@ -113,14 +124,33 @@ export function useTextSelectionActionMenu({
       raf = requestAnimationFrame(syncFromSelection);
     };
 
-    const onMouseUp = () => {
+    const schedulePointerSync = (event: MouseEvent | TouchEvent) => {
+      if (!openRef.current) {
+        const root = rootRef.current;
+        if (!root) {
+          return;
+        }
+        const targetInsideRoot = event.target instanceof Node && root.contains(event.target);
+        if (!targetInsideRoot) {
+          const selection = typeof window !== "undefined" ? window.getSelection() : null;
+          if (
+            !selection ||
+            selection.isCollapsed ||
+            !root.contains(selection.anchorNode) ||
+            !root.contains(selection.focusNode)
+          ) {
+            return;
+          }
+        }
+      }
       scheduleSync();
     };
-    const onTouchEnd = () => {
-      scheduleSync();
-    };
+
     /** Dismiss when selection clears; do not open while the user is still dragging. */
     const onSelectionChange = () => {
+      if (!openRef.current) {
+        return;
+      }
       const selection = typeof window !== "undefined" ? window.getSelection() : null;
       const root = rootRef.current;
       if (!selection || selection.isCollapsed) {
@@ -130,22 +160,26 @@ export function useTextSelectionActionMenu({
       if (!root) {
         return;
       }
+      if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+        dismiss();
+        return;
+      }
       const text = callbacksRef.current.readSelectionText(selection);
-      if (!text || !root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+      if (!text) {
         dismiss();
       }
     };
 
     const detachKeyboardSync = attachKeyboardSelectionMenuSync(scheduleSync);
 
-    document.addEventListener("mouseup", onMouseUp);
-    document.addEventListener("touchend", onTouchEnd);
+    document.addEventListener("mouseup", schedulePointerSync);
+    document.addEventListener("touchend", schedulePointerSync);
     document.addEventListener("selectionchange", onSelectionChange);
     return () => {
       cancelAnimationFrame(raf);
       detachKeyboardSync();
-      document.removeEventListener("mouseup", onMouseUp);
-      document.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("mouseup", schedulePointerSync);
+      document.removeEventListener("touchend", schedulePointerSync);
       document.removeEventListener("selectionchange", onSelectionChange);
     };
   }, [dismiss, enabled, rootRef, syncFromSelection]);
