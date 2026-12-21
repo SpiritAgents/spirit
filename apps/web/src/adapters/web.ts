@@ -1,5 +1,8 @@
 import type { HostApi } from "../host-api";
 import type {
+  ConversationMessageSnapshot,
+  ConversationMessagesDelta,
+  ConversationTailMessageAppend,
   DesktopConversationDelta,
   DesktopDreamOverviewItem,
   DesktopExtensionPageEvent,
@@ -43,6 +46,11 @@ import type {
 const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim() || "";
 const WEB_HOST_TOKEN_STORAGE_KEY = "spirit-web-host-token";
 const DEVICE_APPROVAL_RETRY_MS = 1_000;
+const FOREIGN_RESYNC_BASE_COOLDOWN_MS = 1_500;
+const FOREIGN_RESYNC_METADATA_COOLDOWN_MS = 250;
+const FOREIGN_RESYNC_MAX_COOLDOWN_MS = 5_000;
+const POLL_ERROR_BASE_BACKOFF_MS = 250;
+const POLL_ERROR_MAX_BACKOFF_MS = 5_000;
 
 /** The runtime confirms navigation (including reset and submit) before changing this session. */
 let webViewingSessionId = "";
@@ -120,6 +128,240 @@ function isDesktopSnapshotPayload(value: unknown): value is DesktopSnapshot {
     Array.isArray(value.conversation.messages) &&
     (value.config === undefined || isPlainRecord(value.config))
   );
+}
+
+function applyTailAppendToMessage(
+  existing: ConversationMessageSnapshot,
+  append: ConversationTailMessageAppend,
+): ConversationMessageSnapshot | null {
+  if (existing.id !== append.messageId) {
+    return null;
+  }
+  let nextAux = existing.aux;
+  if (append.thinkingDelta !== undefined) {
+    nextAux = {
+      ...existing.aux,
+      thinking: `${existing.aux?.thinking ?? ""}${append.thinkingDelta}`,
+    };
+  }
+  let nextTool = existing.tool;
+  if (append.toolOutputDelta !== undefined) {
+    if (!existing.tool) {
+      return null;
+    }
+    nextTool = {
+      ...existing.tool,
+      outputExcerpt: `${existing.tool.outputExcerpt ?? ""}${append.toolOutputDelta}`,
+    };
+  }
+  return {
+    ...existing,
+    ...(append.contentDelta !== undefined
+      ? { content: `${existing.content}${append.contentDelta}` }
+      : {}),
+    ...(nextAux !== existing.aux ? { aux: nextAux } : {}),
+    ...(nextTool !== existing.tool ? { tool: nextTool } : {}),
+    ...(append.pending !== undefined ? { pending: append.pending } : {}),
+    ...(append.turnCompletedAt !== undefined ? { turnCompletedAt: append.turnCompletedAt } : {}),
+    ...(append.canContinue !== undefined ? { canContinue: append.canContinue } : {}),
+  };
+}
+
+function coalesceMessagesDelta(
+  prev: ConversationMessagesDelta,
+  next: ConversationMessagesDelta,
+): ConversationMessagesDelta | null {
+  if (prev.revision !== next.baseRevision) {
+    return null;
+  }
+
+  // Case 1: Both are tailAppend targeting the same final message.
+  if (prev.tailAppend && next.tailAppend) {
+    if (
+      prev.tailMessages.length !== 0 ||
+      next.tailMessages.length !== 0 ||
+      prev.totalCount !== next.totalCount ||
+      prev.fromIndex !== next.fromIndex ||
+      prev.tailAppend.index !== next.tailAppend.index ||
+      prev.tailAppend.messageId !== next.tailAppend.messageId
+    ) {
+      return null;
+    }
+    const contentDelta =
+      prev.tailAppend.contentDelta !== undefined || next.tailAppend.contentDelta !== undefined
+        ? `${prev.tailAppend.contentDelta ?? ""}${next.tailAppend.contentDelta ?? ""}`
+        : undefined;
+    const thinkingDelta =
+      prev.tailAppend.thinkingDelta !== undefined || next.tailAppend.thinkingDelta !== undefined
+        ? `${prev.tailAppend.thinkingDelta ?? ""}${next.tailAppend.thinkingDelta ?? ""}`
+        : undefined;
+    const toolOutputDelta =
+      prev.tailAppend.toolOutputDelta !== undefined || next.tailAppend.toolOutputDelta !== undefined
+        ? `${prev.tailAppend.toolOutputDelta ?? ""}${next.tailAppend.toolOutputDelta ?? ""}`
+        : undefined;
+    const pending =
+      next.tailAppend.pending !== undefined ? next.tailAppend.pending : prev.tailAppend.pending;
+    const turnCompletedAt =
+      next.tailAppend.turnCompletedAt !== undefined
+        ? next.tailAppend.turnCompletedAt
+        : prev.tailAppend.turnCompletedAt;
+    const canContinue =
+      next.tailAppend.canContinue !== undefined
+        ? next.tailAppend.canContinue
+        : prev.tailAppend.canContinue;
+
+    return {
+      baseRevision: prev.baseRevision,
+      revision: next.revision,
+      conversationHead: next.conversationHead,
+      fromIndex: prev.fromIndex,
+      tailMessages: [],
+      tailAppend: {
+        index: prev.tailAppend.index,
+        messageId: prev.tailAppend.messageId,
+        ...(contentDelta !== undefined ? { contentDelta } : {}),
+        ...(thinkingDelta !== undefined ? { thinkingDelta } : {}),
+        ...(toolOutputDelta !== undefined ? { toolOutputDelta } : {}),
+        ...(pending !== undefined ? { pending } : {}),
+        ...(turnCompletedAt !== undefined ? { turnCompletedAt } : {}),
+        ...(canContinue !== undefined ? { canContinue } : {}),
+      },
+      totalCount: next.totalCount,
+    };
+  }
+
+  // Case 2: Both are tailMessages replacements.
+  if (!prev.tailAppend && !next.tailAppend) {
+    if (prev.fromIndex + prev.tailMessages.length !== prev.totalCount) {
+      return null;
+    }
+    if (next.fromIndex > prev.totalCount) {
+      return null;
+    }
+    if (next.fromIndex <= prev.fromIndex) {
+      return {
+        baseRevision: prev.baseRevision,
+        revision: next.revision,
+        conversationHead: next.conversationHead,
+        fromIndex: next.fromIndex,
+        tailMessages: next.tailMessages,
+        totalCount: next.totalCount,
+      };
+    }
+    const keptPrefix = prev.tailMessages.slice(0, next.fromIndex - prev.fromIndex);
+    return {
+      baseRevision: prev.baseRevision,
+      revision: next.revision,
+      conversationHead: next.conversationHead,
+      fromIndex: prev.fromIndex,
+      tailMessages: [...keptPrefix, ...next.tailMessages],
+      totalCount: next.totalCount,
+    };
+  }
+
+  // Case 3: prev replaced tailMessages, next appends to the final replaced message.
+  if (!prev.tailAppend && next.tailAppend) {
+    if (
+      next.tailMessages.length !== 0 ||
+      next.totalCount !== prev.totalCount ||
+      next.tailAppend.index !== prev.totalCount - 1 ||
+      next.fromIndex !== next.tailAppend.index ||
+      next.tailAppend.index < prev.fromIndex
+    ) {
+      return null;
+    }
+    const localIndex = next.tailAppend.index - prev.fromIndex;
+    const existing = prev.tailMessages[localIndex];
+    if (!existing) {
+      return null;
+    }
+    const updated = applyTailAppendToMessage(existing, next.tailAppend);
+    if (!updated) {
+      return null;
+    }
+    const mergedTail = prev.tailMessages.slice();
+    mergedTail[localIndex] = updated;
+    return {
+      baseRevision: prev.baseRevision,
+      revision: next.revision,
+      conversationHead: next.conversationHead,
+      fromIndex: prev.fromIndex,
+      tailMessages: mergedTail,
+      totalCount: next.totalCount,
+    };
+  }
+
+  // Case 4: prev was tailAppend and next replaces from <= prev.fromIndex (superseding prev).
+  if (prev.tailAppend && !next.tailAppend && next.fromIndex <= prev.fromIndex) {
+    return {
+      baseRevision: prev.baseRevision,
+      revision: next.revision,
+      conversationHead: next.conversationHead,
+      fromIndex: next.fromIndex,
+      tailMessages: next.tailMessages,
+      totalCount: next.totalCount,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Losslessly merges two consecutive same-session `DesktopConversationDelta` frames when they
+ * form a contiguous revision chain so bursty NDJSON chunks trigger one React snapshot update.
+ */
+export function coalesceConversationDeltas(
+  prev: DesktopConversationDelta,
+  next: DesktopConversationDelta,
+): DesktopConversationDelta | null {
+  if (prev.sessionId !== next.sessionId) {
+    return null;
+  }
+  const foreground = coalesceMessagesDelta(prev, next);
+  if (!foreground) {
+    return null;
+  }
+  let paneDeltas: Record<string, ConversationMessagesDelta> | undefined;
+  if (prev.paneDeltas || next.paneDeltas) {
+    paneDeltas = {};
+    if (prev.paneDeltas) {
+      for (const [sessionId, prevPane] of Object.entries(prev.paneDeltas)) {
+        const nextPane = next.paneDeltas?.[sessionId];
+        if (nextPane) {
+          const mergedPane = coalesceMessagesDelta(prevPane, nextPane);
+          if (!mergedPane) {
+            return null;
+          }
+          paneDeltas[sessionId] = mergedPane;
+        } else {
+          paneDeltas[sessionId] = prevPane;
+        }
+      }
+    }
+    if (next.paneDeltas) {
+      for (const [sessionId, nextPane] of Object.entries(next.paneDeltas)) {
+        if (!prev.paneDeltas || !(sessionId in prev.paneDeltas)) {
+          paneDeltas[sessionId] = nextPane;
+        }
+      }
+    }
+  }
+  const snapshotRevision = next.snapshotRevision ?? prev.snapshotRevision;
+  const sessionListRevision = next.sessionListRevision ?? prev.sessionListRevision;
+  const git = next.git ?? prev.git;
+  const workspaceContentInvalidation =
+    next.workspaceContentInvalidation ?? prev.workspaceContentInvalidation;
+
+  return {
+    kind: "conversation-delta",
+    sessionId: prev.sessionId,
+    ...foreground,
+    ...(paneDeltas ? { paneDeltas } : {}),
+    ...(snapshotRevision !== undefined ? { snapshotRevision } : {}),
+    ...(sessionListRevision !== undefined ? { sessionListRevision } : {}),
+    ...(git !== undefined ? { git } : {}),
+    ...(workspaceContentInvalidation !== undefined ? { workspaceContentInvalidation } : {}),
+  };
 }
 
 export function createWebHostApi(): HostApi {
@@ -688,7 +930,12 @@ async function get<T>(baseUrl: string, path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function post<T>(baseUrl: string, path: string, body?: unknown): Promise<T> {
+async function post<T>(
+  baseUrl: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: {
@@ -696,6 +943,7 @@ async function post<T>(baseUrl: string, path: string, body?: unknown): Promise<T
       ...authHeaders(),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
 
   if (!response.ok) {
@@ -815,27 +1063,73 @@ async function consumeEventStream(
   let retryDelayMs = 250;
   let hasConnectedBefore = false;
 
-  // Single-flight coalesced full resync: used only on sequence gap, reconnect, or when the
-  // remote client's isolated viewing session differs from the host's broadcast session.
+  // Single-flight coalesced full resync: used on sequence gap, reconnect, or throttled
+  // foreign-session broadcasts when this isolated client views a different session than the host.
   let resyncInFlight = false;
   let resyncPending = false;
   let awaitingResync = false;
   let lastAppliedSessionId = "";
   let lastAppliedConversationRevision = -1;
-  const recordAppliedState = (sessionId: string | undefined, revision: number | undefined) => {
+  let lastAppliedSessionListRevision = -1;
+  let foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
+  let lastForeignResyncAt = 0;
+  let lastForeignResyncGeneration = -1;
+  let foreignResyncTimer: ReturnType<typeof setTimeout> | undefined;
+  let foreignResyncDueAt = Infinity;
+  let pollErrorBackoffMs = 0;
+  let pollErrorTimer: ReturnType<typeof setTimeout> | undefined;
+  let pollErrorGeneration = -1;
+
+  const clearResyncTimers = () => {
+    if (foreignResyncTimer !== undefined) {
+      clearTimeout(foreignResyncTimer);
+      foreignResyncTimer = undefined;
+      foreignResyncDueAt = Infinity;
+    }
+    if (pollErrorTimer !== undefined) {
+      clearTimeout(pollErrorTimer);
+      pollErrorTimer = undefined;
+      pollErrorGeneration = -1;
+    }
+  };
+
+  signal.addEventListener("abort", clearResyncTimers, { once: true });
+
+  const recordAppliedState = (
+    sessionId: string | undefined,
+    revision: number | undefined,
+    sessionListRevision?: number,
+  ) => {
     if (typeof sessionId === "string" && sessionId.trim().length > 0) {
       lastAppliedSessionId = sessionId.trim();
     }
     if (typeof revision === "number") {
       lastAppliedConversationRevision = revision;
     }
+    if (typeof sessionListRevision === "number") {
+      lastAppliedSessionListRevision = sessionListRevision;
+    }
   };
-  const scheduleFullResync = (markOutOfSync = false) => {
+
+  const scheduleFullResync = (markOutOfSync = false, fromForeign = false) => {
     if (signal.aborted || !handlers.hasSnapshotListeners()) {
       return;
     }
     if (markOutOfSync) {
       awaitingResync = true;
+    }
+    const generationChangedSinceError =
+      pollErrorTimer !== undefined && pollErrorGeneration !== webViewingSessionGeneration;
+    if (pollErrorTimer !== undefined) {
+      if (!markOutOfSync && !generationChangedSinceError) {
+        return;
+      }
+      clearTimeout(pollErrorTimer);
+      pollErrorTimer = undefined;
+      pollErrorGeneration = -1;
+      if (generationChangedSinceError) {
+        pollErrorBackoffMs = 0;
+      }
     }
     if (resyncInFlight) {
       resyncPending = true;
@@ -843,7 +1137,6 @@ async function consumeEventStream(
     }
     resyncInFlight = true;
     void (async () => {
-      let consecutiveErrors = 0;
       try {
         do {
           resyncPending = false;
@@ -856,17 +1149,31 @@ async function consumeEventStream(
               baseUrl,
               "/api/poll",
               withWebViewingSessionId({}),
+              signal,
             );
-            consecutiveErrors = 0;
+            pollErrorBackoffMs = 0;
             if (signal.aborted) {
               return;
             }
             if (viewingGeneration !== webViewingSessionGeneration) {
+              foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
+              lastForeignResyncAt = 0;
               resyncPending = true;
               continue;
             }
             const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
             const snapRevision = snapshot.conversation?.revision;
+            const snapListRev = snapshot.sessionListRevision;
+            const unchangedSinceLastApplied =
+              snapSessionId.length > 0 &&
+              snapSessionId === lastAppliedSessionId &&
+              snapRevision === lastAppliedConversationRevision &&
+              snapListRev === lastAppliedSessionListRevision;
+            if (fromForeign) {
+              foreignResyncCooldownMs = unchangedSinceLastApplied
+                ? Math.min(foreignResyncCooldownMs * 2, FOREIGN_RESYNC_MAX_COOLDOWN_MS)
+                : FOREIGN_RESYNC_BASE_COOLDOWN_MS;
+            }
             const isStaleComparedToStream =
               !awaitingResync &&
               snapSessionId.length > 0 &&
@@ -878,28 +1185,86 @@ async function consumeEventStream(
               if (!webViewingSessionId) {
                 rememberWebViewingSession(snapshot);
               }
-              recordAppliedState(snapSessionId, snapRevision);
+              recordAppliedState(snapSessionId, snapRevision, snapListRev);
               handlers.onLiveUpdate({ kind: "full", snapshot });
             }
           } catch (error) {
-            consecutiveErrors += 1;
-            if (!signal.aborted && isResponseErrorWithStatus(error, 401)) {
+            if (signal.aborted) {
+              return;
+            }
+            if (isResponseErrorWithStatus(error, 401)) {
               handlers.onError?.(error);
               return;
             }
             if (viewingGeneration !== webViewingSessionGeneration) {
+              pollErrorBackoffMs = 0;
               resyncPending = true;
               continue;
             }
-            if (consecutiveErrors >= 2) {
-              return;
+            pollErrorBackoffMs =
+              pollErrorBackoffMs === 0
+                ? POLL_ERROR_BASE_BACKOFF_MS
+                : Math.min(pollErrorBackoffMs * 2, POLL_ERROR_MAX_BACKOFF_MS);
+            if ((resyncPending || awaitingResync) && pollErrorTimer === undefined) {
+              resyncPending = false;
+              const delay = pollErrorBackoffMs;
+              pollErrorGeneration = webViewingSessionGeneration;
+              pollErrorTimer = setTimeout(() => {
+                pollErrorTimer = undefined;
+                pollErrorGeneration = -1;
+                scheduleFullResync(awaitingResync, fromForeign);
+              }, delay);
             }
+            return;
           }
         } while (resyncPending && !signal.aborted);
       } finally {
         resyncInFlight = false;
       }
     })();
+  };
+
+  const scheduleForeignSessionResync = (hasSharedMetadataChange: boolean) => {
+    if (signal.aborted || !handlers.hasSnapshotListeners()) {
+      return;
+    }
+    if (lastForeignResyncGeneration !== webViewingSessionGeneration) {
+      lastForeignResyncGeneration = webViewingSessionGeneration;
+      lastForeignResyncAt = 0;
+      foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
+    }
+    const cooldownMs = hasSharedMetadataChange
+      ? FOREIGN_RESYNC_METADATA_COOLDOWN_MS
+      : foreignResyncCooldownMs;
+    const now = Date.now();
+    const elapsed = now - lastForeignResyncAt;
+    if (lastForeignResyncAt === 0 || elapsed >= cooldownMs) {
+      if (foreignResyncTimer !== undefined) {
+        clearTimeout(foreignResyncTimer);
+        foreignResyncTimer = undefined;
+        foreignResyncDueAt = Infinity;
+      }
+      lastForeignResyncAt = now;
+      scheduleFullResync(false, true);
+      return;
+    }
+    const remainingMs = Math.max(16, cooldownMs - elapsed);
+    const nextDueAt = now + remainingMs;
+    if (foreignResyncTimer === undefined || nextDueAt < foreignResyncDueAt) {
+      if (foreignResyncTimer !== undefined) {
+        clearTimeout(foreignResyncTimer);
+      }
+      foreignResyncDueAt = nextDueAt;
+      foreignResyncTimer = setTimeout(() => {
+        foreignResyncTimer = undefined;
+        foreignResyncDueAt = Infinity;
+        if (signal.aborted || !handlers.hasSnapshotListeners()) {
+          return;
+        }
+        lastForeignResyncAt = Date.now();
+        scheduleFullResync(false, true);
+      }, remainingMs);
+    }
   };
 
   while (!signal.aborted) {
@@ -915,9 +1280,10 @@ async function consumeEventStream(
         throw new Error("Web Host update stream is unavailable.");
       }
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffered = "";
+      const pendingLineChunks: string[] = [];
       let lastEventSeq: number | undefined;
       retryDelayMs = 250;
+      pollErrorBackoffMs = 0;
       handlers.onStreamHealthChange(true);
       if (hasConnectedBefore) {
         scheduleFullResync(true);
@@ -929,31 +1295,40 @@ async function consumeEventStream(
           if (done) {
             break;
           }
-          buffered += value;
-          const lines = buffered.split("\n");
-          buffered = lines.pop() ?? "";
-          for (const line of lines) {
+
+          let pendingDelta: DesktopConversationDelta | null = null;
+          const flushPendingDelta = () => {
+            if (pendingDelta !== null) {
+              const toEmit = pendingDelta;
+              pendingDelta = null;
+              handlers.onLiveUpdate(toEmit);
+            }
+          };
+
+          const processLine = (line: string) => {
             const trimmed = line.trim();
             if (!trimmed) {
-              continue;
+              return;
             }
             const parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
             if (!parsed) {
-              continue;
+              return;
             }
             if (parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
+              flushPendingDelta();
               handlers.onWorkspaceToolTabs(
                 typeof parsed.windowId === "string" ? parsed.windowId : undefined,
                 parsed.snapshot as DesktopWorkspaceToolsSnapshot,
               );
-              continue;
+              return;
             }
             if (parsed.kind === "extension-page-event" && parsed.event) {
+              flushPendingDelta();
               handlers.onExtensionPageEvent(parsed.event as DesktopExtensionPageEvent);
-              continue;
+              return;
             }
             if (!handlers.hasSnapshotListeners()) {
-              continue;
+              return;
             }
 
             const seq = typeof parsed.seq === "number" ? parsed.seq : undefined;
@@ -963,27 +1338,43 @@ async function consumeEventStream(
               lastEventSeq = seq;
             }
             if (hasSeqGap) {
+              flushPendingDelta();
               scheduleFullResync(true);
-              continue;
+              return;
             }
 
             if (parsed.kind === "conversation-delta") {
               if (awaitingResync) {
-                continue;
+                return;
               }
               if (!isDesktopConversationDeltaPayload(parsed)) {
+                flushPendingDelta();
                 scheduleFullResync(true);
-                continue;
+                return;
               }
               const delta = parsed;
               const viewingId = webViewingSessionId.trim();
               if (!viewingId || delta.sessionId === viewingId) {
-                recordAppliedState(delta.sessionId, delta.revision);
-                handlers.onLiveUpdate(delta);
+                recordAppliedState(delta.sessionId, delta.revision, delta.sessionListRevision);
+                if (pendingDelta !== null) {
+                  const merged = coalesceConversationDeltas(pendingDelta, delta);
+                  if (merged !== null) {
+                    pendingDelta = merged;
+                    return;
+                  }
+                  flushPendingDelta();
+                }
+                pendingDelta = delta;
               } else {
-                scheduleFullResync();
+                flushPendingDelta();
+                const hasSharedMetadataChange =
+                  (typeof delta.sessionListRevision === "number" &&
+                    delta.sessionListRevision !== lastAppliedSessionListRevision) ||
+                  delta.git !== undefined ||
+                  delta.workspaceContentInvalidation !== undefined;
+                scheduleForeignSessionResync(hasSharedMetadataChange);
               }
-              continue;
+              return;
             }
 
             const snapshot =
@@ -997,25 +1388,64 @@ async function consumeEventStream(
               const viewingId = webViewingSessionId.trim();
               const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
               if (!viewingId || !snapSessionId || snapSessionId === viewingId) {
+                // Full snapshot for the active session supersedes any buffered tail deltas in this chunk.
+                pendingDelta = null;
                 awaitingResync = false;
                 rememberWebViewingSession(snapshot);
-                recordAppliedState(snapSessionId, snapshot.conversation?.revision);
+                recordAppliedState(
+                  snapSessionId,
+                  snapshot.conversation?.revision,
+                  snapshot.sessionListRevision,
+                );
                 handlers.onLiveUpdate({ kind: "full", snapshot });
               } else {
-                scheduleFullResync();
+                flushPendingDelta();
+                const hasSharedMetadataChange =
+                  snapshot.sessionListRevision !== lastAppliedSessionListRevision;
+                scheduleForeignSessionResync(hasSharedMetadataChange);
               }
-              continue;
+              return;
             }
 
+            flushPendingDelta();
             scheduleFullResync(true);
+          };
+
+          let lineStart = 0;
+          let newlineIdx = value.indexOf("\n", lineStart);
+          if (newlineIdx === -1) {
+            if (value.length > 0) {
+              pendingLineChunks.push(value);
+            }
+          } else {
+            while (newlineIdx !== -1) {
+              const segment = value.slice(lineStart, newlineIdx);
+              let line: string;
+              if (pendingLineChunks.length > 0) {
+                pendingLineChunks.push(segment);
+                line = pendingLineChunks.join("");
+                pendingLineChunks.length = 0;
+              } else {
+                line = segment;
+              }
+              processLine(line);
+              lineStart = newlineIdx + 1;
+              newlineIdx = value.indexOf("\n", lineStart);
+            }
+            if (lineStart < value.length) {
+              pendingLineChunks.push(value.slice(lineStart));
+            }
           }
+          flushPendingDelta();
         }
       } finally {
+        clearResyncTimers();
         handlers.onStreamHealthChange(false);
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }
     } catch (error) {
+      clearResyncTimers();
       handlers.onStreamHealthChange(false);
       if (signal.aborted) {
         return;
