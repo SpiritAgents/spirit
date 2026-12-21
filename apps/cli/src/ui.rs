@@ -183,6 +183,7 @@ fn load_cached_rendered_image(path: &str, picker: &Picker) -> CachedRenderedImag
 pub struct UiRuntimeState {
     image_render: ImageRenderState,
     conversation_cache: ConversationRenderCache,
+    input_wrap_cache: InputWrapCache,
 }
 
 impl Default for UiRuntimeState {
@@ -190,6 +191,7 @@ impl Default for UiRuntimeState {
         Self {
             image_render: ImageRenderState::halfblocks(),
             conversation_cache: ConversationRenderCache::default(),
+            input_wrap_cache: InputWrapCache::default(),
         }
     }
 }
@@ -199,6 +201,7 @@ impl UiRuntimeState {
         Self {
             image_render: ImageRenderState::from_terminal_query(),
             conversation_cache: ConversationRenderCache::default(),
+            input_wrap_cache: InputWrapCache::default(),
         }
     }
 
@@ -234,7 +237,12 @@ pub fn draw_ui(
     let content_area = root_chunks[0];
     let input_inner_width = content_area.width.saturating_sub(2) as usize;
     feedback.input_inner_width = Some(input_inner_width);
-    let input_height = input_block_height(app, input_inner_width, content_area.height);
+    let input_height = input_block_height_cached(
+        app,
+        input_inner_width,
+        content_area.height,
+        &mut runtime.input_wrap_cache,
+    );
     let bottom_form_height = app
         .bottom_form
         .as_ref()
@@ -328,14 +336,28 @@ pub fn draw_ui(
         history_offset_from_bottom: offset_bottom,
     });
 
-    draw_input_block(frame, app, chunks[1], flags.show_bottom_form);
+    draw_input_block(
+        frame,
+        app,
+        chunks[1],
+        flags.show_bottom_form,
+        &mut runtime.input_wrap_cache,
+    );
 
     let overlay_area = if flags.has_overlay() {
         Some(chunks[2])
     } else {
         None
     };
-    draw_aux_overlay(frame, app, chunks[1], overlay_area, &flags, &mut feedback);
+    draw_aux_overlay(
+        frame,
+        app,
+        chunks[1],
+        overlay_area,
+        &flags,
+        &mut feedback,
+        &mut runtime.input_wrap_cache,
+    );
 
     if flags.show_footer() {
         let footer = Paragraph::new(build_footer_line(app, chunks[2].width as usize));
@@ -508,14 +530,14 @@ fn measure_inline_chrome(
     viewport_h: u16,
     live_count: u16,
     flags: &SurfaceFlags,
+    wrap_cache: &mut InputWrapCache,
 ) -> InlineChromeLayout {
     let input_inner_width = width.saturating_sub(2) as usize;
     let footer_h: u16 = if flags.show_footer() { 1 } else { 0 };
     let usable_h = viewport_h.saturating_sub(footer_h);
-    let desired_input = input_block_desired_height(app, input_inner_width)
-        .min(MAX_INPUT_BLOCK_HEIGHT)
-        .min(usable_h);
-    let capped_input = input_block_height(app, input_inner_width, viewport_h).min(usable_h);
+    let raw_desired_input = input_block_desired_height_cached(app, input_inner_width, wrap_cache);
+    let desired_input = raw_desired_input.min(MAX_INPUT_BLOCK_HEIGHT).min(usable_h);
+    let capped_input = input_block_height_from_desired(raw_desired_input, viewport_h).min(usable_h);
     let bottom_form_height = app
         .bottom_form
         .as_ref()
@@ -587,10 +609,17 @@ pub(crate) fn inline_needed_viewport_height(
     }
     let flags = SurfaceFlags::from_view_model(app);
     let live_count = inline_uncommitted_live_count(app, term_width, runtime);
-    measure_inline_chrome(app, term_width, term_rows, live_count, &flags)
-        .total()
-        .max(1)
-        .min(term_rows.max(1))
+    measure_inline_chrome(
+        app,
+        term_width,
+        term_rows,
+        live_count,
+        &flags,
+        &mut runtime.input_wrap_cache,
+    )
+    .total()
+    .max(1)
+    .min(term_rows.max(1))
 }
 
 fn draw_inline_ui(
@@ -624,6 +653,7 @@ fn draw_inline_ui(
         area.height,
         live_len.min(u16::MAX as usize) as u16,
         &flags,
+        &mut runtime.input_wrap_cache,
     );
     let InlineChromeLayout {
         input_height,
@@ -707,12 +737,26 @@ fn draw_inline_ui(
         None
     };
 
-    draw_input_block(frame, app, input_area, flags.show_bottom_form);
+    draw_input_block(
+        frame,
+        app,
+        input_area,
+        flags.show_bottom_form,
+        &mut runtime.input_wrap_cache,
+    );
     if let Some(footer_area) = footer_area {
         let footer = Paragraph::new(build_footer_line(app, footer_area.width as usize));
         frame.render_widget(footer, footer_area);
     }
-    draw_aux_overlay(frame, app, input_area, overlay_area, &flags, &mut feedback);
+    draw_aux_overlay(
+        frame,
+        app,
+        input_area,
+        overlay_area,
+        &flags,
+        &mut feedback,
+        &mut runtime.input_wrap_cache,
+    );
 
     let mut content_bottom = input_area.bottom();
     if let Some(footer) = footer_area {
@@ -747,31 +791,50 @@ fn draw_input_block(
     app: &TuiViewModel<'_>,
     area: Rect,
     show_bottom_form: bool,
+    wrap_cache: &mut InputWrapCache,
 ) {
     let inner_width = area.width.saturating_sub(2) as usize;
     let inner_height = area.height.saturating_sub(2);
-    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, inner_width);
+    let (input_cursor_row, input_cursor_col) =
+        input_cursor_position_cached(app, inner_width, wrap_cache);
     let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
-    maybe_log_input_cursor_diagnostics(app, inner_width, input_cursor_row, input_cursor_col);
+    maybe_log_input_cursor_diagnostics(
+        app,
+        inner_width,
+        input_cursor_row,
+        input_cursor_col,
+        wrap_cache,
+    );
     let input_border_style = input_block_border_style(app.shell_mode_active, show_bottom_form);
-    let input = Paragraph::new(build_input_lines(app, inner_width, show_bottom_form))
-        .scroll((scroll_y, 0))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(input_border_style),
-        );
+    let input = Paragraph::new(build_input_lines_cached(
+        app,
+        inner_width,
+        show_bottom_form,
+        wrap_cache,
+    ))
+    .scroll((scroll_y, 0))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(input_border_style),
+    );
     frame.render_widget(input, area);
 }
 
-fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel<'_>, input_area: Rect) {
+fn set_main_input_cursor(
+    frame: &mut ratatui::Frame<'_>,
+    app: &TuiViewModel<'_>,
+    input_area: Rect,
+    wrap_cache: &mut InputWrapCache,
+) {
     let inner_width = input_area.width.saturating_sub(2);
     let inner_height = input_area.height.saturating_sub(2);
     if inner_width == 0 || inner_height == 0 {
         return;
     }
-    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, usize::from(inner_width));
+    let (input_cursor_row, input_cursor_col) =
+        input_cursor_position_cached(app, usize::from(inner_width), wrap_cache);
     let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
     let visible_row = input_cursor_row
         .saturating_sub(scroll_y)
@@ -789,6 +852,7 @@ fn draw_aux_overlay(
     overlay: Option<Rect>,
     flags: &SurfaceFlags,
     feedback: &mut UiRenderFeedback,
+    wrap_cache: &mut InputWrapCache,
 ) {
     let dir = app.direction;
     if flags.show_bottom_form {
@@ -810,7 +874,7 @@ fn draw_aux_overlay(
         return;
     }
     if !flags.show_picker {
-        set_main_input_cursor(frame, app, input_area);
+        set_main_input_cursor(frame, app, input_area, wrap_cache);
     }
 
     let Some(overlay) = overlay else {

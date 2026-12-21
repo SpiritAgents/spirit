@@ -319,6 +319,37 @@ fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {
 
 pub(in crate::ui) const MAX_INPUT_BLOCK_HEIGHT: u16 = 12;
 
+pub(in crate::ui) fn input_block_desired_height_cached(
+    app: &TuiViewModel<'_>,
+    max_width: usize,
+    wrap_cache: &mut InputWrapCache,
+) -> u16 {
+    let dir_mode = main_input_direction_mode(app);
+    let content_lines = todo_strip_line_count(app)
+        .saturating_add(pending_input_header_line_count(app))
+        .saturating_add(wrap_cache.visual_line_count(&app.input, max_width, dir_mode))
+        .max(1);
+    content_lines.saturating_add(2).min(usize::from(u16::MAX)) as u16
+}
+
+pub(in crate::ui) fn input_block_height_from_desired(desired: u16, viewport_height: u16) -> u16 {
+    let max_height = MAX_INPUT_BLOCK_HEIGHT
+        .min((viewport_height / 2).max(3))
+        .min(viewport_height);
+    desired.min(max_height)
+}
+
+pub(in crate::ui) fn input_block_height_cached(
+    app: &TuiViewModel<'_>,
+    max_width: usize,
+    viewport_height: u16,
+    wrap_cache: &mut InputWrapCache,
+) -> u16 {
+    let desired = input_block_desired_height_cached(app, max_width, wrap_cache);
+    input_block_height_from_desired(desired, viewport_height)
+}
+
+#[cfg(test)]
 pub(in crate::ui) fn input_block_desired_height(app: &TuiViewModel<'_>, max_width: usize) -> u16 {
     let content_lines = todo_strip_line_count(app)
         .saturating_add(pending_input_header_line_count(app))
@@ -327,16 +358,14 @@ pub(in crate::ui) fn input_block_desired_height(app: &TuiViewModel<'_>, max_widt
     content_lines.saturating_add(2).min(usize::from(u16::MAX)) as u16
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn input_block_height(
     app: &TuiViewModel<'_>,
     max_width: usize,
     viewport_height: u16,
 ) -> u16 {
     let desired = input_block_desired_height(app, max_width);
-    let max_height = MAX_INPUT_BLOCK_HEIGHT
-        .min((viewport_height / 2).max(3))
-        .min(viewport_height);
-    desired.min(max_height)
+    input_block_height_from_desired(desired, viewport_height)
 }
 
 pub(in crate::ui) fn input_vertical_scroll(cursor_row: u16, visible_rows: u16) -> u16 {
@@ -354,6 +383,23 @@ fn main_input_direction_mode(app: &TuiViewModel<'_>) -> bidi::ParagraphDirection
     }
 }
 
+pub(in crate::ui) fn input_cursor_position_cached(
+    app: &TuiViewModel<'_>,
+    max_width: usize,
+    wrap_cache: &mut InputWrapCache,
+) -> (u16, u16) {
+    let dir_mode = main_input_direction_mode(app);
+    let (row, col) = wrap_cache.cursor_position(&app.input, app.input_cursor, max_width, dir_mode);
+    (
+        todo_strip_line_count(app)
+            .saturating_add(pending_input_header_line_count(app))
+            .saturating_add(row)
+            .min(usize::from(u16::MAX)) as u16,
+        col.min(usize::from(u16::MAX)) as u16,
+    )
+}
+
+#[cfg(test)]
 pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: usize) -> (u16, u16) {
     let dir_mode = main_input_direction_mode(app);
     let (row, col) =
@@ -367,10 +413,21 @@ pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: us
     )
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn build_input_lines(
     app: &TuiViewModel<'_>,
     max_width: usize,
     bottom_form_open: bool,
+) -> Vec<Line<'static>> {
+    let mut wrap_cache = InputWrapCache::default();
+    build_input_lines_cached(app, max_width, bottom_form_open, &mut wrap_cache)
+}
+
+pub(in crate::ui) fn build_input_lines_cached(
+    app: &TuiViewModel<'_>,
+    max_width: usize,
+    bottom_form_open: bool,
+    wrap_cache: &mut InputWrapCache,
 ) -> Vec<Line<'static>> {
     let is_rtl = app.direction.is_rtl();
     let align_chrome = |line: Line<'static>| -> Line<'static> {
@@ -514,10 +571,11 @@ pub(in crate::ui) fn build_input_lines(
 
     let dir_mode = main_input_direction_mode(app);
     let editor_style = input_text_style(app.shell_mode_active, bottom_form_open);
-    for (line, line_dir) in wrap_editor_text_lines_with_dir(&app.input, max_width, dir_mode) {
+    let wrapped_lines = wrap_cache.wrapped_lines(&app.input, max_width, dir_mode);
+    for (line, line_dir) in wrapped_lines.iter() {
         lines.push(bidi::format_line_for_direction(
-            Line::from(Span::styled(line, editor_style)),
-            line_dir,
+            Line::from(Span::styled(line.clone(), editor_style)),
+            *line_dir,
         ));
     }
 
@@ -556,6 +614,7 @@ pub(in crate::ui) fn maybe_log_input_cursor_diagnostics(
     max_width: usize,
     input_cursor_row: u16,
     input_cursor_col: u16,
+    wrap_cache: &mut InputWrapCache,
 ) {
     if !logging::input_debug_logging_enabled() {
         return;
@@ -566,7 +625,8 @@ pub(in crate::ui) fn maybe_log_input_cursor_diagnostics(
         return;
     }
 
-    let visual_lines = wrap_editor_text_lines(&app.input, max_width).len();
+    let dir_mode = main_input_direction_mode(app);
+    let visual_lines = wrap_cache.visual_line_count(&app.input, max_width, dir_mode);
     let line = format_input_cursor_diagnostics(
         input_chars,
         app.input_cursor,

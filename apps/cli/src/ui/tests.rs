@@ -624,7 +624,8 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
     app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/stale-inline")]);
 
     let flags = SurfaceFlags::from_view_model(&app);
-    let layout = measure_inline_chrome(&app, 80, 20, 1, &flags);
+    let mut wrap_cache = InputWrapCache::default();
+    let layout = measure_inline_chrome(&app, 80, 20, 1, &flags, &mut wrap_cache);
     assert_eq!(layout.footer_h, 0, "inline marketplace must hide footer");
     assert!(
         layout.overlay_h > 0,
@@ -769,7 +770,8 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
     }]);
 
     let flags = SurfaceFlags::from_view_model(&app);
-    let layout = measure_inline_chrome(&app, 40, 16, 0, &flags);
+    let mut wrap_cache = InputWrapCache::default();
+    let layout = measure_inline_chrome(&app, 40, 16, 0, &flags, &mut wrap_cache);
     assert!(
         layout.input_height <= 8,
         "inline input height should stay capped on 16-row viewport, got {}",
@@ -784,7 +786,7 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
     let mut runtime = UiRuntimeState::default();
     let needed = inline_needed_viewport_height(&app, 40, 16, &mut runtime);
     assert!(needed <= 16);
-    let redrawn = measure_inline_chrome(&app, 40, needed, 0, &flags);
+    let redrawn = measure_inline_chrome(&app, 40, needed, 0, &flags, &mut runtime.input_wrap_cache);
     assert_eq!(
         redrawn.input_height, layout.input_height,
         "inline layout must be idempotent at needed height"
