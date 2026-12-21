@@ -3,7 +3,6 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { COMMAND_PRIORITY_EDITOR } from "lexical";
 
 import type { ComposerCommitSegments } from "../../use-composer-keydown-command.js";
-import { lexicalSelectionToSegmentCaret } from "../caret.js";
 import {
   INSERT_ATTACHMENT_CHIP_COMMAND,
   INSERT_PLAIN_TEXT_COMMAND,
@@ -18,9 +17,8 @@ import {
   caretAtEnd,
   emptySegments,
   insertSegmentAtCaret,
-  isComposerPlainEmpty,
-  mergeAdjacentTextSegments,
   normalizeWorkspaceFilePath,
+  replaceComposerQueryInSegments,
   replaceSessionReferenceInSegments,
   replaceSkillSlashQueryInSegments,
   replaceWorkspaceFileReferenceInSegments,
@@ -74,13 +72,12 @@ export function ComposerCommandsPlugin({
 
     const unregisterInsertWorkspaceFileReference = editor.registerCommand(
       INSERT_WORKSPACE_FILE_REFERENCE_COMMAND,
-      ({ path, query, finalize = true }) => {
+      ({ path, query }) => {
         editor.focus();
         const { segments: next, caret } = replaceWorkspaceFileReferenceInSegments(
           segmentsRef.current,
           query,
           path,
-          finalize,
         );
         commitSegments(next, caret);
         return true;
@@ -90,13 +87,12 @@ export function ComposerCommandsPlugin({
 
     const unregisterInsertSessionReference = editor.registerCommand(
       INSERT_SESSION_REFERENCE_COMMAND,
-      ({ path, title, content, query, finalize = true }) => {
+      ({ path, title, content, query }) => {
         editor.focus();
         const { segments: next, caret } = replaceSessionReferenceInSegments(
           segmentsRef.current,
           query,
           { path, title, ...(content !== undefined ? { content } : {}) },
-          finalize,
         );
         commitSegments(next, caret);
         return true;
@@ -106,30 +102,18 @@ export function ComposerCommandsPlugin({
 
     const unregisterInsertSkillChip = editor.registerCommand(
       INSERT_SKILL_CHIP_COMMAND,
-      ({ alias, clearText, appendTrailingSpace }) => {
+      ({ alias, clearText, query }) => {
+        const chip = { kind: "skill", alias } as const;
+        const current = clearText ? emptySegments() : segmentsRef.current;
+        const result = query
+          ? replaceComposerQueryInSegments(current, query, chip)
+          : insertSegmentAtCaret(
+              current,
+              clearText ? caretAtEnd(current) : getInsertionCaret(),
+              chip,
+            );
         editor.focus();
-        const base = clearText ? emptySegments() : mergeAdjacentTextSegments(segmentsRef.current);
-        const caret = clearText
-          ? caretAtEnd(base)
-          : (lexicalSelectionToSegmentCaret(editor, base) ?? caretAtEnd(base));
-        let { segments: next, caret: nextCaret } = insertSegmentAtCaret(base, caret, {
-          kind: "skill",
-          alias,
-        });
-        if (appendTrailingSpace) {
-          const trailing = next[nextCaret.segmentIndex];
-          const chipTailAlreadySpaced =
-            trailing?.kind === "text" &&
-            isComposerPlainEmpty(trailing.value) &&
-            nextCaret.offset > 0;
-          if (!chipTailAlreadySpaced) {
-            ({ segments: next, caret: nextCaret } = insertSegmentAtCaret(next, nextCaret, {
-              kind: "text",
-              value: " ",
-            }));
-          }
-        }
-        commitSegments(next, nextCaret);
+        commitSegments(result.segments, result.caret);
         return true;
       },
       COMMAND_PRIORITY_EDITOR,
@@ -141,25 +125,10 @@ export function ComposerCommandsPlugin({
         if (!text) {
           return true;
         }
-        const current = mergeAdjacentTextSegments(segmentsRef.current);
+        const current = segmentsRef.current;
         // Add Context owns focus. Save the insertion point before the DOM selection resets.
         const caret = getInsertionCaret();
         editor.getRootElement()?.focus({ preventScroll: true });
-        const seg = current[caret.segmentIndex];
-        if (seg?.kind === "text") {
-          const before = seg.value.slice(0, caret.offset);
-          const after = seg.value.slice(caret.offset);
-          const next = mergeAdjacentTextSegments([
-            ...current.slice(0, caret.segmentIndex),
-            { kind: "text" as const, value: `${before}${text}${after}` },
-            ...current.slice(caret.segmentIndex + 1),
-          ]);
-          commitSegments(next, {
-            segmentIndex: caret.segmentIndex,
-            offset: caret.offset + text.length,
-          });
-          return true;
-        }
         const { segments: next, caret: nextCaret } = insertSegmentAtCaret(current, caret, {
           kind: "text",
           value: text,

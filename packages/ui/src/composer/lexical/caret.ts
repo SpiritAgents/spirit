@@ -12,7 +12,6 @@ import {
 } from "lexical";
 
 import type { SpiritChipPayload } from "./spirit-chip-payload.js";
-import { normalizeCaretForInlineAttachmentChips } from "../composer-inline-chip-caret.js";
 import {
   caretAtEnd,
   mergeAdjacentTextSegments,
@@ -105,34 +104,6 @@ function textSegmentOffsetToLexical(
   return null;
 }
 
-/** SpiritChipNode cannot be a RangeSelection anchor (both text and element anchors throw), so a chip-segment caret maps to the adjacent text. */
-function caretAdjacentToChip(segs: RichSegment[], chipIndex: number): SegmentCaret {
-  const merged = mergeAdjacentTextSegments(segs);
-  const textAfter = merged.findIndex((s, i) => i > chipIndex && s.kind === "text");
-  if (textAfter >= 0) {
-    const textSeg = merged[textAfter];
-    const offset = textSeg?.kind === "text" && textSeg.value.startsWith(" ") ? 1 : 0;
-    return { segmentIndex: textAfter, offset };
-  }
-  for (let i = chipIndex - 1; i >= 0; i -= 1) {
-    const seg = merged[i];
-    if (seg?.kind === "text") {
-      return { segmentIndex: i, offset: seg.value.length };
-    }
-  }
-  return { segmentIndex: Math.min(chipIndex + 1, merged.length), offset: 0 };
-}
-
-function resolveSegmentCaretForLexical(segs: RichSegment[], caret: SegmentCaret): SegmentCaret {
-  const merged = mergeAdjacentTextSegments(segs);
-  const normalized = normalizeCaretForInlineAttachmentChips(merged, caret);
-  const at = merged[normalized.segmentIndex];
-  if (at && at.kind !== "text") {
-    return caretAdjacentToChip(merged, normalized.segmentIndex);
-  }
-  return normalized;
-}
-
 function segmentCaretToLexicalTarget(
   paragraph: ElementNode,
   segments: RichSegment[],
@@ -152,17 +123,7 @@ function segmentCaretToLexicalTarget(
   }
 
   const segment = merged[segmentIndex];
-  if (!segment) {
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      const node = children[index];
-      if ($isTextNode(node)) {
-        return { node, offset: node.getTextContentSize() };
-      }
-    }
-    return null;
-  }
-
-  if (segment.kind === "text") {
+  if (segment?.kind === "text") {
     return textSegmentOffsetToLexical(
       paragraph,
       segment.value,
@@ -172,7 +133,9 @@ function segmentCaretToLexicalTarget(
     );
   }
 
-  return segmentCaretToLexicalTarget(paragraph, merged, caretAdjacentToChip(merged, segmentIndex));
+  // Decorators cannot anchor a RangeSelection. Paragraph offsets represent
+  // both sides of each chip without inserting editable separator characters.
+  return { node: paragraph, offset: childIndex + (segment && caretOffset > 0 ? 1 : 0) };
 }
 
 function locateAnchorInTextSegment(
@@ -277,7 +240,7 @@ function lexicalAnchorToSegmentCaret(
 
     const chip = children[childIndex];
     if ($isSpiritChipNode(chip) && chip.getKey() === anchorKey) {
-      return caretAdjacentToChip(merged, segmentIndex);
+      return { segmentIndex: segmentIndex + 1, offset: 0 };
     }
     childIndex = skipSegmentNodes(segment, children, childIndex);
     if (childIndex < 0) {
@@ -364,14 +327,13 @@ export function segmentCaretToLexicalSelection(
   caret: SegmentCaret,
   options?: { tag?: string | string[] },
 ): void {
-  const resolvedCaret = resolveSegmentCaretForLexical(segments, caret);
   editor.update(
     () => {
       const paragraph = getComposerParagraph();
       if (!paragraph) {
         return;
       }
-      const target = segmentCaretToLexicalTarget(paragraph, segments, resolvedCaret);
+      const target = segmentCaretToLexicalTarget(paragraph, segments, caret);
       if (!target) {
         return;
       }

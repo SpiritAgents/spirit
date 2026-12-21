@@ -60,20 +60,18 @@ describe("lexical caret math helpers", () => {
     });
   });
 
-  it("snaps carets targeting a chip segment to adjacent editable text", () => {
+  it("round-trips boundaries before, between and after chips without editable spacers", () => {
     const editor = createTestEditor();
     const segments: RichSegment[] = [
       { kind: "skill", alias: "/review" },
-      { kind: "text", value: " draft" },
+      { kind: "workspaceFile", path: "doc.md" },
     ];
     richSegmentsToEditorState(segments, editor);
-
-    segmentCaretToLexicalSelection(editor, segments, { segmentIndex: 0, offset: 0 });
-    expect(lexicalSelectionToSegmentCaret(editor, segments)).toEqual({
-      segmentIndex: 1,
-      offset: 1,
-    });
-    expect(lexicalSelectionToPlainTextOffset(editor)).toBe(1);
+    for (const segmentIndex of [0, 1, 2]) {
+      const caret = { segmentIndex, offset: 0 };
+      segmentCaretToLexicalSelection(editor, segments, caret);
+      expect(lexicalSelectionToSegmentCaret(editor, segments)).toEqual(caret);
+    }
   });
 
   it("maps paragraph element-anchor selections on blank lines back to segment carets", () => {

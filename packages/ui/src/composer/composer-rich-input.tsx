@@ -156,15 +156,6 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       [onKeyDown],
     );
 
-    const handleKeyUp = useCallback(
-      (e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-          sync.restoreNormalizedCaret();
-        }
-      },
-      [sync.restoreNormalizedCaret],
-    );
-
     const handleCompositionStart = useCallback(() => {
       isComposingRef.current = true;
       setIsComposing(true);
@@ -251,7 +242,6 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
                 if (event.defaultPrevented) event.stopPropagation();
               }}
               onKeyDown={handleKeyDown}
-              onKeyUp={handleKeyUp}
               className={cn(
                 "spirit-scroll block max-h-[12rem] w-full overflow-y-auto overscroll-y-contain rounded-none border-0 bg-transparent text-sm leading-relaxed outline-none",
                 compactSingleLine

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { LexicalEditor } from "lexical";
 
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
-import { normalizeCaretForInlineAttachmentChips } from "./composer-inline-chip-caret.js";
 import {
   caretAtEnd,
   caretToPlainTextOffset,
@@ -42,7 +41,6 @@ export interface ComposerSegmentSyncState {
     preserveFocusAndScroll?: boolean,
   ) => void;
   handleEditorChange: (changedEditor: LexicalEditor) => void;
-  restoreNormalizedCaret: () => void;
 }
 
 export function useComposerSegmentSync(
@@ -98,12 +96,7 @@ export function useComposerSegmentSync(
           : undefined;
         richSegmentsToEditorState(next, editor, tag ? { tag } : undefined);
         if (caret) {
-          segmentCaretToLexicalSelection(
-            editor,
-            next,
-            normalizeCaretForInlineAttachmentChips(next, caret),
-            tag ? { tag } : undefined,
-          );
+          segmentCaretToLexicalSelection(editor, next, caret, tag ? { tag } : undefined);
         }
       } finally {
         skipEditorSyncRef.current = false;
@@ -225,19 +218,6 @@ export function useComposerSegmentSync(
     [commitSegments, isComposingRef, skipEditorSyncRef],
   );
 
-  const restoreNormalizedCaret = useCallback(() => {
-    const raw = lexicalSelectionToSegmentCaret(editor, segmentsRef.current);
-    if (!raw) {
-      return;
-    }
-    const caret = normalizeCaretForInlineAttachmentChips(segmentsRef.current, raw);
-    if (caret.segmentIndex === raw.segmentIndex && caret.offset === raw.offset) {
-      return;
-    }
-    segmentCaretToLexicalSelection(editor, segmentsRef.current, caret);
-    reportSelectionChange();
-  }, [editor, reportSelectionChange]);
-
   return {
     segments,
     segmentsRef,
@@ -246,6 +226,5 @@ export function useComposerSegmentSync(
     commitSegments,
     applySegments,
     handleEditorChange,
-    restoreNormalizedCaret,
   };
 }

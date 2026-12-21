@@ -351,197 +351,66 @@ export type SegmentCaret = {
   offset: number;
 };
 
-/** When inserting a chip with no following text, add a space for caret spacing. */
-function textFollowingChipInsert(after: string): string {
-  return after === "" ? " " : after;
-}
-
-function isInlineChipSegment(seg: RichSegment | undefined): seg is Extract<
-  RichSegment,
-  {
-    kind:
-      | "element"
-      | "prDiff"
-      | "gitCommit"
-      | "terminalSnippet"
-      | "fileSnippet"
-      | "messageQuote"
-      | "workspaceFile"
-      | "sessionReference"
-      | "skill";
-  }
-> {
-  return (
-    seg?.kind === "element" ||
-    seg?.kind === "prDiff" ||
-    seg?.kind === "gitCommit" ||
-    seg?.kind === "terminalSnippet" ||
-    seg?.kind === "fileSnippet" ||
-    seg?.kind === "messageQuote" ||
-    seg?.kind === "workspaceFile" ||
-    seg?.kind === "sessionReference" ||
-    seg?.kind === "skill"
-  );
-}
-
+/** A boundary before a chip or after the last chip is a valid caret, even without text. */
 export function insertSegmentAtCaret(
   segs: RichSegment[],
   caret: SegmentCaret,
   newSegment: RichSegment,
 ): { segments: RichSegment[]; caret: SegmentCaret } {
   const merged = mergeAdjacentTextSegments(segs);
-  let index = Math.min(Math.max(caret.segmentIndex, 0), Math.max(merged.length - 1, 0));
-  const seg = merged[index];
-
-  let next: RichSegment[];
-
-  if (seg?.kind === "text") {
-    const before = seg.value.slice(0, caret.offset);
-    const after = seg.value.slice(caret.offset);
-    next = [
-      ...merged.slice(0, index),
-      ...(before ? [{ kind: "text" as const, value: before }] : []),
-      newSegment,
-      {
-        kind: "text" as const,
-        value: isInlineChipSegment(newSegment) ? textFollowingChipInsert(after) : after,
-      },
-      ...merged.slice(index + 1),
-    ];
-  } else if (isInlineChipSegment(seg)) {
-    const insertAt = caret.offset === 0 ? index : index + 1;
-    next = [
-      ...merged.slice(0, insertAt),
-      newSegment,
-      {
-        kind: "text" as const,
-        value: isInlineChipSegment(newSegment) ? textFollowingChipInsert("") : "",
-      },
-      ...merged.slice(insertAt),
-    ];
-  } else {
-    next = [
-      newSegment,
-      {
-        kind: "text" as const,
-        value: isInlineChipSegment(newSegment) ? textFollowingChipInsert("") : "",
-      },
-    ];
+  const index = Math.min(Math.max(caret.segmentIndex, 0), merged.length);
+  const at = merged[index];
+  if (at?.kind === "text") {
+    return replaceTextRange(merged, index, caret.offset, caret.offset, newSegment);
   }
 
-  const normalized = mergeAdjacentTextSegments(next);
+  const insertAt = at && caret.offset > 0 ? index + 1 : index;
+  const prev = merged[insertAt - 1];
+  const segments = mergeAdjacentTextSegments([
+    ...merged.slice(0, insertAt),
+    newSegment,
+    ...merged.slice(insertAt),
+  ]);
   if (newSegment.kind === "text") {
-    const plainTarget = caretToPlainTextOffset(merged, caret) + newSegment.value.length;
+    const joinsPrevious = prev?.kind === "text";
     return {
-      segments: normalized,
-      caret: plainTextOffsetToCaret(normalized, plainTarget),
+      segments,
+      caret: {
+        segmentIndex: joinsPrevious ? insertAt - 1 : insertAt,
+        offset: (joinsPrevious ? prev.value.length : 0) + newSegment.value.length,
+      },
     };
   }
-  let afterIndex = normalized.length - 1;
-  let caretOffset = 0;
-  if (newSegment.kind === "element") {
-    const elIndex = normalized.findIndex(
-      (s) => s.kind === "element" && s.attachment.id === newSegment.attachment.id,
-    );
-    if (elIndex >= 0) {
-      afterIndex = elIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "prDiff") {
-    const diffIndex = normalized.findIndex(
-      (s) => s.kind === "prDiff" && s.attachment.id === newSegment.attachment.id,
-    );
-    if (diffIndex >= 0) {
-      afterIndex = diffIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "gitCommit") {
-    const commitIndex = normalized.findIndex(
-      (s) => s.kind === "gitCommit" && s.attachment.oid === newSegment.attachment.oid,
-    );
-    if (commitIndex >= 0) {
-      afterIndex = commitIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "terminalSnippet") {
-    const terminalIndex = normalized.findIndex(
-      (s) => s.kind === "terminalSnippet" && s.attachment.id === newSegment.attachment.id,
-    );
-    if (terminalIndex >= 0) {
-      afterIndex = terminalIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "fileSnippet") {
-    const fileSnippetIndex = normalized.findIndex(
-      (s) => s.kind === "fileSnippet" && s.attachment.id === newSegment.attachment.id,
-    );
-    if (fileSnippetIndex >= 0) {
-      afterIndex = fileSnippetIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "messageQuote") {
-    const messageQuoteIndex = normalized.findIndex(
-      (s) => s.kind === "messageQuote" && s.attachment.id === newSegment.attachment.id,
-    );
-    if (messageQuoteIndex >= 0) {
-      afterIndex = messageQuoteIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value === " ") {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "workspaceFile") {
-    const fileIndex = normalized.findIndex(
-      (s) => s.kind === "workspaceFile" && s.path === newSegment.path,
-    );
-    if (fileIndex >= 0) {
-      afterIndex = fileIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value.startsWith(" ")) {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "sessionReference") {
-    // The same thread can occur more than once. Merging preserves chip identity.
-    const sessionIndex = normalized.indexOf(newSegment);
-    if (sessionIndex >= 0) {
-      afterIndex = sessionIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value.startsWith(" ")) {
-        caretOffset = 1;
-      }
-    }
-  } else if (newSegment.kind === "skill") {
-    const skillIndex = normalized.findIndex(
-      (s) => s.kind === "skill" && s.alias === newSegment.alias,
-    );
-    if (skillIndex >= 0) {
-      afterIndex = skillIndex + 1;
-      const trailing = normalized[afterIndex];
-      if (trailing?.kind === "text" && trailing.value.startsWith(" ")) {
-        caretOffset = 1;
-      }
-    }
+  return { segments, caret: { segmentIndex: insertAt + 1, offset: 0 } };
+}
+
+function replaceTextRange(
+  segments: RichSegment[],
+  index: number,
+  start: number,
+  end: number,
+  replacement: RichSegment,
+): { segments: RichSegment[]; caret: SegmentCaret } {
+  const current = segments[index];
+  if (current?.kind !== "text") {
+    return { segments, caret: caretAtEnd(segments) };
   }
-  return {
-    segments: normalized,
-    caret: { segmentIndex: afterIndex, offset: caretOffset },
-  };
+  const before = current.value.slice(0, start);
+  const after = current.value.slice(end);
+  const next = segments.slice(0, index);
+  let caret: SegmentCaret;
+  if (replacement.kind === "text") {
+    const value = before + replacement.value + after;
+    if (value) next.push({ kind: "text", value });
+    caret = { segmentIndex: index, offset: before.length + replacement.value.length };
+  } else {
+    if (before) next.push({ kind: "text", value: before });
+    next.push(replacement);
+    caret = { segmentIndex: next.length, offset: 0 };
+    if (after) next.push({ kind: "text", value: after });
+  }
+  next.push(...segments.slice(index + 1));
+  return { segments: next.length ? next : emptySegments(), caret };
 }
 
 /** Plain-text offset (UTF-16 code units) for file-reference / insert-at-cursor APIs. */
@@ -599,117 +468,45 @@ export function plainTextOffsetToCaret(segments: RichSegment[], offset: number):
   return caretAtEnd(merged);
 }
 
+// A chip can have zero plain-text width. Resolve the whole query in its text
+// segment so a trigger immediately after a chip stays on the correct side.
+export function replaceComposerQueryInSegments(
+  segs: RichSegment[],
+  query: ActiveWorkspaceFileReferenceQuery | ActiveSkillSlashQuery,
+  replacement: RichSegment,
+): { segments: RichSegment[]; caret: SegmentCaret } {
+  const merged = mergeAdjacentTextSegments(segs);
+  let offset = 0;
+  for (const [index, segment] of merged.entries()) {
+    const end = offset + plainTextLength(segment);
+    if (segment.kind === "text" && query.start >= offset && query.end <= end) {
+      return replaceTextRange(merged, index, query.start - offset, query.end - offset, replacement);
+    }
+    offset = end;
+  }
+  const caret = caretAtEnd(merged);
+  return replacement.kind === "text"
+    ? { segments: merged, caret }
+    : insertSegmentAtCaret(merged, caret, replacement);
+}
+
 export function replaceWorkspaceFileReferenceInSegments(
   segs: RichSegment[],
   query: ActiveWorkspaceFileReferenceQuery,
   path: string,
-  finalize: boolean,
-): { segments: RichSegment[]; caret: SegmentCaret } {
-  const normalizedPath = normalizeWorkspaceFilePath(path);
-  const merged = mergeAdjacentTextSegments(segs);
-  const startCaret = plainTextOffsetToCaret(merged, query.start);
-  const endCaret = plainTextOffsetToCaret(merged, query.end);
-  const index = startCaret.segmentIndex;
-  const seg = merged[index];
-
-  if (seg?.kind !== "text" || endCaret.segmentIndex !== index) {
-    return insertSegmentAtCaret(merged, caretAtEnd(merged), {
-      kind: "workspaceFile",
-      path: normalizedPath,
-    });
-  }
-
-  const before = seg.value.slice(0, startCaret.offset);
-  const after = seg.value.slice(endCaret.offset);
-  let trailing = after;
-  if (finalize) {
-    const needsSpace = trailing.length === 0 || !/^\s/u.test(trailing.charAt(0));
-    if (needsSpace) {
-      trailing = ` ${trailing}`;
-    }
-  }
-
-  const next: RichSegment[] = [
-    ...merged.slice(0, index),
-    ...(before ? [{ kind: "text" as const, value: before }] : []),
-    { kind: "workspaceFile", path: normalizedPath },
-    { kind: "text" as const, value: trailing },
-    ...merged.slice(index + 1),
-  ];
-
-  const normalized = mergeAdjacentTextSegments(next);
-  const fileIndex = normalized.findIndex(
-    (s) => s.kind === "workspaceFile" && s.path === normalizedPath,
-  );
-  let afterIndex = fileIndex >= 0 ? fileIndex + 1 : normalized.length - 1;
-  let caretOffset = 0;
-  const trailingSeg = normalized[afterIndex];
-  if (trailingSeg?.kind === "text" && trailingSeg.value.startsWith(" ")) {
-    caretOffset = 1;
-  }
-
-  return {
-    segments: normalized,
-    caret: { segmentIndex: afterIndex, offset: caretOffset },
-  };
+) {
+  return replaceComposerQueryInSegments(segs, query, {
+    kind: "workspaceFile",
+    path: normalizeWorkspaceFilePath(path),
+  });
 }
 
 export function replaceSessionReferenceInSegments(
   segs: RichSegment[],
   query: ActiveWorkspaceFileReferenceQuery,
   session: { path: string; title: string; content?: string; sessionId?: string },
-  finalize: boolean,
-): { segments: RichSegment[]; caret: SegmentCaret } {
-  const merged = mergeAdjacentTextSegments(segs);
-  const startCaret = plainTextOffsetToCaret(merged, query.start);
-  const endCaret = plainTextOffsetToCaret(merged, query.end);
-  const index = startCaret.segmentIndex;
-  const seg = merged[index];
-  const chip: RichSegment = {
-    kind: "sessionReference",
-    path: session.path,
-    title: session.title,
-    ...(session.content !== undefined ? { content: session.content } : {}),
-    ...(session.sessionId ? { sessionId: session.sessionId } : {}),
-  };
-
-  if (seg?.kind !== "text" || endCaret.segmentIndex !== index) {
-    return insertSegmentAtCaret(merged, caretAtEnd(merged), chip);
-  }
-
-  const before = seg.value.slice(0, startCaret.offset);
-  const after = seg.value.slice(endCaret.offset);
-  let trailing = after;
-  if (finalize) {
-    const needsSpace = trailing.length === 0 || !/^\s/u.test(trailing.charAt(0));
-    if (needsSpace) {
-      trailing = ` ${trailing}`;
-    }
-  }
-
-  const next: RichSegment[] = [
-    ...merged.slice(0, index),
-    ...(before ? [{ kind: "text" as const, value: before }] : []),
-    chip,
-    { kind: "text" as const, value: trailing },
-    ...merged.slice(index + 1),
-  ];
-
-  const normalized = mergeAdjacentTextSegments(next);
-  const chipIndex = normalized.findIndex(
-    (s) => s.kind === "sessionReference" && s.path === session.path && s.title === session.title,
-  );
-  const afterIndex = chipIndex >= 0 ? chipIndex + 1 : normalized.length - 1;
-  let caretOffset = 0;
-  const trailingSeg = normalized[afterIndex];
-  if (trailingSeg?.kind === "text" && trailingSeg.value.startsWith(" ")) {
-    caretOffset = 1;
-  }
-
-  return {
-    segments: normalized,
-    caret: { segmentIndex: afterIndex, offset: caretOffset },
-  };
+) {
+  return replaceComposerQueryInSegments(segs, query, { ...session, kind: "sessionReference" });
 }
 
 export function replaceSkillSlashQueryInSegments(
@@ -718,39 +515,12 @@ export function replaceSkillSlashQueryInSegments(
   replacement: string,
   finalize = false,
 ): { segments: RichSegment[]; caret: SegmentCaret } {
-  const merged = mergeAdjacentTextSegments(segs);
-  const startCaret = plainTextOffsetToCaret(merged, query.start);
-  const endCaret = plainTextOffsetToCaret(merged, query.end);
-  const index = startCaret.segmentIndex;
-  const seg = merged[index];
-
-  if (seg?.kind !== "text" || endCaret.segmentIndex !== index) {
-    return { segments: merged, caret: caretAtEnd(merged) };
-  }
-
-  const before = seg.value.slice(0, startCaret.offset);
-  const after = seg.value.slice(endCaret.offset);
-  let insertText = replacement;
-  if (finalize && insertText.length > 0) {
-    const needsSpace = after.length === 0 || !/^\s/u.test(after.charAt(0));
-    if (needsSpace && !insertText.endsWith(" ")) {
-      insertText += " ";
-    }
-  }
-
-  const combined = `${before}${insertText}${after}`;
-  const next: RichSegment[] = [
-    ...merged.slice(0, index),
-    ...(combined ? [{ kind: "text" as const, value: combined }] : []),
-    ...merged.slice(index + 1),
-  ];
-
-  const normalized = mergeAdjacentTextSegments(next);
-  const caretPlainOffset = query.start + insertText.length;
-  return {
-    segments: normalized,
-    caret: plainTextOffsetToCaret(normalized, caretPlainOffset),
-  };
+  const after = segmentsToPlainText(segs).charAt(query.end);
+  const needsSpace = finalize && replacement && !replacement.endsWith(" ") && !/\s/u.test(after);
+  return replaceComposerQueryInSegments(segs, query, {
+    kind: "text",
+    value: needsSpace ? replacement + " " : replacement,
+  });
 }
 
 export function caretAtEnd(segs: RichSegment[]): SegmentCaret {

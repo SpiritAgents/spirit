@@ -19,7 +19,6 @@ import {
 } from "@spiritagent/ui/composer";
 import {
   isCaretAtInlineChipRemovalPoint,
-  normalizeCaretForInlineAttachmentChips,
   removeInlineChipAtRemovalPoint,
 } from "@spiritagent/ui/composer";
 
@@ -147,20 +146,6 @@ test("messageContentToRichSegments rebuilds element chips from wire text", () =>
   assert.equal(segments[1]?.kind === "text" && segments[1].value, "hello");
 });
 
-test("insertSegmentAtCaret adds trailing space after element at caret", () => {
-  const { segments, caret } = insertSegmentAtCaret(
-    [{ kind: "text", value: "" }],
-    { segmentIndex: 0, offset: 0 },
-    { kind: "element", attachment: sampleAttachment },
-  );
-  assert.deepEqual(segments, [
-    { kind: "element", attachment: sampleAttachment },
-    { kind: "text", value: " " },
-  ]);
-  assert.equal(caret.segmentIndex, 1);
-  assert.equal(caret.offset, 1);
-});
-
 test("insertSegmentAtCaret preserves whitespace-only text after chip", () => {
   const { segments } = insertSegmentAtCaret(
     [
@@ -267,19 +252,15 @@ test("replaceSkillSlashQueryInSegments keeps inline file chip when replacing nea
   );
 });
 
-test("replaceWorkspaceFileReferenceInSegments inserts chip and caret after finalize space", () => {
-  const { segments, caret } = replaceWorkspaceFileReferenceInSegments(
-    [{ kind: "text", value: "@app" }],
-    { start: 0, end: 4, raw: "@app" },
-    "apps/desktop/index.html",
-    true,
-  );
-  assert.deepEqual(segments, [
-    { kind: "workspaceFile", path: "apps/desktop/index.html" },
-    { kind: "text", value: " " },
-  ]);
-  assert.equal(caret.segmentIndex, 1);
-  assert.equal(caret.offset, 1);
+test("adjacent file mentions keep the caret between the duplicate and punctuation", () => {
+  const file = { kind: "workspaceFile", path: "文件.md" };
+  const input = [file, { kind: "text", value: "@文，后文" }];
+  const text = segmentsToPlainText(input);
+  const query = currentComposerSuggestionQuery(input, text, text.indexOf("，"));
+  assert.equal(query.raw, "@文");
+  const { segments, caret } = replaceWorkspaceFileReferenceInSegments(input, query, file.path);
+  assert.deepEqual(segments, [file, file, { kind: "text", value: "，后文" }]);
+  assert.deepEqual(caret, { segmentIndex: 2, offset: 0 });
 });
 
 test("syncSegmentsFromExternalValue keeps workspace file chips", () => {
@@ -310,19 +291,6 @@ test("isComposerPlainEmpty treats lone newline as empty", () => {
   assert.equal(normalizeComposerPlain("\n"), "");
 });
 
-test("normalizeCaretForInlineAttachmentChips snaps caret on file chip", () => {
-  const segs = [
-    { kind: "workspaceFile", path: "src/App.tsx" },
-    { kind: "text", value: " tail" },
-  ];
-  const snapped = normalizeCaretForInlineAttachmentChips(segs, {
-    segmentIndex: 0,
-    offset: 0,
-  });
-  assert.equal(snapped.segmentIndex, 1);
-  assert.equal(snapped.offset, 1);
-});
-
 test("isCaretAtInlineChipRemovalPoint and removeInlineChipAtRemovalPoint", () => {
   const segs = [
     { kind: "text", value: "see " },
@@ -333,6 +301,7 @@ test("isCaretAtInlineChipRemovalPoint and removeInlineChipAtRemovalPoint", () =>
   assert.equal(isCaretAtInlineChipRemovalPoint(segs, caret), true);
   const removed = removeInlineChipAtRemovalPoint(segs, caret);
   assert.deepEqual(removed?.segments, [{ kind: "text", value: "see  please" }]);
+  assert.deepEqual(removed?.caret, { segmentIndex: 0, offset: 4 });
 });
 
 test("segmentsToMessageText serializes skill chip as wire block", () => {
@@ -351,15 +320,13 @@ test("segmentsToPlainText returns empty for skill chip", () => {
   assert.equal(segmentsToPlainText(segs), " extra");
 });
 
-test("removeInlineChipAtRemovalPoint strips double spacer after create-rule chip", () => {
-  const removed = removeInlineChipAtRemovalPoint(
-    [
-      { kind: "skill", alias: "/create-rule" },
-      { kind: "text", value: "  " },
-    ],
-    { segmentIndex: 1, offset: 0 },
-  );
-  assert.deepEqual(removed?.segments, [{ kind: "text", value: "" }]);
+test("Backspace preserves intentional whitespace at the start of the draft", () => {
+  const indent = { kind: "text", value: "  \n" };
+  const removed = removeInlineChipAtRemovalPoint([{ kind: "skill", alias: "/review" }, indent], {
+    segmentIndex: 1,
+    offset: 0,
+  });
+  assert.deepEqual(removed?.segments, [indent]);
 });
 
 test("search never extends into or across an existing chip", () => {
@@ -384,7 +351,7 @@ test("applying a multiword result preserves emoji, chips and prose beyond the ca
   const text = segmentsToPlainText(segments);
   const query = currentComposerSuggestionQuery(segments, text, text.indexOf(" 后文"));
   assert.equal(query.raw, "@文件  一");
-  const result = replaceWorkspaceFileReferenceInSegments(segments, query, "文件 一.md", true);
+  const result = replaceWorkspaceFileReferenceInSegments(segments, query, "文件 一.md");
   assert.deepEqual(result.segments, [
     file,
     { kind: "text", value: " 😀 " },

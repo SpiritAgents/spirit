@@ -3,7 +3,6 @@ import { useLayoutEffect, type RefObject } from "react";
 import type { LexicalEditor } from "lexical";
 
 import { caretAtEnd } from "../../composer-segment-model.js";
-import { normalizeCaretForInlineAttachmentChips } from "../../composer-inline-chip-caret.js";
 import { composerHostSyncTagsForEditor } from "../host-sync.js";
 import { richSegmentsToEditorState } from "../bridge/index.js";
 import { segmentCaretToLexicalSelection } from "../caret.js";
@@ -43,12 +42,7 @@ export function ComposerSegmentsHydratePlugin({
       skipEditorSyncRef.current = true;
       const tag = composerHostSyncTagsForEditor(editor);
       richSegmentsToEditorState(segments, editor, { tag });
-      segmentCaretToLexicalSelection(
-        editor,
-        segments,
-        normalizeCaretForInlineAttachmentChips(segments, caretAtEnd(segments)),
-        { tag },
-      );
+      segmentCaretToLexicalSelection(editor, segments, caretAtEnd(segments), { tag });
       skipEditorSyncRef.current = false;
     });
   }, [editor, mountHydratedRef, segmentsRef, skipEditorSyncRef]);

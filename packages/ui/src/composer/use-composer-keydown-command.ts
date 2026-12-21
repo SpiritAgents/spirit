@@ -1,11 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { COMMAND_PRIORITY_HIGH, KEY_DOWN_COMMAND, type LexicalEditor } from "lexical";
 
-import {
-  normalizeCaretForInlineAttachmentChips,
-  isCaretAtInlineChipRemovalPoint,
-  removeInlineChipAtRemovalPoint,
-} from "./composer-inline-chip-caret.js";
+import { removeInlineChipAtRemovalPoint } from "./composer-inline-chip-caret.js";
 import type { RichSegment, SegmentCaret } from "./composer-segment-model.js";
 import { lexicalSelectionToSegmentCaret } from "./lexical/caret.js";
 
@@ -40,7 +36,7 @@ export function useComposerKeyDownCommand(options: {
         ) {
           return true;
         }
-        if (event.key !== "Backspace") {
+        if (event.key !== "Backspace" || event.isComposing) {
           return false;
         }
         const segs = segmentsRef.current;
@@ -48,17 +44,13 @@ export function useComposerKeyDownCommand(options: {
         if (!rawCaret) {
           return false;
         }
-        const caret = normalizeCaretForInlineAttachmentChips(segs, rawCaret);
-
-        if (isCaretAtInlineChipRemovalPoint(segs, caret)) {
-          const removed = removeInlineChipAtRemovalPoint(segs, caret);
-          if (removed) {
-            event.preventDefault();
-            commitSegments(removed.segments, removed.caret);
-            return true;
-          }
+        const removed = removeInlineChipAtRemovalPoint(segs, rawCaret);
+        if (!removed) {
+          return false;
         }
-        return false;
+        event.preventDefault();
+        commitSegments(removed.segments, removed.caret);
+        return true;
       },
       COMMAND_PRIORITY_HIGH,
     );

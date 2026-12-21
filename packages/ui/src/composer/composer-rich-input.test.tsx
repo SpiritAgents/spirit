@@ -50,6 +50,52 @@ it("keeps successive session references in insertion order before a line break",
   ]);
 });
 
+it("keeps the insertion point after adjacent chips when backspacing and typing", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+  const input = createRef<ComposerRichInputHandle>();
+  const container = render(
+    <ComposerRichInput
+      ref={input}
+      segments={[{ kind: "text", value: "检查 /re" }]}
+      onSegmentsChange={() => {}}
+      onElementAttachmentsChange={() => {}}
+      onSelectionChange={() => {}}
+    />,
+  );
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await act(async () => {
+    await Promise.resolve();
+    input.current!.focusAtEnd();
+  });
+  await act(async () => {
+    input.current!.insertSkillChip("/review", { query: { start: 3, end: 6, raw: "/re" } });
+  });
+  await act(async () => {
+    input.current!.insertWorkspaceFileAtCaret("README.md");
+  });
+  const prefix = [
+    { kind: "text", value: "检查 " },
+    { kind: "skill", alias: "/review" },
+  ];
+  expect(input.current!.getSegments()).toEqual([
+    ...prefix,
+    { kind: "workspaceFile", path: "README.md" },
+  ]);
+  await act(async () => {
+    editor.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }),
+    );
+  });
+  await act(async () => {
+    input.current!.insertPlainTextAtCaret("。");
+  });
+  expect(input.current!.getSegments()).toEqual([...prefix, { kind: "text", value: "。" }]);
+});
+
 it("pastes single-line and multi-line plain text without tearing down existing chip decorators", async () => {
   const originalRect = Range.prototype.getBoundingClientRect;
   Range.prototype.getBoundingClientRect = () => new DOMRect();

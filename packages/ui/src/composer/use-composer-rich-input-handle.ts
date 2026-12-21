@@ -28,8 +28,8 @@ import type { ComposerSegmentSyncState } from "./use-composer-segment-sync.js";
 export type InsertSkillChipOptions = {
   /** Drop existing composer text; use when prefilling from settings or similar. */
   clearText?: boolean;
-  /** Append a trailing space after the chip for natural-language follow-up. */
-  appendTrailingSpace?: boolean;
+  /** Replace the active slash query in a single edit. */
+  query?: ActiveSkillSlashQuery;
 };
 
 export type ComposerRichInputHandle = {
@@ -41,16 +41,11 @@ export type ComposerRichInputHandle = {
   insertTerminalSnippet(attachment: TerminalSnippetAttachment): void;
   insertFileSnippet(attachment: FileSnippetAttachment): void;
   insertMessageQuote(attachment: MessageQuoteAttachment): void;
-  insertWorkspaceFileReference(
-    path: string,
-    query: ActiveWorkspaceFileReferenceQuery,
-    finalize?: boolean,
-  ): void;
+  insertWorkspaceFileReference(path: string, query: ActiveWorkspaceFileReferenceQuery): void;
   /** Replace an @ query, or insert at the editor's last caret when no query is supplied. */
   insertSessionReference(
     session: { path: string; title: string; content?: string; sessionId?: string },
     query?: ActiveWorkspaceFileReferenceQuery,
-    finalize?: boolean,
   ): void;
   insertWorkspaceFileAtCaret(path: string, sourceTabId?: string): void;
   insertSkillChip(alias: string, options?: InsertSkillChipOptions): void;
@@ -137,11 +132,10 @@ export function useComposerRichInputHandle(options: {
   );
 
   const insertWorkspaceFileReference = useCallback(
-    (path: string, query: ActiveWorkspaceFileReferenceQuery, finalize = true) => {
+    (path: string, query: ActiveWorkspaceFileReferenceQuery) => {
       editor.dispatchCommand(INSERT_WORKSPACE_FILE_REFERENCE_COMMAND, {
         path,
         query,
-        finalize,
       });
     },
     [editor],
@@ -151,7 +145,6 @@ export function useComposerRichInputHandle(options: {
     (
       session: { path: string; title: string; content?: string; sessionId?: string },
       query?: ActiveWorkspaceFileReferenceQuery,
-      finalize = true,
     ) => {
       if (!query) {
         editor.dispatchCommand(INSERT_ATTACHMENT_CHIP_COMMAND, {
@@ -166,7 +159,6 @@ export function useComposerRichInputHandle(options: {
         ...(session.content !== undefined ? { content: session.content } : {}),
         ...(session.sessionId ? { sessionId: session.sessionId } : {}),
         query,
-        finalize,
       });
     },
     [editor],
@@ -209,7 +201,7 @@ export function useComposerRichInputHandle(options: {
       editor.dispatchCommand(INSERT_SKILL_CHIP_COMMAND, {
         alias,
         clearText: chipOptions?.clearText,
-        appendTrailingSpace: chipOptions?.appendTrailingSpace,
+        query: chipOptions?.query,
       });
     },
     [editor],

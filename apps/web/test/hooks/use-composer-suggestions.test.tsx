@@ -122,14 +122,14 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     handleSuggestionKeyDown(composingEnter.event, result.current.suggestionMenu);
   });
   expect(composingEnter.preventDefault).not.toHaveBeenCalled();
-  expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
+  expect(handle.insertSkillChip).not.toHaveBeenCalled();
 
   const keyCode229Enter = makeKeyEvent("Enter", { keyCode: 229 });
   act(() => {
     handleSuggestionKeyDown(keyCode229Enter.event, result.current.suggestionMenu);
   });
   expect(keyCode229Enter.preventDefault).not.toHaveBeenCalled();
-  expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
+  expect(handle.insertSkillChip).not.toHaveBeenCalled();
 
   const composingEscape = makeKeyEvent("Escape", { isComposing: true });
   act(() => {
@@ -144,7 +144,9 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
   });
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
   await Promise.resolve();
-  expect(handle.insertSkillChip).toHaveBeenCalledWith("/compact");
+  expect(handle.insertSkillChip).toHaveBeenCalledWith("/compact", {
+    query: { start: 0, end: 3, raw: "/co" },
+  });
 });
 
 test("mention (@) autocomplete ignores Enter and navigation keys during IME composition", async () => {
@@ -394,7 +396,6 @@ test("thread navigation steps back before dismissing and commits the chosen sess
   expect(handle.insertSessionReference).toHaveBeenCalledWith(
     { sessionId: session.sessionId, path: session.transcriptPath, title: session.displayName },
     { start: 0, end: 1, raw: "@" },
-    true,
   );
   press("Escape");
   expect(result.current.suggestionMenu).toBeUndefined();
@@ -461,11 +462,11 @@ test("multiword menus follow matches at the caret without intercepting prose", a
   expect(enter.preventDefault).not.toHaveBeenCalled();
   expect(edit(sentence, mention.length)?.query).toBe(mention);
   act(() => result.current.suggestionMenu!.onSelect(0));
-  expect(handle.insertWorkspaceFileReference).toHaveBeenCalledWith(
-    "docs/文件 一 1234.md",
-    { start: 0, end: mention.length, raw: mention },
-    true,
-  );
+  expect(handle.insertWorkspaceFileReference).toHaveBeenCalledWith("docs/文件 一 1234.md", {
+    start: 0,
+    end: mention.length,
+    raw: mention,
+  });
 
   expect(edit("/no-match")?.items).toEqual([]);
   expect(edit("@no-match")?.items).toEqual([]);

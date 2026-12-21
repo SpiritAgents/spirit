@@ -24,7 +24,7 @@ export function currentComposerSuggestionQuery(
   for (let start = end - 1; start >= runStart; start--) {
     const char = text[start]!;
     if (char !== "@" && char !== "/") continue;
-    if (start > 0 && !/\s/u.test(text[start - 1]!)) continue;
+    if (start > runStart && !/\s/u.test(text[start - 1]!)) continue;
     const raw = text.slice(start, end);
     if (/^[@/]\s/u.test(raw) || CJK_TEXT_DELIMITER.test(raw) || QUERY_BOUNDARY.test(raw)) return;
     return { start, end, raw };

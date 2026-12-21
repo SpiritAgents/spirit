@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   insertSegmentAtCaret,
+  replaceComposerQueryInSegments,
   messageSegmentSeparator,
   segmentsToMessageText,
   type RichSegment,
@@ -66,7 +67,30 @@ it("keeps the caret after a repeated session reference", () => {
     { segmentIndex: 1, offset: 8 },
     { ...chip },
   );
+  expect(result.caret).toEqual({ segmentIndex: 3, offset: 0 });
+});
+
+it("continues typing immediately after consecutive chips at the end of a draft", () => {
+  const start: RichSegment = { kind: "text", value: "参考" };
+  const first = insertSegmentAtCaret([start], { segmentIndex: 0, offset: 2 }, sampleElement);
+  const second = insertSegmentAtCaret(first.segments, first.caret, sampleQuote);
+  const suffix: RichSegment = { kind: "text", value: "。" };
+  const result = insertSegmentAtCaret(second.segments, second.caret, suffix);
+  expect(result.segments).toEqual([start, sampleElement, sampleQuote, suffix]);
   expect(result.caret).toEqual({ segmentIndex: 3, offset: 1 });
+  expect(segmentsToMessageText(first.segments)).toBe(segmentsToMessageText([start, sampleElement]));
+});
+
+it("replaces a slash query immediately after a zero-width chip and before typed spaces", () => {
+  const prefix: RichSegment = { kind: "text", value: "查看" };
+  const skill: RichSegment = { kind: "skill", alias: "/review" };
+  const result = replaceComposerQueryInSegments(
+    [prefix, sampleQuote, { kind: "text", value: "/re  后文" }],
+    { start: 2, end: 5, raw: "/re" },
+    skill,
+  );
+  expect(result.segments).toEqual([prefix, sampleQuote, skill, { kind: "text", value: "  后文" }]);
+  expect(result.caret).toEqual({ segmentIndex: 3, offset: 0 });
 });
 
 describe("message segment boundaries", () => {

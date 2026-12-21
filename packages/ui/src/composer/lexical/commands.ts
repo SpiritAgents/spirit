@@ -24,7 +24,7 @@ export type ComposerAttachmentChipPayload =
 export type InsertSkillChipCommandPayload = {
   alias: string;
   clearText?: boolean;
-  appendTrailingSpace?: boolean;
+  query?: ActiveSkillSlashQuery;
 };
 
 export type ReplaceSkillSlashCommandPayload = {
@@ -36,7 +36,6 @@ export type ReplaceSkillSlashCommandPayload = {
 export type ReplaceWorkspaceFileReferenceCommandPayload = {
   path: string;
   query: ActiveWorkspaceFileReferenceQuery;
-  finalize?: boolean;
 };
 
 export type ReplaceSessionReferenceCommandPayload = {
@@ -44,7 +43,6 @@ export type ReplaceSessionReferenceCommandPayload = {
   title: string;
   content?: string;
   query: ActiveWorkspaceFileReferenceQuery;
-  finalize?: boolean;
 };
 
 export const INSERT_ATTACHMENT_CHIP_COMMAND: LexicalCommand<ComposerAttachmentChipPayload> =

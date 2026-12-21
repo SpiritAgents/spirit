@@ -19,7 +19,6 @@ import {
   type AtReferenceMenuItem,
   type AtReferenceMenuView,
   type ComposerSuggestionMenuState,
-  COMPACT_SLASH_ALIAS,
   emptySegments,
   normalizeComposerPlain,
   segmentsToPlainText,
@@ -385,14 +384,7 @@ export function useComposerSuggestions({
       if (suggestion.kind === "skill" || suggestion.kind === "compact") {
         setSlashSelectedIndex(-1);
         setDismissedKey(null);
-        if (slashQuery) {
-          composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
-        }
-        queueMicrotask(() => {
-          composerRichInputRef.current?.insertSkillChip(
-            suggestion.kind === "compact" ? COMPACT_SLASH_ALIAS : suggestion.alias,
-          );
-        });
+        composerRichInputRef.current?.insertSkillChip(suggestion.alias, { query: slashQuery });
         return;
       }
       applySlashSuggestion(`${suggestion.alias} `);
@@ -416,7 +408,6 @@ export function useComposerSuggestions({
       queueMicrotask(() => {
         composerRichInputRef.current?.insertSkillChip(alias, {
           clearText: true,
-          appendTrailingSpace: true,
         });
         composerRichInputRef.current?.focus();
       });
@@ -529,7 +520,7 @@ export function useComposerSuggestions({
         return;
       }
 
-      composerRichInputRef.current?.insertWorkspaceFileReference(path, query, true);
+      composerRichInputRef.current?.insertWorkspaceFileReference(path, query);
       // The chip counts as a reference even if the message is never sent.
       recentFilePool.recordAtReference(path);
       setFileReferenceSelectedIndex(-1);
@@ -551,7 +542,7 @@ export function useComposerSuggestions({
         return;
       }
 
-      composerRichInputRef.current?.insertSessionReference(session, query, true);
+      composerRichInputRef.current?.insertSessionReference(session, query);
       setFileReferenceSelectedIndex(-1);
       setThreadStart(undefined);
       setDismissedKey(null);

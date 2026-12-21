@@ -652,13 +652,13 @@ function WorkspaceToolsFloatingComposerActive({
         ensureExpanded();
         floatingRichInputRef.current?.insertMessageQuote(a);
       },
-      insertWorkspaceFileReference(path, query, finalize) {
+      insertWorkspaceFileReference(path, query) {
         ensureExpanded();
-        floatingRichInputRef.current?.insertWorkspaceFileReference(path, query, finalize);
+        floatingRichInputRef.current?.insertWorkspaceFileReference(path, query);
       },
-      insertSessionReference(session, query, finalize) {
+      insertSessionReference(session, query) {
         ensureExpanded();
-        floatingRichInputRef.current?.insertSessionReference(session, query, finalize);
+        floatingRichInputRef.current?.insertSessionReference(session, query);
       },
       insertWorkspaceFileAtCaret(path, sourceTabId) {
         ensureExpanded();

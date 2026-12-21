@@ -102,14 +102,10 @@ export function usePreviewComposerSuggestions({
             setSelected(1);
             break;
           case "file":
-            inputRef.current?.insertWorkspaceFileReference(item.path, query, true);
+            inputRef.current?.insertWorkspaceFileReference(item.path, query);
             break;
           case "session":
-            inputRef.current?.insertSessionReference(
-              { path: item.path, title: item.title },
-              query,
-              true,
-            );
+            inputRef.current?.insertSessionReference({ path: item.path, title: item.title }, query);
             break;
         }
       },
