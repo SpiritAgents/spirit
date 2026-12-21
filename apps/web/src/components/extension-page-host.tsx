@@ -259,7 +259,7 @@ export function ExtensionPageHost({
           });
         }
         sendViewport();
-        sendContext();
+        sendContext(undefined, true);
         break;
       }
       case EXTENSION_PAGE_READY:

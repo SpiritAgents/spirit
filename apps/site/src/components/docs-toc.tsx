@@ -48,6 +48,24 @@ function readNavReadingOffset(): number {
   );
 }
 
+function isDocumentScrollTarget(target: EventTarget | null): boolean {
+  return (
+    target === null ||
+    target === window ||
+    target === document ||
+    target === document.documentElement ||
+    target === document.body ||
+    target === document.scrollingElement
+  );
+}
+
+interface CachedHeadingEntry {
+  id: string;
+  el: HTMLElement;
+  docTop: number;
+  height: number;
+}
+
 function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
   const items = useTOCItems();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -60,18 +78,46 @@ function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
 
     let offset = readNavReadingOffset();
     let frameId: number | null = null;
+    let layoutDirty = true;
+    let cachedHeadings: CachedHeadingEntry[] = [];
+    let cancelled = false;
+
+    const measureHeadings = () => {
+      const scrollY = window.scrollY;
+      const needsLookup =
+        cachedHeadings.length < ids.length || cachedHeadings.some((entry) => !entry.el.isConnected);
+      if (needsLookup) {
+        const next: CachedHeadingEntry[] = [];
+        for (const id of ids) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          next.push({
+            id,
+            el,
+            docTop: el.getBoundingClientRect().top + scrollY,
+            height: el.offsetHeight,
+          });
+        }
+        cachedHeadings = next;
+      } else {
+        for (const entry of cachedHeadings) {
+          entry.docTop = entry.el.getBoundingClientRect().top + scrollY;
+          entry.height = entry.el.offsetHeight;
+        }
+      }
+      layoutDirty = false;
+    };
 
     const update = () => {
-      const headings: HeadingPosition[] = [];
-      for (const id of ids) {
-        const el = document.getElementById(id);
-        if (!el) continue;
-        headings.push({
-          id,
-          top: el.getBoundingClientRect().top,
-          height: el.offsetHeight,
-        });
+      if (layoutDirty || cachedHeadings.some((entry) => !entry.el.isConnected)) {
+        measureHeadings();
       }
+      const scrollY = window.scrollY;
+      const headings: HeadingPosition[] = cachedHeadings.map((entry) => ({
+        id: entry.id,
+        top: entry.docTop - scrollY,
+        height: entry.height,
+      }));
       setActiveId(resolveActiveHeadingId(headings, offset, ids[0] ?? null));
     };
 
@@ -83,22 +129,50 @@ function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
       });
     };
 
-    const onResize = () => {
-      offset = readNavReadingOffset();
+    const onScroll = (event: Event) => {
+      if (!isDocumentScrollTarget(event.target)) {
+        return;
+      }
       scheduleUpdate();
     };
 
+    const markLayoutDirtyAndSchedule = () => {
+      layoutDirty = true;
+      scheduleUpdate();
+    };
+
+    const onResize = () => {
+      offset = readNavReadingOffset();
+      markLayoutDirtyAndSchedule();
+    };
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && document.body) {
+      resizeObserver = new ResizeObserver(markLayoutDirtyAndSchedule);
+      resizeObserver.observe(document.body);
+    }
+
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) {
+          markLayoutDirtyAndSchedule();
+        }
+      });
+    }
+
     scheduleUpdate();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true, capture: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
-    window.addEventListener("hashchange", scheduleUpdate);
+    window.addEventListener("hashchange", markLayoutDirtyAndSchedule);
     return () => {
+      cancelled = true;
       if (frameId !== null) {
         window.cancelAnimationFrame(frameId);
       }
-      window.removeEventListener("scroll", scheduleUpdate, { capture: true });
+      resizeObserver?.disconnect();
+      window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
-      window.removeEventListener("hashchange", scheduleUpdate);
+      window.removeEventListener("hashchange", markLayoutDirtyAndSchedule);
     };
   }, [items]);
 

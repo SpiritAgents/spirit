@@ -161,6 +161,7 @@ export function ExtensionTabHost({
     context,
     useTranslucency,
     attempt,
+    active,
   );
 
   const handleWebViewMessage = useExtensionWebViewBridge({
@@ -190,7 +191,7 @@ export function ExtensionTabHost({
       return;
     }
     if (event.data.type === SPIRIT_EXTENSION_TAB_READY_REQUEST) {
-      sendContext();
+      sendContext(undefined, true);
       return;
     }
     if (event.data.type === EXTENSION_PAGE_ERROR) {

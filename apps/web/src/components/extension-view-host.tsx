@@ -204,7 +204,14 @@ export function ExtensionViewHost({
     }),
     [openRequest?.params, dialogOpen],
   );
-  const sendContext = useExtensionPageContext(iframeRef, identity, context, undefined, attempt);
+  const sendContext = useExtensionPageContext(
+    iframeRef,
+    identity,
+    context,
+    undefined,
+    attempt,
+    dialogOpen,
+  );
   const hasIdentity = Boolean(identity);
   const [previousIdentity, setPreviousIdentity] = useState(identity);
   if (previousIdentity !== identity) {
@@ -229,7 +236,7 @@ export function ExtensionViewHost({
     const data = event.data;
     switch (data.type) {
       case EXTENSION_PAGE_READY_REQUEST:
-        sendContext();
+        sendContext(undefined, true);
         break;
       case EXTENSION_PAGE_READY:
         setStatus("ready");

@@ -404,13 +404,15 @@ export function useConversationViewState({
   const [conversationScrollOccludeMaskStyle, setConversationScrollOccludeMaskStyle] = useState<
     CSSProperties | undefined
   >(undefined);
+  const lastConversationScrollOccludeMaskKeyRef = useRef<string>("");
   const onConversationScrollOccludeMaskStyleChange = useCallback(
     (style: CSSProperties | undefined) => {
-      setConversationScrollOccludeMaskStyle((prev) => {
-        const prevKey = typeof prev?.maskImage === "string" ? prev.maskImage : "";
-        const nextKey = typeof style?.maskImage === "string" ? style.maskImage : "";
-        return prevKey === nextKey ? prev : style;
-      });
+      const nextKey = typeof style?.maskImage === "string" ? style.maskImage : "";
+      if (lastConversationScrollOccludeMaskKeyRef.current === nextKey) {
+        return;
+      }
+      lastConversationScrollOccludeMaskKeyRef.current = nextKey;
+      setConversationScrollOccludeMaskStyle(style);
     },
     [],
   );

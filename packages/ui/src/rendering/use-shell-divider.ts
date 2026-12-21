@@ -37,8 +37,192 @@ export type UseShellDividerOptions = {
 };
 
 const DEFAULT_LINE_CLASS = "pointer-events-none absolute z-20 bg-border/40";
+const DEFAULT_INSET_BOUNDS: ShellDividerInsetBounds = {
+  topPx: 0,
+  rightPx: 0,
+  bottomPx: 0,
+  leftPx: 0,
+};
+
+type DividerPatch =
+  | { visible: false }
+  | {
+      visible: true;
+      className: string;
+      top: string;
+      bottom: string;
+      left: string;
+      right: string;
+      width: string;
+      height: string;
+    };
+
+type DividerFrameContext = {
+  getShellRect: (shell: HTMLElement) => DOMRect;
+  getInsetBounds: (
+    fn: ((shell: HTMLElement) => ShellDividerInsetBounds) | undefined,
+    shell: HTMLElement,
+  ) => ShellDividerInsetBounds;
+};
+
+type DividerSyncEntry = {
+  measure: (ctx: DividerFrameContext) => DividerPatch;
+  apply: (patch: DividerPatch) => void;
+};
 
 const shellDividerRefCountsByShell = new WeakMap<HTMLElement, Map<string, number>>();
+
+type LastAppliedDividerStyle = {
+  display: string | undefined;
+  className: string | undefined;
+  top: string | undefined;
+  bottom: string | undefined;
+  left: string | undefined;
+  right: string | undefined;
+  width: string | undefined;
+  height: string | undefined;
+};
+
+const lastAppliedByDivider = new WeakMap<HTMLElement, LastAppliedDividerStyle>();
+
+function getLastAppliedStyle(divider: HTMLElement): LastAppliedDividerStyle {
+  let state = lastAppliedByDivider.get(divider);
+  if (!state) {
+    state = {
+      display: undefined,
+      className: divider.className,
+      top: undefined,
+      bottom: undefined,
+      left: undefined,
+      right: undefined,
+      width: undefined,
+      height: undefined,
+    };
+    lastAppliedByDivider.set(divider, state);
+  }
+  return state;
+}
+const activeDividerEntries = new Set<DividerSyncEntry>();
+const pendingDividerEntries = new Set<DividerSyncEntry>();
+let scheduledBatchRafId: number | null = null;
+let sharedWindowResizeAttached = false;
+
+function createFrameContext(): DividerFrameContext {
+  const shellRects = new Map<HTMLElement, DOMRect>();
+  const insetCache = new Map<
+    (shell: HTMLElement) => ShellDividerInsetBounds,
+    Map<HTMLElement, ShellDividerInsetBounds>
+  >();
+
+  return {
+    getShellRect(shell) {
+      let rect = shellRects.get(shell);
+      if (!rect) {
+        rect = shell.getBoundingClientRect();
+        shellRects.set(shell, rect);
+      }
+      return rect;
+    },
+    getInsetBounds(fn, shell) {
+      if (!fn) {
+        return DEFAULT_INSET_BOUNDS;
+      }
+      let byShell = insetCache.get(fn);
+      if (!byShell) {
+        byShell = new Map<HTMLElement, ShellDividerInsetBounds>();
+        insetCache.set(fn, byShell);
+      }
+      let cached = byShell.get(shell);
+      if (!cached) {
+        cached = fn(shell);
+        byShell.set(shell, cached);
+      }
+      return cached;
+    },
+  };
+}
+
+/**
+ * Executes a strict two-phase Read-then-Write pass across all dividers in `entries` so N
+ * concurrent divider syncs collapse into a single browser layout calculation instead of N
+ * back-to-back forced layouts.
+ */
+function flushDividerEntries(entries: readonly DividerSyncEntry[]): void {
+  if (entries.length === 0) {
+    return;
+  }
+  const ctx = createFrameContext();
+  const patches = entries.map((entry) => entry.measure(ctx));
+  for (let index = 0; index < entries.length; index += 1) {
+    entries[index]!.apply(patches[index]!);
+  }
+}
+
+function flushScheduledDividerBatch(): void {
+  scheduledBatchRafId = null;
+  if (pendingDividerEntries.size === 0) {
+    return;
+  }
+  const batch = Array.from(pendingDividerEntries);
+  pendingDividerEntries.clear();
+  flushDividerEntries(batch);
+}
+
+function scheduleDividerEntry(entry: DividerSyncEntry): void {
+  pendingDividerEntries.add(entry);
+  if (scheduledBatchRafId !== null) {
+    return;
+  }
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    flushScheduledDividerBatch();
+    return;
+  }
+  scheduledBatchRafId = window.requestAnimationFrame(flushScheduledDividerBatch);
+}
+
+function handleSharedWindowResize(): void {
+  for (const entry of activeDividerEntries) {
+    pendingDividerEntries.add(entry);
+  }
+  if (pendingDividerEntries.size === 0 || scheduledBatchRafId !== null) {
+    return;
+  }
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    flushScheduledDividerBatch();
+    return;
+  }
+  scheduledBatchRafId = window.requestAnimationFrame(flushScheduledDividerBatch);
+}
+
+function registerActiveDividerEntry(entry: DividerSyncEntry): void {
+  activeDividerEntries.add(entry);
+  if (!sharedWindowResizeAttached && typeof window !== "undefined") {
+    sharedWindowResizeAttached = true;
+    window.addEventListener("resize", handleSharedWindowResize);
+  }
+}
+
+function unregisterActiveDividerEntry(entry: DividerSyncEntry): void {
+  activeDividerEntries.delete(entry);
+  pendingDividerEntries.delete(entry);
+  if (
+    pendingDividerEntries.size === 0 &&
+    scheduledBatchRafId !== null &&
+    typeof window !== "undefined" &&
+    typeof window.cancelAnimationFrame === "function"
+  ) {
+    window.cancelAnimationFrame(scheduledBatchRafId);
+    scheduledBatchRafId = null;
+  }
+  if (
+    activeDividerEntries.size === 0 &&
+    sharedWindowResizeAttached &&
+    typeof window !== "undefined"
+  ) {
+    sharedWindowResizeAttached = false;
+    window.removeEventListener("resize", handleSharedWindowResize);
+  }
+}
 
 function getShellRefCountMap(shell: HTMLElement): Map<string, number> {
   let map = shellDividerRefCountsByShell.get(shell);
@@ -145,59 +329,110 @@ export function useShellDivider(
     const refCountKey = `${dividerAttr}=${dividerAttrValue}`;
     refCounts.set(refCountKey, (refCounts.get(refCountKey) ?? 0) + 1);
 
-    const sync = (_invalidationKey?: string | number) => {
-      const anchor = anchorRef.current;
-      if (!anchor || anchor.getClientRects().length === 0) {
-        shellDivider.style.display = "none";
-        return;
-      }
+    const lastApplied = getLastAppliedStyle(shellDivider);
 
-      const latest = latestOptionsRef.current;
-      const toLocal = latest.localLengthFromViewportDelta ?? ((delta: number) => delta);
-      const shellRect = shell.getBoundingClientRect();
-      const anchorRect = anchor.getBoundingClientRect();
-      const inset = latest.getInsetBounds?.(shell) ?? {
-        topPx: 0,
-        rightPx: 0,
-        bottomPx: 0,
-        leftPx: 0,
-      };
+    const entry: DividerSyncEntry = {
+      measure(ctx) {
+        const anchor = anchorRef.current;
+        if (!anchor || anchor.getClientRects().length === 0) {
+          return { visible: false };
+        }
 
-      shellDivider.style.display = "block";
-      shellDivider.className =
-        latest.active && latest.activeClassName ? latest.activeClassName : latest.className;
+        const latest = latestOptionsRef.current;
+        const toLocal = latest.localLengthFromViewportDelta ?? ((delta: number) => delta);
+        const shellRect = ctx.getShellRect(shell);
+        const anchorRect = anchor.getBoundingClientRect();
+        const inset = ctx.getInsetBounds(latest.getInsetBounds, shell);
+        const nextClassName =
+          latest.active && latest.activeClassName ? latest.activeClassName : latest.className;
 
-      if (orientation === "vertical") {
-        const leftPx =
-          edge === "right"
-            ? toLocal(anchorRect.right - shellRect.left - 1)
-            : toLocal(anchorRect.left - shellRect.left);
-        shellDivider.style.top = `${inset.topPx ?? 0}px`;
-        shellDivider.style.bottom = `${inset.bottomPx ?? 0}px`;
-        shellDivider.style.left = `${leftPx}px`;
-        shellDivider.style.right = "";
-        shellDivider.style.width = "1px";
-        shellDivider.style.height = "";
-      } else {
+        if (orientation === "vertical") {
+          const leftPx =
+            edge === "right"
+              ? toLocal(anchorRect.right - shellRect.left - 1)
+              : toLocal(anchorRect.left - shellRect.left);
+          return {
+            visible: true,
+            className: nextClassName,
+            top: `${inset.topPx ?? 0}px`,
+            bottom: `${inset.bottomPx ?? 0}px`,
+            left: `${leftPx}px`,
+            right: "",
+            width: "1px",
+            height: "",
+          };
+        }
+
         const topPx =
           edge === "bottom"
             ? toLocal(anchorRect.bottom - shellRect.top - 1)
             : toLocal(anchorRect.top - shellRect.top);
-        shellDivider.style.left = `${inset.leftPx ?? 0}px`;
-        shellDivider.style.right = `${inset.rightPx ?? 0}px`;
-        shellDivider.style.top = `${topPx}px`;
-        shellDivider.style.bottom = "";
-        shellDivider.style.width = "";
-        shellDivider.style.height = "1px";
-      }
+        return {
+          visible: true,
+          className: nextClassName,
+          left: `${inset.leftPx ?? 0}px`,
+          right: `${inset.rightPx ?? 0}px`,
+          top: `${topPx}px`,
+          bottom: "",
+          width: "",
+          height: "1px",
+        };
+      },
+      apply(patch) {
+        if (!patch.visible) {
+          if (lastApplied.display !== "none") {
+            lastApplied.display = "none";
+            shellDivider.style.display = "none";
+          }
+          return;
+        }
+        if (lastApplied.display !== "block") {
+          lastApplied.display = "block";
+          shellDivider.style.display = "block";
+        }
+        if (lastApplied.className !== patch.className) {
+          lastApplied.className = patch.className;
+          shellDivider.className = patch.className;
+        }
+        if (lastApplied.top !== patch.top) {
+          lastApplied.top = patch.top;
+          shellDivider.style.top = patch.top;
+        }
+        if (lastApplied.bottom !== patch.bottom) {
+          lastApplied.bottom = patch.bottom;
+          shellDivider.style.bottom = patch.bottom;
+        }
+        if (lastApplied.left !== patch.left) {
+          lastApplied.left = patch.left;
+          shellDivider.style.left = patch.left;
+        }
+        if (lastApplied.right !== patch.right) {
+          lastApplied.right = patch.right;
+          shellDivider.style.right = patch.right;
+        }
+        if (lastApplied.width !== patch.width) {
+          lastApplied.width = patch.width;
+          shellDivider.style.width = patch.width;
+        }
+        if (lastApplied.height !== patch.height) {
+          lastApplied.height = patch.height;
+          shellDivider.style.height = patch.height;
+        }
+      },
     };
 
-    syncRef.current = sync;
-    const registry = latestOptionsRef.current.syncRegistry;
-    registry?.add(sync);
-    sync();
+    const syncImmediate = (_invalidationKey?: string | number) => {
+      pendingDividerEntries.delete(entry);
+      flushDividerEntries([entry]);
+    };
 
-    const resizeObserver = new ResizeObserver(() => sync());
+    syncRef.current = syncImmediate;
+    registerActiveDividerEntry(entry);
+    const registry = latestOptionsRef.current.syncRegistry;
+    registry?.add(syncImmediate);
+    syncImmediate();
+
+    const resizeObserver = new ResizeObserver(() => scheduleDividerEntry(entry));
     const anchor = anchorRef.current;
     if (anchor) {
       resizeObserver.observe(anchor);
@@ -209,20 +444,20 @@ export function useShellDivider(
         resizeObserver.observe(node);
       }
     }
-    const onWindowResize = () => sync();
-    window.addEventListener("resize", onWindowResize);
 
     return () => {
       syncRef.current = null;
-      registry?.delete(sync);
+      registry?.delete(syncImmediate);
+      unregisterActiveDividerEntry(entry);
       resizeObserver.disconnect();
-      window.removeEventListener("resize", onWindowResize);
       const ownerCount = (refCounts.get(refCountKey) ?? 1) - 1;
       if (ownerCount <= 0) {
         refCounts.delete(refCountKey);
         if (onUnmountBehavior === "remove") {
+          lastAppliedByDivider.delete(shellDivider);
           shellDivider.remove();
         } else {
+          lastApplied.display = "none";
           shellDivider.style.display = "none";
         }
       } else {

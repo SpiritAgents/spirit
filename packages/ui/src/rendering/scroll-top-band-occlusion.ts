@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 /**
  * Occlusion for a top-docked translucent header: clips scroll content inside the header's
@@ -37,6 +37,7 @@ export function useScrollTopBandOcclusion(
 ): { occlusionStyle: CSSProperties | undefined; bandHeight: number | null } {
   const [bandHeight, setBandHeight] = useState<number | null>(null);
   const [occlusionStyle, setOcclusionStyle] = useState<CSSProperties | undefined>(undefined);
+  const lastClipPathRef = useRef<string | undefined>(undefined);
 
   useLayoutEffect(() => {
     if (!bandElement) {
@@ -57,7 +58,13 @@ export function useScrollTopBandOcclusion(
     }
     const root = scrollAreaRoot;
     const sync = () => {
-      setOcclusionStyle(buildScrollTopBandOcclusionStyle(root, bandHeight));
+      const next = buildScrollTopBandOcclusionStyle(root, bandHeight);
+      const nextClipPath = typeof next?.clipPath === "string" ? next.clipPath : undefined;
+      if (lastClipPathRef.current === nextClipPath) {
+        return;
+      }
+      lastClipPathRef.current = nextClipPath;
+      setOcclusionStyle((prev) => (prev?.clipPath === next?.clipPath ? prev : next));
     };
     sync();
     const observer = new ResizeObserver(sync);
