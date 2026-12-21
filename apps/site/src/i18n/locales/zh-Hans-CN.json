@@ -93,7 +93,7 @@
     "connectors": {
       "sectionAria": "连接器扩展",
       "featureHeading": ["将你的工具", "接入你的工作流。"],
-      "featureBody": "通过扩展连接团队日常依赖的服务，将上下文与操作带入{{product.name}}。智能体可以查阅记录、更新内容并跟进状态。"
+      "featureBody": "通过扩展连接团队日常依赖的服务，将上下文与动作带入{{product.name}}。智能体可以查阅记录、更新内容并跟进状态。"
     },
     "ctaSectionAria": "下载{{product.name}}",
     "ctaTitle": "试试{{product.name}}。"

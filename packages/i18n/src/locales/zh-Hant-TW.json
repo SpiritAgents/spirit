@@ -716,7 +716,7 @@
     "openWorkspaceToUse": "請開啟一個工作區以使用。",
     "terminalDesktopOnlyTitle": "僅限桌面版",
     "terminalDesktopOnly": "終端機僅在桌面版中可用。",
-    "electronDesktopOnly": "此操作僅在 Electron 桌面版中可用。",
+    "electronDesktopOnly": "此動作僅在 Electron 桌面版中可用。",
     "openSystemTerminal": "開啟系統終端機",
     "files": "檔案",
     "terminal": "終端機",
@@ -727,7 +727,7 @@
     "addSelectionToSideChat": "加入側邊對話",
     "addFileToThread": "加入執行緒",
     "addCommitToThread": "加入執行緒",
-    "fileActions": "檔案操作",
+    "fileActions": "檔案動作",
     "copyPath": "複製路徑",
     "copyRelativePath": "複製相對路徑",
     "revealInExplorer": {
@@ -758,11 +758,11 @@
       "noHistory": "尚無提交。",
       "copySha": "複製 SHA",
       "copiedSha": "已複製",
-      "commitActions": "提交操作",
+      "commitActions": "提交動作",
       "commitMessageUnavailable": "無法載入完整的提交訊息。",
       "resizeChangesHistory": "調整變更與歷史高度",
       "push": "推送",
-      "moreActions": "更多 Git 操作",
+      "moreActions": "更多 Git 動作",
       "pushDisabledNoRemote": "此儲存庫未設定遠端。",
       "pushDisabledUpToDate": "此分支已與遠端同步。"
     },
@@ -861,7 +861,7 @@
     "moveUp": "上移",
     "sendNow": "立即傳送",
     "delete": "刪除",
-    "actionsAria": "佇列訊息操作"
+    "actionsAria": "佇列訊息動作"
   },
   "error": {
     "draftAlreadyExists": "此對話已有草稿。請先傳送或清空草稿，再建立新草稿。",

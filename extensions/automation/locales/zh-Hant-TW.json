@@ -26,7 +26,7 @@
   },
   "automations": {
     "title": "自動化",
-    "subtitle": "透過背景智慧體自動執行重複性操作。",
+    "subtitle": "透過背景智慧體自動執行重複性動作。",
     "generate": "產生自動化",
     "generateTooltip": "開啟新執行緒，並預先填入提示以描述自動化",
     "generateComposerSeed": "建立自動化。需求：",
@@ -48,7 +48,7 @@
     "noRuns": "無執行記錄",
     "noRunsDescription": "歷次執行將在此處顯示。",
     "openThread": "開啟執行緒",
-    "listActions": "自動化操作",
+    "listActions": "自動化動作",
     "deleteAutomation": "刪除自動化",
     "dialogTitle": "建立自動化",
     "dialogTitlePlaceholder": "自動化標題",

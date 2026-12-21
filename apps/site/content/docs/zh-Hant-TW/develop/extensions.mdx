@@ -227,7 +227,7 @@ page.mounted();
 
 `page.request(method, params?)` 呼叫所屬擴充功能的 `onPageRequest`。`host.pages.emit(event, params?)` 透過 `page.onEvent(({ event, params }) => …)` 通知該擴充功能所有已開啟的側邊欄頁面。沒有介面用戶端時也可呼叫，事件不會保留給之後開啟的頁面。
 
-以下能力分別開放對應的欄位和操作。
+以下能力分別開放對應的欄位和動作。
 
 - `workspaces` 提供 `workspaces`，包含 `workspaceRoot`、`workspaceBinding`、`userHomeDirectory`、`availableWorkspaces` 和 `canAdd`。若 `canAdd` 為真，可在使用者操作時呼叫 `page.addWorkspace()` 選取並記住資料夾。瀏覽器無法選取主機上的資料夾，因此在 Web Host 中 `canAdd` 為 `false`。
 - `models` 提供 `models`，包含 `activeModel`、`pickerModels`、`pickerModelsLoaded`、`pickerProviders` 和 `pickerProviderCatalog`。供應商憑證會留在主機端。

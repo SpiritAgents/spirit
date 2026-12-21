@@ -12,11 +12,11 @@ Spirit 目前的無障礙工作優先關注共享 React Workbench 中的鍵盤�
 
 [PR #437：fix(web): improve keyboard navigation and focus indicators](https://github.com/SpiritAgents/spirit/pull/437) 在已涵蓋的檢視中實作並測試了以下行為：
 
-- 共享的[漫遊焦點基礎元件](../packages/ui/src/roving-focus-group.tsx)，用於線性清單、視覺網格、虛擬清單及目前列的操作。
+- 共享的[漫遊焦點基礎元件](../packages/ui/src/roving-focus-group.tsx)，用於線性清單、視覺網格、虛擬清單及目前列的動作。
 - 在模型與提供者清單、擴充來源頁籤與目錄、自動化清單與歷史記錄、工作區檔案樹、Git 清單、工具頁籤和工作階段側欄中支援方向鍵導覽，並在已實作的位置支援 Home 和 End。
-- 已涵蓋的複合清單僅保留一個主要 Tab 入口，同時仍可切換至目前列的操作。
+- 已涵蓋的複合清單僅保留一個主要 Tab 入口，同時仍可切換至目前列的動作。
 - 共享 Tooltip 實作可隨鍵盤焦點顯示項目詳情，在失焦或按 Escape 時關閉，並透過 `aria-describedby` 關聯描述。
-- 焦點指示樣式與指標懸停樣式相互獨立，包括側欄列與列內操作。
+- 焦點指示樣式與指標懸停樣式相互獨立，包括側欄列與列內動作。
 
 Workbench 也提供「減少動態效果」偏好設定，可選擇「系統」「開」或「關」。[實作程式碼](../apps/web/src/lib/reduce-motion.ts) 在「系統」模式下遵循作業系統的 `prefers-reduced-motion` 設定，並提供供動態樣式與行為共用的文件狀態。
 
@@ -27,7 +27,7 @@ React UI 的部分元件使用原生控制項、ARIA 角色、無障礙名稱、
 修改互動式 UI 的人類貢獻者與程式設計智慧體應當：
 
 - 保留鍵盤操作、可見焦點以及有意義的名稱、角色與狀態。在適用時重用現有共享控制項與漫遊焦點基礎元件。
-- 除非既定控制項模式明確要求連動，否則應將焦點移動與啟動操作分開。過去偏向指標使用的操作也應保留鍵盤存取路徑。
+- 除非既定控制項模式明確要求連動，否則應將移動焦點與觸發動作分開。原先主要用指標觸發的動作也應支援鍵盤存取。
 - 現有測試未涵蓋關鍵無障礙行為時，新增或更新針對性的回歸測試。現有範例包括[漫遊焦點測試](../apps/web/test/components/roving-focus-group.test.tsx)、[複合清單測試](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx)、[側欄鍵盤測試](../apps/web/test/components/thread-sidebar-keyboard.test.tsx)和[工作區鍵盤測試](../apps/web/test/components/window-splitters-accessibility.test.tsx)。
 - 執行相關檢查，並說明驗證涵蓋範圍。Workbench 變更可使用以下套件命令：
 

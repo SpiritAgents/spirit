@@ -48,7 +48,7 @@
     "noRuns": "无运行记录",
     "noRunsDescription": "历次运行将在此处显示。",
     "openThread": "打开线程",
-    "listActions": "自动化操作",
+    "listActions": "自动化动作",
     "deleteAutomation": "删除自动化",
     "dialogTitle": "创建自动化",
     "dialogTitlePlaceholder": "自动化标题",

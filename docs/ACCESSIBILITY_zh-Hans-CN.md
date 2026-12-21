@@ -12,11 +12,11 @@ Spirit 当前的无障碍工作优先关注共享 React Workbench 中的键盘�
 
 [PR #437：fix(web): improve keyboard navigation and focus indicators](https://github.com/SpiritAgents/spirit/pull/437) 在已覆盖的视图中实现并测试了以下行为：
 
-- 共享的[漫游焦点基础组件](../packages/ui/src/roving-focus-group.tsx)，用于线性列表、可视化网格、虚拟列表及当前行的操作。
+- 共享的[漫游焦点基础组件](../packages/ui/src/roving-focus-group.tsx)，用于线性列表、可视化网格、虚拟列表及当前行的动作。
 - 在模型与提供商列表、扩展来源页签与目录、自动化列表与历史记录、工作区文件树、Git 列表、工具页签和会话侧栏中支持方向键导航，并在已实现的位置支持 Home 和 End。
-- 已覆盖的复合列表仅保留一个主要 Tab 入口，同时仍可切换到当前行的操作。
+- 已覆盖的复合列表仅保留一个主要 Tab 入口，同时仍可切换到当前行的动作。
 - 共享 Tooltip 实现可随键盘焦点显示项目详情，在失焦或按 Escape 时关闭，并通过 `aria-describedby` 关联描述。
-- 焦点指示样式与指针悬停样式相互独立，包括侧栏行和行内操作。
+- 焦点指示样式与指针悬停样式相互独立，包括侧栏行和行内动作。
 
 Workbench 还提供“减少动态效果”偏好设置，可选择“系统”“开”或“关”。[实现代码](../apps/web/src/lib/reduce-motion.ts) 在“系统”模式下遵循操作系统的 `prefers-reduced-motion` 设置，并提供供动态样式和行为共用的文档状态。
 
@@ -27,7 +27,7 @@ React UI 的部分组件使用原生控件、ARIA 角色、无障碍名称、`ar
 修改交互式 UI 的人类贡献者和编程智能体应当：
 
 - 保留键盘操作、可见焦点以及有意义的名称、角色和状态。在适用时复用现有共享控件和漫游焦点基础组件。
-- 除非既定控件模式明确要求联动，否则应将焦点移动与激活操作分开。过去偏向指针使用的操作也应保留键盘访问路径。
+- 除非既定控件模式明确要求联动，否则应将移动焦点与触发动作分开。原先主要用指针触发的动作也应支持键盘访问。
 - 现有测试未覆盖关键无障碍行为时，添加或更新针对性的回归测试。现有示例包括[漫游焦点测试](../apps/web/test/components/roving-focus-group.test.tsx)、[复合列表测试](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx)、[侧栏键盘测试](../apps/web/test/components/thread-sidebar-keyboard.test.tsx)和[工作区键盘测试](../apps/web/test/components/window-splitters-accessibility.test.tsx)。
 - 运行相关检查，并说明验证覆盖范围。Workbench 变更可使用以下包级命令：
 

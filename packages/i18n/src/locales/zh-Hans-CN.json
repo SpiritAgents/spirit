@@ -364,7 +364,7 @@
     "settingsTabsAria": "设置页签",
     "extensionSettings": "扩展设置",
     "workspaceThreadsAria": "工作区线程",
-    "threadActions": "线程操作",
+    "threadActions": "线程动作",
     "renameThread": "重命名",
     "pinned": "置顶",
     "pinThread": "置顶",
@@ -376,8 +376,8 @@
     "threadCompleted": "后台任务完成",
     "loadMoreThreads": "查看更多",
     "resizeWidth": "调整侧栏宽度",
-    "workspaceActions": "工作区操作",
-    "sectionActions": "分区操作",
+    "workspaceActions": "工作区动作",
+    "sectionActions": "分区动作",
     "cannotDeleteBusyInSection": "该分区下有线程运行中，无法删除。",
     "cannotRemoveBusyInSection": "该分区下有线程运行中，无法移除。",
     "deleteThreadConfirmTitle": "删除“{{name}}”？",
@@ -453,7 +453,7 @@
     "httpLocalSourceInstallUnsupported": "HTTP 市场不支持安装本地路径源的扩展",
     "enable": "启用",
     "disable": "禁用",
-    "moreActions": "更多操作",
+    "moreActions": "更多动作",
     "uninstall": "卸载",
     "empty": "无扩展",
     "emptyDescription": "已添加的扩展将在此处显示。",
@@ -716,7 +716,7 @@
     "openWorkspaceToUse": "打开工作区后可用。",
     "terminalDesktopOnlyTitle": "仅限桌面版",
     "terminalDesktopOnly": "终端仅在桌面版可用。",
-    "electronDesktopOnly": "该操作仅在 Electron 桌面版可用。",
+    "electronDesktopOnly": "该动作仅在 Electron 桌面版可用。",
     "openSystemTerminal": "打开系统终端",
     "files": "文件",
     "terminal": "终端",
@@ -727,7 +727,7 @@
     "addSelectionToSideChat": "添加到侧边对话",
     "addFileToThread": "添加到线程",
     "addCommitToThread": "添加到线程",
-    "fileActions": "文件操作",
+    "fileActions": "文件动作",
     "copyPath": "复制路径",
     "copyRelativePath": "复制相对路径",
     "revealInExplorer": {
@@ -758,11 +758,11 @@
       "noHistory": "暂无提交记录。",
       "copySha": "复制 SHA",
       "copiedSha": "已复制",
-      "commitActions": "提交操作",
+      "commitActions": "提交动作",
       "commitMessageUnavailable": "无法加载完整提交信息。",
       "resizeChangesHistory": "调整更改与历史区域高度",
       "push": "推送",
-      "moreActions": "更多 Git 操作",
+      "moreActions": "更多 Git 动作",
       "pushDisabledNoRemote": "当前仓库未配置远端，无法推送。",
       "pushDisabledUpToDate": "当前分支已与远端同步，无需推送。"
     },
@@ -804,7 +804,7 @@
   },
   "actionPalette": {
     "title": "命令面板",
-    "description": "搜索并运行工作区操作。",
+    "description": "搜索并运行工作区动作。",
     "placeholder": "搜索命令",
     "empty": "无匹配命令",
     "group": {
@@ -820,7 +820,7 @@
   "composer": {
     "files": "文件",
     "mentions": "提及",
-    "actions": "操作",
+    "actions": "动作",
     "commandGroup": "命令",
     "addContext": "附加上下文",
     "approvalDefault": "默认审批",
@@ -861,7 +861,7 @@
     "moveUp": "上移",
     "sendNow": "发送",
     "delete": "删除",
-    "actionsAria": "排队消息操作"
+    "actionsAria": "排队消息动作"
   },
   "error": {
     "draftAlreadyExists": "此会话已有草稿。请先发送或清空草稿，再新建草稿。",

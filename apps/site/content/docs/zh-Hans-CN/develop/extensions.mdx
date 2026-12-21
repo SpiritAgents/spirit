@@ -227,7 +227,7 @@ page.mounted();
 
 `page.request(method, params?)` 调用所属扩展的 `onPageRequest`。`host.pages.emit(event, params?)` 通过 `page.onEvent(({ event, params }) => …)` 通知该扩展所有已打开的侧栏页面。没有界面客户端时也可调用，事件不会保留给之后打开的页面。
 
-以下能力分别开放对应的字段和操作。
+以下能力分别开放对应的字段和动作。
 
 - `workspaces` 提供 `workspaces`，包含 `workspaceRoot`、`workspaceBinding`、`userHomeDirectory`、`availableWorkspaces` 和 `canAdd`。若 `canAdd` 为真，可在用户操作时调用 `page.addWorkspace()` 选择并记住文件夹。浏览器无法选择宿主机器上的文件夹，因此在 Web Host 中 `canAdd` 为 `false`。
 - `models` 提供 `models`，包含 `activeModel`、`pickerModels`、`pickerModelsLoaded`、`pickerProviders` 和 `pickerProviderCatalog`。提供商凭据始终留在宿主中。
@@ -371,7 +371,7 @@ export const mcpServers = {
 }
 ```
 
-宿主根据当前阶段显示本地化的 `action`（`create`、`edit` 或 `delete`），并按操作分组。`titleArguments` 列出用点分隔的输入字段路径。宿主依次读取这些路径，取第一个非空字符串的首行作为标题，最多 80 个字符。声明无效或缺少标题时沿用标准 MCP 卡片。
+宿主根据当前阶段显示本地化的 `action`（`create`、`edit` 或 `delete`），并按动作分组。`titleArguments` 列出用点分隔的输入字段路径。宿主依次读取这些路径，取第一个非空字符串的首行作为标题，最多 80 个字符。声明无效或缺少标题时沿用标准 MCP 卡片。
 
 可选的 `details` 依次匹配各项。宿主选取首个满足 `when` 精确匹配条件（如有）且 `parts` 均可解析的项。`parts` 由纯文本和输入字段组成，合计最多显示 160 个字符。对于非负整数，可用 `labels` 从索引 0 开始查找标签，或用 `minimumDigits`（1–8）在左侧补零。示例中，`group: 1`、`index: 4` 的页面显示为 `B-04`。格式化在本地完成，工具身份、输入和审批流程保持不变。
 
@@ -468,7 +468,7 @@ export const actions = {
 };
 ```
 
-长期凭据只能留在后台：不要放入 action 返回值、视图参数、快照或日志。
+长期凭据只能留在后台：不要放入动作返回值、视图参数、快照或日志。
 
 ### `contributes.providers`
 
