@@ -146,7 +146,7 @@ function genMacIcon() {
 export function menuBarTemplateSvg(scale) {
   const size = 22 * scale;
   const markScale = 0.0925;
-  const stroke = 1.5;
+  const stroke = 1.4;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 22 22">
     <path transform="translate(5.25 4.05) scale(${markScale})" d="${SPIRIT_MARK_PATH}"
       fill="none" stroke="black" stroke-width="${stroke / markScale}" stroke-linejoin="round"/>
