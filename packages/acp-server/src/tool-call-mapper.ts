@@ -33,7 +33,33 @@ export function mapToolNameToKind(toolName: string): ToolKind {
 }
 
 export function buildToolCallTitle(toolName: string, argumentsInput: string | JsonValue): string {
-  const args = parseArgumentsObject(argumentsInput);
+  return buildToolCallTitleFromArgs(toolName, parseToolCallArguments(argumentsInput));
+}
+
+export function extractToolCallLocations(
+  argumentsInput: string | JsonValue,
+): Array<{ path: string; line?: number }> {
+  return extractToolCallLocationsFromArgs(parseToolCallArguments(argumentsInput));
+}
+
+/**
+ * Parses tool call arguments at most once and derives both title and locations.
+ */
+export function describeToolCall(
+  toolName: string,
+  argumentsInput: string | JsonValue,
+): { title: string; locations: Array<{ path: string; line?: number }> } {
+  const args = parseToolCallArguments(argumentsInput);
+  return {
+    title: buildToolCallTitleFromArgs(toolName, args),
+    locations: extractToolCallLocationsFromArgs(args),
+  };
+}
+
+function buildToolCallTitleFromArgs(
+  toolName: string,
+  args: Record<string, unknown> | undefined,
+): string {
   if (!args) {
     return toolName;
   }
@@ -90,10 +116,9 @@ export function buildToolCallTitle(toolName: string, argumentsInput: string | Js
   }
 }
 
-export function extractToolCallLocations(
-  argumentsInput: string | JsonValue,
+function extractToolCallLocationsFromArgs(
+  args: Record<string, unknown> | undefined,
 ): Array<{ path: string; line?: number }> {
-  const args = parseArgumentsObject(argumentsInput);
   if (!args) {
     return [];
   }
@@ -104,9 +129,62 @@ export function extractToolCallLocations(
   return [];
 }
 
-function parseArgumentsObject(input: string | JsonValue): Record<string, unknown> | undefined {
+/**
+ * Fast pre-check that avoids calling `JSON.parse` (and constructing V8 SyntaxError stack traces)
+ * on partial streaming JSON argument prefixes, including prefixes that happen to end on a `}`
+ * inside an unclosed string literal or nested object.
+ */
+function isCompleteJsonObjectCandidate(input: string): boolean {
+  let start = 0;
+  let end = input.length - 1;
+  while (start <= end && input.charCodeAt(start) <= 32) {
+    start += 1;
+  }
+  while (end >= start && input.charCodeAt(end) <= 32) {
+    end -= 1;
+  }
+  // 123 = '{', 125 = '}'
+  if (end <= start || input.charCodeAt(start) !== 123 || input.charCodeAt(end) !== 125) {
+    return false;
+  }
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i <= end; i += 1) {
+    const ch = input.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === 92 /* \ */) {
+        escaped = true;
+      } else if (ch === 34 /* " */) {
+        inString = false;
+      }
+    } else if (ch === 34 /* " */) {
+      inString = true;
+    } else if (ch === 123 /* { */) {
+      depth += 1;
+    } else if (ch === 125 /* } */) {
+      depth -= 1;
+      if (depth === 0 && i < end) {
+        return false;
+      }
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return !inString && depth === 0;
+}
+
+export function parseToolCallArguments(
+  input: string | JsonValue,
+): Record<string, unknown> | undefined {
   let value: unknown = input;
   if (typeof input === "string") {
+    if (!isCompleteJsonObjectCandidate(input)) {
+      return undefined;
+    }
     try {
       value = JSON.parse(input);
     } catch {

@@ -1713,4 +1713,151 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
     await manager.shutdown();
   });
+
+  it("enforces credentials on live-session loadSession hits and replays reused toolCallIds cleanly", async () => {
+    let credentialsReady = true;
+    const { daemon } = createSessionHarness(async (method, params) => {
+      switch (method) {
+        case PROVIDER_LIST_INSTANCES:
+          return credentialsReady
+            ? {
+                instances: [
+                  {
+                    id: "fixture",
+                    enabled: true,
+                    status: "ready",
+                    credentialsConfigured: true,
+                    models: [{ name: "fixture-model" }],
+                  },
+                ],
+                activeModel: { providerId: "fixture", name: "fixture-model" },
+              }
+            : { instances: [] };
+        case SESSION_CREATE:
+          if (params?.["sessionId"] === "sess-desktop-draft") {
+            return sessionInfo("sess-desktop-draft", {
+              hostKind: "desktop",
+              attachmentCount: 1,
+              model: "",
+            });
+          }
+          return sessionInfo(String(params?.["sessionId"] ?? "sess-live-auth"));
+        case SESSION_ATTACH:
+          return {
+            session: sessionInfo(String(params?.["sessionId"] ?? "sess-live-auth")),
+            snapshot: {},
+          };
+        case "session.poll":
+          return { snapshot: {} };
+        case "session.exportArchive":
+          return {
+            llmHistory: [
+              {
+                role: "assistant",
+                content: [],
+                toolCalls: [{ id: "call_0", name: "read_file", argumentsJson: '{"path":"a.ts"}' }],
+              },
+              { role: "tool", toolCallId: "call_0", content: [{ type: "text", text: "ok1" }] },
+              {
+                role: "assistant",
+                content: [],
+                toolCalls: [{ id: "call_0", name: "read_file", argumentsJson: '{"path":"a.ts"}' }],
+              },
+              { role: "tool", toolCallId: "call_0", content: [{ type: "text", text: "ok2" }] },
+            ],
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        default:
+          return {};
+      }
+    });
+
+    const updates: SessionNotification[] = [];
+    const agent = new SpiritAcpAgent(
+      {
+        async sessionUpdate(n: SessionNotification) {
+          updates.push(n);
+        },
+      } as unknown as AgentSideConnection,
+      { workspaceRoot: "/tmp/ws", spiritDataDir: "/tmp/data" },
+      new AuthState(true),
+      daemon,
+    );
+
+    try {
+      // Replayed history with repeated toolCallId ("call_0") emits both tool_call announcements
+      await agent.loadSession({
+        sessionId: "sess-live-auth",
+        cwd: "/tmp/ws",
+        mcpServers: [],
+      });
+      const toolCalls = updates.filter((u) => u.update.sessionUpdate === "tool_call");
+      assert.equal(toolCalls.length, 2);
+
+      // Removing credentials causes local live loadSession hit AND unconfigured daemon draft to fail authRequired
+      credentialsReady = false;
+      await assert.rejects(
+        () => agent.loadSession({ sessionId: "sess-live-auth", cwd: "/tmp/ws", mcpServers: [] }),
+        (err: { code?: number }) => err?.code === -32000,
+      );
+      await assert.rejects(
+        () =>
+          agent.loadSession({
+            sessionId: "sess-desktop-draft",
+            cwd: "/tmp/ws",
+            mcpServers: [],
+          }),
+        (err: { code?: number }) => err?.code === -32000,
+      );
+    } finally {
+      await agent.shutdown();
+    }
+  });
+
+  it("keeps needsReattach=true when socket drops right as SESSION_ATTACH resolves during reattachSessions", async () => {
+    let reattachAttempt = 0;
+    const attachedInAttempt: number[] = [];
+
+    const { manager, disconnect, reconnect } = createSessionHarness(async (method, params) => {
+      const id = String(params?.["sessionId"] ?? "sess-race");
+      switch (method) {
+        case SESSION_CREATE:
+          return sessionInfo(id);
+        case SESSION_ATTACH: {
+          if (reattachAttempt === 1) {
+            attachedInAttempt.push(1);
+            // Drop socket synchronously right as SESSION_ATTACH resolves so handleDisconnect
+            // marks needsReattach=true before the worker's continuation microtask runs.
+            disconnect(new Error("mid-reattach drop"));
+            return { session: sessionInfo(id), snapshot: {} };
+          }
+          if (reattachAttempt === 2) {
+            attachedInAttempt.push(2);
+          }
+          return { session: sessionInfo(id), snapshot: {} };
+        }
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    });
+
+    await manager.createSession("/tmp/ws", () => {});
+
+    disconnect(new Error("initial drop"));
+    reattachAttempt = 1;
+    await reconnect();
+
+    // Subsequent reconnect must still reattach the session (needsReattach was NOT cleared on dead socket)
+    reattachAttempt = 2;
+    await reconnect();
+    assert.deepEqual(attachedInAttempt, [1, 2]);
+    assert.ok(manager.getSession("sess-race"));
+
+    await manager.shutdown();
+  });
 });

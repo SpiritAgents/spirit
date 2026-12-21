@@ -122,6 +122,20 @@ export interface SessionManagerOptions {
 }
 
 const REATTACH_CONCURRENCY = 8;
+const MAX_SEEN_REQUEST_IDS = 256;
+
+function addBoundedId(set: Set<string>, id: string, maxSize = MAX_SEEN_REQUEST_IDS): void {
+  if (set.has(id)) {
+    return;
+  }
+  if (set.size >= maxSize) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) {
+      set.delete(oldest);
+    }
+  }
+  set.add(id);
+}
 
 /**
  * Thin ACP session manager backed by Spirit Server Daemon over WebSocket JSON-RPC.
@@ -673,6 +687,7 @@ export class SessionManager {
       decision,
       requestId,
     });
+    this.sessions.get(sessionId)?.seenApprovalRequestIds.delete(requestId);
   }
 
   async replyPendingQuestions(
@@ -685,13 +700,25 @@ export class SessionManager {
       result,
       requestId,
     });
+    this.sessions.get(sessionId)?.seenQuestionRequestIds.delete(requestId);
   }
 
-  async replyWorkspaceTrust(requestId: string, decision: WorkspaceTrustDecision): Promise<void> {
+  async replyWorkspaceTrust(
+    requestId: string,
+    decision: WorkspaceTrustDecision,
+    sessionId?: string,
+  ): Promise<void> {
     await this.daemon.call(SESSION_REPLY_TRUST, {
       requestId,
       decision,
     });
+    if (sessionId) {
+      this.sessions.get(sessionId)?.seenTrustRequestIds.delete(requestId);
+      return;
+    }
+    for (const session of this.sessions.values()) {
+      session.seenTrustRequestIds.delete(requestId);
+    }
   }
 
   async closeSession(sessionId: string): Promise<void> {
@@ -798,7 +825,7 @@ export class SessionManager {
             if (session.seenApprovalRequestIds.has(requestId)) {
               return;
             }
-            session.seenApprovalRequestIds.add(requestId);
+            addBoundedId(session.seenApprovalRequestIds, requestId);
           }
           session.onEvent(sessionId, event);
           return;
@@ -809,7 +836,7 @@ export class SessionManager {
             if (session.seenQuestionRequestIds.has(requestId)) {
               return;
             }
-            session.seenQuestionRequestIds.add(requestId);
+            addBoundedId(session.seenQuestionRequestIds, requestId);
           }
           session.onEvent(sessionId, event);
           return;
@@ -836,7 +863,7 @@ export class SessionManager {
         if (!requestId || !request || session.seenTrustRequestIds.has(requestId)) {
           return;
         }
-        session.seenTrustRequestIds.add(requestId);
+        addBoundedId(session.seenTrustRequestIds, requestId);
         session.onTrustRequest?.(sessionId, requestId, request);
         return;
       }
@@ -916,7 +943,7 @@ export class SessionManager {
     }
     const approval = snapshot.currentPendingApproval;
     if (approval && approval.requestId && !session.seenApprovalRequestIds.has(approval.requestId)) {
-      session.seenApprovalRequestIds.add(approval.requestId);
+      addBoundedId(session.seenApprovalRequestIds, approval.requestId);
       session.onEvent(session.sessionId, {
         kind: "approval-requested",
         approval,
@@ -928,7 +955,7 @@ export class SessionManager {
       questions.requestId &&
       !session.seenQuestionRequestIds.has(questions.requestId)
     ) {
-      session.seenQuestionRequestIds.add(questions.requestId);
+      addBoundedId(session.seenQuestionRequestIds, questions.requestId);
       session.onEvent(session.sessionId, {
         kind: "questions-requested",
         questions,
