@@ -9,6 +9,7 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import { DesktopMessageTimeline, type DesktopTimelineSegmentKind } from "./message-timeline.js";
 import {
+  currentWorktreeBootstrapLocale,
   isWorktreeSubagentSession,
   resolveWorktreeBootstrapCardPhaseFromSubagentStatus,
   upsertWorktreeBootstrapCardInTimeline,
@@ -23,15 +24,27 @@ import type { SessionBundle } from "./session-bundle.js";
 import { sanitizeConversationMessagesForPersistence } from "./sessions.js";
 
 function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {
-  return Math.max(0, ...messages.map((message) => message.id)) + 1;
+  let maxId = 0;
+  for (const message of messages) {
+    if (message.id > maxId) maxId = message.id;
+  }
+  return maxId + 1;
+}
+
+function countUserMessages(messages: ReadonlyArray<{ role: string }>): number {
+  let count = 0;
+  for (const message of messages) {
+    if (message.role === "user") count += 1;
+  }
+  return count;
 }
 
 function recoverMissingTurns(
   session: SubagentSessionArchiveEntry,
   stored: ConversationMessageSnapshot[],
 ): ConversationMessageSnapshot[] {
-  const turns = stored.filter((message) => message.role === "user").length;
-  if (session.llmHistory.filter((entry) => entry.role === "user").length <= turns) return stored;
+  const turns = countUserMessages(stored);
+  if (countUserMessages(session.llmHistory) <= turns) return stored;
 
   // Replay missed turns up to the latest prompt. Its reply comes from the live event stream.
   const history = buildSubagentConversationSnapshots(session.llmHistory, {
@@ -57,6 +70,21 @@ export class SubagentConversationProjection {
   private deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[] = [];
   private responsesBuiltInPreviewSeenCallIds = new Set<string>();
   private nextTimelineAssistantSegmentKind: DesktopTimelineSegmentKind = "initial";
+  private appliedWorktreeBootstrapKey: string | undefined;
+  private cachedUserTurnCountRevision = -1;
+  private cachedUserTurnCount = 0;
+  private lastHistoryRef: SubagentSessionArchiveEntry["llmHistory"] | undefined;
+  private lastHistoryLength = -1;
+  private lastHistoryTail: SubagentSessionArchiveEntry["llmHistory"][number] | undefined;
+  private lastHistoryUserTurns = 0;
+  private cachedSanitizedRevision = -1;
+  private cachedSanitizedMessages: ConversationMessageSnapshot[] = [];
+  private lastPublishedRevision = -1;
+  private lastPublishedMessagesRef: ConversationMessageSnapshot[] | undefined;
+  private readonly sanitizedByRawMessage = new WeakMap<
+    ConversationMessageSnapshot,
+    ConversationMessageSnapshot | null
+  >();
 
   private constructor(
     readonly sessionId: string,
@@ -93,11 +121,7 @@ export class SubagentConversationProjection {
       mcpToolDisplayTitles,
     );
     if (isWorktreeSubagentSession(session.summary)) {
-      syncWorktreeBootstrapCardOnProjection(
-        projection,
-        session.summary.status,
-        session.summary.sessionId,
-      );
+      projection.syncWorktreeBootstrapCard(session.summary.status);
     }
     return projection;
   }
@@ -112,8 +136,94 @@ export class SubagentConversationProjection {
     this.deferredRuntimeHostEvents = deferredEvents;
   }
 
+  hasAllHistoryUserTurns(llmHistory: SubagentSessionArchiveEntry["llmHistory"]): boolean {
+    const timelineTurns = this.timelineUserTurnCount();
+    if (llmHistory.length <= timelineTurns) {
+      return true;
+    }
+    let historyTurns: number;
+    const tail = llmHistory.at(-1);
+    if (
+      llmHistory === this.lastHistoryRef &&
+      llmHistory.length === this.lastHistoryLength &&
+      tail === this.lastHistoryTail
+    ) {
+      historyTurns = this.lastHistoryUserTurns;
+    } else {
+      historyTurns = countUserMessages(llmHistory);
+      this.lastHistoryRef = llmHistory;
+      this.lastHistoryLength = llmHistory.length;
+      this.lastHistoryTail = tail;
+      this.lastHistoryUserTurns = historyTurns;
+    }
+    return historyTurns <= timelineTurns;
+  }
+
+  syncWorktreeBootstrapCard(status: SubagentSessionStatus): boolean {
+    const phase = resolveWorktreeBootstrapCardPhaseFromSubagentStatus(status);
+    if (!phase) {
+      return false;
+    }
+    const key = `${phase}:${currentWorktreeBootstrapLocale()}`;
+    if (this.appliedWorktreeBootstrapKey === key) {
+      return false;
+    }
+    const changed = upsertWorktreeBootstrapCardInTimeline(
+      this.messageTimeline,
+      this.sessionId,
+      phase,
+    );
+    this.appliedWorktreeBootstrapKey = key;
+    return changed;
+  }
+
+  needsPublish(currentMessages: ConversationMessageSnapshot[] | undefined): boolean {
+    return (
+      currentMessages === undefined ||
+      currentMessages !== this.lastPublishedMessagesRef ||
+      this.lastPublishedRevision !== this.messageTimeline.revision()
+    );
+  }
+
+  markPublished(messages: ConversationMessageSnapshot[]): void {
+    this.lastPublishedRevision = this.messageTimeline.revision();
+    this.lastPublishedMessagesRef = messages;
+  }
+
   toMessages(): ConversationMessageSnapshot[] {
-    return sanitizeConversationMessagesForPersistence(this.messageTimeline.toMessages());
+    const revision = this.messageTimeline.revision();
+    if (this.cachedSanitizedRevision === revision) {
+      return [...this.cachedSanitizedMessages];
+    }
+    const rawMessages = this.messageTimeline.toMessages();
+    const sanitized: ConversationMessageSnapshot[] = [];
+    let userTurns = 0;
+    for (const raw of rawMessages) {
+      if (raw.role === "user") userTurns += 1;
+      let cached = this.sanitizedByRawMessage.get(raw);
+      if (cached === undefined) {
+        const [normalized] = sanitizeConversationMessagesForPersistence([raw]);
+        cached = normalized ?? null;
+        this.sanitizedByRawMessage.set(raw, cached);
+      }
+      if (cached !== null) {
+        sanitized.push(cached);
+      }
+    }
+    this.cachedUserTurnCount = userTurns;
+    this.cachedUserTurnCountRevision = revision;
+    this.cachedSanitizedRevision = revision;
+    this.cachedSanitizedMessages = sanitized;
+    return [...sanitized];
+  }
+
+  private timelineUserTurnCount(): number {
+    const revision = this.messageTimeline.revision();
+    if (this.cachedUserTurnCountRevision !== revision) {
+      this.cachedUserTurnCount = countUserMessages(this.messageTimeline.toMessages());
+      this.cachedUserTurnCountRevision = revision;
+    }
+    return this.cachedUserTurnCount;
   }
 
   private allocateMessageId(): number {
@@ -143,6 +253,9 @@ export function ensureSubagentConversationProjection(
   session: SubagentSessionArchiveEntry,
 ): SubagentConversationProjection {
   const existing = bundle.subagentConversationProjections.get(session.summary.sessionId);
+  if (existing && existing.hasAllHistoryUserTurns(session.llmHistory)) {
+    return existing;
+  }
   const stored =
     existing?.messageTimeline.toMessages() ??
     bundle.subagentDesktopMessagesBySessionId.get(session.summary.sessionId) ??
@@ -181,21 +294,10 @@ export function syncSubagentConversationProjections(
     if (childDrain.userText) projection.messageTimeline.beginUserTurn(childDrain.userText);
     const syncedMessages = projection.toMessages();
     bundle.subagentDesktopMessagesBySessionId.set(childDrain.sessionId, syncedMessages);
+    projection.markPublished(syncedMessages);
   }
   syncSubagentWorktreeBootstrapCards(bundle, runtime);
   return childDrains.length > 0;
-}
-
-function syncWorktreeBootstrapCardOnProjection(
-  projection: SubagentConversationProjection,
-  status: SubagentSessionStatus,
-  sessionId: string,
-): void {
-  const phase = resolveWorktreeBootstrapCardPhaseFromSubagentStatus(status);
-  if (!phase) {
-    return;
-  }
-  upsertWorktreeBootstrapCardInTimeline(projection.messageTimeline, sessionId, phase);
 }
 
 function syncSubagentWorktreeBootstrapCards(
@@ -203,20 +305,20 @@ function syncSubagentWorktreeBootstrapCards(
   runtime: RemoteDesktopRuntime,
 ): void {
   for (const session of runtime.childSessionArchives()) {
-    const isWorktreeSubagent = isWorktreeSubagentSession(session.summary);
-    if (!isWorktreeSubagent) {
+    if (!isWorktreeSubagentSession(session.summary)) {
       continue;
     }
 
+    const sessionId = session.summary.sessionId;
     const projection = ensureSubagentConversationProjection(bundle, session);
-    syncWorktreeBootstrapCardOnProjection(
-      projection,
-      session.summary.status,
-      session.summary.sessionId,
-    );
-    bundle.subagentDesktopMessagesBySessionId.set(
-      session.summary.sessionId,
-      projection.toMessages(),
-    );
+    const cardUpdated = projection.syncWorktreeBootstrapCard(session.summary.status);
+    if (
+      cardUpdated ||
+      projection.needsPublish(bundle.subagentDesktopMessagesBySessionId.get(sessionId))
+    ) {
+      const syncedMessages = projection.toMessages();
+      bundle.subagentDesktopMessagesBySessionId.set(sessionId, syncedMessages);
+      projection.markPublished(syncedMessages);
+    }
   }
 }
