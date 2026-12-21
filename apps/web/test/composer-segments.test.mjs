@@ -361,7 +361,7 @@ test("removeInlineChipAtRemovalPoint strips double spacer after create-rule chip
   assert.deepEqual(removed?.segments, [{ kind: "text", value: "" }]);
 });
 
-import { currentWorkspaceFileReferenceQueryFromSegments } from "@/lib/composer-file-reference-query";
+import { currentWorkspaceFileReferenceQueryFromSegments } from "@spiritagent/ui/composer";
 
 test("currentWorkspaceFileReferenceQueryFromSegments suppresses query on workspaceFile chip", () => {
   const segments = [{ kind: "workspaceFile", path: "README.md" }];

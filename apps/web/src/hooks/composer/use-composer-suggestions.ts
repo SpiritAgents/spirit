@@ -16,6 +16,7 @@ import {
 } from "@spiritagent/api/workspace-file-reference-query";
 import {
   buildSkillSlashSuggestions,
+  currentWorkspaceFileReferenceQueryFromSegments,
   COMPACT_SLASH_ALIAS,
   currentSkillSlashQueryAtCursor,
   emptySegments,
@@ -47,7 +48,6 @@ import {
   type AtReferenceMenuItem,
   type AtReferenceMenuView,
 } from "@/lib/composer-at-reference-demo";
-import { currentWorkspaceFileReferenceQueryFromSegments } from "@/lib/composer-file-reference-query";
 import { canBeginSideChat, canForkSession } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 import type {
