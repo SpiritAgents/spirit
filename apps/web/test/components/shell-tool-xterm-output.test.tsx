@@ -143,7 +143,8 @@ vi.mock("@xterm/addon-fit", () => {
   return { FitAddon: MockFitAddon };
 });
 
-const { ShellToolXtermOutput } = await import("@/components/shell-tool-xterm-output");
+const { ShellToolXtermOutput, computeShellOutputIncrementalUpdate } =
+  await import("@/components/shell-tool-xterm-output");
 
 const originalResizeObserver = globalThis.ResizeObserver;
 const originalRaf = globalThis.requestAnimationFrame;
@@ -401,4 +402,69 @@ test("pauses followTail on PageUp keyboard scroll without releasing on programma
     flushRafFrames();
   });
   expect(term.scrollToBottomCount).toBe(2);
+});
+
+test("skips fitAddon.fit() once clamped at max height while still scrolling to bottom", () => {
+  const initial = `${"line\n".repeat(40)}`;
+  const { rerender } = render(<ShellToolXtermOutput text={initial} followTail />);
+  const term = terminalInstances[0]!;
+  const fitAddon = fitInstances[0]!;
+  // Advance mock buffer length to exceed max height and settle the clamp fit.
+  term.buffer.active.length = 40;
+  let acc = `${initial}clamp-line\n`;
+  rerender(<ShellToolXtermOutput text={acc} followTail />);
+
+  act(() => {
+    flushRafFrames();
+  });
+  const fitCountOnceClamped = fitAddon.fitCount;
+  const scrollCountOnceClamped = term.scrollToBottomCount;
+
+  // Further streaming appends at max height must not trigger fit() reflows.
+  for (let i = 0; i < 10; i += 1) {
+    acc += `streamed-line-${i}\n`;
+    term.buffer.active.length += 1;
+    rerender(<ShellToolXtermOutput text={acc} followTail />);
+    act(() => {
+      flushRafFrames();
+    });
+  }
+
+  expect(fitAddon.fitCount).toBe(fitCountOnceClamped);
+  expect(term.scrollToBottomCount).toBe(scrollCountOnceClamped + 10);
+});
+
+test("triggers full replace rather than append when an interior byte changes in a >2KB buffer", () => {
+  const prev = "a".repeat(4096);
+  const next = `${prev.slice(0, 300)}b${prev.slice(301)}!`;
+
+  expect(computeShellOutputIncrementalUpdate(prev, next)).toEqual({ kind: "replace" });
+
+  const { rerender } = render(<ShellToolXtermOutput text={prev} followTail />);
+  const term = terminalInstances[0]!;
+  expect(term.resetCount).toBe(0);
+  expect(term.writes).toEqual([prev]);
+
+  rerender(<ShellToolXtermOutput text={next} followTail />);
+  expect(term.resetCount).toBe(1);
+  expect(term.writes).toEqual([prev, next]);
+});
+
+test("does not prematurely clamp height on carriage-return progress updates", () => {
+  const rendered = render(<ShellToolXtermOutput text="progress 0%" followTail />);
+  const term = terminalInstances[0]!;
+  const host = rendered.getByLabelText("Shell output");
+  // Simulate a single-line carriage-return progress bar where xterm's buffer stays at 1 row.
+  term.buffer.active.length = 1;
+
+  let acc = "progress 0%";
+  for (let i = 1; i <= 25; i += 1) {
+    acc += `\rprogress ${i * 4}%`;
+    rendered.rerender(<ShellToolXtermOutput text={acc} followTail />);
+  }
+  act(() => {
+    flushRafFrames();
+  });
+  // Post-write measurement must still run and keep the box at min height (96px), not locked at 384px.
+  expect(host.style.height).toBe("96px");
 });
