@@ -65,7 +65,8 @@ export class SpiritChipNode extends DecoratorNode<ReactElement> {
   }
 
   isKeyboardSelectable(): boolean {
-    return true;
+    // Moving across a chip should keep a caret, never stop on a NodeSelection.
+    return false;
   }
 
   // The base class returns slot text by default (a chip has no slots, i.e. ""), so copy/select-all would lose the chip; emit canonical text instead

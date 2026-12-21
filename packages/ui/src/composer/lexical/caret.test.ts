@@ -1,5 +1,12 @@
 import { createHeadlessEditor } from "@lexical/headless";
-import { $createRangeSelection, $getRoot, $isElementNode, $setSelection } from "lexical";
+import {
+  $createRangeSelection,
+  $getRoot,
+  $getSelection,
+  $isElementNode,
+  $isRangeSelection,
+  $setSelection,
+} from "lexical";
 import { describe, expect, it } from "vitest";
 
 import type { RichSegment } from "../composer-segment-model.js";
@@ -71,6 +78,33 @@ describe("lexical caret math helpers", () => {
       const caret = { segmentIndex, offset: 0 };
       segmentCaretToLexicalSelection(editor, segments, caret);
       expect(lexicalSelectionToSegmentCaret(editor, segments)).toEqual(caret);
+    }
+  });
+
+  it("moves one chip per arrow press in either direction and keeps a collapsed caret", () => {
+    const editor = createTestEditor();
+    const segments: RichSegment[] = [
+      { kind: "skill", alias: "/review" },
+      { kind: "workspaceFile", path: "doc.md" },
+    ];
+    richSegmentsToEditorState(segments, editor);
+    segmentCaretToLexicalSelection(editor, segments, { segmentIndex: 0, offset: 0 });
+
+    for (const [backward, segmentIndex] of [
+      [false, 1],
+      [false, 2],
+      [true, 1],
+      [true, 0],
+    ] as const) {
+      editor.update(
+        () => {
+          const selection = $getSelection();
+          if (!$isRangeSelection(selection)) throw new Error("Expected a caret");
+          selection.modify("move", backward, "character");
+        },
+        { discrete: true },
+      );
+      expect(lexicalSelectionToSegmentCaret(editor, segments)).toEqual({ segmentIndex, offset: 0 });
     }
   });
 
