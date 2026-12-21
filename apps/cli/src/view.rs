@@ -506,7 +506,7 @@ pub struct TuiViewModel<'a> {
     pub image_picker_active: bool,
     pub image_picker_index: usize,
     pub image_picker_files: Cow<'a, [String]>,
-    pub marketplace_view: Option<MarketplaceViewModel>,
+    pub marketplace_view: Option<MarketplaceViewModel<'a>>,
     pub bottom_form: Option<Cow<'a, BottomFormView>>,
     pub history_offset_from_bottom: usize,
     pub pending_response_active: bool,
@@ -575,52 +575,52 @@ pub enum MarketplaceFlowStep {
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceSourceTabView {
-    pub label: String,
+pub struct MarketplaceSourceTabView<'a> {
+    pub label: Cow<'a, str>,
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceDetailView {
-    pub display_name: String,
-    pub description: String,
-    pub author: Option<String>,
-    pub email: Option<String>,
-    pub version: String,
-    pub installed_version: Option<String>,
-    pub supported_hosts: Vec<String>,
-    pub requested_capabilities: Vec<String>,
+pub struct MarketplaceDetailView<'a> {
+    pub display_name: Cow<'a, str>,
+    pub description: Cow<'a, str>,
+    pub author: Option<Cow<'a, str>>,
+    pub email: Option<Cow<'a, str>>,
+    pub version: Cow<'a, str>,
+    pub installed_version: Option<Cow<'a, str>>,
+    pub supported_hosts: Cow<'a, [String]>,
+    pub requested_capabilities: Cow<'a, [String]>,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowItemView {
-    pub label: String,
-    pub summary: String,
-    pub details: Vec<String>,
+pub struct SlashFlowItemView<'a> {
+    pub label: Cow<'a, str>,
+    pub summary: Cow<'a, str>,
+    pub details: Cow<'a, [String]>,
     pub disabled: bool,
     pub muted: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowSearchView {
-    pub value: String,
-    pub placeholder: String,
+pub struct SlashFlowSearchView<'a> {
+    pub value: Cow<'a, str>,
+    pub placeholder: Cow<'a, str>,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowView {
-    pub search: Option<SlashFlowSearchView>,
-    pub empty_text: String,
+pub struct SlashFlowView<'a> {
+    pub search: Option<SlashFlowSearchView<'a>>,
+    pub empty_text: Cow<'a, str>,
     pub selected_index: usize,
-    pub items: Vec<SlashFlowItemView>,
+    pub items: Vec<SlashFlowItemView<'a>>,
     pub compact_items: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceViewModel {
+pub struct MarketplaceViewModel<'a> {
     pub step: MarketplaceFlowStep,
-    pub error: Option<String>,
-    pub sources: Vec<MarketplaceSourceTabView>,
+    pub error: Option<Cow<'a, str>>,
+    pub sources: Vec<MarketplaceSourceTabView<'a>>,
     pub active_source_index: usize,
-    pub detail: Option<MarketplaceDetailView>,
-    pub slash: SlashFlowView,
+    pub detail: Option<MarketplaceDetailView<'a>>,
+    pub slash: SlashFlowView<'a>,
 }

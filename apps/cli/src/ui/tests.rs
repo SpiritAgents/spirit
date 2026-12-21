@@ -425,7 +425,7 @@ fn draw_ui_renders_wrapped_continuation_lines_without_right_edge_clipping() {
     );
 }
 
-fn test_marketplace_view() -> MarketplaceViewModel {
+fn test_marketplace_view() -> MarketplaceViewModel<'static> {
     MarketplaceViewModel {
         step: crate::view::MarketplaceFlowStep::CatalogPicker,
         error: None,
@@ -434,7 +434,7 @@ fn test_marketplace_view() -> MarketplaceViewModel {
         detail: None,
         slash: crate::view::SlashFlowView {
             search: None,
-            empty_text: "No marketplace entries".to_string(),
+            empty_text: Cow::Borrowed("No marketplace entries"),
             selected_index: 0,
             items: vec![],
             compact_items: false,
@@ -1113,23 +1113,23 @@ fn marketplace_catalog_preserves_search_cursor_when_showing_an_error() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.marketplace_view = Some(MarketplaceViewModel {
         step: MarketplaceFlowStep::CatalogPicker,
-        error: Some("Failed to load catalog".to_string()),
+        error: Some(Cow::Borrowed("Failed to load catalog")),
         sources: vec![MarketplaceSourceTabView {
-            label: "All".to_string(),
+            label: Cow::Borrowed("All"),
         }],
         active_source_index: 0,
         detail: None,
         slash: SlashFlowView {
             search: Some(SlashFlowSearchView {
-                value: "demo".to_string(),
-                placeholder: "Type to filter".to_string(),
+                value: Cow::Borrowed("demo"),
+                placeholder: Cow::Borrowed("Type to filter"),
             }),
-            empty_text: "No extensions".to_string(),
+            empty_text: Cow::Borrowed("No extensions"),
             selected_index: 0,
             items: vec![SlashFlowItemView {
-                label: "demo-ext".to_string(),
-                summary: "Demo extension".to_string(),
-                details: Vec::new(),
+                label: Cow::Borrowed("demo-ext"),
+                summary: Cow::Borrowed("Demo extension"),
+                details: Cow::Borrowed(&[]),
                 disabled: false,
                 muted: false,
             }],
@@ -2118,10 +2118,10 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
 
     let mut flow = crate::view::SlashFlowView {
         search: Some(crate::view::SlashFlowSearchView {
-            placeholder: "Filter plugins".to_string(),
-            value: String::new(),
+            placeholder: Cow::Borrowed("Filter plugins"),
+            value: Cow::Borrowed(""),
         }),
-        empty_text: "Empty".to_string(),
+        empty_text: Cow::Borrowed("Empty"),
         selected_index: 0,
         items: Vec::new(),
         compact_items: false,
@@ -2158,7 +2158,7 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
     );
 
     crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
-    flow.search.as_mut().unwrap().value = "أب (hi)".to_string();
+    flow.search.as_mut().unwrap().value = Cow::Borrowed("أب (hi)");
     terminal
         .draw(|frame| {
             draw_slash_flow_body(

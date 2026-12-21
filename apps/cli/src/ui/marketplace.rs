@@ -25,7 +25,7 @@ fn wrapped_line_count(lines: &[Line<'static>], width: u16) -> usize {
 pub(in crate::ui) fn draw_marketplace_view(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     direction: TextDirection,
 ) {
     frame.render_widget(Clear, area);
@@ -38,7 +38,7 @@ pub(in crate::ui) fn draw_marketplace_view(
 }
 
 pub(in crate::ui) fn marketplace_panel_height(
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     panel_height: u16,
     panel_width: u16,
     input_height: u16,
@@ -76,10 +76,12 @@ pub(in crate::ui) fn marketplace_panel_height(
     }
 }
 
-fn marketplace_detail_actions_height(view: &MarketplaceViewModel, width: u16) -> u16 {
+fn marketplace_detail_actions_height(view: &MarketplaceViewModel<'_>, width: u16) -> u16 {
     let header = slash_flow_header_height(&view.slash, view.error.as_deref());
-    let items = build_slash_flow_lines(
-        &view.slash,
+    let items = build_slash_flow_lines_for_slice(
+        &view.slash.items,
+        view.slash.selected_index,
+        view.slash.empty_text.as_ref(),
         width.saturating_sub(1) as usize,
         view.slash.compact_items,
         TextDirection::Ltr,
@@ -91,7 +93,7 @@ fn marketplace_detail_actions_height(view: &MarketplaceViewModel, width: u16) ->
 pub(in crate::ui) fn draw_marketplace_catalog_picker(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     direction: TextDirection,
 ) {
     let source_bar_height: u16 = if view.sources.is_empty() { 0 } else { 1 };
@@ -122,13 +124,12 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
     let max_items = (usize::from(body_height) / 3).max(1);
     let (start, end) =
         inline_picker_bounds(view.slash.items.len(), view.slash.selected_index, max_items);
-    let mut windowed = view.slash.clone();
-    windowed.items = view.slash.items[start..end].to_vec();
-    windowed.selected_index = view.slash.selected_index - start;
-    draw_slash_flow_body(
+    draw_slash_flow_body_windowed(
         frame,
         inline_picker_area_for_dir(chunks[1], direction),
-        &windowed,
+        &view.slash,
+        &view.slash.items[start..end],
+        view.slash.selected_index.saturating_sub(start),
         view.error.as_deref(),
         direction,
     );
@@ -137,7 +138,7 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
 fn draw_marketplace_source_bar(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     direction: TextDirection,
 ) {
     let label = t!("tui.marketplace.source_bar_label").into_owned();
@@ -146,7 +147,7 @@ fn draw_marketplace_source_bar(
         for (index, source) in view.sources.iter().enumerate().rev() {
             let active = index == view.active_source_index;
             spans.push(Span::styled(
-                source.label.clone(),
+                source.label.as_ref().to_string(),
                 if active {
                     inline_picker_text_style(true)
                 } else {
@@ -166,7 +167,7 @@ fn draw_marketplace_source_bar(
             let active = index == view.active_source_index;
             spans.push(Span::raw("  "));
             spans.push(Span::styled(
-                source.label.clone(),
+                source.label.as_ref().to_string(),
                 if active {
                     inline_picker_text_style(true)
                 } else {
@@ -181,7 +182,7 @@ fn draw_marketplace_source_bar(
 pub(in crate::ui) fn draw_marketplace_detail_page(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     direction: TextDirection,
 ) {
     let content = inline_picker_area_for_dir(area, direction);
@@ -214,19 +215,19 @@ pub(in crate::ui) fn draw_marketplace_detail_page(
 /// Overview content lines of the detail page. Shared by the renderer and the
 /// panel-height measurement so the two never drift.
 fn build_marketplace_overview_lines(
-    detail: &crate::view::MarketplaceDetailView,
+    detail: &crate::view::MarketplaceDetailView<'_>,
     title_style: Style,
     subtle_style: Style,
 ) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(vec![
-        Span::styled(detail.display_name.clone(), title_style),
+        Span::styled(detail.display_name.as_ref().to_string(), title_style),
         Span::raw("  "),
         Span::styled(format!("@{}", detail.version), subtle_style),
         Span::raw("  "),
         Span::styled(
             detail
                 .installed_version
-                .as_ref()
+                .as_deref()
                 .map(|installed| {
                     t!("tui.marketplace.installed_version", version = installed).into_owned()
                 })
@@ -282,7 +283,7 @@ fn build_marketplace_overview_lines(
 pub(in crate::ui) fn render_marketplace_overview(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    view: &MarketplaceViewModel,
+    view: &MarketplaceViewModel<'_>,
     title_style: Style,
     subtle_style: Style,
     direction: TextDirection,
@@ -309,7 +310,7 @@ pub(in crate::ui) fn render_marketplace_overview(
 
 /// Header rows of a slash flow body: the search line (plus its blank spacer)
 /// and/or the error line.
-fn slash_flow_header_height(flow: &crate::view::SlashFlowView, error: Option<&str>) -> u16 {
+fn slash_flow_header_height(flow: &crate::view::SlashFlowView<'_>, error: Option<&str>) -> u16 {
     if flow.search.is_some() {
         if error.is_some() { 3 } else { 2 }
     } else if error.is_some() {
@@ -322,7 +323,27 @@ fn slash_flow_header_height(flow: &crate::view::SlashFlowView, error: Option<&st
 pub(in crate::ui) fn draw_slash_flow_body(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    flow: &crate::view::SlashFlowView,
+    flow: &crate::view::SlashFlowView<'_>,
+    error: Option<&str>,
+    direction: TextDirection,
+) {
+    draw_slash_flow_body_windowed(
+        frame,
+        area,
+        flow,
+        &flow.items,
+        flow.selected_index,
+        error,
+        direction,
+    );
+}
+
+fn draw_slash_flow_body_windowed(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    flow: &crate::view::SlashFlowView<'_>,
+    items: &[crate::view::SlashFlowItemView<'_>],
+    selected_index: usize,
     error: Option<&str>,
     direction: TextDirection,
 ) {
@@ -425,8 +446,10 @@ pub(in crate::ui) fn draw_slash_flow_body(
         frame.render_widget(Paragraph::new(header_lines), chunks[0]);
     }
 
-    let body_lines = build_slash_flow_lines(
-        flow,
+    let body_lines = build_slash_flow_lines_for_slice(
+        items,
+        selected_index,
+        flow.empty_text.as_ref(),
         chunks[1].width.saturating_sub(1) as usize,
         flow.compact_items,
         direction,
@@ -437,8 +460,10 @@ pub(in crate::ui) fn draw_slash_flow_body(
     );
 }
 
-pub(in crate::ui) fn build_slash_flow_lines(
-    flow: &crate::view::SlashFlowView,
+fn build_slash_flow_lines_for_slice(
+    items: &[crate::view::SlashFlowItemView<'_>],
+    selected_index: usize,
+    empty_text: &str,
     width: usize,
     compact_items: bool,
     direction: TextDirection,
@@ -452,18 +477,18 @@ pub(in crate::ui) fn build_slash_flow_lines(
         }
     };
 
-    if flow.items.is_empty() {
+    if items.is_empty() {
         return vec![align_line(Line::from(Span::styled(
-            flow.empty_text.clone(),
+            empty_text.to_string(),
             subtle_aux_text_style(),
         )))];
     }
 
-    flow.items
+    items
         .iter()
         .enumerate()
         .flat_map(|(index, item)| {
-            let is_selected = index == flow.selected_index;
+            let is_selected = index == selected_index;
             let label_style = if item.disabled {
                 Style::default().fg(Color::Rgb(125, 125, 125))
             } else if is_selected {
@@ -509,7 +534,7 @@ pub(in crate::ui) fn build_slash_flow_lines(
             }
 
             if !compact_items {
-                for detail in &item.details {
+                for detail in item.details.iter() {
                     if detail.trim().is_empty() {
                         continue;
                     }
