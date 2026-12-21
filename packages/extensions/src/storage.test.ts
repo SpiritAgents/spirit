@@ -20,8 +20,11 @@ vi.mock("@spiritagent/config/keyring-secret", () => ({
   },
 }));
 
+import { createHostExtensionManager } from "./extensions.js";
 import {
   createAtomicExtensionStateStore,
+  createExtensionSecretRevisionChannel,
+  createFileExtensionStateStore,
   createKeyringExtensionStateStore,
   withExtensionSecretLock,
 } from "./storage.js";
@@ -217,6 +220,97 @@ test("a closed same-process lock is immediately recoverable", async () => {
       worker.once("exit", resolve);
     });
     assert.equal(exitCode, 0);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
+test("disposing a keyring or atomic state store stops peer secret revision notifications", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-secret-dispose-"));
+  keyring.values.clear();
+  try {
+    const context = { spiritDataDir };
+    const writer = createKeyringExtensionStateStore(context);
+    const notified: string[] = [];
+    const listener = createAtomicExtensionStateStore(
+      context,
+      createKeyringExtensionStateStore(context, (extensionId) => notified.push(extensionId)),
+    );
+
+    await writer.saveSecret?.("personal/demo", "token", "v1");
+    await vi.waitFor(() => assert.deepEqual(notified, ["personal/demo"]), {
+      timeout: 2_000,
+      interval: 20,
+    });
+
+    // Dispose must be idempotent and stop subsequent peer notifications.
+    listener.dispose?.();
+    listener.dispose?.();
+
+    await writer.saveSecret?.("personal/demo", "token", "v2");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.deepEqual(notified, ["personal/demo"]);
+    writer.dispose?.();
+  } finally {
+    keyring.values.clear();
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
+test("secret revision channel falls back to polling when fs.watch throws and cleans up on dispose", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-secret-fallback-"));
+  try {
+    const context = { spiritDataDir };
+    const notified: string[] = [];
+    const publisher = createExtensionSecretRevisionChannel(context);
+    const subscriber = createExtensionSecretRevisionChannel(
+      context,
+      (extensionId) => notified.push(extensionId),
+      {
+        watchDirectory: () => {
+          throw new Error("EMFILE");
+        },
+        fallbackPollIntervalMs: 40,
+      },
+    );
+
+    await publisher.publish("personal/fallback-demo");
+    await vi.waitFor(() => assert.deepEqual(notified, ["personal/fallback-demo"]), {
+      timeout: 2_000,
+      interval: 20,
+    });
+
+    subscriber.dispose();
+    await publisher.publish("personal/fallback-demo");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.deepEqual(notified, ["personal/fallback-demo"]);
+    publisher.dispose();
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
+test("HostExtensionManager.dispose disposes stateStore while deactivateAll preserves it for reuse", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-manager-dispose-"));
+  try {
+    let disposeCalls = 0;
+    const baseStore = createFileExtensionStateStore({ spiritDataDir });
+    const manager = createHostExtensionManager({
+      spiritDataDir,
+      stateStore: {
+        loadSettings: (id) => baseStore.loadSettings(id),
+        saveSettings: (id, values) => baseStore.saveSettings(id, values),
+        dispose() {
+          disposeCalls += 1;
+        },
+      },
+    });
+
+    await manager.deactivateAll();
+    assert.equal(disposeCalls, 0);
+
+    await manager.dispose();
+    assert.equal(disposeCalls, 1);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }

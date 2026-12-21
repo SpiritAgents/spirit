@@ -944,9 +944,16 @@ export function activate(ctx) {
       });
 
       const eventsAfterShutdown = (await readFile(markerFile, "utf8")).trim().split("\n");
-      expect(eventsAfterShutdown.filter((line) => line === "dispose:personal/probe")).toHaveLength(
-        1,
+      const activationsAfterShutdown = eventsAfterShutdown.filter(
+        (line) => line === "activate:personal/probe",
       );
+      const disposesAfterShutdown = eventsAfterShutdown.filter(
+        (line) => line === "dispose:personal/probe",
+      );
+      // Re-enabling triggers a background MCP refresh that may reactivate the extension
+      // before daemon shutdown; every activation must be matched by a clean dispose.
+      expect(disposesAfterShutdown.length).toBeGreaterThanOrEqual(1);
+      expect(disposesAfterShutdown).toHaveLength(activationsAfterShutdown.length);
 
       await withHost(async (connect) => {
         const client = await connect();
@@ -959,7 +966,7 @@ export function activate(ctx) {
         expect(secrets.has("personal/probe::token")).toBe(false);
         const eventsAfterDelete = (await readFile(markerFile, "utf8")).trim().split("\n");
         expect(eventsAfterDelete.filter((line) => line === "dispose:personal/probe")).toHaveLength(
-          2,
+          disposesAfterShutdown.length + 1,
         );
       });
     } finally {

@@ -13,6 +13,7 @@ import {
   createHostExtensionManager,
   installPreparedExtensionDirectory,
 } from "./index.js";
+import { invalidateExtensionManifestCache } from "./install.js";
 import { loadExtensionRegistry } from "./registry.js";
 
 test("loadExtensionRegistry returns an empty map only on ENOENT and throws CorruptExtensionRegistryError on invalid files", async () => {
@@ -112,6 +113,7 @@ test("corrupt installed extension dump is logged and surfaced as a disabled erro
   });
 
   await writeFile(installedBroken.manifestPath, "{ invalid json", "utf8");
+  invalidateExtensionManifestCache(join(spiritDataDir, "extensions"));
 
   const listed = await manager.list();
   assert.equal(listed.length, 2);
@@ -160,6 +162,7 @@ test("replaceExisting self-heals an installed extension whose dump was corrupted
   const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
   await writeFile(installed.manifestPath, "{ broken json", "utf8");
+  invalidateExtensionManifestCache(join(spiritDataDir, "extensions"));
   const brokenList = await manager.list();
   assert.equal(brokenList[0]?.enabled, false);
   assert.ok(brokenList[0]?.loadError);
@@ -251,6 +254,7 @@ test("removing a corrupt installed extension still purges its declared secrets v
   const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
   await writeFile(installed.manifestPath, "{ truncated", "utf8");
+  invalidateExtensionManifestCache(join(spiritDataDir, "extensions"));
 
   const listed = await manager.list();
   assert.equal(listed[0]?.enabled, false);
@@ -276,6 +280,7 @@ test("listInstalledExtensions fails visibly when a source directory cannot be re
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
     await chmod(sourceDir, 0o000);
+    invalidateExtensionManifestCache(join(spiritDataDir, "extensions"));
     await assert.rejects(() => manager.list(), /EACCES|EPERM/);
   } finally {
     await chmod(sourceDir, 0o755).catch(() => undefined);

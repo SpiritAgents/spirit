@@ -1,5 +1,6 @@
 import { createHostExtensionContributionPointStore } from "./contribution-points.js";
 import {
+  findInstalledExtensionById,
   importExtensionArchive,
   installPreparedExtensionDirectory,
   listInstalledExtensions,
@@ -7,7 +8,7 @@ import {
   requireInstalledExtension,
   setExtensionEnabled,
 } from "./install.js";
-import type { HostExtensionManager } from "./manifest/types.js";
+import type { HostExtensionManager, HostInstalledExtension } from "./manifest/types.js";
 import {
   activateExtensionProvider,
   collectExtensionSystemPromptContributions,
@@ -167,11 +168,13 @@ export function createHostExtensionManager(
   const managerContext: ExtensionManagementContext = { ...context, stateStore };
   const contributionPointsStore = createHostExtensionContributionPointStore(managerContext.logger);
   const reconcileStaleActivatedExtensions = async (
-    listed: readonly { id: string; enabled: boolean; installedAtUnixMs: number }[],
+    listed: readonly HostInstalledExtension[],
   ): Promise<void> => {
-    const listedById = new Map(listed.map((item) => [item.id, item] as const));
+    if (activatedExtensions.size === 0) {
+      return;
+    }
     for (const [id, activeEntry] of Array.from(activatedExtensions.entries())) {
-      const current = listedById.get(id);
+      const current = findInstalledExtensionById(listed, id);
       if (
         !current ||
         !current.enabled ||
@@ -197,7 +200,7 @@ export function createHostExtensionManager(
     await refreshWatchedApis(activatedExtensions, listed, signal);
   };
 
-  return {
+  const manager: HostExtensionManager = {
     contributionPoints: contributionPointsStore,
     refreshContributionPoints: syncContributionPoints,
     resolveApi<T>(apiId: string, range: string, host: unknown) {
@@ -231,7 +234,7 @@ export function createHostExtensionManager(
       const installed = await listInstalledExtensions(
         options?.locale ? { ...managerContext, locale: options.locale } : managerContext,
       );
-      return installed.find((item) => item.id === normalizedId);
+      return findInstalledExtensionById(installed, normalizedId);
     },
     async importArchive(request) {
       const installed = await importExtensionArchive(managerContext, request);
@@ -357,5 +360,13 @@ export function createHostExtensionManager(
     async deactivateAll() {
       await deactivateAllExtensions(activatedExtensions);
     },
+    async dispose() {
+      try {
+        await manager.deactivateAll();
+      } finally {
+        stateStore.dispose?.();
+      }
+    },
   };
+  return manager;
 }
