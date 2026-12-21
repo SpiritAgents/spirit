@@ -1,5 +1,3 @@
-import { setImmediate as waitForImmediate } from "node:timers/promises";
-
 import { isExecuteToolRequest } from "../code-mode.js";
 import { toolInputFromArgumentsJson } from "../hooks/integration.js";
 import {
@@ -104,6 +102,9 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   compactHistoryImmediate(): Promise<RuntimeCompactionRecord>;
   isBusy(): boolean;
   poll(): Promise<void>;
+  notifyStateChange(): void;
+  stateChangeVersion(): number;
+  waitForStateChange(observedVersion: number): Promise<void>;
 }
 
 export interface EarlyToolExecutionContext<State, ToolRequest> {
@@ -541,6 +542,7 @@ export function startToolAgentRoundAsync<Config, State, ToolRequest>(
     .then((completion) => {
       if (runtime.pendingToolAgentRound === pending) {
         pending.completion = completion;
+        runtime.notifyStateChange();
       }
     })
     .catch((error: unknown) => {
@@ -550,6 +552,7 @@ export function startToolAgentRoundAsync<Config, State, ToolRequest>(
           error: renderError(error),
           requestTrace: [],
         };
+        runtime.notifyStateChange();
       }
     });
 }
@@ -1427,6 +1430,7 @@ export async function waitForCompletedTurnResult<Config, State, ToolRequest>(
       throw new Error("runtime went idle before producing a result.");
     }
 
+    const observedVersion = runtime.stateChangeVersion();
     await runtime.poll();
 
     const result = runtime.takeCompletedTurnResult();
@@ -1438,6 +1442,6 @@ export async function waitForCompletedTurnResult<Config, State, ToolRequest>(
       throw new Error("runtime went idle before producing a result.");
     }
 
-    await waitForImmediate();
+    await runtime.waitForStateChange(observedVersion);
   }
 }

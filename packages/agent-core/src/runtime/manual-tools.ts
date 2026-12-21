@@ -1,5 +1,3 @@
-import { setImmediate as waitForImmediate } from "node:timers/promises";
-
 import type { AuthorizationDecision } from "../ports.js";
 
 import { renderError, toolNameFromRequest } from "./helpers.js";
@@ -35,6 +33,8 @@ export interface ManualToolsRuntime<Config, State, ToolRequest> {
     | undefined;
   waitForCompletedTurnResult(): Promise<RuntimeTurnResult<State, ToolRequest>>;
   poll(): Promise<void>;
+  stateChangeVersion(): number;
+  waitForStateChange(observedVersion: number): Promise<void>;
 }
 
 export async function startManualToolCommand<Config, State, ToolRequest>(
@@ -245,6 +245,7 @@ export async function waitForCompletedManualToolCommandResult<Config, State, Too
       throw new Error("runtime went idle before producing a manual tool result.");
     }
 
+    const observedVersion = runtime.stateChangeVersion();
     await runtime.poll();
 
     const result = runtime.takeCompletedManualToolCommandResult();
@@ -256,6 +257,6 @@ export async function waitForCompletedManualToolCommandResult<Config, State, Too
       throw new Error("runtime went idle before producing a manual tool result.");
     }
 
-    await waitForImmediate();
+    await runtime.waitForStateChange(observedVersion);
   }
 }

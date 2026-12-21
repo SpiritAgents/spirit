@@ -136,37 +136,54 @@ export function enqueueDeferredToolOutputGuidance<ToolRequest>(
 export const MISSING_TOOL_RESULT_PLACEHOLDER =
   "[tool result unavailable] missing tool result recovered in session history";
 
-function assistantToolCallIdsMissingResults(history: readonly LlmMessage[]): string[] {
-  const missing: string[] = [];
-
+function buildLastToolResultIndex(history: readonly LlmMessage[]): Map<string, number> {
+  const lastToolResultIndex = new Map<string, number>();
   for (let index = 0; index < history.length; index += 1) {
+    const message = history[index]!;
+    if (message.role === "tool" && message.toolCallId !== undefined) {
+      lastToolResultIndex.set(message.toolCallId, index);
+    }
+  }
+  return lastToolResultIndex;
+}
+
+/** Detect interrupted tool rounds before replaying history to the provider. */
+export function hasUnansweredAssistantToolCalls(history: readonly LlmMessage[]): boolean {
+  let lastToolResultIndex: Map<string, number> | undefined;
+
+  for (let index = history.length - 1; index >= 0; index -= 1) {
     const message = history[index]!;
     if (message.role !== "assistant" || !message.toolCalls?.length) {
       continue;
     }
 
-    for (const toolCall of message.toolCalls) {
-      const hasResult = history.some(
-        (candidate, candidateIndex) =>
-          candidateIndex > index &&
-          candidate.role === "tool" &&
-          candidate.toolCallId === toolCall.id,
-      );
-      if (!hasResult) {
-        missing.push(toolCall.id);
+    const toolCalls = message.toolCalls;
+    for (let callIndex = 0; callIndex < toolCalls.length; callIndex += 1) {
+      const toolCallId = toolCalls[callIndex]!.id;
+      const adjacent = history[index + 1 + callIndex];
+      if (
+        adjacent !== undefined &&
+        adjacent.role === "tool" &&
+        adjacent.toolCallId === toolCallId
+      ) {
+        continue;
+      }
+      if (index + 1 >= history.length) {
+        return true;
+      }
+      lastToolResultIndex ??= buildLastToolResultIndex(history);
+      const lastIndex = lastToolResultIndex.get(toolCallId);
+      if (lastIndex === undefined || lastIndex <= index) {
+        return true;
       }
     }
   }
 
-  return missing;
-}
-
-/** Detect interrupted tool rounds before replaying history to the provider. */
-export function hasUnansweredAssistantToolCalls(history: readonly LlmMessage[]): boolean {
-  return assistantToolCallIdsMissingResults(history).length > 0;
+  return false;
 }
 
 export function repairMissingToolResultsInHistory(history: readonly LlmMessage[]): LlmMessage[] {
+  let lastToolResultIndex: Map<string, number> | undefined;
   const repaired: LlmMessage[] = [];
 
   for (let index = 0; index < history.length; index += 1) {
@@ -193,14 +210,20 @@ export function repairMissingToolResultsInHistory(history: readonly LlmMessage[]
       continue;
     }
 
-    for (const toolCall of message.toolCalls) {
-      const hasResult = history.some(
-        (candidate, candidateIndex) =>
-          candidateIndex > index &&
-          candidate.role === "tool" &&
-          candidate.toolCallId === toolCall.id,
-      );
-      if (!hasResult) {
+    const toolCalls = message.toolCalls;
+    for (let callIndex = 0; callIndex < toolCalls.length; callIndex += 1) {
+      const toolCall = toolCalls[callIndex]!;
+      const adjacent = history[index + 1 + callIndex];
+      if (
+        adjacent !== undefined &&
+        adjacent.role === "tool" &&
+        adjacent.toolCallId === toolCall.id
+      ) {
+        continue;
+      }
+      lastToolResultIndex ??= buildLastToolResultIndex(history);
+      const lastIndex = lastToolResultIndex.get(toolCall.id);
+      if (lastIndex === undefined || lastIndex <= index) {
         repaired.push({
           role: "tool",
           toolCallId: toolCall.id,

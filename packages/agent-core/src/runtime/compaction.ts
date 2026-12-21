@@ -1,5 +1,3 @@
-import { setImmediate as waitForImmediate } from "node:timers/promises";
-
 import { MANUAL_COMPACTION_SKIPPED_STATUS } from "../compaction-ui-status.js";
 import type { CompactHistoryManualContext, LlmMessage } from "../ports.js";
 import { findCompactSummaryTextInHistory } from "../provider-transport.js";
@@ -46,6 +44,9 @@ export interface CompactionRuntime<Config, State, ToolRequest> {
   takeCompletedManualHistoryCompactionResult(): RuntimeManualHistoryCompactionResult | undefined;
   isBusy(): boolean;
   poll(): Promise<void>;
+  notifyStateChange(): void;
+  stateChangeVersion(): number;
+  waitForStateChange(observedVersion: number): Promise<void>;
   syncSessionTranscriptFromHistory(history?: readonly LlmMessage[]): Promise<string | undefined>;
 }
 
@@ -207,6 +208,7 @@ export function startHistoryCompactionAsync<Config, State, ToolRequest>(
         return;
       }
       pending.failure = renderError(error);
+      runtime.notifyStateChange();
     }
   })();
 }
@@ -234,6 +236,7 @@ export function startManualHistoryCompactionAsync<Config, State, ToolRequest>(
         return;
       }
       pending.failure = renderError(error);
+      runtime.notifyStateChange();
     }
   })();
 }
@@ -281,9 +284,11 @@ export function launchHistoryCompaction<Config, State, ToolRequest>(
       const summary = findCompactSummaryTextInHistory(history);
       pending.compactedHistory = cloneHistory(history);
       pending.result = buildCompactionRecord(result, summary, transcriptDirPath);
+      runtime.notifyStateChange();
     } catch (error: unknown) {
       if (runtime.pendingHistoryCompaction === pending) {
         pending.failure = renderError(error);
+        runtime.notifyStateChange();
       }
     }
   })();
@@ -437,6 +442,7 @@ export async function waitForCompletedManualHistoryCompactionResult<Config, Stat
       throw new Error("runtime went idle before producing a manual compaction result.");
     }
 
+    const observedVersion = runtime.stateChangeVersion();
     await runtime.poll();
 
     const result = runtime.takeCompletedManualHistoryCompactionResult();
@@ -448,6 +454,6 @@ export async function waitForCompletedManualHistoryCompactionResult<Config, Stat
       throw new Error("runtime went idle before producing a manual compaction result.");
     }
 
-    await waitForImmediate();
+    await runtime.waitForStateChange(observedVersion);
   }
 }

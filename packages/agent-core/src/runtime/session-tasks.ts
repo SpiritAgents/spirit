@@ -92,6 +92,29 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+function freezeTaskRecord(record: BackgroundTaskRecord): BackgroundTaskRecord {
+  return Object.freeze({
+    ...record,
+    owner: Object.freeze({ ...record.owner }),
+  });
+}
+
+function cloneTaskRecord(record: BackgroundTaskRecord): BackgroundTaskRecord {
+  return {
+    ...record,
+    owner: { ...record.owner },
+  };
+}
+
+function isPendingTaskNotification(record: BackgroundTaskRecord): boolean {
+  return (
+    record.background &&
+    isBackgroundTaskTerminal(record.status) &&
+    Boolean(record.terminalEventId) &&
+    !record.notificationDelivered
+  );
+}
+
 /** Pauseable delay used for background-handoff timers so user approval wait time is excluded. */
 function waitForPauseableTaskDelay(
   seconds: number,
@@ -202,29 +225,46 @@ export function waitForTaskDelay(seconds: number, signal?: AbortSignal): Promise
 export class SessionTaskManager {
   private readonly entries = new Map<string, TaskEntry>();
   private readonly restored = new Map<string, BackgroundTaskRecord>();
+  private readonly pendingNotificationIds = new Set<string>();
   private readonly starting = new Map<Promise<string>, string | undefined>();
   private cancellation: Promise<void> | undefined;
   private closing = false;
 
   constructor(private readonly options: SessionTaskManagerOptions) {}
 
+  private syncPendingNotification(record: BackgroundTaskRecord): void {
+    if (isPendingTaskNotification(record)) {
+      this.pendingNotificationIds.add(record.id);
+    } else {
+      this.pendingNotificationIds.delete(record.id);
+    }
+  }
+
   async restore(): Promise<void> {
     for (const record of await this.options.store.list()) {
       if (record.ownerSessionId !== this.options.ownerSessionId)
         throw new Error("Task session mismatch.");
-      if (!this.entries.has(record.id)) this.restored.set(record.id, record);
+      if (!this.entries.has(record.id)) {
+        const frozen = freezeTaskRecord(record);
+        this.restored.set(frozen.id, frozen);
+        this.syncPendingNotification(frozen);
+      }
     }
   }
 
   records(): BackgroundTaskRecord[] {
-    return [
-      ...this.restored.values(),
-      ...[...this.entries.values()].map((entry) => entry.record),
-    ].map((record) => structuredClone(record));
+    const result: BackgroundTaskRecord[] = [];
+    for (const record of this.restored.values()) {
+      result.push(cloneTaskRecord(record));
+    }
+    for (const entry of this.entries.values()) {
+      result.push(cloneTaskRecord(entry.record));
+    }
+    return result;
   }
 
   record(taskId: string, scope: TaskScope): BackgroundTaskRecord {
-    return structuredClone(this.getRecord(taskId, scope));
+    return cloneTaskRecord(this.getRecord(taskId, scope));
   }
 
   private getRecord(taskId: string, scope: TaskScope): BackgroundTaskRecord {
@@ -301,10 +341,12 @@ export class SessionTaskManager {
     run: (context: SessionTaskContext) => Promise<SessionTaskResult>,
     foregroundSignal?: AbortSignal,
   ): Promise<string> {
-    const record = await this.options.store.create({
-      ...input,
-      ownerSessionId: this.options.ownerSessionId,
-    });
+    const record = freezeTaskRecord(
+      await this.options.store.create({
+        ...input,
+        ownerSessionId: this.options.ownerSessionId,
+      }),
+    );
     let resolve!: TaskEntry["resolve"];
     let reject!: TaskEntry["reject"];
     const completion = new Promise<SessionTaskResult>((resolveResult, rejectResult) => {
@@ -375,16 +417,18 @@ export class SessionTaskManager {
       writeOutput: (text) =>
         this.mutate(entry, async () => {
           await this.options.store.appendOutput(record.id, text);
-          this.options.onOutput?.(structuredClone(entry.record), text);
+          this.options.onOutput?.(entry.record, text);
         }),
       update: (metadata, status) =>
         this.mutate(entry, async () => {
           if (isBackgroundTaskTerminal(entry.record.status)) throw new Error("Task has finished.");
-          const next = { ...this.timedRecord(entry), ...metadata };
-          if (status) next.status = status;
+          const draft = { ...this.timedRecord(entry), ...metadata };
+          if (status) draft.status = status;
+          const next = freezeTaskRecord(draft);
           await this.options.store.save(next);
           entry.record = next;
-          this.options.onChanged?.(structuredClone(next));
+          this.syncPendingNotification(next);
+          this.options.onChanged?.(next);
         }),
     };
     void (async () => {
@@ -404,23 +448,31 @@ export class SessionTaskManager {
           await this.stopDescendants(record.id, { runtimeId: record.runtimeId });
         }
         await this.mutate(entry, async () => {
-          const next = this.timedRecord(entry);
-          next.status = entry.stopping ? "stopped" : result.failed ? "failed" : "completed";
-          next.endedAtUnixMs = next.updatedAtUnixMs;
-          next.terminalEventId = `${next.id}:${next.status}`;
-          if (result.exitCode !== undefined) next.exitCode = result.exitCode;
-          if (result.failed) next.error = result.output.summaryText;
+          const draft = this.timedRecord(entry);
+          draft.status = entry.stopping ? "stopped" : result.failed ? "failed" : "completed";
+          draft.endedAtUnixMs = draft.updatedAtUnixMs;
+          draft.terminalEventId = `${draft.id}:${draft.status}`;
+          if (result.exitCode !== undefined) draft.exitCode = result.exitCode;
+          if (result.failed) draft.error = result.output.summaryText;
+          const next = freezeTaskRecord(draft);
           await this.options.store.save(next);
           entry.record = next;
-          this.options.onChanged?.(structuredClone(next));
+          this.syncPendingNotification(next);
+          this.options.onChanged?.(next);
         });
         entry.settled = true;
         entry.resolve(result);
         this.releaseResult(entry);
       } catch (error) {
         entry.settled = true;
-        entry.record = { ...entry.record, status: "failed", error: asError(error).message };
-        delete entry.record.terminalEventId;
+        const failedRecord: BackgroundTaskRecord = {
+          ...entry.record,
+          status: "failed",
+          error: asError(error).message,
+        };
+        delete failedRecord.terminalEventId;
+        entry.record = freezeTaskRecord(failedRecord);
+        this.syncPendingNotification(entry.record);
         entry.reject(error);
       } finally {
         entry.releaseForeground?.();
@@ -476,27 +528,28 @@ export class SessionTaskManager {
       await this.mutate(entry, async () => {
         if (isBackgroundTaskTerminal(entry.record.status)) return;
         if (!entry.record.background) {
-          const next = { ...this.timedRecord(entry), background: true };
+          const next = freezeTaskRecord({ ...this.timedRecord(entry), background: true });
           await this.options.store.save(next);
           entry.record = next;
-          handoffRecord = structuredClone(next);
+          this.syncPendingNotification(next);
+          handoffRecord = cloneTaskRecord(next);
           for (const listener of entry.backgroundHandoffListeners) {
             listener();
           }
           entry.backgroundHandoffListeners.clear();
-          this.options.onChanged?.(structuredClone(next));
+          this.options.onChanged?.(next);
           entry.resolveBackgroundHandoff();
         }
       });
     }
     if (!entry.record.background) {
       const result = await entry.completion;
-      return { kind: "completed", record: structuredClone(entry.record), result };
+      return { kind: "completed", record: cloneTaskRecord(entry.record), result };
     }
     const preview = await this.readOutputPreview(entry.record.id, scope);
     return {
       kind: "background",
-      record: handoffRecord ?? structuredClone(entry.record),
+      record: handoffRecord ?? cloneTaskRecord(entry.record),
       outputTail: preview.text,
       outputTruncated: preview.truncated,
     };
@@ -507,14 +560,14 @@ export class SessionTaskManager {
     if (isBackgroundTaskTerminal(record.status)) {
       throw new Error("Task has already finished.");
     }
-    if (record.background) return structuredClone(record);
+    if (record.background) return cloneTaskRecord(record);
     const entry = this.entries.get(taskId);
     if (!entry) throw new Error(`Task ${taskId} is not owned by this host instance.`);
     const result = await this.deliverInitialResult(entry, scope, { type: true, delay: 0 });
     if (result.kind !== "background") {
       throw new Error("Task completed before it could move to the background.");
     }
-    return structuredClone(result.record);
+    return cloneTaskRecord(result.record);
   }
 
   async checkpoint(): Promise<void> {
@@ -530,7 +583,7 @@ export class SessionTaskManager {
         entry.checkpointAt = now;
         await this.mutate(entry, async () => {
           if (isBackgroundTaskTerminal(entry.record.status)) return;
-          const next = this.timedRecord(entry);
+          const next = freezeTaskRecord(this.timedRecord(entry));
           await this.options.store.save(next);
           entry.record = next;
         });
@@ -539,20 +592,47 @@ export class SessionTaskManager {
   }
 
   hasActive(scope: TaskScope): boolean {
-    return this.records().some(
-      (record) => this.isAccessible(record, scope) && !isBackgroundTaskTerminal(record.status),
-    );
+    for (const entry of this.entries.values()) {
+      if (
+        !isBackgroundTaskTerminal(entry.record.status) &&
+        this.isAccessible(entry.record, scope)
+      ) {
+        return true;
+      }
+    }
+    for (const record of this.restored.values()) {
+      if (!isBackgroundTaskTerminal(record.status) && this.isAccessible(record, scope)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  hasPendingNotifications(scope: TaskScope): boolean {
+    if (this.pendingNotificationIds.size === 0) {
+      return false;
+    }
+    for (const taskId of this.pendingNotificationIds) {
+      const record = this.entries.get(taskId)?.record ?? this.restored.get(taskId);
+      if (record && record.runtimeId === scope.runtimeId && isPendingTaskNotification(record)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   pendingNotifications(scope: TaskScope): BackgroundTaskRecord[] {
-    return this.records().filter(
-      (record) =>
-        record.runtimeId === scope.runtimeId &&
-        record.background &&
-        isBackgroundTaskTerminal(record.status) &&
-        record.terminalEventId &&
-        !record.notificationDelivered,
-    );
+    if (this.pendingNotificationIds.size === 0) {
+      return [];
+    }
+    const pending: BackgroundTaskRecord[] = [];
+    for (const taskId of this.pendingNotificationIds) {
+      const record = this.entries.get(taskId)?.record ?? this.restored.get(taskId);
+      if (record && record.runtimeId === scope.runtimeId && isPendingTaskNotification(record)) {
+        pending.push(cloneTaskRecord(record));
+      }
+    }
+    return pending;
   }
 
   async readOutputPreview(taskId: string, scope: TaskScope) {
@@ -566,10 +646,14 @@ export class SessionTaskManager {
     if (!isBackgroundTaskTerminal(record.status)) throw new Error("Task has not finished.");
     const entry = this.entries.get(taskId);
     const mark = async (): Promise<void> => {
-      const next = { ...record, notificationDelivered: true };
+      const current =
+        (entry && this.entries.get(taskId) === entry ? entry.record : this.restored.get(taskId)) ??
+        record;
+      const next = freezeTaskRecord({ ...current, notificationDelivered: true });
       await this.options.store.save(next);
-      if (entry) entry.record = next;
+      if (entry && this.entries.get(taskId) === entry) entry.record = next;
       else this.restored.set(taskId, next);
+      this.syncPendingNotification(next);
     };
     if (entry) await this.mutate(entry, mark);
     else await mark();
@@ -592,7 +676,7 @@ export class SessionTaskManager {
         if (!entry) throw new Error(`Task ${record.id} is owned by another host instance.`);
         completion = entry.completion;
       } else {
-        return { elapsedSeconds: 0, task: structuredClone(record) };
+        return { elapsedSeconds: 0, task: cloneTaskRecord(record) };
       }
     }
     if (request.seconds === undefined && !completion)
@@ -610,20 +694,20 @@ export class SessionTaskManager {
     }
     return {
       elapsedSeconds: (performance.now() - startedAt) / 1000,
-      ...(request.task_id ? { task: structuredClone(this.getRecord(request.task_id, scope)) } : {}),
+      ...(request.task_id ? { task: cloneTaskRecord(this.getRecord(request.task_id, scope)) } : {}),
     };
   }
 
   async stop(taskId: string, scope: TaskScope): Promise<BackgroundTaskRecord> {
     const record = this.getRecord(taskId, scope);
-    if (isBackgroundTaskTerminal(record.status)) return structuredClone(record);
+    if (isBackgroundTaskTerminal(record.status)) return cloneTaskRecord(record);
     const entry = this.entries.get(taskId);
     if (!entry) throw new Error(`Task ${taskId} is owned by another host instance.`);
     entry.stopping = true;
     entry.controller.abort(new Error(`Task ${taskId} stopped.`));
     await this.stopDescendants(taskId, scope);
     await entry.completion;
-    return structuredClone(entry.record);
+    return cloneTaskRecord(entry.record);
   }
 
   private async stopDescendants(taskId: string, scope: TaskScope): Promise<void> {
@@ -632,11 +716,18 @@ export class SessionTaskManager {
         .filter(([, parentId]) => parentId === taskId)
         .map(([operation]) => operation),
     );
-    await Promise.all(
-      this.records()
-        .filter((child) => child.parentTaskId === taskId && !isBackgroundTaskTerminal(child.status))
-        .map((child) => this.stop(child.id, scope)),
-    );
+    const activeChildIds: string[] = [];
+    for (const record of this.restored.values()) {
+      if (record.parentTaskId === taskId && !isBackgroundTaskTerminal(record.status)) {
+        activeChildIds.push(record.id);
+      }
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.record.parentTaskId === taskId && !isBackgroundTaskTerminal(entry.record.status)) {
+        activeChildIds.push(entry.record.id);
+      }
+    }
+    await Promise.all(activeChildIds.map((childId) => this.stop(childId, scope)));
     const failures = initialized.flatMap((entry) =>
       entry.status === "rejected" ? [entry.reason] : [],
     );
@@ -644,16 +735,27 @@ export class SessionTaskManager {
   }
 
   async stopForeground(scope: TaskScope): Promise<void> {
-    await Promise.all(
-      this.records()
-        .filter(
-          (record) =>
-            record.runtimeId === scope.runtimeId &&
-            !record.background &&
-            !isBackgroundTaskTerminal(record.status),
-        )
-        .map((record) => this.stop(record.id, scope)),
-    );
+    const foregroundIds: string[] = [];
+    for (const record of this.restored.values()) {
+      if (
+        record.runtimeId === scope.runtimeId &&
+        !record.background &&
+        !isBackgroundTaskTerminal(record.status)
+      ) {
+        foregroundIds.push(record.id);
+      }
+    }
+    for (const entry of this.entries.values()) {
+      const record = entry.record;
+      if (
+        record.runtimeId === scope.runtimeId &&
+        !record.background &&
+        !isBackgroundTaskTerminal(record.status)
+      ) {
+        foregroundIds.push(record.id);
+      }
+    }
+    await Promise.all(foregroundIds.map((id) => this.stop(id, scope)));
   }
 
   async shutdown(): Promise<void> {
@@ -674,10 +776,14 @@ export class SessionTaskManager {
 
   private async cancelOwnedWorkAndInitializations(): Promise<void> {
     const initialized = await Promise.allSettled(this.starting.keys());
+    const activeOwned: Array<{ id: string; runtimeId: string }> = [];
+    for (const entry of this.entries.values()) {
+      if (!isBackgroundTaskTerminal(entry.record.status)) {
+        activeOwned.push({ id: entry.record.id, runtimeId: entry.record.runtimeId });
+      }
+    }
     const results = await Promise.allSettled(
-      this.records()
-        .filter((record) => this.entries.has(record.id) && !isBackgroundTaskTerminal(record.status))
-        .map((record) => this.stop(record.id, { runtimeId: record.runtimeId })),
+      activeOwned.map((record) => this.stop(record.id, { runtimeId: record.runtimeId })),
     );
     const failures = [...initialized, ...results]
       .filter((result) => result.status === "rejected")
