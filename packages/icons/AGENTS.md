@@ -13,7 +13,7 @@ To add an icon: add one `icons/<name>.svg` + `icons/<name>.json` pair, then run 
 - Negative-space occlusion gap: when shapes overlap in depth (compose's pencil over its frame, copy's stacked squares), truncate the rear shape with a ~2px gap (same magnitude as the stroke) instead of crossing lines. The gap reads as the front shape's hidden thickness.
 - Natural truncation: when an endpoint lands on or near a corner, let the corner radius complete naturally or transition with a Bézier shoulder (see the compose pencil tip); never cut a corner abruptly.
 - Derive directional variants by rotating a single glyph (the chevron family).
-- Solid variants reuse the outline path with an element-level `fill="currentColor" stroke="none"` override on the root defaults (spirit vs spirit-outline).
+- Solid variants reuse the outline path with an element-level `fill="currentColor" stroke="none"` override on the root defaults.
 
 ## Naming
 
