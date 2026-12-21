@@ -8,7 +8,7 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
 } from "@/lib/desktop-chrome";
-import { SLASH_SUGGESTION_ICONS } from "@/lib/slash-command-icons";
+import { SLASH_SUGGESTION_ICONS } from "@spiritagent/ui/composer";
 import type { SkillSlashSuggestion, SkillSlashSuggestionKind } from "@spiritagent/ui/composer";
 
 type SkillSlashMenuProps = {
