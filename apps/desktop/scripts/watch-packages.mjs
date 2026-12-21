@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +14,8 @@ import {
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(desktopRoot, "..", "..");
+const SPIRIT_SCOPE = "@spiritagent/";
+const DEFAULT_CONCURRENCY = Math.max(2, Math.min(8, os.availableParallelism()));
 
 export function developmentReloadSignalPath(desktopRoot) {
   return path.join(desktopRoot, ".turbo", "dev-runtime-reload.json");
@@ -34,26 +37,270 @@ export function isIgnoredPackageWatchPath(relativeFile) {
   return /(?:\.tsbuildinfo|\.log|\.map|\.DS_Store|\.(?:test|spec)\.[cm]?[jt]sx?)$/u.test(file);
 }
 
-/** Serializes affected builds and emits one idle notification per settled batch. */
+/**
+ * Build an in-scope workspace dependency map matching `developmentPackageBuildOrder`.
+ * `@spiritagent/extensions` additionally depends on every extension package whose
+ * built `dist/extension` output it assembles.
+ */
+export function buildPackageDependencyMap(root, packageNames) {
+  const nameSet = new Set(packageNames);
+  const extensionsRoot = path.resolve(root, "extensions");
+  const extensionPackages = [];
+  const dirByName = new Map();
+
+  for (const name of nameSet) {
+    const dir = path.resolve(workspacePackageDir(root, name));
+    dirByName.set(name, dir);
+    const rel = path.relative(extensionsRoot, dir);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      extensionPackages.push(name);
+    }
+  }
+
+  const dependencies = new Map();
+  for (const name of nameSet) {
+    const deps = new Set();
+    const manifestPath = path.join(dirByName.get(name), "package.json");
+    if (fs.existsSync(manifestPath)) {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
+        if (dep !== name && dep.startsWith(SPIRIT_SCOPE) && nameSet.has(dep)) {
+          deps.add(dep);
+        }
+      }
+    }
+    if (name === "@spiritagent/extensions") {
+      for (const extPkg of extensionPackages) {
+        if (extPkg !== name) deps.add(extPkg);
+      }
+    }
+    dependencies.set(name, deps);
+  }
+  return dependencies;
+}
+
+function normalizeDependenciesForBatch(batch, dependencies) {
+  const batchSet = new Set(batch);
+  const lookup =
+    dependencies instanceof Map ? dependencies : new Map(Object.entries(dependencies ?? {}));
+  const normalized = new Map();
+  // Preserve transitive edges through omitted intermediates (e.g. C -> B -> A when only A and C are in batch).
+  for (const name of batch) {
+    const reachableInBatch = new Set();
+    const visited = new Set([name]);
+    const stack = [...(lookup.get(name) ?? [])];
+    while (stack.length > 0) {
+      const dep = stack.pop();
+      if (!dep || visited.has(dep)) continue;
+      visited.add(dep);
+      if (batchSet.has(dep)) {
+        reachableInBatch.add(dep);
+      }
+      const upstream = lookup.get(dep);
+      if (upstream) {
+        for (const nextDep of upstream) {
+          if (!visited.has(nextDep)) stack.push(nextDep);
+        }
+      }
+    }
+    normalized.set(name, reachableInBatch);
+  }
+  return normalized;
+}
+
+/**
+ * Partition `batch` into topological parallel waves in deterministic `batch` order.
+ * If a dependency cycle prevents further Kahn progress, remaining nodes are appended
+ * sequentially in `batch` order so execution always terminates.
+ */
+export function computeTopologicalWaves(batch, dependencies) {
+  if (batch.length === 0) return [];
+  const depsByPkg = normalizeDependenciesForBatch(batch, dependencies);
+  const inDegree = new Map();
+  const dependants = new Map(batch.map((name) => [name, []]));
+
+  for (const name of batch) {
+    const deps = depsByPkg.get(name);
+    inDegree.set(name, deps.size);
+    for (const dep of deps) {
+      dependants.get(dep).push(name);
+    }
+  }
+
+  const waves = [];
+  const scheduled = new Set();
+  let frontier = batch.filter((name) => inDegree.get(name) === 0);
+
+  while (frontier.length > 0) {
+    waves.push(frontier);
+    const nextReady = new Set();
+    for (const name of frontier) {
+      scheduled.add(name);
+      for (const dependant of dependants.get(name)) {
+        const nextDegree = inDegree.get(dependant) - 1;
+        inDegree.set(dependant, nextDegree);
+        if (nextDegree === 0) {
+          nextReady.add(dependant);
+        }
+      }
+    }
+    frontier = batch.filter((name) => nextReady.has(name));
+  }
+
+  for (const name of batch) {
+    if (!scheduled.has(name)) {
+      waves.push([name]);
+    }
+  }
+  return waves;
+}
+
+/**
+ * Schedules affected package builds in dependency order (parallel across independent
+ * packages when a dependency map is supplied) and emits one idle notification per settled batch.
+ */
 export class DevelopmentPackageBuildQueue {
-  constructor({ order, build, onIdle, onError, debounceMs = 120 }) {
+  constructor({
+    order,
+    dependencies,
+    build,
+    onIdle,
+    onError,
+    debounceMs = 120,
+    concurrency = DEFAULT_CONCURRENCY,
+  }) {
     this.order = order;
+    this.orderSet = new Set(order);
+    this.dependencies = dependencies;
     this.build = build;
     this.onIdle = onIdle;
     this.onError = onError;
     this.debounceMs = debounceMs;
+    this.concurrency = Math.max(1, concurrency);
     this.pending = new Set();
     this.completed = new Set();
     this.timer = undefined;
     this.running = false;
+    this.rescheduledDuringRun = false;
     this.closed = false;
   }
 
   schedule(name) {
-    if (this.closed || !this.order.includes(name)) return;
+    if (this.closed || !this.orderSet.has(name)) return;
     this.pending.add(name);
+    if (this.running) {
+      this.rescheduledDuringRun = true;
+    }
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.drain(), this.debounceMs);
+  }
+
+  async #runSequentialBatch(batch) {
+    for (const [index, name] of batch.entries()) {
+      if (this.closed) return false;
+      try {
+        await this.build(name);
+        this.completed.add(name);
+      } catch (error) {
+        for (const remaining of batch.slice(index)) this.pending.add(remaining);
+        this.onError(error, name);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async #runDagBatch(batch) {
+    const batchIndex = new Map(batch.map((name, idx) => [name, idx]));
+    const depsByPkg = normalizeDependenciesForBatch(batch, this.dependencies);
+    const inDegree = new Map();
+    const dependants = new Map(batch.map((name) => [name, []]));
+
+    for (const name of batch) {
+      const deps = depsByPkg.get(name);
+      inDegree.set(name, deps.size);
+      for (const dep of deps) {
+        dependants.get(dep).push(name);
+      }
+    }
+
+    const ready = batch.filter((name) => inDegree.get(name) === 0);
+    const started = new Set();
+    const succeeded = new Set();
+    const errors = [];
+    const inFlight = new Set();
+    let failed = false;
+
+    const insertReady = (name) => {
+      const idx = batchIndex.get(name);
+      let pos = ready.length;
+      while (pos > 0 && batchIndex.get(ready[pos - 1]) > idx) {
+        pos -= 1;
+      }
+      ready.splice(pos, 0, name);
+    };
+
+    const launch = (name) => {
+      started.add(name);
+      const task = Promise.resolve()
+        .then(() => this.build(name))
+        .then(
+          () => {
+            succeeded.add(name);
+            this.completed.add(name);
+            for (const dependant of dependants.get(name)) {
+              const nextDegree = inDegree.get(dependant) - 1;
+              inDegree.set(dependant, nextDegree);
+              if (nextDegree === 0 && !started.has(dependant)) {
+                insertReady(dependant);
+              }
+            }
+          },
+          (error) => {
+            failed = true;
+            errors.push([name, error]);
+          },
+        )
+        .finally(() => {
+          inFlight.delete(task);
+        });
+      inFlight.add(task);
+    };
+
+    while (!this.closed) {
+      if (!failed) {
+        while (ready.length > 0 && inFlight.size < this.concurrency) {
+          launch(ready.shift());
+        }
+      }
+      if (inFlight.size === 0) {
+        if (failed || this.closed || started.size >= batch.length) {
+          break;
+        }
+        // Fallback for cycles: break the deadlock by running the earliest remaining node alone.
+        const nextCyclic = batch.find((name) => !started.has(name));
+        if (!nextCyclic) break;
+        launch(nextCyclic);
+      }
+      await Promise.race(inFlight);
+    }
+
+    if (inFlight.size > 0) {
+      await Promise.allSettled(inFlight);
+    }
+
+    if (failed) {
+      for (const name of batch) {
+        if (!succeeded.has(name)) {
+          this.pending.add(name);
+        }
+      }
+      for (const [name, error] of errors) {
+        this.onError(error, name);
+      }
+      return true;
+    }
+    return false;
   }
 
   async drain() {
@@ -63,26 +310,25 @@ export class DevelopmentPackageBuildQueue {
     let failed = false;
     try {
       while (!this.closed && this.pending.size > 0) {
+        this.rescheduledDuringRun = false;
         const batch = this.order.filter((name) => this.pending.has(name));
         this.pending.clear();
-        for (const [index, name] of batch.entries()) {
-          try {
-            await this.build(name);
-            this.completed.add(name);
-          } catch (error) {
-            for (const remaining of batch.slice(index)) this.pending.add(remaining);
-            this.onError(error, name);
-            failed = true;
-            break;
-          }
-        }
+        failed = this.dependencies
+          ? await this.#runDagBatch(batch)
+          : await this.#runSequentialBatch(batch);
         if (failed) break;
       }
     } finally {
       this.running = false;
     }
+    if (failed && this.rescheduledDuringRun && !this.closed && this.pending.size > 0) {
+      this.rescheduledDuringRun = false;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.drain(), this.debounceMs);
+      return;
+    }
     if (!failed && !this.closed && this.pending.size === 0) {
-      const built = [...this.completed];
+      const built = this.order.filter((name) => this.completed.has(name));
       this.completed.clear();
       await this.onIdle(built);
     }
@@ -257,8 +503,11 @@ export class WatchedFileTracker {
 
 function main() {
   const names = developmentWatchPackageNames(repoRoot);
+  const order = developmentPackageBuildOrder(repoRoot);
+  const dependencies = buildPackageDependencyMap(repoRoot, order);
   const queue = new DevelopmentPackageBuildQueue({
-    order: developmentPackageBuildOrder(repoRoot),
+    order,
+    dependencies,
     build: runPackageBuild,
     onIdle: async (built) => {
       if (built.length === 0) return;
