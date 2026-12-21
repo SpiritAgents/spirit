@@ -1,22 +1,7 @@
-import {
-  useCallback,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ComponentRef,
-  type KeyboardEventHandler,
-  type ReactNode,
-  type Ref,
-} from "react";
-
-import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import type { ComponentProps, KeyboardEventHandler, ReactNode, Ref } from "react";
 import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
-import {
-  scrollAreaViewport,
-  useStickyHeaderPinned,
-} from "@spiritagent/ui/rendering/use-sticky-header-pinned";
-import { bottomScrollFadeMaskStyle, topScrollFadeMaskStyle } from "@/lib/mask-styles";
-import { cn } from "@spiritagent/ui/cn";
+import { StickyScrollArea } from "@spiritagent/ui/rendering/sticky-scroll-area";
+import { bottomScrollFadeMaskStyle } from "@/lib/mask-styles";
 import {
   ProviderPickerRowButton,
   type ProviderPickerRow,
@@ -32,23 +17,13 @@ type ProviderFeaturedSectionProps = {
   listClassName?: string;
   listRef?: Ref<HTMLDivElement>;
   onListKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
-  type?: ComponentProps<typeof ScrollArea>["type"];
+  type?: ComponentProps<typeof StickyScrollArea>["type"];
   hideScrollbar?: boolean;
   hasMoreBelow?: boolean;
   animateFade?: boolean;
   onScrollRootChange?: (root: HTMLDivElement | null) => void;
 };
 
-/**
- * Provider-picker scroll list with a docking Featured group, shared by Settings and Onboarding.
- *
- * The heading is ordinary in-flow sticky content: it travels with the list, docks, leaves
- * with its section, and rubber-bands natively. It paints no background, so the window
- * material stays visible behind it on any surface; the rows sliding beneath it are clipped
- * instead, by a compositor-driven clip that needs no pin state (`.spirit-dock-clip` in
- * `@spiritagent/ui/rendering/dock-clip.css`). Pin state only drives the cosmetic fade at the
- * clip edge.
- */
 export function ProviderFeaturedSection({
   label,
   rows,
@@ -64,59 +39,39 @@ export function ProviderFeaturedSection({
   animateFade = true,
   onScrollRootChange,
 }: ProviderFeaturedSectionProps) {
-  const [scrollRoot, setScrollRoot] = useState<ComponentRef<typeof ScrollArea> | null>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const getScrollViewport = useCallback(() => scrollAreaViewport(scrollRoot), [scrollRoot]);
   const hasFeatured = rows.length > 0;
-  const docked = useStickyHeaderPinned(sentinelRef, getScrollViewport, hasFeatured);
-
-  const handleScrollRootRef = useCallback(
-    (node: ComponentRef<typeof ScrollArea> | null) => {
-      setScrollRoot(node);
-      onScrollRootChange?.(node);
-    },
-    [onScrollRootChange],
-  );
+  const sections = hasFeatured
+    ? [
+        {
+          label,
+          rows: rows.map((row) => (
+            <ProviderPickerRowButton key={row.id} row={row} onSelect={onSelect} />
+          )),
+        },
+      ]
+    : [];
 
   return (
-    <ScrollArea
-      ref={handleScrollRootRef}
+    <StickyScrollArea
+      ref={onScrollRootChange}
       data-spirit-surface="provider-featured-scroll"
+      sections={sections}
+      headerClassName="px-3"
+      headingLevel={2}
       type={type}
       overscroll="contain"
       className={className}
-      // scroll-pt-5 declares the band the docked heading occupies (h-4 + mt-1); the rows
-      // clip docks at that line.
-      viewportClassName={cn(hideScrollbar && "no-scrollbar", hasFeatured && "scroll-pt-5")}
+      viewportClassName={hideScrollbar ? "no-scrollbar" : undefined}
       style={bottomScrollFadeMaskStyle(hasMoreBelow, { animate: animateFade })}
     >
-      <RovingFocusGroup asChild orientation="vertical" onKeyDownCapture={onListKeyDownCapture}>
-        <div ref={listRef} className={cn(listClassName, hasFeatured && "overflow-y-clip")}>
-          {hasFeatured ? (
-            <section aria-label={label} className="mb-3">
-              <div
-                ref={sentinelRef}
-                className="pointer-events-none -mb-px h-px w-full"
-                aria-hidden
-              />
-              <h2 className="spirit-dock-header z-10 h-4 px-3 text-xs font-normal text-muted-foreground">
-                {label}
-              </h2>
-              <div
-                className="spirit-dock-clip mt-1"
-                style={topScrollFadeMaskStyle(docked, { animate: animateFade })}
-              >
-                <div>
-                  {rows.map((row) => (
-                    <ProviderPickerRowButton key={row.id} row={row} onSelect={onSelect} />
-                  ))}
-                </div>
-              </div>
-            </section>
-          ) : null}
-          {children}
-        </div>
-      </RovingFocusGroup>
-    </ScrollArea>
+      {(featured) => (
+        <RovingFocusGroup asChild orientation="vertical" onKeyDownCapture={onListKeyDownCapture}>
+          <div ref={listRef} className={listClassName}>
+            {hasFeatured && <div className="mb-3">{featured}</div>}
+            {children}
+          </div>
+        </RovingFocusGroup>
+      )}
+    </StickyScrollArea>
   );
 }
