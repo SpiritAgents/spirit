@@ -1,4 +1,4 @@
-import { SpiritGlassLogo } from "@spiritagent/brand";
+import { SpiritLogo } from "@spiritagent/brand";
 import { Check } from "@spiritagent/icons/check";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Copy } from "@spiritagent/icons/copy";
@@ -51,7 +51,7 @@ export function DevelopmentRenderError({ error }: { error: Error }) {
       <div aria-hidden className="electron-drag h-12 shrink-0" />
       <div className="flex flex-1 flex-col overflow-auto px-5 pb-12">
         <div className="mx-auto my-auto w-full max-w-xl shrink-0">
-          <SpiritGlassLogo width={48} className="mx-auto mb-5" />
+          <SpiritLogo width={48} className="mx-auto mb-5" />
           <h1 className="text-center text-3xl font-medium tracking-tight">
             {t("developmentRenderError.title")}
           </h1>

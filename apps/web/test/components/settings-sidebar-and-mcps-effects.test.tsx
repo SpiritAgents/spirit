@@ -3,7 +3,7 @@
 import "./setup";
 
 import { createRef, useLayoutEffect } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 const dreamCardRenderStates: Array<{ loading: boolean; itemsCount: number }> = [];
@@ -23,7 +23,10 @@ import {
   type ThreadSidebarChromeApi,
 } from "@/contexts/thread-sidebar-chrome-context";
 import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
+import { AppearanceProvider } from "@/hooks/useAppearance";
+import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
+import { product } from "@spiritagent/product";
 
 afterEach(() => {
   cleanup();
@@ -183,7 +186,6 @@ test("DreamSettingsPanel derives loading=true immediately on initial render and 
 
   const { rerender } = render(
     <DreamSettingsPanel
-      appearance="light"
       settings={settings}
       snapshot={makeSnapshot(1)}
       onSavePatch={vi.fn()}
@@ -202,7 +204,6 @@ test("DreamSettingsPanel derives loading=true immediately on initial render and 
   const countBeforeSwitch = dreamCardRenderStates.length;
   rerender(
     <DreamSettingsPanel
-      appearance="light"
       settings={settings}
       snapshot={makeSnapshot(2)}
       onSavePatch={vi.fn()}
@@ -218,4 +219,30 @@ test("DreamSettingsPanel derives loading=true immediately on initial render and 
   await waitFor(() =>
     expect(screen.getByTestId("dream-graph-card").getAttribute("data-loading")).toBe("false"),
   );
+});
+
+test("DreamGraphCard follows system appearance changes while mounted", async ({
+  onTestFinished,
+}) => {
+  const { DreamGraphCard } = await vi.importActual<typeof import("@/components/dream-graph-card")>(
+    "@/components/dream-graph-card",
+  );
+  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(media);
+  onTestFinished(() => matchMedia.mockRestore());
+  Object.assign(media, { matches: true });
+
+  render(
+    <AppearanceProvider>
+      <DreamGraphCard items={[]} collectorState="idle" dreamEnabled debugMode={false} />
+    </AppearanceProvider>,
+  );
+  const logo = await screen.findByAltText(product.name);
+  expect(logo.getAttribute("src")).toBe(spiritAgentBrandIconSrc(true));
+
+  act(() => {
+    Object.assign(media, { matches: false });
+    media.dispatchEvent(new Event("change"));
+  });
+  expect(logo.getAttribute("src")).toBe(spiritAgentBrandIconSrc(false));
 });

@@ -6,7 +6,7 @@ import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context
 import { editCommandDisabled, type EditCommand } from "@/lib/edit-command-state";
 import { useAppearance } from "@/hooks/useAppearance";
 import { useThreadSidebarShellRightInsetPx } from "@/hooks/useThreadSidebarShellRightInsetPx";
-import { spiritAgentTitleBarIconSrc } from "@/lib/brand-icon";
+import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import { siteDocsUrl } from "@/lib/docs-links";
 import { threadSidebarShellWidth } from "@/lib/desktop-chrome";
 import { desktopTranslucencyTitleBarTintClass } from "@/lib/desktop-translucency-surface";
@@ -46,12 +46,6 @@ function titleBarSurfaceClass(useTranslucency: boolean, withBorder: boolean) {
     desktopTranslucencyTitleBarTintClass(useTranslucency),
   );
 }
-
-/** Transparent glyph fills its canvas, so its painted height is approximately 14px. */
-const TITLE_BAR_ICON_PX = 14;
-
-/** At 24px the glyph occupies about 15px of the canvas. */
-const TITLE_BAR_ICON_TRANSLUCENCY_PX = 24;
 
 const TITLE_BAR_MENUBAR_TRIGGER_CLASS = "px-2 py-1 text-[13px] text-chrome-label";
 
@@ -127,40 +121,27 @@ function TitleBarEditMenu() {
   );
 }
 
-function TitleBarAppIcon({ useTranslucency }: { useTranslucency: boolean }) {
+function TitleBarAppIcon() {
   const { resolvedDark } = useAppearance();
-  const iconSrc = spiritAgentTitleBarIconSrc(resolvedDark, useTranslucency);
-  const iconPx = useTranslucency ? TITLE_BAR_ICON_TRANSLUCENCY_PX : TITLE_BAR_ICON_PX;
   return (
-    <span
-      className="electron-no-drag ms-1 inline-flex shrink-0 items-center justify-center"
-      style={{ width: iconPx, height: iconPx }}
-    >
-      <img
-        key={iconSrc}
-        src={iconSrc}
-        alt=""
-        width={iconPx}
-        height={iconPx}
-        draggable={false}
-        className={cn(
-          "max-h-full max-w-full object-contain select-none",
-          useTranslucency && "rounded-sm",
-        )}
-      />
-    </span>
+    <img
+      src={spiritAgentBrandIconSrc(resolvedDark)}
+      alt=""
+      width={24}
+      height={24}
+      draggable={false}
+      className="electron-no-drag ms-1 shrink-0 rounded-sm select-none"
+    />
   );
 }
 
 function TitleBarMenuCluster({
-  useTranslucency,
   onNewThread,
   onZoomIn,
   onZoomOut,
   onZoomReset,
   onOpenSettings,
 }: {
-  useTranslucency: boolean;
   onNewThread: () => void;
   onOpenSettings: () => void;
 } & TitleBarZoomMenuProps) {
@@ -168,7 +149,7 @@ function TitleBarMenuCluster({
   const isDevChrome = isViteDev;
   return (
     <div className="electron-no-drag flex shrink-0 items-center gap-1">
-      <TitleBarAppIcon useTranslucency={useTranslucency} />
+      <TitleBarAppIcon />
       <Menubar
         className="h-auto border-none bg-transparent p-0 shadow-none"
         aria-label={t("titleBar.appMenu")}
@@ -355,7 +336,6 @@ export function DesktopTitleBar({
         }
       >
         <TitleBarMenuCluster
-          useTranslucency={useTranslucency}
           onNewThread={onNewThread}
           onZoomIn={onZoomIn}
           onZoomOut={onZoomOut}

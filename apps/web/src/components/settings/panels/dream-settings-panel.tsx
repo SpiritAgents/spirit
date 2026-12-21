@@ -10,7 +10,6 @@ import type { SettingsViewProps } from "@/components/settings/types";
 import { Switch } from "@spiritagent/ui/switch";
 import i18n from "@/lib/i18n";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import type { AppearancePreference } from "@/lib/appearance";
 import { cn } from "@spiritagent/ui/cn";
 import type { DesktopDreamOverviewItem, DesktopSnapshot } from "@spiritagent/api/types";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS, FONT_WEIGHT_NORMAL } from "@/lib/desktop-typography";
@@ -33,14 +32,11 @@ function dreamCollectorStateLabel(state: DesktopSnapshot["dreams"]["collector"][
 }
 
 export function DreamSettingsPanel({
-  appearance,
   settings,
   snapshot,
   onSavePatch,
   onListDreamsOverview,
-}: Pick<SettingsViewProps, "settings" | "snapshot" | "onSavePatch" | "onListDreamsOverview"> & {
-  appearance: AppearancePreference;
-}) {
+}: Pick<SettingsViewProps, "settings" | "snapshot" | "onSavePatch" | "onListDreamsOverview">) {
   const { t } = useTranslation();
   const collector = snapshot?.dreams.collector;
   const disabled = !settings.dreamEnabled;
@@ -85,7 +81,6 @@ export function DreamSettingsPanel({
         <DreamGraphCard
           items={dreamItems}
           loading={dreamsLoading}
-          appearance={appearance}
           workspaceRoot={snapshot?.workspaceRoot}
           gitBranch={snapshot?.git.branch}
           collectorState={collector?.state ?? "disabled"}

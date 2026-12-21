@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SpiritGlassLogo, spiritGlassLogoMaskStyle } from "@spiritagent/brand";
+import { SpiritLogo, spiritLogoMaskStyle } from "@spiritagent/brand";
 
 import { OnboardingAppearanceControls } from "@/components/onboarding/onboarding-appearance-step";
 import { OnboardingAttributionControls } from "@/components/onboarding/onboarding-attribution-step";
@@ -43,7 +43,7 @@ import type {
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
 
-const ONBOARDING_LOGO_WIDTH_PX = 72;
+const ONBOARDING_LOGO_WIDTH_PX = 112;
 
 /** Matches the duration of `spirit-oobe-step-exit-*` in styles.css */
 const STEP_EXIT_MS = 200;
@@ -521,14 +521,14 @@ function OnboardingWelcomeStep({
   return (
     <div {...oobeBlockProps(0)} className="flex h-full flex-col items-center justify-center">
       <div className="relative shrink-0" style={{ width: ONBOARDING_LOGO_WIDTH_PX }}>
-        <SpiritGlassLogo width={ONBOARDING_LOGO_WIDTH_PX} className="relative z-0" />
+        <SpiritLogo width={ONBOARDING_LOGO_WIDTH_PX} className="relative z-0" />
         {/* Keep the DOM stably mounted, avoiding re-render remounts that would restart the sweep from 125% */}
         <div
           className={cn(
             "pointer-events-none absolute inset-0 z-10 overflow-hidden",
             !shimmerActive && "invisible",
           )}
-          style={spiritGlassLogoMaskStyle()}
+          style={spiritLogoMaskStyle()}
           aria-hidden={!shimmerActive}
         >
           <div
