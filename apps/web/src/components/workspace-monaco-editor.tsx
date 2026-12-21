@@ -27,8 +27,15 @@ import {
 } from "@/lib/edit-command-targets";
 import { readMonacoSelectionText } from "@/hooks/use-monaco-selection-action-menu";
 
-const MAX_PENDING_ECHO_TEXTS = 64;
+const MAX_PENDING_ECHO_TEXTS = 16;
 const MAX_CACHED_MODELS = 16;
+
+function pushPendingEchoText(queue: string[], text: string): void {
+  queue.push(text);
+  if (queue.length > MAX_PENDING_ECHO_TEXTS) {
+    queue.shift();
+  }
+}
 
 // monaco.d.ts ITextModel omits canUndo/canRedo even though the runtime text model implements them.
 type MonacoUndoModel = {
@@ -50,9 +57,25 @@ type CachedModelEntry = {
   language: string;
   viewState: monaco.editor.ICodeEditorViewState | null;
   baselineText: string;
+  baselineVersionId: number;
   lastExternalInitialText: string;
   pendingEchoTexts: string[];
 };
+
+function computeModelDirty(entry: CachedModelEntry): boolean {
+  const altVersion = entry.model.getAlternativeVersionId();
+  if (entry.baselineVersionId !== -1 && altVersion === entry.baselineVersionId) {
+    return false;
+  }
+  if (entry.model.getValueLength() !== entry.baselineText.length) {
+    return true;
+  }
+  const isClean = entry.model.getValue() === entry.baselineText;
+  if (isClean) {
+    entry.baselineVersionId = altVersion;
+  }
+  return !isClean;
+}
 
 export type WorkspaceMonacoEditorHandle = {
   /** Writes the current buffer to disk; clears the dirty marker on success. */
@@ -128,8 +151,9 @@ export function WorkspaceMonacoEditor({
     activeRef.current = active;
     if (active && baselineText !== undefined && activeModelKeyRef.current === effectiveModelKey) {
       const entry = modelCacheRef.current.get(effectiveModelKey);
-      if (entry && !entry.model.isDisposed()) {
+      if (entry && !entry.model.isDisposed() && entry.baselineText !== baselineText) {
         entry.baselineText = baselineText;
+        entry.baselineVersionId = -1;
       }
     }
   }, [active, baselineText, effectiveModelKey]);
@@ -140,6 +164,7 @@ export function WorkspaceMonacoEditor({
     if (!editor || !entry) {
       return;
     }
+    const savedAltVersion = entry.model.getAlternativeVersionId();
     const value = entry.model.getValue();
     try {
       await onSave(value);
@@ -147,12 +172,12 @@ export function WorkspaceMonacoEditor({
         return;
       }
       entry.baselineText = value;
-      entry.pendingEchoTexts.push(value);
-      if (entry.pendingEchoTexts.length > MAX_PENDING_ECHO_TEXTS) {
-        entry.pendingEchoTexts.shift();
+      entry.baselineVersionId = savedAltVersion;
+      pushPendingEchoText(entry.pendingEchoTexts, value);
+      if (activeModelKeyRef.current === entry.key && activeRef.current) {
+        onTextChange?.(value);
+        onDirtyChange?.(computeModelDirty(entry));
       }
-      onTextChange?.(value);
-      onDirtyChange?.(entry.model.getValue() !== value);
     } catch {
       /* Error is surfaced by the upper layer; do not update the baseline */
     }
@@ -188,15 +213,19 @@ export function WorkspaceMonacoEditor({
     onDirtyChange?.(dirty);
   });
 
-  const handleModelContentChange = useEffectEvent((entry: CachedModelEntry, value: string) => {
+  const handleModelContentChange = useEffectEvent((entry: CachedModelEntry) => {
     if (onTextChange) {
-      entry.pendingEchoTexts.push(value);
-      if (entry.pendingEchoTexts.length > MAX_PENDING_ECHO_TEXTS) {
-        entry.pendingEchoTexts.shift();
-      }
+      const value = entry.model.getValue();
+      pushPendingEchoText(entry.pendingEchoTexts, value);
       onTextChange(value);
+      const isClean = value === entry.baselineText;
+      if (isClean) {
+        entry.baselineVersionId = entry.model.getAlternativeVersionId();
+      }
+      onDirtyChange?.(!isClean);
+      return;
     }
-    onDirtyChange?.(value !== entry.baselineText);
+    onDirtyChange?.(computeModelDirty(entry));
   });
 
   const triggerSave = useEffectEvent(() => {
@@ -242,7 +271,7 @@ export function WorkspaceMonacoEditor({
           existing.language = nextLang;
         }
         existing.baselineText = nextBaseline;
-        if (existing.model.getValue() !== text) {
+        if (existing.model.getValueLength() !== text.length || existing.model.getValue() !== text) {
           isSyncingExternalValueRef.current = true;
           try {
             existing.model.setValue(text);
@@ -250,6 +279,8 @@ export function WorkspaceMonacoEditor({
             isSyncingExternalValueRef.current = false;
           }
         }
+        existing.baselineVersionId =
+          text === nextBaseline ? existing.model.getAlternativeVersionId() : -1;
         existing.lastExternalInitialText = text;
         existing.pendingEchoTexts = [];
         return { entry: existing, reused: true };
@@ -262,6 +293,7 @@ export function WorkspaceMonacoEditor({
         language: nextLang,
         viewState: null,
         baselineText: nextBaseline,
+        baselineVersionId: text === nextBaseline ? model.getAlternativeVersionId() : -1,
         lastExternalInitialText: text,
         pendingEchoTexts: [],
       };
@@ -349,8 +381,7 @@ export function WorkspaceMonacoEditor({
         if (!entry || entry.model.isDisposed() || editor?.getModel() !== entry.model) {
           return;
         }
-        const value = entry.model.getValue();
-        handleModelContentChange(entry, value);
+        handleModelContentChange(entry);
         notifyEditCommandTargetsChanged();
       });
       editCommandDisposables.push(
@@ -473,6 +504,9 @@ export function WorkspaceMonacoEditor({
       if (currentEntry) {
         currentEntry.viewState = activeEditor.saveViewState();
       }
+      if (activeModelKeyRef.current !== null && activeModelKeyRef.current !== effectiveModelKey) {
+        activeModelKeyRef.current = null;
+      }
       wasInactiveRef.current = true;
       return;
     }
@@ -559,7 +593,10 @@ export function WorkspaceMonacoEditor({
     const { baselineText: latestBaselineText } = readLatestEditorProps();
     const nextBaseline = latestBaselineText ?? initialText;
     entry.baselineText = nextBaseline;
-    if (entry.model.getValue() !== initialText) {
+    if (
+      entry.model.getValueLength() !== initialText.length ||
+      entry.model.getValue() !== initialText
+    ) {
       isSyncingExternalValueRef.current = true;
       try {
         entry.model.setValue(initialText);
@@ -567,6 +604,8 @@ export function WorkspaceMonacoEditor({
         isSyncingExternalValueRef.current = false;
       }
     }
+    entry.baselineVersionId =
+      initialText === nextBaseline ? entry.model.getAlternativeVersionId() : -1;
     handleDirtyChange(initialText !== nextBaseline);
     notifyEditCommandTargetsChanged();
   }, [active, activeEditor, effectiveModelKey, initialText]);

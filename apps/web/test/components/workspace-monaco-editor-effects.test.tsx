@@ -250,7 +250,10 @@ vi.mock("@/hooks/use-monaco-selection-action-menu", () => ({
   readMonacoSelectionText: vi.fn(() => ""),
 }));
 
-import { WorkspaceMonacoEditor } from "@/components/workspace-monaco-editor";
+import {
+  WorkspaceMonacoEditor,
+  type WorkspaceMonacoEditorHandle,
+} from "@/components/workspace-monaco-editor";
 
 beforeEach(() => {
   createdEditors.length = 0;
@@ -556,5 +559,261 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     unmount();
     expect(createdModels.every((m) => m.disposed)).toBe(true);
+  });
+
+  test("tracks dirty state without calling getValue() on non-Markdown keystrokes and undo, while verifying same-length edits", async () => {
+    const onDirtyChange = vi.fn();
+    render(
+      <WorkspaceMonacoEditor
+        relativePath="src/large.ts"
+        initialText="hello world"
+        baselineText="hello world"
+        onSave={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const editor = createdEditors[0]!;
+    const model = editor.model!;
+    const baselineAltVersion = model.altVersionId;
+    model.getValue.mockClear();
+
+    // Typing extra characters changes length -> dirty=true without calling getValue().
+    act(() => {
+      editor.simulateUserEdit("hello world!");
+      editor.simulateUserEdit("hello world!!");
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(model.getValue).not.toHaveBeenCalled();
+
+    // Undo back to saved alternativeVersionId -> dirty=false without calling getValue().
+    act(() => {
+      editor.simulateUserEdit("hello world", baselineAltVersion);
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(model.getValue).not.toHaveBeenCalled();
+
+    // Same-length modification with a new altVersionId falls back to exact comparison.
+    act(() => {
+      editor.simulateUserEdit("hello worlD", baselineAltVersion + 9);
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(model.getValue).toHaveBeenCalledTimes(1);
+
+    // Backspace/retype back to identical content with new altVersionId marks clean and caches altVersionId.
+    act(() => {
+      editor.simulateUserEdit("hello world", baselineAltVersion + 10);
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(model.getValue).toHaveBeenCalledTimes(2);
+  });
+
+  test("suppresses rapid Markdown undo/redo echoes with exact equality while applying external edits", async () => {
+    const emitted: string[] = [];
+    const { rerender } = render(
+      <WorkspaceMonacoEditor
+        relativePath="docs/guide.md"
+        initialText="start"
+        baselineText="start"
+        onSave={vi.fn(async () => undefined)}
+        onTextChange={(value) => emitted.push(value)}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const editor = createdEditors[0]!;
+    const model = editor.model!;
+    act(() => {
+      editor.simulateUserEdit("start1");
+      editor.simulateUserEdit("start12");
+      editor.simulateUserEdit("start1"); // undo
+    });
+    expect(emitted).toEqual(["start1", "start12", "start1"]);
+
+    // Echo for intermediate state "start1" is suppressed without calling setValue.
+    rerender(
+      <WorkspaceMonacoEditor
+        relativePath="docs/guide.md"
+        initialText="start1"
+        baselineText="start"
+        onSave={vi.fn(async () => undefined)}
+        onTextChange={(value) => emitted.push(value)}
+      />,
+    );
+    expect(model.setValue).not.toHaveBeenCalled();
+
+    // Genuine external edit (same length as "start1" but different content) is NOT suppressed.
+    rerender(
+      <WorkspaceMonacoEditor
+        relativePath="docs/guide.md"
+        initialText="extrn!"
+        baselineText="extrn!"
+        onSave={vi.fn(async () => undefined)}
+        onTextChange={(value) => emitted.push(value)}
+      />,
+    );
+    expect(model.setValue).toHaveBeenCalledTimes(1);
+    expect(editor.value).toBe("extrn!");
+  });
+
+  test("does not swallow a single-character interior external edit on a >20KB file as an echo", async () => {
+    const baseText = "a".repeat(24 * 1024);
+    const localEdit = `${baseText.slice(0, 12_000)}x${baseText.slice(12_001)}`;
+    const externalEdit = `${localEdit.slice(0, 12_345)}z${localEdit.slice(12_346)}`;
+    const emitted: string[] = [];
+
+    const { rerender } = render(
+      <WorkspaceMonacoEditor
+        relativePath="docs/large.md"
+        initialText={baseText}
+        baselineText={baseText}
+        onSave={vi.fn(async () => undefined)}
+        onTextChange={(value) => emitted.push(value)}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const editor = createdEditors[0]!;
+    const model = editor.model!;
+    act(() => {
+      editor.simulateUserEdit(localEdit);
+    });
+    expect(emitted).toEqual([localEdit]);
+
+    // External update differs from the pending echo by a single interior character at offset 12,345.
+    rerender(
+      <WorkspaceMonacoEditor
+        relativePath="docs/large.md"
+        initialText={externalEdit}
+        baselineText={externalEdit}
+        onSave={vi.fn(async () => undefined)}
+        onTextChange={(value) => emitted.push(value)}
+      />,
+    );
+    expect(model.setValue).toHaveBeenCalledTimes(1);
+    expect(editor.value).toBe(externalEdit);
+  });
+
+  test("resets stale non-Markdown edits after detouring through a non-editor entry while inactive", async () => {
+    const onDirtyChange = vi.fn();
+    const { rerender } = render(
+      <WorkspaceMonacoEditor
+        modelKey="workspace:src/a.ts"
+        active
+        relativePath="src/a.ts"
+        initialText="disk-a"
+        baselineText="disk-a"
+        onSave={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const editor = createdEditors[0]!;
+    act(() => {
+      editor.simulateUserEdit("unsaved-local-edit");
+    });
+    expect(editor.value).toBe("unsaved-local-edit");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    // User switches in the same tab to an image or Markdown preview (active becomes false, modelKey changes).
+    rerender(
+      <WorkspaceMonacoEditor
+        modelKey="workspace:README.md"
+        active={false}
+        relativePath="README.md"
+        initialText="# readme"
+        baselineText="# readme"
+        onSave={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    // Returning to src/a.ts must sync back to disk-a and report dirty=false instead of resurrecting stale edits.
+    rerender(
+      <WorkspaceMonacoEditor
+        modelKey="workspace:src/a.ts"
+        active
+        relativePath="src/a.ts"
+        initialText="disk-a"
+        baselineText="disk-a"
+        onSave={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    expect(editor.value).toBe("disk-a");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test("does not leak onTextChange or onDirtyChange when an async save resolves after switching files", async () => {
+    const saveDeferred = Promise.withResolvers<void>();
+    const onSave = vi.fn(() => saveDeferred.promise);
+    const onTextChange = vi.fn();
+    const onDirtyChange = vi.fn();
+    const ref = { current: null as WorkspaceMonacoEditorHandle | null };
+
+    const { rerender } = render(
+      <WorkspaceMonacoEditor
+        ref={ref}
+        modelKey="workspace:a.md"
+        relativePath="a.md"
+        initialText="a-initial"
+        baselineText="a-initial"
+        onSave={onSave}
+        onTextChange={onTextChange}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const editor = createdEditors[0]!;
+    act(() => {
+      editor.simulateUserEdit("a-edited");
+    });
+    onTextChange.mockClear();
+    onDirtyChange.mockClear();
+
+    const savePromise = ref.current!.save();
+
+    // Switch to b.md before a.md's save settles.
+    rerender(
+      <WorkspaceMonacoEditor
+        ref={ref}
+        modelKey="workspace:b.md"
+        relativePath="b.md"
+        initialText="b-initial"
+        baselineText="b-initial"
+        onSave={onSave}
+        onTextChange={onTextChange}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+    onTextChange.mockClear();
+    onDirtyChange.mockClear();
+
+    await act(async () => {
+      saveDeferred.resolve();
+      await savePromise;
+    });
+
+    expect(onTextChange).not.toHaveBeenCalled();
+    expect(onDirtyChange).not.toHaveBeenCalled();
   });
 });
