@@ -53,5 +53,6 @@ export * from "./chips/session-reference-chip.js";
 export * from "./chips/attachment-chips.js";
 export * from "./at-reference.js";
 export * from "./slash-command-icons.js";
+export * from "./composer-suggestion-menu.js";
 export * from "./suggestion-navigation.js";
 export * from "./suggestion-query.js";
