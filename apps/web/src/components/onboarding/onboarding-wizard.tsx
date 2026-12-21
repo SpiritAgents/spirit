@@ -11,8 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SpiritLogo, spiritLogoMaskStyle } from "@spiritagent/brand";
-
+import { LoadingLogo } from "@/components/loading-logo";
 import { OnboardingAppearanceControls } from "@/components/onboarding/onboarding-appearance-step";
 import { OnboardingAttributionControls } from "@/components/onboarding/onboarding-attribution-step";
 import { OnboardingConnectControls } from "@/components/onboarding/onboarding-connect-step";
@@ -25,7 +24,6 @@ import {
   createOnboardingTrackpadSwipeTracker,
   shouldTriggerOnboardingEnterAdvance,
 } from "@/lib/onboarding";
-import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { useAppearance } from "@/hooks/useAppearance";
 import { cn } from "@spiritagent/ui/cn";
 import type {
@@ -43,32 +41,11 @@ import type {
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
 
-const ONBOARDING_LOGO_WIDTH_PX = 112;
-
 /** Matches the duration of `spirit-oobe-step-exit-*` in styles.css */
 const STEP_EXIT_MS = 200;
 const WIZARD_EXIT_MS = 360;
 const WELCOME_TITLE_DELAY_MS = 500;
 const WELCOME_CONTINUE_DELAY_MS = 1000;
-/** Matches the single-sweep duration of `.spirit-launch-shimmer-sweep` in styles.css */
-const LAUNCH_SHIMMER_CYCLE_MS = 2900;
-/** Ends the shimmer before the CSS iteration jumps back to 125%, avoiding the visual of "a new round just starting then being cut off" */
-const SHIMMER_FINISH_BEFORE_ITERATION_MS = 120;
-
-function readShimmerRemainingMs(el: HTMLElement): number {
-  const anim = typeof el.getAnimations === "function" ? el.getAnimations()[0] : undefined;
-  if (anim != null && anim.currentTime != null) {
-    const timing = anim.effect?.getComputedTiming();
-    const duration =
-      typeof timing?.duration === "number" && timing.duration > 0
-        ? timing.duration
-        : LAUNCH_SHIMMER_CYCLE_MS;
-    const phase = Number(anim.currentTime) % duration;
-    const untilIteration = phase === 0 ? duration : duration - phase;
-    return Math.max(0, untilIteration - SHIMMER_FINISH_BEFORE_ITERATION_MS);
-  }
-  return LAUNCH_SHIMMER_CYCLE_MS - SHIMMER_FINISH_BEFORE_ITERATION_MS;
-}
 
 type WizardPhase = "running" | "leaving" | "gone";
 type OnboardingStep = 1 | 2 | 3 | 4;
@@ -483,25 +460,6 @@ function OnboardingWelcomeStep({
   const { t } = useTranslation();
   const [titleVisible, setTitleVisible] = useState(false);
   const [continueVisible, setContinueVisible] = useState(false);
-  const [shimmerActive, setShimmerActive] = useState(() => !prefersReducedMotion());
-  const shimmerSweepRef = useRef<HTMLDivElement>(null);
-
-  // The shimmer is decoupled from Continue: on mount it schedules a natural end based on the
-  // current sweep phase, without blocking the button
-  useLayoutEffect(() => {
-    const el = shimmerSweepRef.current;
-    if (!el) {
-      return;
-    }
-    if (prefersReducedMotion()) {
-      return;
-    }
-    const remainingMs = readShimmerRemainingMs(el);
-    const id = window.setTimeout(() => {
-      setShimmerActive(false);
-    }, remainingMs);
-    return () => window.clearTimeout(id);
-  }, []);
 
   // Fixed timing counted from entering Step 1, independent of snapshot readiness (first entry and
   // returning from Step 2 feel the same)
@@ -520,26 +478,7 @@ function OnboardingWelcomeStep({
 
   return (
     <div {...oobeBlockProps(0)} className="flex h-full flex-col items-center justify-center">
-      <div className="relative shrink-0" style={{ width: ONBOARDING_LOGO_WIDTH_PX }}>
-        <SpiritLogo width={ONBOARDING_LOGO_WIDTH_PX} className="relative z-0" />
-        {/* Keep the DOM stably mounted, avoiding re-render remounts that would restart the sweep from 125% */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0 z-10 overflow-hidden",
-            !shimmerActive && "invisible",
-          )}
-          style={spiritLogoMaskStyle()}
-          aria-hidden={!shimmerActive}
-        >
-          <div
-            ref={shimmerSweepRef}
-            className={cn(
-              "spirit-launch-shimmer-sweep",
-              !shimmerActive && "animate-none opacity-0",
-            )}
-          />
-        </div>
-      </div>
+      <LoadingLogo variant="onboarding" />
       <h1
         id={headingId}
         tabIndex={-1}
