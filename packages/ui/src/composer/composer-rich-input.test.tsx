@@ -273,5 +273,4 @@ it("reports the caret against the committed text after the composer rerenders", 
   });
   expect(input.current!.getSegments()).toEqual([{ kind: "text", value: "a @" }]);
   expect(onSelectionChange).toHaveBeenLastCalledWith(3);
-  expect(input.current!.getPlainTextCaretClientRect(3)?.top).toBe(20);
 });

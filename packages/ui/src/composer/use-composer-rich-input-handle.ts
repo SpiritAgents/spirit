@@ -3,14 +3,13 @@ import type { LexicalEditor } from "lexical";
 
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
 import {
-  caretToPlainTextOffset,
   type ActiveSkillSlashQuery,
   type ActiveWorkspaceFileReferenceQuery,
   type RichSegment,
 } from "./composer-segment-model.js";
 import type { FileSnippetAttachment } from "./file-snippet-attachment.js";
 import type { GitCommitAttachment } from "./git-commit-attachment.js";
-import { focusComposerAtEnd, lexicalSelectionToSegmentCaret } from "./lexical/caret.js";
+import { focusComposerAtEnd } from "./lexical/caret.js";
 import {
   INSERT_ATTACHMENT_CHIP_COMMAND,
   INSERT_PLAIN_TEXT_COMMAND,
@@ -64,7 +63,6 @@ export type ComposerRichInputHandle = {
   insertPlainTextAtCaret(text: string): void;
   getSegments(): RichSegment[];
   setSegments(segments: RichSegment[]): void;
-  getPlainTextCaretClientRect(plainTextOffset: number): DOMRect | null;
 };
 
 export function useComposerRichInputHandle(options: {
@@ -222,31 +220,6 @@ export function useComposerRichInputHandle(options: {
     reportSelectionChange();
   }, [editor, reportSelectionChange, segmentsRef]);
 
-  const getPlainTextCaretClientRect = useCallback(
-    (plainTextOffset: number): DOMRect | null => {
-      const root = contentEditableRef.current;
-      if (!root) {
-        return null;
-      }
-
-      const selection = window.getSelection();
-      if (!selection || selection.rangeCount === 0) {
-        return null;
-      }
-      const range = selection.getRangeAt(0);
-      if (!root.contains(range.commonAncestorContainer)) {
-        return null;
-      }
-
-      const caret = lexicalSelectionToSegmentCaret(editor, segmentsRef.current);
-      if (!caret || caretToPlainTextOffset(segmentsRef.current, caret) !== plainTextOffset) {
-        return null;
-      }
-      return range.cloneRange().getBoundingClientRect();
-    },
-    [contentEditableRef, editor, segmentsRef],
-  );
-
   useImperativeHandle(
     ref,
     () => ({
@@ -270,7 +243,6 @@ export function useComposerRichInputHandle(options: {
       insertPlainTextAtCaret,
       getSegments,
       setSegments: (next: RichSegment[]) => applySegments(next),
-      getPlainTextCaretClientRect,
     }),
     [
       contentEditableRef,
@@ -290,7 +262,6 @@ export function useComposerRichInputHandle(options: {
       insertSkillChip,
       focusAtEnd,
       getSegments,
-      getPlainTextCaretClientRect,
       applySegments,
     ],
   );

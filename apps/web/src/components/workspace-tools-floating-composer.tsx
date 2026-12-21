@@ -684,9 +684,6 @@ function WorkspaceToolsFloatingComposerActive({
       setSegments(next) {
         floatingRichInputRef.current?.setSegments(next);
       },
-      getPlainTextCaretClientRect(offset) {
-        return floatingRichInputRef.current?.getPlainTextCaretClientRect(offset) ?? null;
-      },
     };
     return bindSharedRichInputHandle(sharedRichInputRef, proxyHandle);
   }, [effectiveVisible, expandComposer, sharedRichInputRef]);
