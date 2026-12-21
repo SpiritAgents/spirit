@@ -20,6 +20,11 @@ export const WORKSPACE_TEXT_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const WORKSPACE_IMAGE_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 const BINARY_SCAN_BYTES = 8192;
+const EXPLORER_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+
+export async function resolveCanonicalWorkspaceRoot(workspaceRoot: string): Promise<string> {
+  return realpath(path.resolve(workspaceRoot));
+}
 
 function maxReadableFileBytes(filePath: string): number {
   return hasSupportedImageExtension(filePath)
@@ -72,7 +77,6 @@ export async function resolveWorkspaceRelativePath(
   relativePath: string,
 ): Promise<string> {
   const root = path.resolve(workspaceRoot);
-  const canonicalRoot = await realpath(root);
   const cleaned = relativePath.replace(/\0/g, "");
   const posix = cleaned.replace(/\\/g, "/").trim();
   if (posix.startsWith("/") || /^[a-zA-Z]:/.test(posix)) {
@@ -85,37 +89,50 @@ export async function resolveWorkspaceRelativePath(
     }
   }
 
-  const target = segments.length === 0 ? root : path.resolve(root, ...segments);
+  if (segments.length === 0) {
+    await resolveCanonicalWorkspaceRoot(root);
+    return root;
+  }
+
+  const target = path.resolve(root, ...segments);
   const rel = path.relative(root, target);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(i18n.t("error.pathOutsideWorkspace"));
   }
 
+  const prefixes: string[] = [];
   let current = root;
   for (const segment of segments) {
     current = path.join(current, segment);
-    try {
-      const entry = await lstat(current);
-      if (entry.isSymbolicLink()) {
-        throw new Error(i18n.t("error.pathContainsSymlink"));
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message === i18n.t("error.pathContainsSymlink")) {
-        throw error;
-      }
+    prefixes.push(current);
+  }
+
+  const [canonicalRoot, lstatResults, canonicalTarget] = await Promise.all([
+    resolveCanonicalWorkspaceRoot(root),
+    Promise.all(
+      prefixes.map((prefix) =>
+        lstat(prefix).then(
+          (entry) => ({ exists: true as const, isSymlink: entry.isSymbolicLink() }),
+          () => ({ exists: false as const, isSymlink: false }),
+        ),
+      ),
+    ),
+    realpath(target).catch(() => undefined),
+  ]);
+
+  for (const result of lstatResults) {
+    if (!result.exists) {
       break;
+    }
+    if (result.isSymlink) {
+      throw new Error(i18n.t("error.pathContainsSymlink"));
     }
   }
 
-  try {
-    const canonicalTarget = await realpath(target);
+  if (canonicalTarget !== undefined) {
     const canonicalRel = path.relative(canonicalRoot, canonicalTarget);
     if (canonicalRel.startsWith("..") || path.isAbsolute(canonicalRel)) {
       throw new Error(i18n.t("error.pathOutsideWorkspace"));
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message === i18n.t("error.pathOutsideWorkspace")) {
-      throw error;
     }
   }
 
@@ -147,7 +164,7 @@ export async function listWorkspaceExplorerChildren(
     if (left.kind !== right.kind) {
       return left.kind === "dir" ? -1 : 1;
     }
-    return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+    return EXPLORER_COLLATOR.compare(left.name, right.name);
   });
 
   const normalizedParent = relativePath.replace(/\\/g, "/").trim();

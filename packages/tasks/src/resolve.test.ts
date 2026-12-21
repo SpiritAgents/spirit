@@ -385,3 +385,38 @@ test("dedupes same-label tasks by source priority for menu and dependsOn resolut
   assert.ok(useDep);
   assert.deepEqual(useDep.dependsOn, ["dep"]);
 });
+
+test("detects overlapping cycles, cycles through pre-hidden nodes, and deep transitive chains", () => {
+  const result = resolve([
+    spiritJson([
+      // Figure-8 overlapping cycle: a <-> b and b <-> c
+      { label: "a", command: "echo a", dependsOn: ["b"] },
+      { label: "b", command: "echo b", dependsOn: ["a", "c"] },
+      { label: "c", command: "echo c", dependsOn: ["b"] },
+      // Cycle passing through a node hidden by a per-task rule
+      { label: "bad-var", command: "echo ${file}", dependsOn: ["cycle-with-bad"] },
+      { label: "cycle-with-bad", command: "echo ok", dependsOn: ["bad-var"] },
+      // Transitive chain defined in reverse dependency order
+      { label: "leaf-caller", command: "echo leaf", dependsOn: ["mid-caller"] },
+      { label: "mid-caller", command: "echo mid", dependsOn: ["a"] },
+      { label: "healthy", command: "echo healthy" },
+    ]),
+  ]);
+
+  assert.deepEqual(
+    result.hiddenReasons.map((reason) => [reason.label, reason.rule]),
+    [
+      ["bad-var", "unsupportedVariable"],
+      ["a", "cyclicDependency"],
+      ["b", "cyclicDependency"],
+      ["c", "cyclicDependency"],
+      ["cycle-with-bad", "cyclicDependency"],
+      ["leaf-caller", "transitiveHiddenDependency"],
+      ["mid-caller", "transitiveHiddenDependency"],
+    ],
+  );
+  assert.deepEqual(
+    result.tasks.map((task) => task.label),
+    ["healthy"],
+  );
+});

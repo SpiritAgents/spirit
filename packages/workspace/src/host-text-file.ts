@@ -77,17 +77,27 @@ function normalizeForComparison(filePath: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function isPathInsideOrEqual(root: string, target: string): boolean {
-  const normalizedRoot = normalizeForComparison(root);
-  const normalizedTarget = normalizeForComparison(target);
+function isNormalizedPathInsideOrEqual(normalizedRoot: string, normalizedTarget: string): boolean {
   const relative = path.relative(normalizedRoot, normalizedTarget);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
-async function canonicalizeExistingOrNearestAncestor(targetPath: string): Promise<string> {
+interface CanonicalizeTargetResult {
+  canonicalPath: string;
+  exists: boolean;
+  enoentError?: unknown;
+}
+
+async function canonicalizeExistingOrNearestAncestorWithStatus(
+  targetPath: string,
+): Promise<CanonicalizeTargetResult> {
   const resolved = path.resolve(targetPath);
+  let enoentError: unknown;
   try {
-    return await realpath(resolved);
+    return {
+      canonicalPath: await realpath(resolved),
+      exists: true,
+    };
   } catch (error) {
     if (
       typeof error !== "object" ||
@@ -97,6 +107,7 @@ async function canonicalizeExistingOrNearestAncestor(targetPath: string): Promis
     ) {
       throw error;
     }
+    enoentError = error;
   }
 
   const trailingSegments: string[] = [];
@@ -104,13 +115,17 @@ async function canonicalizeExistingOrNearestAncestor(targetPath: string): Promis
   while (true) {
     const parent = path.dirname(current);
     if (parent === current) {
-      return resolved;
+      return { canonicalPath: resolved, exists: false, enoentError };
     }
     trailingSegments.unshift(path.basename(current));
     current = parent;
     try {
       const canonicalAncestor = await realpath(current);
-      return path.join(canonicalAncestor, ...trailingSegments);
+      return {
+        canonicalPath: path.join(canonicalAncestor, ...trailingSegments),
+        exists: false,
+        enoentError,
+      };
     } catch (error) {
       if (
         typeof error !== "object" ||
@@ -118,9 +133,20 @@ async function canonicalizeExistingOrNearestAncestor(targetPath: string): Promis
         !("code" in error) ||
         (error as NodeJS.ErrnoException).code !== "ENOENT"
       ) {
-        return resolved;
+        return { canonicalPath: resolved, exists: false, enoentError };
       }
     }
+  }
+}
+
+async function canonicalizeRoot(rootPath: string): Promise<string | undefined> {
+  try {
+    const { canonicalPath } = await canonicalizeExistingOrNearestAncestorWithStatus(
+      path.resolve(rootPath),
+    );
+    return canonicalPath;
+  } catch {
+    return undefined;
   }
 }
 
@@ -128,24 +154,35 @@ async function resolveCanonicalAllowedRoots(
   options: HostTextFileAccessOptions,
   mode: HostTextFileAccessMode,
 ): Promise<string[]> {
+  const seen = new Set<string>();
   const candidates: string[] = [];
+  const pushCandidate = (candidate: string): void => {
+    const resolved = path.resolve(candidate);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      candidates.push(resolved);
+    }
+  };
+
   for (const root of options.allowedRoots) {
     const trimmed = root.trim();
     if (trimmed) {
-      candidates.push(trimmed);
+      pushCandidate(trimmed);
     }
   }
   const spiritDataDir = options.spiritDataDir?.trim();
   if (spiritDataDir) {
     const subdirs = mode === "write" ? WRITABLE_SPIRIT_DATA_SUBDIRS : READABLE_SPIRIT_DATA_SUBDIRS;
     for (const subdir of subdirs) {
-      candidates.push(path.join(spiritDataDir, subdir));
+      pushCandidate(path.join(spiritDataDir, subdir));
     }
   }
 
+  const canonicalCandidates = await Promise.all(
+    candidates.map((candidate) => canonicalizeRoot(candidate)),
+  );
   const resolvedRoots: string[] = [];
-  for (const candidate of candidates) {
-    const canonical = await canonicalizeExistingOrNearestAncestor(candidate).catch(() => undefined);
+  for (const canonical of canonicalCandidates) {
     if (canonical) {
       resolvedRoots.push(canonical);
     }
@@ -154,28 +191,42 @@ async function resolveCanonicalAllowedRoots(
 }
 
 async function isSensitiveHostPath(
-  canonicalTarget: string,
+  normalizedTarget: string,
   options: HostTextFileAccessOptions,
 ): Promise<boolean> {
   const spiritDataDir = options.spiritDataDir?.trim();
-  if (spiritDataDir) {
-    const canonicalDataDir = await canonicalizeExistingOrNearestAncestor(spiritDataDir).catch(() =>
-      path.resolve(spiritDataDir),
-    );
+  const home = options.homeDir?.trim() || homedir();
+
+  const [canonicalDataDir, canonicalHome] = await Promise.all([
+    spiritDataDir
+      ? canonicalizeRoot(spiritDataDir).then((value) => value ?? path.resolve(spiritDataDir))
+      : Promise.resolve(undefined),
+    home
+      ? canonicalizeRoot(home).then((value) => value ?? path.resolve(home))
+      : Promise.resolve(undefined),
+  ]);
+
+  if (canonicalDataDir) {
     for (const entry of SENSITIVE_SPIRIT_DATA_ENTRIES) {
-      if (isPathInsideOrEqual(path.join(canonicalDataDir, entry), canonicalTarget)) {
+      if (
+        isNormalizedPathInsideOrEqual(
+          normalizeForComparison(path.join(canonicalDataDir, entry)),
+          normalizedTarget,
+        )
+      ) {
         return true;
       }
     }
   }
 
-  const home = options.homeDir?.trim() || homedir();
-  if (home) {
-    const canonicalHome = await canonicalizeExistingOrNearestAncestor(home).catch(() =>
-      path.resolve(home),
-    );
+  if (canonicalHome) {
     for (const entry of SENSITIVE_HOME_ENTRIES) {
-      if (isPathInsideOrEqual(path.join(canonicalHome, entry), canonicalTarget)) {
+      if (
+        isNormalizedPathInsideOrEqual(
+          normalizeForComparison(path.join(canonicalHome, entry)),
+          normalizedTarget,
+        )
+      ) {
         return true;
       }
     }
@@ -184,11 +235,11 @@ async function isSensitiveHostPath(
   return false;
 }
 
-export async function assertAllowedHostFilePath(
+async function assertAllowedHostFilePathWithStatus(
   absolutePath: string,
   options: HostTextFileAccessOptions,
   mode: HostTextFileAccessMode = "read",
-): Promise<string> {
+): Promise<CanonicalizeTargetResult> {
   const cleaned = absolutePath.replace(/\0/g, "").trim();
   if (!cleaned) {
     throw new Error(i18n.t("error.noFilePath"));
@@ -198,18 +249,33 @@ export async function assertAllowedHostFilePath(
   }
 
   const resolved = path.resolve(cleaned);
-  const canonicalTarget = await canonicalizeExistingOrNearestAncestor(resolved);
-  if (await isSensitiveHostPath(canonicalTarget, options)) {
+  const [targetResult, allowedRoots] = await Promise.all([
+    canonicalizeExistingOrNearestAncestorWithStatus(resolved),
+    resolveCanonicalAllowedRoots(options, mode),
+  ]);
+  const normalizedTarget = normalizeForComparison(targetResult.canonicalPath);
+
+  if (await isSensitiveHostPath(normalizedTarget, options)) {
     throw new HostTextFileAccessDeniedError();
   }
 
-  const allowedRoots = await resolveCanonicalAllowedRoots(options, mode);
-  const permitted = allowedRoots.some((root) => isPathInsideOrEqual(root, canonicalTarget));
+  const permitted = allowedRoots.some((root) =>
+    isNormalizedPathInsideOrEqual(normalizeForComparison(root), normalizedTarget),
+  );
   if (!permitted) {
     throw new HostTextFileAccessDeniedError();
   }
 
-  return canonicalTarget;
+  return targetResult;
+}
+
+export async function assertAllowedHostFilePath(
+  absolutePath: string,
+  options: HostTextFileAccessOptions,
+  mode: HostTextFileAccessMode = "read",
+): Promise<string> {
+  const { canonicalPath } = await assertAllowedHostFilePathWithStatus(absolutePath, options, mode);
+  return canonicalPath;
 }
 
 export async function resolveHostTextFilePath(
@@ -217,8 +283,11 @@ export async function resolveHostTextFilePath(
   options: HostTextFileAccessOptions,
   mode: HostTextFileAccessMode = "read",
 ): Promise<string> {
-  const canonical = await assertAllowedHostFilePath(absolutePath, options, mode);
-  return realpath(canonical);
+  const result = await assertAllowedHostFilePathWithStatus(absolutePath, options, mode);
+  if (!result.exists) {
+    throw result.enoentError ?? (await realpath(result.canonicalPath));
+  }
+  return result.canonicalPath;
 }
 
 export async function statHostTextFile(

@@ -92,10 +92,14 @@ export class LspProviderSession {
       return;
     }
 
-    const text = notification.after.content ?? "";
     this.pendingSync.set(uri, {
       ...notification,
-      after: { exists: true, content: text },
+      after: {
+        exists: true,
+        ...(typeof notification.after.content === "string"
+          ? { content: notification.after.content }
+          : {}),
+      },
     });
     this.scheduleDebouncedSync(uri);
   }
@@ -109,16 +113,26 @@ export class LspProviderSession {
     }
     const uri = fileUriForResolvedPath(resolvedPath);
     const canonicalUri = normalizeLspFileUri(uri);
-    // Flush sibling files too, since their changes can invalidate this document.
+    // Flush sibling files first so LRU eviction cannot close `uri` after flushing it.
     let flushedOwnChange = false;
+    let hasPendingOwn = false;
     const pendingUris = Array.from(this.pendingSync.keys());
     for (const pendingUri of pendingUris) {
-      const changed = await this.flushDebounce(pendingUri);
-      if (changed && pendingUri === uri) {
-        flushedOwnChange = true;
+      if (pendingUri === uri) {
+        hasPendingOwn = true;
+        continue;
       }
+      await this.flushDebounce(pendingUri);
     }
-    const syncedDiskChange = await this.openOrSyncDocument(resolvedPath);
+    if (hasPendingOwn) {
+      flushedOwnChange = await this.flushDebounce(uri);
+    }
+
+    // Skip the redundant disk re-read when `flushDebounce` just synced `uri`'s in-memory text.
+    const syncedDiskChange =
+      flushedOwnChange && this.documentStore.has(uri)
+        ? false
+        : await this.openOrSyncDocument(resolvedPath);
     if (!flushedOwnChange && !syncedDiskChange) {
       const cached = this.diagnosticsByUri.get(canonicalUri);
       const publishedGen = this.diagnosticsGenerationByUri.get(canonicalUri);
@@ -148,8 +162,8 @@ export class LspProviderSession {
   }
 
   getCachedDiagnosticsForResolvedPath(resolvedPath: string): LspDiagnostic[] {
-    const uri = fileUriForResolvedPath(resolvedPath);
-    return [...(this.diagnosticsByUri.get(uri) ?? [])];
+    const canonicalUri = normalizeLspFileUri(fileUriForResolvedPath(resolvedPath));
+    return [...(this.diagnosticsByUri.get(canonicalUri) ?? [])];
   }
 
   async dispose(): Promise<void> {
@@ -193,7 +207,10 @@ export class LspProviderSession {
       return false;
     }
     this.pendingSync.delete(uri);
-    const text = notification.after.content ?? "";
+    if (typeof notification.after.content !== "string") {
+      return this.openOrSyncDocument(notification.resolvedPath);
+    }
+    const text = notification.after.content;
     await this.ensureStarted();
     const connection = this.connection?.connection;
     if (!connection) {
@@ -292,8 +309,8 @@ export class LspProviderSession {
         ...(this.timing.initializeTimeoutMs !== undefined
           ? { initializeTimeoutMs: this.timing.initializeTimeoutMs }
           : {}),
-        onDiagnostics: (uri, diagnostics) => {
-          this.handlePublishedDiagnostics(uri, diagnostics);
+        onDiagnostics: (uri, diagnostics, version) => {
+          this.handlePublishedDiagnostics(uri, diagnostics, version);
         },
         onExit: () => {
           this.handleConnectionExit(connection);
@@ -395,8 +412,17 @@ export class LspProviderSession {
     this.diagnosticWaiters.delete(canonicalUri);
   }
 
-  private handlePublishedDiagnostics(uri: string, diagnostics: LspDiagnostic[]): void {
+  private handlePublishedDiagnostics(
+    uri: string,
+    diagnostics: LspDiagnostic[],
+    version?: number,
+  ): void {
     const canonicalUri = normalizeLspFileUri(uri);
+    const currentDoc = this.documentStore.get(canonicalUri) ?? this.documentStore.get(uri);
+    // Ignore diagnostics published for any version other than the currently open document version.
+    if (version !== undefined && currentDoc !== undefined && version !== currentDoc.version) {
+      return;
+    }
     this.diagnosticsByUri.set(canonicalUri, diagnostics);
     this.diagnosticsGenerationByUri.set(canonicalUri, this.contentMutationGeneration);
     const waiters = this.diagnosticWaiters.get(canonicalUri);
@@ -404,7 +430,7 @@ export class LspProviderSession {
       return;
     }
     for (const notify of waiters) {
-      notify(diagnostics);
+      notify(diagnostics, false);
     }
   }
 
@@ -491,7 +517,7 @@ export class LspProviderSession {
 
       const cached = this.diagnosticsByUri.get(canonicalUri);
       if (cached) {
-        onPublish(cached);
+        onPublish(cached, false);
       }
     });
   }

@@ -21,13 +21,19 @@ import {
   GitCheckoutBlockedError,
   isGitCheckoutBlockedByLocalChanges,
   isGitMergeConflictError,
+  isInsideDotGitPath,
   isSpiritBranchName,
+  readCommonBranchesFingerprint,
+  readGitMergePrecheck,
+  readGitPushPrecheck,
   readGitWorkingTreeChanges,
   readGitWorkspaceSnapshot,
   readWorktreeContext,
   resolveDefaultBranch,
+  resolveGitDirInfo,
   resolvePrimaryRepoRoot,
   type GitCheckoutOptions,
+  type GitDirInfo,
   type PushGitBranchOptions,
 } from "./git-workspace.js";
 import type { GeneratedWorktreeNames } from "./worktree-naming.js";
@@ -86,24 +92,79 @@ export function applyGitRevision(
 export async function readWorkspaceGitSnapshot(
   workspaceRoot: string,
 ): Promise<WorkspaceGitSnapshotRead> {
-  const snapshot = await readGitWorkspaceSnapshot(workspaceRoot);
-  if (!snapshot.isRepository) {
-    return {
-      isRepository: false,
-      hasChanges: false,
-      branches: [],
-      aheadCount: 0,
-      behindCount: 0,
-      needsPush: false,
-    };
+  const emptyResult: WorkspaceGitSnapshotRead = {
+    isRepository: false,
+    hasChanges: false,
+    branches: [],
+    aheadCount: 0,
+    behindCount: 0,
+    needsPush: false,
+  };
+
+  let gitDirInfo: GitDirInfo | undefined;
+  let commonBranchesFpPromise: Promise<string | undefined> | undefined;
+  if (!process.env.GIT_DIR) {
+    if (isInsideDotGitPath(workspaceRoot)) {
+      return emptyResult;
+    }
+    gitDirInfo = await resolveGitDirInfo(workspaceRoot);
+    if (!gitDirInfo) {
+      return emptyResult;
+    }
+    commonBranchesFpPromise = readCommonBranchesFingerprint(gitDirInfo.commonDir);
   }
-  const worktreeContext = await readWorktreeContext(workspaceRoot, {
-    knownBranch: snapshot.branch ?? null,
+
+  const snapshotPromise = readGitWorkspaceSnapshot(workspaceRoot, {
+    ...(gitDirInfo ? { gitDirInfo } : {}),
+    ...(commonBranchesFpPromise ? { commonBranchesFpPromise } : {}),
   });
-  const defaultBranch =
-    worktreeContext.isWorktree && worktreeContext.repoRoot
-      ? await resolveDefaultBranch(worktreeContext.repoRoot).catch(() => undefined)
-      : undefined;
+
+  // When `.git` was already resolved, overlap worktree context and default-branch resolution with
+  // the `git status` subprocess instead of running them sequentially afterwards.
+  const worktreeAndDefaultPromise = gitDirInfo
+    ? (async () => {
+        const worktreeContext = await readWorktreeContext(workspaceRoot, {
+          knownBranch: null,
+          gitDirInfo,
+        });
+        const defaultBranch =
+          worktreeContext.isWorktree && worktreeContext.repoRoot
+            ? await resolveDefaultBranch(worktreeContext.repoRoot, {
+                gitDirInfo: {
+                  gitDir: gitDirInfo.commonDir,
+                  commonDir: gitDirInfo.commonDir,
+                  primaryRepoRoot: gitDirInfo.primaryRepoRoot,
+                },
+                ...(commonBranchesFpPromise ? { commonBranchesFpPromise } : {}),
+              }).catch(() => undefined)
+            : undefined;
+        return { worktreeContext, defaultBranch };
+      })()
+    : undefined;
+
+  const snapshot = await snapshotPromise;
+  if (!snapshot.isRepository) {
+    // Drain any overlapped work so rejected promises never leak.
+    await worktreeAndDefaultPromise?.catch(() => undefined);
+    return emptyResult;
+  }
+
+  let worktreeContext;
+  let defaultBranch: string | undefined;
+  if (worktreeAndDefaultPromise) {
+    ({ worktreeContext, defaultBranch } = await worktreeAndDefaultPromise);
+    if (snapshot.branch) {
+      worktreeContext = { ...worktreeContext, branch: snapshot.branch };
+    }
+  } else {
+    worktreeContext = await readWorktreeContext(workspaceRoot, {
+      knownBranch: snapshot.branch ?? null,
+    });
+    defaultBranch =
+      worktreeContext.isWorktree && worktreeContext.repoRoot
+        ? await resolveDefaultBranch(worktreeContext.repoRoot).catch(() => undefined)
+        : undefined;
+  }
 
   return {
     isRepository: snapshot.isRepository,
@@ -205,17 +266,22 @@ export async function pushWorkspaceGitBranch(
   workspaceRoot: string,
   options: PushGitBranchOptions = {},
 ): Promise<void> {
-  const snapshot = await readGitWorkspaceSnapshot(workspaceRoot);
-  if (!snapshot.isRepository) {
+  const explicitBranch = options.branch?.trim();
+  const explicitRemote = options.remote?.trim();
+  const precheck = await readGitPushPrecheck(workspaceRoot, {
+    needBranch: !explicitBranch,
+    needRemote: !explicitRemote,
+  });
+  if (!precheck.isRepository) {
     throw new Error("Not a git repository");
   }
 
-  const branch = options.branch?.trim() || snapshot.branch;
+  const branch = explicitBranch || precheck.branch;
   if (!branch) {
     throw new Error("No branch to push");
   }
 
-  const remote = options.remote?.trim() || snapshot.pushRemote;
+  const remote = explicitRemote || precheck.pushRemote;
   if (!remote) {
     throw new Error("No git remote configured");
   }
@@ -240,16 +306,19 @@ export async function mergeWorktreeBranchToMain(
     throw new Error(`Branch name must match spirit/... format: ${normalizedBranch}`);
   }
 
-  const snapshot = await readGitWorkspaceSnapshot(primaryRepoRoot);
-  if (!snapshot.isRepository) {
+  const precheck = await readGitMergePrecheck(primaryRepoRoot);
+  if (!precheck.isRepository) {
     throw new Error("Primary repository is not a Git repository.");
   }
-  if (snapshot.hasChanges) {
+  if (precheck.hasChanges) {
     throw new Error("Primary repository has uncommitted changes. Commit or stash before merging.");
   }
 
-  const defaultBranch = await resolveDefaultBranch(primaryRepoRoot);
-  if (snapshot.branch !== defaultBranch) {
+  const defaultBranch = await resolveDefaultBranch(
+    primaryRepoRoot,
+    precheck.gitDirInfo ? { gitDirInfo: precheck.gitDirInfo } : undefined,
+  );
+  if (precheck.branch !== defaultBranch) {
     await runGitCheckout(primaryRepoRoot, defaultBranch);
   }
 

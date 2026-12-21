@@ -14,6 +14,8 @@ export interface OpenDocumentRecord {
 
 export class LspDocumentStore {
   private readonly documents = new Map<string, OpenDocumentRecord>();
+  /** Monotonic per-URI version counter preserved across close/evict until connection reset. */
+  private readonly lastVersionByUri = new Map<string, number>();
 
   get size(): number {
     return this.documents.size;
@@ -41,13 +43,15 @@ export class LspDocumentStore {
     const existing = this.documents.get(uri);
     const relativePath = relativePathFromWorkspace(input.workspaceRoot, input.resolvedPath);
     const languageId = languageIdForExtension(relativePath);
+    const nextVersion = Math.max(existing?.version ?? 0, this.lastVersionByUri.get(uri) ?? 0) + 1;
     const record: OpenDocumentRecord = {
       uri,
       relativePath,
       languageId,
-      version: (existing?.version ?? 0) + 1,
+      version: nextVersion,
       text: input.text,
     };
+    this.lastVersionByUri.set(uri, nextVersion);
     this.documents.delete(uri);
     this.documents.set(uri, record);
     return record;
@@ -58,11 +62,13 @@ export class LspDocumentStore {
     if (!existing) {
       return undefined;
     }
+    const nextVersion = Math.max(existing.version, this.lastVersionByUri.get(uri) ?? 0) + 1;
     const updated: OpenDocumentRecord = {
       ...existing,
-      version: existing.version + 1,
+      version: nextVersion,
       text,
     };
+    this.lastVersionByUri.set(uri, nextVersion);
     this.documents.delete(uri);
     this.documents.set(uri, updated);
     return updated;
@@ -88,5 +94,6 @@ export class LspDocumentStore {
 
   clear(): void {
     this.documents.clear();
+    this.lastVersionByUri.clear();
   }
 }

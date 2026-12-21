@@ -140,3 +140,27 @@ test("loadTaskFiles ignores malformed JSONC", async () => {
     }
   });
 });
+
+test("loadTaskFiles strips trailing commas separated from closing brackets by comments", async () => {
+  await withTempDirs(async ({ workspaceRoot, spiritDataDir }) => {
+    const jsonc = `{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "command": "echo hi", // line comment after trailing comma
+      /* block comment before closing brace */
+    }, // trailing comma before comment and closing bracket
+  ] /* trailing block comment */
+}`;
+    await writeJson(vscodeTasksFilePath(workspaceRoot), jsonc);
+
+    const files = await loadTaskFiles({ workspaceRoot, spiritDataDir });
+    assert.equal(files.length, 1);
+    const parsed = files[0]!.json as { tasks: { label: string }[] };
+    assert.deepEqual(
+      parsed.tasks.map((task) => task.label),
+      ["build"],
+    );
+  });
+});

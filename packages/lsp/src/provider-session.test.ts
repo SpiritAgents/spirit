@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { LspConnection, type LspConnectionExitInfo } from "./connection.js";
 import { LspTimeoutError } from "./errors.js";
+import { LspOrchestrator } from "./orchestrator.js";
 import { fileUriForResolvedPath } from "./paths.js";
 import { LspProviderSession } from "./provider-session.js";
 
@@ -48,6 +49,12 @@ function handleMessage(message) {
   }
 
   if (message.method === "shutdown") {
+    if (mode === "slow-shutdown") {
+      setTimeout(() => {
+        send({ jsonrpc: "2.0", id: message.id, result: null });
+      }, 150);
+      return;
+    }
     send({ jsonrpc: "2.0", id: message.id, result: null });
     return;
   }
@@ -75,11 +82,73 @@ function handleMessage(message) {
     const uri = message.params?.textDocument?.uri;
     const version = message.params?.textDocument?.version ?? 0;
     if (typeof uri === "string") {
+      if (mode === "versioned-with-stale" && version > 1) {
+        send({
+          jsonrpc: "2.0",
+          method: "textDocument/publishDiagnostics",
+          params: {
+            uri,
+            version: version - 1,
+            diagnostics: [
+              {
+                severity: 2,
+                message: "stale-v" + (version - 1),
+                range: {
+                  start: { line: 0, character: 0 },
+                  end: { line: 0, character: 1 },
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (mode === "versioned-two-pass") {
+        send({
+          jsonrpc: "2.0",
+          method: "textDocument/publishDiagnostics",
+          params: {
+            uri,
+            version,
+            diagnostics: [
+              {
+                severity: 2,
+                message: "syntax-v" + version,
+                range: {
+                  start: { line: 0, character: 0 },
+                  end: { line: 0, character: 1 },
+                },
+              },
+            ],
+          },
+        });
+        setTimeout(() => {
+          send({
+            jsonrpc: "2.0",
+            method: "textDocument/publishDiagnostics",
+            params: {
+              uri,
+              version,
+              diagnostics: [
+                {
+                  severity: 1,
+                  message: "semantic-v" + version,
+                  range: {
+                    start: { line: 0, character: 0 },
+                    end: { line: 0, character: 1 },
+                  },
+                },
+              ],
+            },
+          });
+        }, 30);
+        return;
+      }
       send({
         jsonrpc: "2.0",
         method: "textDocument/publishDiagnostics",
         params: {
           uri,
+          ...(mode === "versioned" || mode === "versioned-with-stale" ? { version } : {}),
           diagnostics: [
             {
               severity: 2,
@@ -432,6 +501,137 @@ test("LspConnection aborts startup cleanly when shutdown() is called concurrentl
     assert.equal(connection.connection, undefined);
   } finally {
     await connection.shutdown();
+    await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("LspProviderSession ignores stale publishDiagnostics versions and coalesces multi-pass same-version diagnostics", async () => {
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-versioned-"));
+  const fileA = path.join(workspaceRoot, "a.py");
+
+  const staleSession = new LspProviderSession(
+    {
+      providerId: "pyright",
+      workspaceRoot,
+      supportsPath: (resolvedPath) => resolvedPath.endsWith(".py"),
+    },
+    {
+      diagnosticsWaitMs: 3_000,
+      writeAppendDiagnosticsWaitMs: 3_000,
+      syncDebounceMs: 40,
+      initializeTimeoutMs: 5_000,
+    },
+  );
+
+  const twoPassSession = new LspProviderSession(
+    {
+      providerId: "pyright",
+      workspaceRoot,
+      supportsPath: (resolvedPath) => resolvedPath.endsWith(".py"),
+    },
+    {
+      diagnosticsWaitMs: 3_000,
+      writeAppendDiagnosticsWaitMs: 3_000,
+      // Quiet window larger than the 30ms gap between pass 1 (syntax) and pass 2 (semantic).
+      syncDebounceMs: 120,
+      initializeTimeoutMs: 5_000,
+    },
+  );
+
+  try {
+    await writeFile(fileA, "x = 1\n");
+    await staleSession.probe(async () => ({
+      command: process.execPath,
+      args: ["-e", MOCK_LSP_SERVER_SCRIPT, "versioned-with-stale"],
+    }));
+
+    const first = await staleSession.getDiagnosticsForPath(fileA);
+    assert.equal(first[0]?.message, "v1");
+
+    await writeFile(fileA, "x = 2\n");
+    await staleSession.syncFileChange({
+      kind: "edit_file",
+      path: "a.py",
+      resolvedPath: fileA,
+      before: { exists: true, content: "x = 1\n" },
+      after: { exists: true, content: "x = 2\n" },
+    });
+    const second = await staleSession.getDiagnosticsForPath(fileA);
+    assert.equal(second[0]?.message, "v2");
+
+    // Closing and reopening allocates a monotonic version (> 2) so stale v1/v2 cannot match.
+    await staleSession.syncFileChange({
+      kind: "delete_file",
+      path: "a.py",
+      resolvedPath: fileA,
+      before: { exists: true, content: "x = 2\n" },
+      after: { exists: false },
+    });
+    await writeFile(fileA, "x = 3\n");
+    // Omitted after.content must fall back to reading disk content instead of syncing "".
+    await staleSession.syncFileChange({
+      kind: "create_file",
+      path: "a.py",
+      resolvedPath: fileA,
+      before: { exists: false },
+      after: { exists: true },
+    });
+    const reopened = await staleSession.getDiagnosticsForPath(fileA);
+    assert.equal(reopened[0]?.message, "v3");
+
+    // Multi-pass LSP servers publish syntax then semantic diagnostics with the same version;
+    // waitForDiagnostics must coalesce over settleQuietMs and return the 2nd (semantic) pass.
+    await twoPassSession.probe(async () => ({
+      command: process.execPath,
+      args: ["-e", MOCK_LSP_SERVER_SCRIPT, "versioned-two-pass"],
+    }));
+    const coalesced = await twoPassSession.getDiagnosticsForPath(fileA);
+    assert.equal(coalesced[0]?.message, "semantic-v1");
+  } finally {
+    await staleSession.dispose();
+    await twoPassSession.dispose();
+    await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("LspOrchestrator.dispose shuts down multiple provider sessions concurrently", async () => {
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-parallel-dispose-"));
+  const fileA = path.join(workspaceRoot, "a.py");
+  const orchestrator = new LspOrchestrator(workspaceRoot);
+
+  try {
+    await writeFile(fileA, "x = 1\n");
+    const providers = ["pyright", "gopls", "clangd"] as const;
+    for (const providerId of providers) {
+      const session = new LspProviderSession(
+        {
+          providerId,
+          workspaceRoot,
+          supportsPath: () => true,
+        },
+        {
+          diagnosticsWaitMs: 2_000,
+          writeAppendDiagnosticsWaitMs: 2_000,
+          syncDebounceMs: 20,
+          initializeTimeoutMs: 5_000,
+        },
+      );
+      await session.probe(async () => ({
+        command: process.execPath,
+        args: ["-e", MOCK_LSP_SERVER_SCRIPT, "slow-shutdown"],
+      }));
+      await session.getDiagnosticsForPath(fileA);
+      orchestrator.registerProviderSession(providerId, session);
+    }
+
+    const startedAt = Date.now();
+    await orchestrator.dispose();
+    const elapsedMs = Date.now() - startedAt;
+    // 3 sessions * 150ms each would take >= 450ms serially; parallel should complete well under 400ms.
+    assert.ok(elapsedMs < 400, `Expected parallel shutdown under 400ms, got ${elapsedMs}ms`);
+    assert.equal(orchestrator.enabled, false);
+  } finally {
+    await orchestrator.dispose();
     await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

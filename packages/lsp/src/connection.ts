@@ -56,7 +56,7 @@ export interface LspConnectionOptions {
   args: string[];
   cwd: string;
   workspaceRoot: string;
-  onDiagnostics: (uri: string, diagnostics: LspDiagnostic[]) => void;
+  onDiagnostics: (uri: string, diagnostics: LspDiagnostic[], version?: number) => void;
   onExit?: (info: LspConnectionExitInfo) => void;
   initializeTimeoutMs?: number;
 }
@@ -97,7 +97,18 @@ export class LspConnection {
             shutdownTimer = setTimeout(resolve, SHUTDOWN_REQUEST_TIMEOUT_MS);
           }),
         ]);
-        connection.sendNotification("exit");
+        const exitNotification = connection.sendNotification("exit");
+        void exitNotification.catch(() => undefined);
+        let exitFlushTimer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          exitNotification,
+          new Promise<void>((resolve) => {
+            exitFlushTimer = setTimeout(resolve, 50);
+          }),
+        ]);
+        if (exitFlushTimer) {
+          clearTimeout(exitFlushTimer);
+        }
       } catch {
         // best effort
       } finally {
@@ -165,6 +176,10 @@ export class LspConnection {
       throw new Error("Language server child process is missing stdio pipes");
     }
 
+    // Prevent EPIPE / ERR_STREAM_DESTROYED from turning into an uncaught exception if the child
+    // exits or is killed while an outgoing notification write is still flushing.
+    child.stdin.on("error", () => undefined);
+
     const connection = createMessageConnection(
       new StreamMessageReader(child.stdout),
       new StreamMessageWriter(child.stdin),
@@ -214,7 +229,8 @@ export class LspConnection {
       }
       const uri = normalizeLspFileUri(typeof params.uri === "string" ? params.uri : "");
       const diagnostics = Array.isArray(params.diagnostics) ? params.diagnostics : [];
-      options.onDiagnostics(uri, diagnostics as LspDiagnostic[]);
+      const version = typeof params.version === "number" ? params.version : undefined;
+      options.onDiagnostics(uri, diagnostics as LspDiagnostic[], version);
     });
 
     connection.listen();

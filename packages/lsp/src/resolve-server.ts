@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import {
   buildWindowsCommandCandidates,
+  hasWindowsExecutableExtension,
   isWindowsPlatform,
   resolveWindowsExecutableCandidate,
   splitWindowsPathEntries,
@@ -12,6 +13,63 @@ import {
 } from "@spiritagent/process/windows-path";
 
 const execFileAsync = promisify(execFile);
+const COMMAND_PATH_CACHE_TTL_MS = 30_000;
+const COMMAND_PATH_CACHE_MAX_ENTRIES = 256;
+
+interface CachedCommandResolution {
+  command: string | null;
+  expiresAt: number;
+}
+
+const commandResolutionCache = new Map<string, CachedCommandResolution>();
+const inFlightCommandResolutions = new Map<string, Promise<string | null>>();
+let commandResolutionCacheGeneration = 0;
+
+export function clearLspCommandResolutionCache(): void {
+  commandResolutionCacheGeneration += 1;
+  commandResolutionCache.clear();
+  inFlightCommandResolutions.clear();
+}
+
+function commandResolutionCacheKey(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string {
+  const pathEnv = isWindowsPlatform(platform)
+    ? `${env.Path ?? env.PATH ?? ""}\0${env.PATHEXT ?? ""}`
+    : (env.PATH ?? "");
+  return `${platform}\0${command}\0${pathEnv}`;
+}
+
+function getCachedCommandResolution(cacheKey: string, now: number): string | null | undefined {
+  const cached = commandResolutionCache.get(cacheKey);
+  if (!cached) {
+    return undefined;
+  }
+  if (cached.expiresAt <= now) {
+    commandResolutionCache.delete(cacheKey);
+    return undefined;
+  }
+  commandResolutionCache.delete(cacheKey);
+  commandResolutionCache.set(cacheKey, cached);
+  return cached.command;
+}
+
+function setCachedCommandResolution(cacheKey: string, command: string | null, now: number): void {
+  commandResolutionCache.delete(cacheKey);
+  commandResolutionCache.set(cacheKey, {
+    command,
+    expiresAt: now + COMMAND_PATH_CACHE_TTL_MS,
+  });
+  while (commandResolutionCache.size > COMMAND_PATH_CACHE_MAX_ENTRIES) {
+    const oldestKey = commandResolutionCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    commandResolutionCache.delete(oldestKey);
+  }
+}
 
 export interface ResolvedLanguageServerCommand {
   command: string;
@@ -34,28 +92,40 @@ export async function preferWindowsSpawnableCommand(
   );
 }
 
-async function resolveCommandViaWindowsWhere(
-  command: string,
-  args: string[],
-): Promise<ResolvedLanguageServerCommand | undefined> {
+async function probeExecutableCandidate(
+  candidate: string,
+  platform: NodeJS.Platform,
+): Promise<string | undefined> {
   try {
-    const result = await execFileAsync("where.exe", [command], {
-      timeout: 2_000,
-      windowsHide: true,
-    });
-    const firstLine = String(result.stdout)
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean);
-    if (!firstLine) {
-      return undefined;
-    }
-    const spawnable = await preferWindowsSpawnableCommand(firstLine);
-    await access(spawnable, constants.F_OK);
-    return { command: spawnable, args };
+    const spawnable =
+      isWindowsPlatform(platform) && !hasWindowsExecutableExtension(candidate)
+        ? await preferWindowsSpawnableCommand(candidate, platform)
+        : candidate;
+    await access(spawnable, constants.X_OK);
+    return spawnable;
   } catch {
     return undefined;
   }
+}
+
+async function resolveCommandPathUncached(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): Promise<string | null> {
+  const candidates = buildCommandCandidates(command, env, platform);
+  if (candidates.length === 0) {
+    return null;
+  }
+  const results = await Promise.all(
+    candidates.map((candidate) => probeExecutableCandidate(candidate, platform)),
+  );
+  for (const resolved of results) {
+    if (resolved !== undefined) {
+      return resolved;
+    }
+  }
+  return null;
 }
 
 export async function resolveCommandOnPath(
@@ -64,24 +134,32 @@ export async function resolveCommandOnPath(
   platform: NodeJS.Platform = process.platform,
   args: string[] = [],
 ): Promise<ResolvedLanguageServerCommand | undefined> {
-  if (isWindowsPlatform(platform) && !command.includes("\\") && !command.includes("/")) {
-    const fromWhere = await resolveCommandViaWindowsWhere(command, args);
-    if (fromWhere) {
-      return fromWhere;
-    }
+  const cacheKey = commandResolutionCacheKey(command, env, platform);
+  const now = Date.now();
+  const cached = getCachedCommandResolution(cacheKey, now);
+  if (cached !== undefined) {
+    return cached ? { command: cached, args: [...args] } : undefined;
   }
 
-  const candidates = buildCommandCandidates(command, env, platform);
-  for (const candidate of candidates) {
-    try {
-      const spawnable = await preferWindowsSpawnableCommand(candidate, platform);
-      await access(spawnable, constants.X_OK);
-      return { command: spawnable, args };
-    } catch {
-      // try next candidate
-    }
+  let pending = inFlightCommandResolutions.get(cacheKey);
+  if (!pending) {
+    const generation = commandResolutionCacheGeneration;
+    pending = resolveCommandPathUncached(command, env, platform).then((resolved) => {
+      if (generation === commandResolutionCacheGeneration) {
+        setCachedCommandResolution(cacheKey, resolved, Date.now());
+      }
+      return resolved;
+    });
+    inFlightCommandResolutions.set(cacheKey, pending);
+    void pending.finally(() => {
+      if (inFlightCommandResolutions.get(cacheKey) === pending) {
+        inFlightCommandResolutions.delete(cacheKey);
+      }
+    });
   }
-  return undefined;
+
+  const resolved = await pending;
+  return resolved ? { command: resolved, args: [...args] } : undefined;
 }
 
 export function buildCommandCandidates(
@@ -90,11 +168,17 @@ export function buildCommandCandidates(
   platform: NodeJS.Platform,
 ): string[] {
   if (!isWindowsPlatform(platform)) {
-    const pathEntries = (env.PATH ?? "")
-      .split(":")
-      .map((entry) => entry.trim())
-      .filter(Boolean);
-    return pathEntries.map((entry) => `${entry.replace(/\/+$/, "")}/${command}`);
+    const seen = new Set<string>();
+    const candidates: string[] = [];
+    for (const rawEntry of (env.PATH ?? "").split(":")) {
+      const normalized = rawEntry.trim().replace(/\/+$/, "");
+      if (!normalized || seen.has(normalized)) {
+        continue;
+      }
+      seen.add(normalized);
+      candidates.push(`${normalized}/${command}`);
+    }
+    return candidates;
   }
 
   return buildWindowsCommandCandidates(

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -79,6 +79,38 @@ test("trashWorkspaceEntry rejects empty relative path before shell", async () =>
 
   try {
     await assert.rejects(() => trashWorkspaceEntry(workspaceRoot, ""), /Invalid path|无效路径/u);
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("create, rename, and move reject symlink targets and symlinked ancestors", async () => {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-ws-symlink-ops-"));
+  await mkdir(path.join(workspaceRoot, "dir"), { recursive: true });
+  await writeFile(path.join(workspaceRoot, "real.txt"), "ok", "utf8");
+  await symlink(
+    path.join(workspaceRoot, "missing-target"),
+    path.join(workspaceRoot, "broken-link"),
+  );
+  await symlink(path.join(workspaceRoot, "dir"), path.join(workspaceRoot, "dir-link"));
+
+  try {
+    await assert.rejects(
+      () => createWorkspaceEntry(workspaceRoot, "", "broken-link", "file"),
+      /symbolic link|符号链接/u,
+    );
+    await assert.rejects(
+      () => createWorkspaceEntry(workspaceRoot, "dir-link", "child.txt", "file"),
+      /symbolic link|符号链接/u,
+    );
+    await assert.rejects(
+      () => renameWorkspaceEntry(workspaceRoot, "real.txt", "broken-link"),
+      /symbolic link|符号链接/u,
+    );
+    await assert.rejects(
+      () => moveWorkspaceEntry(workspaceRoot, "real.txt", "dir-link"),
+      /symbolic link|符号链接/u,
+    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

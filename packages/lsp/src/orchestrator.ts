@@ -17,6 +17,7 @@ import {
   routeLspProviderForPath,
   type LspProviderId,
 } from "./providers.js";
+import { clearLspCommandResolutionCache } from "./resolve-server.js";
 
 export interface LspOrchestratorUserConfig {
   enabled: boolean;
@@ -96,6 +97,7 @@ export class LspOrchestrator {
 
   resetProbe(): void {
     this.probed = false;
+    clearLspCommandResolutionCache();
     for (const session of this.sessions.values()) {
       session.resetProbe();
     }
@@ -168,11 +170,10 @@ export class LspOrchestrator {
   }
 
   async dispose(): Promise<void> {
-    for (const session of this.sessions.values()) {
-      await session.dispose();
-    }
+    const sessions = Array.from(this.sessions.values());
     this.sessions.clear();
     this.probed = false;
+    await Promise.all(sessions.map((session) => session.dispose()));
   }
 
   registerProviderSession(providerId: LspProviderId, session: LspProviderSession): void {

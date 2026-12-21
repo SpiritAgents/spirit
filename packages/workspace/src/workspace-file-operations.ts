@@ -3,7 +3,7 @@ import path from "node:path";
 
 import i18n from "@spiritagent/i18n/host";
 import { requireWorkspaceSystemOperations } from "./platform.js";
-import { resolveWorkspaceRelativePath } from "./workspace-files.js";
+import { resolveCanonicalWorkspaceRoot, resolveWorkspaceRelativePath } from "./workspace-files.js";
 
 export function validateEntryName(name: string): void {
   const trimmed = name.trim();
@@ -38,30 +38,29 @@ export function isDescendantOrSelf(ancestorRel: string, candidateRel: string): b
   return candidate.startsWith(`${ancestor}/`);
 }
 
-async function assertTargetDoesNotExist(
-  workspaceRoot: string,
-  relativePath: string,
-): Promise<void> {
-  const absPath = await resolveWorkspaceRelativePath(workspaceRoot, relativePath);
+async function assertResolvedChildDoesNotExist(absPath: string): Promise<void> {
+  let entry;
   try {
-    await stat(absPath);
-    throw new Error(i18n.t("error.fileAlreadyExists"));
-  } catch (error) {
-    if (error instanceof Error && error.message === i18n.t("error.fileAlreadyExists")) {
-      throw error;
-    }
+    entry = await lstat(absPath);
+  } catch {
+    return;
   }
+  if (entry.isSymbolicLink()) {
+    throw new Error(i18n.t("error.pathContainsSymlink"));
+  }
+  throw new Error(i18n.t("error.fileAlreadyExists"));
 }
 
-async function assertParentDirectoryExists(
+async function resolveExistingParentDirectory(
   workspaceRoot: string,
   parentDirectoryRel: string,
-): Promise<void> {
+): Promise<string> {
   const parentAbs = await resolveWorkspaceRelativePath(workspaceRoot, parentDirectoryRel);
   const parentStat = await stat(parentAbs);
   if (!parentStat.isDirectory()) {
     throw new Error(i18n.t("error.notADirectory"));
   }
+  return parentAbs;
 }
 
 export type WorkspaceEntryKind = "file" | "dir";
@@ -77,10 +76,10 @@ export async function createWorkspaceEntry(
   const trimmedName = name.trim();
   const newRel = joinWorkspaceRelativePath(parentRel, trimmedName);
 
-  await assertParentDirectoryExists(workspaceRoot, parentRel);
-  await assertTargetDoesNotExist(workspaceRoot, newRel);
+  const parentAbs = await resolveExistingParentDirectory(workspaceRoot, parentRel);
+  const absPath = path.join(parentAbs, trimmedName);
+  await assertResolvedChildDoesNotExist(absPath);
 
-  const absPath = await resolveWorkspaceRelativePath(workspaceRoot, newRel);
   if (kind === "dir") {
     await mkdir(absPath);
   } else {
@@ -108,24 +107,27 @@ export async function renameWorkspaceEntry(
   }
 
   const absPath = await resolveWorkspaceRelativePath(workspaceRoot, sourceRel);
-  const newAbs = await resolveWorkspaceRelativePath(workspaceRoot, newRel);
+  const newAbs = path.join(path.dirname(absPath), trimmedName);
 
   if (newRel.toLowerCase() === sourceRel.toLowerCase()) {
     // Case-only rename: on a case-insensitive filesystem stat(newAbs) hits the
     // source file itself and must not count as "target exists"; use the inode to tell
     // whether it is truly another file (case-sensitive filesystems may hold both case variants).
-    const sourceStat = await stat(absPath, { bigint: true });
-    let targetStat;
-    try {
-      targetStat = await stat(newAbs, { bigint: true });
-    } catch {
-      targetStat = undefined;
+    const [sourceStat, targetLstat] = await Promise.all([
+      stat(absPath, { bigint: true }),
+      lstat(newAbs, { bigint: true }).catch(() => undefined),
+    ]);
+    if (targetLstat?.isSymbolicLink()) {
+      throw new Error(i18n.t("error.pathContainsSymlink"));
     }
-    if (targetStat && !(targetStat.ino === sourceStat.ino && targetStat.dev === sourceStat.dev)) {
+    if (
+      targetLstat &&
+      !(targetLstat.ino === sourceStat.ino && targetLstat.dev === sourceStat.dev)
+    ) {
       throw new Error(i18n.t("error.fileAlreadyExists"));
     }
   } else {
-    await assertTargetDoesNotExist(workspaceRoot, newRel);
+    await assertResolvedChildDoesNotExist(newAbs);
   }
 
   await rename(absPath, newAbs);
@@ -147,11 +149,7 @@ export async function moveWorkspaceEntry(
     throw new Error(i18n.t("error.moveIntoSelf"));
   }
 
-  const targetAbs = await resolveWorkspaceRelativePath(workspaceRoot, targetDir);
-  const targetStat = await stat(targetAbs);
-  if (!targetStat.isDirectory()) {
-    throw new Error(i18n.t("error.notADirectory"));
-  }
+  const targetAbs = await resolveExistingParentDirectory(workspaceRoot, targetDir);
 
   const basename = path.posix.basename(sourceRel);
   const newRel = joinWorkspaceRelativePath(targetDir, basename);
@@ -159,10 +157,11 @@ export async function moveWorkspaceEntry(
     return { relativePath: sourceRel };
   }
 
-  await assertTargetDoesNotExist(workspaceRoot, newRel);
-
-  const absPath = await resolveWorkspaceRelativePath(workspaceRoot, sourceRel);
-  const newAbs = await resolveWorkspaceRelativePath(workspaceRoot, newRel);
+  const newAbs = path.join(targetAbs, basename);
+  const [, absPath] = await Promise.all([
+    assertResolvedChildDoesNotExist(newAbs),
+    resolveWorkspaceRelativePath(workspaceRoot, sourceRel),
+  ]);
   await rename(absPath, newAbs);
   return { relativePath: newRel };
 }
@@ -251,14 +250,15 @@ export async function openAbsolutePathInDefaultApp(
     throw new Error(i18n.t("error.invalidPath"));
   }
 
-  const root = path.resolve(workspaceRoot);
-  const canonicalRoot = await realpath(root);
   const resolved = path.resolve(trimmed);
-  const entry = await stat(resolved);
+  const [canonicalRoot, entry, canonicalTarget] = await Promise.all([
+    resolveCanonicalWorkspaceRoot(workspaceRoot),
+    stat(resolved),
+    realpath(resolved),
+  ]);
   if (!entry.isFile()) {
     throw new Error(i18n.t("error.invalidPath"));
   }
-  const canonicalTarget = await realpath(resolved);
   const rel = path.relative(canonicalRoot, canonicalTarget);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(i18n.t("error.pathOutsideWorkspace"));
