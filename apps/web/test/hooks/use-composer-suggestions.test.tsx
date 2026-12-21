@@ -9,7 +9,11 @@ import { expect, test, vi } from "vitest";
 import { useComposerSuggestions } from "@/hooks/composer/use-composer-suggestions";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
-import type { ComposerRichInputHandle, RichSegment } from "@spiritagent/ui/composer";
+import {
+  handleSuggestionKeyDown,
+  type ComposerRichInputHandle,
+  type RichSegment,
+} from "@spiritagent/ui/composer";
 
 function makeRuntimeStub(overrides: Partial<DesktopRuntime> = {}): DesktopRuntime {
   return {
@@ -111,32 +115,32 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     result.current.setComposerCursorCodeUnits(3);
   });
 
-  expect(result.current.slashSuggestions.length).toBeGreaterThan(0);
+  expect(result.current.suggestionMenu?.items.length).toBeGreaterThan(0);
 
   const composingEnter = makeKeyEvent("Enter", { isComposing: true });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(composingEnter.event);
+    handleSuggestionKeyDown(composingEnter.event, result.current.suggestionMenu);
   });
   expect(composingEnter.preventDefault).not.toHaveBeenCalled();
   expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
 
   const keyCode229Enter = makeKeyEvent("Enter", { keyCode: 229 });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(keyCode229Enter.event);
+    handleSuggestionKeyDown(keyCode229Enter.event, result.current.suggestionMenu);
   });
   expect(keyCode229Enter.preventDefault).not.toHaveBeenCalled();
   expect(handle.removeSkillSlashQuery).not.toHaveBeenCalled();
 
   const composingEscape = makeKeyEvent("Escape", { isComposing: true });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(composingEscape.event);
+    handleSuggestionKeyDown(composingEscape.event, result.current.suggestionMenu);
   });
   expect(composingEscape.preventDefault).not.toHaveBeenCalled();
-  expect(result.current.slashQuery).toBeDefined();
+  expect(result.current.suggestionMenu).toBeDefined();
 
   const committedEnter = makeKeyEvent("Enter");
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(committedEnter.event);
+    handleSuggestionKeyDown(committedEnter.event, result.current.suggestionMenu);
   });
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
   await Promise.resolve();
@@ -177,39 +181,39 @@ test("mention (@) autocomplete ignores Enter and navigation keys during IME comp
   });
 
   await waitFor(() => {
-    expect(result.current.atReferenceMenuItems.length).toBeGreaterThan(0);
+    expect(result.current.suggestionMenu!.items.length).toBeGreaterThan(0);
   });
 
   const composingEnter = makeKeyEvent("Enter", { isComposing: true });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(composingEnter.event);
+    handleSuggestionKeyDown(composingEnter.event, result.current.suggestionMenu);
   });
   expect(composingEnter.preventDefault).not.toHaveBeenCalled();
   expect(handle.insertWorkspaceFileReference).not.toHaveBeenCalled();
 
   const keyCode229Enter = makeKeyEvent("Enter", { nativeKeyCode: 229 });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(keyCode229Enter.event);
+    handleSuggestionKeyDown(keyCode229Enter.event, result.current.suggestionMenu);
   });
   expect(keyCode229Enter.preventDefault).not.toHaveBeenCalled();
   expect(handle.insertWorkspaceFileReference).not.toHaveBeenCalled();
 
   const composingTab = makeKeyEvent("Tab", { isComposing: true });
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(composingTab.event);
+    handleSuggestionKeyDown(composingTab.event, result.current.suggestionMenu);
   });
   expect(composingTab.preventDefault).not.toHaveBeenCalled();
   expect(handle.insertWorkspaceFileReference).not.toHaveBeenCalled();
 
   const committedEnter = makeKeyEvent("Enter");
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(committedEnter.event);
+    handleSuggestionKeyDown(committedEnter.event, result.current.suggestionMenu);
   });
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
   expect(handle.insertWorkspaceFileReference).toHaveBeenCalledOnce();
 });
 
-test("returns constant empty slashSuggestions when closed and derives selection without render-time setState cascades", async () => {
+test("derives selection without extra renders during streaming and typing", async () => {
   const runtime = makeRuntimeStub({
     getWorkspaceFileReferenceIndex: vi.fn(async () => ({
       ready: true,
@@ -274,9 +278,7 @@ test("returns constant empty slashSuggestions when closed and derives selection 
     await Promise.resolve();
   });
 
-  // Streaming deltas while !slashQuery must return the exact same empty slashSuggestions reference.
-  const emptySlashRef = result.current.slashSuggestions;
-  expect(emptySlashRef).toEqual([]);
+  renders = 0;
   for (let i = 0; i < 5; i += 1) {
     rerender({
       text: "",
@@ -289,8 +291,8 @@ test("returns constant empty slashSuggestions when closed and derives selection 
         },
       }),
     });
-    expect(result.current.slashSuggestions).toBe(emptySlashRef);
   }
+  expect(renders).toBe(5);
 
   // Typing "@src/app" one step at a time should execute exactly 1 render per step (no render-time setState cascade).
   const steps = ["@", "@s", "@sr", "@src", "@src/", "@src/a", "@src/ap", "@src/app"];
@@ -303,20 +305,20 @@ test("returns constant empty slashSuggestions when closed and derives selection 
     });
   }
   expect(renders).toBe(steps.length);
-  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(0);
 
   // ArrowDown advances selection and typing another character resets effective selection to 0 cleanly.
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowDown").event);
+    handleSuggestionKeyDown(makeKeyEvent("ArrowDown").event, result.current.suggestionMenu);
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(1);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(1);
 
   const nextSegments: RichSegment[] = [{ kind: "text", value: "@src/app." }];
   act(() => {
     result.current.setComposerCursorCodeUnits(9);
     rerender({ text: "@src/app.", segments: nextSegments, snapshot: baseSnapshot });
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(0);
 
   // When the stored index becomes out of bounds (e.g., list shrinks or reset to -1),
   // ArrowUp/ArrowDown immediately move from the clamped effective index (0) without getting stuck.
@@ -326,22 +328,22 @@ test("returns constant empty slashSuggestions when closed and derives selection 
     rerender({ text: "@src/", segments: atSegments, snapshot: baseSnapshot });
   });
   act(() => {
-    result.current.setFileReferenceSelectedIndex(99);
+    result.current.suggestionMenu!.onSelectedIndexChange(99);
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(0);
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowUp").event);
+    handleSuggestionKeyDown(makeKeyEvent("ArrowUp").event, result.current.suggestionMenu);
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(
-    result.current.atReferenceMenuItems.length - 1,
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(
+    result.current.suggestionMenu!.items.length - 1,
   );
 
   act(() => {
-    result.current.setFileReferenceSelectedIndex(-1);
+    result.current.suggestionMenu!.onSelectedIndexChange(-1);
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(0);
   act(() => {
-    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowDown").event);
+    handleSuggestionKeyDown(makeKeyEvent("ArrowDown").event, result.current.suggestionMenu);
   });
-  expect(result.current.fileReferenceSelectedIndex).toBe(1);
+  expect(result.current.suggestionMenu?.selectedIndex).toBe(1);
 });

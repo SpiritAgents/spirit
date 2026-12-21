@@ -16,11 +16,12 @@ import {
 } from "@spiritagent/api/workspace-file-reference-query";
 import {
   buildSkillSlashSuggestions,
-  atReferenceNeedle,
+  handleSuggestionKeyDown,
   buildAtReferenceMenuItems,
   currentWorkspaceFileReferenceQueryFromSegments,
   type AtReferenceMenuItem,
   type AtReferenceMenuView,
+  type ComposerSuggestionMenuState,
   COMPACT_SLASH_ALIAS,
   currentSkillSlashQueryAtCursor,
   emptySegments,
@@ -693,145 +694,6 @@ export function useComposerSuggestions({
     insertComposerText("/");
   }, [insertComposerText]);
 
-  const handleComposerSuggestionKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-      if (
-        event.nativeEvent.isComposing ||
-        event.keyCode === 229 ||
-        event.nativeEvent.keyCode === 229
-      ) {
-        return;
-      }
-
-      if (slashQuery) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setDismissedSlashQueryKey(skillSlashQueryKey(slashQuery));
-          setSlashSelectedIndex(-1);
-          return;
-        }
-
-        if (slashSuggestions.length > 0) {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setSlashSelectedIndex((current) =>
-              current < 0 ? 0 : (current + 1) % slashSuggestions.length,
-            );
-            return;
-          }
-
-          if (event.key === "ArrowUp") {
-            event.preventDefault();
-            setSlashSelectedIndex((current) =>
-              current <= 0 ? slashSuggestions.length - 1 : current - 1,
-            );
-            return;
-          }
-
-          if (event.key === "Tab" && !event.shiftKey) {
-            event.preventDefault();
-            const selected = slashSuggestions[slashSelectedIndex] ?? slashSuggestions[0];
-            if (selected) {
-              applySlashSuggestionItem(selected);
-            }
-            return;
-          }
-
-          if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-            event.preventDefault();
-            const selected = slashSuggestions[slashSelectedIndex] ?? slashSuggestions[0];
-            if (selected) {
-              applySlashSuggestionItem(selected);
-            }
-            return;
-          }
-        }
-      }
-
-      const atReferenceActive = Boolean(fileReferenceSuggestionQuery);
-      if (!atReferenceActive) {
-        return;
-      }
-
-      const rawQuery = fileReferenceSuggestionQuery?.raw ?? "";
-      const needle = atReferenceNeedle(rawQuery);
-      const menuItems = atReferenceMenuItems;
-
-      if (fileReferenceMenuView === "sessions") {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          backAtReferenceMenu();
-          return;
-        }
-        if (event.key === "Backspace" && needle.length === 0) {
-          event.preventDefault();
-          backAtReferenceMenu();
-          return;
-        }
-      }
-
-      if (menuItems.length > 0) {
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          setFileReferenceSelectedIndex((current) =>
-            current < 0 ? 0 : (current + 1) % menuItems.length,
-          );
-          return;
-        }
-
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          setFileReferenceSelectedIndex((current) =>
-            current <= 0 ? menuItems.length - 1 : current - 1,
-          );
-          return;
-        }
-
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setDismissedFileReferenceKey(fileReferenceQueryKey);
-          setFileReferenceSelectedIndex(-1);
-          setFileReferenceMenuView("root");
-          return;
-        }
-
-        if (event.key === "Tab" && !event.shiftKey) {
-          event.preventDefault();
-          applyAtReferenceMenuItem(menuItems[fileReferenceSelectedIndex] ?? menuItems[0]);
-          return;
-        }
-
-        if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-          event.preventDefault();
-          applyAtReferenceMenuItem(menuItems[fileReferenceSelectedIndex] ?? menuItems[0]);
-        }
-        return;
-      }
-
-      if (fileReferenceMenuView === "root" && event.key === "Escape") {
-        event.preventDefault();
-        setDismissedFileReferenceKey(fileReferenceQueryKey);
-        setFileReferenceSelectedIndex(-1);
-        setFileReferenceMenuView("root");
-      }
-    },
-    [
-      applyAtReferenceMenuItem,
-      applySlashSuggestionItem,
-      atReferenceMenuItems,
-      backAtReferenceMenu,
-      fileReferenceMenuView,
-      fileReferenceQueryKey,
-      fileReferenceSelectedIndex,
-      fileReferenceSuggestionQuery,
-      setFileReferenceSelectedIndex,
-      setSlashSelectedIndex,
-      slashQuery,
-      slashSelectedIndex,
-      slashSuggestions,
-    ],
-  );
-
   const dismissFileReferenceSuggestions = useCallback(() => {
     setDismissedFileReferenceKey(fileReferenceQueryKey);
     setFileReferenceSelectedIndex(-1);
@@ -847,7 +709,57 @@ export function useComposerSuggestions({
     setSlashSelectedIndex(-1);
   }, [setSlashSelectedIndex, slashQuery]);
 
+  const suggestionMenu = useMemo<ComposerSuggestionMenuState | undefined>(() => {
+    if (slashQuery) {
+      return {
+        query: slashQuery.raw,
+        items: slashSuggestions,
+        selectedIndex: slashSelectedIndex,
+        onSelectedIndexChange: setSlashSelectedIndex,
+        onSelect: (index) => {
+          const suggestion = slashSuggestions[index];
+          if (suggestion) applySlashSuggestionItem(suggestion);
+        },
+        onDismiss: dismissSlashSuggestions,
+      };
+    }
+    if (activeFileReferenceQuery) {
+      return {
+        query: activeFileReferenceQuery.raw,
+        items: atReferenceMenuItems,
+        selectedIndex: fileReferenceSelectedIndex,
+        onSelectedIndexChange: setFileReferenceSelectedIndex,
+        onSelect: (index) => applyAtReferenceMenuItem(atReferenceMenuItems[index]),
+        onBack: fileReferenceMenuView === "sessions" ? backAtReferenceMenu : undefined,
+        onDismiss: dismissFileReferenceSuggestions,
+      };
+    }
+    return undefined;
+  }, [
+    activeFileReferenceQuery,
+    applyAtReferenceMenuItem,
+    applySlashSuggestionItem,
+    atReferenceMenuItems,
+    backAtReferenceMenu,
+    dismissFileReferenceSuggestions,
+    dismissSlashSuggestions,
+    fileReferenceMenuView,
+    fileReferenceSelectedIndex,
+    setFileReferenceSelectedIndex,
+    setSlashSelectedIndex,
+    slashQuery,
+    slashSelectedIndex,
+    slashSuggestions,
+  ]);
+
+  const handleComposerSuggestionKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLTextAreaElement>) =>
+      handleSuggestionKeyDown(event, suggestionMenu),
+    [suggestionMenu],
+  );
+
   return {
+    suggestionMenu,
     composerCursorCodeUnits,
     setComposerCursorCodeUnits,
     slashSelectedIndex,
