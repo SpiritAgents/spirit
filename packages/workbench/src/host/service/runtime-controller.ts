@@ -34,8 +34,8 @@ import { buildDesktopLspSnapshot, defaultDesktopLspSnapshot } from "@spiritagent
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { resolveEffectivePaneActiveModel } from "@spiritagent/sessions/host/active-model-sync";
 import {
+  hydratedTimelineSnapshotToMessages,
   hydrateTimelineSnapshotFromPersistence,
-  timelinePersistedSnapshotToMessages,
   validateTimelineSnapshot,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/chat-schema";
@@ -491,10 +491,13 @@ export class RuntimeController {
   ): void {
     if (restoredPresentation.timeline) {
       validateTimelineSnapshot(restoredPresentation.timeline);
-      bundle.messages = timelinePersistedSnapshotToMessages(restoredPresentation.timeline);
+      const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(
+        restoredPresentation.timeline,
+      );
+      bundle.messages = hydratedTimelineSnapshotToMessages(hydratedTimeline);
       bundle.messageTimeline = this.createMessageTimelineFromMessages(
         bundle.messages,
-        hydrateTimelineSnapshotFromPersistence(restoredPresentation.timeline),
+        hydratedTimeline,
       );
       bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
       this.bundleOrchestrations.delete(bundle);
@@ -1200,10 +1203,11 @@ export class RuntimeController {
 
   applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void {
     const timeline = result.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
-    bundle.messages = timelinePersistedSnapshotToMessages(timeline);
+    const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(timeline);
+    bundle.messages = hydratedTimelineSnapshotToMessages(hydratedTimeline);
     bundle.messageTimeline = this.createMessageTimelineFromMessages(
       bundle.messages,
-      hydrateTimelineSnapshotFromPersistence(timeline),
+      hydratedTimeline,
     );
     bundle.archiveHistory = cloneArchiveHistory(result.archive.llmHistory);
     bundle.archiveSubagentSessions = cloneArchiveSubagentSessions(

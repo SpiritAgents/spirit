@@ -248,22 +248,29 @@ function providerStateToAux(providerState: unknown): MessageAuxSnapshot | undefi
   };
 }
 
-function formatToolHeadline(toolName: string, argsJson: string): string {
+function formatToolHeadline(toolName: string, argsJson: string, request?: unknown): string {
+  const fromRecord = (record: Record<string, unknown>): string | undefined => {
+    const command = readNonEmptyString(record["command"]);
+    if (command) {
+      return command;
+    }
+    const filePath = readNonEmptyString(record["path"]) ?? readNonEmptyString(record["filePath"]);
+    if (filePath) {
+      return filePath;
+    }
+    const query = readNonEmptyString(record["query"]) ?? readNonEmptyString(record["pattern"]);
+    if (query) {
+      return query;
+    }
+    return undefined;
+  };
+  if (request !== undefined) {
+    return (isRecord(request) ? fromRecord(request) : undefined) ?? toolName;
+  }
   try {
     const parsed = JSON.parse(argsJson) as unknown;
     if (isRecord(parsed)) {
-      const command = readNonEmptyString(parsed["command"]);
-      if (command) {
-        return command;
-      }
-      const filePath = readNonEmptyString(parsed["path"]) ?? readNonEmptyString(parsed["filePath"]);
-      if (filePath) {
-        return filePath;
-      }
-      const query = readNonEmptyString(parsed["query"]) ?? readNonEmptyString(parsed["pattern"]);
-      if (query) {
-        return query;
-      }
+      return fromRecord(parsed) ?? toolName;
     }
   } catch {
     // Non-JSON or truncated streaming arguments fall back to tool name.
@@ -299,7 +306,7 @@ function buildToolSnapshotFromCall(input: {
     toolName: input.toolName,
     ...(input.toolCardHeadlines ? { toolCardHeadlines: input.toolCardHeadlines } : {}),
     phase: preview ? "preview" : failed ? "failed" : "succeeded",
-    headline: formatToolHeadline(input.toolName, input.argumentsJson),
+    headline: formatToolHeadline(input.toolName, input.argumentsJson, input.request),
     detailLines: [],
     ...(argsExcerpt ? { argsExcerpt } : {}),
     ...(outputExcerpt ? { outputExcerpt } : {}),
@@ -575,6 +582,13 @@ function replayPresentationEntries(
     return baseMessages;
   }
   const messages = baseMessages.map((msg) => ({ ...msg }));
+  const toolIndexByCallId = new Map<string, number>();
+  for (let i = 0; i < messages.length; i += 1) {
+    const callId = messages[i]?.tool?.toolCallId;
+    if (callId && !toolIndexByCallId.has(callId)) {
+      toolIndexByCallId.set(callId, i);
+    }
+  }
   let nextId = messages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
   let activeAssistantIndex: number | undefined;
 
@@ -595,8 +609,8 @@ function replayPresentationEntries(
 
   const upsertTool = (tool: ToolBlockSnapshot): void => {
     if (tool.toolCallId) {
-      const existing = messages.findIndex((msg) => msg.tool?.toolCallId === tool.toolCallId);
-      if (existing >= 0) {
+      const existing = toolIndexByCallId.get(tool.toolCallId);
+      if (existing !== undefined) {
         const previousParentId = messages[existing]!.tool?.parentToolCallId;
         const mergedTool: ToolBlockSnapshot =
           !tool.parentToolCallId && previousParentId
@@ -610,6 +624,7 @@ function replayPresentationEntries(
         return;
       }
     }
+    const idx = messages.length;
     messages.push({
       id: nextId++,
       role: "assistant",
@@ -617,6 +632,9 @@ function replayPresentationEntries(
       tool,
       pending: false,
     });
+    if (tool.toolCallId) {
+      toolIndexByCallId.set(tool.toolCallId, idx);
+    }
   };
 
   for (const rawEntry of entries) {
@@ -656,19 +674,13 @@ function replayPresentationEntries(
       case "assistant-chunk": {
         const text = readString(event["text"]) ?? "";
         const idx = ensureActiveAssistant();
-        messages[idx] = {
-          ...messages[idx]!,
-          content: `${messages[idx]!.content}${text}`,
-        };
+        messages[idx]!.content += text;
         break;
       }
       case "replace-pending-assistant": {
         const text = readString(event["text"]) ?? "";
         const idx = ensureActiveAssistant();
-        messages[idx] = {
-          ...messages[idx]!,
-          content: text,
-        };
+        messages[idx]!.content = text;
         break;
       }
       case "update-pending-assistant-thinking":
@@ -701,10 +713,10 @@ function replayPresentationEntries(
       case "remove-pending-assistant": {
         if (activeAssistantIndex !== undefined) {
           const current = messages[activeAssistantIndex];
-          if (current && !current.aux && !current.tool) {
-            messages.splice(activeAssistantIndex, 1);
-          } else if (current) {
-            messages[activeAssistantIndex] = { ...current, content: "" };
+          if (current) {
+            // Clearing content lets the trailing filter drop empty assistant messages without
+            // shifting indices tracked by toolIndexByCallId.
+            current.content = "";
           }
           activeAssistantIndex = undefined;
         }

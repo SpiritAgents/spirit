@@ -446,4 +446,53 @@ describe("timeline-projection", () => {
     expect(projected[1]?.tool?.phase).toBe("failed");
     expect(projected[1]?.tool?.suppressExpand).toBeUndefined();
   });
+
+  it("keeps toolCallId index accurate when remove-pending-assistant interleaves with tool updates", () => {
+    const projected = projectConversationMessagesFromSession({
+      timeline: [],
+      presentationEntries: [
+        { kind: "user", text: "Check files", sequence: 1, startsConversation: true },
+        { kind: "runtime", sequence: 2, event: { kind: "begin-assistant-response" } },
+        { kind: "runtime", sequence: 3, event: { kind: "assistant-chunk", text: "Draft" } },
+        {
+          kind: "runtime",
+          sequence: 4,
+          event: {
+            kind: "tool-call-started",
+            toolCallId: "tc-1",
+            parentToolCallId: "parent-1",
+            toolName: "read_file",
+            request: { path: "src/a.ts" },
+          },
+        },
+        { kind: "runtime", sequence: 5, event: { kind: "remove-pending-assistant" } },
+        {
+          kind: "runtime",
+          sequence: 6,
+          event: {
+            kind: "tool-execution-finished",
+            execution: {
+              toolCallId: "tc-1",
+              toolName: "read_file",
+              request: { path: "src/a.ts" },
+              output: "contents",
+              failed: false,
+            },
+          },
+        },
+        { kind: "runtime", sequence: 7, event: { kind: "begin-assistant-response" } },
+        { kind: "runtime", sequence: 8, event: { kind: "assistant-chunk", text: "Final " } },
+        { kind: "runtime", sequence: 9, event: { kind: "assistant-chunk", text: "answer" } },
+      ],
+    });
+
+    expect(projected).toHaveLength(3);
+    expect(projected[0]?.content).toBe("Check files");
+    expect(projected[1]?.tool?.toolCallId).toBe("tc-1");
+    expect(projected[1]?.tool?.parentToolCallId).toBe("parent-1");
+    expect(projected[1]?.tool?.headline).toBe("src/a.ts");
+    expect(projected[1]?.tool?.phase).toBe("succeeded");
+    expect(projected[1]?.tool?.outputExcerpt).toBe("contents");
+    expect(projected[2]?.content).toBe("Final answer");
+  });
 });
