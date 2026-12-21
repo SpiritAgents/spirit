@@ -10,11 +10,31 @@ import {
   resolveLocalizedToolCardHeadline,
   type LocalizedToolCardHeadlines,
 } from "@spiritagent/provider/tool-card";
-import {
-  mapToolNameToKind,
-  buildToolCallTitle,
-  extractToolCallLocations,
-} from "./tool-call-mapper.js";
+import { mapToolNameToKind, buildToolCallTitle, describeToolCall } from "./tool-call-mapper.js";
+
+const MAX_TRACKED_TOOL_CALLS = 512;
+const MAX_TERMINAL_TASKS = 256;
+
+export interface ToolPreviewSnapshot {
+  toolName: string;
+  argumentsJson: string;
+  kind: schema.ToolKind;
+  title: string;
+  locationPath: string | undefined;
+}
+
+export interface TaskUpdateSnapshot {
+  title: string;
+  kind: schema.ToolKind;
+  status: "in_progress" | "completed" | "failed";
+  rawStatus: BackgroundTaskRecord["status"];
+  outputPath: string;
+  elapsedSeconds: number;
+  parentTaskId: string | undefined;
+  exitCode: number | undefined;
+  error: string | undefined;
+  notice: string | undefined;
+}
 
 export interface EventMapperState {
   sentThinkingLength: number;
@@ -24,6 +44,12 @@ export interface EventMapperState {
   startedToolCalls: Set<string>;
   tasks: Set<string>;
   outputs: Map<string, string>;
+  /** Last emitted preview signature per toolCallId for deduplicating unchanged previews */
+  lastToolPreviews: Map<string, ToolPreviewSnapshot>;
+  /** Last emitted task snapshot per taskId for deduplicating unchanged task updates */
+  lastTaskSnapshots: Map<string, TaskUpdateSnapshot>;
+  /** Terminal background tasks awaiting a final notification (bounded FIFO eviction) */
+  terminalTasks: Set<string>;
 }
 
 export function createEventMapperState(): EventMapperState {
@@ -33,13 +59,50 @@ export function createEventMapperState(): EventMapperState {
     startedToolCalls: new Set(),
     tasks: new Set(),
     outputs: new Map(),
+    lastToolPreviews: new Map(),
+    lastTaskSnapshots: new Map(),
+    terminalTasks: new Set(),
   };
 }
 
-function forgetToolCall(state: EventMapperState, toolCallId: string): void {
+export function forgetToolCall(state: EventMapperState, toolCallId: string): void {
   state.announcedToolCalls.delete(toolCallId);
   state.startedToolCalls.delete(toolCallId);
   state.outputs.delete(toolCallId);
+  state.lastToolPreviews.delete(toolCallId);
+}
+
+function trackAnnouncedToolCall(state: EventMapperState, toolCallId: string): void {
+  if (state.announcedToolCalls.has(toolCallId)) {
+    return;
+  }
+  if (state.announcedToolCalls.size >= MAX_TRACKED_TOOL_CALLS) {
+    const oldest = state.announcedToolCalls.values().next().value;
+    if (oldest !== undefined) {
+      forgetToolCall(state, oldest);
+    }
+  }
+  state.announcedToolCalls.add(toolCallId);
+}
+
+function forgetTask(state: EventMapperState, taskId: string): void {
+  state.tasks.delete(taskId);
+  state.outputs.delete(taskId);
+  state.lastTaskSnapshots.delete(taskId);
+  state.terminalTasks.delete(taskId);
+}
+
+function trackTerminalTask(state: EventMapperState, taskId: string): void {
+  if (state.terminalTasks.has(taskId)) {
+    return;
+  }
+  if (state.terminalTasks.size >= MAX_TERMINAL_TASKS) {
+    const oldest = state.terminalTasks.values().next().value;
+    if (oldest !== undefined) {
+      forgetTask(state, oldest);
+    }
+  }
+  state.terminalTasks.add(taskId);
 }
 
 /**
@@ -102,10 +165,37 @@ export function mapRuntimeEventToUpdate(
     case "streaming-tool-preview": {
       forgetReusedToolCall(state, event.toolCallId);
       const alreadyAnnounced = state.announcedToolCalls.has(event.toolCallId);
-      state.announcedToolCalls.add(event.toolCallId);
+      const previous = state.lastToolPreviews.get(event.toolCallId);
+      if (
+        alreadyAnnounced &&
+        previous &&
+        previous.toolName === event.toolName &&
+        previous.argumentsJson === event.argumentsJson
+      ) {
+        return undefined;
+      }
       const kind = mapToolNameToKind(event.toolName);
-      const title = buildToolCallTitle(event.toolName, event.argumentsJson);
-      const locations = extractToolCallLocations(event.argumentsJson);
+      const { title, locations } = describeToolCall(event.toolName, event.argumentsJson);
+      const locationPath = locations[0]?.path;
+      if (
+        alreadyAnnounced &&
+        previous &&
+        previous.kind === kind &&
+        previous.title === title &&
+        previous.locationPath === locationPath
+      ) {
+        previous.toolName = event.toolName;
+        previous.argumentsJson = event.argumentsJson;
+        return undefined;
+      }
+      trackAnnouncedToolCall(state, event.toolCallId);
+      state.lastToolPreviews.set(event.toolCallId, {
+        toolName: event.toolName,
+        argumentsJson: event.argumentsJson,
+        kind,
+        title,
+        locationPath,
+      });
       return {
         sessionId,
         update: {
@@ -123,10 +213,9 @@ export function mapRuntimeEventToUpdate(
       forgetReusedToolCall(state, event.toolCallId);
       state.startedToolCalls.add(event.toolCallId);
       if (!state.announcedToolCalls.has(event.toolCallId)) {
-        state.announcedToolCalls.add(event.toolCallId);
+        trackAnnouncedToolCall(state, event.toolCallId);
         const kind = mapToolNameToKind(event.toolName);
-        const title = buildToolCallTitle(event.toolName, event.request);
-        const locations = extractToolCallLocations(event.request);
+        const { title, locations } = describeToolCall(event.toolName, event.request);
         return {
           sessionId,
           update: {
@@ -193,31 +282,53 @@ export function mapRuntimeEventToUpdate(
     case "background-task-output":
       return outputUpdate(sessionId, event.task.id, event.chunk, state);
 
-    case "background-task-changed":
-      return event.task.background ? taskUpdate(sessionId, event.task, state) : undefined;
-
-    case "background-task-notification": {
-      const update = taskUpdate(sessionId, event.task, state, event.content);
-      state.outputs.delete(event.task.id);
+    case "background-task-changed": {
+      if (!event.task.background) {
+        return undefined;
+      }
+      const update = taskUpdate(sessionId, event.task, state, undefined, true);
+      if (isBackgroundTaskTerminal(event.task.status)) {
+        trackTerminalTask(state, event.task.id);
+      }
       return update;
     }
 
-    case "background-task-error":
+    case "background-task-notification": {
+      const update = taskUpdate(sessionId, event.task, state, event.content, false);
+      forgetTask(state, event.task.id);
+      return update;
+    }
+
+    case "background-task-error": {
+      if (!event.taskId) {
+        return {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: event.error },
+          },
+        };
+      }
+      // `background-task-error` can be non-terminal (e.g. persist failure while running or
+      // output-preview read failure right before `background-task-notification`), so keep
+      // `event.taskId` tracked until `background-task-notification` prunes it.
+      const known = state.tasks.has(event.taskId);
+      state.tasks.add(event.taskId);
+      state.lastTaskSnapshots.delete(event.taskId);
+      if (!known) {
+        trackTerminalTask(state, event.taskId);
+      }
       return {
         sessionId,
-        update: event.taskId
-          ? {
-              sessionUpdate: state.tasks.has(event.taskId) ? "tool_call_update" : "tool_call",
-              toolCallId: event.taskId,
-              title: "Task Error",
-              status: "failed",
-              content: [{ type: "content", content: { type: "text", text: event.error } }],
-            }
-          : {
-              sessionUpdate: "agent_message_chunk",
-              content: { type: "text", text: event.error },
-            },
+        update: {
+          sessionUpdate: known ? "tool_call_update" : "tool_call",
+          toolCallId: event.taskId,
+          title: "Task Error",
+          status: "failed",
+          content: [{ type: "content", content: { type: "text", text: event.error } }],
+        },
       };
+    }
 
     case "background-tool-status":
       // Start and finish events already report this status with the tool call ID.
@@ -240,8 +351,16 @@ function outputUpdate(
   toolCallId: string,
   chunk: string,
   state: EventMapperState,
-): schema.SessionNotification {
-  const output = ((state.outputs.get(toolCallId) ?? "") + chunk).slice(-4000);
+): schema.SessionNotification | undefined {
+  if (chunk.length === 0) {
+    return undefined;
+  }
+  const previous = state.outputs.get(toolCallId);
+  const output =
+    chunk.length >= 4000 ? chunk.slice(-4000) : ((previous ?? "") + chunk).slice(-4000);
+  if (output === previous) {
+    return undefined;
+  }
   state.outputs.set(toolCallId, output);
   return {
     sessionId,
@@ -258,25 +377,60 @@ function taskUpdate(
   task: BackgroundTaskRecord,
   state: EventMapperState,
   notice?: string,
-): schema.SessionNotification {
+  deduplicate = false,
+): schema.SessionNotification | undefined {
   const known = state.tasks.has(task.id);
-  state.tasks.add(task.id);
   const status = isBackgroundTaskTerminal(task.status)
     ? task.status === "completed"
       ? "completed"
       : "failed"
     : "in_progress";
+  const title = buildToolCallTitle(task.kind, task.argumentsJson);
+  const kind = mapToolNameToKind(task.kind);
+  const elapsedSeconds = task.elapsedMs / 1000;
+  const snapshot: TaskUpdateSnapshot = {
+    title,
+    kind,
+    status,
+    rawStatus: task.status,
+    outputPath: task.outputPath,
+    elapsedSeconds,
+    parentTaskId: task.parentTaskId,
+    exitCode: task.exitCode,
+    error: task.error,
+    notice,
+  };
+  if (deduplicate && known) {
+    const prev = state.lastTaskSnapshots.get(task.id);
+    if (
+      prev &&
+      prev.title === snapshot.title &&
+      prev.kind === snapshot.kind &&
+      prev.status === snapshot.status &&
+      prev.rawStatus === snapshot.rawStatus &&
+      prev.outputPath === snapshot.outputPath &&
+      prev.elapsedSeconds === snapshot.elapsedSeconds &&
+      prev.parentTaskId === snapshot.parentTaskId &&
+      prev.exitCode === snapshot.exitCode &&
+      prev.error === snapshot.error &&
+      prev.notice === snapshot.notice
+    ) {
+      return undefined;
+    }
+  }
+  state.tasks.add(task.id);
+  state.lastTaskSnapshots.set(task.id, snapshot);
   const call: schema.ToolCall = {
     toolCallId: task.id,
-    title: buildToolCallTitle(task.kind, task.argumentsJson),
-    kind: mapToolNameToKind(task.kind),
+    title,
+    kind,
     status,
     rawOutput: {
       task_id: task.id,
       tool_call_id: task.toolCallId,
       status: task.status,
       output_path: task.outputPath,
-      elapsed_seconds: task.elapsedMs / 1000,
+      elapsed_seconds: elapsedSeconds,
       ...(task.parentTaskId ? { parent_task_id: task.parentTaskId } : {}),
       ...(task.exitCode !== undefined ? { exit_code: task.exitCode } : {}),
       ...(task.error ? { error: task.error } : {}),

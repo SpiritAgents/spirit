@@ -7,11 +7,12 @@ import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/ag
 import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
 import { TERMINAL_AUTH_METHOD_ID } from "./auth/constants.js";
-import { canCreateSessionAsync, hasResolvableCredentialsAsync } from "./auth/session-auth.js";
+import { hasResolvableCredentialsAsync } from "./auth/session-auth.js";
 import { AcpDaemonConnection } from "./daemon-client.js";
 import {
   mapRuntimeEventToUpdate,
   createEventMapperState,
+  forgetToolCall,
   type EventMapperState,
 } from "./event-mapper.js";
 import {
@@ -25,15 +26,16 @@ import { extractPromptImages } from "./prompt-images.js";
 import { SessionManager } from "./session-manager.js";
 import { mapSessionSetupError } from "./transport/map-setup-error.js";
 import type { AcpServerConfig } from "./types.js";
+import { SessionUpdateCoalescer } from "./update-coalescer.js";
 
 export class SpiritAcpAgent implements acp.Agent {
   private readonly connection: acp.AgentSideConnection;
-  private readonly config: AcpServerConfig;
   private readonly daemon: AcpDaemonConnection;
   private readonly ownsDaemon: boolean;
   private readonly sessionManager: SessionManager;
   private readonly authState: AuthState;
   private readonly mapperStates = new Map<string, EventMapperState>();
+  private readonly updateCoalescer: SessionUpdateCoalescer;
   /** Per-session prompt generation counter to prevent stale turn results */
   private readonly promptGenerations = new Map<string, number>();
   private readonly loadingSessions = new Set<string>();
@@ -45,7 +47,6 @@ export class SpiritAcpAgent implements acp.Agent {
     daemon?: AcpDaemonConnection,
   ) {
     this.connection = connection;
-    this.config = config;
     this.authState = authState;
     this.ownsDaemon = daemon === undefined;
     this.daemon =
@@ -54,7 +55,16 @@ export class SpiritAcpAgent implements acp.Agent {
         dataDir: config.spiritDataDir,
         workspaceRoot: config.workspaceRoot,
       });
-    this.sessionManager = new SessionManager(config, this.daemon);
+    this.updateCoalescer = new SessionUpdateCoalescer((update) =>
+      this.connection.sessionUpdate(update),
+    );
+    this.sessionManager = new SessionManager(config, this.daemon, {
+      onSessionDropped: (sessionId) => {
+        this.mapperStates.delete(sessionId);
+        this.promptGenerations.delete(sessionId);
+        this.updateCoalescer.deleteSession(sessionId);
+      },
+    });
   }
 
   async initialize(_params: schema.InitializeRequest): Promise<schema.InitializeResponse> {
@@ -85,7 +95,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async newSession(params: schema.NewSessionRequest): Promise<schema.NewSessionResponse> {
-    if (!(await canCreateSessionAsync(this.config, this.authState, this.daemon))) {
+    if (!this.authState.isAuthenticated()) {
       throw RequestError.authRequired(
         undefined,
         "Authentication required before creating a session",
@@ -141,7 +151,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async loadSession(params: schema.LoadSessionRequest): Promise<schema.LoadSessionResponse> {
-    if (!(await canCreateSessionAsync(this.config, this.authState, this.daemon))) {
+    if (!this.authState.isAuthenticated()) {
       throw RequestError.authRequired();
     }
     this.loadingSessions.add(params.sessionId);
@@ -154,9 +164,11 @@ export class SpiritAcpAgent implements acp.Agent {
           onTrustRequest: (sessionId, requestId, request) =>
             this.handleTrustRequest(sessionId, requestId, request),
           onTitleUpdated: (sessionId, title) => this.handleTitleUpdated(sessionId, title),
+          verifyLiveCredentials: () => hasResolvableCredentialsAsync(this.daemon),
         },
       );
 
+      await this.updateCoalescer.flush(params.sessionId);
       const mapper = createEventMapperState();
       this.mapperStates.set(params.sessionId, mapper);
       const noticeContents = new Set(
@@ -194,6 +206,7 @@ export class SpiritAcpAgent implements acp.Agent {
           const task = taskCalls.get(message.toolCallId);
           const failed =
             task && !task.background && ["failed", "stopped", "interrupted"].includes(task.status);
+          forgetToolCall(mapper, message.toolCallId);
           await this.connection.sessionUpdate({
             sessionId: params.sessionId,
             update: {
@@ -205,6 +218,11 @@ export class SpiritAcpAgent implements acp.Agent {
           });
         }
       }
+      // Clear replay-only tool call tracking so reused IDs in subsequent live turns are never
+      // suppressed by deduplication against replayed historical previews.
+      mapper.announcedToolCalls.clear();
+      mapper.startedToolCalls.clear();
+      mapper.lastToolPreviews.clear();
 
       for (const notice of loaded.backgroundTaskNotifications) {
         const update = mapRuntimeEventToUpdate(
@@ -282,6 +300,7 @@ export class SpiritAcpAgent implements acp.Agent {
 
         return { stopReason };
       } finally {
+        await this.updateCoalescer.flush(params.sessionId);
         // Image files may be read at any point during the turn.
         await cleanupImages();
       }
@@ -300,12 +319,15 @@ export class SpiritAcpAgent implements acp.Agent {
       (this.promptGenerations.get(params.sessionId) ?? 0) + 1,
     );
     await this.sessionManager.cancel(params.sessionId);
+    await this.updateCoalescer.flush(params.sessionId);
   }
 
   async closeSession(
     params: schema.CloseSessionRequest,
   ): Promise<schema.CloseSessionResponse | void> {
     await this.sessionManager.closeSession(params.sessionId);
+    await this.updateCoalescer.flush(params.sessionId);
+    this.updateCoalescer.deleteSession(params.sessionId);
     this.mapperStates.delete(params.sessionId);
     this.promptGenerations.delete(params.sessionId);
     return {};
@@ -314,21 +336,34 @@ export class SpiritAcpAgent implements acp.Agent {
   async deleteSession(params: schema.DeleteSessionRequest): Promise<schema.DeleteSessionResponse> {
     try {
       await this.sessionManager.deleteSession(params.sessionId);
+      return {};
     } catch (error) {
       throw mapSessionSetupError(error);
+    } finally {
+      if (!this.sessionManager.getSession(params.sessionId)) {
+        await this.updateCoalescer.flush(params.sessionId);
+        this.updateCoalescer.deleteSession(params.sessionId);
+        this.mapperStates.delete(params.sessionId);
+        this.promptGenerations.delete(params.sessionId);
+      }
     }
-    this.mapperStates.delete(params.sessionId);
-    this.promptGenerations.delete(params.sessionId);
-    return {};
   }
 
   async shutdown(): Promise<void> {
-    await this.sessionManager.shutdown();
-    if (this.ownsDaemon) {
-      this.daemon.close();
+    try {
+      await this.sessionManager.shutdown();
+    } finally {
+      try {
+        await this.updateCoalescer.flushAll();
+      } finally {
+        this.updateCoalescer.dispose();
+        if (this.ownsDaemon) {
+          this.daemon.close();
+        }
+        this.mapperStates.clear();
+        this.promptGenerations.clear();
+      }
     }
-    this.mapperStates.clear();
-    this.promptGenerations.clear();
   }
 
   private advertiseCommandsDeferred(
@@ -340,17 +375,16 @@ export class SpiritAcpAgent implements acp.Agent {
       return;
     }
     setTimeout(() => {
-      this.connection
-        .sessionUpdate({
-          sessionId,
-          update: {
-            sessionUpdate: "available_commands_update",
-            availableCommands: commands,
-          },
-        })
-        .catch((err) => {
-          console.error("Failed to send available commands:", err);
-        });
+      if (!this.sessionManager.getSession(sessionId)) {
+        return;
+      }
+      this.updateCoalescer.enqueue({
+        sessionId,
+        update: {
+          sessionUpdate: "available_commands_update",
+          availableCommands: commands,
+        },
+      });
     }, 0);
   }
 
@@ -361,17 +395,13 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   private handleTitleUpdated(sessionId: string, title: string): void {
-    this.connection
-      .sessionUpdate({
-        sessionId,
-        update: {
-          sessionUpdate: "session_info_update",
-          title,
-        },
-      })
-      .catch((err) => {
-        console.error("Failed to send session title update:", err);
-      });
+    this.updateCoalescer.enqueue({
+      sessionId,
+      update: {
+        sessionUpdate: "session_info_update",
+        title,
+      },
+    });
   }
 
   private handleTrustRequest(
@@ -379,8 +409,10 @@ export class SpiritAcpAgent implements acp.Agent {
     requestId: string,
     request: WorkspaceTrustRequestPayload,
   ): void {
-    void handleWorkspaceTrustRequest(this.connection, sessionId, request)
-      .then((decision) => this.sessionManager.replyWorkspaceTrust(requestId, decision))
+    void this.updateCoalescer
+      .flush(sessionId)
+      .then(() => handleWorkspaceTrustRequest(this.connection, sessionId, request))
+      .then((decision) => this.sessionManager.replyWorkspaceTrust(requestId, decision, sessionId))
       .catch((error: unknown) => {
         this.sessionManager.releaseInteractionRequest(sessionId, "trust", requestId);
         console.error("Failed to apply ACP workspace trust response:", error);
@@ -397,7 +429,9 @@ export class SpiritAcpAgent implements acp.Agent {
       if (!requestId) {
         return;
       }
-      void handleApprovalRequest(this.connection, sessionId, event.approval)
+      void this.updateCoalescer
+        .flush(sessionId)
+        .then(() => handleApprovalRequest(this.connection, sessionId, event.approval))
         .then((decision) =>
           this.sessionManager.replyPendingApproval(sessionId, decision, requestId),
         )
@@ -414,7 +448,9 @@ export class SpiritAcpAgent implements acp.Agent {
         return;
       }
       const description = event.questions.questions.title ?? event.questions.toolName;
-      void handleQuestionsRequest(this.connection, sessionId, { prompt: description })
+      void this.updateCoalescer
+        .flush(sessionId)
+        .then(() => handleQuestionsRequest(this.connection, sessionId, { prompt: description }))
         .then((allowed) =>
           this.sessionManager.replyPendingQuestions(
             sessionId,
@@ -439,9 +475,7 @@ export class SpiritAcpAgent implements acp.Agent {
     }
     const update = mapRuntimeEventToUpdate(event, sessionId, mapperState);
     if (update) {
-      this.connection.sessionUpdate(update).catch((err) => {
-        console.error("Failed to send session update:", err);
-      });
+      this.updateCoalescer.enqueue(update);
     }
   }
 }

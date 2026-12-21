@@ -350,3 +350,141 @@ test("set_thread_title maps to a descriptive ACP tool call title", () => {
   assert.equal(result.update.sessionUpdate, "tool_call");
   assert.equal(result.update.title, "Renaming thread: Release checklist");
 });
+
+test("streaming-tool-preview parses complete JSON once, avoids SyntaxErrors on partial braces, and deduplicates unchanged frames", () => {
+  const state = createEventMapperState();
+  const fullJson = JSON.stringify({
+    path: "/workspace/src/app.ts",
+    content: "export function demo() { return { ok: true }; }",
+  });
+
+  const origParse = JSON.parse;
+  let parseCalls = 0;
+  let syntaxErrors = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCalls += 1;
+    try {
+      return origParse(...args);
+    } catch (err) {
+      syntaxErrors += 1;
+      throw err;
+    }
+  }) as typeof JSON.parse;
+
+  const emitted: Array<ReturnType<typeof map>> = [];
+  try {
+    const partials = [
+      "{",
+      '{"path":"/workspace/src/app.ts","content":"export function demo() { return { ok: true }',
+      '{"path":"/workspace/src/app.ts","content":"export function demo() { return { ok: true }; }',
+      fullJson,
+      fullJson,
+    ];
+    for (const argumentsJson of partials) {
+      const update = map(
+        {
+          kind: "streaming-tool-preview",
+          toolCallId: "call_edit",
+          toolName: "edit_file",
+          argumentsJson,
+        },
+        state,
+      );
+      if (update) emitted.push(update);
+    }
+  } finally {
+    JSON.parse = origParse;
+  }
+
+  assert.equal(syntaxErrors, 0);
+  assert.equal(parseCalls, 1);
+  assert.equal(emitted.length, 2);
+  assert.equal((emitted[0] as any).update.sessionUpdate, "tool_call");
+  assert.equal((emitted[0] as any).update.title, "edit_file");
+  assert.equal((emitted[1] as any).update.sessionUpdate, "tool_call_update");
+  assert.equal((emitted[1] as any).update.title, "Editing app.ts");
+  assert.deepEqual((emitted[1] as any).update.locations, [{ path: "/workspace/src/app.ts" }]);
+});
+
+test("background task completion and errors prune mapper tracking state and deduplicate identical updates", () => {
+  const state = createEventMapperState();
+  const baseTask: BackgroundTaskRecord = {
+    version: 1,
+    id: "task_prune_1",
+    ownerSessionId: "session",
+    runtimeId: "main",
+    toolCallId: "call_p1",
+    kind: "execute",
+    input: "echo hi",
+    argumentsJson: '{"code":"echo hi"}',
+    owner: { id: "host", pid: 1 },
+    status: "running",
+    background: true,
+    outputPath: "/workspace/out.log",
+    startedAtUnixMs: 0,
+    updatedAtUnixMs: 0,
+    elapsedMs: 100,
+  };
+
+  assert.equal(
+    map({ kind: "background-task-changed", task: baseTask }, state)?.update.sessionUpdate,
+    "tool_call",
+  );
+  // Exact duplicate snapshot is deduplicated
+  assert.equal(map({ kind: "background-task-changed", task: { ...baseTask } }, state), undefined);
+  // Elapsed change emits update
+  assert.equal(
+    map({ kind: "background-task-changed", task: { ...baseTask, elapsedMs: 500 } }, state)?.update
+      .sessionUpdate,
+    "tool_call_update",
+  );
+  // Empty output chunk is ignored
+  assert.equal(
+    map({ kind: "background-task-output", task: baseTask, chunk: "" }, state),
+    undefined,
+  );
+
+  // Notification emits final tool_call_update and prunes task tracking
+  const finalUpdate = map(
+    {
+      kind: "background-task-notification",
+      task: { ...baseTask, status: "completed", exitCode: 0, elapsedMs: 600 },
+      content: "Done.",
+      restored: false,
+    },
+    state,
+  );
+  assert.equal(finalUpdate?.update.sessionUpdate, "tool_call_update");
+  assert.equal(state.tasks.has(baseTask.id), false);
+  assert.equal(state.outputs.has(baseTask.id), false);
+  assert.equal(state.lastTaskSnapshots.has(baseTask.id), false);
+
+  // Non-terminal background-task-error keeps task/output tracked so follow-up events stay tool_call_update
+  const errTask = { ...baseTask, id: "task_prune_err", toolCallId: "call_p2" };
+  map({ kind: "background-task-changed", task: errTask }, state);
+  map({ kind: "background-task-output", task: errTask, chunk: "partial output" }, state);
+  assert.equal(state.tasks.has(errTask.id), true);
+  const errUpdate = map(
+    { kind: "background-task-error", taskId: errTask.id, error: "persist failed" },
+    state,
+  );
+  assert.equal(errUpdate?.update.sessionUpdate, "tool_call_update");
+  assert.equal(state.tasks.has(errTask.id), true);
+  assert.equal(state.outputs.get(errTask.id), "partial output");
+  // Next background-task-changed is not deduplicated after error and still emits tool_call_update
+  const recovered = map({ kind: "background-task-changed", task: { ...errTask } }, state);
+  assert.equal(recovered?.update.sessionUpdate, "tool_call_update");
+  // Final notification still emits tool_call_update (not duplicate tool_call) and prunes task
+  const errFinal = map(
+    {
+      kind: "background-task-notification",
+      task: { ...errTask, status: "completed", exitCode: 0, elapsedMs: 200 },
+      content: "Completed.",
+      restored: false,
+    },
+    state,
+  );
+  assert.equal(errFinal?.update.sessionUpdate, "tool_call_update");
+  assert.equal(state.tasks.has(errTask.id), false);
+  assert.equal(state.outputs.has(errTask.id), false);
+});
