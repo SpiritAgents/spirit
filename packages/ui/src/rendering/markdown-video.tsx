@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
+import { memo, useEffect, useState, type ComponentPropsWithoutRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ReadLocalVideoPreview } from "./media-types.js";
@@ -7,12 +7,17 @@ import {
   classifyMarkdownImageSrc,
   resolveMarkdownLocalImageFilePath,
 } from "./markdown-local-image-src.js";
+import {
+  forgetMarkdownMediaPreviewUrl,
+  loadCachedMarkdownMediaPreviewUrl,
+  readCachedMarkdownMediaPreviewUrl,
+} from "./markdown-media-preview-cache.js";
 import { cn } from "../cn.js";
 
 export type ReadManagedVideoPreviewUrl = (reference: string) => Promise<string | null>;
 type VideoLoadState = "idle" | "loading" | "unavailable";
 
-export function MarkdownVideo({
+export const MarkdownVideo = memo(function MarkdownVideo({
   className,
   src,
   readManagedVideoPreviewUrl,
@@ -40,8 +45,13 @@ export function MarkdownVideo({
         )
       : null;
 
+  const activeReader = managedRef ? readManagedVideoPreviewUrl : readLocalVideoPreviewUrl;
+  const activeCacheKey = managedRef ?? localFilePath;
+  const cachedSrc = readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
+
+  const initialResolvedSrc = srcKind === "remote" ? normalizedSrc : cachedSrc;
   const initialLoadState: VideoLoadState =
-    !normalizedSrc || srcKind === "invalid" || srcKind === "remote"
+    !normalizedSrc || srcKind === "invalid" || srcKind === "remote" || cachedSrc !== null
       ? "idle"
       : managedRef
         ? !readManagedVideoPreviewUrl
@@ -50,37 +60,36 @@ export function MarkdownVideo({
         : !localFilePath || !readLocalVideoPreviewUrl
           ? "unavailable"
           : "loading";
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(
-    srcKind === "remote" ? normalizedSrc : null,
-  );
-  const [loadState, setLoadState] = useState<VideoLoadState>(initialLoadState);
   const sourceKey = `${normalizedSrc ?? ""}\u0000${srcKind}\u0000${managedRef ?? ""}\u0000${localFilePath ?? ""}\u0000${Boolean(readManagedVideoPreviewUrl)}\u0000${Boolean(readLocalVideoPreviewUrl)}`;
-  const [previousSourceKey, setPreviousSourceKey] = useState(sourceKey);
-  if (previousSourceKey !== sourceKey) {
-    setPreviousSourceKey(sourceKey);
-    setResolvedSrc(srcKind === "remote" ? normalizedSrc : null);
-    setLoadState(initialLoadState);
-  }
+  const [asyncState, setAsyncState] = useState<{
+    key: string;
+    resolvedSrc: string | null;
+    loadState: VideoLoadState;
+  } | null>(null);
+
+  const matchingAsync = asyncState?.key === sourceKey ? asyncState : null;
+  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : initialResolvedSrc;
+  const loadState = matchingAsync ? matchingAsync.loadState : initialLoadState;
 
   useEffect(() => {
+    if (readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey) !== null) {
+      return;
+    }
     let cancelled = false;
     if (managedRef && readManagedVideoPreviewUrl) {
-      void readManagedVideoPreviewUrl(managedRef)
+      void loadCachedMarkdownMediaPreviewUrl(readManagedVideoPreviewUrl, managedRef)
         .then((previewUrl: string | null) => {
           if (!cancelled) {
-            if (previewUrl) {
-              setResolvedSrc(previewUrl);
-              setLoadState("idle");
-              return;
-            }
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({
+              key: sourceKey,
+              resolvedSrc: previewUrl ?? null,
+              loadState: previewUrl ? "idle" : "unavailable",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
           }
         });
 
@@ -90,22 +99,19 @@ export function MarkdownVideo({
     }
 
     if (localFilePath && readLocalVideoPreviewUrl) {
-      void readLocalVideoPreviewUrl(localFilePath)
+      void loadCachedMarkdownMediaPreviewUrl(readLocalVideoPreviewUrl, localFilePath)
         .then((previewUrl: string | null) => {
           if (!cancelled) {
-            if (previewUrl) {
-              setResolvedSrc(previewUrl);
-              setLoadState("idle");
-              return;
-            }
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({
+              key: sourceKey,
+              resolvedSrc: previewUrl ?? null,
+              loadState: previewUrl ? "idle" : "unavailable",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
           }
         });
     }
@@ -113,7 +119,15 @@ export function MarkdownVideo({
     return () => {
       cancelled = true;
     };
-  }, [localFilePath, managedRef, readLocalVideoPreviewUrl, readManagedVideoPreviewUrl]);
+  }, [
+    activeCacheKey,
+    activeReader,
+    localFilePath,
+    managedRef,
+    readLocalVideoPreviewUrl,
+    readManagedVideoPreviewUrl,
+    sourceKey,
+  ]);
 
   const placeholderClassName =
     "my-3 flex min-h-28 w-full items-center justify-center rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-xs text-muted-foreground";
@@ -146,7 +160,10 @@ export function MarkdownVideo({
       controls
       preload="metadata"
       {...props}
-      onError={() => setLoadState("unavailable")}
+      onError={() => {
+        forgetMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
+        setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
+      }}
     />
   );
-}
+});

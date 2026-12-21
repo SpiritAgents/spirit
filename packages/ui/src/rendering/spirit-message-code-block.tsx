@@ -14,6 +14,7 @@ import {
   renderHighlightedCodeBody,
   trimTrailingNewlines,
 } from "./spirit-message-code-highlight.js";
+import { withUncachedShikiHighlight } from "./spirit-shiki-code-plugin.js";
 import { SPIRIT_SHIKI_PLUS_THEMES } from "./spirit-shiki-themes.js";
 
 type ShikiThemePair = NonNullable<Parameters<CodeHighlighterPlugin["highlight"]>[0]["themes"]>;
@@ -64,7 +65,7 @@ const HighlightedCodeBody = memo(function HighlightedCodeBody({
   return renderHighlightedCodeBody(result);
 });
 
-export function SpiritMessageCodeBlock({
+export const SpiritMessageCodeBlock = memo(function SpiritMessageCodeBlock({
   code,
   language,
   isIncomplete,
@@ -84,7 +85,6 @@ export function SpiritMessageCodeBlock({
   );
   const resolvedLanguage = resolveHighlightLanguage(codePlugin, language);
   const normalizedCode = useMemo(() => trimTrailingNewlines(code), [code]);
-  const plainResult = useMemo(() => plainHighlightResult(normalizedCode), [normalizedCode]);
   const [result, setResult] = useState<HighlightState | null>(null);
   const lastHighlightAtRef = useRef<number | null>(null);
   const lastCommittedRef = useRef<CommittedHighlightRequest | null>(null);
@@ -134,12 +134,16 @@ export function SpiritMessageCodeBlock({
         return;
       }
       lastHighlightAtRef.current = performance.now();
-      const syncResult = codePlugin.highlight(
-        { code: normalizedCode, language: resolvedLanguage, themes },
-        (highlighted) => {
-          applyHighlight(highlighted as TokensResult);
-        },
-      );
+      const invokeHighlight = () =>
+        codePlugin.highlight(
+          { code: normalizedCode, language: resolvedLanguage, themes },
+          (highlighted) => {
+            applyHighlight(highlighted as TokensResult);
+          },
+        );
+      const syncResult = isIncomplete
+        ? withUncachedShikiHighlight(invokeHighlight)
+        : invokeHighlight();
       if (syncResult) {
         queueMicrotask(() => {
           applyHighlight(syncResult as TokensResult);
@@ -185,8 +189,8 @@ export function SpiritMessageCodeBlock({
         return merged;
       }
     }
-    return plainResult;
-  }, [normalizedCode, plainResult, resolvedLanguage, result, themeDark, themeLight]);
+    return plainHighlightResult(normalizedCode);
+  }, [normalizedCode, resolvedLanguage, result, themeDark, themeLight]);
 
   return (
     <CodeBlockContainer isIncomplete={isIncomplete} language={language}>
@@ -195,4 +199,4 @@ export function SpiritMessageCodeBlock({
       </ScrollArea>
     </CodeBlockContainer>
   );
-}
+});

@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useState,
@@ -14,6 +15,11 @@ import {
   parseMarkdownImageSrcSet,
   resolveMarkdownLocalImageFilePath,
 } from "./markdown-local-image-src.js";
+import {
+  forgetMarkdownMediaPreviewUrl,
+  loadCachedMarkdownMediaPreviewUrl,
+  readCachedMarkdownMediaPreviewUrl,
+} from "./markdown-media-preview-cache.js";
 import { isManagedGeneratedImageRef } from "./managed-generated-asset.js";
 import { cn } from "../cn.js";
 
@@ -43,7 +49,7 @@ type MarkdownImagePreviewProps = {
   localImageAllowedRootDir?: string;
 };
 
-export function MarkdownImageSource({
+export const MarkdownImageSource = memo(function MarkdownImageSource({
   srcSet,
   readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
@@ -64,20 +70,54 @@ export function MarkdownImageSource({
     ({ kind }) => kind === "managed" || kind === "local",
   );
   const syncSrcSet = useMemo(() => {
-    if (needsAsyncResolve) {
-      return undefined;
+    if (!needsAsyncResolve) {
+      const remoteCandidates = classifiedCandidates
+        .filter(({ kind }) => kind === "remote")
+        .map(({ src, descriptor }) => `${src}${descriptor ? ` ${descriptor}` : ""}`);
+      return remoteCandidates.length > 0 ? remoteCandidates.join(", ") : undefined;
     }
-    const remoteCandidates = classifiedCandidates
-      .filter(({ kind }) => kind === "remote")
-      .map(({ src, descriptor }) => `${src}${descriptor ? ` ${descriptor}` : ""}`);
-    return remoteCandidates.length > 0 ? remoteCandidates.join(", ") : undefined;
-  }, [classifiedCandidates, needsAsyncResolve]);
+    // Check if every async candidate is already present in the preview cache.
+    const cachedParts: string[] = [];
+    for (const { src, descriptor, kind } of classifiedCandidates) {
+      if (kind === "remote") {
+        cachedParts.push(`${src}${descriptor ? ` ${descriptor}` : ""}`);
+      } else if (kind === "managed" && isManagedGeneratedImageRef(src)) {
+        const hit = readCachedMarkdownMediaPreviewUrl(readManagedImagePreviewDataUrl, src);
+        if (hit === null) {
+          return undefined;
+        }
+        cachedParts.push(`${hit}${descriptor ? ` ${descriptor}` : ""}`);
+      } else if (kind === "local") {
+        const filePath = resolveMarkdownLocalImageFilePath(
+          src,
+          localImageBaseDir,
+          localImageAllowedRootDir,
+        );
+        if (!filePath) {
+          continue;
+        }
+        const hit = readCachedMarkdownMediaPreviewUrl(readLocalImagePreviewDataUrl, filePath);
+        if (hit === null) {
+          return undefined;
+        }
+        cachedParts.push(`${hit}${descriptor ? ` ${descriptor}` : ""}`);
+      }
+    }
+    return cachedParts.length > 0 ? cachedParts.join(", ") : undefined;
+  }, [
+    classifiedCandidates,
+    localImageAllowedRootDir,
+    localImageBaseDir,
+    needsAsyncResolve,
+    readLocalImagePreviewDataUrl,
+    readManagedImagePreviewDataUrl,
+  ]);
 
   const requestKey = `${srcSet ?? ""}\u0000${localImageBaseDir ?? ""}\u0000${localImageAllowedRootDir ?? ""}`;
   const [resolved, setResolved] = useState<{ key: string; value: string } | null>(null);
 
   useEffect(() => {
-    if (!needsAsyncResolve) {
+    if (!needsAsyncResolve || syncSrcSet !== undefined) {
       return;
     }
     let cancelled = false;
@@ -87,16 +127,26 @@ export function MarkdownImageSource({
         try {
           if (kind === "remote") {
             resolvedSrc = src;
-          } else if (kind === "managed" && isManagedGeneratedImageRef(src)) {
-            resolvedSrc = (await readManagedImagePreviewDataUrl?.(src)) ?? null;
-          } else if (kind === "local") {
+          } else if (
+            kind === "managed" &&
+            isManagedGeneratedImageRef(src) &&
+            readManagedImagePreviewDataUrl
+          ) {
+            resolvedSrc = await loadCachedMarkdownMediaPreviewUrl(
+              readManagedImagePreviewDataUrl,
+              src,
+            );
+          } else if (kind === "local" && readLocalImagePreviewDataUrl) {
             const filePath = resolveMarkdownLocalImageFilePath(
               src,
               localImageBaseDir,
               localImageAllowedRootDir,
             );
             if (filePath) {
-              resolvedSrc = (await readLocalImagePreviewDataUrl?.(filePath)) ?? null;
+              resolvedSrc = await loadCachedMarkdownMediaPreviewUrl(
+                readLocalImagePreviewDataUrl,
+                filePath,
+              );
             }
           }
         } catch {
@@ -123,19 +173,23 @@ export function MarkdownImageSource({
     readLocalImagePreviewDataUrl,
     readManagedImagePreviewDataUrl,
     requestKey,
+    syncSrcSet,
   ]);
 
   // Picture sources override img.src; unresolved local candidates must not reach the browser.
-  const effectiveSrcSet = needsAsyncResolve
-    ? resolved?.key === requestKey
-      ? resolved.value || undefined
-      : undefined
-    : syncSrcSet;
+  const effectiveSrcSet =
+    syncSrcSet !== undefined
+      ? syncSrcSet
+      : needsAsyncResolve
+        ? resolved?.key === requestKey
+          ? resolved.value || undefined
+          : undefined
+        : undefined;
 
   return <source {...props} srcSet={effectiveSrcSet} />;
-}
+});
 
-export function MarkdownImage({
+export const MarkdownImage = memo(function MarkdownImage({
   className,
   src,
   alt,
@@ -162,8 +216,13 @@ export function MarkdownImage({
         )
       : null;
 
+  const activeReader = managedRef ? readManagedImagePreviewDataUrl : readLocalImagePreviewDataUrl;
+  const activeCacheKey = managedRef ?? localFilePath;
+  const cachedSrc = readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
+
+  const initialResolvedSrc = srcKind === "remote" ? normalizedSrc : cachedSrc;
   const initialLoadState: ImageLoadState =
-    !normalizedSrc || srcKind === "invalid" || srcKind === "remote"
+    !normalizedSrc || srcKind === "invalid" || srcKind === "remote" || cachedSrc !== null
       ? "idle"
       : managedRef
         ? !readManagedImagePreviewDataUrl
@@ -172,37 +231,36 @@ export function MarkdownImage({
         : !localFilePath || !readLocalImagePreviewDataUrl
           ? "unavailable"
           : "loading";
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(
-    srcKind === "remote" ? normalizedSrc : null,
-  );
-  const [loadState, setLoadState] = useState<ImageLoadState>(initialLoadState);
   const sourceKey = `${normalizedSrc ?? ""}\u0000${srcKind}\u0000${managedRef ?? ""}\u0000${localFilePath ?? ""}\u0000${Boolean(readManagedImagePreviewDataUrl)}\u0000${Boolean(readLocalImagePreviewDataUrl)}`;
-  const [previousSourceKey, setPreviousSourceKey] = useState(sourceKey);
-  if (previousSourceKey !== sourceKey) {
-    setPreviousSourceKey(sourceKey);
-    setResolvedSrc(srcKind === "remote" ? normalizedSrc : null);
-    setLoadState(initialLoadState);
-  }
+  const [asyncState, setAsyncState] = useState<{
+    key: string;
+    resolvedSrc: string | null;
+    loadState: ImageLoadState;
+  } | null>(null);
+
+  const matchingAsync = asyncState?.key === sourceKey ? asyncState : null;
+  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : initialResolvedSrc;
+  const loadState = matchingAsync ? matchingAsync.loadState : initialLoadState;
 
   useEffect(() => {
+    if (readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey) !== null) {
+      return;
+    }
     let cancelled = false;
     if (managedRef && readManagedImagePreviewDataUrl) {
-      void readManagedImagePreviewDataUrl(managedRef)
+      void loadCachedMarkdownMediaPreviewUrl(readManagedImagePreviewDataUrl, managedRef)
         .then((dataUrl: string | null) => {
           if (!cancelled) {
-            if (dataUrl) {
-              setResolvedSrc(dataUrl);
-              setLoadState("idle");
-              return;
-            }
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({
+              key: sourceKey,
+              resolvedSrc: dataUrl ?? null,
+              loadState: dataUrl ? "idle" : "unavailable",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
           }
         });
 
@@ -212,22 +270,19 @@ export function MarkdownImage({
     }
 
     if (localFilePath && readLocalImagePreviewDataUrl) {
-      void readLocalImagePreviewDataUrl(localFilePath)
+      void loadCachedMarkdownMediaPreviewUrl(readLocalImagePreviewDataUrl, localFilePath)
         .then((dataUrl: string | null) => {
           if (!cancelled) {
-            if (dataUrl) {
-              setResolvedSrc(dataUrl);
-              setLoadState("idle");
-              return;
-            }
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({
+              key: sourceKey,
+              resolvedSrc: dataUrl ?? null,
+              loadState: dataUrl ? "idle" : "unavailable",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
-            setResolvedSrc(null);
-            setLoadState("unavailable");
+            setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
           }
         });
     }
@@ -235,7 +290,15 @@ export function MarkdownImage({
     return () => {
       cancelled = true;
     };
-  }, [localFilePath, managedRef, readLocalImagePreviewDataUrl, readManagedImagePreviewDataUrl]);
+  }, [
+    activeCacheKey,
+    activeReader,
+    localFilePath,
+    managedRef,
+    readLocalImagePreviewDataUrl,
+    readManagedImagePreviewDataUrl,
+    sourceKey,
+  ]);
 
   const normalizedAlt = typeof alt === "string" ? alt.trim() : "";
   const placeholderClassName =
@@ -305,7 +368,10 @@ export function MarkdownImage({
       loading="lazy"
       {...props}
       style={{ ...dimensionStyle, ...style }}
-      onError={() => setLoadState("unavailable")}
+      onError={() => {
+        forgetMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
+        setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });
+      }}
     />
   );
-}
+});
