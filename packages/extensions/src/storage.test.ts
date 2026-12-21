@@ -6,11 +6,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, vi } from "vitest";
 
-const keyring = vi.hoisted(() => ({ values: new Map<string, string>() }));
+const keyring = vi.hoisted(() => ({
+  values: new Map<string, string>(),
+  cachedReads: 0,
+  authoritativeReads: 0,
+  invalidations: 0,
+}));
 
 vi.mock("@spiritagent/config/keyring-secret", () => ({
   getKeyringPassword(service: string, account: string) {
+    keyring.authoritativeReads += 1;
     return keyring.values.get(`${service}\0${account}`);
+  },
+  getCachedKeyringPassword(service: string, account: string) {
+    keyring.cachedReads += 1;
+    return keyring.values.get(`${service}\0${account}`);
+  },
+  invalidateKeyringPasswordCache() {
+    keyring.invalidations += 1;
   },
   setKeyringPassword(service: string, account: string, value: string) {
     keyring.values.set(`${service}\0${account}`, value);
@@ -43,8 +56,19 @@ test("keyring extension state preserves the existing account format and settings
     await store.saveSecret?.("personal/demo", "credentials", "private-value");
     const account = "Spirit\0extension::personal/demo::secret::credentials";
     assert.equal(keyring.values.get(account), "private-value");
+    keyring.cachedReads = 0;
+    keyring.authoritativeReads = 0;
     assert.equal(await store.loadSecret?.("personal/demo", "credentials"), "private-value");
     assert.equal(await store.hasSecret?.("personal/demo", "credentials"), true);
+    assert.equal(keyring.cachedReads, 2);
+    assert.equal(keyring.authoritativeReads, 0);
+
+    const unwatchedStore = createKeyringExtensionStateStore({ spiritDataDir });
+    assert.equal(
+      await unwatchedStore.loadSecret?.("personal/demo", "credentials"),
+      "private-value",
+    );
+    assert.equal(keyring.authoritativeReads, 1);
 
     await store.deleteSecret?.("personal/demo", "credentials");
     assert.equal(keyring.values.has(account), false);

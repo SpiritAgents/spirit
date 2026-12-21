@@ -36,7 +36,7 @@ use crate::{
     },
     skills::{self, SkillEntry, SkillPreview, SkillRootKind, SkillScope, SkillSource},
     subagent_display::parse_pending_subagent_status_text,
-    thread_timeline::build_persisted_timeline,
+    thread_timeline::{build_persisted_timeline, count_persisted_timeline_turns_from_view},
     ui::UiRuntimeState,
     view::{
         AssistantAuxData, BottomFormKind, CliUiHookSlot, CliUiHookTokenRole, CliUiHookTokensView,
@@ -149,7 +149,11 @@ impl TuiShell {
     }
 
     pub fn new_with_mode(inline: bool) -> Result<Self> {
-        Self::create(inline)
+        Self::create(inline, None)
+    }
+
+    pub fn new_with_config(inline: bool, config: crate::model_registry::AppConfig) -> Result<Self> {
+        Self::create(inline, Some(config))
     }
 
     #[cfg(test)]
@@ -225,14 +229,22 @@ impl TuiShell {
         self.skill_entries = entries;
     }
 
-    fn create(inline_mode: bool) -> Result<Self> {
+    fn create(
+        inline_mode: bool,
+        initial_config: Option<crate::model_registry::AppConfig>,
+    ) -> Result<Self> {
         clipboard::cleanup_stale_clipboard_images();
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
-        let config_store = DaemonConfigStore;
-        let config_path = app_paths.config_file();
-        let config = config_store.load().with_context(|| {
-            t!("tui.config.read_failed", path = config_path.display()).into_owned()
-        })?;
+        let config = match initial_config {
+            Some(config) => config,
+            None => {
+                let config_store = DaemonConfigStore;
+                let config_path = app_paths.config_file();
+                config_store.load().with_context(|| {
+                    t!("tui.config.read_failed", path = config_path.display()).into_owned()
+                })?
+            }
+        };
         locale::apply_ui_locale(&config);
         let workspace_root = app_paths.workspace_root();
         let mut runtime = RuntimeHandle::new(config.clone(), workspace_root.clone())
@@ -1485,14 +1497,15 @@ fn turn_rewind_target(
         return None;
     }
     let row = rows.get(view_index).copied().flatten()?;
-    let preceding = rewind::persisted_snapshots(
-        rewind::conversation_snapshots(&messages[..view_index], assistant_aux_by_message, None),
-        rows,
-    );
+    let timeline_turns = stored_turns_before(count_persisted_timeline_turns_from_view(
+        &messages[..view_index],
+        assistant_aux_by_message,
+        &rows[..view_index],
+    ));
     Some(TurnRewindTarget {
         message_id: row.id,
         message_index: row.index,
-        timeline_turns: stored_turns_before(build_persisted_timeline(&preceding).len()),
+        timeline_turns,
     })
 }
 

@@ -15,7 +15,9 @@ import path from "node:path";
 import { writeFileAtomic, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
   deleteKeyringPassword,
+  getCachedKeyringPassword,
   getKeyringPassword,
+  invalidateKeyringPasswordCache,
   setKeyringPassword,
 } from "@spiritagent/config/keyring-secret";
 import { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
@@ -36,6 +38,11 @@ export interface ExtensionStateStore {
   loadSettings(extensionId: string): Promise<Record<string, ExtensionSettingValue>>;
   saveSettings(extensionId: string, values: Record<string, ExtensionSettingValue>): Promise<void>;
   loadSecret?(extensionId: string, key: string): Promise<string | undefined>;
+  /**
+   * Authoritative secret read bypassing any short-TTL in-process read cache. Used by
+   * transactional read-modify-write wrappers (`createAtomicExtensionStateStore`) under a lock.
+   */
+  loadSecretAuthoritative?(extensionId: string, key: string): Promise<string | undefined>;
   saveSecret?(extensionId: string, key: string, value: string): Promise<void>;
   deleteSecret?(extensionId: string, key: string): Promise<void>;
   updateSecret?(
@@ -110,11 +117,29 @@ export function createKeyringExtensionStateStore(
   onSecretsChanged?: (extensionId: string) => void,
 ): ExtensionStateStore {
   const fileStore = createFileExtensionStateStore(context);
-  const revisions = createExtensionSecretRevisionChannel(context, onSecretsChanged);
+  const useCachedReads = onSecretsChanged !== undefined;
+  const revisions = createExtensionSecretRevisionChannel(
+    context,
+    onSecretsChanged
+      ? (extensionId) => {
+          invalidateKeyringPasswordCache(KEYRING_SERVICE);
+          onSecretsChanged(extensionId);
+        }
+      : undefined,
+  );
+  const readSecret = (extensionId: string, key: string): string | undefined => {
+    const account = extensionSecretAccount(extensionId, key);
+    return useCachedReads
+      ? getCachedKeyringPassword(KEYRING_SERVICE, account)
+      : getKeyringPassword(KEYRING_SERVICE, account);
+  };
   return {
     loadSettings: (extensionId) => fileStore.loadSettings(extensionId),
     saveSettings: (extensionId, values) => fileStore.saveSettings(extensionId, values),
     async loadSecret(extensionId, key) {
+      return readSecret(extensionId, key);
+    },
+    async loadSecretAuthoritative(extensionId, key) {
       return getKeyringPassword(KEYRING_SERVICE, extensionSecretAccount(extensionId, key));
     },
     async saveSecret(extensionId, key, value) {
@@ -128,7 +153,7 @@ export function createKeyringExtensionStateStore(
       await revisions.publish(extensionId);
     },
     async hasSecret(extensionId, key) {
-      const value = getKeyringPassword(KEYRING_SERVICE, extensionSecretAccount(extensionId, key));
+      const value = readSecret(extensionId, key);
       return value !== undefined && value.length > 0;
     },
     dispose() {
@@ -484,6 +509,9 @@ export function createAtomicExtensionStateStore(
   const lock = <T>(extensionId: string, key: string, work: () => Promise<T>): Promise<T> =>
     withExtensionSecretLock(context, extensionId, key, work);
   const requireReader = () => {
+    if (store.loadSecretAuthoritative) {
+      return store.loadSecretAuthoritative.bind(store);
+    }
     if (!store.loadSecret) {
       throw new Error("The current host does not implement extension Secret storage.");
     }
@@ -494,6 +522,12 @@ export function createAtomicExtensionStateStore(
     saveSettings: (extensionId, values) => store.saveSettings(extensionId, values),
     ...(store.loadSecret
       ? { loadSecret: (extensionId: string, key: string) => store.loadSecret!(extensionId, key) }
+      : {}),
+    ...(store.loadSecretAuthoritative
+      ? {
+          loadSecretAuthoritative: (extensionId: string, key: string) =>
+            store.loadSecretAuthoritative!(extensionId, key),
+        }
       : {}),
     ...(store.saveSecret
       ? {

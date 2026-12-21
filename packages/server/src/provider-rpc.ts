@@ -339,8 +339,7 @@ export async function handleProviderRpc(
       if (!entry) {
         throw new Error(`Provider instance "${instanceId}" does not exist.`);
       }
-      const inspected = await registry.inspectInstances(config);
-      const instance = inspected.find((candidate) => candidate.id === instanceId);
+      const instance = await registry.inspectInstance(config, instanceId);
       if (instance) {
         providerRuntime.scheduleBackgroundCatalogRefreshIfNeeded(config, [instance]);
       }
@@ -363,8 +362,7 @@ export async function handleProviderRpc(
         force,
         throwOnError: true,
       });
-      const inspected = await registry.inspectInstances(config);
-      const instance = inspected.find((candidate) => candidate.id === instanceId);
+      const instance = await registry.inspectInstance(config, instanceId);
       return {
         instanceId,
         models: instance?.models ?? [],
