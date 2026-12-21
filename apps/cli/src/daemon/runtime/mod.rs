@@ -508,10 +508,13 @@ impl DaemonRuntime {
         if self.session_id.as_deref() == Some(session_id.as_str()) {
             return Ok(created);
         }
-        let attached =
+        let mut attached =
             self.call_raw_checked("session.attach", json!({ "sessionId": session_id }))?;
         let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
-            attached.get("snapshot").cloned().unwrap_or(Value::Null),
+            attached
+                .as_object_mut()
+                .and_then(|o| o.remove("snapshot"))
+                .unwrap_or(Value::Null),
         )?;
         if let Some(previous) = self.session_id.clone() {
             self.deny_all_pending_workspace_trust_requests();

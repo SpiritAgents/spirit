@@ -2,7 +2,8 @@
 //! requests and drains notifications between responses.
 
 use anyhow::{Context, Result, anyhow};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
@@ -148,17 +149,23 @@ pub fn is_transport_failure(err: &anyhow::Error) -> bool {
         .is_some_and(RpcFailure::is_transport)
 }
 
+#[derive(Serialize)]
+struct JsonRpcRequest<'a> {
+    jsonrpc: &'static str,
+    id: u64,
+    method: &'a str,
+    params: &'a Value,
+}
+
 enum WsOutbound {
-    Text {
-        payload: String,
-        ack: Sender<Result<()>>,
-    },
+    Text(String),
     Pong(Vec<u8>),
     Close,
 }
 
 pub(crate) struct DaemonClient {
     writer_tx: Sender<WsOutbound>,
+    write_ack_rx: Receiver<Result<()>>,
     rx: Receiver<Result<Value>>,
     has_pending_frames: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
@@ -201,6 +208,7 @@ impl DaemonClient {
 
         let (tx, rx) = mpsc::channel::<Result<Value>>();
         let (writer_tx, writer_rx) = mpsc::channel::<WsOutbound>();
+        let (write_ack_tx, write_ack_rx) = mpsc::channel::<Result<()>>();
         let has_pending_frames = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
         let wake_for_writer = Arc::clone(&has_pending_frames);
@@ -214,10 +222,10 @@ impl DaemonClient {
         thread::spawn(move || {
             while let Ok(item) = writer_rx.recv() {
                 match item {
-                    WsOutbound::Text { payload, ack } => {
+                    WsOutbound::Text(payload) => {
                         let result = writer_stream.send_text(&payload);
                         let failed = result.is_err();
-                        let _ = ack.send(result);
+                        let _ = write_ack_tx.send(result);
                         if failed {
                             break;
                         }
@@ -280,6 +288,7 @@ impl DaemonClient {
 
         Ok(Self {
             writer_tx,
+            write_ack_rx,
             rx,
             has_pending_frames,
             closed,
@@ -306,20 +315,19 @@ impl DaemonClient {
     ) -> std::result::Result<u64, RpcFailure> {
         let id = self.next_id;
         self.next_id += 1;
-        let request = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        let (ack_tx, ack_rx) = mpsc::channel();
+        let payload = serde_json::to_string(&JsonRpcRequest {
+            jsonrpc: "2.0",
+            id,
+            method,
+            params: &params,
+        })
+        .map_err(|err| {
+            RpcFailure::Transport(anyhow!("serialize daemon JSON-RPC request: {err}"))
+        })?;
         self.writer_tx
-            .send(WsOutbound::Text {
-                payload: request.to_string(),
-                ack: ack_tx,
-            })
+            .send(WsOutbound::Text(payload))
             .map_err(|_| RpcFailure::Transport(anyhow!("daemon writer thread ended")))?;
-        ack_rx
+        self.write_ack_rx
             .recv()
             .map_err(|_| RpcFailure::Transport(anyhow!("daemon writer thread ended")))?
             .map_err(RpcFailure::Transport)?;
@@ -334,11 +342,14 @@ impl DaemonClient {
         self.responses.remove(&id)
     }
 
-    fn parse_rpc_response(message: &Value) -> std::result::Result<Value, RpcFailure> {
+    fn parse_rpc_response(mut message: Value) -> std::result::Result<Value, RpcFailure> {
         if let Some(error) = message.get("error") {
             return Err(RpcFailure::Domain(DaemonRpcError::from_response(error)));
         }
-        Ok(message.get("result").cloned().unwrap_or(Value::Null))
+        Ok(message
+            .as_object_mut()
+            .and_then(|obj| obj.remove("result"))
+            .unwrap_or(Value::Null))
     }
 
     pub(crate) fn call(
@@ -387,7 +398,7 @@ impl DaemonClient {
                 }
             };
             if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
-                let parsed = Self::parse_rpc_response(&message);
+                let parsed = Self::parse_rpc_response(message);
                 if response_id == id {
                     self.drain_ready_frames();
                     return parsed;
@@ -412,7 +423,7 @@ impl DaemonClient {
                     if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                         if !self.discarded_response_ids.remove(&response_id) {
                             self.responses
-                                .insert(response_id, Self::parse_rpc_response(&message));
+                                .insert(response_id, Self::parse_rpc_response(message));
                         }
                     } else if message.get("method").is_some() {
                         self.notifications.push_back(message);
@@ -481,7 +492,7 @@ impl DaemonClient {
                     if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                         if !self.discarded_response_ids.remove(&response_id) {
                             self.responses
-                                .insert(response_id, Self::parse_rpc_response(&message));
+                                .insert(response_id, Self::parse_rpc_response(message));
                         }
                         wait = Duration::ZERO;
                         continue;
@@ -517,6 +528,7 @@ impl Drop for DaemonClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn product_handshake_accepts_only_the_baked_build() {

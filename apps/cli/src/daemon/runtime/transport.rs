@@ -179,13 +179,22 @@ impl DaemonRuntime {
         true
     }
 
-    pub(super) fn handle_notification(&mut self, message: Value) {
-        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-        let params = message.get("params").cloned().unwrap_or(Value::Null);
+    pub(super) fn handle_notification(&mut self, mut message: Value) {
+        let Some(obj) = message.as_object_mut() else {
+            return;
+        };
+        let method = match obj.remove("method") {
+            Some(Value::String(method)) => method,
+            _ => String::new(),
+        };
+        let mut params = obj.remove("params").unwrap_or(Value::Null);
         let for_this_session =
             params.get("sessionId").and_then(Value::as_str) == self.session_id.as_deref();
         if for_this_session
-            && matches!(method, "runtime.event" | "session.userTurnSubmitted")
+            && matches!(
+                method.as_str(),
+                "runtime.event" | "session.userTurnSubmitted"
+            )
             && let Some(sequence) = params.get("presentationSequence").and_then(Value::as_u64)
         {
             self.presentation_sequence = self.presentation_sequence.max(sequence);
@@ -194,7 +203,7 @@ impl DaemonRuntime {
             }
         }
 
-        match method {
+        match method.as_str() {
             "remote.confirmationRequested" => {
                 self.remote_control_confirmation = Some(params);
             }
@@ -215,7 +224,10 @@ impl DaemonRuntime {
                 }
             }
             "runtime.event" if for_this_session => {
-                let event_value = params.get("event").cloned().unwrap_or(Value::Null);
+                let event_value = params
+                    .as_object_mut()
+                    .and_then(|o| o.remove("event"))
+                    .unwrap_or(Value::Null);
                 let raw_kind = event_value
                     .get("kind")
                     .and_then(Value::as_str)
@@ -232,9 +244,11 @@ impl DaemonRuntime {
                 }
             }
             "session.snapshot" if for_this_session => {
-                match serde_json::from_value::<BridgeRuntimeSnapshot>(
-                    params.get("snapshot").cloned().unwrap_or(Value::Null),
-                ) {
+                let snapshot_value = params
+                    .as_object_mut()
+                    .and_then(|o| o.remove("snapshot"))
+                    .unwrap_or(Value::Null);
+                match serde_json::from_value::<BridgeRuntimeSnapshot>(snapshot_value) {
                     Ok(snapshot) => self.sync.apply_snapshot(snapshot),
                     Err(err) => logging::log_event(&format!(
                         "[daemon-runtime] failed to parse session.snapshot: {err}"
@@ -265,7 +279,7 @@ impl DaemonRuntime {
                 }
             }
             "workspace.trustRequested" if for_this_session => {
-                self.handle_trust_request(&params);
+                self.handle_trust_request(params);
             }
             "session.titleUpdated" if for_this_session => {
                 let title = params
@@ -323,37 +337,42 @@ impl DaemonRuntime {
                 }
             }
             "session.userTurnSubmitted" if for_this_session => {
-                let text = params
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
                 if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
                     && self.pending_local_client_turn_ids.remove(client_turn_id)
                 {
                     return;
                 }
+                let text = params
+                    .as_object_mut()
+                    .and_then(|o| o.remove("text"))
+                    .and_then(|v| match v {
+                        Value::String(s) => Some(s),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
                 self.drives_turns = false;
                 self.session_has_turn = true;
                 self.sync.push_remote_user_turn(text);
             }
             "session.subagentEvents" if for_this_session => {
-                if let Some(drains) = params.get("drains").and_then(Value::as_array) {
-                    for drain in drains {
-                        let child_session_id = drain
-                            .get("sessionId")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        if child_session_id.is_empty() {
+                if let Some(Value::Array(drains)) =
+                    params.as_object_mut().and_then(|o| o.remove("drains"))
+                {
+                    for mut drain in drains {
+                        let Some(drain_obj) = drain.as_object_mut() else {
                             continue;
-                        }
-                        match serde_json::from_value::<Vec<BridgeRuntimeEvent>>(
-                            drain.get("events").cloned().unwrap_or(Value::Null),
-                        ) {
+                        };
+                        let child_session_id = match drain_obj.remove("sessionId") {
+                            Some(Value::String(id)) if !id.is_empty() => id,
+                            _ => continue,
+                        };
+                        let events_value = drain_obj.remove("events").unwrap_or(Value::Null);
+                        let user_text = drain_obj.get("userText").and_then(Value::as_str);
+                        match serde_json::from_value::<Vec<BridgeRuntimeEvent>>(events_value) {
                             Ok(events) => self.sync.apply_subagent_bridge_events(
-                                child_session_id,
+                                &child_session_id,
                                 events,
-                                drain.get("userText").and_then(Value::as_str),
+                                user_text,
                             ),
                             Err(err) => logging::log_event(&format!(
                                 "[daemon-runtime] failed to parse session.subagentEvents: {err}"
@@ -370,25 +389,24 @@ impl DaemonRuntime {
         }
     }
 
-    fn handle_trust_request(&mut self, params: &Value) {
-        let request_id = params
-            .get("requestId")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        if request_id.is_empty() {
+    fn handle_trust_request(&mut self, mut params: Value) {
+        let Some(obj) = params.as_object_mut() else {
             return;
-        }
-        let request: WorkspaceCapabilityTrustRequest =
-            match serde_json::from_value(params.get("request").cloned().unwrap_or(Value::Null)) {
-                Ok(request) => request,
-                Err(err) => {
-                    logging::log_event(&format!(
-                        "[daemon-runtime] failed to parse workspace.trustRequested: {err}"
-                    ));
-                    return;
-                }
-            };
+        };
+        let request_id = match obj.remove("requestId") {
+            Some(Value::String(id)) if !id.is_empty() => id,
+            _ => return,
+        };
+        let request_value = obj.remove("request").unwrap_or(Value::Null);
+        let request: WorkspaceCapabilityTrustRequest = match serde_json::from_value(request_value) {
+            Ok(request) => request,
+            Err(err) => {
+                logging::log_event(&format!(
+                    "[daemon-runtime] failed to parse workspace.trustRequested: {err}"
+                ));
+                return;
+            }
+        };
         if self.interactive_workspace_trust {
             self.pending_workspace_trust_requests.push_back(
                 PendingWorkspaceCapabilityTrustRequest {
@@ -403,8 +421,11 @@ impl DaemonRuntime {
     }
 
     pub(super) fn sync_snapshot_remote(&mut self) -> Result<()> {
-        let value = self.call_daemon("session.poll", None)?;
-        let snapshot = value.get("snapshot").cloned().unwrap_or(Value::Null);
+        let mut value = self.call_daemon("session.poll", None)?;
+        let snapshot = value
+            .as_object_mut()
+            .and_then(|o| o.remove("snapshot"))
+            .unwrap_or(Value::Null);
         self.sync.apply_snapshot(serde_json::from_value(snapshot)?);
         Ok(())
     }
