@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 type DesktopAppKitAddon = {
   setStartDictationMenuEnabled: (enabled: boolean) => boolean;
+  listAvailableFontFamilies?: () => Promise<string[]>;
 };
 
 let cachedModule: DesktopAppKitAddon | null | undefined;
@@ -49,4 +50,16 @@ export function setStartDictationMenuEnabled(enabled: boolean): void {
     return;
   }
   mod.setStartDictationMenuEnabled(enabled);
+}
+
+/**
+ * Enumerates available macOS font family names via CoreText without spawning `system_profiler`.
+ * Returns `null` on non-macOS platforms or when the native addon is unavailable.
+ */
+export async function listAvailableFontFamilies(): Promise<string[] | null> {
+  const mod = loadDesktopAppKit();
+  if (!mod || typeof mod.listAvailableFontFamilies !== "function") {
+    return null;
+  }
+  return mod.listAvailableFontFamilies();
 }

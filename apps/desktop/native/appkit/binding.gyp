@@ -10,7 +10,7 @@
         "OTHER_CPLUSPLUSFLAGS": ["-std=c++17"]
       },
       "link_settings": {
-        "libraries": ["-framework AppKit", "-framework Foundation"]
+        "libraries": ["-framework AppKit", "-framework CoreText", "-framework Foundation"]
       }
     }
   ]

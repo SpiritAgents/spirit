@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { listAvailableFontFamilies } from "./macos-appkit.js";
+
 const execFileAsync = promisify(execFile);
 
 export const WINDOWS_FONTS_MAX_BUFFER = 8 * 1024 * 1024;
@@ -18,9 +20,12 @@ export type SystemFontsCommandRunner = (
   options: SystemFontsCommandOptions,
 ) => Promise<{ stdout: string }>;
 
+export type MacNativeFontsLister = () => string[] | null | Promise<string[] | null>;
+
 export interface SystemFontsLoaderOptions {
   platform?: NodeJS.Platform;
   runCommand?: SystemFontsCommandRunner;
+  listMacNativeFonts?: MacNativeFontsLister;
 }
 
 export interface SystemFontsLoader {
@@ -34,6 +39,7 @@ const defaultRunCommand: SystemFontsCommandRunner = (file, args, options) =>
 export function createSystemFontsLoader(options: SystemFontsLoaderOptions = {}): SystemFontsLoader {
   const platform = options.platform ?? process.platform;
   const runCommand = options.runCommand ?? defaultRunCommand;
+  const listMacNativeFonts = options.listMacNativeFonts ?? listAvailableFontFamilies;
 
   let cachedSystemFonts: string[] | undefined;
   let inFlightSystemFonts: Promise<string[]> | undefined;
@@ -52,7 +58,7 @@ export function createSystemFontsLoader(options: SystemFontsLoaderOptions = {}):
           platform === "win32"
             ? await listWindowsFonts(runCommand)
             : platform === "darwin"
-              ? await listMacFonts(runCommand)
+              ? await listMacFonts(runCommand, listMacNativeFonts)
               : platform === "linux"
                 ? await listLinuxFonts(runCommand)
                 : [];
@@ -99,7 +105,27 @@ async function listWindowsFonts(runCommand: SystemFontsCommandRunner): Promise<s
   return parseJsonStringList(stdout);
 }
 
-async function listMacFonts(runCommand: SystemFontsCommandRunner): Promise<string[]> {
+async function listMacFonts(
+  runCommand: SystemFontsCommandRunner,
+  listMacNativeFonts: MacNativeFontsLister,
+): Promise<string[]> {
+  try {
+    const nativeFonts = await listMacNativeFonts();
+    if (Array.isArray(nativeFonts)) {
+      const nonEmpty = nativeFonts.filter(
+        (font): font is string => typeof font === "string" && font.trim().length > 0,
+      );
+      if (nonEmpty.length > 0) {
+        return nonEmpty;
+      }
+    }
+  } catch (error: unknown) {
+    console.warn(
+      "[spirit-desktop] native macOS font enumeration failed, falling back to system_profiler:",
+      error,
+    );
+  }
+
   const { stdout } = await runCommand("system_profiler", ["SPFontsDataType", "-json"], {
     maxBuffer: MACOS_FONTS_MAX_BUFFER,
   });
