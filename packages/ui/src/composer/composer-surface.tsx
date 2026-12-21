@@ -54,6 +54,7 @@ import {
   ADAPTIVE_PILL_EDITOR_HORIZONTAL_PADDING_PX,
   hasAnyVisibleComposerSegment,
   hasExplicitMultilineSegments,
+  measureComposerEditorLineHeightPx,
   measureComposerEditorLineMetrics,
   resolveAdaptivePillMultiline,
 } from "./composer-pill-multiline.js";
@@ -243,39 +244,81 @@ export function ComposerSurface({
     multiline: boolean;
     hasLiveDomText: boolean;
   }>({ multiline: false, hasLiveDomText: false });
+  const softWrapStateRef = useRef(softWrapState);
+  useLayoutEffect(() => {
+    softWrapStateRef.current = softWrapState;
+  }, [softWrapState]);
   const localFileAttachmentCount = localFileAttachments.length;
+  const explicitMultiline = localFileAttachmentCount > 0 || hasExplicitMultilineSegments(segments);
+  const explicitEmpty = localFileAttachmentCount === 0 && !hasAnyVisibleComposerSegment(segments);
+
+  // Cache chrome widths and computed line height across keystrokes; invalidated on resize.
+  const cachedLineHeightRef = useRef<number | null>(null);
+  const chromeWidthsRef = useRef<{
+    surface: number | null;
+    addContext: number | null;
+    modelPicker: number | null;
+    actionButton: number | null;
+  }>({ surface: null, addContext: null, modelPicker: null, actionButton: null });
 
   const evaluateAdaptiveMultiline = useCallback(() => {
-    if (!adaptivePillEnabled || isMorphingOrCollapsed) {
+    if (!adaptivePillEnabled || isMorphingOrCollapsed || explicitMultiline) {
       return;
     }
     const editorEl = editorElement;
-    const domMetrics = measureComposerEditorLineMetrics(editorEl);
     const hasLiveDomText = Boolean(editorEl?.textContent && editorEl.textContent.length > 0);
+    if (explicitEmpty && !hasLiveDomText) {
+      setSoftWrapState((current) =>
+        !current.multiline && !current.hasLiveDomText
+          ? current
+          : { multiline: false, hasLiveDomText: false },
+      );
+      return;
+    }
+
+    const currentlyMultiline = softWrapStateRef.current.multiline;
+    if (editorEl && cachedLineHeightRef.current === null) {
+      cachedLineHeightRef.current = measureComposerEditorLineHeightPx(editorEl);
+    }
+    const domMetrics = measureComposerEditorLineMetrics(editorEl, {
+      measureSingleLineWidth: currentlyMultiline,
+      cachedLineHeightPx: cachedLineHeightRef.current,
+    });
     const effectiveSegments: readonly RichSegment[] =
-      !hasAnyVisibleComposerSegment(segments) && hasLiveDomText
+      explicitEmpty && hasLiveDomText
         ? [{ kind: "text", value: editorEl?.textContent ?? "" }]
         : segments;
 
     let singleLineAvailableContentWidthPx: number | null = null;
-    const surfaceWidth = surfaceRef.current?.clientWidth ?? 0;
-    if (surfaceWidth > 0) {
-      const addContextWidth = showAddContextButton
-        ? (addContextMeasureRef.current?.getBoundingClientRect().width ?? 28)
-        : 0;
-      const modelPickerWidth = modelPickerMeasureRef.current?.getBoundingClientRect().width ?? 0;
-      const actionButtonWidth = actionButtonMeasureRef.current?.getBoundingClientRect().width ?? 28;
-      // Pill outer horizontal padding + explicit column margins:
-      // with +: p-1.5 (12px) + ml-1 (4px) + ml-1 (4px) = 20px;
-      // without +: pl-3 pr-1.5 (18px) + ml-1 (4px) + ml-1 (4px) = 26px.
-      const pillChromeHorizontalOverheadPx = showAddContextButton ? 20 : 26;
-      singleLineAvailableContentWidthPx =
-        surfaceWidth -
-        pillChromeHorizontalOverheadPx -
-        addContextWidth -
-        modelPickerWidth -
-        actionButtonWidth -
-        ADAPTIVE_PILL_EDITOR_HORIZONTAL_PADDING_PX;
+    if (currentlyMultiline && !domMetrics.editorMultiline) {
+      const surfaceWidth = chromeWidthsRef.current.surface ?? surfaceRef.current?.clientWidth ?? 0;
+      if (surfaceWidth > 0) {
+        chromeWidthsRef.current.surface = surfaceWidth;
+        const addContextWidth = showAddContextButton
+          ? (chromeWidthsRef.current.addContext ??
+            (chromeWidthsRef.current.addContext =
+              addContextMeasureRef.current?.getBoundingClientRect().width ?? 28))
+          : 0;
+        const modelPickerWidth =
+          chromeWidthsRef.current.modelPicker ??
+          (chromeWidthsRef.current.modelPicker =
+            modelPickerMeasureRef.current?.getBoundingClientRect().width ?? 0);
+        const actionButtonWidth =
+          chromeWidthsRef.current.actionButton ??
+          (chromeWidthsRef.current.actionButton =
+            actionButtonMeasureRef.current?.getBoundingClientRect().width ?? 28);
+        // Pill outer horizontal padding + explicit column margins:
+        // with +: p-1.5 (12px) + ml-1 (4px) + ml-1 (4px) = 20px;
+        // without +: pl-3 pr-1.5 (18px) + ml-1 (4px) + ml-1 (4px) = 26px.
+        const pillChromeHorizontalOverheadPx = showAddContextButton ? 20 : 26;
+        singleLineAvailableContentWidthPx =
+          surfaceWidth -
+          pillChromeHorizontalOverheadPx -
+          addContextWidth -
+          modelPickerWidth -
+          actionButtonWidth -
+          ADAPTIVE_PILL_EDITOR_HORIZONTAL_PADDING_PX;
+      }
     }
 
     setSoftWrapState((current) => {
@@ -295,6 +338,8 @@ export function ComposerSurface({
   }, [
     adaptivePillEnabled,
     editorElement,
+    explicitEmpty,
+    explicitMultiline,
     isMorphingOrCollapsed,
     localFileAttachmentCount,
     segments,
@@ -307,11 +352,48 @@ export function ComposerSurface({
   }, [evaluateAdaptiveMultiline]);
 
   useLayoutEffect(() => {
+    chromeWidthsRef.current.addContext = showAddContextButton ? null : 0;
+  }, [showAddContextButton]);
+
+  useLayoutEffect(() => {
     if (!adaptivePillEnabled || !editorElement) {
       return;
     }
-    const resizeObserver = new ResizeObserver(() => {
-      evaluateAdaptiveMultilineRef.current();
+    cachedLineHeightRef.current = null;
+    chromeWidthsRef.current = {
+      surface: null,
+      addContext: null,
+      modelPicker: null,
+      actionButton: null,
+    };
+
+    let rafId: number | null = null;
+    const scheduleEvaluate = () => {
+      if (rafId !== null) {
+        return;
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        evaluateAdaptiveMultilineRef.current();
+      });
+    };
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+        if (entry.target === surfaceRef.current && width > 0) {
+          chromeWidthsRef.current.surface = width;
+        } else if (entry.target === modelPickerMeasureRef.current) {
+          chromeWidthsRef.current.modelPicker = width;
+        } else if (entry.target === addContextMeasureRef.current) {
+          chromeWidthsRef.current.addContext = width;
+        } else if (entry.target === actionButtonMeasureRef.current) {
+          chromeWidthsRef.current.actionButton = width;
+        } else if (entry.target === editorElement) {
+          cachedLineHeightRef.current = null;
+        }
+      }
+      scheduleEvaluate();
     });
     resizeObserver.observe(editorElement);
     if (surfaceRef.current) {
@@ -320,8 +402,14 @@ export function ComposerSurface({
     if (modelPickerMeasureRef.current) {
       resizeObserver.observe(modelPickerMeasureRef.current);
     }
+    if (addContextMeasureRef.current) {
+      resizeObserver.observe(addContextMeasureRef.current);
+    }
+    if (actionButtonMeasureRef.current) {
+      resizeObserver.observe(actionButtonMeasureRef.current);
+    }
     const mutationObserver = new MutationObserver(() => {
-      evaluateAdaptiveMultilineRef.current();
+      scheduleEvaluate();
     });
     mutationObserver.observe(editorElement, {
       subtree: true,
@@ -329,13 +417,23 @@ export function ComposerSurface({
       characterData: true,
     });
     return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
   }, [adaptivePillEnabled, editorElement]);
 
-  const explicitMultiline = localFileAttachmentCount > 0 || hasExplicitMultilineSegments(segments);
-  const explicitEmpty = localFileAttachmentCount === 0 && !hasAnyVisibleComposerSegment(segments);
+  const prevExplicitMultilineRef = useRef(explicitMultiline);
+  useLayoutEffect(() => {
+    const wasExplicitMultiline = prevExplicitMultilineRef.current;
+    prevExplicitMultilineRef.current = explicitMultiline;
+    if (adaptivePillEnabled && wasExplicitMultiline && !explicitMultiline) {
+      evaluateAdaptiveMultilineRef.current();
+    }
+  }, [adaptivePillEnabled, explicitMultiline]);
+
   const effectiveMultiline =
     !adaptivePillEnabled ||
     explicitMultiline ||
@@ -457,6 +555,46 @@ export function ComposerSurface({
     );
   })();
 
+  const handleRichInputElementAttachmentsChange = useCallback(
+    (atts: BrowserElementAttachment[]) => {
+      onElementAttachmentsChange?.(atts);
+    },
+    [onElementAttachmentsChange],
+  );
+
+  // Lexical's contenteditable surface emits HTMLDivElement events while the shared composer props accept HTMLTextAreaElement events.
+  const handleRichInputPaste = useCallback(
+    (e: ReactClipboardEvent<HTMLDivElement>) => {
+      onPaste?.(e as unknown as ReactClipboardEvent<HTMLTextAreaElement>);
+    },
+    [onPaste],
+  );
+
+  const handleRichInputKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      onKeyDown?.(e as unknown as ReactKeyboardEvent<HTMLTextAreaElement>);
+      const plainEnter =
+        e.key === "Enter" &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.nativeEvent.isComposing &&
+        e.nativeEvent.keyCode !== 229;
+      // When a slash/file suggestion already preventDefault'ed, submission must not proceed
+      if (plainEnter) {
+        if (e.defaultPrevented) {
+          return;
+        }
+        e.preventDefault();
+        if (canSend) onSubmit();
+        return;
+      }
+      if (e.defaultPrevented) return;
+    },
+    [canSend, onKeyDown, onSubmit],
+  );
+
   const richInputElement = (
     <ComposerRichInput
       ref={richInputRef}
@@ -470,30 +608,9 @@ export function ComposerSurface({
       onContentEditableElementChange={
         adaptivePillEnabled ? handleContentEditableElementChange : undefined
       }
-      onElementAttachmentsChange={(atts) => onElementAttachmentsChange?.(atts)}
-      // Lexical's contenteditable surface emits HTMLDivElement events while the shared composer props accept HTMLTextAreaElement events.
-      onPaste={(e) => onPaste?.(e as unknown as ReactClipboardEvent<HTMLTextAreaElement>)}
-      onKeyDown={(e) => {
-        onKeyDown?.(e as unknown as ReactKeyboardEvent<HTMLTextAreaElement>);
-        const plainEnter =
-          e.key === "Enter" &&
-          !e.shiftKey &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          !e.nativeEvent.isComposing &&
-          e.nativeEvent.keyCode !== 229;
-        // When a slash/file suggestion already preventDefault'ed, submission must not proceed
-        if (plainEnter) {
-          if (e.defaultPrevented) {
-            return;
-          }
-          e.preventDefault();
-          if (canSend) onSubmit();
-          return;
-        }
-        if (e.defaultPrevented) return;
-      }}
+      onElementAttachmentsChange={handleRichInputElementAttachmentsChange}
+      onPaste={handleRichInputPaste}
+      onKeyDown={handleRichInputKeyDown}
       onSelectionChange={onSelectionChange}
     />
   );

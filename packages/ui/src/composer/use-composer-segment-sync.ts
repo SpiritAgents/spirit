@@ -216,7 +216,11 @@ export function useComposerSegmentSync(
         return;
       }
       const raw = editorStateToRichSegments(changedEditor);
-      commitSegments(raw, null, { pushEditor: false });
+      const merged = mergeAdjacentTextSegments(raw);
+      if (segmentsEqual(merged, segmentsRef.current)) {
+        return;
+      }
+      commitSegments(merged, null, { pushEditor: false });
     },
     [commitSegments, isComposingRef, skipEditorSyncRef],
   );

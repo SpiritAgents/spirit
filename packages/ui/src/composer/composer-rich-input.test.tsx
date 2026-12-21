@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, createRef } from "react";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import { render } from "../test/render.js";
 import { ComposerRichInput, type ComposerRichInputHandle } from "./composer-rich-input.js";
@@ -48,4 +48,230 @@ it("keeps successive session references in insertion order before a line break",
     { kind: "sessionReference", ...second },
     { kind: "text", value: "\ncd" },
   ]);
+});
+
+it("pastes single-line and multi-line plain text without tearing down existing chip decorators", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  const originalClipboardEvent = globalThis.ClipboardEvent;
+  class SyntheticClipboardEvent extends Event {
+    clipboardData: { getData: (mime: string) => string };
+    constructor(
+      type: string,
+      init: EventInit & { clipboardData: { getData: (mime: string) => string } },
+    ) {
+      super(type, init);
+      this.clipboardData = init.clipboardData;
+    }
+  }
+  if (typeof globalThis.ClipboardEvent === "undefined") {
+    (globalThis as unknown as Record<string, unknown>).ClipboardEvent = SyntheticClipboardEvent;
+  }
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+    if (originalClipboardEvent === undefined) {
+      delete (globalThis as unknown as Record<string, unknown>).ClipboardEvent;
+    }
+  });
+
+  const input = createRef<ComposerRichInputHandle>();
+  const onSegmentsChange = vi.fn();
+  const container = render(
+    <ComposerRichInput
+      ref={input}
+      segments={[
+        { kind: "skill", alias: "/review" },
+        { kind: "text", value: " hello" },
+      ]}
+      onSegmentsChange={onSegmentsChange}
+      onElementAttachmentsChange={() => {}}
+      onSelectionChange={() => {}}
+    />,
+  );
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    input.current!.focusAtEnd();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    let lastText: Node | null = null;
+    while (walker.nextNode()) {
+      lastText = walker.currentNode;
+    }
+    if (lastText) {
+      document.getSelection()!.collapse(lastText, lastText.textContent?.length ?? 0);
+      document.dispatchEvent(new Event("selectionchange"));
+    }
+    await Promise.resolve();
+  });
+
+  const chipDecoratorBefore = editor.querySelector('[data-lexical-decorator="true"]');
+  expect(chipDecoratorBefore).not.toBeNull();
+  onSegmentsChange.mockClear();
+
+  const dispatchPlainPaste = async (plain: string) => {
+    await act(async () => {
+      const event = new (globalThis.ClipboardEvent as unknown as typeof SyntheticClipboardEvent)(
+        "paste",
+        {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: {
+            getData: (mime: string) => (mime === "text/plain" ? plain : ""),
+          },
+        },
+      );
+      editor.dispatchEvent(event);
+      await Promise.resolve();
+    });
+  };
+
+  await dispatchPlainPaste(" world");
+  expect(editor.querySelector('[data-lexical-decorator="true"]')).toBe(chipDecoratorBefore);
+  expect(input.current!.getSegments()).toEqual([
+    { kind: "skill", alias: "/review" },
+    { kind: "text", value: " hello world" },
+  ]);
+
+  await dispatchPlainPaste("\r\nline 2\nline 3");
+  expect(editor.querySelector('[data-lexical-decorator="true"]')).toBe(chipDecoratorBefore);
+  expect(input.current!.getSegments()).toEqual([
+    { kind: "skill", alias: "/review" },
+    { kind: "text", value: " hello world\nline 2\nline 3" },
+  ]);
+});
+
+it("does not emit onSegmentsChange on pure selection changes and deduplicates selection reports", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+
+  const input = createRef<ComposerRichInputHandle>();
+  const onSegmentsChange = vi.fn();
+  const onSelectionChange = vi.fn();
+  const container = render(
+    <ComposerRichInput
+      ref={input}
+      segments={[{ kind: "text", value: "abcdef" }]}
+      onSegmentsChange={onSegmentsChange}
+      onElementAttachmentsChange={() => {}}
+      onSelectionChange={onSelectionChange}
+    />,
+  );
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    input.current!.focusAtEnd();
+  });
+  onSegmentsChange.mockClear();
+  onSelectionChange.mockClear();
+
+  const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+  await act(async () => {
+    document.getSelection()!.collapse(text, 3);
+    document.dispatchEvent(new Event("selectionchange"));
+    document.dispatchEvent(new Event("selectionchange"));
+    editor.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+    editor.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await Promise.resolve();
+  });
+
+  expect(onSegmentsChange).not.toHaveBeenCalled();
+  expect(onSelectionChange).toHaveBeenCalledTimes(1);
+  expect(onSelectionChange).toHaveBeenLastCalledWith(3);
+});
+
+it("reports the updated selection offset when IME composition commits", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+
+  const input = createRef<ComposerRichInputHandle>();
+  const onSelectionChange = vi.fn();
+  const container = render(
+    <ComposerRichInput
+      ref={input}
+      segments={[{ kind: "text", value: "@" }]}
+      onSegmentsChange={() => {}}
+      onElementAttachmentsChange={() => {}}
+      onSelectionChange={onSelectionChange}
+    />,
+  );
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    input.current!.focusAtEnd();
+    await Promise.resolve();
+  });
+  onSelectionChange.mockClear();
+
+  await act(async () => {
+    editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    await Promise.resolve();
+  });
+  onSelectionChange.mockClear();
+
+  await act(async () => {
+    const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+    text.textContent = "@中文";
+    document.getSelection()!.collapse(text, 3);
+    document.dispatchEvent(new Event("selectionchange"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(onSelectionChange).not.toHaveBeenCalled();
+
+  await act(async () => {
+    editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    await Promise.resolve();
+  });
+  expect(onSelectionChange).toHaveBeenCalledWith(3);
+});
+
+it("reports the caret against the committed text after the composer rerenders", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(15, 20, 0, 14);
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+  const input = createRef<ComposerRichInputHandle>();
+  const onSelectionChange = vi.fn();
+  const segments = [{ kind: "text" as const, value: "a" }];
+  const mount = () =>
+    render(
+      <ComposerRichInput
+        ref={input}
+        segments={segments}
+        onSegmentsChange={() => {}}
+        onElementAttachmentsChange={() => {}}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+  const container = mount();
+  await act(async () => {
+    await Promise.resolve();
+    input.current!.focusAtEnd();
+  });
+  mount();
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+  await act(async () => {
+    text.textContent = "a @";
+    document.getSelection()!.collapse(text, 3);
+    editor.dispatchEvent(
+      new InputEvent("input", { inputType: "insertText", data: " @", bubbles: true }),
+    );
+  });
+  expect(input.current!.getSegments()).toEqual([{ kind: "text", value: "a @" }]);
+  expect(onSelectionChange).toHaveBeenLastCalledWith(3);
+  expect(input.current!.getPlainTextCaretClientRect(3)?.top).toBe(20);
 });
