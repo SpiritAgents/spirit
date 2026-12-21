@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  rename,
+  rm,
+  symlink,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, test } from "vitest";
@@ -221,3 +231,72 @@ test.each(["allowOnce", "deny"] as const)(
     assert.equal(gate.status, "needsPrompt");
   },
 );
+
+test("computeWorkspaceHooksContentHash invalidates on script edit, deletion, creation, and symlink swap", async () => {
+  const { workspaceRoot, loaded, scriptPath } = await makeWorkspaceFixture();
+  const past = new Date(Date.now() - 10_000);
+  await utimes(scriptPath, past, past);
+
+  const hash1 = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hash1);
+  // Warm hit returns identical hash.
+  assert.equal(computeWorkspaceHooksContentHash(loaded), hash1);
+
+  // Edit script with newer mtime -> hash must change.
+  await writeFile(scriptPath, "#!/bin/bash\nexit 1\n", "utf8");
+  const newer = new Date(Date.now() - 5_000);
+  await utimes(scriptPath, newer, newer);
+  const hash2 = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hash2 && hash2 !== hash1);
+  assert.equal(computeWorkspaceHooksContentHash(loaded), hash2);
+
+  // Delete script -> hashes as <missing>.
+  await unlink(scriptPath);
+  const hashMissing = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hashMissing && hashMissing !== hash2);
+
+  // Recreate script -> invalidates <missing> cache entry.
+  await writeFile(scriptPath, "#!/bin/bash\nexit 3\n", "utf8");
+  await utimes(scriptPath, past, past);
+  const hashRecreated = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hashRecreated && hashRecreated !== hashMissing && hashRecreated !== hash2);
+
+  // Replace regular script with a symlink pointing outside the workspace config dir -> invalidates cache.
+  const outsideScript = join(workspaceRoot, "outside.sh");
+  await writeFile(outsideScript, "#!/bin/bash\nexit 3\n", "utf8");
+  await utimes(outsideScript, past, past);
+  await unlink(scriptPath);
+  await symlink(outsideScript, scriptPath);
+  const hashSymlinkSwap = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hashSymlinkSwap && hashSymlinkSwap !== hashRecreated);
+});
+
+test("computeWorkspaceHooksContentHash invalidates on parent-dir symlink escape and shallow-frozen mutation", async () => {
+  const { workspaceRoot, loaded, scriptPath } = await makeWorkspaceFixture();
+  const past = new Date(Date.now() - 10_000);
+  await utimes(scriptPath, past, past);
+
+  // Shallow-freezing loaded.workspace must NOT trick the cache into ignoring hooks mutations.
+  const shallowFrozenLoaded: LoadedHooksConfig = {
+    ...loaded,
+    workspace: Object.freeze({ version: 1 as const, hooks: { ...loaded.workspace.hooks } }),
+  };
+  const hashBefore = computeWorkspaceHooksContentHash(shallowFrozenLoaded);
+  assert.ok(hashBefore);
+  assert.equal(computeWorkspaceHooksContentHash(shallowFrozenLoaded), hashBefore);
+
+  shallowFrozenLoaded.workspace.hooks.preToolUse = [{ command: "hooks/ws.sh" }];
+  const hashAfterMutation = computeWorkspaceHooksContentHash(shallowFrozenLoaded);
+  assert.ok(hashAfterMutation && hashAfterMutation !== hashBefore);
+
+  // Moving .spirit/hooks outside workspaceConfigDir and symlinking it back leaves child script inode/mtime intact,
+  // but must invalidate the cache because canonical resolvedPath escapes workspaceConfigDir.
+  const hooksDir = join(workspaceRoot, ".spirit", "hooks");
+  const outsideHooksDir = join(workspaceRoot, "outside-hooks");
+  const hashWarm = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hashWarm);
+  await rename(hooksDir, outsideHooksDir);
+  await symlink(outsideHooksDir, hooksDir);
+  const hashAfterDirSwap = computeWorkspaceHooksContentHash(loaded);
+  assert.ok(hashAfterDirSwap && hashAfterDirSwap !== hashWarm);
+});

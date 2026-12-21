@@ -17,7 +17,12 @@ import {
 import { applyWorkspaceCapabilityTrustDecision } from "@spiritagent/config/workspace-trust";
 
 import { runCommandHook } from "./command-runner.js";
-import { listHookDefinitionsForInput, loadHooksConfig, type LoadedHooksConfig } from "./loader.js";
+import {
+  getCompiledHookMatcherRegex,
+  listHookDefinitionsForInput,
+  loadHooksConfig,
+  type LoadedHooksConfig,
+} from "./loader.js";
 import {
   computeWorkspaceHooksContentHash,
   evaluateWorkspaceHooksTrustGate,
@@ -244,14 +249,14 @@ function filterExtensionHooksByMatcher(
   definitions: readonly ResolvedHookDefinition[],
   matcherTarget: string | undefined,
 ): ResolvedHookDefinition[] {
+  if (definitions.length === 0) {
+    return [];
+  }
   return definitions.filter((definition) => {
     if (!definition.matcher || matcherTarget === undefined) {
       return true;
     }
-    try {
-      return new RegExp(definition.matcher).test(matcherTarget);
-    } catch {
-      return false;
-    }
+    const regex = getCompiledHookMatcherRegex(definition.matcher);
+    return regex !== null && regex.test(matcherTarget);
   });
 }

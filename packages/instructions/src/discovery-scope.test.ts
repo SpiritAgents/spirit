@@ -53,3 +53,67 @@ test("excluding workspace scope retains rules and skills from both user roots", 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("concurrent skill discovery preserves 4-root shadowing precedence and preview truncation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-discovery-shadow-"));
+  const workspaceRoot = join(root, "repo");
+  const spiritDataDir = join(root, "spirit-data");
+  const userAgentsDir = join(root, "user-agents");
+  const context = { workspaceRoot, spiritDataDir, userAgentsDir };
+  try {
+    const roots = [
+      { dir: join(workspaceRoot, WORKSPACE_SPIRIT_SKILLS_DIR), label: "workspaceSpirit" },
+      { dir: join(workspaceRoot, ".agents", SKILLS_DIR_NAME), label: "workspaceAgents" },
+      { dir: join(spiritDataDir, SKILLS_DIR_NAME), label: "user" },
+      { dir: join(userAgentsDir, SKILLS_DIR_NAME), label: "userAgents" },
+    ] as const;
+
+    const longBody = [
+      "Line 1 🙂\r",
+      "Line 2\r",
+      "Line 3",
+      "Line 4",
+      "Line 5",
+      "Line 6",
+      "Line 7",
+      "Line 8",
+      "Line 9 should not appear",
+      "Line 10 should not appear",
+    ].join("\n");
+
+    for (const entry of roots) {
+      const sharedDir = join(entry.dir, "shared-skill");
+      await mkdir(sharedDir, { recursive: true });
+      await writeFile(
+        join(sharedDir, "SKILL.md"),
+        `---\nname: shared-skill\ndescription: From ${entry.label}\n---\n${longBody}\n`,
+      );
+      if (entry.label !== "workspaceSpirit") {
+        const lowerDir = join(entry.dir, "agents-wins");
+        await mkdir(lowerDir, { recursive: true });
+        await writeFile(
+          join(lowerDir, "SKILL.md"),
+          `---\nname: agents-wins\ndescription: From ${entry.label}\n---\n${"🙂".repeat(1300)}\n`,
+        );
+      }
+    }
+
+    const logs: string[] = [];
+    const skills = await discoverSkillEntries(context, undefined, (msg) => logs.push(msg));
+    const shared = skills.find((item) => item.source.name === "shared-skill");
+    const agentsWins = skills.find((item) => item.source.name === "agents-wins");
+
+    assert.equal(shared?.source.rootKind, "workspaceSpirit");
+    assert.equal(shared?.source.description, "From workspaceSpirit");
+    assert.equal(
+      shared?.preview.excerpt,
+      "Line 1 🙂\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8",
+    );
+    assert.equal(agentsWins?.source.rootKind, "workspaceAgents");
+    assert.equal([...(agentsWins?.preview.excerpt ?? "")].length, 1201);
+    assert.ok(agentsWins?.preview.excerpt.endsWith("…"));
+    assert.ok(logs.some((line) => line.includes("shadowed skill name=shared-skill")));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import { loadToggleState, type HostToggleState } from "@spiritagent/config/toggle-state";
 import { product } from "@spiritagent/product";
 import { readdir, readFile } from "node:fs/promises";
@@ -30,6 +28,41 @@ const RULE_PREVIEW_MAX_LINES = 8;
 const RULE_PREVIEW_MAX_CHARS = 1_200;
 const SKILL_PREVIEW_MAX_LINES = 8;
 const SKILL_PREVIEW_MAX_CHARS = 1_200;
+const SKILL_SCAN_CONCURRENCY = 16;
+
+function isMissingFsError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<R>({ length: items.length });
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= items.length) {
+          break;
+        }
+        results[index] = await fn(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
 
 export type HostRuleScope = "workspace" | "user" | "extension";
 export type HostSkillScope = "workspace" | "user" | "extension";
@@ -184,15 +217,20 @@ export async function discoverRuleEntries(
 
   return Promise.all(
     sources.map(async (source) => {
-      if (!existsSync(source.path)) {
-        return {
-          source,
-          exists: false,
-          enabled: overrides[source.id] ?? false,
-        } satisfies HostRuleEntry;
+      let content: string;
+      try {
+        content = await readFile(source.path, "utf8");
+      } catch (error) {
+        if (isMissingFsError(error)) {
+          return {
+            source,
+            exists: false,
+            enabled: overrides[source.id] ?? false,
+          } satisfies HostRuleEntry;
+        }
+        throw error;
       }
 
-      const content = await readFile(source.path, "utf8");
       return {
         source,
         exists: true,
@@ -264,15 +302,19 @@ export async function discoverSkillEntries(
     },
   ];
 
+  const rootResults = await Promise.all(
+    roots.map((root) =>
+      discoverSkillsInRoot(root.rootPath, root.scope, root.rootKind, overrides, log !== undefined),
+    ),
+  );
+
   const discovered = new Map<string, HostSkillEntry>();
-  for (const root of roots) {
-    const entries = await discoverSkillsInRoot(
-      root.rootPath,
-      root.scope,
-      root.rootKind,
-      overrides,
-      log,
-    );
+  for (const { entries, logs } of rootResults) {
+    if (log) {
+      for (const message of logs) {
+        log(message);
+      }
+    }
     for (const entry of entries) {
       const existing = discovered.get(entry.source.name);
       if (existing) {
@@ -345,18 +387,21 @@ async function discoverSkillsInRoot(
   scope: HostSkillScope,
   rootKind: HostSkillRootKind,
   overrides: Record<string, boolean>,
-  log?: (message: string) => void,
-): Promise<HostSkillEntry[]> {
-  if (!existsSync(rootPath)) {
-    return [];
-  }
-
+  collectLogs: boolean,
+): Promise<{ entries: HostSkillEntry[]; logs: string[] }> {
+  const logs: string[] = [];
   let directoryEntries;
   try {
     directoryEntries = await readdir(rootPath, { withFileTypes: true });
-  } catch {
-    log?.(`[skills] scan root is not a directory: ${rootPath}`);
-    return [];
+  } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code !== "ENOENT" && collectLogs) {
+      logs.push(`[skills] scan root is not a directory: ${rootPath}`);
+    }
+    return { entries: [], logs };
   }
 
   const directories = directoryEntries
@@ -364,70 +409,94 @@ async function discoverSkillsInRoot(
     .map((entry) => path.join(rootPath, entry.name))
     .sort((left, right) => left.localeCompare(right));
 
+  const perDirResults = await mapConcurrent(
+    directories,
+    SKILL_SCAN_CONCURRENCY,
+    async (skillDir) => {
+      const skillPath = path.join(skillDir, SKILL_FILE_NAME);
+      const dirLogs: string[] = [];
+      let raw: string;
+      let id: string;
+      try {
+        [raw, id] = await Promise.all([readFile(skillPath, "utf8"), stablePathId(skillPath)]);
+      } catch (error) {
+        if (isMissingFsError(error)) {
+          return { entry: undefined, logs: dirLogs };
+        }
+        throw error;
+      }
+
+      const parsed = parseSkillDocumentRaw(skillPath, raw, collectLogs ? dirLogs : undefined);
+      if (!parsed) {
+        return { entry: undefined, logs: dirLogs };
+      }
+
+      const source = {
+        id,
+        scope,
+        rootKind,
+        name: parsed.name,
+        description: parsed.description,
+        shortLabel: shortLabelForSkill(rootKind, parsed.name),
+        path: skillPath,
+      } satisfies HostSkillSource;
+      return {
+        entry: {
+          source,
+          enabled: overrides[source.id] ?? true,
+          content: parsed.body,
+          preview: buildPreview(parsed.body, SKILL_PREVIEW_MAX_LINES, SKILL_PREVIEW_MAX_CHARS),
+        } satisfies HostSkillEntry,
+        logs: dirLogs,
+      };
+    },
+  );
+
   const entries: HostSkillEntry[] = [];
-  for (const skillDir of directories) {
-    const skillPath = path.join(skillDir, SKILL_FILE_NAME);
-    if (!existsSync(skillPath)) {
-      continue;
+  for (const item of perDirResults) {
+    if (collectLogs && item.logs.length > 0) {
+      logs.push(...item.logs);
     }
-
-    const parsed = await parseSkillDocument(skillPath, log);
-    if (!parsed) {
-      continue;
+    if (item.entry) {
+      entries.push(item.entry);
     }
-
-    const source = {
-      id: await stablePathId(skillPath),
-      scope,
-      rootKind,
-      name: parsed.name,
-      description: parsed.description,
-      shortLabel: shortLabelForSkill(rootKind, parsed.name),
-      path: skillPath,
-    } satisfies HostSkillSource;
-    entries.push({
-      source,
-      enabled: overrides[source.id] ?? true,
-      content: parsed.body,
-      preview: buildPreview(parsed.body, SKILL_PREVIEW_MAX_LINES, SKILL_PREVIEW_MAX_CHARS),
-    });
   }
 
-  return entries;
+  return { entries, logs };
 }
 
-async function parseSkillDocument(
+function parseSkillDocumentRaw(
   filePath: string,
-  log?: (message: string) => void,
-): Promise<ParsedSkillDocument | undefined> {
-  const raw = await readFile(filePath, "utf8");
+  raw: string,
+  logs?: string[],
+): ParsedSkillDocument | undefined {
   const split = splitSkillFrontmatter(raw);
   if (!split) {
-    log?.(`[skills] skipped missing frontmatter path=${filePath}`);
+    logs?.push(`[skills] skipped missing frontmatter path=${filePath}`);
     return undefined;
   }
 
   const parsed = parseSkillFrontmatterFields(split.frontmatter);
   const name = parsed.name?.trim();
   if (!name) {
-    log?.(`[skills] skipped missing name path=${filePath}`);
+    logs?.push(`[skills] skipped missing name path=${filePath}`);
     return undefined;
   }
 
   const description = parsed.description?.trim();
   if (!description) {
-    log?.(`[skills] skipped missing description path=${filePath}`);
+    logs?.push(`[skills] skipped missing description path=${filePath}`);
     return undefined;
   }
 
   const nameError = validateSkillName(name);
   if (nameError) {
-    log?.(`[skills] non-conforming name path=${filePath} name=${name} warning=${nameError}`);
+    logs?.push(`[skills] non-conforming name path=${filePath} name=${name} warning=${nameError}`);
   }
 
   const directoryName = path.basename(path.dirname(filePath));
   if (directoryName !== name) {
-    log?.(
+    logs?.push(
       `[skills] name-directory mismatch path=${filePath} name=${name} directory=${directoryName}`,
     );
   }
@@ -456,16 +525,34 @@ function scopeRank(scope: HostSkillScope): number {
   return scope === "workspace" ? 0 : 1;
 }
 
+function countCodePoints(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      }
+    }
+    count += 1;
+  }
+  return count;
+}
+
 function buildPreview(content: string, maxLines: number, maxChars: number): HostRulePreview {
   const excerptLines: string[] = [];
   let usedChars = 0;
+  let cursor = 0;
+  let lineIndex = 0;
 
-  for (const [index, line] of content.split(/\r?\n/u).entries()) {
-    if (index >= maxLines) {
-      break;
-    }
+  while (lineIndex < maxLines) {
+    const newlineIdx = content.indexOf("\n", cursor);
+    const rawEnd = newlineIdx === -1 ? content.length : newlineIdx;
+    const lineEnd = rawEnd > cursor && content.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
+    const line = content.slice(cursor, lineEnd);
 
-    const lineChars = [...line].length;
+    const lineChars = countCodePoints(line);
     const separator = excerptLines.length === 0 ? 0 : 1;
     if (usedChars + separator + lineChars > maxChars) {
       const remaining = Math.max(0, maxChars - usedChars - separator);
@@ -477,6 +564,12 @@ function buildPreview(content: string, maxLines: number, maxChars: number): Host
 
     excerptLines.push(line);
     usedChars += separator + lineChars;
+    lineIndex += 1;
+
+    if (newlineIdx === -1) {
+      break;
+    }
+    cursor = newlineIdx + 1;
   }
 
   return {
@@ -489,10 +582,20 @@ function truncateChars(text: string, count: number): string {
     return "";
   }
 
-  const chars = [...text];
-  if (chars.length <= count) {
-    return text;
+  let seen = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (seen === count) {
+      return `${text.slice(0, i)}…`;
+    }
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      }
+    }
+    seen += 1;
   }
 
-  return `${chars.slice(0, count).join("")}…`;
+  return text;
 }

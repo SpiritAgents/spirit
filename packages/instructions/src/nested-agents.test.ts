@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -322,5 +322,109 @@ test("execute script text alone does not count as file access", async () => {
       code: 'return await tools.read_file({ path: "packages/alpha/src/index.ts" });',
     });
     assert.deepEqual(executeNotifs, []);
+  });
+});
+
+test("AGENTS.md cache invalidates on mtime/content changes and deletion, and ls follows symlinked dirs", async () => {
+  await withTempFixture(async (_root, workspaceRoot, createTracker) => {
+    const pkgDir = path.join(workspaceRoot, "packages", "cached");
+    const pkgAgents = path.join(pkgDir, "AGENTS.md");
+    const srcFile = path.join(pkgDir, "index.ts");
+    const targetDir = path.join(workspaceRoot, "external-target");
+    const targetAgents = path.join(targetDir, "AGENTS.md");
+    const lsRoot = path.join(workspaceRoot, "ls-root");
+
+    await mkdir(pkgDir, { recursive: true });
+    await mkdir(targetDir, { recursive: true });
+    await mkdir(lsRoot, { recursive: true });
+    await writeFile(pkgAgents, "# Rules v1\n");
+    await writeFile(srcFile, "export const v = 1;\n");
+    await writeFile(targetAgents, "# Symlinked Dir Rules\n");
+    await symlink(targetDir, path.join(lsRoot, "linked-sub"));
+
+    // Backdate mtime so the cache entry is non-racy and actually exercises the stat cache hit path.
+    const past = new Date(Date.now() - 10_000);
+    await utimes(pkgAgents, past, past);
+
+    const tracker = createTracker();
+    const readPkg = () =>
+      discover(tracker, { name: "read_file", path: "packages/cached/index.ts" });
+
+    assert.deepEqual(await readPkg(), [{ path: pkgAgents, reason: "new" }]);
+    // Warm cache hit: no notification.
+    assert.deepEqual(await readPkg(), []);
+
+    // Same-byte-length edit with newer mtime must invalidate cache and emit "updated".
+    await writeFile(pkgAgents, "# Rules v2\n");
+    const newer = new Date(Date.now() - 5_000);
+    await utimes(pkgAgents, newer, newer);
+    assert.deepEqual(await readPkg(), [{ path: pkgAgents, reason: "updated" }]);
+    assert.deepEqual(await readPkg(), []);
+
+    // Deletion must evict the cache entry cleanly.
+    await unlink(pkgAgents);
+    assert.deepEqual(await readPkg(), []);
+
+    // Re-creating with new content after deletion must emit "updated".
+    await writeFile(pkgAgents, "# Rules v3\n");
+    assert.deepEqual(await readPkg(), [{ path: pkgAgents, reason: "updated" }]);
+
+    // ls must still follow symlinked child directories when scanning for AGENTS.md.
+    const lsNotifs = await discover(tracker, { name: "ls", path: lsRoot });
+    assert.deepEqual(lsNotifs, [
+      { path: path.join(lsRoot, "linked-sub", "AGENTS.md"), reason: "new" },
+    ]);
+  });
+});
+
+test("re-resolves disabled AGENTS.md created later under a symlinked path and denies retargeted parent symlinks", async () => {
+  await withTempFixture(async (root, workspaceRoot, createTracker) => {
+    const realWorkspaceLink = path.join(root, "ws-link");
+    await symlink(workspaceRoot, realWorkspaceLink);
+
+    const lateDisabledViaLink = path.join(realWorkspaceLink, "late", "AGENTS.md");
+    const lateDir = path.join(workspaceRoot, "late");
+    const lateFile = path.join(lateDir, "index.ts");
+    await mkdir(lateDir, { recursive: true });
+    await writeFile(lateFile, "export {};\n");
+
+    const allowedTarget = path.join(root, "allowed-parent");
+    const deniedTarget = path.join(root, "denied-parent");
+    await mkdir(allowedTarget, { recursive: true });
+    const ruleInAllowed = path.join(allowedTarget, "AGENTS.md");
+    await writeFile(ruleInAllowed, "# Same Inode Rules\n");
+    const past = new Date(Date.now() - 10_000);
+    await utimes(ruleInAllowed, past, past);
+
+    const parentLink = path.join(workspaceRoot, "linked-parent");
+    await symlink(allowedTarget, parentLink);
+    await writeFile(path.join(allowedTarget, "a.ts"), "export {};\n");
+
+    const deniedPrefix = `${await stablePathId(root)}/denied-parent/`;
+    const tracker = createTracker({
+      getDisabledAgentsPaths: () => [lateDisabledViaLink],
+      isPathDenied: (canonical) => canonical.startsWith(deniedPrefix),
+    });
+
+    // First discovery runs while late/AGENTS.md does not yet exist; linked-parent is allowed and cached.
+    assert.deepEqual(await discover(tracker, { name: "read_file", path: "late/index.ts" }), []);
+    assert.deepEqual(await discover(tracker, { name: "read_file", path: "linked-parent/a.ts" }), [
+      { path: path.join(parentLink, "AGENTS.md"), reason: "new" },
+    ]);
+
+    // Creating late/AGENTS.md afterwards must still be suppressed by disabledKeys.
+    await writeFile(path.join(lateDir, "AGENTS.md"), "# Should Stay Disabled\n");
+    assert.deepEqual(await discover(tracker, { name: "read_file", path: "late/index.ts" }), []);
+
+    // Move allowed-parent -> denied-parent (preserving AGENTS.md inode/size/mtime) and retarget symlink.
+    await rename(allowedTarget, deniedTarget);
+    await unlink(parentLink);
+    await symlink(deniedTarget, parentLink);
+    tracker.resetForCompaction();
+
+    assert.deepEqual(
+      await discover(tracker, { name: "read_file", path: "linked-parent/a.ts" }),
+      [],
+    );
   });
 });

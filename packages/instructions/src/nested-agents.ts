@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +24,48 @@ const TOOLCHAIN_BIN_DIR_NAMES = new Set(["bin", "sbin", ".bin"]);
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//iu;
 const GLOB_META_RE = /[*?[\]{}!]/u;
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/u;
+const MAX_FS_CONCURRENCY = 16;
+const AGENTS_FILE_CACHE_MAX = 512;
+// Guard against same-tick overwrites on coarse filesystem mtime clocks (e.g. ext4 ~4ms, Windows ~15.6ms).
+const RACY_STAT_MARGIN_MS = 25;
+
+interface CachedAgentsFileEntry {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  cachedAtMs: number;
+  canonicalKey: string;
+  displayPath: string;
+  sha256: string;
+}
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<R>({ length: items.length });
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= items.length) {
+          break;
+        }
+        results[index] = await fn(items[index]!, index);
+      }
+    }),
+  );
+  return results;
+}
 
 export interface SystemInjectedAgentsRule {
   path: string;
@@ -66,6 +109,17 @@ async function canonicalPathKey(filePath: string): Promise<string> {
   return stablePathId(filePath);
 }
 
+async function resolveCanonicalPathKey(
+  filePath: string,
+): Promise<{ key: string; resolved: boolean }> {
+  const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(filePath);
+  try {
+    return { key: normalizeSlash(await realpath(absolute)), resolved: true };
+  } catch {
+    return { key: normalizeSlash(absolute), resolved: false };
+  }
+}
+
 async function tryStat(targetPath: string) {
   try {
     return await stat(targetPath);
@@ -74,41 +128,111 @@ async function tryStat(targetPath: string) {
   }
 }
 
+async function tryBigIntStat(targetPath: string): Promise<BigIntStats | undefined> {
+  try {
+    return await stat(targetPath, { bigint: true });
+  } catch {
+    return undefined;
+  }
+}
+
+function isAgentsFileCacheHit(cached: CachedAgentsFileEntry, st: BigIntStats): boolean {
+  if (
+    cached.dev !== st.dev ||
+    cached.ino !== st.ino ||
+    cached.size !== st.size ||
+    cached.mtimeNs !== st.mtimeNs ||
+    cached.ctimeNs !== st.ctimeNs
+  ) {
+    return false;
+  }
+  const mtimeMs = Number(st.mtimeNs / 1_000_000n);
+  return cached.cachedAtMs - mtimeMs >= RACY_STAT_MARGIN_MS;
+}
+
+function setBoundedCache<K, V>(cache: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxSize) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, value);
+}
+
 async function readAgentsFileAt(
   filePath: string,
   isDenied: (canonicalPath: string) => boolean,
+  fileCache: Map<string, CachedAgentsFileEntry>,
 ): Promise<DiscoveredAgentsFile | undefined> {
-  const st = await tryStat(filePath);
+  const resolved = path.resolve(filePath);
+  const readStartedAtMs = Date.now();
+  const st = await tryBigIntStat(resolved);
   if (!st || !st.isFile()) {
+    fileCache.delete(resolved);
     return undefined;
   }
 
-  const canonicalKey = await canonicalPathKey(filePath);
+  const cached = fileCache.get(resolved);
+  if (cached && isAgentsFileCacheHit(cached, st)) {
+    // Re-verify canonical path on hits so symlinked parent renames or hardlink retargets
+    // cannot bypass permission.read_file deny rules or mis-key contextSeen/disabledKeys.
+    const currentCanonicalKey = await canonicalPathKey(resolved);
+    if (currentCanonicalKey === cached.canonicalKey) {
+      if (isDenied(currentCanonicalKey)) {
+        return undefined;
+      }
+      return {
+        canonicalKey: currentCanonicalKey,
+        displayPath: cached.displayPath,
+        sha256: cached.sha256,
+      };
+    }
+  }
+
+  const canonicalKey = await canonicalPathKey(resolved);
   if (isDenied(canonicalKey)) {
     return undefined;
   }
 
   let bytes: Buffer;
   try {
-    bytes = await readFile(filePath);
+    bytes = await readFile(resolved);
   } catch {
+    fileCache.delete(resolved);
     return undefined;
   }
 
+  const sha256 = sha256Hex(bytes);
+  setBoundedCache(
+    fileCache,
+    resolved,
+    {
+      dev: st.dev,
+      ino: st.ino,
+      size: st.size,
+      mtimeNs: st.mtimeNs,
+      ctimeNs: st.ctimeNs,
+      cachedAtMs: readStartedAtMs,
+      canonicalKey,
+      displayPath: resolved,
+      sha256,
+    },
+    AGENTS_FILE_CACHE_MAX,
+  );
+
   return {
     canonicalKey,
-    displayPath: path.resolve(filePath),
-    sha256: sha256Hex(bytes),
+    displayPath: resolved,
+    sha256,
   };
 }
 
 // Ancestor rules outside the workspace also apply, closest first.
-async function walkAncestorsForAgentsFiles(
-  startDir: string,
-  visitedDirs: Set<string>,
-  isDenied: (canonicalPath: string) => boolean,
-): Promise<DiscoveredAgentsFile[]> {
-  const found: DiscoveredAgentsFile[] = [];
+function collectAncestorAgentsCandidatePaths(startDir: string, visitedDirs: Set<string>): string[] {
+  const candidates: string[] = [];
   let current = path.resolve(startDir);
 
   while (true) {
@@ -117,12 +241,7 @@ async function walkAncestorsForAgentsFiles(
       break;
     }
     visitedDirs.add(dirKey);
-
-    const candidate = path.join(current, WORKSPACE_RULE_FILE_NAME);
-    const file = await readAgentsFileAt(candidate, isDenied);
-    if (file) {
-      found.push(file);
-    }
+    candidates.push(path.join(current, WORKSPACE_RULE_FILE_NAME));
 
     const parent = path.dirname(current);
     if (parent === current) {
@@ -131,12 +250,13 @@ async function walkAncestorsForAgentsFiles(
     current = parent;
   }
 
-  return found;
+  return candidates;
 }
 
 async function scanDirectChildSubdirsForAgentsFiles(
   dir: string,
   isDenied: (canonicalPath: string) => boolean,
+  fileCache: Map<string, CachedAgentsFileEntry>,
 ): Promise<DiscoveredAgentsFile[]> {
   let entries;
   try {
@@ -145,24 +265,46 @@ async function scanDirectChildSubdirsForAgentsFiles(
     return [];
   }
 
-  const childNames = entries
-    .map((entry) => entry.name)
-    .filter((name) => !LS_CHILD_SKIP_DIRS.has(name))
-    .sort((left, right) => left.localeCompare(right));
-
-  const found: DiscoveredAgentsFile[] = [];
-  for (const name of childNames) {
-    const childDir = path.join(dir, name);
-    const childStat = await tryStat(childDir);
-    if (!childStat || !childStat.isDirectory()) {
+  const candidates: { name: string; needsStat: boolean }[] = [];
+  for (const entry of entries) {
+    if (LS_CHILD_SKIP_DIRS.has(entry.name)) {
       continue;
     }
-    const file = await readAgentsFileAt(path.join(childDir, WORKSPACE_RULE_FILE_NAME), isDenied);
+    if (entry.isDirectory()) {
+      candidates.push({ name: entry.name, needsStat: false });
+    } else if (
+      entry.isFile() ||
+      entry.isFIFO() ||
+      entry.isSocket() ||
+      entry.isCharacterDevice() ||
+      entry.isBlockDevice()
+    ) {
+      continue;
+    } else {
+      // Symlinks or unknown d_type require stat to confirm whether the target is a directory.
+      candidates.push({ name: entry.name, needsStat: true });
+    }
+  }
+
+  candidates.sort((left, right) => left.name.localeCompare(right.name));
+
+  const results = await mapConcurrent(candidates, MAX_FS_CONCURRENCY, async (candidate) => {
+    const childDir = path.join(dir, candidate.name);
+    if (candidate.needsStat) {
+      const childStat = await tryStat(childDir);
+      if (!childStat || !childStat.isDirectory()) {
+        return undefined;
+      }
+    }
+    return readAgentsFileAt(path.join(childDir, WORKSPACE_RULE_FILE_NAME), isDenied, fileCache);
+  });
+
+  const found: DiscoveredAgentsFile[] = [];
+  for (const file of results) {
     if (file) {
       found.push(file);
     }
   }
-
   return found;
 }
 
@@ -527,35 +669,193 @@ export function createNestedAgentsTracker(
 
   // Track the last content hash seen for each canonical path until compaction.
   const contextSeen = new Map<string, string>();
+  const agentsFileCache = new Map<string, CachedAgentsFileEntry>();
+
+  interface CachedSystemRuleEntry {
+    path: string;
+    content: string;
+    valid: boolean;
+    key: string;
+    resolved: boolean;
+    sha256: string;
+  }
+
+  interface CachedDisabledPathEntry {
+    rawPath: string;
+    valid: boolean;
+    key: string;
+    resolved: boolean;
+  }
+
+  let cachedSystemRulesEntries: CachedSystemRuleEntry[] | undefined;
+  let cachedSystemBaseline: Map<string, string> | undefined;
+  let cachedDisabledPathEntries: CachedDisabledPathEntry[] | undefined;
+  let cachedDisabledKeys: Set<string> | undefined;
 
   async function computeSystemBaseline(): Promise<Map<string, string>> {
-    const baseline = new Map<string, string>();
     const rules = options.getSystemInjectedAgentsRules?.() ?? [];
-    for (const rule of rules) {
-      if (!rule.path || !isAgentsFilePath(rule.path)) {
-        continue;
+    if (
+      cachedSystemBaseline !== undefined &&
+      cachedSystemRulesEntries !== undefined &&
+      cachedSystemRulesEntries.length === rules.length
+    ) {
+      let unchanged = true;
+      for (let i = 0; i < rules.length; i += 1) {
+        const prev = cachedSystemRulesEntries[i]!;
+        const curr = rules[i]!;
+        if (prev.path !== curr.path || prev.content !== curr.content) {
+          unchanged = false;
+          break;
+        }
       }
-      const key = await canonicalPathKey(rule.path);
-      baseline.set(key, sha256Hex(Buffer.from(rule.content, "utf8")));
+      if (unchanged) {
+        const unresolved = cachedSystemRulesEntries.filter(
+          (entry) => entry.valid && !entry.resolved,
+        );
+        if (unresolved.length === 0) {
+          return cachedSystemBaseline;
+        }
+        const rechecked = await Promise.all(
+          unresolved.map((entry) => resolveCanonicalPathKey(entry.path)),
+        );
+        let upgraded = false;
+        for (let i = 0; i < unresolved.length; i += 1) {
+          const entry = unresolved[i]!;
+          const result = rechecked[i]!;
+          if (result.resolved) {
+            entry.key = result.key;
+            entry.resolved = true;
+            upgraded = true;
+          }
+        }
+        if (!upgraded) {
+          return cachedSystemBaseline;
+        }
+        const rebuilt = new Map<string, string>();
+        for (const entry of cachedSystemRulesEntries) {
+          if (entry.valid) {
+            rebuilt.set(entry.key, entry.sha256);
+          }
+        }
+        cachedSystemBaseline = rebuilt;
+        return rebuilt;
+      }
     }
+
+    const entries: CachedSystemRuleEntry[] = [];
+    const validIndices: number[] = [];
+    for (let i = 0; i < rules.length; i += 1) {
+      const rule = rules[i]!;
+      const valid = Boolean(rule.path) && isAgentsFilePath(rule.path);
+      entries.push({
+        path: rule.path,
+        content: rule.content,
+        valid,
+        key: "",
+        resolved: false,
+        sha256: valid ? sha256Hex(Buffer.from(rule.content, "utf8")) : "",
+      });
+      if (valid) {
+        validIndices.push(i);
+      }
+    }
+
+    const resolvedKeys = await Promise.all(
+      validIndices.map((idx) => resolveCanonicalPathKey(entries[idx]!.path)),
+    );
+    const baseline = new Map<string, string>();
+    for (let i = 0; i < validIndices.length; i += 1) {
+      const entry = entries[validIndices[i]!]!;
+      const resolved = resolvedKeys[i]!;
+      entry.key = resolved.key;
+      entry.resolved = resolved.resolved;
+      baseline.set(entry.key, entry.sha256);
+    }
+
+    cachedSystemRulesEntries = entries;
+    cachedSystemBaseline = baseline;
     return baseline;
   }
 
   async function computeDisabledKeys(): Promise<Set<string>> {
-    const disabled = new Set<string>();
     const paths = options.getDisabledAgentsPaths?.() ?? [];
-    for (const filePath of paths) {
-      if (!filePath || !isAgentsFilePath(filePath)) {
-        continue;
+    if (
+      cachedDisabledKeys !== undefined &&
+      cachedDisabledPathEntries !== undefined &&
+      cachedDisabledPathEntries.length === paths.length
+    ) {
+      let unchanged = true;
+      for (let i = 0; i < paths.length; i += 1) {
+        if (cachedDisabledPathEntries[i]!.rawPath !== paths[i]) {
+          unchanged = false;
+          break;
+        }
       }
-      disabled.add(await canonicalPathKey(filePath));
+      if (unchanged) {
+        const unresolved = cachedDisabledPathEntries.filter(
+          (entry) => entry.valid && !entry.resolved,
+        );
+        if (unresolved.length === 0) {
+          return cachedDisabledKeys;
+        }
+        const rechecked = await Promise.all(
+          unresolved.map((entry) => resolveCanonicalPathKey(entry.rawPath)),
+        );
+        let upgraded = false;
+        for (let i = 0; i < unresolved.length; i += 1) {
+          const entry = unresolved[i]!;
+          const result = rechecked[i]!;
+          if (result.resolved) {
+            entry.key = result.key;
+            entry.resolved = true;
+            upgraded = true;
+          }
+        }
+        if (!upgraded) {
+          return cachedDisabledKeys;
+        }
+        const rebuilt = new Set<string>();
+        for (const entry of cachedDisabledPathEntries) {
+          if (entry.valid) {
+            rebuilt.add(entry.key);
+          }
+        }
+        cachedDisabledKeys = rebuilt;
+        return rebuilt;
+      }
     }
+
+    const entries: CachedDisabledPathEntry[] = [];
+    const validIndices: number[] = [];
+    for (let i = 0; i < paths.length; i += 1) {
+      const filePath = paths[i]!;
+      const valid = Boolean(filePath) && isAgentsFilePath(filePath);
+      entries.push({ rawPath: filePath, valid, key: "", resolved: false });
+      if (valid) {
+        validIndices.push(i);
+      }
+    }
+
+    const resolvedKeys = await Promise.all(
+      validIndices.map((idx) => resolveCanonicalPathKey(entries[idx]!.rawPath)),
+    );
+    const disabled = new Set<string>();
+    for (let i = 0; i < validIndices.length; i += 1) {
+      const entry = entries[validIndices[i]!]!;
+      const resolved = resolvedKeys[i]!;
+      entry.key = resolved.key;
+      entry.resolved = resolved.resolved;
+      disabled.add(entry.key);
+    }
+
+    cachedDisabledPathEntries = entries;
+    cachedDisabledKeys = disabled;
     return disabled;
   }
 
   // Direct access counts as seeing the file. Continue discovery from its parent.
   async function recordDirectAgentsFileAccess(filePath: string): Promise<string | undefined> {
-    const file = await readAgentsFileAt(filePath, isDenied);
+    const file = await readAgentsFileAt(filePath, isDenied, agentsFileCache);
     if (file) {
       contextSeen.set(file.canonicalKey, file.sha256);
     }
@@ -614,15 +914,28 @@ export function createNestedAgentsTracker(
       .map((entry) => entry.dir);
 
     const visitedDirs = new Set<string>();
-    const discovered: DiscoveredAgentsFile[] = [];
+    const ancestorCandidates: string[] = [];
 
     for (const dir of sortedDirs) {
-      const files = await walkAncestorsForAgentsFiles(dir, visitedDirs, isDenied);
-      discovered.push(...files);
+      ancestorCandidates.push(...collectAncestorAgentsCandidatePaths(dir, visitedDirs));
     }
 
-    for (const lsDir of lsFirstLevelDirs) {
-      const childFiles = await scanDirectChildSubdirsForAgentsFiles(lsDir, isDenied);
+    const [ancestorResults, ...lsChildResults] = await Promise.all([
+      mapConcurrent(ancestorCandidates, MAX_FS_CONCURRENCY, (candidate) =>
+        readAgentsFileAt(candidate, isDenied, agentsFileCache),
+      ),
+      ...lsFirstLevelDirs.map((lsDir) =>
+        scanDirectChildSubdirsForAgentsFiles(lsDir, isDenied, agentsFileCache),
+      ),
+    ]);
+
+    const discovered: DiscoveredAgentsFile[] = [];
+    for (const file of ancestorResults) {
+      if (file) {
+        discovered.push(file);
+      }
+    }
+    for (const childFiles of lsChildResults) {
       discovered.push(...childFiles);
     }
 
@@ -667,19 +980,31 @@ export function createNestedAgentsTracker(
       }
     }
 
-    for (const relPath of matchedRelativePaths) {
-      const resolved = resolveUserPath(workspaceRoot, relPath);
-      if (!resolved) {
-        continue;
+    if (verifyMatchedExists) {
+      const resolvedMatches: string[] = [];
+      for (const relPath of matchedRelativePaths) {
+        const resolved = resolveUserPath(workspaceRoot, relPath);
+        if (resolved) {
+          resolvedMatches.push(resolved);
+        }
       }
-      if (verifyMatchedExists) {
-        const st = await tryStat(resolved);
+      const stats = await mapConcurrent(resolvedMatches, MAX_FS_CONCURRENCY, (resolved) =>
+        tryStat(resolved),
+      );
+      for (let i = 0; i < resolvedMatches.length; i += 1) {
+        const st = stats[i];
         if (!st) {
           continue;
         }
+        const resolved = resolvedMatches[i]!;
         addDir(st.isDirectory() ? resolved : path.dirname(resolved));
-      } else {
-        addDir(path.dirname(resolved));
+      }
+    } else {
+      for (const relPath of matchedRelativePaths) {
+        const resolved = resolveUserPath(workspaceRoot, relPath);
+        if (resolved) {
+          addDir(path.dirname(resolved));
+        }
       }
     }
 
@@ -701,11 +1026,15 @@ export function createNestedAgentsTracker(
 
     if (isAgentsFilePath(resolved) && !failed) {
       if (mode === "delete") {
+        agentsFileCache.delete(resolved);
         const key = await canonicalPathKey(resolved);
         contextSeen.delete(key);
         const parentDir = path.dirname(path.dirname(resolved));
         const existingParent = await resolveTargetToExistingDirectory(parentDir);
         return existingParent ? discoverFromDirectories([existingParent]) : [];
+      }
+      if (mode === "write") {
+        agentsFileCache.delete(resolved);
       }
       const parentDir = await recordDirectAgentsFileAccess(resolved);
       if (!parentDir) {
@@ -771,7 +1100,8 @@ export function createNestedAgentsTracker(
         case "grep": {
           const glob = readStringField(req, "glob");
           const matchedPaths = input.failed ? [] : parseGrepMatchedRelativePaths(input.rawOutput);
-          const dirs = await resolveGlobOrGrepTargetDirs(glob, matchedPaths, true);
+          // Ripgrep emits matched file paths directly; skip per-hit stat verification.
+          const dirs = await resolveGlobOrGrepTargetDirs(glob, matchedPaths, false);
           return discoverFromDirectories(dirs);
         }
 
