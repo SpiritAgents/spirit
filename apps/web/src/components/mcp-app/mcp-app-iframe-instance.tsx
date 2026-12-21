@@ -122,13 +122,49 @@ function getPipViewportSnapshot(): McpAppPipViewport {
   return cachedPipViewport;
 }
 
+const pipViewportListeners = new Set<() => void>();
+let pipViewportResizeAttached = false;
+let pipViewportRafId: number | null = null;
+
+function flushPipViewportListeners(): void {
+  pipViewportRafId = null;
+  for (const listener of Array.from(pipViewportListeners)) {
+    listener();
+  }
+}
+
+function handleSharedPipViewportResize(): void {
+  if (pipViewportRafId !== null) {
+    return;
+  }
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    flushPipViewportListeners();
+    return;
+  }
+  pipViewportRafId = window.requestAnimationFrame(flushPipViewportListeners);
+}
+
 function subscribePipViewport(listener: () => void): () => void {
   if (typeof window === "undefined") {
     return () => {};
   }
-  window.addEventListener("resize", listener);
+  pipViewportListeners.add(listener);
+  if (!pipViewportResizeAttached) {
+    pipViewportResizeAttached = true;
+    window.addEventListener("resize", handleSharedPipViewportResize);
+  }
   return () => {
-    window.removeEventListener("resize", listener);
+    pipViewportListeners.delete(listener);
+    if (pipViewportListeners.size === 0) {
+      if (pipViewportResizeAttached) {
+        pipViewportResizeAttached = false;
+        window.removeEventListener("resize", handleSharedPipViewportResize);
+      }
+      if (pipViewportRafId !== null && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(pipViewportRafId);
+        pipViewportRafId = null;
+      }
+    }
   };
 }
 
@@ -160,6 +196,7 @@ export function McpAppIframeInstance({
 }: McpAppInstanceProps) {
   const { t, i18n } = useTranslation();
   const { resolvedDark } = useAppearance();
+  const wrapperElementRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const connectedWindowRef = useRef<Window | null>(null);
   const bridgeEffectRanRef = useRef(false);
@@ -659,18 +696,19 @@ export function McpAppIframeInstance({
     getPipViewportSnapshot,
     () => SERVER_PIP_VIEWPORT,
   );
-  const [livePipRect, setLivePipRect] = useState<McpAppPipRect | null>(null);
   const [isPointerInteracting, setIsPointerInteracting] = useState(false);
   const [prevDisplayMode, setPrevDisplayMode] = useState(displayMode);
-  if (prevDisplayMode !== displayMode) {
-    setPrevDisplayMode(displayMode);
-    if (displayMode !== "pip") {
-      if (isPointerInteracting) {
-        setIsPointerInteracting(false);
-      }
-      if (livePipRect !== null) {
-        setLivePipRect(null);
-      }
+  const [prevHiddenBySessionSwitch, setPrevHiddenBySessionSwitch] =
+    useState(isHiddenBySessionSwitch);
+  if (prevDisplayMode !== displayMode || prevHiddenBySessionSwitch !== isHiddenBySessionSwitch) {
+    if (prevDisplayMode !== displayMode) {
+      setPrevDisplayMode(displayMode);
+    }
+    if (prevHiddenBySessionSwitch !== isHiddenBySessionSwitch) {
+      setPrevHiddenBySessionSwitch(isHiddenBySessionSwitch);
+    }
+    if ((displayMode !== "pip" || isHiddenBySessionSwitch) && isPointerInteracting) {
+      setIsPointerInteracting(false);
     }
   }
 
@@ -692,18 +730,43 @@ export function McpAppIframeInstance({
   } | null>(null);
 
   useEffect(() => {
-    if (displayMode !== "pip") {
+    if (displayMode !== "pip" || isHiddenBySessionSwitch) {
       return;
     }
     return () => {
       dragCursor.end();
       pipDragRef.current = null;
       pipResizeRef.current = null;
+      const wrapper = wrapperElementRef.current;
+      if (wrapper) {
+        wrapper.style.transform = "";
+      }
     };
-  }, [displayMode, dragCursor]);
+  }, [displayMode, dragCursor, isHiddenBySessionSwitch]);
 
-  const activePipRect = displayMode === "pip" ? (livePipRect ?? pipRect) : undefined;
-  const pointerInteracting = displayMode === "pip" && isPointerInteracting;
+  const activePipRect = displayMode === "pip" ? pipRect : undefined;
+  const pointerInteracting =
+    displayMode === "pip" && !isHiddenBySessionSwitch && isPointerInteracting;
+
+  useLayoutEffect(() => {
+    const wrapper = wrapperElementRef.current;
+    if (!wrapper) {
+      return;
+    }
+    if (displayMode !== "pip" || isHiddenBySessionSwitch) {
+      wrapper.style.transform = "";
+      return;
+    }
+    if (!isPointerInteracting && activePipRect) {
+      // Reconcile imperative drag/resize writes back to React's committed rect in case
+      // `onPipRectCommit` clamped or left `pipRect` unchanged (where React's style diff skips).
+      wrapper.style.transform = "";
+      wrapper.style.left = `${activePipRect.x}px`;
+      wrapper.style.top = `${activePipRect.y}px`;
+      wrapper.style.width = `${activePipRect.width}px`;
+      wrapper.style.height = `${activePipRect.height}px`;
+    }
+  }, [activePipRect, displayMode, isHiddenBySessionSwitch, isPointerInteracting]);
 
   const handleRetry = useCallback(() => {
     markUserGesture();
@@ -720,6 +783,7 @@ export function McpAppIframeInstance({
 
   const wrapperRefCallback = useCallback(
     (node: HTMLDivElement | null) => {
+      wrapperElementRef.current = node;
       registerWrapperElement(entryKey, node);
     },
     [entryKey, registerWrapperElement],
@@ -751,7 +815,6 @@ export function McpAppIframeInstance({
         startRect: activePipRect,
         latestRect: activePipRect,
       };
-      setLivePipRect(activePipRect);
       setIsPointerInteracting(true);
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -774,7 +837,12 @@ export function McpAppIframeInstance({
       readCurrentPipViewport(),
     );
     drag.latestRect = next;
-    setLivePipRect(next);
+    const wrapper = wrapperElementRef.current;
+    if (wrapper) {
+      const dx = next.x - drag.startRect.x;
+      const dy = next.y - drag.startRect.y;
+      wrapper.style.transform = dx !== 0 || dy !== 0 ? `translate3d(${dx}px, ${dy}px, 0)` : "";
+    }
   }, []);
 
   const endPipHeaderDrag = useCallback(
@@ -784,8 +852,13 @@ export function McpAppIframeInstance({
         return;
       }
       pipDragRef.current = null;
+      const wrapper = wrapperElementRef.current;
+      if (wrapper) {
+        wrapper.style.transform = "";
+        wrapper.style.left = `${drag.latestRect.x}px`;
+        wrapper.style.top = `${drag.latestRect.y}px`;
+      }
       setIsPointerInteracting(false);
-      setLivePipRect(null);
       onPipRectCommit(entryKey, drag.latestRect);
       try {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -815,7 +888,6 @@ export function McpAppIframeInstance({
         startRect: activePipRect,
         latestRect: activePipRect,
       };
-      setLivePipRect(activePipRect);
       setIsPointerInteracting(true);
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -842,7 +914,14 @@ export function McpAppIframeInstance({
       );
       dragCursor.update(pipResizeEdgeCursor(next, resize.edge, currentViewport));
       resize.latestRect = next;
-      setLivePipRect(next);
+      const wrapper = wrapperElementRef.current;
+      if (wrapper) {
+        const dx = next.x - resize.startRect.x;
+        const dy = next.y - resize.startRect.y;
+        wrapper.style.transform = dx !== 0 || dy !== 0 ? `translate3d(${dx}px, ${dy}px, 0)` : "";
+        wrapper.style.width = `${next.width}px`;
+        wrapper.style.height = `${next.height}px`;
+      }
     },
     [dragCursor],
   );
@@ -853,10 +932,17 @@ export function McpAppIframeInstance({
       if (!resize || resize.pointerId !== event.pointerId) {
         return;
       }
-      dragCursor.end();
       pipResizeRef.current = null;
+      dragCursor.end();
+      const wrapper = wrapperElementRef.current;
+      if (wrapper) {
+        wrapper.style.transform = "";
+        wrapper.style.left = `${resize.latestRect.x}px`;
+        wrapper.style.top = `${resize.latestRect.y}px`;
+        wrapper.style.width = `${resize.latestRect.width}px`;
+        wrapper.style.height = `${resize.latestRect.height}px`;
+      }
       setIsPointerInteracting(false);
-      setLivePipRect(null);
       onPipRectCommit(entryKey, resize.latestRect);
       try {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -927,6 +1013,7 @@ export function McpAppIframeInstance({
             onPointerMove={handlePipHeaderPointerMove}
             onPointerUp={endPipHeaderDrag}
             onPointerCancel={endPipHeaderDrag}
+            onLostPointerCapture={endPipHeaderDrag}
           >
             <div className="flex min-w-0 items-center">
               <span className="truncate text-xs font-normal text-foreground">{appTitle}</span>
@@ -1027,6 +1114,7 @@ export function McpAppIframeInstance({
               onPointerMove={handleResizePointerMove}
               onPointerUp={endPipResize}
               onPointerCancel={endPipResize}
+              onLostPointerCapture={endPipResize}
             />
           ))
         : null}

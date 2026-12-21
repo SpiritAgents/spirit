@@ -91,14 +91,28 @@ function buildDreamSubtitle(
   return parts.join(" · ");
 }
 
-function formatDreamTimestamp(updatedAtUnixMs: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale || i18n.resolvedLanguage || i18n.language || undefined, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(updatedAtUnixMs);
+const dreamTimestampFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDreamTimestampFormatter(locale?: string): Intl.DateTimeFormat {
+  const resolvedLocale = locale || i18n.resolvedLanguage || i18n.language || "";
+  let formatter = dreamTimestampFormatters.get(resolvedLocale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(resolvedLocale || undefined, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    dreamTimestampFormatters.set(resolvedLocale, formatter);
+  }
+  return formatter;
 }
+
+function formatDreamTimestamp(updatedAtUnixMs: number, locale?: string): string {
+  return getDreamTimestampFormatter(locale).format(updatedAtUnixMs);
+}
+
+const EMPTY_DREAM_ITEMS: DesktopDreamOverviewItem[] = [];
 
 function fallbackDreamSummaries(input: {
   workspaceRoot?: string;
@@ -106,43 +120,45 @@ function fallbackDreamSummaries(input: {
   collectorState: DesktopDreamCollectorState;
   dreamEnabled: boolean;
   debugMode: boolean;
+  t: (key: string) => string;
+  timestampMs: number;
 }): DesktopDreamOverviewItem[] {
   const workspaceRoot = input.workspaceRoot ?? "";
   const gitBranch = input.gitBranch?.trim() || "current";
   const primarySummary =
     input.collectorState === "running"
-      ? i18n.t("dreams.collectorRunning")
+      ? input.t("dreams.collectorRunning")
       : input.collectorState === "missing-model"
-        ? i18n.t("dreams.missingModel")
+        ? input.t("dreams.missingModel")
         : input.dreamEnabled
-          ? i18n.t("dreams.continueWorking")
-          : i18n.t("dreams.enableDreams");
+          ? input.t("dreams.continueWorking")
+          : input.t("dreams.enableDreams");
 
   return [
     {
       id: "fallback-primary",
-      title: i18n.t("dreams.recentTrends"),
+      title: input.t("dreams.recentTrends"),
       summary: primarySummary,
       details:
         input.collectorState === "running"
-          ? i18n.t("dreams.collectorRunningDetail")
-          : i18n.t("dreams.noDreamDetail"),
+          ? input.t("dreams.collectorRunningDetail")
+          : input.t("dreams.noDreamDetail"),
       tags: input.collectorState === "running" ? ["collecting", "active"] : ["placeholder"],
       workspaceRoot,
       gitBranch,
-      updatedAtUnixMs: Date.now(),
+      updatedAtUnixMs: input.timestampMs,
     },
     {
       id: "fallback-debug",
-      title: i18n.t("dreams.debugMode"),
-      summary: input.debugMode ? i18n.t("dreams.debugEnabled") : i18n.t("dreams.debugDisabled"),
+      title: input.t("dreams.debugMode"),
+      summary: input.debugMode ? input.t("dreams.debugEnabled") : input.t("dreams.debugDisabled"),
       details: input.debugMode
-        ? i18n.t("dreams.debugDetailEnabled")
-        : i18n.t("dreams.debugDetailDisabled"),
+        ? input.t("dreams.debugDetailEnabled")
+        : input.t("dreams.debugDetailDisabled"),
       tags: input.debugMode ? ["debug", "trace"] : ["summary-only"],
       workspaceRoot,
       gitBranch,
-      updatedAtUnixMs: Date.now() - 1,
+      updatedAtUnixMs: input.timestampMs - 1,
     },
   ];
 }
@@ -562,16 +578,33 @@ export function DreamGraphCard({
   loading,
 }: DreamGraphCardProps) {
   const { t } = useTranslation();
-  const graphItems =
-    items.length > 0
-      ? items
-      : fallbackDreamSummaries({
-          workspaceRoot,
-          gitBranch,
-          collectorState,
-          dreamEnabled,
-          debugMode,
-        });
+  const [fallbackTimestampMs] = useState(() => Date.now());
+  const hasItems = items.length > 0;
+  const fallbackItems = useMemo(
+    () =>
+      hasItems
+        ? EMPTY_DREAM_ITEMS
+        : fallbackDreamSummaries({
+            workspaceRoot,
+            gitBranch,
+            collectorState,
+            dreamEnabled,
+            debugMode,
+            t,
+            timestampMs: fallbackTimestampMs,
+          }),
+    [
+      hasItems,
+      workspaceRoot,
+      gitBranch,
+      collectorState,
+      dreamEnabled,
+      debugMode,
+      t,
+      fallbackTimestampMs,
+    ],
+  );
+  const graphItems = hasItems ? items : fallbackItems;
   const graphHeight = dreamGraphHeightPx(graphItems.length);
 
   return (
