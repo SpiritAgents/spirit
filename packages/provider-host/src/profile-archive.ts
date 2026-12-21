@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
@@ -51,6 +52,73 @@ export function canonicalJson(value: unknown): string {
     .filter((key) => record[key] !== undefined)
     .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
     .join(",")}}`;
+}
+
+/**
+ * Zero-allocation deep equality for JSON-shaped values (treating omitted object properties and
+ * `undefined`-valued properties as equivalent, matching `canonicalJson` semantics while
+ * short-circuiting on the first difference).
+ */
+export function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (typeof a === "number" && typeof b === "number") {
+    return Number.isNaN(a) && Number.isNaN(b);
+  }
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return false;
+  }
+  const aIsArray = Array.isArray(a);
+  const bIsArray = Array.isArray(b);
+  if (aIsArray !== bIsArray) {
+    return false;
+  }
+  if (aIsArray) {
+    const arrA = a as readonly unknown[];
+    const arrB = b as readonly unknown[];
+    if (arrA.length !== arrB.length) {
+      return false;
+    }
+    for (let i = 0; i < arrA.length; i += 1) {
+      if (!deepEqualJson(arrA[i], arrB[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  let definedCountA = 0;
+  for (const key in recA) {
+    if (!Object.prototype.hasOwnProperty.call(recA, key)) {
+      continue;
+    }
+    const valA = recA[key];
+    if (valA === undefined) {
+      continue;
+    }
+    definedCountA += 1;
+    if (!Object.prototype.hasOwnProperty.call(recB, key)) {
+      return false;
+    }
+    if (!deepEqualJson(valA, recB[key])) {
+      return false;
+    }
+  }
+  let definedCountB = 0;
+  for (const key in recB) {
+    if (!Object.prototype.hasOwnProperty.call(recB, key)) {
+      continue;
+    }
+    if (recB[key] !== undefined) {
+      definedCountB += 1;
+      if (definedCountB > definedCountA) {
+        return false;
+      }
+    }
+  }
+  return definedCountA === definedCountB;
 }
 
 /** Computes a deterministic SHA-256 hex digest of an instance's connection identity and config. */
@@ -127,9 +195,57 @@ function isArchiveRecord(
   );
 }
 
+const MAX_ARCHIVE_CACHE_ENTRIES = 64;
+
+interface CachedArchiveEntry {
+  readonly mtimeNs: bigint;
+  readonly ctimeNs: bigint;
+  readonly size: bigint;
+  readonly ino: bigint;
+  readonly record: ProviderModelArchiveRecord;
+  readonly modelsByName: ReadonlyMap<string, ModelProfile>;
+}
+
+const ARCHIVE_MODELS_BY_NAME = new WeakMap<
+  ProviderModelArchiveRecord,
+  ReadonlyMap<string, ModelProfile>
+>();
+
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      deepFreeze(value[i]);
+    }
+  } else {
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      if (Object.prototype.hasOwnProperty.call(record, key)) {
+        deepFreeze(record[key]);
+      }
+    }
+  }
+  return value;
+}
+
+function buildModelsByNameIndex(models: readonly ModelProfile[]): Map<string, ModelProfile> {
+  const index = new Map<string, ModelProfile>();
+  for (let i = 0; i < models.length; i += 1) {
+    const model = models[i];
+    if (model && typeof model.name === "string" && !index.has(model.name)) {
+      index.set(model.name, model);
+    }
+  }
+  return index;
+}
+
 /** Host-managed disk archive for provider model profiles (never writes back to `config.json`). */
 export class ProviderModelArchive {
   readonly archiveDir: string;
+  private readonly cache = new Map<string, CachedArchiveEntry>();
 
   constructor(spiritDataDir: string) {
     this.archiveDir = path.join(spiritDataDir, PROVIDER_MODEL_ARCHIVE_DIR_NAME);
@@ -140,42 +256,104 @@ export class ProviderModelArchive {
     return path.join(this.archiveDir, `${safeId}.json`);
   }
 
+  private putCache(
+    safeId: string,
+    fileStat: BigIntStats,
+    record: ProviderModelArchiveRecord,
+  ): void {
+    const modelsByName = buildModelsByNameIndex(record.models);
+    ARCHIVE_MODELS_BY_NAME.set(record, modelsByName);
+    this.cache.delete(safeId);
+    if (this.cache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(safeId, {
+      mtimeNs: fileStat.mtimeNs,
+      ctimeNs: fileStat.ctimeNs,
+      size: fileStat.size,
+      ino: fileStat.ino,
+      record,
+      modelsByName,
+    });
+  }
+
   async read(
     instanceId: string,
     expectedFingerprint?: string,
     expectedConfigHash?: string,
   ): Promise<ProviderModelArchiveRecord | undefined> {
-    const target = this.filePath(instanceId);
-    let raw: string;
+    const safeId = assertSafeArchiveInstanceId(instanceId);
+    const target = path.join(this.archiveDir, `${safeId}.json`);
+
+    // Stat before reading so a concurrent replacement can never tag stale bytes with a newer stat.
+    let fileStat: BigIntStats;
     try {
-      raw = await readFile(target, "utf8");
+      fileStat = await stat(target, { bigint: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cache.delete(safeId);
         return undefined;
       }
       throw error;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
+    const cached = this.cache.get(safeId);
+    let record: ProviderModelArchiveRecord;
+    if (
+      cached &&
+      cached.mtimeNs === fileStat.mtimeNs &&
+      cached.ctimeNs === fileStat.ctimeNs &&
+      cached.size === fileStat.size &&
+      cached.ino === fileStat.ino
+    ) {
+      this.cache.delete(safeId);
+      this.cache.set(safeId, cached);
+      record = cached.record;
+    } else {
+      let raw: string;
+      try {
+        raw = await readFile(target, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          this.cache.delete(safeId);
+          return undefined;
+        }
+        throw error;
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        this.cache.delete(safeId);
+        return undefined;
+      }
+      if (!isArchiveRecord(parsed, instanceId)) {
+        this.cache.delete(safeId);
+        return undefined;
+      }
+      record = deepFreeze(parsed);
+      this.putCache(safeId, fileStat, record);
+    }
+
+    if (record.instanceId !== instanceId) {
       return undefined;
     }
-    if (!isArchiveRecord(parsed, instanceId)) {
+    if (expectedFingerprint !== undefined && record.credentialFingerprint !== expectedFingerprint) {
       return undefined;
     }
-    if (expectedFingerprint !== undefined && parsed.credentialFingerprint !== expectedFingerprint) {
+    if (expectedConfigHash !== undefined && record.configHash !== expectedConfigHash) {
       return undefined;
     }
-    if (expectedConfigHash !== undefined && parsed.configHash !== expectedConfigHash) {
-      return undefined;
-    }
-    return parsed;
+    return record;
   }
 
   async write(input: ProviderModelArchiveWriteInput): Promise<ProviderModelArchiveRecord> {
-    const target = this.filePath(input.instanceId);
+    const safeId = assertSafeArchiveInstanceId(input.instanceId);
+    const target = path.join(this.archiveDir, `${safeId}.json`);
     const record: ProviderModelArchiveRecord = {
       version: PROVIDER_MODEL_ARCHIVE_VERSION,
       instanceId: input.instanceId,
@@ -187,12 +365,17 @@ export class ProviderModelArchive {
       ttlMs: input.ttlMs,
       models: input.models,
     };
+    this.cache.delete(safeId);
     await writeJsonAtomic(target, record);
+    this.cache.delete(safeId);
     return record;
   }
 
   async delete(instanceId: string): Promise<void> {
-    await rm(this.filePath(instanceId), { force: true });
+    const safeId = assertSafeArchiveInstanceId(instanceId);
+    this.cache.delete(safeId);
+    await rm(path.join(this.archiveDir, `${safeId}.json`), { force: true });
+    this.cache.delete(safeId);
   }
 
   isFresh(record: ProviderModelArchiveRecord, nowMs = Date.now()): boolean {
@@ -405,10 +588,13 @@ export function resolveEffectiveProviderModel(
   modelName: string,
 ): EffectiveProviderModel | undefined {
   const { entry, archiveRecord, describeModel, supportsCatalog = true } = input;
-  const catalogProfile =
-    supportsCatalog && archiveRecord
-      ? archiveRecord.models.find((candidate) => candidate.name === modelName)
-      : undefined;
+  let catalogProfile: ModelProfile | undefined;
+  if (supportsCatalog && archiveRecord) {
+    const indexed = ARCHIVE_MODELS_BY_NAME.get(archiveRecord);
+    catalogProfile = indexed
+      ? indexed.get(modelName)
+      : archiveRecord.models.find((candidate) => candidate.name === modelName);
+  }
   const manualEntry = entry.manualModels?.find((candidate) => candidate.name === modelName);
   if (!catalogProfile && !manualEntry) {
     return undefined;

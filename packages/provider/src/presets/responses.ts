@@ -12,7 +12,11 @@ import type { JsonObject, ProviderMessage } from "../types.js";
 import { isJsonObject } from "../types.js";
 import { providerMessagesToAiSdkMessages } from "./shared/messages.js";
 import { normalizePromptCacheKey } from "./shared/prompt-cache.js";
-import { generateAiSdkJsonSchema, streamAiSdkTurn } from "./shared/stream-bridge.js";
+import {
+  generateAiSdkJsonSchema,
+  serializePresetHeadersKey,
+  streamAiSdkTurn,
+} from "./shared/stream-bridge.js";
 
 export interface ResponsesPresetOptions {
   baseUrl?: string;
@@ -183,6 +187,15 @@ export function createResponsesPreset(
   jsonSchema: ProviderJsonSchemaCapability;
 } {
   const effectiveFetch = options.fetch ?? ctx.fetch;
+  let cachedClient:
+    | {
+        baseUrl: string | undefined;
+        apiKey: string | undefined;
+        fetch: typeof globalThis.fetch;
+        headersKey: string;
+        client: ReturnType<typeof createOpenAI>;
+      }
+    | undefined;
 
   const resolveModel = async (request: ProviderTurnRequest): Promise<LanguageModel> => {
     const apiKey = await resolveApiKey(options.apiKey);
@@ -196,13 +209,28 @@ export function createResponsesPreset(
         fetch: requestFetch,
       });
     }
-    const client = createOpenAI({
-      ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
-      ...(apiKey !== undefined ? { apiKey } : {}),
-      ...(options.headers ? { headers: options.headers } : {}),
-      fetch: requestFetch,
-    });
-    return client.responses(request.model.name);
+    const headersKey = serializePresetHeadersKey(options.headers);
+    if (
+      !cachedClient ||
+      cachedClient.baseUrl !== options.baseUrl ||
+      cachedClient.apiKey !== apiKey ||
+      cachedClient.fetch !== requestFetch ||
+      cachedClient.headersKey !== headersKey
+    ) {
+      cachedClient = {
+        baseUrl: options.baseUrl,
+        apiKey,
+        fetch: requestFetch,
+        headersKey,
+        client: createOpenAI({
+          ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
+          ...(apiKey !== undefined ? { apiKey } : {}),
+          ...(options.headers ? { headers: { ...options.headers } } : {}),
+          fetch: requestFetch,
+        }),
+      };
+    }
+    return cachedClient.client.responses(request.model.name);
   };
 
   const resolveProviderOptions = (

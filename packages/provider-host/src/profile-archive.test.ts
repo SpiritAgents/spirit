@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -8,6 +8,7 @@ import type { ModelProfile } from "@spiritagent/provider";
 
 import {
   computeCredentialFingerprint,
+  deepEqualJson,
   listResolvedLanguageModelSelectors,
   pickDefaultActiveModelName,
   ProviderModelArchive,
@@ -287,4 +288,104 @@ test("listResolvedLanguageModelSelectors filters inspected profiles and excludes
   ]);
 
   assert.deepEqual(selectors, ["ready-inst::manual-chat", "ready-inst::model-alpha"]);
+});
+
+test("ProviderModelArchive caches reads by stat, detects external writes/deletes, and freezes cached records", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-ph-archive-cache-"));
+  try {
+    const archive = new ProviderModelArchive(dir);
+    await archive.write({
+      instanceId: "cache-1",
+      extensionId: "built-in/demo",
+      provider: "demo",
+      fetchedAtUnixMs: 1_000_000,
+      credentialFingerprint: "fp-1",
+      configHash: "cfg-1",
+      ttlMs: 60_000,
+      models: [SAMPLE_CHAT_MODEL, SAMPLE_BETA_MODEL],
+    });
+
+    const first = await archive.read("cache-1", "fp-1", "cfg-1");
+    const second = await archive.read("cache-1", "fp-1", "cfg-1");
+    assert.ok(first);
+    assert.equal(first, second);
+    // Warm cache preserves exact instanceId check for untrimmed inputs
+    assert.equal(await archive.read(" cache-1 ", "fp-1", "cfg-1"), undefined);
+    assert.equal(Object.isFrozen(first), true);
+    assert.equal(Object.isFrozen(first.models), true);
+    assert.equal(Object.isFrozen(first.models[0]), true);
+    assert.throws(() => {
+      (first.models as ModelProfile[]).push(SAMPLE_IMAGE_GEN_MODEL);
+    }, TypeError);
+    assert.throws(() => {
+      (first.models[0] as { contextLength?: number }).contextLength = 1;
+    }, TypeError);
+
+    // Indexed lookup via resolveEffectiveProviderModel resolves catalog models cleanly
+    const resolved = resolveEffectiveProviderModel(
+      { entry: {}, archiveRecord: first },
+      "model-beta",
+    );
+    assert.equal(resolved?.inCatalog, true);
+    assert.equal(resolved?.profile?.contextLength, 64_000);
+
+    // External in-place overwrite on disk invalidates the stat-keyed cache
+    const externalRecord = {
+      version: 1,
+      instanceId: "cache-1",
+      extensionId: "built-in/demo",
+      provider: "demo",
+      fetchedAtUnixMs: 2_000_000,
+      credentialFingerprint: "fp-1",
+      configHash: "cfg-1",
+      ttlMs: 60_000,
+      models: [{ ...SAMPLE_CHAT_MODEL, contextLength: 256_000 }],
+    };
+    await writeFile(archive.filePath("cache-1"), JSON.stringify(externalRecord), "utf8");
+
+    const afterExternalWrite = await archive.read("cache-1", "fp-1", "cfg-1");
+    assert.ok(afterExternalWrite);
+    assert.notEqual(afterExternalWrite, first);
+    assert.equal(afterExternalWrite.models.length, 1);
+    assert.equal(afterExternalWrite.models[0]?.contextLength, 256_000);
+
+    // archive.write invalidates previous cached record
+    await archive.write({
+      instanceId: "cache-1",
+      extensionId: "built-in/demo",
+      provider: "demo",
+      fetchedAtUnixMs: 3_000_000,
+      credentialFingerprint: "fp-1",
+      configHash: "cfg-1",
+      ttlMs: 60_000,
+      models: [SAMPLE_IMAGE_GEN_MODEL],
+    });
+    const afterWrite = await archive.read("cache-1", "fp-1", "cfg-1");
+    assert.equal(afterWrite?.models[0]?.name, "model-paint");
+
+    // External deletion clears cached entry
+    await rm(archive.filePath("cache-1"), { force: true });
+    assert.equal(await archive.read("cache-1", "fp-1", "cfg-1"), undefined);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("deepEqualJson matches canonicalJson semantics across edge cases", () => {
+  assert.equal(deepEqualJson(null, null), true);
+  assert.equal(deepEqualJson(null, {}), false);
+  assert.equal(deepEqualJson([1, 2], { 0: 1, 1: 2 }), false);
+  assert.equal(deepEqualJson(Number.NaN, Number.NaN), true);
+  assert.equal(deepEqualJson(Number.NaN, null), false);
+  assert.equal(deepEqualJson(0, -0), true);
+  assert.equal(deepEqualJson({ a: 1, b: 2 }, { b: 2, a: 1 }), true);
+  assert.equal(deepEqualJson({ a: 1, b: undefined }, { a: 1 }), true);
+  assert.equal(deepEqualJson({ a: 1 }, { a: 1, b: undefined }), true);
+  assert.equal(deepEqualJson({ a: 1 }, { a: undefined }), false);
+  assert.equal(deepEqualJson({ a: 1 }, { a: 1, b: 2 }), false);
+  assert.equal(deepEqualJson({ a: [1, { x: true, y: undefined }] }, { a: [1, { x: true }] }), true);
+  assert.equal(deepEqualJson({ a: [1, 2] }, { a: [2, 1] }), false);
+  assert.equal(deepEqualJson({ toString: "safe" }, { toString: "safe" }), true);
+  assert.equal(deepEqualJson({ toString: "safe" }, {}), false);
+  assert.equal(deepEqualJson({}, { constructor: "x" }), false);
 });

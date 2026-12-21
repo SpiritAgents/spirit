@@ -47,12 +47,12 @@ import {
 import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
 import {
   buildProviderContributionSummary,
+  isExplicitEnglishProviderLocale,
   listProviderContributions,
   parseCatalogTtlMs,
   type ProviderContributionSummary,
 } from "./catalog.js";
 import {
-  resolveProviderContribution,
   resolveProviderContributionFromExtension,
   tryResolveProviderContribution,
 } from "./contribution.js";
@@ -64,9 +64,9 @@ import {
 } from "./errors.js";
 import { ProviderInstanceIdReservations } from "./instance-reservations.js";
 import {
-  canonicalJson,
   computeCredentialFingerprint,
   computeInstanceConfigHash,
+  deepEqualJson,
   ProviderModelArchive,
   resolveEffectiveProviderModel,
   resolveEffectiveProviderModels,
@@ -224,6 +224,11 @@ export interface ExtensionProviderInstancesAccessor extends ProviderInstancesAcc
 interface CachedInstanceEntry {
   handle: LiveProviderInstanceHandle;
   controller: AbortController;
+  readonly lifecycleSignal: AbortSignal;
+  readonly extensionIdSnapshot: string;
+  readonly providerSnapshot: string;
+  readonly configSnapshot: JsonObject;
+  readonly credentialsSnapshot: ProviderInstanceConfigEntry["credentials"];
   unlinkLifecycle: () => void;
   activeOperations: number;
   retired: boolean;
@@ -397,6 +402,163 @@ export class ProviderHostRegistry {
     return listProviderContributions(this.extensionManager, locale ? { locale } : undefined);
   }
 
+  private async inspectEntry(
+    entry: ProviderInstanceConfigEntry,
+    extFromList: HostInstalledExtension | undefined,
+    defaultDisplayNames: ReadonlyMap<string, string>,
+  ): Promise<InspectedProviderInstance> {
+    const enabled = entry.enabled !== false;
+    const resolution = resolveProviderContributionFromExtension(
+      extFromList,
+      entry.extensionId,
+      entry.provider,
+    );
+    const ext = resolution.extension;
+    const contribution = resolution.contribution;
+
+    const configErrors = contribution?.configSchema
+      ? validateProviderConfigAgainstSchema(contribution.configSchema, entry.config)
+      : [];
+
+    const configHash = computeInstanceConfigHash(entry);
+    let status: "ready" | "unavailable" = "ready";
+    let unavailableReason: ProviderInstanceUnavailableReason | undefined;
+    let unavailableDetail: string | undefined;
+
+    if (!enabled) {
+      status = "unavailable";
+      unavailableReason = "instance-disabled";
+    } else if (!resolution.ok) {
+      status = "unavailable";
+      unavailableReason = resolution.reason;
+      unavailableDetail = resolution.detail;
+    } else {
+      const failure = this.activationFailures.get(entry.id);
+      if (
+        failure &&
+        failure.configHash === configHash &&
+        failure.installedAtUnixMs === resolution.extension.installedAtUnixMs
+      ) {
+        status = "unavailable";
+        unavailableReason = failure.reason;
+        unavailableDetail = failure.detail;
+      }
+    }
+
+    let fingerprint: string | undefined;
+    let credentialsConfigured = false;
+    if (contribution) {
+      const resolvedCreds = this.resolveInstanceCredentials(entry, contribution);
+      fingerprint = resolvedCreds.fingerprint;
+      credentialsConfigured = resolvedCreds.credentialsConfigured;
+    }
+
+    const [contributionSummary, archiveRecord] = await Promise.all([
+      ext && contribution
+        ? buildProviderContributionSummary(
+            ext,
+            contribution,
+            defaultDisplayNames.get(`${ext.id}\0${contribution.id}`) ?? contribution.displayName,
+          )
+        : Promise.resolve(undefined),
+      this.archive.read(entry.id, fingerprint, configHash),
+    ]);
+
+    let cachedInstance = this.liveInstances.get(entry.id)?.handle.instance;
+    if (!cachedInstance && enabled && status === "ready") {
+      for (const retired of this.retiredInstances) {
+        if (
+          !retired.finalizePromise &&
+          retired.handle.instanceId === entry.id &&
+          retired.handle.entry.extensionId === entry.extensionId &&
+          retired.handle.entry.provider === entry.provider
+        ) {
+          cachedInstance = retired.handle.instance;
+          break;
+        }
+      }
+    }
+    const describeModel = cachedInstance?.describeModel?.bind(cachedInstance);
+    const supportsCatalog = contribution?.models.catalog === true;
+
+    const models = resolveEffectiveProviderModels({
+      entry,
+      ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+      ...(describeModel !== undefined ? { describeModel } : {}),
+      supportsCatalog,
+    });
+
+    let catalog: ProviderCatalogStatus | undefined;
+    if (supportsCatalog) {
+      const pendingRefresh = this.pendingCatalogRefreshes.get(entry.id);
+      const refreshing = pendingRefresh !== undefined && !pendingRefresh.silent;
+      if (refreshing) {
+        pendingRefresh.observedRefreshing = true;
+      }
+      if (!archiveRecord) {
+        catalog = {
+          state: refreshing ? "loading" : "unloaded",
+          refreshing,
+        };
+      } else {
+        catalog = {
+          state: archiveRecord.models.length > 0 ? "ready" : "empty",
+          refreshing,
+          fetchedAtUnixMs: archiveRecord.fetchedAtUnixMs,
+          stale: !this.archive.isFresh(archiveRecord, this.now()),
+        };
+      }
+    }
+
+    return {
+      id: entry.id,
+      extensionId: entry.extensionId,
+      provider: entry.provider,
+      ...(entry.label !== undefined ? { label: entry.label } : {}),
+      enabled,
+      status,
+      ...(unavailableReason !== undefined ? { unavailableReason } : {}),
+      ...(unavailableDetail !== undefined ? { unavailableDetail } : {}),
+      ...(contributionSummary !== undefined ? { contribution: contributionSummary } : {}),
+      credentialsConfigured,
+      configErrors,
+      models,
+      ...(catalog !== undefined ? { catalog } : {}),
+    };
+  }
+
+  /**
+   * Statically inspects a single configured instance by `instanceId` with zero extension JS
+   * activation. Returns `undefined` when `instanceId` is not present in `config.providers`.
+   */
+  async inspectInstance(
+    config: ExtensionSpiritConfigCore,
+    instanceId: string,
+    locale?: string,
+  ): Promise<InspectedProviderInstance | undefined> {
+    const entry = config.providers.find((candidate) => candidate.id === instanceId);
+    if (!entry) {
+      return undefined;
+    }
+
+    const skipDefaultLocaleScan = isExplicitEnglishProviderLocale(locale);
+    const [localizedExt, defaultLocaleExt] = skipDefaultLocaleScan
+      ? [await this.extensionManager.get(entry.extensionId, { locale: locale! }), undefined]
+      : await Promise.all([
+          this.extensionManager.get(entry.extensionId, locale ? { locale } : undefined),
+          this.extensionManager.get(entry.extensionId, { locale: "en" }),
+        ]);
+
+    const defaultDisplayNames = new Map<string, string>();
+    if (defaultLocaleExt) {
+      for (const provider of defaultLocaleExt.manifest.contributes?.providers ?? []) {
+        defaultDisplayNames.set(`${defaultLocaleExt.id}\0${provider.id}`, provider.displayName);
+      }
+    }
+
+    return this.inspectEntry(entry, localizedExt, defaultDisplayNames);
+  }
+
   /**
    * Statically inspects every configured instance in `config.providers` with zero extension JS
    * activation. Unavailable extensions/contributions are tolerated and reported with reasons.
@@ -405,154 +567,35 @@ export class ProviderHostRegistry {
     config: ExtensionSpiritConfigCore,
     locale?: string,
   ): Promise<InspectedProviderInstance[]> {
-    const [installedList, defaultLocaleList] = await Promise.all([
-      this.extensionManager.list(locale ? { locale } : undefined),
-      this.extensionManager.list({ locale: "en" }),
-    ]);
+    if (config.providers.length === 0) {
+      return [];
+    }
+
+    const skipDefaultLocaleScan = isExplicitEnglishProviderLocale(locale);
+    const [installedList, defaultLocaleList] = skipDefaultLocaleScan
+      ? [await this.extensionManager.list({ locale: locale! }), undefined]
+      : await Promise.all([
+          this.extensionManager.list(locale ? { locale } : undefined),
+          this.extensionManager.list({ locale: "en" }),
+        ]);
 
     const installedById = new Map<string, HostInstalledExtension>(
       installedList.map((ext) => [ext.id, ext]),
     );
     const defaultDisplayNames = new Map<string, string>();
-    for (const ext of defaultLocaleList) {
-      for (const provider of ext.manifest.contributes?.providers ?? []) {
-        defaultDisplayNames.set(`${ext.id}\0${provider.id}`, provider.displayName);
+    if (defaultLocaleList !== undefined) {
+      for (const ext of defaultLocaleList) {
+        for (const provider of ext.manifest.contributes?.providers ?? []) {
+          defaultDisplayNames.set(`${ext.id}\0${provider.id}`, provider.displayName);
+        }
       }
     }
 
-    const results: InspectedProviderInstance[] = [];
-    for (const entry of config.providers) {
-      const enabled = entry.enabled !== false;
-      const resolution = resolveProviderContributionFromExtension(
-        installedById.get(entry.extensionId),
-        entry.extensionId,
-        entry.provider,
-      );
-      const ext = resolution.extension;
-      const contribution = resolution.contribution;
-
-      let contributionSummary: ProviderContributionSummary | undefined;
-      if (ext && contribution) {
-        const defaultDisplayName =
-          defaultDisplayNames.get(`${ext.id}\0${contribution.id}`) ?? contribution.displayName;
-        contributionSummary = await buildProviderContributionSummary(
-          ext,
-          contribution,
-          defaultDisplayName,
-        );
-      }
-
-      const configErrors = contribution?.configSchema
-        ? validateProviderConfigAgainstSchema(contribution.configSchema, entry.config)
-        : [];
-
-      const configHash = computeInstanceConfigHash(entry);
-      let status: "ready" | "unavailable" = "ready";
-      let unavailableReason: ProviderInstanceUnavailableReason | undefined;
-      let unavailableDetail: string | undefined;
-
-      if (!enabled) {
-        status = "unavailable";
-        unavailableReason = "instance-disabled";
-      } else if (!resolution.ok) {
-        status = "unavailable";
-        unavailableReason = resolution.reason;
-        unavailableDetail = resolution.detail;
-      } else {
-        const failure = this.activationFailures.get(entry.id);
-        if (
-          failure &&
-          failure.configHash === configHash &&
-          failure.installedAtUnixMs === resolution.extension.installedAtUnixMs
-        ) {
-          status = "unavailable";
-          unavailableReason = failure.reason;
-          unavailableDetail = failure.detail;
-        }
-      }
-
-      const fingerprint = contribution
-        ? this.computeInstanceCredentialFingerprint(entry, contribution)
-        : undefined;
-      const archiveRecord = await this.archive.read(entry.id, fingerprint, configHash);
-      let cachedInstance = this.liveInstances.get(entry.id)?.handle.instance;
-      if (!cachedInstance && enabled && status === "ready") {
-        for (const retired of this.retiredInstances) {
-          if (
-            !retired.finalizePromise &&
-            retired.handle.instanceId === entry.id &&
-            retired.handle.entry.extensionId === entry.extensionId &&
-            retired.handle.entry.provider === entry.provider
-          ) {
-            cachedInstance = retired.handle.instance;
-            break;
-          }
-        }
-      }
-      const describeModel = cachedInstance?.describeModel?.bind(cachedInstance);
-      const supportsCatalog = contribution?.models.catalog === true;
-
-      const models = resolveEffectiveProviderModels({
-        entry,
-        ...(archiveRecord !== undefined ? { archiveRecord } : {}),
-        ...(describeModel !== undefined ? { describeModel } : {}),
-        supportsCatalog,
-      });
-
-      let catalog: ProviderCatalogStatus | undefined;
-      if (supportsCatalog) {
-        const pendingRefresh = this.pendingCatalogRefreshes.get(entry.id);
-        const refreshing = pendingRefresh !== undefined && !pendingRefresh.silent;
-        if (refreshing) {
-          pendingRefresh.observedRefreshing = true;
-        }
-        if (!archiveRecord) {
-          catalog = {
-            state: refreshing ? "loading" : "unloaded",
-            refreshing,
-          };
-        } else {
-          catalog = {
-            state: archiveRecord.models.length > 0 ? "ready" : "empty",
-            refreshing,
-            fetchedAtUnixMs: archiveRecord.fetchedAtUnixMs,
-            stale: !this.archive.isFresh(archiveRecord, this.now()),
-          };
-        }
-      }
-
-      const credentialsConfigured = contribution
-        ? contribution.credentialSlots
-            .filter((slot) => slot.required !== false)
-            .every(
-              (slot) =>
-                resolveProviderCredentialSlot(entry.id, slot.key, entry.credentials?.[slot.key], {
-                  ...(this.envOverride !== undefined ? { env: this.envOverride } : {}),
-                  ...(this.keyringStoreOverride !== undefined
-                    ? { store: this.keyringStoreOverride }
-                    : {}),
-                }) !== undefined,
-            )
-        : false;
-
-      results.push({
-        id: entry.id,
-        extensionId: entry.extensionId,
-        provider: entry.provider,
-        ...(entry.label !== undefined ? { label: entry.label } : {}),
-        enabled,
-        status,
-        ...(unavailableReason !== undefined ? { unavailableReason } : {}),
-        ...(unavailableDetail !== undefined ? { unavailableDetail } : {}),
-        ...(contributionSummary !== undefined ? { contribution: contributionSummary } : {}),
-        credentialsConfigured,
-        configErrors,
-        models,
-        ...(catalog !== undefined ? { catalog } : {}),
-      });
-    }
-
-    return results;
+    return Promise.all(
+      config.providers.map((entry) =>
+        this.inspectEntry(entry, installedById.get(entry.extensionId), defaultDisplayNames),
+      ),
+    );
   }
 
   /** Lazily activates and caches a live `ProviderInstance` for `instanceId`. */
@@ -573,20 +616,47 @@ export class ProviderHostRegistry {
     }
 
     const startEpoch = this.getInstanceEpoch(instanceId);
-    const { extension: ext, contribution } = await resolveProviderContribution(
-      this.extensionManager,
-      {
-        extensionId: entry.extensionId,
-        providerId: entry.provider,
-        instanceId,
-      },
-    );
+    const resolution = await tryResolveProviderContribution(this.extensionManager, {
+      extensionId: entry.extensionId,
+      providerId: entry.provider,
+    });
+    if (!resolution.ok) {
+      if (
+        (resolution.reason === "extension-disabled" || resolution.reason === "extension-missing") &&
+        this.liveInstances.get(instanceId)?.extensionIdSnapshot === entry.extensionId
+      ) {
+        await this.retireCachedInstance(instanceId, { abortInFlight: true });
+      }
+      throw new ProviderInstanceUnavailableError(instanceId, resolution.reason, resolution.detail);
+    }
+    const { extension: ext, contribution } = resolution;
     if (this.getInstanceEpoch(instanceId) !== startEpoch) {
       throw new ProviderInstanceUnavailableError(
         instanceId,
         "activation-failed",
         `Provider instance "${instanceId}" was disposed during activation.`,
       );
+    }
+
+    // Hot-path: reuse live cached instance without schema validation, SHA-256 config hashing,
+    // or re-activation when extension install epoch and connection identity/config/credentials
+    // are unchanged and the extension lifecycle signal is still live.
+    const fastCached = this.liveInstances.get(instanceId);
+    if (
+      fastCached &&
+      !fastCached.retired &&
+      !fastCached.controller.signal.aborted &&
+      !fastCached.lifecycleSignal.aborted &&
+      fastCached.handle.installedAtUnixMs === ext.installedAtUnixMs &&
+      fastCached.extensionIdSnapshot === entry.extensionId &&
+      fastCached.providerSnapshot === entry.provider &&
+      deepEqualJson(fastCached.configSnapshot, entry.config) &&
+      deepEqualJson(fastCached.credentialsSnapshot ?? {}, entry.credentials ?? {})
+    ) {
+      if (fastCached.handle.entry !== entry) {
+        fastCached.handle = { ...fastCached.handle, entry };
+      }
+      return fastCached.handle;
     }
 
     const schemaErrors = validateProviderConfigAgainstSchema(
@@ -711,10 +781,13 @@ export class ProviderHostRegistry {
       activated.lifecycleSignal.removeEventListener("abort", onLifecycleAbort);
     };
 
+    const configSnapshot = structuredClone(entry.config);
+    const credentialsSnapshot =
+      entry.credentials !== undefined ? structuredClone(entry.credentials) : undefined;
     const credentials = this.createScopedCredentialsAccessor(entry, contribution);
     const ctx: ProviderInstanceContext = {
       instanceId: entry.id,
-      config: structuredClone(entry.config),
+      config: structuredClone(configSnapshot),
       credentials,
       fetch: this.fetch,
       assets: this.assets,
@@ -806,6 +879,11 @@ export class ProviderHostRegistry {
     cachedEntry = {
       handle,
       controller,
+      lifecycleSignal: activated.lifecycleSignal,
+      extensionIdSnapshot: entry.extensionId,
+      providerSnapshot: entry.provider,
+      configSnapshot,
+      credentialsSnapshot,
       unlinkLifecycle,
       activeOperations: 0,
       retired: false,
@@ -921,24 +999,45 @@ export class ProviderHostRegistry {
     }
   }
 
+  private resolveInstanceCredentials(
+    entry: Pick<ProviderInstanceConfigEntry, "id" | "credentials">,
+    contribution: Pick<HostExtensionProviderContribution, "credentialSlots">,
+  ): { fingerprint: string; credentialsConfigured: boolean } {
+    const values: Record<string, string | undefined> = {};
+    let credentialsConfigured = true;
+    const resolveOptions =
+      this.envOverride !== undefined || this.keyringStoreOverride !== undefined
+        ? {
+            ...(this.envOverride !== undefined ? { env: this.envOverride } : {}),
+            ...(this.keyringStoreOverride !== undefined
+              ? { store: this.keyringStoreOverride }
+              : {}),
+          }
+        : undefined;
+    for (const slot of contribution.credentialSlots) {
+      const resolved = resolveProviderCredentialSlot(
+        entry.id,
+        slot.key,
+        entry.credentials?.[slot.key],
+        resolveOptions,
+      );
+      values[slot.key] = resolved;
+      if (slot.required !== false && resolved === undefined) {
+        credentialsConfigured = false;
+      }
+    }
+    return {
+      fingerprint: computeCredentialFingerprint(values),
+      credentialsConfigured,
+    };
+  }
+
   /** Computes the credential fingerprint for an instance across its declared slots (0 activation). */
   computeInstanceCredentialFingerprint(
     entry: Pick<ProviderInstanceConfigEntry, "id" | "credentials">,
     contribution: Pick<HostExtensionProviderContribution, "credentialSlots">,
   ): string {
-    const values: Record<string, string | undefined> = {};
-    for (const slot of contribution.credentialSlots) {
-      values[slot.key] = resolveProviderCredentialSlot(
-        entry.id,
-        slot.key,
-        entry.credentials?.[slot.key],
-        {
-          ...(this.envOverride !== undefined ? { env: this.envOverride } : {}),
-          ...(this.keyringStoreOverride !== undefined ? { store: this.keyringStoreOverride } : {}),
-        },
-      );
-    }
-    return computeCredentialFingerprint(values);
+    return this.resolveInstanceCredentials(entry, contribution).fingerprint;
   }
 
   private async resolveEffectiveModelForExecution(
@@ -1318,8 +1417,7 @@ export class ProviderHostRegistry {
             const previous = await this.archive.read(entry.id, latestFingerprint, configHash);
             const fetchedAtUnixMs = this.now();
             const ttlMs = parseCatalogTtlMs(contribution.catalogTtl);
-            const changed =
-              previous === undefined || canonicalJson(previous.models) !== canonicalJson(models);
+            const changed = previous === undefined || !deepEqualJson(previous.models, models);
             if (
               createdEntry.silent &&
               !changed &&

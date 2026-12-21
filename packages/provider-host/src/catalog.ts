@@ -95,15 +95,70 @@ export async function readConfinedProviderIconDataUrl(
   return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
+const MAX_PROVIDER_ICON_CACHE_ENTRIES = 256;
+
+const providerIconDataUrlCache = new Map<string, string>();
+const inFlightProviderIconReads = new Map<string, Promise<string | undefined>>();
+
+/**
+ * Returns true only when an explicit English locale was requested, guaranteeing that the primary
+ * extension list/get call overrides any non-English manager default locale.
+ */
+export function isExplicitEnglishProviderLocale(locale?: string): boolean {
+  if (!locale) {
+    return false;
+  }
+  const normalized = locale.trim().toLowerCase();
+  return normalized === "en" || normalized.startsWith("en-") || normalized.startsWith("en_");
+}
+
+function setCachedProviderIconDataUrl(key: string, dataUrl: string): void {
+  providerIconDataUrlCache.delete(key);
+  if (providerIconDataUrlCache.size >= MAX_PROVIDER_ICON_CACHE_ENTRIES) {
+    const oldestKey = providerIconDataUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      providerIconDataUrlCache.delete(oldestKey);
+    }
+  }
+  providerIconDataUrlCache.set(key, dataUrl);
+}
+
 async function tryInlineProviderIcon(
   extensionDirectoryPath: string,
   relativeIconPath: string,
+  installedAtUnixMs: number,
 ): Promise<string | undefined> {
-  try {
-    return await readConfinedProviderIconDataUrl(extensionDirectoryPath, relativeIconPath);
-  } catch {
-    return undefined;
+  const cacheKey = `${extensionDirectoryPath}\0${relativeIconPath}\0${installedAtUnixMs}`;
+  const cached = providerIconDataUrlCache.get(cacheKey);
+  if (cached !== undefined) {
+    providerIconDataUrlCache.delete(cacheKey);
+    providerIconDataUrlCache.set(cacheKey, cached);
+    return cached;
   }
+
+  const inFlight = inFlightProviderIconReads.get(cacheKey);
+  if (inFlight !== undefined) {
+    return inFlight;
+  }
+
+  const readTask = (async () => {
+    try {
+      const dataUrl = await readConfinedProviderIconDataUrl(
+        extensionDirectoryPath,
+        relativeIconPath,
+      );
+      setCachedProviderIconDataUrl(cacheKey, dataUrl);
+      return dataUrl;
+    } catch {
+      return undefined;
+    }
+  })().finally(() => {
+    if (inFlightProviderIconReads.get(cacheKey) === readTask) {
+      inFlightProviderIconReads.delete(cacheKey);
+    }
+  });
+  inFlightProviderIconReads.set(cacheKey, readTask);
+  return readTask;
 }
 
 export async function buildProviderContributionSummary(
@@ -111,7 +166,11 @@ export async function buildProviderContributionSummary(
   contribution: HostExtensionProviderContribution,
   defaultDisplayName: string,
 ): Promise<ProviderContributionSummary> {
-  const iconDataUrl = await tryInlineProviderIcon(extension.directoryPath, contribution.icon.path);
+  const iconDataUrl = await tryInlineProviderIcon(
+    extension.directoryPath,
+    contribution.icon.path,
+    extension.installedAtUnixMs,
+  );
   return {
     extensionId: extension.id,
     providerId: contribution.id,
@@ -150,19 +209,24 @@ export async function listProviderContributions(
   manager: Pick<HostExtensionManager, "list">,
   options: ListProviderContributionsOptions = {},
 ): Promise<ProviderContributionSummary[]> {
-  const [localizedList, defaultLocaleList] = await Promise.all([
-    manager.list(options.locale ? { locale: options.locale } : undefined),
-    manager.list({ locale: "en" }),
-  ]);
+  const skipDefaultLocaleList = isExplicitEnglishProviderLocale(options.locale);
+  const [localizedList, defaultLocaleList] = skipDefaultLocaleList
+    ? [await manager.list({ locale: options.locale! }), undefined]
+    : await Promise.all([
+        manager.list(options.locale ? { locale: options.locale } : undefined),
+        manager.list({ locale: "en" }),
+      ]);
 
   const defaultDisplayNames = new Map<string, string>();
-  for (const ext of defaultLocaleList) {
-    for (const provider of ext.manifest.contributes?.providers ?? []) {
-      defaultDisplayNames.set(`${ext.id}\0${provider.id}`, provider.displayName);
+  if (defaultLocaleList !== undefined) {
+    for (const ext of defaultLocaleList) {
+      for (const provider of ext.manifest.contributes?.providers ?? []) {
+        defaultDisplayNames.set(`${ext.id}\0${provider.id}`, provider.displayName);
+      }
     }
   }
 
-  const summaries: ProviderContributionSummary[] = [];
+  const tasks: Promise<ProviderContributionSummary>[] = [];
   for (const ext of localizedList) {
     if (!options.includeDisabled && !ext.enabled) {
       continue;
@@ -170,10 +234,11 @@ export async function listProviderContributions(
     for (const contribution of ext.manifest.contributes?.providers ?? []) {
       const defaultDisplayName =
         defaultDisplayNames.get(`${ext.id}\0${contribution.id}`) ?? contribution.displayName;
-      summaries.push(await buildProviderContributionSummary(ext, contribution, defaultDisplayName));
+      tasks.push(buildProviderContributionSummary(ext, contribution, defaultDisplayName));
     }
   }
 
+  const summaries = await Promise.all(tasks);
   return summaries.sort((left, right) => {
     if (left.featured !== right.featured) {
       return left.featured ? -1 : 1;

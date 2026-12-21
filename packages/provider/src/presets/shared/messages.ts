@@ -213,39 +213,32 @@ async function convertToolResultMedia(
       }
   >
 > {
-  const output: Array<
-    | { type: "text"; text: string }
-    | {
-        type: "file";
-        data: { type: "data"; data: Uint8Array };
-        mediaType: string;
-        filename?: string;
+  const resolved = await Promise.all(
+    parts.map(async (part) => {
+      if (part.type === "text") {
+        return { type: "text" as const, text: part.text };
       }
-  > = [];
+      if (part.asset) {
+        const loaded = await assets.read(part.asset);
+        const filename = part.type === "file" ? part.filename : part.asset.filename;
+        return {
+          type: "file" as const,
+          data: { type: "data" as const, data: loaded.bytes },
+          mediaType: part.mimeType ?? loaded.mimeType,
+          ...(filename ? { filename } : {}),
+        };
+      }
+      if (part.url) {
+        return {
+          type: "text" as const,
+          text: `[${part.type}: ${part.url}]`,
+        };
+      }
+      return undefined;
+    }),
+  );
 
-  for (const part of parts) {
-    if (part.type === "text") {
-      output.push({ type: "text", text: part.text });
-      continue;
-    }
-    if (part.asset) {
-      const loaded = await assets.read(part.asset);
-      const filename = part.type === "file" ? part.filename : part.asset.filename;
-      output.push({
-        type: "file",
-        data: { type: "data", data: loaded.bytes },
-        mediaType: part.mimeType ?? loaded.mimeType,
-        ...(filename ? { filename } : {}),
-      });
-    } else if (part.url) {
-      output.push({
-        type: "text",
-        text: `[${part.type}: ${part.url}]`,
-      });
-    }
-  }
-
-  return output;
+  return resolved.filter((item): item is NonNullable<typeof item> => item !== undefined);
 }
 
 async function convertToolMessage(
@@ -290,64 +283,94 @@ async function convertToolMessage(
 export async function providerMessagesToAiSdkMessages(
   input: ProviderMessagesToAiSdkMessagesInput,
 ): Promise<ModelMessage[]> {
-  const converted: ModelMessage[] = [];
+  const tasks: Array<ModelMessage | Promise<ModelMessage>> = [];
   let sawNonSystemMessage = false;
+  let hasAsyncTask = false;
 
   const systemText = (input.system ?? [])
     .map((section) => section.trim())
     .filter((section) => section.length > 0)
     .join("\n\n");
   if (systemText.length > 0) {
-    converted.push({ role: "system", content: systemText });
+    tasks.push({ role: "system", content: systemText });
   }
 
-  for (const message of input.messages) {
-    switch (message.role) {
-      case "system": {
-        if (message.content.trim().length > 0) {
-          if (sawNonSystemMessage && input.mapMidConversationSystemMessage) {
-            converted.push(input.mapMidConversationSystemMessage(message.content));
-          } else {
-            converted.push({ role: "system", content: message.content });
-          }
+  const assistantOptions =
+    input.replayForeignReasoning !== undefined ||
+    input.resolveAssistantReasoningParts !== undefined ||
+    input.resolveToolCallProviderOptions !== undefined
+      ? {
+          ...(input.replayForeignReasoning !== undefined
+            ? { replayForeignReasoning: input.replayForeignReasoning }
+            : {}),
+          ...(input.resolveAssistantReasoningParts !== undefined
+            ? { resolveAssistantReasoningParts: input.resolveAssistantReasoningParts }
+            : {}),
+          ...(input.resolveToolCallProviderOptions !== undefined
+            ? { resolveToolCallProviderOptions: input.resolveToolCallProviderOptions }
+            : {}),
         }
-        break;
-      }
-      case "user": {
-        sawNonSystemMessage = true;
-        const parts = await Promise.all(
-          message.content.map((part) => convertUserPart(part, input.assets)),
-        );
-        converted.push({
-          role: "user",
-          content: parts.length > 0 ? parts : [{ type: "text", text: "" }],
-        });
-        break;
-      }
-      case "assistant": {
-        sawNonSystemMessage = true;
-        converted.push(
-          convertAssistantMessage(message, {
-            ...(input.replayForeignReasoning !== undefined
-              ? { replayForeignReasoning: input.replayForeignReasoning }
-              : {}),
-            ...(input.resolveAssistantReasoningParts !== undefined
-              ? { resolveAssistantReasoningParts: input.resolveAssistantReasoningParts }
-              : {}),
-            ...(input.resolveToolCallProviderOptions !== undefined
-              ? { resolveToolCallProviderOptions: input.resolveToolCallProviderOptions }
-              : {}),
-          }),
-        );
-        break;
-      }
-      case "tool": {
-        sawNonSystemMessage = true;
-        converted.push(await convertToolMessage(message, input.assets));
-        break;
+      : undefined;
+
+  try {
+    for (const message of input.messages) {
+      switch (message.role) {
+        case "system": {
+          if (message.content.trim().length > 0) {
+            if (sawNonSystemMessage && input.mapMidConversationSystemMessage) {
+              tasks.push(input.mapMidConversationSystemMessage(message.content));
+            } else {
+              tasks.push({ role: "system", content: message.content });
+            }
+          }
+          break;
+        }
+        case "user": {
+          sawNonSystemMessage = true;
+          if (message.content.length === 0) {
+            tasks.push({ role: "user", content: [{ type: "text", text: "" }] });
+          } else if (message.content.every((part) => part.type === "text")) {
+            tasks.push({
+              role: "user",
+              content: message.content.map((part) => ({
+                type: "text" as const,
+                text: (part as Extract<ProviderUserContentPart, { type: "text" }>).text,
+              })),
+            });
+          } else {
+            hasAsyncTask = true;
+            tasks.push(
+              Promise.all(message.content.map((part) => convertUserPart(part, input.assets))).then(
+                (parts) => ({
+                  role: "user" as const,
+                  content: parts.length > 0 ? parts : [{ type: "text" as const, text: "" }],
+                }),
+              ),
+            );
+          }
+          break;
+        }
+        case "assistant": {
+          sawNonSystemMessage = true;
+          tasks.push(convertAssistantMessage(message, assistantOptions));
+          break;
+        }
+        case "tool": {
+          sawNonSystemMessage = true;
+          hasAsyncTask = true;
+          tasks.push(convertToolMessage(message, input.assets));
+          break;
+        }
       }
     }
+  } catch (error) {
+    for (const task of tasks) {
+      if (task instanceof Promise) {
+        void task.catch(() => {});
+      }
+    }
+    throw error;
   }
 
-  return converted;
+  return hasAsyncTask ? Promise.all(tasks) : (tasks as ModelMessage[]);
 }

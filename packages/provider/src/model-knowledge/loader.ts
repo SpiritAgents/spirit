@@ -93,7 +93,10 @@ export function stripModelIdAggregatorPrefix(modelId: string): string {
 
 /** Normalization applied before matching: route prefix and Vercel Batch/Fast suffix stripped, then lowercase folding. */
 export function normalizeModelKnowledgeModelId(modelId: string): string {
-  const withoutRoutingSuffix = modelId.trim().replace(/\s+\((?:batch|fast)\)$/i, "");
+  const trimmed = modelId.trim();
+  const withoutRoutingSuffix = trimmed.endsWith(")")
+    ? trimmed.replace(/\s+\((?:batch|fast)\)$/i, "")
+    : trimmed;
   return stripModelIdAggregatorPrefix(withoutRoutingSuffix).toLowerCase();
 }
 
@@ -589,18 +592,47 @@ export function loadModelKnowledgeSource(
   };
 }
 
+/** First record whose regex matches at the start of an already-normalized model ID wins. */
+export function lookupModelKnowledgeRecordNormalized(
+  records: readonly CompiledModelKnowledgeRecord[],
+  normalizedModelId: string,
+): ModelKnowledgeDeclaration | undefined {
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i]!;
+    if (record.regex.test(normalizedModelId)) {
+      return record.declare;
+    }
+  }
+  return undefined;
+}
+
 /** First record whose regex matches at the start of the normalized model ID wins. */
 export function lookupModelKnowledgeRecord(
   records: readonly CompiledModelKnowledgeRecord[],
   modelId: string,
 ): ModelKnowledgeDeclaration | undefined {
-  const normalized = normalizeModelKnowledgeModelId(modelId);
-  for (const record of records) {
-    if (record.regex.test(normalized)) {
-      return record.declare;
-    }
+  return lookupModelKnowledgeRecordNormalized(records, normalizeModelKnowledgeModelId(modelId));
+}
+
+/** Family defaults fold first over an already-normalized model ID; specific record wins on conflicts. */
+export function lookupModelKnowledgeSourceNormalized(
+  source: CompiledModelKnowledgeSource,
+  normalizedModelId: string,
+): ModelKnowledgeDeclaration | undefined {
+  const specific = lookupModelKnowledgeRecordNormalized(source.records, normalizedModelId);
+  const defaults = source.defaults?.regex.test(normalizedModelId)
+    ? source.defaults.declare
+    : undefined;
+  if (specific === undefined && defaults === undefined) {
+    return undefined;
   }
-  return undefined;
+  if (defaults === undefined) {
+    return specific;
+  }
+  if (specific === undefined) {
+    return defaults;
+  }
+  return { ...defaults, ...specific };
 }
 
 /** Family defaults fold first; the more specific record still wins on conflicting keys. */
@@ -608,11 +640,7 @@ export function lookupModelKnowledgeSource(
   source: CompiledModelKnowledgeSource,
   modelId: string,
 ): ModelKnowledgeDeclaration | undefined {
-  const specific = lookupModelKnowledgeRecord(source.records, modelId);
   const normalized = normalizeModelKnowledgeModelId(modelId);
-  const defaults = source.defaults?.regex.test(normalized) ? source.defaults.declare : undefined;
-  if (specific === undefined && defaults === undefined) {
-    return undefined;
-  }
-  return { ...defaults, ...specific };
+  const resolved = lookupModelKnowledgeSourceNormalized(source, normalized);
+  return resolved !== undefined ? { ...resolved } : undefined;
 }
