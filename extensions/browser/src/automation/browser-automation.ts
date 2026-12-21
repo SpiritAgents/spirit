@@ -1,6 +1,7 @@
 import type {
   SpiritDesktopActionHost,
   SpiritDesktopTabListing,
+  SpiritDesktopWebViewChange,
   SpiritDesktopWebViewDebugger,
   SpiritDesktopWebViewListing,
   SpiritDesktopWebViewState,
@@ -67,20 +68,94 @@ export function accessSubjectForUrl(url: string): string {
  */
 export class BrowserAutomation {
   private readonly controlled = new Map<string, Promise<ControlledView>>();
+  private readonly instanceToViewId = new Map<string, string>();
+  private readonly viewIdToInstance = new Map<string, string>();
+  private readonly viewWaiters = new Map<
+    string,
+    Set<(change: SpiritDesktopWebViewChange) => void>
+  >();
+  private readonly pendingWaiterCancels = new Set<(error: Error) => void>();
+  private disposed = false;
   private readonly unsubscribe: () => void;
 
   constructor(private readonly host: SpiritDesktopActionHost) {
     this.unsubscribe = host.webViews.onChange((change) => {
-      if (change.kind === "destroyed") this.release(change.view.viewId);
+      if (this.disposed) return;
+      if (change.kind === "destroyed") {
+        this.untrackView(change.view.viewId);
+        this.release(change.view.viewId);
+      } else {
+        this.trackView(change.view.instanceId, change.view.viewId);
+      }
+      const waiters = this.viewWaiters.get(change.view.instanceId);
+      if (waiters) {
+        for (const waiter of Array.from(waiters)) {
+          waiter(change);
+        }
+      }
     });
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.unsubscribe();
-    for (const viewId of this.controlled.keys()) this.release(viewId, true);
+    const disposedError = new Error("Browser automation was disposed.");
+    for (const cancel of Array.from(this.pendingWaiterCancels)) {
+      cancel(disposedError);
+    }
+    this.pendingWaiterCancels.clear();
+    for (const viewId of Array.from(this.controlled.keys())) this.release(viewId, true);
+    this.instanceToViewId.clear();
+    this.viewIdToInstance.clear();
+    this.viewWaiters.clear();
+  }
+
+  private trackView(instanceId: string, viewId: string): void {
+    const previousViewId = this.instanceToViewId.get(instanceId);
+    if (previousViewId && previousViewId !== viewId) {
+      this.viewIdToInstance.delete(previousViewId);
+    }
+    const previousInstanceId = this.viewIdToInstance.get(viewId);
+    if (previousInstanceId && previousInstanceId !== instanceId) {
+      if (this.instanceToViewId.get(previousInstanceId) === viewId) {
+        this.instanceToViewId.delete(previousInstanceId);
+      }
+    }
+    this.instanceToViewId.set(instanceId, viewId);
+    this.viewIdToInstance.set(viewId, instanceId);
+  }
+
+  private untrackView(viewId: string): void {
+    const instanceId = this.viewIdToInstance.get(viewId);
+    if (instanceId !== undefined) {
+      this.viewIdToInstance.delete(viewId);
+      if (this.instanceToViewId.get(instanceId) === viewId) {
+        this.instanceToViewId.delete(instanceId);
+      }
+    }
+  }
+
+  private addViewWaiter(
+    instanceId: string,
+    listener: (change: SpiritDesktopWebViewChange) => void,
+  ): () => void {
+    let waiters = this.viewWaiters.get(instanceId);
+    if (!waiters) {
+      waiters = new Set();
+      this.viewWaiters.set(instanceId, waiters);
+    }
+    waiters.add(listener);
+    return () => {
+      waiters.delete(listener);
+      if (waiters.size === 0) {
+        this.viewWaiters.delete(instanceId);
+      }
+    };
   }
 
   private release(viewId: string, detach = false): void {
+    this.untrackView(viewId);
     const entry = this.controlled.get(viewId);
     if (!entry) return;
     this.controlled.delete(viewId);
@@ -118,60 +193,124 @@ export class BrowserAutomation {
   }
 
   async tabInfo(tabId: string): Promise<BrowserTabInfo> {
-    const tab = await this.requireTab(tabId);
-    const view = (await this.viewsByInstance()).get(tabId);
-    return tabInfoFrom(tab, view?.state);
+    const [tabs, views] = await Promise.all([this.browserTabs(), this.viewsByInstance()]);
+    const tab = tabs.find((candidate) => candidate.instanceId === tabId);
+    if (!tab) {
+      throw new Error(`Unknown browser tab "${tabId}". List tabs with tabs.list.`);
+    }
+    return tabInfoFrom(tab, views.get(tabId)?.state);
   }
 
-  /** Subscribes before listing, so a view that attaches while the list is in flight is seen. */
-  private waitForView(instanceId: string): Promise<SpiritDesktopWebViewListing> {
-    return new Promise<SpiritDesktopWebViewListing>((resolve, reject) => {
-      let settled = false;
-      const settle = (finish: () => void) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        unsubscribe();
-        finish();
-      };
-      const unsubscribe = this.host.webViews.onChange((change) => {
-        if (change.kind !== "destroyed" && change.view.instanceId === instanceId) {
-          settle(() => resolve(change.view));
+  /**
+   * Resolves a tab's view using the persistent `webViews.onChange` listener (0 extra subscribe RPCs)
+   * and parallel `tabs.list` + `webViews.list`, falling back to waiting if the view has not mounted yet.
+   */
+  private async resolveViewForTab(tabId: string): Promise<SpiritDesktopWebViewListing> {
+    if (this.disposed) {
+      throw new Error("Browser automation was disposed.");
+    }
+    let attachedDuringLookup: SpiritDesktopWebViewListing | undefined;
+    const destroyedDuringLookup = new Set<string>();
+    let resolvePending: ((view: SpiritDesktopWebViewListing) => void) | undefined;
+
+    const removeWaiter = this.addViewWaiter(tabId, (change) => {
+      if (change.kind === "destroyed") {
+        destroyedDuringLookup.add(change.view.viewId);
+        if (attachedDuringLookup?.viewId === change.view.viewId) {
+          attachedDuringLookup = undefined;
         }
-      });
-      // A tab closed while waiting reports as unknown rather than as a page that never loaded.
-      const timer = setTimeout(() => {
-        this.requireTab(instanceId).then(
-          () =>
-            settle(() =>
-              reject(
-                new Error(
-                  "The tab's page did not load in a Desktop window. Show it with tabs.focus, then retry.",
+        return;
+      }
+      attachedDuringLookup = change.view;
+      resolvePending?.(change.view);
+    });
+
+    try {
+      const [tabs, views] = await Promise.all([this.browserTabs(), this.viewsByInstance()]);
+      if (this.disposed) {
+        throw new Error("Browser automation was disposed.");
+      }
+      const tab = tabs.find((candidate) => candidate.instanceId === tabId);
+      if (!tab) {
+        throw new Error(`Unknown browser tab "${tabId}". List tabs with tabs.list.`);
+      }
+      const listedView = views.get(tabId);
+      const immediateView =
+        attachedDuringLookup ??
+        (listedView && !destroyedDuringLookup.has(listedView.viewId) ? listedView : undefined);
+      if (immediateView) {
+        this.trackView(tabId, immediateView.viewId);
+        return immediateView;
+      }
+
+      return await new Promise<SpiritDesktopWebViewListing>((resolve, reject) => {
+        if (this.disposed) {
+          reject(new Error("Browser automation was disposed."));
+          return;
+        }
+        let settled = false;
+        const cancelWaiter = (error: Error): void => {
+          settle(() => reject(error));
+        };
+        const settle = (finish: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolvePending = undefined;
+          this.pendingWaiterCancels.delete(cancelWaiter);
+          finish();
+        };
+        this.pendingWaiterCancels.add(cancelWaiter);
+        resolvePending = (view) => settle(() => resolve(view));
+        // A tab closed while waiting reports as unknown rather than as a page that never loaded.
+        const timer = setTimeout(() => {
+          if (this.disposed) {
+            settle(() => reject(new Error("Browser automation was disposed.")));
+            return;
+          }
+          this.requireTab(tabId).then(
+            () =>
+              settle(() =>
+                reject(
+                  new Error(
+                    "The tab's page did not load in a Desktop window. Show it with tabs.focus, then retry.",
+                  ),
                 ),
               ),
-            ),
-          (error: unknown) => settle(() => reject(error)),
-        );
-      }, VIEW_ATTACH_TIMEOUT_MS);
-      this.viewsByInstance().then(
-        (views) => {
-          const existing = views.get(instanceId);
-          if (existing) settle(() => resolve(existing));
-        },
-        (error: unknown) => settle(() => reject(error)),
-      );
-    });
+            (error: unknown) => settle(() => reject(error)),
+          );
+        }, VIEW_ATTACH_TIMEOUT_MS);
+      });
+    } finally {
+      removeWaiter();
+    }
   }
 
   async controller(tabId: string): Promise<PageController> {
-    await this.requireTab(tabId);
-    const view = await this.waitForView(tabId);
+    if (this.disposed) {
+      throw new Error("Browser automation was disposed.");
+    }
+    const cachedViewId = this.instanceToViewId.get(tabId);
+    if (cachedViewId) {
+      const cachedEntry = this.controlled.get(cachedViewId);
+      if (cachedEntry) {
+        return (await cachedEntry).controller;
+      }
+    }
+
+    const view = await this.resolveViewForTab(tabId);
+    if (this.disposed) {
+      throw new Error("Browser automation was disposed.");
+    }
     let entry = this.controlled.get(view.viewId);
     if (!entry) {
       entry = this.attach(view.viewId);
       this.controlled.set(view.viewId, entry);
       entry.catch(() => {
-        if (this.controlled.get(view.viewId) === entry) this.controlled.delete(view.viewId);
+        if (this.controlled.get(view.viewId) === entry) {
+          this.controlled.delete(view.viewId);
+          this.untrackView(view.viewId);
+        }
       });
     }
     return (await entry).controller;
@@ -180,6 +319,10 @@ export class BrowserAutomation {
   private async attach(viewId: string): Promise<ControlledView> {
     const webViews = this.host.webViews;
     const session = await webViews.attachDebugger(viewId);
+    if (this.disposed) {
+      await session.detach().catch(() => undefined);
+      throw new Error("Browser automation was disposed.");
+    }
     const controller = new PageController({
       cdp: session,
       navigate: (url) => webViews.navigate(viewId, url),
@@ -223,6 +366,10 @@ export class BrowserAutomation {
   async closeTab(tabId: string): Promise<void> {
     await this.requireTab(tabId);
     await this.host.tabs.close(tabId);
+    const viewId = this.instanceToViewId.get(tabId);
+    if (viewId) {
+      this.release(viewId);
+    }
   }
 
   /** The approval subject of a tab: its current page origin. */
