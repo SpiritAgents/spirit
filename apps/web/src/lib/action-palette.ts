@@ -218,9 +218,7 @@ function actionPaletteSearchText(item: ActionPaletteItem, t: ActionPaletteTransl
     return `${t(item.labelKey)} ${LOCALE_SEARCH_ALIASES[item.value]} ${item.value}`;
   }
 
-  const parts = [item.name, item.paletteName, item.alias.slice(1)].filter(
-    (part): part is string => typeof part === "string" && part.length > 0,
-  );
+  const parts = [item.name, item.alias.slice(1)];
   if (item.descriptionKey) {
     parts.push(withEnglishSearchText(t(item.descriptionKey), item.descriptionKey));
   }

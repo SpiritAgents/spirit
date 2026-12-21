@@ -187,6 +187,7 @@ test("Add Context opens Actions with separate command and skill groups and retur
   const commands = within(list).getByRole("group", { name: i18n.t("composer.commandGroup") });
   const skills = within(list).getByRole("group", { name: i18n.t("settings.skills") });
   within(commands).getByRole("option", { name: /Compact/ });
+  within(commands).getByRole("option", { name: /^Export Session/ });
   within(skills).getByRole("option", { name: /review/ });
 });
 

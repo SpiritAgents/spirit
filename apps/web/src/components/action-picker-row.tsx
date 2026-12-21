@@ -145,7 +145,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
       <SlashActionIcon kind={item.kind} />
-      <span className={actionPickerPrimaryTitleClass}>{item.paletteName ?? item.name}</span>
+      <span className={actionPickerPrimaryTitleClass}>{item.name}</span>
     </div>
   );
 }

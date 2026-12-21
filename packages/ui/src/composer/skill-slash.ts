@@ -9,8 +9,6 @@ export interface SlashAction {
   id: string;
   alias: string;
   name: string;
-  /** Optional Command Palette title. The Actions menu always uses name. */
-  paletteName?: string;
   description?: string;
   descriptionKey?: string;
   kind: SlashActionKind;
@@ -32,8 +30,7 @@ export const STATIC_SLASH_COMMANDS: readonly SlashAction[] = [
   {
     id: "command:export-session",
     alias: EXPORT_SESSION_SLASH_ALIAS,
-    name: "export-session",
-    paletteName: "Export Session",
+    name: "Export Session",
     descriptionKey: "slash.exportSession",
     kind: "export-session",
   },
