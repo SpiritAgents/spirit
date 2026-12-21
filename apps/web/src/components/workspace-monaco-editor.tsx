@@ -27,7 +27,15 @@ import {
 } from "@/lib/edit-command-targets";
 import { readMonacoSelectionText } from "@/hooks/use-monaco-selection-action-menu";
 
-const MAX_PENDING_ECHO_TEXTS = 64;
+const MAX_PENDING_ECHO_TEXTS = 16;
+const MAX_CACHED_MODELS = 16;
+
+function pushPendingEchoText(queue: string[], text: string): void {
+  queue.push(text);
+  if (queue.length > MAX_PENDING_ECHO_TEXTS) {
+    queue.shift();
+  }
+}
 
 // monaco.d.ts ITextModel omits canUndo/canRedo even though the runtime text model implements them.
 type MonacoUndoModel = {
@@ -41,6 +49,32 @@ function monacoModelCanUndo(model: monaco.editor.ITextModel | null): boolean {
 
 function monacoModelCanRedo(model: monaco.editor.ITextModel | null): boolean {
   return model != null && (model as MonacoUndoModel).canRedo?.() === true;
+}
+
+type CachedModelEntry = {
+  key: string;
+  model: monaco.editor.ITextModel;
+  language: string;
+  viewState: monaco.editor.ICodeEditorViewState | null;
+  baselineText: string;
+  baselineVersionId: number;
+  lastExternalInitialText: string;
+  pendingEchoTexts: string[];
+};
+
+function computeModelDirty(entry: CachedModelEntry): boolean {
+  const altVersion = entry.model.getAlternativeVersionId();
+  if (entry.baselineVersionId !== -1 && altVersion === entry.baselineVersionId) {
+    return false;
+  }
+  if (entry.model.getValueLength() !== entry.baselineText.length) {
+    return true;
+  }
+  const isClean = entry.model.getValue() === entry.baselineText;
+  if (isClean) {
+    entry.baselineVersionId = altVersion;
+  }
+  return !isClean;
 }
 
 export type WorkspaceMonacoEditorHandle = {
@@ -57,6 +91,10 @@ export type WorkspaceMonacoSearchMatchRange = {
 
 export type WorkspaceMonacoEditorProps = {
   ref?: Ref<WorkspaceMonacoEditorHandle>;
+  /** Stable cache key for the underlying Monaco ITextModel; defaults to `relativePath`. */
+  modelKey?: string;
+  /** When false, keeps the live editor mounted without swapping models or revealing locations. */
+  active?: boolean;
   relativePath: string;
   initialText: string;
   baselineText?: string;
@@ -71,6 +109,8 @@ export type WorkspaceMonacoEditorProps = {
 
 export function WorkspaceMonacoEditor({
   ref,
+  modelKey,
+  active = true,
   relativePath,
   initialText,
   baselineText,
@@ -82,41 +122,66 @@ export function WorkspaceMonacoEditor({
   onRevealConsumed,
   searchMatchRanges = [],
 }: WorkspaceMonacoEditorProps) {
+  const effectiveModelKey = modelKey ?? relativePath;
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [activeEditor, setActiveEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(
     null,
   );
-  const baselineRef = useRef(baselineText ?? initialText);
-  const lastExternalInitialTextRef = useRef(initialText);
-  const pendingEchoTextsRef = useRef<string[]>([]);
+  const [mountedModelKey, setMountedModelKey] = useState<string | null>(null);
+  const modelCacheRef = useRef<Map<string, CachedModelEntry>>(new Map());
+  const activeModelKeyRef = useRef<string | null>(null);
+  const activeRef = useRef(active);
+  const wasInactiveRef = useRef(!active);
   const isSyncingExternalValueRef = useRef(false);
 
-  useLayoutEffect(() => {
-    if (baselineText !== undefined) {
-      baselineRef.current = baselineText;
+  const getActiveEntry = useCallback((): CachedModelEntry | null => {
+    const key = activeModelKeyRef.current;
+    if (key === null) {
+      return null;
     }
-  }, [baselineText]);
+    const entry = modelCacheRef.current.get(key);
+    if (!entry || entry.model.isDisposed()) {
+      return null;
+    }
+    return entry;
+  }, []);
+
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    if (active && baselineText !== undefined && activeModelKeyRef.current === effectiveModelKey) {
+      const entry = modelCacheRef.current.get(effectiveModelKey);
+      if (entry && !entry.model.isDisposed() && entry.baselineText !== baselineText) {
+        entry.baselineText = baselineText;
+        entry.baselineVersionId = -1;
+      }
+    }
+  }, [active, baselineText, effectiveModelKey]);
 
   const runSave = useCallback(async () => {
     const editor = editorRef.current;
-    if (!editor) {
+    const entry = getActiveEntry();
+    if (!editor || !entry) {
       return;
     }
-    const value = editor.getValue();
+    const savedAltVersion = entry.model.getAlternativeVersionId();
+    const value = entry.model.getValue();
     try {
       await onSave(value);
-      baselineRef.current = value;
-      pendingEchoTextsRef.current.push(value);
-      if (pendingEchoTextsRef.current.length > MAX_PENDING_ECHO_TEXTS) {
-        pendingEchoTextsRef.current.shift();
+      if (entry.model.isDisposed()) {
+        return;
       }
-      onTextChange?.(value);
-      onDirtyChange?.(editor.getValue() !== value);
+      entry.baselineText = value;
+      entry.baselineVersionId = savedAltVersion;
+      pushPendingEchoText(entry.pendingEchoTexts, value);
+      if (activeModelKeyRef.current === entry.key && activeRef.current) {
+        onTextChange?.(value);
+        onDirtyChange?.(computeModelDirty(entry));
+      }
     } catch {
       /* Error is surfaced by the upper layer; do not update the baseline */
     }
-  }, [onDirtyChange, onSave, onTextChange]);
+  }, [getActiveEntry, onDirtyChange, onSave, onTextChange]);
 
   useImperativeHandle(
     ref,
@@ -128,8 +193,12 @@ export function WorkspaceMonacoEditor({
   );
 
   const readLatestEditorProps = useEffectEvent(() => ({
+    active,
+    effectiveModelKey,
+    relativePath,
     initialText,
     baselineText,
+    revealLocation,
   }));
 
   const handleEditorReady = useEffectEvent((editor: monaco.editor.IStandaloneCodeEditor | null) => {
@@ -144,92 +213,98 @@ export function WorkspaceMonacoEditor({
     onDirtyChange?.(dirty);
   });
 
-  const handleModelContentChange = useEffectEvent((value: string) => {
+  const handleModelContentChange = useEffectEvent((entry: CachedModelEntry) => {
     if (onTextChange) {
-      pendingEchoTextsRef.current.push(value);
-      if (pendingEchoTextsRef.current.length > MAX_PENDING_ECHO_TEXTS) {
-        pendingEchoTextsRef.current.shift();
-      }
+      const value = entry.model.getValue();
+      pushPendingEchoText(entry.pendingEchoTexts, value);
       onTextChange(value);
+      const isClean = value === entry.baselineText;
+      if (isClean) {
+        entry.baselineVersionId = entry.model.getAlternativeVersionId();
+      }
+      onDirtyChange?.(!isClean);
+      return;
     }
-    onDirtyChange?.(value !== baselineRef.current);
+    onDirtyChange?.(computeModelDirty(entry));
   });
 
   const triggerSave = useEffectEvent(() => {
     void runSave();
   });
 
-  useEffect(() => {
-    if (
-      !activeEditor ||
-      activeEditor !== editorRef.current ||
-      activeEditor.getModel() === null ||
-      searchMatchRanges.length === 0
-    ) {
-      return;
-    }
-    const decorations = activeEditor.createDecorationsCollection(
-      searchMatchRanges.map((range) => ({
-        range: new monaco.Range(range.line, range.startColumn, range.line, range.endColumn),
-        options: {
-          className: "spirit-monaco-search-match",
-        },
-      })),
-    );
-    return () => {
-      if (activeEditor.getModel() !== null) {
-        decorations.clear();
+  const touchModelCacheEntry = useCallback((key: string, entry: CachedModelEntry) => {
+    const cache = modelCacheRef.current;
+    cache.delete(key);
+    cache.set(key, entry);
+  }, []);
+
+  const evictStaleCachedModels = useCallback((keepKey: string) => {
+    const cache = modelCacheRef.current;
+    for (const [key, entry] of cache) {
+      if (cache.size <= MAX_CACHED_MODELS) {
+        break;
       }
-    };
-  }, [activeEditor, searchMatchRanges]);
-
-  useEffect(() => {
-    if (
-      !activeEditor ||
-      activeEditor !== editorRef.current ||
-      activeEditor.getModel() === null ||
-      !revealLocation ||
-      revealLocation.line < 1
-    ) {
-      return;
-    }
-    const column = Math.max(1, revealLocation.column ?? 1);
-    activeEditor.setPosition({ lineNumber: revealLocation.line, column });
-    activeEditor.revealLineInCenter(revealLocation.line);
-    activeEditor.focus();
-    handleRevealConsumed();
-  }, [activeEditor, revealLocation]);
-
-  useEffect(() => {
-    if (!activeEditor || activeEditor !== editorRef.current || activeEditor.getModel() === null) {
-      return;
-    }
-    const echoIndex = pendingEchoTextsRef.current.indexOf(initialText);
-    if (echoIndex !== -1) {
-      pendingEchoTextsRef.current.splice(0, echoIndex + 1);
-      lastExternalInitialTextRef.current = initialText;
-      return;
-    }
-    if (initialText === lastExternalInitialTextRef.current) {
-      return;
-    }
-    lastExternalInitialTextRef.current = initialText;
-    pendingEchoTextsRef.current = [];
-    const { baselineText: latestBaselineText } = readLatestEditorProps();
-    const nextBaseline = latestBaselineText ?? initialText;
-    baselineRef.current = nextBaseline;
-    if (activeEditor.getValue() !== initialText) {
-      isSyncingExternalValueRef.current = true;
-      try {
-        activeEditor.setValue(initialText);
-      } finally {
-        isSyncingExternalValueRef.current = false;
+      if (key === keepKey) {
+        continue;
+      }
+      cache.delete(key);
+      if (!entry.model.isDisposed()) {
+        entry.model.dispose();
       }
     }
-    handleDirtyChange(initialText !== nextBaseline);
-    notifyEditCommandTargetsChanged();
-  }, [activeEditor, initialText]);
+  }, []);
 
+  const getOrCreateModelEntry = useCallback(
+    (
+      key: string,
+      pathForLanguage: string,
+      text: string,
+      baseline: string | undefined,
+    ): { entry: CachedModelEntry; reused: boolean } => {
+      const nextLang = monacoLanguageId(pathForLanguage);
+      const nextBaseline = baseline ?? text;
+      const existing = modelCacheRef.current.get(key);
+      if (existing && !existing.model.isDisposed()) {
+        touchModelCacheEntry(key, existing);
+        if (existing.language !== nextLang) {
+          monaco.editor.setModelLanguage(existing.model, nextLang);
+          existing.language = nextLang;
+        }
+        existing.baselineText = nextBaseline;
+        if (existing.model.getValueLength() !== text.length || existing.model.getValue() !== text) {
+          isSyncingExternalValueRef.current = true;
+          try {
+            existing.model.setValue(text);
+          } finally {
+            isSyncingExternalValueRef.current = false;
+          }
+        }
+        existing.baselineVersionId =
+          text === nextBaseline ? existing.model.getAlternativeVersionId() : -1;
+        existing.lastExternalInitialText = text;
+        existing.pendingEchoTexts = [];
+        return { entry: existing, reused: true };
+      }
+
+      const model = monaco.editor.createModel(text, nextLang);
+      const created: CachedModelEntry = {
+        key,
+        model,
+        language: nextLang,
+        viewState: null,
+        baselineText: nextBaseline,
+        baselineVersionId: text === nextBaseline ? model.getAlternativeVersionId() : -1,
+        lastExternalInitialText: text,
+        pendingEchoTexts: [],
+      };
+      touchModelCacheEntry(key, created);
+      evictStaleCachedModels(key);
+      return { entry: created, reused: false };
+    },
+    [evictStaleCachedModels, touchModelCacheEntry],
+  );
+
+  // Mount one Monaco editor instance for the component lifetime and swap ITextModels on file switch.
   useEffect(() => {
     ensureMonacoWorkers();
     const root = containerRef.current;
@@ -258,14 +333,26 @@ export function WorkspaceMonacoEditor({
       } else {
         applySpiritMonacoEditorTheme();
       }
-      const { initialText: latestInitialText, baselineText: latestBaselineText } =
-        readLatestEditorProps();
-      baselineRef.current = latestBaselineText ?? latestInitialText;
-      lastExternalInitialTextRef.current = latestInitialText;
-      pendingEchoTextsRef.current = [];
+
+      const latest = readLatestEditorProps();
+      let initialModel: monaco.editor.ITextModel | null = null;
+      if (latest.active) {
+        const { entry } = getOrCreateModelEntry(
+          latest.effectiveModelKey,
+          latest.relativePath,
+          latest.initialText,
+          latest.baselineText,
+        );
+        initialModel = entry.model;
+        activeModelKeyRef.current = latest.effectiveModelKey;
+        wasInactiveRef.current = false;
+      } else {
+        activeModelKeyRef.current = null;
+        wasInactiveRef.current = true;
+      }
+
       editor = monaco.editor.create(containerRef.current, {
-        value: latestInitialText,
-        language: monacoLanguageId(relativePath),
+        model: initialModel,
         minimap: { enabled: false },
         fontSize: 12,
         scrollBeyondLastLine: false,
@@ -279,14 +366,22 @@ export function WorkspaceMonacoEditor({
       });
       editorRef.current = editor;
       setActiveEditor(editor);
+      setMountedModelKey(activeModelKeyRef.current);
       handleEditorReady(editor);
 
       dirtyDisposable = editor.onDidChangeModelContent(() => {
-        if (isSyncingExternalValueRef.current) {
+        if (isSyncingExternalValueRef.current || !activeRef.current) {
           return;
         }
-        const value = editor!.getValue();
-        handleModelContentChange(value);
+        const currentKey = activeModelKeyRef.current;
+        if (currentKey === null) {
+          return;
+        }
+        const entry = modelCacheRef.current.get(currentKey);
+        if (!entry || entry.model.isDisposed() || editor?.getModel() !== entry.model) {
+          return;
+        }
+        handleModelContentChange(entry);
         notifyEditCommandTargetsChanged();
       });
       editCommandDisposables.push(
@@ -303,18 +398,21 @@ export function WorkspaceMonacoEditor({
       unregisterEditCommand = registerEditCommandTarget({
         kind: "monaco",
         root: containerRef.current ?? editor.getContainerDomNode(),
-        hasTextFocus: () => editor!.hasTextFocus(),
+        hasTextFocus: () => activeRef.current && editor!.hasTextFocus(),
         query: () => {
           const model = editor!.getModel();
           const selection = editor!.getSelection();
           return {
-            editable: !editor!.getOption(monaco.editor.EditorOption.readOnly),
+            editable: activeRef.current && !editor!.getOption(monaco.editor.EditorOption.readOnly),
             canUndo: monacoModelCanUndo(model),
             canRedo: monacoModelCanRedo(model),
             hasSelection: Boolean(selection && !selection.isEmpty()),
           };
         },
         dispatch: (command) => {
+          if (!activeRef.current) {
+            return;
+          }
           if (command === "undo") {
             editor!.trigger("menu", "undo", null);
             return;
@@ -350,7 +448,7 @@ export function WorkspaceMonacoEditor({
       });
 
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-        if (!editor!.getOption(monaco.editor.EditorOption.readOnly)) {
+        if (activeRef.current && !editor!.getOption(monaco.editor.EditorOption.readOnly)) {
           triggerSave();
         }
       });
@@ -365,6 +463,7 @@ export function WorkspaceMonacoEditor({
       obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     })();
 
+    const modelCache = modelCacheRef.current;
     return () => {
       disposed = true;
       obs?.disconnect();
@@ -374,11 +473,190 @@ export function WorkspaceMonacoEditor({
       }
       unregisterEditCommand?.();
       handleEditorReady(null);
-      editor?.dispose();
+      if (editor) {
+        try {
+          editor.setModel(null);
+        } catch {
+          /* ignore if editor was already disposed */
+        }
+        editor.dispose();
+      }
+      for (const entry of modelCache.values()) {
+        if (!entry.model.isDisposed()) {
+          entry.model.dispose();
+        }
+      }
+      modelCache.clear();
+      activeModelKeyRef.current = null;
       editorRef.current = null;
       setActiveEditor(null);
+      setMountedModelKey(null);
     };
-  }, [relativePath]);
+  }, [getOrCreateModelEntry]);
+
+  // Swap/cache ITextModel and preserve view state across file switches or hide/show transitions.
+  useEffect(() => {
+    if (!activeEditor || activeEditor !== editorRef.current) {
+      return;
+    }
+    if (!active) {
+      const currentEntry = getActiveEntry();
+      if (currentEntry) {
+        currentEntry.viewState = activeEditor.saveViewState();
+      }
+      if (activeModelKeyRef.current !== null && activeModelKeyRef.current !== effectiveModelKey) {
+        activeModelKeyRef.current = null;
+      }
+      wasInactiveRef.current = true;
+      return;
+    }
+
+    const latest = readLatestEditorProps();
+    const prevKey = activeModelKeyRef.current;
+    const becameVisible = wasInactiveRef.current;
+    wasInactiveRef.current = false;
+
+    if (prevKey === effectiveModelKey) {
+      const currentEntry = modelCacheRef.current.get(effectiveModelKey);
+      if (currentEntry && !currentEntry.model.isDisposed()) {
+        const nextLang = monacoLanguageId(relativePath);
+        if (currentEntry.language !== nextLang) {
+          monaco.editor.setModelLanguage(currentEntry.model, nextLang);
+          currentEntry.language = nextLang;
+        }
+        if (becameVisible) {
+          activeEditor.layout?.();
+        }
+        setMountedModelKey(effectiveModelKey);
+        return;
+      }
+    }
+
+    if (prevKey !== null) {
+      const prevEntry = modelCacheRef.current.get(prevKey);
+      if (prevEntry && !prevEntry.model.isDisposed()) {
+        prevEntry.viewState = activeEditor.saveViewState();
+      }
+    }
+
+    const { entry, reused } = getOrCreateModelEntry(
+      effectiveModelKey,
+      relativePath,
+      latest.initialText,
+      latest.baselineText,
+    );
+    activeModelKeyRef.current = effectiveModelKey;
+    activeEditor.setModel(entry.model);
+    if (reused && entry.viewState && !latest.revealLocation) {
+      activeEditor.restoreViewState(entry.viewState);
+    }
+    if (becameVisible) {
+      activeEditor.layout?.();
+    }
+    setMountedModelKey(effectiveModelKey);
+    handleDirtyChange(latest.initialText !== entry.baselineText);
+    notifyEditCommandTargetsChanged();
+  }, [
+    active,
+    activeEditor,
+    effectiveModelKey,
+    getActiveEntry,
+    getOrCreateModelEntry,
+    relativePath,
+  ]);
+
+  // Sync external initialText updates (reloads from disk) while suppressing local echoes.
+  useEffect(() => {
+    if (
+      !active ||
+      !activeEditor ||
+      activeEditor !== editorRef.current ||
+      activeModelKeyRef.current !== effectiveModelKey
+    ) {
+      return;
+    }
+    const entry = modelCacheRef.current.get(effectiveModelKey);
+    if (!entry || entry.model.isDisposed() || activeEditor.getModel() !== entry.model) {
+      return;
+    }
+    const echoIndex = entry.pendingEchoTexts.indexOf(initialText);
+    if (echoIndex !== -1) {
+      entry.pendingEchoTexts.splice(0, echoIndex + 1);
+      entry.lastExternalInitialText = initialText;
+      return;
+    }
+    if (initialText === entry.lastExternalInitialText) {
+      return;
+    }
+    entry.lastExternalInitialText = initialText;
+    entry.pendingEchoTexts = [];
+    const { baselineText: latestBaselineText } = readLatestEditorProps();
+    const nextBaseline = latestBaselineText ?? initialText;
+    entry.baselineText = nextBaseline;
+    if (
+      entry.model.getValueLength() !== initialText.length ||
+      entry.model.getValue() !== initialText
+    ) {
+      isSyncingExternalValueRef.current = true;
+      try {
+        entry.model.setValue(initialText);
+      } finally {
+        isSyncingExternalValueRef.current = false;
+      }
+    }
+    entry.baselineVersionId =
+      initialText === nextBaseline ? entry.model.getAlternativeVersionId() : -1;
+    handleDirtyChange(initialText !== nextBaseline);
+    notifyEditCommandTargetsChanged();
+  }, [active, activeEditor, effectiveModelKey, initialText]);
+
+  useEffect(() => {
+    if (
+      !active ||
+      !activeEditor ||
+      activeEditor !== editorRef.current ||
+      mountedModelKey !== effectiveModelKey ||
+      activeModelKeyRef.current !== effectiveModelKey ||
+      activeEditor.getModel() === null ||
+      searchMatchRanges.length === 0
+    ) {
+      return;
+    }
+    const boundModel = activeEditor.getModel();
+    const decorations = activeEditor.createDecorationsCollection(
+      searchMatchRanges.map((range) => ({
+        range: new monaco.Range(range.line, range.startColumn, range.line, range.endColumn),
+        options: {
+          className: "spirit-monaco-search-match",
+        },
+      })),
+    );
+    return () => {
+      if (boundModel && !boundModel.isDisposed()) {
+        decorations.clear();
+      }
+    };
+  }, [active, activeEditor, effectiveModelKey, mountedModelKey, searchMatchRanges]);
+
+  useEffect(() => {
+    if (
+      !active ||
+      !activeEditor ||
+      activeEditor !== editorRef.current ||
+      mountedModelKey !== effectiveModelKey ||
+      activeModelKeyRef.current !== effectiveModelKey ||
+      activeEditor.getModel() === null ||
+      !revealLocation ||
+      revealLocation.line < 1
+    ) {
+      return;
+    }
+    const column = Math.max(1, revealLocation.column ?? 1);
+    activeEditor.setPosition({ lineNumber: revealLocation.line, column });
+    activeEditor.revealLineInCenter(revealLocation.line);
+    activeEditor.focus();
+    handleRevealConsumed();
+  }, [active, activeEditor, effectiveModelKey, mountedModelKey, revealLocation]);
 
   return <div ref={containerRef} className="h-full min-h-0 w-full min-w-0" />;
 }

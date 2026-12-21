@@ -1,4 +1,5 @@
 import type { FileSnippetAttachment } from "@spiritagent/ui/composer";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -87,6 +88,19 @@ export function WorkspaceFilesDocumentPane({
 }: WorkspaceFilesDocumentPaneProps) {
   const { t } = useTranslation();
 
+  const isEditorVisible = doc?.status === "ready" && !isPreviewVisible;
+  const [editorMountedWorkspace, setEditorMountedWorkspace] = useState<string | null>(null);
+  if (isEditorVisible && editorMountedWorkspace !== workspaceRoot) {
+    setEditorMountedWorkspace(workspaceRoot);
+  } else if (
+    !isEditorVisible &&
+    editorMountedWorkspace !== null &&
+    editorMountedWorkspace !== workspaceRoot
+  ) {
+    setEditorMountedWorkspace(null);
+  }
+  const shouldMountEditor = isEditorVisible || editorMountedWorkspace === workspaceRoot;
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ps-2">
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -105,42 +119,43 @@ export function WorkspaceFilesDocumentPane({
             previewDataUrl={imagePreviewDataUrl}
             fileLabel={doc.title}
           />
-        ) : doc?.status === "ready" ? (
-          isPreviewVisible ? (
-            <WorkspaceFilesMarkdownPreview
-              api={api}
-              selectedEntry={selectedEntry}
-              workspaceRoot={workspaceRoot}
-              draftText={draftText}
-              selectedPath={selectedPath}
-              useTranslucency={useTranslucency}
-              selectionEnabled={selectionEnabled}
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-              readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-              onOpenWorkspaceFile={onOpenWorkspaceFile}
-              onOpenWorkspaceFileInNewTab={onOpenWorkspaceFileInNewTab}
-              onRevealDirectory={onRevealDirectory}
-              onFileSnippetAddToThread={onFileSnippetAddToThread}
-            />
-          ) : (
-            <WorkspaceFilesEditorPane
-              selectedEntryKey={selectedEntryKey}
-              relativePath={doc.subtitle}
-              selectedPath={selectedPath}
-              draftText={draftText}
-              savedText={savedText}
-              isMarkdownDocument={isMarkdownDocument}
-              selectionEnabled={selectionEnabled}
-              revealLocation={editorRevealLocation}
-              searchMatchRanges={monacoSearchMatchRanges}
-              onSave={onEditorSave}
-              onTextChange={onDraftTextChange}
-              onDirtyChange={onMonacoDirtyChange}
-              onRevealConsumed={onEditorRevealConsumed}
-              onFileSnippetAddToThread={onFileSnippetAddToThread}
-            />
-          )
+        ) : doc?.status === "ready" && isPreviewVisible ? (
+          <WorkspaceFilesMarkdownPreview
+            api={api}
+            selectedEntry={selectedEntry}
+            workspaceRoot={workspaceRoot}
+            draftText={draftText}
+            selectedPath={selectedPath}
+            useTranslucency={useTranslucency}
+            selectionEnabled={selectionEnabled}
+            readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            onOpenWorkspaceFileInNewTab={onOpenWorkspaceFileInNewTab}
+            onRevealDirectory={onRevealDirectory}
+            onFileSnippetAddToThread={onFileSnippetAddToThread}
+          />
+        ) : null}
+        {shouldMountEditor ? (
+          <WorkspaceFilesEditorPane
+            key={workspaceRoot}
+            active={isEditorVisible}
+            selectedEntryKey={selectedEntryKey}
+            relativePath={doc?.status === "ready" ? doc.subtitle : selectedPath}
+            selectedPath={selectedPath}
+            draftText={draftText}
+            savedText={savedText}
+            isMarkdownDocument={isMarkdownDocument}
+            selectionEnabled={selectionEnabled}
+            revealLocation={isEditorVisible ? editorRevealLocation : null}
+            searchMatchRanges={isEditorVisible ? monacoSearchMatchRanges : []}
+            onSave={onEditorSave}
+            onTextChange={onDraftTextChange}
+            onDirtyChange={onMonacoDirtyChange}
+            onRevealConsumed={onEditorRevealConsumed}
+            onFileSnippetAddToThread={onFileSnippetAddToThread}
+          />
         ) : null}
       </div>
     </div>

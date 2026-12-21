@@ -27,6 +27,8 @@ const SHELL_TOOL_XTERM_FONT_FAMILY =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 const SHELL_TOOL_XTERM_FONT_SIZE = 12;
 const SHELL_TOOL_XTERM_LINE_HEIGHT = 1.625;
+const SHELL_TOOL_XTERM_DEFAULT_ROW_HEIGHT_PX =
+  SHELL_TOOL_XTERM_FONT_SIZE * SHELL_TOOL_XTERM_LINE_HEIGHT;
 const SHELL_TOOL_XTERM_MAX_HEIGHT_PX = 384;
 const SHELL_TOOL_XTERM_MIN_HEIGHT_PX = 96;
 const SHELL_TOOL_XTERM_SCROLLBACK = 5_000;
@@ -45,13 +47,35 @@ export type ShellToolXtermOutputProps = {
   className?: string;
 };
 
-function rowHeightPx(term: Terminal): number {
+export type ShellOutputIncrementalUpdate =
+  | { kind: "same" }
+  | { kind: "append"; delta: string }
+  | { kind: "replace" };
+
+/**
+ * Computes whether `nextText` is unchanged, an exact prefix append, or a full replacement
+ * relative to `previousText`.
+ */
+export function computeShellOutputIncrementalUpdate(
+  previousText: string,
+  nextText: string,
+): ShellOutputIncrementalUpdate {
+  if (nextText === previousText) {
+    return { kind: "same" };
+  }
+  if (previousText.length > 0 && nextText.startsWith(previousText)) {
+    return { kind: "append", delta: nextText.slice(previousText.length) };
+  }
+  return { kind: "replace" };
+}
+
+function measureRowHeightPx(term: Terminal): number {
   const rowsEl = term.element?.querySelector(".xterm-rows");
   const cellHeight = rowsEl instanceof HTMLElement ? rowsEl.clientHeight : 0;
   if (cellHeight > 0 && term.rows > 0) {
     return cellHeight / term.rows;
   }
-  return SHELL_TOOL_XTERM_FONT_SIZE * SHELL_TOOL_XTERM_LINE_HEIGHT;
+  return SHELL_TOOL_XTERM_DEFAULT_ROW_HEIGHT_PX;
 }
 
 function clampHeightPx(height: number): number {
@@ -69,22 +93,33 @@ function takeDisplayTail(text: string): string {
 }
 
 function estimateHeightDeltaPx(deltaText: string, cols: number): number {
-  if (deltaText.length === 0) {
+  const len = deltaText.length;
+  if (len === 0) {
     return 0;
   }
-  const lines = deltaText.split(/\r\n|\n|\r/);
   const safeCols = Math.max(cols, 20);
+  const maxRows = Math.ceil(
+    SHELL_TOOL_XTERM_MAX_HEIGHT_PX / SHELL_TOOL_XTERM_DEFAULT_ROW_HEIGHT_PX,
+  );
   let rows = 0;
-  for (const line of lines) {
-    rows += Math.max(1, Math.ceil(Math.max(line.length, 1) / safeCols));
+  let lineLen = 0;
+  for (let i = 0; i < len; i += 1) {
+    const code = deltaText.charCodeAt(i);
+    if (code === 10 || code === 13) {
+      rows += Math.max(1, Math.ceil(Math.max(lineLen, 1) / safeCols));
+      if (rows >= maxRows) {
+        return SHELL_TOOL_XTERM_MAX_HEIGHT_PX;
+      }
+      lineLen = 0;
+      if (code === 13 && i + 1 < len && deltaText.charCodeAt(i + 1) === 10) {
+        i += 1;
+      }
+    } else {
+      lineLen += 1;
+    }
   }
-  // split counts an extra empty-line start when there is no trailing newline; a pure delta only needs the line count
-  return rows * SHELL_TOOL_XTERM_FONT_SIZE * SHELL_TOOL_XTERM_LINE_HEIGHT;
-}
-
-function measureContentHeightPx(term: Terminal): number {
-  const rows = Math.max(1, term.buffer.active.length);
-  return clampHeightPx(rows * rowHeightPx(term));
+  rows += Math.max(1, Math.ceil(Math.max(lineLen, 1) / safeCols));
+  return rows * SHELL_TOOL_XTERM_DEFAULT_ROW_HEIGHT_PX;
 }
 
 function quotedMessageIdFromElement(element: HTMLElement | null): number | undefined {
@@ -118,8 +153,11 @@ export function ShellToolXtermOutput({
   const [termInstance, setTermInstance] = useState<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const quoteActions = useMessageQuoteActions();
-  /** Last raw `text` written to xterm; comparing before `takeDisplayTail` enables exact incremental appends above 512 KB. */
+  /** Last raw `text` written to xterm; enables exact incremental appends above 512 KB. */
   const writtenRawTextRef = useRef("");
+  const hostHeightPxRef = useRef(SHELL_TOOL_XTERM_MIN_HEIGHT_PX);
+  const measuredClampedAtMaxRef = useRef(false);
+  const cachedRowHeightPxRef = useRef<number | null>(null);
   const followTailRef = useRef(followTail);
   const stickToBottomRef = useRef(true);
   const writeGenerationRef = useRef(0);
@@ -187,6 +225,9 @@ export function ShellToolXtermOutput({
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(host);
+    hostHeightPxRef.current = SHELL_TOOL_XTERM_MIN_HEIGHT_PX;
+    measuredClampedAtMaxRef.current = false;
+    cachedRowHeightPxRef.current = null;
     host.style.height = `${SHELL_TOOL_XTERM_MIN_HEIGHT_PX}px`;
     fitAddon.fit();
 
@@ -209,6 +250,8 @@ export function ShellToolXtermOutput({
       if (!host.isConnected) {
         return;
       }
+      measuredClampedAtMaxRef.current = false;
+      cachedRowHeightPxRef.current = null;
       scheduleFit(false);
     });
     resizeObserver.observe(host);
@@ -372,40 +415,77 @@ export function ShellToolXtermOutput({
       }
     };
 
-    const previousText = writtenRawTextRef.current;
+    const applyHostHeight = (nextHeight: number): boolean => {
+      const clamped = clampHeightPx(nextHeight);
+      if (clamped === hostHeightPxRef.current) {
+        return false;
+      }
+      hostHeightPxRef.current = clamped;
+      host.style.height = `${clamped}px`;
+      return true;
+    };
 
-    if (text === previousText) {
+    const getRowHeightPx = (): number => {
+      if (cachedRowHeightPxRef.current !== null) {
+        return cachedRowHeightPxRef.current;
+      }
+      const measured = measureRowHeightPx(term);
+      if (term.element?.querySelector(".xterm-rows") instanceof HTMLElement) {
+        const rowsEl = term.element.querySelector(".xterm-rows") as HTMLElement;
+        if (rowsEl.clientHeight > 0 && term.rows > 0) {
+          cachedRowHeightPxRef.current = measured;
+        }
+      }
+      return measured;
+    };
+
+    const previousText = writtenRawTextRef.current;
+    const update = computeShellOutputIncrementalUpdate(previousText, text);
+
+    if (update.kind === "same") {
+      writtenRawTextRef.current = text;
       maybeScrollToBottom();
       return;
     }
 
     const generation = ++writeGenerationRef.current;
-    const atMaxHeight =
-      Number.parseFloat(host.style.height) >= SHELL_TOOL_XTERM_MAX_HEIGHT_PX - 0.5;
+    const isAppend = update.kind === "append";
+    if (!isAppend) {
+      measuredClampedAtMaxRef.current = false;
+    }
+    const wasMeasuredClampedAtMax = measuredClampedAtMaxRef.current;
 
     const afterWrite = (): void => {
       if (generation !== writeGenerationRef.current || !host.isConnected) {
         return;
       }
-      host.style.height = `${measureContentHeightPx(term)}px`;
-      scheduleFit(true);
+      // Once post-write buffer measurement has confirmed max height and no fit rAF is pending,
+      // streaming appends cannot change container height; skip DOM measurement and fit() reflows.
+      if (isAppend && measuredClampedAtMaxRef.current && fitRafRef.current === null) {
+        maybeScrollToBottom();
+        return;
+      }
+      const rows = Math.max(1, term.buffer.active.length);
+      const measuredHeight = rows * getRowHeightPx();
+      measuredClampedAtMaxRef.current = measuredHeight >= SHELL_TOOL_XTERM_MAX_HEIGHT_PX;
+      const heightChanged = applyHostHeight(measuredHeight);
+      if (heightChanged || !isAppend || fitRafRef.current !== null) {
+        scheduleFit(true);
+      } else {
+        maybeScrollToBottom();
+      }
     };
 
-    if (
-      previousText.length > 0 &&
-      text.length > previousText.length &&
-      text.startsWith(previousText)
-    ) {
-      const deltaRaw = text.slice(previousText.length);
-      const deltaWrite = stripAnsiSgrSequences(deltaRaw);
+    if (isAppend) {
+      const deltaWrite = stripAnsiSgrSequences(update.delta);
       // write is async: below the cap, raise the height by the delta to avoid full re-estimation.
-      if (!atMaxHeight && deltaWrite.length > 0) {
-        const currentHeight =
-          Number.parseFloat(host.style.height) || SHELL_TOOL_XTERM_MIN_HEIGHT_PX;
-        host.style.height = `${clampHeightPx(
-          currentHeight + estimateHeightDeltaPx(deltaWrite, term.cols),
-        )}px`;
-        scheduleFit(false);
+      if (!wasMeasuredClampedAtMax && deltaWrite.length > 0) {
+        const heightChanged = applyHostHeight(
+          hostHeightPxRef.current + estimateHeightDeltaPx(deltaWrite, term.cols),
+        );
+        if (heightChanged) {
+          scheduleFit(false);
+        }
       }
       if (deltaWrite.length > 0) {
         term.write(deltaWrite, afterWrite);
@@ -414,10 +494,9 @@ export function ShellToolXtermOutput({
       }
     } else {
       const writeText = stripAnsiSgrSequences(takeDisplayTail(text));
-      if (!atMaxHeight) {
-        host.style.height = `${clampHeightPx(
-          estimateHeightDeltaPx(writeText, term.cols) || SHELL_TOOL_XTERM_MIN_HEIGHT_PX,
-        )}px`;
+      const estimatedHeight =
+        estimateHeightDeltaPx(writeText, term.cols) || SHELL_TOOL_XTERM_MIN_HEIGHT_PX;
+      if (applyHostHeight(estimatedHeight)) {
         scheduleFit(false);
       }
       if (previousText.length > 0) {

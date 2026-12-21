@@ -14,7 +14,10 @@ import { useHostApi } from "@/hooks/useHostApi";
 import type { WorkspaceExplorerListResult } from "@spiritagent/api/types";
 
 import { ExplorerDialogs } from "./workspace-files-panel/explorer-dialogs";
-import { ExplorerDirBody } from "./workspace-files-panel/explorer-dir-body";
+import {
+  ExplorerDirBody,
+  type ExplorerDirBodyHandle,
+} from "./workspace-files-panel/explorer-dir-body";
 import { ExplorerRootHeader } from "./workspace-files-panel/explorer-root-header";
 import { fileBasename, isExplorerTreeBlankTarget } from "./workspace-files-panel/helpers";
 import { useExplorerContextMenu } from "./workspace-files-panel/use-explorer-context-menu";
@@ -61,6 +64,7 @@ export function WorkspaceFilesPanel({
   const [treeFocused, setTreeFocused] = useState(false);
   const treeHoverContainerRef = useRef<HTMLDivElement>(null);
   const explorerTreeRef = useRef<HTMLDivElement>(null);
+  const explorerDirBodyRef = useRef<ExplorerDirBodyHandle>(null);
   const explorerRootTriggerRef = useRef<HTMLButtonElement>(null);
 
   const tree = useExplorerTreeState({
@@ -142,6 +146,10 @@ export function WorkspaceFilesPanel({
 
   const focusRoot = useCallback(() => explorerRootTriggerRef.current?.focus(), []);
   const focusFirstTreeItem = useCallback(() => {
+    if (explorerDirBodyRef.current) {
+      explorerDirBodyRef.current.focusFirstItem();
+      return;
+    }
     explorerTreeRef.current?.querySelector<HTMLElement>("[data-roving-focus-item]")?.focus();
   }, []);
 
@@ -241,6 +249,7 @@ export function WorkspaceFilesPanel({
                           onFileClick={handleFileClick}
                           onDirectoryClick={handleDirectoryClick}
                           onFocusRoot={focusRoot}
+                          bodyHandleRef={explorerDirBodyRef}
                         />
                       </div>
                     </RovingFocusGroup>

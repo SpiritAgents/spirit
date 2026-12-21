@@ -13,6 +13,8 @@ import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation
 type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
 
 export type WorkspaceFilesEditorPaneProps = {
+  /** When false, hides the pane while keeping the live Monaco instance mounted for fast file switches. */
+  active?: boolean;
   selectedEntryKey: string | null;
   relativePath: string;
   selectedPath: string;
@@ -30,6 +32,7 @@ export type WorkspaceFilesEditorPaneProps = {
 };
 
 export function WorkspaceFilesEditorPane({
+  active = true,
   selectedEntryKey,
   relativePath,
   selectedPath,
@@ -50,10 +53,16 @@ export function WorkspaceFilesEditorPane({
   const monacoContainerRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={monacoContainerRef} dir="ltr" className="relative h-full min-h-0 w-full">
+    <div
+      ref={monacoContainerRef}
+      dir="ltr"
+      hidden={!active}
+      className={active ? "relative h-full min-h-0 w-full" : "hidden"}
+    >
       <WorkspaceMonacoEditor
-        key={selectedEntryKey}
         ref={editorRef}
+        modelKey={selectedEntryKey ?? relativePath}
+        active={active}
         relativePath={relativePath}
         initialText={draftText}
         baselineText={savedText}
@@ -65,7 +74,7 @@ export function WorkspaceFilesEditorPane({
         onRevealConsumed={onRevealConsumed}
         searchMatchRanges={searchMatchRanges}
       />
-      {selectionEnabled ? (
+      {active && selectionEnabled ? (
         <FileMonacoSelectionMenu
           containerRef={monacoContainerRef}
           editor={monacoEditor}
