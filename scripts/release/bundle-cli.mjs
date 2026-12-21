@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import crossSpawn from 'cross-spawn';
 import path from 'node:path';
@@ -11,6 +12,32 @@ import { product, PRODUCT_BUILD_ID } from '@spiritagent/product';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const releaseRoot = path.resolve(readArg('--output-dir') ?? path.join(repoRoot, 'dist', 'release'));
+const SHARED_LIB_RE = /\.(?:dylib|so(?:\.\d+)*)$/u;
+const WINDOWS_TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/**
+ * Retry transient directory rename errors caused by Windows antivirus scanning
+ * freshly extracted executables (e.g. `node.exe`).
+ */
+export async function renameWithWindowsRetry(
+  from,
+  to,
+  { platform = process.platform, renameFn = rename, delayMs = (attempt) => attempt * 25 } = {},
+) {
+  const maxAttempts = platform === 'win32' ? 5 : 1;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await renameFn(from, to);
+      return;
+    } catch (error) {
+      const code = error?.code;
+      if (attempt >= maxAttempts || !code || !WINDOWS_TRANSIENT_RENAME_CODES.has(code)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs(attempt)));
+    }
+  }
+}
 
 const targetMap = {
   'x86_64-pc-windows-msvc': {
@@ -161,18 +188,102 @@ function psSingleQuote(value) {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-function extractArchive(archivePath, destinationDir, archiveExt) {
-  if (process.platform === 'win32' && archiveExt === 'zip') {
+/**
+ * Resolve Windows' built-in System32 `tar.exe` (libarchive bsdtar), avoiding
+ * Git-for-Windows GNU `tar` on PATH which cannot handle `.zip` archives.
+ */
+export function resolveWindowsTarExecutable(env = process.env, exists = existsSync) {
+  const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? 'C:\\Windows';
+  const candidate = path.win32.join(systemRoot, 'System32', 'tar.exe');
+  return exists(candidate) ? candidate : null;
+}
+
+/**
+ * Filter a `tar -tf` entry listing down to the minimal runtime files copied by
+ * `copyMinimalNodeRuntime`, avoiding extraction of 5,000+ SDK/npm/header files.
+ * @param {readonly string[]} entries
+ * @param {{ nodeName: string, nodePlatform: string }} options
+ * @returns {string[]}
+ */
+export function selectMinimalNodeArchiveEntries(entries, { nodeName, nodePlatform }) {
+  const prefix = `${nodeName}/`;
+  const selected = [];
+  for (const raw of entries) {
+    const member = raw.replace(/\r$/u, '');
+    if (!member || member.startsWith('-')) continue;
+    const normalized = member.replaceAll('\\', '/').replace(/^\.\//u, '');
+    if (!normalized.startsWith(prefix)) continue;
+    const relative = normalized.slice(prefix.length);
+    if (!relative || relative.endsWith('/')) continue;
+
+    if (relative === 'LICENSE') {
+      selected.push(member);
+      continue;
+    }
+    if (nodePlatform === 'win') {
+      if (relative === 'node.exe' || (!relative.includes('/') && relative.toLowerCase().endsWith('.dll'))) {
+        selected.push(member);
+      }
+    } else if (relative === 'bin/node') {
+      selected.push(member);
+    } else if (relative.startsWith('lib/')) {
+      const libEntry = relative.slice('lib/'.length);
+      if (!libEntry.includes('/') && SHARED_LIB_RE.test(libEntry)) {
+        selected.push(member);
+      }
+    }
+  }
+  return selected;
+}
+
+/**
+ * Selectively extract only the Node.js runtime executable, LICENSE, and platform
+ * shared libraries from the Node distribution archive via two-step `tar -tf` +
+ * exact-member `tar -xf` (portable across BSD tar, GNU tar, and Windows System32 bsdtar).
+ */
+export function extractNodeRuntimeArchive(
+  archivePath,
+  destinationDir,
+  { nodeName, nodePlatform, archiveExt, platform = process.platform },
+) {
+  const tarBin = platform === 'win32' ? resolveWindowsTarExecutable() : 'tar';
+  if (platform === 'win32' && !tarBin && archiveExt === 'zip') {
     runPowerShell(
       `Expand-Archive -LiteralPath ${psSingleQuote(archivePath)} -DestinationPath ${psSingleQuote(destinationDir)} -Force`,
     );
     return;
   }
-  run('tar', ['-xf', archivePath, '-C', destinationDir]);
+
+  const executable = tarBin ?? 'tar';
+  const listed = crossSpawn.sync(executable, ['-tf', archivePath], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (!listed.error && listed.status === 0 && typeof listed.stdout === 'string') {
+    const selected = selectMinimalNodeArchiveEntries(listed.stdout.split('\n'), {
+      nodeName,
+      nodePlatform,
+    });
+    const expectedBinary = nodePlatform === 'win' ? `${nodeName}/node.exe` : `${nodeName}/bin/node`;
+    const hasBinary = selected.some(
+      (entry) => entry.replaceAll('\\', '/').replace(/^\.\//u, '') === expectedBinary,
+    );
+    if (hasBinary) {
+      run(executable, ['-xf', archivePath, '-C', destinationDir, ...selected]);
+      return;
+    }
+  }
+
+  run(executable, ['-xf', archivePath, '-C', destinationDir]);
 }
 
-function createArchive(sourceDir, archivePath, archiveExt) {
-  if (process.platform === 'win32' && archiveExt === 'zip') {
+export function createArchive(sourceDir, archivePath, archiveExt, { platform = process.platform } = {}) {
+  if (platform === 'win32' && archiveExt === 'zip') {
+    const windowsTar = resolveWindowsTarExecutable();
+    if (windowsTar) {
+      run(windowsTar, ['-a', '-cf', archivePath, '-C', path.dirname(sourceDir), path.basename(sourceDir)]);
+      return;
+    }
     runPowerShell(
       `Compress-Archive -LiteralPath ${psSingleQuote(sourceDir)} -DestinationPath ${psSingleQuote(archivePath)} -Force`,
     );
@@ -205,8 +316,9 @@ async function ensureNodeRuntime(targetInfo) {
   const cacheDir = path.join(releaseRoot, '.cache', 'node');
   const archivePath = path.join(cacheDir, archiveName);
   const extractedRoot = path.join(cacheDir, nodeName);
+  const expectedBinary = targetInfo.nodePlatform === 'win' ? 'node.exe' : 'bin/node';
 
-  if (!(await pathExists(extractedRoot))) {
+  if (!(await pathExists(path.join(extractedRoot, expectedBinary)))) {
     if (!(await pathExists(archivePath))) {
       if (process.argv.includes('--offline')) {
         throw new Error(`Node runtime is not cached: ${archivePath}; provide --node-runtime-dir`);
@@ -215,7 +327,19 @@ async function ensureNodeRuntime(targetInfo) {
       console.log(`Downloading ${url}`);
       await downloadFile(url, archivePath);
     }
-    extractArchive(archivePath, cacheDir, targetInfo.nodeArchiveExt);
+    await mkdir(cacheDir, { recursive: true });
+    const stagingDir = await mkdtemp(path.join(cacheDir, '.extract-'));
+    try {
+      extractNodeRuntimeArchive(archivePath, stagingDir, {
+        nodeName,
+        nodePlatform: targetInfo.nodePlatform,
+        archiveExt: targetInfo.nodeArchiveExt,
+      });
+      await rm(extractedRoot, { recursive: true, force: true });
+      await renameWithWindowsRetry(path.join(stagingDir, nodeName), extractedRoot);
+    } finally {
+      await rm(stagingDir, { recursive: true, force: true });
+    }
   }
 
   return { root: extractedRoot, version };
@@ -228,41 +352,52 @@ async function ensureNodeRuntime(targetInfo) {
  */
 export async function copyMinimalNodeRuntime(sourceRoot, destRoot, nodePlatform) {
   await mkdir(destRoot, { recursive: true });
+  const copies = [];
   if (nodePlatform === 'win') {
-    await cp(path.join(sourceRoot, 'node.exe'), path.join(destRoot, 'node.exe'), {
-      dereference: true,
-    });
+    copies.push(
+      cp(path.join(sourceRoot, 'node.exe'), path.join(destRoot, 'node.exe'), {
+        dereference: true,
+      }),
+    );
     for (const entry of await readdir(sourceRoot, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.toLowerCase().endsWith('.dll')) {
-        await cp(path.join(sourceRoot, entry.name), path.join(destRoot, entry.name), {
-          dereference: true,
-        });
+        copies.push(
+          cp(path.join(sourceRoot, entry.name), path.join(destRoot, entry.name), {
+            dereference: true,
+          }),
+        );
       }
     }
   } else {
     await mkdir(path.join(destRoot, 'bin'), { recursive: true });
-    await cp(path.join(sourceRoot, 'bin', 'node'), path.join(destRoot, 'bin', 'node'), {
-      dereference: true,
-    });
+    copies.push(
+      cp(path.join(sourceRoot, 'bin', 'node'), path.join(destRoot, 'bin', 'node'), {
+        dereference: true,
+      }),
+    );
     const libDir = path.join(sourceRoot, 'lib');
     if (await pathExists(libDir)) {
-      for (const entry of await readdir(libDir, { withFileTypes: true })) {
-        if (
-          (entry.isFile() || entry.isSymbolicLink()) &&
-          /\.(?:dylib|so(?:\.\d+)*)$/u.test(entry.name)
-        ) {
-          await mkdir(path.join(destRoot, 'lib'), { recursive: true });
-          await cp(path.join(libDir, entry.name), path.join(destRoot, 'lib', entry.name), {
-            dereference: true,
-          });
+      const libEntries = (await readdir(libDir, { withFileTypes: true })).filter(
+        (entry) =>
+          (entry.isFile() || entry.isSymbolicLink()) && SHARED_LIB_RE.test(entry.name),
+      );
+      if (libEntries.length > 0) {
+        await mkdir(path.join(destRoot, 'lib'), { recursive: true });
+        for (const entry of libEntries) {
+          copies.push(
+            cp(path.join(libDir, entry.name), path.join(destRoot, 'lib', entry.name), {
+              dereference: true,
+            }),
+          );
         }
       }
     }
   }
   const licensePath = path.join(sourceRoot, 'LICENSE');
   if (await pathExists(licensePath)) {
-    await cp(licensePath, path.join(destRoot, 'LICENSE'), { dereference: true });
+    copies.push(cp(licensePath, path.join(destRoot, 'LICENSE'), { dereference: true }));
   }
+  await Promise.all(copies);
 }
 
 async function main() {
@@ -272,11 +407,14 @@ async function main() {
     throw new Error(`Unsupported CLI release target: ${target}`);
   }
 
-  const desktopPackage = await readJson('apps/desktop/package.json');
-  const agentCorePackage = await readJson('packages/agent-core/package.json');
-  const serverPackage = await readJson('packages/server/package.json');
-  const workbenchPackage = await readJson('packages/workbench/package.json');
-  const productPackage = await readJson('packages/product/package.json');
+  const [desktopPackage, agentCorePackage, serverPackage, workbenchPackage, productPackage] =
+    await Promise.all([
+      readJson('apps/desktop/package.json'),
+      readJson('packages/agent-core/package.json'),
+      readJson('packages/server/package.json'),
+      readJson('packages/workbench/package.json'),
+      readJson('packages/product/package.json'),
+    ]);
   const version = parseReleaseVersion(
     readArg('--version') ?? process.env.RELEASE_VERSION ?? desktopPackage.version,
   ).version;

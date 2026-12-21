@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pruneDeployedNodeModules } from "./deploy-package.mjs";
+import { assertContainedLinks, pruneDeployedNodeModules } from "./deploy-package.mjs";
 
 async function writeFixture(root, relPath, content = "x") {
   const full = path.join(root, relPath);
@@ -140,5 +140,27 @@ test("pruneDeployedNodeModules preserves nested runtime dirs/modules and prunes 
     assert.equal(existsSync(path.join(dest, "node_modules/yaml/node_modules/@nested/helper/README.md")), false);
   } finally {
     await rm(dest, { recursive: true, force: true });
+  }
+});
+
+test("assertContainedLinks validates internal symlinks and rejects escaping links concurrently", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "spirit-deploy-links-"));
+  try {
+    const pkgRoot = path.join(root, "pkg");
+    const outside = path.join(root, "outside");
+    await writeFixture(pkgRoot, "node_modules/a/index.js", "a");
+    await writeFixture(pkgRoot, "node_modules/b/index.js", "b");
+    await writeFixture(outside, "secret.txt", "secret");
+    await symlink(path.join("..", "a", "index.js"), path.join(pkgRoot, "node_modules", "b", "link-a.js"));
+
+    await assertContainedLinks(pkgRoot);
+
+    await symlink(
+      path.join(outside, "secret.txt"),
+      path.join(pkgRoot, "node_modules", "b", "escape.txt"),
+    );
+    await assert.rejects(() => assertContainedLinks(pkgRoot), /Deployed link escapes its package/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
