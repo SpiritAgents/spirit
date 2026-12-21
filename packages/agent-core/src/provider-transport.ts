@@ -120,6 +120,9 @@ function toLlmTokenUsage(usage: ProviderUsage): LlmTokenUsage {
 }
 
 function parseArgumentsObject(argumentsJson: string): JsonObject {
+  if (!argumentsJson.trim()) {
+    return {};
+  }
   try {
     const parsed: unknown = JSON.parse(argumentsJson);
     return isProviderJsonObject(parsed) ? (parsed as JsonObject) : {};
@@ -637,7 +640,6 @@ export class ProviderContractLlmTransport implements LlmTransport<
       let finished = false;
       try {
         for await (const ev of config.chat.streamTurn(turnRequest)) {
-          const mapped = mapProviderStreamEvent(ev);
           if (ev.type === "usage") {
             recordInputTokens(ev.usage.inputTokens);
           }
@@ -724,6 +726,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
             };
             return;
           }
+          const mapped = mapProviderStreamEvent(ev);
           if (mapped) {
             yield mapped;
           }
@@ -783,19 +786,42 @@ export class ProviderContractLlmTransport implements LlmTransport<
   }
 }
 
+/**
+ * Structural extension of `LlmStreamEvent` `"streaming-tool-preview"` carrying the provider's
+ * argument-stream completion flag so runtime streaming can skip partial-JSON parsing until done.
+ */
+export interface StreamingToolPreviewStreamEvent {
+  kind: "streaming-tool-preview";
+  toolCallId: string;
+  toolName: string;
+  argumentsJson: string;
+  done?: boolean;
+}
+
+/** Reads the optional `done` completion flag forwarded on a `streaming-tool-preview` stream event. */
+export function readStreamingToolPreviewDone(
+  event: Extract<LlmStreamEvent, { kind: "streaming-tool-preview" }>,
+): boolean | undefined {
+  const done = (event as StreamingToolPreviewStreamEvent).done;
+  return typeof done === "boolean" ? done : undefined;
+}
+
 function mapProviderStreamEvent(ev: ProviderStreamEvent): LlmStreamEvent | undefined {
   switch (ev.type) {
     case "text-delta":
       return { kind: "assistant-chunk", text: ev.delta };
     case "reasoning-delta":
       return { kind: "thinking-chunk", text: ev.delta };
-    case "tool-call-preview":
-      return {
+    case "tool-call-preview": {
+      const preview: StreamingToolPreviewStreamEvent = {
         kind: "streaming-tool-preview",
         toolCallId: ev.toolCallId,
         toolName: ev.toolName,
         argumentsJson: ev.argumentsJson,
+        ...(ev.done !== undefined ? { done: ev.done } : {}),
       };
+      return preview;
+    }
     case "provider-tool":
       return {
         kind: "provider-tool",
