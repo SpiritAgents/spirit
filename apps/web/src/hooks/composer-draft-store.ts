@@ -20,6 +20,7 @@ export interface ComposerDraftStore {
   subscribe(listener: () => void): () => void;
   trySeedPane(sessionId: string, segments: RichSegment[]): boolean;
   registerPane(pane: PaneDraft): () => void;
+  getRegisteredPaneSessionIds(): readonly string[];
 }
 
 const EMPTY_SEGMENTS_SNAPSHOT: RichSegment[] = emptySegments();
@@ -77,6 +78,16 @@ export function createComposerDraftStore(
       return () => {
         panes.delete(pane);
       };
+    },
+    getRegisteredPaneSessionIds() {
+      const ids: string[] = [];
+      for (const pane of panes) {
+        const trimmed = pane.sessionId.trim();
+        if (trimmed) {
+          ids.push(trimmed);
+        }
+      }
+      return ids;
     },
   };
 }

@@ -42,6 +42,7 @@ import {
   describeError,
   emptyQuestionDraft,
   isRemoteWebHostClient,
+  isSessionNavigationAction,
   isWebHostAuthError,
   pathsFromComposerAttachments,
   persistSessionUiDraft,
@@ -53,6 +54,10 @@ import {
   type SessionUiState,
 } from "./desktop-runtime/helpers";
 import type { DesktopRuntime, DesktopRuntimeCore } from "./desktop-runtime/types";
+import {
+  collectProtectedSessionUiKeys,
+  SessionUiLruCache,
+} from "./desktop-runtime/session-ui-cache";
 import { useTasksRuntime } from "./desktop-runtime/use-tasks-runtime";
 import { useExtensionRuntime } from "./desktop-runtime/use-extension-runtime";
 import { useGitRuntime } from "./desktop-runtime/use-git-runtime";
@@ -168,11 +173,13 @@ export function useDesktopRuntime(): DesktopRuntime {
   const settingsRef = useRef(settings);
   const confirmedSettingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
+  const pendingNavigationPushRef = useRef<DesktopSnapshot | null>(null);
   const webViewingSessionIdRef = useRef("");
   const mountedRef = useRef(true);
   const activeApiRef = useRef<HostApi | null>(api);
   const autoBootstrapRef = useRef<{ api: HostApi; promise: Promise<boolean> } | null>(null);
   const scheduleDraftPersistRef = useRef<(() => void) | null>(null);
+  const cancelScheduledDraftPersistRef = useRef<(() => void) | null>(null);
   const draftDirtySessionKeyRef = useRef<string | null>(null);
   const refreshSessionsSeqRef = useRef(0);
   const settingsSaveSeqRef = useRef(0);
@@ -181,7 +188,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const settingsInFlightCountsRef = useRef<Map<keyof SettingsFormState, number>>(new Map());
   /** Settings patches accumulated while the Host API is not ready, persisted in one go once the api is available. */
   const pendingSettingsPatchRef = useRef<Partial<SettingsFormState>>({});
-  const sessionUiCacheRef = useRef(new Map<string, SessionUiState>());
+  const sessionUiCacheRef = useRef(new SessionUiLruCache<SessionUiState>());
   const pendingSessionNavigationRef = useRef<PendingSessionNavigation | null>(null);
 
   useEffect(() => {
@@ -207,6 +214,9 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const setBusyAction = useCallback((next: SetStateAction<BusyAction>) => {
     const resolved = typeof next === "function" ? next(busyActionRef.current) : next;
+    if (!isSessionNavigationAction(resolved) && !paneWorkspaceBusySessionIdRef.current) {
+      pendingNavigationPushRef.current = null;
+    }
     busyActionRef.current = resolved;
     setBusyActionState(resolved);
   }, []);
@@ -214,6 +224,9 @@ export function useDesktopRuntime(): DesktopRuntime {
   const setPaneWorkspaceBusySessionId = useCallback((next: SetStateAction<string | null>) => {
     const resolved =
       typeof next === "function" ? next(paneWorkspaceBusySessionIdRef.current) : next;
+    if (!resolved && !isSessionNavigationAction(busyActionRef.current)) {
+      pendingNavigationPushRef.current = null;
+    }
     paneWorkspaceBusySessionIdRef.current = resolved;
     setPaneWorkspaceBusySessionIdState(resolved);
   }, []);
@@ -222,6 +235,42 @@ export function useDesktopRuntime(): DesktopRuntime {
     (sessionKey: string | undefined) => sessionKey?.trim() || "",
     [],
   );
+
+  const getProtectedSessionUiKeys = useCallback(
+    (extraKey?: string) =>
+      collectProtectedSessionUiKeys({
+        snapshot: snapshotRef.current,
+        webViewingSessionId: webViewingSessionIdRef.current,
+        registeredPaneSessionIds: composerDraftStore.getRegisteredPaneSessionIds(),
+        extraKey,
+      }),
+    [composerDraftStore],
+  );
+
+  const evictSessionUi = useCallback(
+    (sessionId: string) => {
+      const key = sessionUiKey(sessionId);
+      if (!key) {
+        return;
+      }
+      sessionUiCacheRef.current.delete(key);
+      if (draftDirtySessionKeyRef.current === key) {
+        draftDirtySessionKeyRef.current = null;
+        cancelScheduledDraftPersistRef.current?.();
+      }
+      const cleared = { localFilePaths: [], composerSegments: emptySegments() };
+      persistSessionUiDraft(key, cleared);
+      const paneKey = buildPaneComposerDraftKey(key);
+      if (paneKey) {
+        writeComposerDraft(paneKey, { localFilePaths: [], segments: emptySegments() });
+      }
+    },
+    [sessionUiKey],
+  );
+
+  const pruneSessionUiCache = useCallback(() => {
+    sessionUiCacheRef.current.prune(getProtectedSessionUiKeys());
+  }, [getProtectedSessionUiKeys]);
 
   const markCurrentSessionDraftDirty = useCallback(() => {
     const activeSession = snapshotRef.current?.activeSession;
@@ -293,7 +342,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     (inherited) => {
       const activeKey = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
       const key = inherited?.sessionId ?? activeKey;
-      const cached = sessionUiCacheRef.current.get(key);
+      const cached = sessionUiCacheRef.current.peek(key);
       if (inherited) {
         // A pane may finish sending after navigation. Only consume the original
         // shared draft if neither this client nor another window edited it.
@@ -320,6 +369,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       if (key === activeKey) {
         setComposerSegments(segments);
         draftDirtySessionKeyRef.current = null;
+        cancelScheduledDraftPersistRef.current?.();
         setComposerLocalFileAttachmentsState([]);
       }
       if (!key) return;
@@ -328,10 +378,20 @@ export function useDesktopRuntime(): DesktopRuntime {
         questionDrafts: cached?.questionDrafts ?? {},
         localFilePaths: [],
       };
-      sessionUiCacheRef.current.set(key, cleared);
+      if (Object.keys(cleared.questionDrafts).length === 0) {
+        sessionUiCacheRef.current.delete(key);
+      } else {
+        sessionUiCacheRef.current.set(key, cleared, getProtectedSessionUiKeys(key));
+      }
       persistSessionUiDraft(key, cleared);
     },
-    [composerDraftStore, composerLocalFileAttachments, sessionUiKey, setComposerSegments],
+    [
+      composerDraftStore,
+      composerLocalFileAttachments,
+      getProtectedSessionUiKeys,
+      sessionUiKey,
+      setComposerSegments,
+    ],
   );
 
   const stashSessionUi = useCallback(
@@ -350,16 +410,23 @@ export function useDesktopRuntime(): DesktopRuntime {
         questionDrafts,
         localFilePaths: pathsFromComposerAttachments(composerLocalFileAttachments),
       };
-      sessionUiCacheRef.current.set(key, state);
+      sessionUiCacheRef.current.set(key, state, getProtectedSessionUiKeys(key));
       persistSessionUiDraft(key, {
         localFilePaths: state.localFilePaths,
         composerSegments: state.composerSegments,
       });
       if (draftDirtySessionKeyRef.current === key) {
         draftDirtySessionKeyRef.current = null;
+        cancelScheduledDraftPersistRef.current?.();
       }
     },
-    [composerDraftStore, composerLocalFileAttachments, questionDrafts, sessionUiKey],
+    [
+      composerDraftStore,
+      composerLocalFileAttachments,
+      getProtectedSessionUiKeys,
+      questionDrafts,
+      sessionUiKey,
+    ],
   );
 
   const restoreSessionUi = useCallback(
@@ -398,7 +465,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       const key = sessionUiKey(targetSnapshot.activeSession?.sessionId);
       if (!key || targetSnapshot.activeSession?.readOnly) return false;
       const paneKey = buildPaneComposerDraftKey(key);
-      const cached = sessionUiCacheRef.current.get(key);
+      const cached = sessionUiCacheRef.current.peek(key);
       // Reset can return the workspace's existing draft. Check both the shared
       // fallback and isolated pane before writing anything to the returned ID.
       if (
@@ -424,10 +491,7 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const isDraftPersistBlocked =
     busyAction === "bootstrap" ||
-    busyAction === "session" ||
-    busyAction === "session-mutation" ||
-    busyAction === "fork" ||
-    busyAction === "reset" ||
+    isSessionNavigationAction(busyAction) ||
     snapshot?.activeSession?.readOnly === true;
   const activeDraftSessionKey = isDraftPersistBlocked
     ? ""
@@ -436,11 +500,15 @@ export function useDesktopRuntime(): DesktopRuntime {
   const persistCurrentSessionDraft = useEffectEvent((key: string) => {
     const currentSegments = composerDraftStore.getSegments();
     const localFilePaths = pathsFromComposerAttachments(composerLocalFileAttachments);
-    sessionUiCacheRef.current.set(key, {
-      composerSegments: currentSegments,
-      questionDrafts,
-      localFilePaths,
-    });
+    sessionUiCacheRef.current.set(
+      key,
+      {
+        composerSegments: currentSegments,
+        questionDrafts,
+        localFilePaths,
+      },
+      getProtectedSessionUiKeys(key),
+    );
     persistSessionUiDraft(key, {
       localFilePaths,
       composerSegments: currentSegments,
@@ -457,21 +525,30 @@ export function useDesktopRuntime(): DesktopRuntime {
   useEffect(() => {
     if (!activeDraftSessionKey) {
       scheduleDraftPersistRef.current = null;
+      cancelScheduledDraftPersistRef.current = null;
       return;
     }
 
     let timeout: number | undefined;
-    const schedulePersist = () => {
+    const cancelPersist = () => {
       if (timeout !== undefined) {
         window.clearTimeout(timeout);
+        timeout = undefined;
       }
+    };
+    const schedulePersist = () => {
+      cancelPersist();
       timeout = window.setTimeout(() => {
         timeout = undefined;
+        if (draftDirtySessionKeyRef.current !== activeDraftSessionKey) {
+          return;
+        }
         persistCurrentSessionDraft(activeDraftSessionKey);
       }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
     };
 
     scheduleDraftPersistRef.current = schedulePersist;
+    cancelScheduledDraftPersistRef.current = cancelPersist;
     if (draftDirtySessionKeyRef.current === activeDraftSessionKey) {
       schedulePersist();
     }
@@ -480,9 +557,10 @@ export function useDesktopRuntime(): DesktopRuntime {
       if (scheduleDraftPersistRef.current === schedulePersist) {
         scheduleDraftPersistRef.current = null;
       }
-      if (timeout !== undefined) {
-        window.clearTimeout(timeout);
+      if (cancelScheduledDraftPersistRef.current === cancelPersist) {
+        cancelScheduledDraftPersistRef.current = null;
       }
+      cancelPersist();
     };
   }, [activeDraftSessionKey]);
 
@@ -517,20 +595,6 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const applySnapshot = useCallback(
     (next: DesktopSnapshot, options?: ApplySnapshotOptions) => {
-      if (paneWorkspaceBusySessionIdRef.current && !options?.fromPaneWorkspaceSwitch) {
-        return;
-      }
-
-      if (
-        options?.navGeneration === undefined &&
-        (busyActionRef.current === "session" ||
-          busyActionRef.current === "session-mutation" ||
-          busyActionRef.current === "fork" ||
-          busyActionRef.current === "reset")
-      ) {
-        return;
-      }
-
       if (
         options?.navGeneration !== undefined &&
         options.navGeneration !== sessionNavigationGenerationRef.current
@@ -538,6 +602,40 @@ export function useDesktopRuntime(): DesktopRuntime {
         return;
       }
 
+      if (
+        (paneWorkspaceBusySessionIdRef.current && !options?.fromPaneWorkspaceSwitch) ||
+        (isSessionNavigationAction(busyActionRef.current) && options?.navGeneration === undefined)
+      ) {
+        // Extension warmup can finish before the navigation response reaches the
+        // renderer. A later conversation delta cannot restore a dropped full push.
+        const buffered = pendingNavigationPushRef.current;
+        if (
+          options?.fromFullPush &&
+          next.snapshotRevision !== undefined &&
+          (buffered?.snapshotEpoch !== next.snapshotEpoch ||
+            buffered?.snapshotRevision === undefined ||
+            next.snapshotRevision > buffered.snapshotRevision)
+        ) {
+          pendingNavigationPushRef.current = next;
+        }
+        return;
+      }
+
+      const pending = pendingNavigationPushRef.current;
+      pendingNavigationPushRef.current = null;
+      if (
+        pending &&
+        pending.snapshotEpoch !== undefined &&
+        pending.snapshotEpoch === next.snapshotEpoch &&
+        pending.snapshotRevision !== undefined &&
+        next.snapshotRevision !== undefined &&
+        pending.snapshotRevision > next.snapshotRevision &&
+        pending.activeSession?.sessionId === next.activeSession?.sessionId &&
+        pending.workspaceRoot === next.workspaceRoot &&
+        pending.conversation.revision >= next.conversation.revision
+      ) {
+        next = pending;
+      }
       const previous = snapshotRef.current;
       if (
         previous &&
@@ -940,6 +1038,8 @@ export function useDesktopRuntime(): DesktopRuntime {
       syncWebViewingSessionId,
       stashSessionUi,
       restoreSessionUi,
+      evictSessionUi,
+      pruneSessionUiCache,
       resetComposerAfterSend: clearSharedComposerDraft,
       applyComposerSeed,
     }),
@@ -952,6 +1052,8 @@ export function useDesktopRuntime(): DesktopRuntime {
       applySnapshot,
       refreshSessions,
       clearSharedComposerDraft,
+      evictSessionUi,
+      pruneSessionUiCache,
       restoreSessionUi,
       setBusyAction,
       setPaneWorkspaceBusySessionId,

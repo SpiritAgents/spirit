@@ -1058,6 +1058,68 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(latest.snapshot?.activeSession?.displayName).toBe("Forked Thread");
   });
 
+  test("keeps a completed extension warmup that overtakes the open-session response", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi();
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    const opened = {
+      ...makeSnapshot({ sessionId: "target", snapshotEpoch: "host", snapshotRevision: 2 }),
+      extensionsLoading: true,
+    };
+    const warmed = makeSnapshot({
+      sessionId: "target",
+      snapshotEpoch: "host",
+      snapshotRevision: 3,
+      extensionsList: [{ id: "ready" }] as DesktopSnapshot["extensionsList"],
+    });
+    const pending = Promise.withResolvers<DesktopSnapshot>();
+    api.openSession.mockReturnValueOnce(pending.promise);
+    let opening!: Promise<boolean>;
+    act(() => {
+      opening = harness.runtime.openSession("target");
+      emitDreamSnapshot(warmed);
+      emitDreamSnapshot(opened);
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-1");
+    await act(async () => {
+      pending.resolve(opened);
+      await opening;
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("target");
+    expect(harness.runtime.snapshot?.extensionsLoading).toBeFalsy();
+    expect(harness.runtime.snapshot?.extensionsList).toEqual(warmed.extensionsList);
+  });
+
+  test.each([
+    { sessionId: "other", snapshotEpoch: "host", snapshotRevision: 4 },
+    { sessionId: "target", snapshotEpoch: "old", snapshotRevision: 4 },
+    { sessionId: "target", snapshotEpoch: "host", snapshotRevision: 1 },
+  ])(
+    "discards an unrelated push during navigation to target ($sessionId, $snapshotEpoch, $snapshotRevision)",
+    async (push) => {
+      const { api, emitDreamSnapshot } = createMockHostApi();
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+      const opened = makeSnapshot({
+        sessionId: "target",
+        snapshotEpoch: "host",
+        snapshotRevision: 2,
+      });
+      api.openSession.mockImplementationOnce(async () => {
+        emitDreamSnapshot(makeSnapshot({ ...push, displayName: "Other Session" }));
+        return opened;
+      });
+      await act(async () => {
+        await harness.runtime.openSession("target");
+      });
+      expect(harness.runtime.snapshot).toEqual(opened);
+    },
+  );
+
   test("preserves warmed snapshot pushed during bootstrap refreshProviders and resets ordering across host epochs", async () => {
     const metadataOnlyExtension = {
       id: "built-in/demo-ext",
@@ -1191,5 +1253,210 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
 
     expect(harness.runtime.snapshot?.snapshotRevision).toBe(6);
     expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Web Session Warmed");
+  });
+
+  test("evicts cached session UI state and persisted draft on deleteSession", async () => {
+    const pendingQuestions = {
+      requestId: "req-q1",
+      toolCallId: "tc-q1",
+      request: {
+        questions: [
+          {
+            id: "q1",
+            question: "Pick one",
+            options: [{ id: "opt-a", label: "Option A" }],
+          },
+        ],
+      },
+    } as unknown as DesktopSnapshot["conversation"]["pendingQuestions"];
+
+    const s1 = makeSnapshot({ sessionId: "session-del-1", pendingQuestions });
+    const s2 = makeSnapshot({ sessionId: "session-del-2", pendingQuestions });
+    const { api } = createMockHostApi("electron", s1);
+    api.openSession.mockImplementation(async (sessionId: string) =>
+      sessionId === "session-del-2" ? s2 : s1,
+    );
+    api.deleteSession.mockResolvedValue(s2);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    act(() => {
+      harness.runtime.setComposerFromPlain("Draft before delete");
+      harness.runtime.updateQuestionDraft("q1", () => ({
+        selectedOptionIds: ["opt-a"],
+        customText: "Remembered answer",
+      }));
+    });
+
+    await act(async () => {
+      await harness.runtime.openSession("session-del-2");
+    });
+    expect(harness.runtime.composer).toBe("");
+
+    await act(async () => {
+      await harness.runtime.deleteSession("session-del-1");
+    });
+
+    // Reopening the deleted ID must not restore stale composer or question drafts.
+    await act(async () => {
+      await harness.runtime.openSession("session-del-1");
+    });
+    expect(harness.runtime.composer).toBe("");
+    expect(harness.runtime.questionDrafts.q1?.customText ?? "").toBe("");
+  });
+
+  test("bounds sessionUiCacheRef across 65 sessions while protecting visible split-pane sessions", async () => {
+    const pendingQuestions = {
+      requestId: "req-lru",
+      toolCallId: "tc-lru",
+      request: {
+        questions: [
+          {
+            id: "q1",
+            question: "Notes",
+            options: [{ id: "opt-a", label: "A" }],
+          },
+        ],
+      },
+    } as unknown as DesktopSnapshot["conversation"]["pendingQuestions"];
+
+    const pinnedPaneEntry = {
+      activeSession: {
+        sessionId: "session-pinned",
+        displayName: "Pinned Split",
+        readOnly: false,
+      },
+      conversation: {
+        revision: 1,
+        isBusy: false,
+        messages: [],
+        pendingQuestions,
+      },
+      isForegroundActive: false,
+    };
+
+    const makeWithPinnedSplit = (sessionId: string) =>
+      makeSnapshot({
+        sessionId,
+        pendingQuestions,
+        paneSessions: {
+          "session-pinned": pinnedPaneEntry,
+        } as unknown as DesktopSnapshot["paneSessions"],
+      });
+
+    const { api } = createMockHostApi("electron", makeWithPinnedSplit("session-pinned"));
+    api.openSession.mockImplementation(async (sessionId: string) => makeWithPinnedSplit(sessionId));
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    act(() => {
+      harness.runtime.updateQuestionDraft("q1", () => ({
+        selectedOptionIds: ["opt-a"],
+        customText: "Pinned split answer",
+      }));
+    });
+
+    // Visit 65 distinct sessions (> 50 LRU cap), writing a question draft in each.
+    for (let i = 0; i < 65; i += 1) {
+      await act(async () => {
+        await harness.runtime.openSession(`session-lru-${i}`);
+      });
+      act(() => {
+        harness.runtime.updateQuestionDraft("q1", () => ({
+          selectedOptionIds: ["opt-a"],
+          customText: `Draft ${i}`,
+        }));
+      });
+    }
+
+    // Oldest unprotected session (`session-lru-0`) was evicted from sessionUiCacheRef.
+    await act(async () => {
+      await harness.runtime.openSession("session-lru-0");
+    });
+    expect(harness.runtime.questionDrafts.q1?.customText ?? "").toBe("");
+
+    // Recent session (`session-lru-64`) is still cached.
+    await act(async () => {
+      await harness.runtime.openSession("session-lru-64");
+    });
+    expect(harness.runtime.questionDrafts.q1?.customText).toBe("Draft 64");
+
+    // Pinned visible split-pane session was never evicted despite > 50 later sessions.
+    await act(async () => {
+      await harness.runtime.openSession("session-pinned");
+    });
+    expect(harness.runtime.questionDrafts.q1?.customText).toBe("Pinned split answer");
+  });
+
+  test("cancels pending draft debounce timer on clearSharedComposerDraft and evicts sessions on removeWorkspace", async () => {
+    const sWorkspace = makeSnapshot({
+      sessionId: "session-ws-1",
+      workspaceRoot: "/workspace/remove-me",
+    });
+    const sFallback = makeSnapshot({
+      sessionId: "session-ws-keep",
+      workspaceRoot: "/workspace/keep-me",
+    });
+    const { api } = createMockHostApi("electron", sWorkspace);
+    api.listSessions.mockResolvedValue([
+      {
+        ...sessionItem("session-ws-1"),
+        workspaceRoot: "/workspace/remove-me",
+      },
+      {
+        ...sessionItem("session-ws-keep"),
+        workspaceRoot: "/workspace/keep-me",
+      },
+    ]);
+    api.openSession.mockImplementation(async (sessionId: string) =>
+      sessionId === "session-ws-keep" ? sFallback : sWorkspace,
+    );
+    api.deleteSession.mockResolvedValue(sFallback);
+    api.forgetWorkspace.mockResolvedValue(sFallback);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    // Typing arms the 400ms debounce; clearSharedComposerDraft must cancel it so
+    // the timer never re-inserts a cleared draft after 400ms.
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        harness.runtime.setComposerFromPlain("Ephemeral draft");
+      });
+      act(() => {
+        harness.runtime.clearSharedComposerDraft();
+      });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(harness.runtime.composer).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Re-stash a draft in session-ws-1, switch away, then remove the workspace:
+    // removeWorkspace must evict session-ws-1's cached UI state and persisted draft.
+    act(() => {
+      harness.runtime.setComposerFromPlain("Draft in removed workspace");
+    });
+    await act(async () => {
+      await harness.runtime.openSession("session-ws-keep");
+    });
+    await act(async () => {
+      await harness.runtime.removeWorkspace("/workspace/remove-me");
+    });
+    await act(async () => {
+      await harness.runtime.openSession("session-ws-1");
+    });
+    expect(harness.runtime.composer).toBe("");
   });
 });
