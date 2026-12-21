@@ -18,6 +18,9 @@
     "README.md"
   ],
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     "./cn": {
       "types": "./dist/cn.d.ts",

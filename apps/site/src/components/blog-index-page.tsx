@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "@spiritagent/icons";
+import { Search } from "@spiritagent/icons/search";
 import { Button } from "@spiritagent/ui/button";
 import { cn } from "@spiritagent/ui/cn";
 import { EmptyCard } from "@spiritagent/ui/empty";

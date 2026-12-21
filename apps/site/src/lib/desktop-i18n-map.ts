@@ -1,8 +1,21 @@
 import { interpolateWithCjkSpacing } from "@spiritagent/ui/cjk";
 import type { AppLocale } from "@/i18n/config";
 import { interpolateProductCopy } from "@/i18n/product-copy";
-import { getDesktopPack } from "@/i18n/desktop-packs";
 import type { Messages } from "@/i18n/messages";
+
+export type DesktopFallbackMessages = Readonly<Record<string, string>>;
+
+const EMPTY_DESKTOP_FALLBACK_MESSAGES: DesktopFallbackMessages = {};
+const pluralRulesCache = new Map<AppLocale, Intl.PluralRules>();
+
+function getPluralRules(locale: AppLocale): Intl.PluralRules {
+  let rules = pluralRulesCache.get(locale);
+  if (!rules) {
+    rules = new Intl.PluralRules(locale);
+    pluralRulesCache.set(locale, rules);
+  }
+  return rules;
+}
 
 type TranslationParams = Record<string, string | number | boolean | null | undefined> & {
   defaultValue?: string;
@@ -142,19 +155,26 @@ function formatTranslation(template: string, params?: TranslationParams): string
   );
 }
 
+function getFlatFallback(
+  desktopFallbackMessages: DesktopFallbackMessages,
+  key: string,
+): string | undefined {
+  return Object.hasOwn(desktopFallbackMessages, key) ? desktopFallbackMessages[key] : undefined;
+}
+
 function resolvePluralSuffix(
   count: number | undefined,
   locale: AppLocale,
   desktopPath: string,
-  desktopPack: Record<string, unknown>,
+  desktopFallbackMessages: DesktopFallbackMessages,
 ): string {
   if (count == null) {
     return "";
   }
-  if (count === 0 && getByPath(desktopPack, `${desktopPath}_zero`)) {
+  if (count === 0 && getFlatFallback(desktopFallbackMessages, `${desktopPath}_zero`)) {
     return "_zero";
   }
-  return `_${new Intl.PluralRules(locale).select(count)}`;
+  return `_${getPluralRules(locale).select(count)}`;
 }
 
 export function resolveDesktopTranslation(
@@ -162,26 +182,32 @@ export function resolveDesktopTranslation(
   locale: AppLocale,
   messages: Messages | Record<string, unknown>,
   params?: TranslationParams,
+  desktopFallbackMessages: DesktopFallbackMessages = EMPTY_DESKTOP_FALLBACK_MESSAGES,
 ): string {
   const messagePath = MESSAGE_PATHS[key];
   const fromMessages = messagePath ? getByPath(messages, messagePath) : undefined;
   const desktopPath = DESKTOP_FALLBACK_KEYS[key] ?? key;
   const count = typeof params?.count === "number" ? params.count : undefined;
-  const desktopPack = getDesktopPack(locale);
-  const desktopEn = getDesktopPack("en-US");
-  const pluralSuffix = resolvePluralSuffix(count, locale, desktopPath, desktopPack);
+  const pluralSuffix = resolvePluralSuffix(count, locale, desktopPath, desktopFallbackMessages);
   const fromDesktop =
-    (pluralSuffix ? getByPath(desktopPack, `${desktopPath}${pluralSuffix}`) : undefined) ??
-    getByPath(desktopPack, desktopPath) ??
-    (pluralSuffix ? getByPath(desktopEn, `${desktopPath}${pluralSuffix}`) : undefined) ??
-    getByPath(desktopEn, desktopPath);
+    (pluralSuffix
+      ? getFlatFallback(desktopFallbackMessages, `${desktopPath}${pluralSuffix}`)
+      : undefined) ??
+    (pluralSuffix && pluralSuffix !== "_other"
+      ? getFlatFallback(desktopFallbackMessages, `${desktopPath}_other`)
+      : undefined) ??
+    getFlatFallback(desktopFallbackMessages, desktopPath);
   const template =
     fromMessages ?? fromDesktop ?? params?.defaultValue ?? key.split(".").pop() ?? key;
   return formatTranslation(template, params);
 }
 
-export function createDesktopTranslator(locale: AppLocale, messages: Messages) {
+export function createDesktopTranslator(
+  locale: AppLocale,
+  messages: Messages,
+  desktopFallbackMessages: DesktopFallbackMessages = EMPTY_DESKTOP_FALLBACK_MESSAGES,
+) {
   const t = (key: string, params?: TranslationParams) =>
-    resolveDesktopTranslation(key, locale, messages, params);
+    resolveDesktopTranslation(key, locale, messages, params, desktopFallbackMessages);
   return { t, i18n: { t, language: locale } };
 }

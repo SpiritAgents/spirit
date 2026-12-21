@@ -7,10 +7,12 @@
  * so every grant would need fresh user consent. Contents are pinned to the stable product and never
  * derive from deployment or request input (preview origins must not leak into the document).
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { readProduct } from "../../../packages/product/scripts/generate.mjs";
+import { writeFileIfChanged } from "./write-if-changed.mjs";
 
 export const OAUTH_CLIENT_METADATA_PATH = "/oauth/client-metadata.json";
 export const OAUTH_LOGO_PATH = "/oauth/logo.png";
@@ -44,16 +46,26 @@ async function renderLogoPng() {
   return sharp(Buffer.from(source)).resize(LOGO_SIZE).png().toBuffer();
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const product = await readProduct("stable");
-  mkdirSync(new URL("oauth/", publicDir), { recursive: true });
-  writeFileSync(
+export async function generateOAuthClient() {
+  const [product, logoPng] = await Promise.all([readProduct("stable"), renderLogoPng()]);
+  const metadataChanged = writeFileIfChanged(
     fileURLToPath(new URL(`.${OAUTH_CLIENT_METADATA_PATH}`, publicDir)),
     renderOAuthClientMetadata(product),
     "utf8",
   );
-  writeFileSync(fileURLToPath(new URL(`.${OAUTH_LOGO_PATH}`, publicDir)), await renderLogoPng());
-  console.log(
-    `Generated public${OAUTH_CLIENT_METADATA_PATH} and public${OAUTH_LOGO_PATH} (${LOGO_SIZE}x${LOGO_SIZE})`,
+  const logoChanged = writeFileIfChanged(
+    fileURLToPath(new URL(`.${OAUTH_LOGO_PATH}`, publicDir)),
+    logoPng,
   );
+  if (metadataChanged || logoChanged) {
+    console.log(
+      `Generated public${OAUTH_CLIENT_METADATA_PATH} and public${OAUTH_LOGO_PATH} (${LOGO_SIZE}x${LOGO_SIZE})`,
+    );
+  } else {
+    console.log(`OAuth client metadata and logo up to date`);
+  }
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  await generateOAuthClient();
 }

@@ -106,8 +106,17 @@ export function sanitizeOgText(text: string, records: FontRecord[]): string {
 }
 
 function selectRecords(records: FontRecord[], text: string): FontRecord[] {
+  const uniqueCodePoints: number[] = [];
+  const seen = new Set<number>();
+  for (const character of text) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint !== undefined && !seen.has(codePoint)) {
+      seen.add(codePoint);
+      uniqueCodePoints.push(codePoint);
+    }
+  }
   return records.filter((record) =>
-    Array.from(text).some((character) => isCovered([record], character)),
+    uniqueCodePoints.some((codePoint) => covers(record, codePoint)),
   );
 }
 

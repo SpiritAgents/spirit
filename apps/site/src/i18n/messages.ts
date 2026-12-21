@@ -1,5 +1,5 @@
 import type { AppLocale } from "@/i18n/config";
-import { hydrateMessages } from "@/i18n/hydrate";
+import { hydrateMessages, type JsonMessages } from "@/i18n/hydrate";
 import ar from "@/i18n/locales/ar.json";
 import de from "@/i18n/locales/de.json";
 import enUS from "@/i18n/locales/en-US.json";
@@ -359,6 +359,24 @@ export type Messages = {
     browseDocs: string;
   };
 };
+
+export const rawMessagesByLocale: Record<AppLocale, JsonMessages> = {
+  "en-US": enUS as unknown as JsonMessages,
+  "zh-Hans-CN": zhHansCN as unknown as JsonMessages,
+  "zh-Hant-TW": zhHantTW as unknown as JsonMessages,
+  ja: ja as unknown as JsonMessages,
+  ko: ko as unknown as JsonMessages,
+  de: de as unknown as JsonMessages,
+  fr: fr as unknown as JsonMessages,
+  es: es as unknown as JsonMessages,
+  "pt-BR": ptBR as unknown as JsonMessages,
+  ru: ru as unknown as JsonMessages,
+  ar: ar as unknown as JsonMessages,
+};
+
+export function getRawMessages(locale: AppLocale): JsonMessages {
+  return rawMessagesByLocale[locale];
+}
 
 export const messagesByLocale: Record<AppLocale, Messages> = {
   "en-US": hydrateMessages(enUS),

@@ -16,7 +16,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { locale, slug } = await params;
-  const post = getBlogPost(slug, locale);
+  const post = await getBlogPost(slug, locale);
   if (!post) {
     return {};
   }
@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function LocaleBlogPostPage({ params }: PageProps) {
   const { locale, slug } = await params;
-  const post = getBlogPost(slug, locale);
+  const post = await getBlogPost(slug, locale);
   if (!post) {
     notFound();
   }

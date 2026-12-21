@@ -24,11 +24,11 @@ export default async function DocsPageRoute({ params }: PageProps) {
   const page = source.getPage(slug, locale);
   if (!page) notFound();
 
-  const MDX = page.data.body;
+  const { body: MDX, toc } = await page.data.load();
 
   return (
     <DocsPage
-      toc={page.data.toc}
+      toc={toc}
       className="max-w-none"
       slots={{
         container: DocsPageContainer,

@@ -7,6 +7,7 @@ import { docsI18n } from "@/lib/docs-i18n";
 const docs = defineDocs({
   dir: ".generated/product/docs",
   docs: {
+    async: true,
     postprocess: {
       includeProcessedMarkdown: true,
     },
@@ -17,9 +18,7 @@ const blog = defineCollections({
   type: "doc",
   dir: ".generated/product/blog",
   schema: blogFrontmatterSchema,
-  postprocess: {
-    includeProcessedMarkdown: true,
-  },
+  async: true,
 });
 
 export const source = loader({

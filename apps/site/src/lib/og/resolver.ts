@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, isSupportedLocale } from "@/i18n/config";
 import { messagesByLocale } from "@/i18n/messages";
-import { getBlogPost } from "@/lib/blog-loader";
+import { getBlogPostFrontmatter } from "@/lib/blog-loader";
 import { source } from "@/lib/source";
 
 import { getDocsGroupNames, getRootSectionTitle } from "./content";
@@ -29,14 +29,14 @@ export function resolveOgModel(localeParam: string, segments: string[]): OgModel
   }
 
   if (root === "blog" && slug.length > 0) {
-    const post = getBlogPost(slug.join("/"), locale);
-    if (!post || !post.summary.og) return null;
+    const post = getBlogPostFrontmatter(slug.join("/"), locale);
+    if (!post || !post.og) return null;
     return {
       kind: "detail",
       locale,
-      path: `blog/${post.summary.slug}`,
-      title: post.summary.title,
-      groups: [messages.blog.eyebrow, messages.blog.categories[post.summary.category]],
+      path: `blog/${post.slug}`,
+      title: post.title,
+      groups: [messages.blog.eyebrow, messages.blog.categories[post.category]],
     };
   }
 

@@ -21,14 +21,8 @@ export function getOgSourceText(model: OgModel): string {
 }
 
 export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
-  const { fonts, fontFamily, text } = await loadOgFonts(getOgSourceText(model), model.locale);
-  const layout = getOgTemplateLayout(getLocaleDirection(model.locale));
-  const formatLeaf = (value: string) =>
-    layout.direction === "rtl" ? shapeRtlLineForSatori(value) : value;
-  const logoSize = model.kind === "home" ? 107 : model.kind === "section" ? 72 : 57;
-  const logo = await getOgLogoDataUri(logoSize);
-
   if (model.kind === "home") {
+    const logo = await getOgLogoDataUri(107);
     return new ImageResponse(
       <div
         style={{
@@ -42,9 +36,23 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
       >
         <img src={logo} width={107} height={107} alt="" />
       </div>,
-      { width: OG_WIDTH, height: OG_HEIGHT, fonts, headers: { "Cache-Control": CACHE_CONTROL } },
+      {
+        width: OG_WIDTH,
+        height: OG_HEIGHT,
+        fonts: [],
+        headers: { "Cache-Control": CACHE_CONTROL },
+      },
     );
   }
+
+  const logoSize = model.kind === "section" ? 72 : 57;
+  const [{ fonts, fontFamily, text }, logo] = await Promise.all([
+    loadOgFonts(getOgSourceText(model), model.locale),
+    getOgLogoDataUri(logoSize),
+  ]);
+  const layout = getOgTemplateLayout(getLocaleDirection(model.locale));
+  const formatLeaf = (value: string) =>
+    layout.direction === "rtl" ? shapeRtlLineForSatori(value) : value;
 
   if (model.kind === "section") {
     return new ImageResponse(

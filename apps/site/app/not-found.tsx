@@ -4,10 +4,9 @@ import { product } from "@spiritagent/product";
 import { AppProviders } from "@/components/app-providers";
 import { SiteNotFound } from "@/components/site-not-found";
 import { DEFAULT_LOCALE, getLocaleDirection } from "@/i18n/config";
-import { messagesByLocale } from "@/i18n/messages";
+import { getRawMessages, messagesByLocale } from "@/i18n/messages";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
-import "streamdown/styles.css";
 import "@/index.css";
 
 const defaultNotFound = messagesByLocale[DEFAULT_LOCALE].notFound;
@@ -24,7 +23,7 @@ export default function RootNotFound() {
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
       <body>
-        <AppProviders locale={DEFAULT_LOCALE}>
+        <AppProviders locale={DEFAULT_LOCALE} rawMessages={getRawMessages(DEFAULT_LOCALE)}>
           <SiteNotFound />
         </AppProviders>
       </body>

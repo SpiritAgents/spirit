@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { DEFAULT_LOCALE } from "@/i18n/config";
-import { useI18n } from "@/i18n/provider";
+import { useDesktopFallbackMessages, useI18n } from "@/i18n/provider";
 import { createDesktopTranslator, resolveDesktopTranslation } from "@/lib/desktop-i18n-map";
 
 type TranslationParams = Record<string, string | number | boolean | null | undefined> & {
@@ -10,7 +10,11 @@ type TranslationParams = Record<string, string | number | boolean | null | undef
 
 export function useTranslation() {
   const { locale, messages } = useI18n();
-  return useMemo(() => createDesktopTranslator(locale, messages), [locale, messages]);
+  const desktopFallbackMessages = useDesktopFallbackMessages();
+  return useMemo(
+    () => createDesktopTranslator(locale, messages, desktopFallbackMessages),
+    [desktopFallbackMessages, locale, messages],
+  );
 }
 
 const defaultLocale = DEFAULT_LOCALE;
