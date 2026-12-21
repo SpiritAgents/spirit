@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { logoSvg, markSvg } from "@spiritagent/brand/src/mark.js";
+import { logoSvg, markSvg, SPIRIT_MARK_PATH } from "@spiritagent/brand/src/mark.js";
 import { imagesToIco } from "png-to-ico";
 import { readPNG } from "png-to-ico/lib/png.js";
 import sharp from "sharp";
@@ -141,17 +141,32 @@ function genMacIcon() {
   }
 }
 
+// The menu bar has a 22 pt slot. Keep the ink inside 16 pt and bias it slightly
+// down and right to balance the empty space below the long upper edge.
+export function menuBarTemplateSvg(scale) {
+  const size = 22 * scale;
+  const markScale = 0.0925;
+  const stroke = 1.5;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 22 22">
+    <path transform="translate(5.25 4.05) scale(${markScale})" d="${SPIRIT_MARK_PATH}"
+      fill="none" stroke="black" stroke-width="${stroke / markScale}" stroke-linejoin="round"/>
+  </svg>`;
+}
+
 async function genTrayIcons() {
   fs.mkdirSync(trayDir, { recursive: true });
   fs.rmSync(path.join(trayDir, "iconTemplate-32.png"), { force: true });
+  for (const scale of [1, 2]) {
+    const fileName = scale === 1 ? "iconTemplate.png" : "iconTemplate@2x.png";
+    await sharp(Buffer.from(menuBarTemplateSvg(scale)))
+      .png()
+      .toFile(path.join(trayDir, fileName));
+  }
   for (const [fileName, size, fill] of [
-    ["iconTemplate.png", 22, "#000000"],
-    ["iconTemplate@2x.png", 44, "#000000"],
     ["tray-win-dark-taskbar-32.png", 32, "#ffffff"],
     ["tray-win-light-taskbar-32.png", 32, "#000000"],
   ]) {
     const outPath = path.join(trayDir, fileName);
-    // Fit the bare mark inside the menu bar safe area, including its round joins.
     const height = Math.round(size * 0.82);
     const mark = await sharp(Buffer.from(markSvg(fill)), { density: 288 })
       .resize({ height })
