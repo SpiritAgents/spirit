@@ -541,6 +541,7 @@ export class RemoteDesktopRuntime {
   private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
   private archive: ChatArchive;
   private events: PendingPresentationEvent[] = [];
+  private eventsHead = 0;
   private projectedPresentationSequence = 0;
   private restoringPresentation = false;
   private receivedDuringRestore: RuntimePresentationEntry[] = [];
@@ -633,7 +634,8 @@ export class RemoteDesktopRuntime {
       ...this.receivedDuringRestore.filter((entry) => entry.sequence > sequence),
     ];
     this.receivedDuringRestore = [];
-    this.events = this.events.filter((entry) => entry.sequence > sequence);
+    this.events = this.events.slice(this.eventsHead).filter((entry) => entry.sequence > sequence);
+    this.eventsHead = 0;
     for (const entry of entries) {
       if (entry.kind === "runtime") {
         this.applyRuntimeEvent(entry.event as RuntimeEvent<DesktopToolRequest>);
@@ -717,7 +719,7 @@ export class RemoteDesktopRuntime {
   }
 
   needsProjection(): boolean {
-    return this.events.length > 0 || this.completedTurnResult !== undefined;
+    return this.eventsHead < this.events.length || this.completedTurnResult !== undefined;
   }
 
   async startUserTurnStreaming(
@@ -827,10 +829,12 @@ export class RemoteDesktopRuntime {
 
   drainEvents(): RuntimeEvent<DesktopToolRequest>[] {
     const events: RuntimeEvent<DesktopToolRequest>[] = [];
-    while (this.events.length > 0) {
-      const entry = this.events[0]!;
+    while (this.eventsHead < this.events.length) {
+      const entry = this.events[this.eventsHead]!;
       if ("userTurn" in entry && events.length > 0) break;
-      this.events.shift();
+      // Advance head and clear the consumed slot before callbacks so re-entrant calls observe remaining events.
+      this.events[this.eventsHead] = undefined as unknown as PendingPresentationEvent;
+      this.eventsHead += 1;
       this.projectedPresentationSequence = Math.max(
         this.projectedPresentationSequence,
         entry.sequence,
@@ -843,6 +847,13 @@ export class RemoteDesktopRuntime {
       } else {
         events.push(entry.event);
       }
+    }
+    if (this.eventsHead >= this.events.length) {
+      this.events.length = 0;
+      this.eventsHead = 0;
+    } else if (this.eventsHead >= 1024 && this.eventsHead * 2 >= this.events.length) {
+      this.events = this.events.slice(this.eventsHead);
+      this.eventsHead = 0;
     }
     return events;
   }
@@ -1343,16 +1354,20 @@ export class RemoteDesktopRuntime {
     const nativeSummaries = (this.snapshot.childSessions ?? []).filter((summary) =>
       isNativeDesktopSessionId(summary.sessionId),
     );
+    const fetchedArchives = await Promise.all(
+      nativeSummaries.map((summary) =>
+        this.client.call<RuntimeSubagentSessionArchiveEntry | null>(
+          "session.subagentSessionArchive",
+          {
+            sessionId: this.sessionId,
+            subagentSessionId: summary.sessionId,
+            parentToolCallId: summary.parentToolCallId,
+          },
+        ),
+      ),
+    );
     let archivesChanged = false;
-    for (const summary of nativeSummaries) {
-      const archive = await this.client.call<RuntimeSubagentSessionArchiveEntry | null>(
-        "session.subagentSessionArchive",
-        {
-          sessionId: this.sessionId,
-          subagentSessionId: summary.sessionId,
-          parentToolCallId: summary.parentToolCallId,
-        },
-      );
+    for (const archive of fetchedArchives) {
       if (archive) archivesChanged = this.upsertChildSessionArchive(archive) || archivesChanged;
     }
     if (archivesChanged) this.syncChildSessionSummariesFromArchives();
@@ -1403,9 +1418,9 @@ export class RemoteDesktopRuntime {
       (session) => childArchiveIdentity(session) === childArchiveIdentity(entry),
     );
     if (index >= 0) {
-      sessions[index] = structuredClone(entry);
+      sessions[index] = entry;
     } else {
-      sessions.push(structuredClone(entry));
+      sessions.push(entry);
     }
     this.archive = {
       ...this.archive,

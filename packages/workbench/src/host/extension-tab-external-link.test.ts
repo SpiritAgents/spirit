@@ -211,3 +211,133 @@ test("openExtensionLink delegates valid URLs to Daemon RPC host.openExtensionLin
     setDesktopExtensionHostAdapter(undefined);
   }
 });
+
+test("validates tab and page contributions against in-memory extensionsList without disk scan or extra asset RPC", async () => {
+  let diskScans = 0;
+  let assetRpcs = 0;
+  let enabled = true;
+  const tab = {
+    kind: "extension" as const,
+    id: "tab",
+    instanceId: "instance",
+    extensionId: "personal/demo",
+    contributionId: "notes",
+    channelId: "channel-1",
+    scope: { kind: "window-shared" as const },
+  };
+  const ctx = {
+    ensureInitialized: async () => {},
+    requireState: () => ({
+      workspaceRoot: "/tmp/workspace",
+      git: { branch: "main" },
+      extensionsList: [
+        {
+          id: "personal/demo",
+          displayName: "Demo",
+          version: "1.0.0",
+          enabled,
+          supportedHosts: ["desktop"],
+          requestedCapabilities: ["webViews"],
+          desktopTabs: [
+            {
+              id: "notes",
+              name: "Notes",
+              path: "notes.html",
+              icon: { type: "spirit", name: "file" },
+              defaultScope: "window-shared",
+            },
+          ],
+          desktopPages: [
+            {
+              id: "overview",
+              name: "Overview",
+              path: "overview.html",
+              icon: { type: "spirit", name: "file" },
+            },
+          ],
+        },
+      ],
+    }),
+    activeBundle: () => ({ id: "session-1", workspaceRoot: "/tmp/workspace" }),
+    sessionRegistry: { get: () => undefined },
+    extensions: {
+      listInstalledExtensionsMetadata: async () => {
+        diskScans += 1;
+        return [];
+      },
+      callDaemonExtensionRpc: async () => ({ ok: true }),
+    },
+    runtime: { emitLiveSnapshotUpdate: () => {} },
+  } as unknown as WorkbenchServiceContext;
+
+  const controller = new ExtensionUiTabsController(ctx, {
+    resolveExtensionUiAsset: async () => {
+      assetRpcs += 1;
+      return null;
+    },
+    enableWebExtensionHostCapabilities: () => {},
+  });
+  (
+    controller as unknown as {
+      workspaceToolTabs: { getSnapshot: () => Promise<{ tabs: (typeof tab)[] }> };
+    }
+  ).workspaceToolTabs = {
+    getSnapshot: async () => ({ tabs: [tab] }),
+  };
+
+  try {
+    await controller.invokeExtensionPageRequest({
+      kind: "tab",
+      windowId: "window",
+      extensionId: "personal/demo",
+      contributionId: "notes",
+      instanceId: "instance",
+      method: "notes.list",
+    });
+    await controller.invokeExtensionPageRequest({
+      kind: "page",
+      windowId: "window",
+      extensionId: "personal/demo",
+      contributionId: "overview",
+      instanceId: "page-1",
+      method: "overview.load",
+    });
+    const owner = await controller.resolveExtensionWebViewOwner({
+      extensionId: "personal/demo",
+      instanceId: "instance",
+      windowId: "window",
+    });
+    assert.deepEqual([...(owner?.capabilities ?? [])], ["webViews"]);
+    assert.equal(diskScans, 0);
+    assert.equal(assetRpcs, 0);
+
+    // Disabling the extension in extensionsList immediately blocks tab and page requests.
+    enabled = false;
+    await assert.rejects(
+      controller.invokeExtensionPageRequest({
+        kind: "tab",
+        windowId: "window",
+        extensionId: "personal/demo",
+        contributionId: "notes",
+        instanceId: "instance",
+        method: "notes.list",
+      }),
+      /Unknown or disabled/,
+    );
+    await assert.rejects(
+      controller.invokeExtensionPageRequest({
+        kind: "page",
+        windowId: "window",
+        extensionId: "personal/demo",
+        contributionId: "overview",
+        instanceId: "page-1",
+        method: "overview.load",
+      }),
+      /unavailable/,
+    );
+    assert.equal(diskScans, 0);
+    assert.equal(assetRpcs, 0);
+  } finally {
+    controller.shutdown();
+  }
+});

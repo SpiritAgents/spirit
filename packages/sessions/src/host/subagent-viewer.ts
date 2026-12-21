@@ -1,3 +1,4 @@
+import i18n from "@spiritagent/i18n/host";
 import type { SubagentSessionArchiveEntry } from "@spiritagent/agent-core";
 import {
   buildSubagentConversationSnapshots,
@@ -25,6 +26,49 @@ import {
 } from "./subagent-conversation-projection.js";
 
 import { WORKTREE_BOOTSTRAP_TOOL_NAME } from "./worktree-bootstrap-card.js";
+
+interface CachedSubagentHistoryProjection {
+  language: string;
+  length: number;
+  lastEntry: unknown;
+  status: SubagentSessionArchiveEntry["summary"]["status"];
+  toolExecutor: SessionBundle["toolExecutor"];
+  mcpCatalogRevision: number;
+  messages: ConversationMessageSnapshot[];
+}
+
+interface CachedSubagentViewerSnapshot {
+  language: string;
+  toolCallId: string;
+  session: SubagentSessionArchiveEntry;
+  sessionId: string;
+  status: SubagentSessionArchiveEntry["summary"]["status"];
+  title: string;
+  finalOutput: string | undefined;
+  llmHistory: SubagentSessionArchiveEntry["llmHistory"];
+  llmHistoryLength: number;
+  llmHistoryLastEntry: unknown;
+  projected: ConversationMessageSnapshot[] | undefined;
+  projectedLength: number;
+  pendingAuxRuntime: PendingAssistantAux | undefined;
+  conversationRevision: number;
+  messageTimeline: SessionBundle["messageTimeline"];
+  timelineRevision: number;
+  toolExecutor: SessionBundle["toolExecutor"];
+  mcpCatalogRevision: number;
+  runtimeChildSessions: readonly unknown[] | undefined;
+  runtimeChildSessionsLength: number;
+  archiveSubagentSessions: SessionBundle["archiveSubagentSessions"];
+  archiveSubagentSessionsLength: number;
+  snapshot: SubagentViewerSnapshot;
+}
+
+const subagentHistoryProjectionCache = new WeakMap<
+  SubagentSessionArchiveEntry["llmHistory"],
+  CachedSubagentHistoryProjection
+>();
+
+const subagentViewerSnapshotCache = new WeakMap<SessionBundle, CachedSubagentViewerSnapshot>();
 
 function summarizeViewerProcessMetadata(messages: readonly ConversationMessageSnapshot[]) {
   let worktreeCards = 0;
@@ -368,32 +412,95 @@ export function buildSubagentViewerSnapshot(
 
   const runtime = bundle.runtime;
   const pendingAuxRuntime = runtime?.childSessionPendingAuxState(session.summary.sessionId);
-  const pendingAuxState: PendingAssistantAux | undefined = pendingAuxRuntime
-    ? mapPendingAuxState(pendingAuxRuntime)
-    : undefined;
 
   syncSubagentConversationProjections(bundle, runtime);
-
-  const historyMessages = toConversationMessages(
-    buildSubagentConversationSnapshots(session.llmHistory, {
-      sessionStatus: session.summary.status,
-      enrichToolBlock: ({ toolName, phase, request, tool }) =>
-        enrichSubagentToolBlock({
-          toolName,
-          phase,
-          request,
-          tool,
-          mcpToolDisplayTitles: (server, mcpTool) =>
-            bundle.toolExecutor?.mcpToolDisplayTitles(server, mcpTool),
-        }),
-    }),
-  );
 
   const projected = bundle.subagentDesktopMessagesBySessionId.get(session.summary.sessionId);
   const isLiveSession =
     session.summary.status === "bootstrapping" ||
     session.summary.status === "running" ||
     session.summary.status === "blocked";
+  const language = i18n.language ?? "";
+  const llmHistory = session.llmHistory;
+  const llmHistoryLength = llmHistory.length;
+  const llmHistoryLastEntry = llmHistoryLength > 0 ? llmHistory[llmHistoryLength - 1] : undefined;
+  const projectedLength = projected?.length ?? 0;
+  const timelineRevision = bundle.messageTimeline?.revision?.() ?? -1;
+  const mcpCatalogRevision = bundle.toolExecutor?.mcpCatalogRevision?.() ?? -1;
+  const runtimeChildSessions = runtime?.childSessions();
+  const runtimeChildSessionsLength = runtimeChildSessions?.length ?? 0;
+  const archiveSubagentSessions = bundle.archiveSubagentSessions;
+  const archiveSubagentSessionsLength = archiveSubagentSessions.length;
+
+  const cachedViewer = subagentViewerSnapshotCache.get(bundle);
+  if (
+    cachedViewer &&
+    !(isLiveSession && projectedLength === 0) &&
+    cachedViewer.language === language &&
+    cachedViewer.toolCallId === trimmed &&
+    cachedViewer.session === session &&
+    cachedViewer.sessionId === session.summary.sessionId &&
+    cachedViewer.status === session.summary.status &&
+    cachedViewer.title === session.summary.title &&
+    cachedViewer.finalOutput === session.summary.finalOutput &&
+    cachedViewer.llmHistory === llmHistory &&
+    cachedViewer.llmHistoryLength === llmHistoryLength &&
+    cachedViewer.llmHistoryLastEntry === llmHistoryLastEntry &&
+    cachedViewer.projected === projected &&
+    cachedViewer.projectedLength === projectedLength &&
+    cachedViewer.pendingAuxRuntime === pendingAuxRuntime &&
+    cachedViewer.conversationRevision === bundle.conversationRevision &&
+    cachedViewer.messageTimeline === bundle.messageTimeline &&
+    cachedViewer.timelineRevision === timelineRevision &&
+    cachedViewer.toolExecutor === bundle.toolExecutor &&
+    cachedViewer.mcpCatalogRevision === mcpCatalogRevision &&
+    cachedViewer.runtimeChildSessions === runtimeChildSessions &&
+    cachedViewer.runtimeChildSessionsLength === runtimeChildSessionsLength &&
+    cachedViewer.archiveSubagentSessions === archiveSubagentSessions &&
+    cachedViewer.archiveSubagentSessionsLength === archiveSubagentSessionsLength
+  ) {
+    return cachedViewer.snapshot;
+  }
+
+  const pendingAuxState: PendingAssistantAux | undefined = pendingAuxRuntime
+    ? mapPendingAuxState(pendingAuxRuntime)
+    : undefined;
+
+  let cachedHistory = subagentHistoryProjectionCache.get(llmHistory);
+  if (
+    !cachedHistory ||
+    cachedHistory.language !== language ||
+    cachedHistory.length !== llmHistoryLength ||
+    cachedHistory.lastEntry !== llmHistoryLastEntry ||
+    cachedHistory.status !== session.summary.status ||
+    cachedHistory.toolExecutor !== bundle.toolExecutor ||
+    cachedHistory.mcpCatalogRevision !== mcpCatalogRevision
+  ) {
+    cachedHistory = {
+      language,
+      length: llmHistoryLength,
+      lastEntry: llmHistoryLastEntry,
+      status: session.summary.status,
+      toolExecutor: bundle.toolExecutor,
+      mcpCatalogRevision,
+      messages: toConversationMessages(
+        buildSubagentConversationSnapshots(llmHistory, {
+          sessionStatus: session.summary.status,
+          enrichToolBlock: ({ toolName, phase, request, tool }) =>
+            enrichSubagentToolBlock({
+              toolName,
+              phase,
+              request,
+              tool,
+              mcpToolDisplayTitles: (server, mcpTool) =>
+                bundle.toolExecutor?.mcpToolDisplayTitles(server, mcpTool),
+            }),
+        }),
+      ),
+    };
+    subagentHistoryProjectionCache.set(llmHistory, cachedHistory);
+  }
+  const historyMessages = cachedHistory.messages;
 
   const resolved = resolveSubagentViewerMessages({
     projected,
@@ -407,7 +514,7 @@ export function buildSubagentViewerSnapshot(
     ensureSubagentConversationProjection(bundle, session);
   }
 
-  return {
+  const snapshot: SubagentViewerSnapshot = {
     parentToolCallId: trimmed,
     sessionId: session.summary.sessionId,
     title: session.summary.title,
@@ -416,4 +523,32 @@ export function buildSubagentViewerSnapshot(
     messages,
     ...(pendingAuxState ? { pendingAuxState } : {}),
   };
+
+  subagentViewerSnapshotCache.set(bundle, {
+    language,
+    toolCallId: trimmed,
+    session,
+    sessionId: session.summary.sessionId,
+    status: session.summary.status,
+    title: session.summary.title,
+    finalOutput: session.summary.finalOutput,
+    llmHistory,
+    llmHistoryLength,
+    llmHistoryLastEntry,
+    projected,
+    projectedLength,
+    pendingAuxRuntime,
+    conversationRevision: bundle.conversationRevision,
+    messageTimeline: bundle.messageTimeline,
+    timelineRevision,
+    toolExecutor: bundle.toolExecutor,
+    mcpCatalogRevision,
+    runtimeChildSessions,
+    runtimeChildSessionsLength,
+    archiveSubagentSessions,
+    archiveSubagentSessionsLength,
+    snapshot,
+  });
+
+  return snapshot;
 }

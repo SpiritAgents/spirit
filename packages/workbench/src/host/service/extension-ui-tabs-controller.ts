@@ -598,7 +598,7 @@ export class ExtensionUiTabsController {
       } else if (kind !== "page") {
         throw new Error("Invalid extension page kind.");
       }
-      if (!(await this.bridge.resolveExtensionUiAsset({ kind, extensionId, id: contributionId }))) {
+      if (!(await this.isExtensionUiContributionAvailable(kind, extensionId, contributionId))) {
         throw new Error(`The extension ${kind} is unavailable.`);
       }
     }
@@ -746,16 +746,14 @@ export class ExtensionUiTabsController {
     if (!tab || tab.kind !== "extension" || tab.extensionId !== request.extensionId) {
       return null;
     }
-    const { extension, contribution } = await this.requireExtensionTabContribution(
-      tab.extensionId,
-      tab.contributionId,
-    );
+    const { extensionId, contribution, requestedCapabilities } =
+      await this.requireExtensionTabContribution(tab.extensionId, tab.contributionId);
     return {
-      extensionId: extension.id,
+      extensionId,
       contributionId: contribution.id,
       instanceId: tab.instanceId,
       channelId: tab.channelId,
-      capabilities: new Set(extension.manifest.requestedCapabilities ?? []),
+      capabilities: new Set(requestedCapabilities),
     };
   }
 
@@ -789,7 +787,58 @@ export class ExtensionUiTabsController {
     return () => this.extensionWebViewEventListeners.delete(listener);
   }
 
-  private async requireExtensionTabContribution(extensionId: string, contributionId: string) {
+  private getPopulatedExtensionsList(): DesktopExtensionListItem[] | undefined {
+    const list = this.ctx.requireState().extensionsList;
+    return Array.isArray(list) && list.length > 0 ? list : undefined;
+  }
+
+  private async isExtensionUiContributionAvailable(
+    kind: "page" | "view",
+    extensionId: string,
+    contributionId: string,
+  ): Promise<boolean> {
+    const cachedList = this.getPopulatedExtensionsList();
+    if (cachedList) {
+      const extension = cachedList.find((item) => item.id === extensionId && item.enabled);
+      if (!extension) {
+        return false;
+      }
+      return kind === "page"
+        ? Boolean(extension.desktopPages?.some((page) => page.id === contributionId))
+        : Boolean(extension.desktopViews?.some((view) => view.id === contributionId));
+    }
+    return Boolean(
+      await this.bridge.resolveExtensionUiAsset({ kind, extensionId, id: contributionId }),
+    );
+  }
+
+  private async requireExtensionTabContribution(
+    extensionId: string,
+    contributionId: string,
+  ): Promise<{
+    extensionId: string;
+    contribution: {
+      id: string;
+      defaultScope?: DesktopWorkspaceExtensionToolTabScope["kind"];
+      icon: DesktopWorkspaceExtensionToolTab["icon"];
+    };
+    requestedCapabilities: readonly string[];
+  }> {
+    const cachedList = this.getPopulatedExtensionsList();
+    if (cachedList) {
+      const extension = cachedList.find((item) => item.id === extensionId && item.enabled);
+      const contribution = extension?.desktopTabs?.find((tab) => tab.id === contributionId);
+      if (!extension || !contribution) {
+        throw new Error(
+          `Unknown or disabled extension tab contribution: ${extensionId}:${contributionId}`,
+        );
+      }
+      return {
+        extensionId: extension.id,
+        contribution,
+        requestedCapabilities: extension.requestedCapabilities ?? [],
+      };
+    }
     const installed = await this.ctx.extensions.listInstalledExtensionsMetadata();
     const extension = installed.find((item) => item.id === extensionId && item.enabled);
     const contribution = extension?.manifest.contributes?.ui?.tabs?.find(
@@ -800,7 +849,11 @@ export class ExtensionUiTabsController {
         `Unknown or disabled extension tab contribution: ${extensionId}:${contributionId}`,
       );
     }
-    return { extension, contribution };
+    return {
+      extensionId: extension.id,
+      contribution,
+      requestedCapabilities: extension.manifest.requestedCapabilities ?? [],
+    };
   }
 
   shutdown(): void {

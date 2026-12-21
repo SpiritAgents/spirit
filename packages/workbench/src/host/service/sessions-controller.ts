@@ -311,13 +311,10 @@ export class SessionsController {
         if (!runtime || !bundle) {
           return false;
         }
-        if (runtime.isBusy()) {
-          return true;
-        }
-        const snapshot = this.ctx.runtime.buildSnapshot();
         return (
-          snapshot.conversation.pendingToolApproval !== undefined ||
-          snapshot.conversation.pendingQuestions !== undefined
+          runtime.isBusy() ||
+          runtime.currentPendingApproval() !== undefined ||
+          runtime.currentPendingQuestions() !== undefined
         );
       },
       isActiveSessionReadOnly: () => this.ctx.activeBundle().activeSession?.readOnly === true,

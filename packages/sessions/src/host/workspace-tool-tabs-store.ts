@@ -121,7 +121,7 @@ export class WorkspaceToolTabsStore {
             tab.kind === "extension" &&
             tab.extensionId === input.extensionId &&
             tab.contributionId === input.contributionId &&
-            JSON.stringify(tab.scope) === JSON.stringify(input.scope),
+            sameExtensionTabScope(tab.scope, input.scope),
         );
         const existing =
           input.reuse === "vacant"
@@ -143,7 +143,7 @@ export class WorkspaceToolTabsStore {
             await this.persist();
           }
           if (changed || activate) {
-            this.emit(input.windowId, this.snapshot(input.windowId, record), activate);
+            this.emitRecord(input.windowId, record, activate);
           }
           return structuredClone(existing);
         }
@@ -159,7 +159,7 @@ export class WorkspaceToolTabsStore {
       if (activate) record.activeTabId = tab.id;
       record.revision += 1;
       await this.persist();
-      this.emit(input.windowId, this.snapshot(input.windowId, record), activate);
+      this.emitRecord(input.windowId, record, activate);
       return structuredClone(tab);
     });
   }
@@ -201,8 +201,9 @@ export class WorkspaceToolTabsStore {
         await this.persist();
       }
       // Focusing shows the tab even when it is already selected behind a closed panel.
-      this.emit(input.windowId, this.snapshot(input.windowId, record), true);
-      return this.snapshot(input.windowId, record);
+      const snapshot = this.snapshot(input.windowId, record);
+      this.emit(input.windowId, snapshot, true);
+      return snapshot;
     });
   }
 
@@ -268,7 +269,7 @@ export class WorkspaceToolTabsStore {
       }
       record.revision += 1;
       await this.persist();
-      this.emit(input.windowId, this.snapshot(input.windowId, record));
+      this.emitRecord(input.windowId, record);
       return structuredClone(updated);
     });
   }
@@ -320,7 +321,7 @@ export class WorkspaceToolTabsStore {
         await this.persist();
       }
       for (const [windowId, record] of this.windows) {
-        this.emit(windowId, this.snapshot(windowId, record));
+        this.emitRecord(windowId, record);
       }
     });
   }
@@ -332,6 +333,7 @@ export class WorkspaceToolTabsStore {
         return;
       }
       const contributions = enabledContributions(extensions);
+      const changedWindows: Array<[string, WindowRecord]> = [];
       for (const [windowId, record] of this.windows) {
         const tabs = record.tabs.filter(
           (tab) =>
@@ -346,8 +348,13 @@ export class WorkspaceToolTabsStore {
         if (!tabs.some((tab) => tab.id === record.activeTabId)) {
           record.activeTabId = defaultActiveWorkspaceToolTabId(tabs);
         }
+        changedWindows.push([windowId, record]);
+      }
+      if (changedWindows.length > 0) {
         await this.persist();
-        this.emit(windowId, this.snapshot(windowId, record));
+        for (const [windowId, record] of changedWindows) {
+          this.emitRecord(windowId, record);
+        }
       }
     });
   }
@@ -454,11 +461,48 @@ export class WorkspaceToolTabsStore {
 
   /** `reveal` marks a host-side selection, which the renderer shows by opening the panel. */
   private emit(windowId: string, snapshot: DesktopWorkspaceToolsSnapshot, reveal = false): void {
+    if (this.listeners.size === 0) {
+      return;
+    }
     const update: DesktopWorkspaceToolsSnapshot = reveal ? { ...snapshot, reveal: true } : snapshot;
     for (const listener of this.listeners) {
       listener(windowId, structuredClone(update));
     }
   }
+
+  /** Emits an unshared snapshot directly to listeners, avoiding a double clone on the common 1-listener case. */
+  private emitRecord(windowId: string, record: WindowRecord, reveal = false): void {
+    if (this.listeners.size === 0) {
+      return;
+    }
+    const listeners = [...this.listeners];
+    const snapshot = this.snapshot(windowId, record);
+    if (reveal) {
+      snapshot.reveal = true;
+    }
+    for (let index = 0; index < listeners.length; index += 1) {
+      listeners[index]!(
+        windowId,
+        index === listeners.length - 1 ? snapshot : structuredClone(snapshot),
+      );
+    }
+  }
+}
+
+function sameExtensionTabScope(
+  left: DesktopWorkspaceExtensionToolTab["scope"],
+  right: DesktopWorkspaceExtensionToolTab["scope"],
+): boolean {
+  if (left.kind !== right.kind) {
+    return false;
+  }
+  if (left.kind === "workspace" && right.kind === "workspace") {
+    return left.workspaceRoot === right.workspaceRoot;
+  }
+  if (left.kind === "session" && right.kind === "session") {
+    return left.sessionKey === right.sessionKey;
+  }
+  return true;
 }
 
 function enabledContributions(extensions: readonly DesktopExtensionListItem[]): Set<string> {

@@ -121,6 +121,8 @@ import {
 
 import type { WorkbenchServiceContext } from "./service-context.js";
 
+const MCP_CONFIG_STAT_TTL_MS = 1_000;
+
 export class ExtensionsMcpController {
   private readonly pendingSecretRefreshExtensionIds = new Set<string>();
   private secretRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -150,6 +152,7 @@ export class ExtensionsMcpController {
     | {
         key: string;
         stamp: string;
+        checkedAtMs: number;
         items: ReturnType<typeof listDesktopMcpServersFromDisk>;
         errorMessage?: string;
       }
@@ -219,6 +222,7 @@ export class ExtensionsMcpController {
         // The daemon has already refreshed the shared runtime. Keep this read local
         // so a slow marketplace cannot delay removing a disabled page.
         await this.refreshExtensionsList({ offlineOnly: true });
+        this.ctx.providers?.invalidateProviderInstancesCache?.();
         this.ctx.runtime.emitLiveSnapshotUpdate();
         await this.refreshExtensionSystemPromptsCache();
         await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
@@ -686,37 +690,54 @@ export class ExtensionsMcpController {
     workspaceBinding: DesktopWorkspaceBinding,
   ): { items: ReturnType<typeof listDesktopMcpServersFromDisk>; errorMessage?: string } {
     const key = `${path.resolve(workspaceRoot)}|${workspaceBinding}`;
+    const now = Date.now();
+    const cached = this.mcpServersListCache;
+    if (
+      cached &&
+      cached.key === key &&
+      !cached.errorMessage &&
+      now - cached.checkedAtMs < MCP_CONFIG_STAT_TTL_MS
+    ) {
+      return { items: cached.items };
+    }
     const stamp = this.mcpConfigFilesStamp(workspaceRoot, workspaceBinding);
-    if (this.mcpServersListCache?.key !== key || this.mcpServersListCache.stamp !== stamp) {
-      try {
-        this.mcpServersListCache = {
-          key,
-          stamp,
-          items: listDesktopMcpServersFromDisk(workspaceRoot, workspaceBinding),
-        };
-        if (this.lastLoggedMcpConfigError?.key === key) {
-          this.lastLoggedMcpConfigError = undefined;
-        }
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        if (
-          this.lastLoggedMcpConfigError?.key !== key ||
-          this.lastLoggedMcpConfigError.errorMessage !== errorMessage
-        ) {
-          console.warn("[desktop-host] failed to read MCP config", {
-            workspaceRoot,
-            workspaceBinding,
-            error,
-          });
-          this.lastLoggedMcpConfigError = { key, errorMessage };
-        }
-        this.mcpServersListCache = {
-          key,
-          stamp,
-          items: [],
-          errorMessage,
-        };
+    if (cached?.key === key && cached.stamp === stamp) {
+      cached.checkedAtMs = now;
+      return {
+        items: cached.items,
+        ...(cached.errorMessage ? { errorMessage: cached.errorMessage } : {}),
+      };
+    }
+    try {
+      this.mcpServersListCache = {
+        key,
+        stamp,
+        checkedAtMs: now,
+        items: listDesktopMcpServersFromDisk(workspaceRoot, workspaceBinding),
+      };
+      if (this.lastLoggedMcpConfigError?.key === key) {
+        this.lastLoggedMcpConfigError = undefined;
       }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      if (
+        this.lastLoggedMcpConfigError?.key !== key ||
+        this.lastLoggedMcpConfigError.errorMessage !== errorMessage
+      ) {
+        console.warn("[desktop-host] failed to read MCP config", {
+          workspaceRoot,
+          workspaceBinding,
+          error,
+        });
+        this.lastLoggedMcpConfigError = { key, errorMessage };
+      }
+      this.mcpServersListCache = {
+        key,
+        stamp,
+        checkedAtMs: now,
+        items: [],
+        errorMessage,
+      };
     }
     return {
       items: this.mcpServersListCache.items,
@@ -1041,6 +1062,7 @@ export class ExtensionsMcpController {
   }
 
   async refreshRuntimeAfterExtensionMutation(): Promise<void> {
+    this.ctx.providers?.invalidateProviderInstancesCache?.();
     await this.refreshExtensionSystemPromptsCache();
     await this.refreshExtensionsList();
     await this.refreshSharedMcpConfigAfterExtensionMutation();
@@ -1055,6 +1077,7 @@ export class ExtensionsMcpController {
   }
 
   async refreshSharedMcpConfigAfterExtensionMutation(): Promise<void> {
+    this.invalidateConfigListCaches();
     if (this.mcpServiceByWorkspaceRoot.size > 0) {
       await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
     }

@@ -557,3 +557,85 @@ test("store opens extension tabs in the background and lists them across windows
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("reconcileExtensions persists once across multiple changed windows and isolates listener snapshots", async () => {
+  const { directory, filePath } = await fixture();
+  try {
+    const store = new WorkspaceToolTabsStore(filePath);
+    for (const windowId of ["win-1", "win-2", "win-3"]) {
+      await store.openExtensionTab({
+        windowId,
+        extensionId: "personal/demo",
+        contributionId: "notes",
+        scope: { kind: "window-shared" },
+        reuse: "new",
+      });
+    }
+    await store.markRestoreReady({
+      workspaceRoots: new Set(),
+      sessionKeys: new Set(),
+      extensions: [
+        {
+          id: "personal/demo",
+          displayName: "Demo",
+          version: "1.0.0",
+          enabled: true,
+          supportedHosts: ["desktop"],
+          desktopTabs: [
+            {
+              id: "notes",
+              name: "Notes",
+              path: "notes.html",
+              icon: { type: "spirit", name: "globe" },
+              defaultScope: "window-shared",
+            },
+          ],
+        },
+      ],
+    });
+
+    let persistCalls = 0;
+    const originalPersist = (store as unknown as { persist(): Promise<void> }).persist.bind(store);
+    (store as unknown as { persist(): Promise<void> }).persist = async () => {
+      persistCalls += 1;
+      await originalPersist();
+    };
+
+    const listener1Snapshots: Array<{ windowId: string; tabCount: number }> = [];
+    const listener2Snapshots: Array<{ windowId: string; tabCount: number }> = [];
+    const lateSubscriberSnapshots: Array<{ windowId: string; tabCount: number }> = [];
+    store.subscribe((windowId, snapshot) => {
+      listener1Snapshots.push({ windowId, tabCount: snapshot.tabs.length });
+      snapshot.tabs.push({ kind: "built-in", id: "mutated", builtInKind: "files" } as never);
+    });
+    store.subscribe((windowId, snapshot) => {
+      listener2Snapshots.push({ windowId, tabCount: snapshot.tabs.length });
+      snapshot.tabs.push({ kind: "built-in", id: "mutated-2", builtInKind: "files" } as never);
+      if (windowId === "win-1") {
+        store.subscribe((lateWindowId, lateSnapshot) => {
+          lateSubscriberSnapshots.push({
+            windowId: lateWindowId,
+            tabCount: lateSnapshot.tabs.length,
+          });
+        });
+      }
+    });
+
+    await store.reconcileExtensions([]);
+    assert.equal(persistCalls, 1);
+    assert.deepEqual(listener1Snapshots, [
+      { windowId: "win-1", tabCount: 0 },
+      { windowId: "win-2", tabCount: 0 },
+      { windowId: "win-3", tabCount: 0 },
+    ]);
+    // Listener 2 must not observe listener 1's mutation.
+    assert.deepEqual(listener2Snapshots, listener1Snapshots);
+    // Late subscriber added during win-1 emission must not receive win-1's mutated snapshot.
+    assert.deepEqual(lateSubscriberSnapshots, [
+      { windowId: "win-2", tabCount: 0 },
+      { windowId: "win-3", tabCount: 0 },
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

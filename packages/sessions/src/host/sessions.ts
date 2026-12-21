@@ -5,6 +5,7 @@ import type {
   StoredSessionListItem,
 } from "@spiritagent/api/stored-sessions";
 import {
+  hydratedTimelineSnapshotToMessages,
   hydrateTimelineSnapshotFromPersistence,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
@@ -160,8 +161,11 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
   validateTimelineSnapshot(timeline);
   // Background views do not attach a runtime. Show the daemon's projection until
   // attachment replaces it with the stored baseline and replays the journal.
-  const messages = timeline.length
-    ? timelinePersistedSnapshotToMessages(timeline)
+  const hydratedTimeline = timeline.length
+    ? hydrateTimelineSnapshotFromPersistence(timeline)
+    : undefined;
+  const messages = hydratedTimeline
+    ? hydratedTimelineSnapshotToMessages(hydratedTimeline)
     : cloneConversationMessages(document.projectedMessages ?? []);
   const clientState = (document.clientState ?? {}) as SessionClientState;
   const contextUsage = normalizeContextUsageSnapshot(clientState.contextUsage);
@@ -171,9 +175,7 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
   >;
   return {
     messages,
-    ...(timeline.length
-      ? { desktopMessageTimeline: hydrateTimelineSnapshotFromPersistence(timeline) }
-      : {}),
+    ...(hydratedTimeline ? { desktopMessageTimeline: hydratedTimeline } : {}),
     activeSession: {
       sessionId: document.sessionId,
       displayName: document.displayName,

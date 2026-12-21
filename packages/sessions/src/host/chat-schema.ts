@@ -371,10 +371,9 @@ export function hydrateTimelineSnapshotFromPersistence(
   });
 }
 
-export function timelinePersistedSnapshotToMessages(
-  snapshot: PersistedDesktopTimelineTurnSnapshot[],
+export function hydratedTimelineSnapshotToMessages(
+  runtimeSnapshot: DesktopTimelineTurnSnapshot[],
 ): ConversationMessageSnapshot[] {
-  const runtimeSnapshot = hydrateTimelineSnapshotFromPersistence(snapshot);
   let nextMessageId = 1;
   const timeline = DesktopMessageTimeline.fromSnapshot(runtimeSnapshot, {
     allocateMessageId: () => nextMessageId++,
@@ -385,4 +384,10 @@ export function timelinePersistedSnapshotToMessages(
     },
   });
   return timeline.toMessages();
+}
+
+export function timelinePersistedSnapshotToMessages(
+  snapshot: PersistedDesktopTimelineTurnSnapshot[],
+): ConversationMessageSnapshot[] {
+  return hydratedTimelineSnapshotToMessages(hydrateTimelineSnapshotFromPersistence(snapshot));
 }

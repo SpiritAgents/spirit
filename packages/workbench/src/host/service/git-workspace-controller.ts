@@ -67,7 +67,10 @@ import {
   sharedDesktopServerClient,
 } from "@spiritagent/sessions/host/remote-runtime";
 import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
-import { sameWorkspaceRoot } from "@spiritagent/sessions/host/service-utils";
+import {
+  normalizeWorkspaceRootKey,
+  sameWorkspaceRoot,
+} from "@spiritagent/sessions/host/service-utils";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   normalizeWorkspaceBinding,
@@ -94,6 +97,7 @@ import {
   readPrimaryRepoRoot,
   readWorkspaceGitSnapshot,
   workspaceGitSnapshotsEqual,
+  type WorkspaceGitSnapshotRead,
 } from "@spiritagent/workspace/git";
 
 import type { WorkbenchServiceContext } from "./service-context.js";
@@ -179,6 +183,7 @@ function parseWorkspaceListPayload(payload: unknown): DesktopWorkspaceListItem[]
 export class GitWorkspaceController {
   private gitRefreshInFlight: Promise<void> | null = null;
   private gitRefreshQueued = false;
+  private readonly inFlightGitSnapshots = new Map<string, Promise<WorkspaceGitSnapshotRead>>();
   private workspaceContentInvalidation: WorkspaceContentInvalidation | undefined;
   private workspaceContentInvalidationWorkspaceRoot = "";
   private cachedClientGitSnapshot:
@@ -203,6 +208,7 @@ export class GitWorkspaceController {
 
   shutdown(): void {
     this.disposed = true;
+    this.inFlightGitSnapshots.clear();
     this.sessionWorkspaceChangeSeq.clear();
     this.stopClientConnectedListener();
     this.unsubscribeClientNotifications?.();
@@ -334,7 +340,7 @@ export class GitWorkspaceController {
           this.ctx.tasks.syncTasksWatcher();
 
           const [rawGit] = await Promise.all([
-            readWorkspaceGitSnapshot(resolvedRoot),
+            this.readWorkspaceGitSnapshotCoalesced(resolvedRoot),
             this.ctx.runtime.refreshHostMetadata(),
             this.ctx.runtime.refreshLspSnapshot().catch(() => {}),
           ]);
@@ -371,7 +377,7 @@ export class GitWorkspaceController {
             sameWorkspaceRoot(resolvedRoot, state.workspaceRoot) &&
             change.workspaceBinding === normalizeWorkspaceBinding(state.workspaceBinding);
           if (!matchesForeground) {
-            const rawGit = await readWorkspaceGitSnapshot(resolvedRoot);
+            const rawGit = await this.readWorkspaceGitSnapshotCoalesced(resolvedRoot);
             if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
               return;
             }
@@ -455,7 +461,7 @@ export class GitWorkspaceController {
       bundleRuntimeIsBusy: (sessionId) =>
         isSessionBundleBusy(this.ctx.sessionRegistry.get(sessionId)),
       bundleForSessionId: (sessionId) => this.ctx.sessionRegistry.get(sessionId),
-      refreshGitState: () => this.refreshGitState(),
+      refreshGitState: () => this.refreshGitState({ forceFresh: true }),
       refreshRuntimeForActiveBundle: () =>
         this.ctx.runtime.refreshRuntimeForBundle(this.ctx.activeBundle()),
       syncActiveRuntimePointer: () => {},
@@ -505,7 +511,11 @@ export class GitWorkspaceController {
   }
 
   async commitChanges(request: CommitChangesRequest): Promise<DesktopSnapshot> {
-    return commitChangesCommand(this.workspaceGitCommandContext(), request);
+    try {
+      return await commitChangesCommand(this.workspaceGitCommandContext(), request);
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot> {
@@ -513,20 +523,41 @@ export class GitWorkspaceController {
       this.ctx.extensions.extensionCommandContext(),
       request,
     );
+    this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
     void this.runCoalescedGitRefresh();
     return snapshot;
   }
 
   async checkoutGitBranch(request: CheckoutGitBranchRequest): Promise<DesktopSnapshot> {
-    return checkoutGitBranchCommand(this.workspaceGitCommandContext(), request);
+    try {
+      return await checkoutGitBranchCommand(this.workspaceGitCommandContext(), request);
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async mergeWorktreeToMain(): Promise<DesktopSnapshot> {
-    return mergeWorktreeToMainCommand(this.workspaceGitCommandContext());
+    const primaryRepoRootBefore = this.ctx.state()?.git.primaryRepoRoot;
+    try {
+      return await mergeWorktreeToMainCommand(this.workspaceGitCommandContext());
+    } finally {
+      const state = this.ctx.state();
+      this.invalidateInFlightGitSnapshot(state?.workspaceRoot);
+      if (primaryRepoRootBefore) {
+        this.invalidateInFlightGitSnapshot(primaryRepoRootBefore);
+      }
+      if (state?.git.primaryRepoRoot) {
+        this.invalidateInFlightGitSnapshot(state.git.primaryRepoRoot);
+      }
+    }
   }
 
   async pushGitBranch(): Promise<DesktopSnapshot> {
-    return pushGitBranchCommand(this.workspaceGitCommandContext());
+    try {
+      return await pushGitBranchCommand(this.workspaceGitCommandContext());
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async refreshGitSnapshot(): Promise<DesktopSnapshot | null> {
@@ -576,7 +607,11 @@ export class GitWorkspaceController {
   }
 
   async writeWorkspaceTextFile(request: WriteWorkspaceTextFileRequest): Promise<void> {
-    return writeWorkspaceTextFileCommand(this.workspaceGitCommandContext(), request);
+    try {
+      return await writeWorkspaceTextFileCommand(this.workspaceGitCommandContext(), request);
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async revealWorkspaceEntry(relativePath: string, workspaceRoot?: string): Promise<void> {
@@ -595,7 +630,15 @@ export class GitWorkspaceController {
     relativePath: string,
     newName: string,
   ): Promise<{ relativePath: string }> {
-    return renameWorkspaceEntryCommand(this.workspaceGitCommandContext(), relativePath, newName);
+    try {
+      return await renameWorkspaceEntryCommand(
+        this.workspaceGitCommandContext(),
+        relativePath,
+        newName,
+      );
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async createWorkspaceEntry(
@@ -603,31 +646,50 @@ export class GitWorkspaceController {
     name: string,
     kind: "file" | "dir",
   ): Promise<{ relativePath: string }> {
-    return createWorkspaceEntryCommand(
-      this.workspaceGitCommandContext(),
-      parentDirectoryRel,
-      name,
-      kind,
-    );
+    try {
+      return await createWorkspaceEntryCommand(
+        this.workspaceGitCommandContext(),
+        parentDirectoryRel,
+        name,
+        kind,
+      );
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async moveWorkspaceEntry(
     relativePath: string,
     targetDirectoryRel: string,
   ): Promise<{ relativePath: string }> {
-    return moveWorkspaceEntryCommand(
-      this.workspaceGitCommandContext(),
-      relativePath,
-      targetDirectoryRel,
-    );
+    try {
+      return await moveWorkspaceEntryCommand(
+        this.workspaceGitCommandContext(),
+        relativePath,
+        targetDirectoryRel,
+      );
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async trashWorkspaceEntry(relativePath: string): Promise<void> {
-    return trashWorkspaceEntryCommand(this.workspaceGitCommandContext(), relativePath);
+    try {
+      return await trashWorkspaceEntryCommand(this.workspaceGitCommandContext(), relativePath);
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async forceDeleteWorkspaceEntry(relativePath: string): Promise<void> {
-    return forceDeleteWorkspaceEntryCommand(this.workspaceGitCommandContext(), relativePath);
+    try {
+      return await forceDeleteWorkspaceEntryCommand(
+        this.workspaceGitCommandContext(),
+        relativePath,
+      );
+    } finally {
+      this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    }
   }
 
   async readHostTextFile(absolutePath: string): Promise<WorkspaceReadTextFileResult> {
@@ -635,7 +697,11 @@ export class GitWorkspaceController {
   }
 
   async writeHostTextFile(request: WriteHostTextFileRequest): Promise<void> {
-    return writeHostTextFileCommand(this.workspaceGitCommandContext(), request);
+    try {
+      return await writeHostTextFileCommand(this.workspaceGitCommandContext(), request);
+    } finally {
+      this.invalidateInFlightGitSnapshot();
+    }
   }
 
   async statHostTextFile(absolutePath: string): Promise<HostTextFileStatResult> {
@@ -689,13 +755,49 @@ export class GitWorkspaceController {
     return undefined;
   }
 
-  async refreshGitState(options: { resetRevision?: boolean } = {}): Promise<void> {
+  private invalidateInFlightGitSnapshot(workspaceRoot?: string): void {
+    if (!workspaceRoot) {
+      this.inFlightGitSnapshots.clear();
+      return;
+    }
+    this.inFlightGitSnapshots.delete(normalizeWorkspaceRootKey(path.resolve(workspaceRoot)));
+  }
+
+  private readWorkspaceGitSnapshotCoalesced(
+    workspaceRoot: string,
+    options?: { forceFresh?: boolean },
+  ): Promise<WorkspaceGitSnapshotRead> {
+    const resolved = path.resolve(workspaceRoot);
+    const key = normalizeWorkspaceRootKey(resolved);
+    if (options?.forceFresh) {
+      this.inFlightGitSnapshots.delete(key);
+    } else {
+      const existing = this.inFlightGitSnapshots.get(key);
+      if (existing) {
+        return existing;
+      }
+    }
+    const inFlight = readWorkspaceGitSnapshot(resolved).finally(() => {
+      if (this.inFlightGitSnapshots.get(key) === inFlight) {
+        this.inFlightGitSnapshots.delete(key);
+      }
+    });
+    this.inFlightGitSnapshots.set(key, inFlight);
+    return inFlight;
+  }
+
+  async refreshGitState(
+    options: { resetRevision?: boolean; forceFresh?: boolean } = {},
+  ): Promise<void> {
     const state = this.ctx.state();
     if (!state) {
       return;
     }
     const previousFingerprint = gitWorkingTreeFingerprint(state.git);
-    const snapshot = await readWorkspaceGitSnapshot(state.workspaceRoot);
+    const snapshot = await this.readWorkspaceGitSnapshotCoalesced(
+      state.workspaceRoot,
+      options.forceFresh ? { forceFresh: true } : undefined,
+    );
     if (!options.resetRevision && workspaceGitSnapshotsEqual(state.git, snapshot)) {
       return;
     }
@@ -727,6 +829,7 @@ export class GitWorkspaceController {
     }
     const relativePath = toWorkspaceRelativePosixPath(state.workspaceRoot, change.resolvedPath);
     this.noteWorkspaceContentInvalidation(relativePath ? [relativePath] : [], "agent-file-change");
+    this.invalidateInFlightGitSnapshot(state.workspaceRoot);
     void this.runCoalescedGitRefresh()
       .catch(() => {})
       .finally(() => {
@@ -742,9 +845,14 @@ export class GitWorkspaceController {
 
     this.gitRefreshInFlight = (async () => {
       try {
+        let pass = 0;
         do {
           this.gitRefreshQueued = false;
-          await this.refreshGitState(options);
+          await this.refreshGitState({
+            ...options,
+            ...(pass > 0 ? { forceFresh: true } : {}),
+          });
+          pass += 1;
         } while (this.gitRefreshQueued);
       } finally {
         this.gitRefreshInFlight = null;
@@ -758,8 +866,10 @@ export class GitWorkspaceController {
     const state = this.ctx.requireState();
     const bundle = this.ctx.activeBundle();
 
-    const repoRoot = await readPrimaryRepoRoot(state.workspaceRoot);
-    const worktreeContext = await readWorkspaceGitSnapshot(state.workspaceRoot);
+    const [repoRoot, worktreeContext] = await Promise.all([
+      readPrimaryRepoRoot(state.workspaceRoot),
+      this.readWorkspaceGitSnapshotCoalesced(state.workspaceRoot),
+    ]);
     if (worktreeContext.isWorktreeSession) {
       throw new Error(i18n.t("error.alreadyInWorktree"));
     }
@@ -771,6 +881,8 @@ export class GitWorkspaceController {
 
     const names = await this.generateWorktreeNamesFromModel(userPrompt, baseBranch, repoRoot);
     const created = await createWorkspaceGitWorktree(repoRoot, names, baseBranch);
+    this.invalidateInFlightGitSnapshot(state.workspaceRoot);
+    this.invalidateInFlightGitSnapshot(created.worktreePath);
 
     bundle.pendingGitBranch = undefined;
     bundle.workLocation = "local";
@@ -819,7 +931,7 @@ export class GitWorkspaceController {
     bundle.workspaceRoot = resolved;
     this.ctx.tasks.syncTasksWatcher();
 
-    const gitPromise = readWorkspaceGitSnapshot(resolved);
+    const gitPromise = this.readWorkspaceGitSnapshotCoalesced(resolved);
     await this.ctx.runtime.refreshHostMetadata();
 
     if (options?.deferHeavyWork) {
@@ -901,7 +1013,7 @@ export class GitWorkspaceController {
       ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
     };
 
-    const gitPromise = readWorkspaceGitSnapshot(home);
+    const gitPromise = this.readWorkspaceGitSnapshotCoalesced(home);
     await Promise.all([saveConfig(state.config), this.ctx.runtime.refreshHostMetadata()]);
 
     if (options?.deferHeavyWork) {

@@ -4,6 +4,7 @@ import {
   closeSharedDesktopServerClient,
   openRemoteDesktopRuntime,
   parseSessionTurnFinishedNotification,
+  RemoteDesktopRuntime,
 } from "./remote-runtime.js";
 import { configureServerConnector, resetServerConnectorForTests } from "./server-connector.js";
 
@@ -171,5 +172,153 @@ describe("parseSessionTurnFinishedNotification", () => {
     expect(
       parseSessionTurnFinishedNotification({ sessionId: "sess-1", stopReason: "bogus" }),
     ).toBeUndefined();
+  });
+});
+
+describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS-23)", () => {
+  it("drains queued events in order across userTurn barriers and handles re-entrant drains safely", () => {
+    let notify!: (notification: { method: string; params?: unknown }) => void;
+    const remoteUserTurns: string[] = [];
+    const reentrantEvents: string[] = [];
+    let runtime!: RemoteDesktopRuntime;
+
+    const fakeClient = {
+      call: async () => ({}),
+      onNotification: (listener: (notification: { method: string; params?: unknown }) => void) => {
+        notify = listener;
+        return () => {};
+      },
+      onDisconnect: () => () => {},
+      close: () => {},
+    };
+
+    runtime = new RemoteDesktopRuntime(
+      fakeClient as never,
+      "sess-drain",
+      { llmHistory: [], messages: [], assistantAux: [] },
+      undefined,
+      undefined,
+      undefined,
+      (turn) => {
+        remoteUserTurns.push(turn.text);
+        if (turn.text === "reentrant-turn") {
+          for (const ev of runtime.drainEvents()) {
+            if (ev.kind === "assistant-chunk") reentrantEvents.push(ev.text);
+          }
+        }
+      },
+    );
+
+    notify({
+      method: "runtime.event",
+      params: {
+        sessionId: "sess-drain",
+        presentationSequence: 1,
+        event: { kind: "assistant-chunk", text: "a" },
+      },
+    });
+    notify({
+      method: "runtime.event",
+      params: {
+        sessionId: "sess-drain",
+        presentationSequence: 2,
+        event: { kind: "assistant-chunk", text: "b" },
+      },
+    });
+    notify({
+      method: "session.userTurnSubmitted",
+      params: {
+        sessionId: "sess-drain",
+        presentationSequence: 3,
+        text: "reentrant-turn",
+        explicitWorkspaceFiles: [],
+      },
+    });
+    notify({
+      method: "runtime.event",
+      params: {
+        sessionId: "sess-drain",
+        presentationSequence: 4,
+        event: { kind: "assistant-chunk", text: "c" },
+      },
+    });
+
+    expect(runtime.needsProjection()).toBe(true);
+    // First drain stops at the userTurn barrier after yielding chunks a and b.
+    const batch1 = runtime.drainEvents();
+    expect(batch1.map((e) => (e.kind === "assistant-chunk" ? e.text : e.kind))).toEqual(["a", "b"]);
+    expect(runtime.needsProjection()).toBe(true);
+
+    // Second drain processes userTurn (whose callback re-entrantly drains chunk c) without duplicating.
+    const batch2 = runtime.drainEvents();
+    expect(remoteUserTurns).toEqual(["reentrant-turn"]);
+    expect(reentrantEvents).toEqual(["c"]);
+    expect(batch2).toEqual([]);
+    expect(runtime.needsProjection()).toBe(false);
+  });
+
+  it("fetches native subagent archives concurrently in ensureChildSessionArchivesFresh", async () => {
+    const childIds = [
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003",
+    ];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers: Array<() => void> = [];
+
+    const fakeClient = {
+      call: async (method: string, params?: Record<string, unknown>) => {
+        if (method === "session.exportArchive") {
+          return { llmHistory: [], messages: [], assistantAux: [], subagentSessions: [] };
+        }
+        if (method === "session.subagentSessionArchive") {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise<void>((resolve) => {
+            resolvers.push(() => {
+              inFlight -= 1;
+              resolve();
+            });
+            if (resolvers.length === childIds.length) {
+              // Resolve in reverse order to verify deterministic upsert order.
+              for (const fn of [...resolvers].reverse()) fn();
+            }
+          });
+          return {
+            summary: {
+              sessionId: params?.["subagentSessionId"],
+              parentToolCallId: params?.["parentToolCallId"],
+              title: `Child ${params?.["parentToolCallId"]}`,
+              status: "completed",
+            },
+            llmHistory: [{ role: "user", content: "hi" }],
+          };
+        }
+        return {};
+      },
+      onNotification: () => () => {},
+      onDisconnect: () => () => {},
+      close: () => {},
+    };
+
+    const runtime = new RemoteDesktopRuntime(fakeClient as never, "sess-parent", {
+      llmHistory: [],
+      messages: [],
+      assistantAux: [],
+    });
+    (runtime as unknown as { snapshot: Record<string, unknown> }).snapshot = {
+      ...(runtime as unknown as { snapshot: Record<string, unknown> }).snapshot,
+      childSessions: childIds.map((sessionId, idx) => ({
+        sessionId,
+        parentToolCallId: `ptc-${idx}`,
+        title: `Child ${idx}`,
+        status: "running",
+      })),
+    };
+
+    await runtime.ensureChildSessionArchivesFresh();
+    expect(maxInFlight).toBe(3);
+    expect(runtime.childSessionArchives().map((a) => a.summary.sessionId)).toEqual(childIds);
   });
 });

@@ -103,8 +103,16 @@ export function normalizeWorkspaceBinding(value: unknown): DesktopWorkspaceBindi
   return value === "none" ? "none" : "project";
 }
 
+let cachedDesktopHomeEnvKey: string | undefined;
+let cachedDesktopHomeDirectory: string | undefined;
+
 export function resolveDesktopHomeDirectory(): string {
-  return path.resolve(homedir());
+  const envKey = `${process.env.HOME ?? ""}\0${process.env.USERPROFILE ?? ""}`;
+  if (cachedDesktopHomeDirectory === undefined || cachedDesktopHomeEnvKey !== envKey) {
+    cachedDesktopHomeEnvKey = envKey;
+    cachedDesktopHomeDirectory = path.resolve(homedir());
+  }
+  return cachedDesktopHomeDirectory;
 }
 
 export type DesktopWebHostConfigFile = RemoteControlConfig;

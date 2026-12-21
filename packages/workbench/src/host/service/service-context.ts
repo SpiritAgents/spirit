@@ -256,6 +256,7 @@ export interface WorkbenchServiceContext {
     providerRevision(): number;
     callDaemonProviderRpc<Result = unknown>(method: string, params?: unknown): Promise<Result>;
     providerListInstances(): Promise<ProviderListInstancesResponse>;
+    invalidateProviderInstancesCache?(): void;
     providerModelsList(request: { instanceId: string }): Promise<ProviderModelsListResponse>;
     providerWorktreeGenerateNames(
       request: ProviderWorktreeGenerateNamesRequest,

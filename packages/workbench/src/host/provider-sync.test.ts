@@ -285,6 +285,91 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
     }
   });
 
+  it("caches and coalesces providerListInstances by locale, overlays updated activeModel, and invalidates on mutations", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-cache-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+
+    const config = await loadConfig();
+    config.activeModel = { providerId: "studio", name: "model-a" };
+    const { ctx, state } = createProviderTestContext({
+      workspaceRoot: dir,
+      config,
+    });
+
+    const controller = new ProvidersConfigController(ctx);
+    try {
+      let rpcCalls = 0;
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method) => {
+        if (method === "provider.listInstances") {
+          rpcCalls += 1;
+          if (rpcCalls === 1) {
+            await firstGate;
+          }
+          return {
+            instances: [
+              {
+                id: "studio",
+                extensionId: "built-in/custom",
+                provider: "custom",
+                enabled: true,
+                status: "ready",
+                credentialsConfigured: true,
+                configErrors: [],
+                models: [{ name: "model-a", inCatalog: true, isManual: false }],
+              },
+            ],
+            activeModel: { providerId: "studio", name: "model-a" },
+          };
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      });
+
+      const p1 = controller.providerListInstances();
+      const p2 = controller.providerListInstances();
+      assert.equal(rpcCalls, 1);
+      releaseFirst();
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.instances.length, 1);
+      assert.equal(r2.instances.length, 1);
+
+      // Subsequent lookup hits cache and reflects updated activeModel from state.config.
+      state.config.activeModel = { providerId: "studio", name: "model-b" };
+      const cached = await controller.providerListInstances();
+      assert.equal(rpcCalls, 1);
+      assert.deepEqual(cached.activeModel, { providerId: "studio", name: "model-b" });
+
+      // Empty activeModel in state.config must be omitted (not injected as { providerId: "", name: "" }).
+      state.config.activeModel = { providerId: "", name: "" };
+      const cachedEmpty = await controller.providerListInstances();
+      assert.equal(rpcCalls, 1);
+      assert.equal(cachedEmpty.activeModel, undefined);
+
+      // Explicit locale uses separate cache entry and forwards locale to RPC.
+      await controller.providerListInstances({ locale: "ja-JP" });
+      assert.equal(rpcCalls, 2);
+
+      // Invalidation forces fresh RPC on next call.
+      controller.invalidateProviderInstancesCache();
+      await controller.providerListInstances();
+      assert.equal(rpcCalls, 3);
+
+      // provider.changed invalidates cache eagerly even when host state is not initialized.
+      ctx.state = () => undefined;
+      (
+        controller as unknown as { handleProviderChangedNotification(params: unknown): void }
+      ).handleProviderChangedNotification({ reason: "config", instanceId: "studio" });
+      await controller.providerListInstances();
+      assert.equal(rpcCalls, 4);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
   it("enforces timeout on non-interactive enqueueExtensionHostRequest", async () => {
     const ctx = {
       runtime: {
