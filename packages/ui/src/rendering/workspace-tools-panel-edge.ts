@@ -25,7 +25,9 @@ export function shellLocalLengthFromViewportDelta(delta: number): number {
 /** Left offset for shell dividers: start at the workspace tools resize line right edge. */
 export function getWorkspaceToolsShellDividerLeftPx(shellSplit: HTMLElement): number {
   const shellRect = shellSplit.getBoundingClientRect();
-  const resizeLine = document.querySelector<HTMLElement>(WORKSPACE_TOOLS_RESIZE_LINE_SELECTOR);
+  const resizeLine = shellSplit.ownerDocument.querySelector<HTMLElement>(
+    WORKSPACE_TOOLS_RESIZE_LINE_SELECTOR,
+  );
   const resizeLineRect = resizeLine?.getBoundingClientRect();
   const viewportDelta = resizeLineRect ? Math.max(0, resizeLineRect.right - shellRect.left) : 1;
   return shellLocalLengthFromViewportDelta(viewportDelta);
@@ -40,22 +42,23 @@ export function getWorkspaceToolsShellDividerInsetBounds(shellSplit: HTMLElement
   leftPx: number;
   rightPx: number;
 } {
-  const view =
-    shellSplit.ownerDocument.defaultView ?? (typeof window !== "undefined" ? window : null);
+  const doc = shellSplit.ownerDocument;
+  const view = doc.defaultView ?? (typeof window !== "undefined" ? window : null);
   const computedDir = view ? view.getComputedStyle(shellSplit).direction : "";
   const isRtl =
     computedDir === "rtl" || computedDir === "ltr"
       ? computedDir === "rtl"
-      : shellSplit.ownerDocument.documentElement.dir === "rtl";
+      : doc.documentElement.dir === "rtl";
+  const shellRect = shellSplit.getBoundingClientRect();
+  const resizeLine = doc.querySelector<HTMLElement>(WORKSPACE_TOOLS_RESIZE_LINE_SELECTOR);
+  const resizeLineRect = resizeLine?.getBoundingClientRect();
   if (!isRtl) {
+    const viewportDelta = resizeLineRect ? Math.max(0, resizeLineRect.right - shellRect.left) : 1;
     return {
-      leftPx: getWorkspaceToolsShellDividerLeftPx(shellSplit),
+      leftPx: shellLocalLengthFromViewportDelta(viewportDelta),
       rightPx: 0,
     };
   }
-  const shellRect = shellSplit.getBoundingClientRect();
-  const resizeLine = document.querySelector<HTMLElement>(WORKSPACE_TOOLS_RESIZE_LINE_SELECTOR);
-  const resizeLineRect = resizeLine?.getBoundingClientRect();
   const viewportDelta = resizeLineRect ? Math.max(0, shellRect.right - resizeLineRect.left) : 1;
   return {
     leftPx: 0,
