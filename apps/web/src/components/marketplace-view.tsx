@@ -81,6 +81,11 @@ import type {
   UpdateExtensionRequest,
 } from "@spiritagent/api/types";
 
+const EMPTY_SOURCES: DesktopMarketplaceSource[] = [];
+const EMPTY_CATALOGS: Record<string, DesktopMarketplaceCatalogEntry[]> = {};
+const EMPTY_CATALOG: DesktopMarketplaceCatalogEntry[] = [];
+const EMPTY_CATEGORY_SECTIONS: ReturnType<typeof groupMarketplaceEntriesByCategory> = [];
+
 type MarketplaceViewProps = {
   /** Controlled extension detail ID owned by app navigation history; falls back to local state when omitted. */
   detailExtensionId?: string | null;
@@ -202,11 +207,14 @@ export function MarketplaceView({
     () => scrollAreaViewport(listScrollRoot),
     [listScrollRoot],
   );
-  const sources = useMemo(() => snapshot?.marketplaceSources ?? [], [snapshot?.marketplaceSources]);
-  const catalogs = snapshot?.marketplaceCatalogs ?? {};
+  const sources = snapshot?.marketplaceSources ?? EMPTY_SOURCES;
+  const catalogs = snapshot?.marketplaceCatalogs ?? EMPTY_CATALOGS;
   // Internal-source tabs hide while their catalog is empty; the All tab shows
   // exactly when any tab shows, so an all-empty marketplace hides the tab bar.
-  const visibleSources = filterVisibleMarketplaceSources(sources, catalogs);
+  const visibleSources = useMemo(
+    () => filterVisibleMarketplaceSources(sources, catalogs),
+    [catalogs, sources],
+  );
   const showAll = visibleSources.length > 0;
   const activeTabVisible =
     activeSourceId === "all"
@@ -218,20 +226,38 @@ export function MarketplaceView({
   // <sourceId>/<name> identity.
   const catalog =
     resolvedActiveSourceId === "all"
-      ? (snapshot?.marketplaceCatalogAll ?? [])
-      : (catalogs[resolvedActiveSourceId] ?? []);
+      ? (snapshot?.marketplaceCatalogAll ?? EMPTY_CATALOG)
+      : (catalogs[resolvedActiveSourceId] ?? EMPTY_CATALOG);
   // HTTP registries cannot serve directory content, so local-path artifacts are
   // listed but not installable there; the CLI surfaces the same rule as an
   // install-time error.
+  const httpIndexSourceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const source of sources) {
+      if (source.kind === "http-index") {
+        ids.add(source.id);
+      }
+    }
+    return ids;
+  }, [sources]);
   const isInstallUnsupported = (item: DesktopMarketplaceCatalogEntry) =>
-    item.artifactKind === "local" &&
-    sources.find((source) => source.id === item.sourceId)?.kind === "http-index";
-  const detailItem = detailExtensionId
-    ? (catalog.find((item) => item.id === detailExtensionId) ??
-      Object.values(catalogs)
-        .flat()
-        .find((item) => item.id === detailExtensionId))
-    : undefined;
+    item.artifactKind === "local" && httpIndexSourceIds.has(item.sourceId);
+  const detailItem = useMemo(() => {
+    if (!detailExtensionId) {
+      return undefined;
+    }
+    const direct = catalog.find((item) => item.id === detailExtensionId);
+    if (direct) {
+      return direct;
+    }
+    for (const entries of Object.values(catalogs)) {
+      const match = entries.find((item) => item.id === detailExtensionId);
+      if (match) {
+        return match;
+      }
+    }
+    return undefined;
+  }, [catalog, catalogs, detailExtensionId]);
   // A reveal can name an extension no catalog lists (or lists yet); the list stays up until
   // it appears.
   const detailOpen = detailItem !== undefined;
@@ -289,35 +315,87 @@ export function MarketplaceView({
     };
   }, [headerOcclusionStyle, headerHeight, headerPinned]);
 
-  const filteredExtensions = catalog.filter((item) => {
-    const query = searchText.trim().toLocaleLowerCase(i18n.language);
-    if (!query) {
-      return true;
-    }
+  const indexedCatalog = useMemo(() => {
+    const locale = i18n.language;
+    const categoryLabelCache = new Map<string, string>();
+    return catalog.map((item) => {
+      let categoryLabel = "";
+      if (item.category) {
+        const cached = categoryLabelCache.get(item.category);
+        if (cached !== undefined) {
+          categoryLabel = cached;
+        } else {
+          categoryLabel = t(`marketplace.categories.${item.category}`);
+          categoryLabelCache.set(item.category, categoryLabel);
+        }
+      }
+      return {
+        item,
+        haystack: [
+          item.displayName,
+          item.description ?? "",
+          item.author?.name ?? "",
+          item.name,
+          categoryLabel,
+          ...(item.keywords ?? []),
+        ]
+          .join(" ")
+          .toLocaleLowerCase(locale),
+      };
+    });
+  }, [catalog, i18n.language, t]);
 
-    return [
-      item.displayName,
-      item.description ?? "",
-      item.author?.name ?? "",
-      item.name,
-      item.category ? t(`marketplace.categories.${item.category}`) : "",
-      ...(item.keywords ?? []),
-    ]
-      .join(" ")
-      .toLocaleLowerCase(i18n.language)
-      .includes(query);
-  });
+  const trimmedSearch = searchText.trim();
+  const normalizedQuery = useMemo(
+    () => trimmedSearch.toLocaleLowerCase(i18n.language),
+    [i18n.language, trimmedSearch],
+  );
+
+  const filteredExtensions = useMemo(() => {
+    if (!normalizedQuery) {
+      return catalog;
+    }
+    const matches: DesktopMarketplaceCatalogEntry[] = [];
+    for (let index = 0; index < indexedCatalog.length; index += 1) {
+      const entry = indexedCatalog[index]!;
+      if (entry.haystack.includes(normalizedQuery)) {
+        matches.push(entry.item);
+      }
+    }
+    return matches;
+  }, [catalog, indexedCatalog, normalizedQuery]);
 
   const listEmpty = filteredExtensions.length === 0;
 
-  const isFiltering = searchText.trim().length > 0;
-  const featuredExtensions = filteredExtensions.filter((item) => item.featured);
-  const restExtensions = filteredExtensions.filter((item) => !item.featured);
+  const isFiltering = trimmedSearch.length > 0;
+  const { featuredExtensions, restExtensions } = useMemo(() => {
+    if (isFiltering) {
+      return { featuredExtensions: EMPTY_CATALOG, restExtensions: EMPTY_CATALOG };
+    }
+    const featured: DesktopMarketplaceCatalogEntry[] = [];
+    const rest: DesktopMarketplaceCatalogEntry[] = [];
+    for (let index = 0; index < filteredExtensions.length; index += 1) {
+      const item = filteredExtensions[index]!;
+      if (item.featured) {
+        featured.push(item);
+      } else {
+        rest.push(item);
+      }
+    }
+    return { featuredExtensions: featured, restExtensions: rest };
+  }, [filteredExtensions, isFiltering]);
+
   const showFeaturedSection = !isFiltering && featuredExtensions.length > 0;
-  const categorySections = groupMarketplaceEntriesByCategory(
-    restExtensions,
-    (category) => t(`marketplace.categories.${category}`),
-    i18n.language,
+  const categorySections = useMemo(
+    () =>
+      isFiltering
+        ? EMPTY_CATEGORY_SECTIONS
+        : groupMarketplaceEntriesByCategory(
+            restExtensions,
+            (category) => t(`marketplace.categories.${category}`),
+            i18n.language,
+          ),
+    [i18n.language, isFiltering, restExtensions, t],
   );
   const showCategorySections = !isFiltering && categorySections.length > 0;
   const hasSections = showFeaturedSection || showCategorySections;
