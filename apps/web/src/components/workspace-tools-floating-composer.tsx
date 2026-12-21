@@ -16,12 +16,9 @@ import type { ComposerMorphPhase, ComposerRichInputHandle } from "@spiritagent/u
 
 import { BoundComposerSurface } from "@/components/conversation/bound-composer-surface";
 import { ComposerChangesCard } from "@/components/composer-changes-card";
-import { ComposerSuggestionDropdown } from "@/components/composer-suggestion-dropdown";
 import { ComposerTodoCard } from "@/components/composer-todo-card";
 import { PendingApprovalCard } from "@/components/pending-approval-card";
 import { PendingQuestionsCard } from "@/components/pending-questions-card";
-import { SkillSlashMenu } from "@/components/skill-slash-menu";
-import { WorkspaceFileReferenceMenu } from "@/components/workspace-file-reference-menu";
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
 import {
   bindSharedRichInputHandle,
@@ -29,7 +26,6 @@ import {
   type FocusedPaneComposerBinding,
 } from "@/contexts/focused-pane-composer-context";
 import { useComposerSessionDrop } from "@/hooks/composer/use-composer-session-drop";
-import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import {
   CONVERSATION_GUTTER_X,
@@ -540,10 +536,6 @@ function WorkspaceToolsFloatingComposerActive({
     incomingQuestionsId,
   ]);
 
-  const activeFileReferenceQuery = binding?.composerDock.activeFileReferenceQuery;
-  const slashQuery = binding?.composerDock.slashQuery;
-  const composerCursorCodeUnits = binding?.composerDock.composerCursorCodeUnits ?? 0;
-
   useEffect(() => {
     if (!effectiveVisible) {
       return;
@@ -703,19 +695,6 @@ function WorkspaceToolsFloatingComposerActive({
   const isCollapsedSettled = morphPhase === "collapsed";
   const isMorphActive = morphPhase === "collapsing" || morphPhase === "expanding";
 
-  const fileReferenceAnchor = useComposerSuggestionAnchor(
-    floatingRichInputRef,
-    effectiveVisible && !isCollapsedTarget && activeFileReferenceQuery
-      ? composerCursorCodeUnits
-      : null,
-    composerRootRef,
-  );
-  const slashAnchor = useComposerSuggestionAnchor(
-    floatingRichInputRef,
-    effectiveVisible && !isCollapsedTarget && slashQuery ? composerCursorCodeUnits : null,
-    composerRootRef,
-  );
-
   const handleBeforeModelPickerShortcutOpen = useCallback(() => {
     expandComposer();
   }, [expandComposer]);
@@ -768,8 +747,7 @@ function WorkspaceToolsFloatingComposerActive({
       !event.altKey &&
       !event.shiftKey &&
       !event.nativeEvent.isComposing &&
-      !activeFileReferenceQuery &&
-      !slashQuery &&
+      !composerDock.suggestionMenu &&
       !hasOpenOwnedFloatingOverlay(floatingOverlayRef.current)
     ) {
       event.preventDefault();
@@ -1018,6 +996,11 @@ function WorkspaceToolsFloatingComposerActive({
                   activeSessionReadOnly={activeSessionReadOnly}
                   useTranslucency={useTranslucency}
                   richInputRef={floatingRichInputRef}
+                  suggestionMenu={
+                    effectiveVisible && morphPhase === "expanded"
+                      ? composerDock.suggestionMenu
+                      : undefined
+                  }
                   layoutMode="adaptive-pill"
                   surfaceAppearance="floating-frosted"
                   surfaceElementRef={surfaceElementRef}
@@ -1032,47 +1015,6 @@ function WorkspaceToolsFloatingComposerActive({
               </ComposerChipNavigateProvider>
             </div>
           </div>
-
-          <ComposerSuggestionDropdown
-            active={effectiveVisible && !isCollapsedTarget && Boolean(activeFileReferenceQuery)}
-            anchor={fileReferenceAnchor}
-            composerRootRef={composerRootRef}
-            ariaLabel={
-              composerDock.fileReferenceMenuView === "sessions"
-                ? t("composer.atReference.threadCandidates")
-                : t("composer.atReference.candidates")
-            }
-            onDismiss={composerDock.onDismissFileReferenceSuggestions}
-          >
-            {effectiveVisible && !isCollapsedTarget && activeFileReferenceQuery ? (
-              <WorkspaceFileReferenceMenu
-                items={composerDock.atReferenceMenuItems}
-                selectedIndex={composerDock.fileReferenceSelectedIndex}
-                onSelectedIndexChange={composerDock.onFileReferenceSelectedIndexChange}
-                onApplyFile={composerDock.onApplyFileReferenceSuggestion}
-                onApplySession={composerDock.onApplySessionReferenceSuggestion}
-                onOpenSessions={composerDock.onOpenAtReferenceSessions}
-                onBack={composerDock.onBackAtReferenceMenu}
-              />
-            ) : null}
-          </ComposerSuggestionDropdown>
-
-          <ComposerSuggestionDropdown
-            active={effectiveVisible && !isCollapsedTarget && Boolean(slashQuery)}
-            anchor={slashAnchor}
-            composerRootRef={composerRootRef}
-            ariaLabel={t("composer.commands")}
-            onDismiss={composerDock.onDismissSlashSuggestions}
-          >
-            {effectiveVisible && !isCollapsedTarget && slashQuery ? (
-              <SkillSlashMenu
-                suggestions={composerDock.slashSuggestions}
-                selectedIndex={composerDock.slashSelectedIndex}
-                onSelectedIndexChange={composerDock.onSlashSelectedIndexChange}
-                onApplySuggestion={composerDock.onApplySlashSuggestionItem}
-              />
-            ) : null}
-          </ComposerSuggestionDropdown>
         </div>
       </div>
     </div>
