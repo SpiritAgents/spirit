@@ -93,6 +93,9 @@ function ComposerControllerHarness({
       models: [],
     },
     skillsList: [{ id: "review", name: "review", enabled: true, description: "Review changes" }],
+    extensionSkills: [
+      { id: "ext:github-review", name: "github-review", description: "Check changes" },
+    ],
   } as unknown as DesktopSnapshot;
 
   const controller = useComposerController({
@@ -189,6 +192,8 @@ test("Add Context opens Actions with separate command and skill groups and retur
   within(commands).getByRole("option", { name: /Compact/ });
   within(commands).getByRole("option", { name: /^Export Session/ });
   within(skills).getByRole("option", { name: /^Review/ });
+  fireEvent.click(within(skills).getByRole("option", { name: /^GitHub Review/ }));
+  await within(editor).findByText("GitHub Review");
 });
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {
@@ -227,7 +232,7 @@ test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain
   });
 
   expect(plainTab.defaultPrevented).toBe(true);
-  expect(textbox.textContent).toContain("/compact");
+  expect(textbox.textContent).toContain("Compact");
 });
 
 test("Shift+Tab is not swallowed while @ file suggestions are open, whereas plain Tab still applies", async () => {

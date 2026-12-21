@@ -68,7 +68,7 @@ import {
   resolveWorkspaceFileChipPresentation,
   WORKSPACE_FILE_CHIP_ICON_CLASS,
 } from "@spiritagent/ui/composer";
-import { SKILL_CHIP_CLASS } from "@spiritagent/ui/composer";
+import { SkillChip } from "@spiritagent/ui/composer";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import {
   WORKSPACE_FILE_ICON_CHIP_CLASS,
@@ -164,20 +164,6 @@ function SessionReferenceCard({ path, title }: { path: string; title: string }) 
         strokeWidth={1.75}
       />
       <ChipLabel>{label}</ChipLabel>
-    </NavigableChipShell>
-  );
-}
-
-function SkillCard({ alias }: { alias: string }) {
-  return (
-    <NavigableChipShell
-      target={{ kind: "skill", alias }}
-      title={alias}
-      className={SKILL_CHIP_CLASS}
-      aria-label={alias}
-      trailingSpacer={false}
-    >
-      <ChipLabel>{alias}</ChipLabel>
     </NavigableChipShell>
   );
 }
@@ -584,7 +570,7 @@ export function UserMessageBubble({
                 return <SessionReferenceCard key={i} path={part.path} title={part.title} />;
               }
               if (part.kind === "skill") {
-                return <SkillCard key={i} alias={part.alias} />;
+                return <SkillChip key={i} alias={part.alias} variant="message" />;
               }
               if (part.kind === "prDiff") {
                 return <PrDiffCard key={i} part={part} navigateMeta={meta} />;

@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 
 import { UserMessageBubble } from "@/components/user-message-bubble";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import { ComposerChipNavigateContext, skillContextText } from "@spiritagent/ui/composer";
 import { UiTestProviders } from "./ui-test-providers";
 
 function renderBubble(
@@ -14,19 +15,31 @@ function renderBubble(
   localFileAttachments?: ConversationMessageSnapshot["localFileAttachments"],
 ) {
   const onRewindStart = vi.fn();
+  const navigate = vi.fn();
   const view = render(
     <UiTestProviders>
-      <UserMessageBubble
-        message={{ id: 1, role: "user", content, pending: false, localFileAttachments }}
-        userBubbleClassName=""
-        canStartRewind
-        onRewindStart={onRewindStart}
-        readLocalImagePreviewDataUrl={async () => null}
-      />
+      <ComposerChipNavigateContext.Provider value={{ isNavigable: () => true, navigate }}>
+        <UserMessageBubble
+          message={{ id: 1, role: "user", content, pending: false, localFileAttachments }}
+          userBubbleClassName=""
+          canStartRewind
+          onRewindStart={onRewindStart}
+          readLocalImagePreviewDataUrl={async () => null}
+        />
+      </ComposerChipNavigateContext.Provider>
     </UiTestProviders>,
   );
-  return { ...view, onRewindStart };
+  return { ...view, onRewindStart, navigate };
 }
+
+test("a stored skill chip shows its title and navigates by its original slash alias", () => {
+  const alias = "/github-review";
+  const { getByRole, navigate } = renderBubble(skillContextText(alias));
+  const chip = getByRole("button", { name: "GitHub Review" });
+  expect(chip.textContent).toBe("GitHub Review");
+  fireEvent.click(chip);
+  expect(navigate).toHaveBeenCalledWith({ kind: "skill", alias });
+});
 
 test("a text selection suppresses click-to-rewind on messages with attachments", () => {
   const { getByRole, getByTitle, getByText, onRewindStart } = renderBubble("Inspect this log", [
