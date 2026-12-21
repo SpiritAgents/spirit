@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode, useCallback, useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
@@ -22,6 +22,15 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
 });
+
+async function waitForMcpAppInstance(container: HTMLElement, appKey = "tc-overlay-1") {
+  let wrapper: HTMLDivElement | null = null;
+  await waitFor(() => {
+    wrapper = container.querySelector<HTMLDivElement>(`[data-spirit-mcp-app-instance="${appKey}"]`);
+    expect(wrapper).not.toBeNull();
+  });
+  return wrapper!;
+}
 
 const mockRuntime = {
   hostKind: "web",
@@ -184,9 +193,7 @@ test("preserves inline tab order and iframe identity across collapse and PiP tra
     '[data-spirit-surface="mcp-app-park-layer"]',
   )!;
 
-  const wrapper = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapper = await waitForMcpAppInstance(container, "tc-overlay-1");
   const iframe = wrapper.querySelector("iframe")!;
   expect(slot.contains(wrapper)).toBe(true);
   expect(hostLayer.contains(wrapper)).toBe(false);
@@ -293,9 +300,7 @@ test("preserves iframe dimensions while its virtual row is unmounted", async () 
     },
   });
 
-  const wrapper = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapper = await waitForMcpAppInstance(container, "tc-overlay-1");
   const portal = wrapper.parentElement!;
   const iframe = wrapper.querySelector("iframe")!;
   expect(slot.contains(wrapper)).toBe(true);
@@ -336,9 +341,8 @@ test("applies iframe allow attribute from resource permissions before navigating
 
   const { container } = render(<Harness slotRect={visibleSlotRect} runtime={runtime} />);
 
-  const iframe = container.querySelector<HTMLIFrameElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"] iframe',
-  )!;
+  const wrapper = await waitForMcpAppInstance(container, "tc-overlay-1");
+  const iframe = wrapper.querySelector<HTMLIFrameElement>("iframe")!;
   expect(iframe).not.toBeNull();
   expect(iframe.getAttribute("src")).toBe("about:blank");
 
@@ -386,12 +390,8 @@ test("fullscreen mounts pure iframe inside right-panel tabs, allows multiple ins
     <Harness slotRect={visibleSlotRect} tools={[sampleTool, secondSameResourceTool]} />,
   );
 
-  const wrapper1 = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
-  const wrapper2 = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-2"]',
-  )!;
+  const wrapper1 = await waitForMcpAppInstance(container, "tc-overlay-1");
+  const wrapper2 = await waitForMcpAppInstance(container, "tc-overlay-2");
   const iframe1 = wrapper1.querySelector("iframe")!;
   const iframe2 = wrapper2.querySelector("iframe")!;
 
@@ -567,9 +567,7 @@ test("global PiP survives session switches, new thread, and non-conversation sur
   const hostLayer = container.querySelector<HTMLDivElement>(
     '[data-spirit-surface="mcp-app-host-layer"]',
   )!;
-  const wrapperA = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapperA = await waitForMcpAppInstance(container, "tc-overlay-1");
   const iframeA = wrapperA.querySelector("iframe")!;
 
   const pipBtnA = container.querySelector<HTMLButtonElement>(
@@ -594,9 +592,7 @@ test("global PiP survives session switches, new thread, and non-conversation sur
   expect(hostLayer.contains(wrapperA)).toBe(true);
   expect(wrapperA.querySelector("iframe")).toBe(iframeA);
 
-  const wrapperB = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-2"]',
-  )!;
+  const wrapperB = await waitForMcpAppInstance(container, "tc-overlay-2");
   const iframeB = wrapperB.querySelector("iframe")!;
   const pipBtnB = container.querySelector<HTMLButtonElement>(
     '[data-spirit-mcp-app-card="tc-overlay-2"] button[aria-label*="Picture"], [data-spirit-mcp-app-card="tc-overlay-2"] button[aria-label*="PiP"]',
@@ -682,9 +678,7 @@ test("PiP header drags with default cursor and 8-edge handles resize with blocke
     fireEvent.click(pipBtn);
   });
 
-  const wrapper = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapper = await waitForMcpAppInstance(container, "tc-overlay-1");
   const header = wrapper.querySelector<HTMLDivElement>('[data-spirit-mcp-app-header="pip"]')!;
 
   for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
@@ -804,9 +798,7 @@ test("remounting host preserves open fullscreen tab, re-attaches iframe into tab
   const tabHostAfterRemount = container.querySelector<HTMLDivElement>(
     '[data-spirit-mcp-app-tab-host="tc-overlay-1"]',
   )!;
-  const wrapperAfterRemount = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapperAfterRemount = await waitForMcpAppInstance(container, "tc-overlay-1");
   expect(tabHostAfterRemount).not.toBeNull();
   expect(tabHostAfterRemount.contains(wrapperAfterRemount)).toBe(true);
   expect(
@@ -886,9 +878,8 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
     await Promise.resolve();
   });
 
-  const iframe = container.querySelector<HTMLIFrameElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"] iframe',
-  )!;
+  const wrapperStrict = await waitForMcpAppInstance(container, "tc-overlay-1");
+  const iframe = wrapperStrict.querySelector<HTMLIFrameElement>("iframe")!;
   expect(iframe.contentWindow).not.toBeNull();
 
   await act(async () => {
@@ -992,9 +983,7 @@ test("inline ui/request-display-mode allows focused iframe userActivation and bl
     await Promise.resolve();
   });
 
-  const wrapper = container.querySelector<HTMLDivElement>(
-    '[data-spirit-mcp-app-instance="tc-overlay-1"]',
-  )!;
+  const wrapper = await waitForMcpAppInstance(container, "tc-overlay-1");
   const iframe = wrapper.querySelector<HTMLIFrameElement>("iframe")!;
   expect(wrapper.getAttribute("data-spirit-mcp-app-mode")).toBe("inline");
 

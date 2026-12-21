@@ -234,7 +234,7 @@ beforeEach(() => {
 });
 
 describe("ConversationView state and render stability", () => {
-  test("cancels pending drop-overlay microtask when drop overlay deactivates before microtask runs", () => {
+  test("cancels pending drop-overlay microtask when drop overlay deactivates before microtask runs", async () => {
     const propsOn = buildProps({ paneDropOverlayActive: true });
     const propsOff = buildProps({ paneDropOverlayActive: false });
     const queuedCallbacks: VoidFunction[] = [];
@@ -277,6 +277,9 @@ describe("ConversationView state and render stability", () => {
       queueMicrotaskSpy.mockRestore();
       querySelectorSpy.mockRestore();
     }
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
   test("memoizes MessageQuoteActionsProvider value and keeps McpAppPaneProvider callbacks stable across composerDock wrapper churn", () => {
@@ -358,5 +361,25 @@ describe("ConversationView state and render stability", () => {
     for (const entry of sessionBEntries) {
       expect(entry.request).toBeNull();
     }
+  });
+
+  test("keeps Tool Card Preview Demo visible even when ConversationList is not mounted", () => {
+    const props = {
+      ...buildProps({ sessionId: "session-demo" }),
+      isEmptySession: false,
+      toolCardPreviewDemoActive: true,
+    };
+    const { container } = render(
+      <TooltipProvider>
+        <UiTestProviders>
+          <ConversationView {...props} />
+        </UiTestProviders>
+      </TooltipProvider>,
+    );
+
+    const scrollBody = container.querySelector<HTMLDivElement>(
+      '[data-spirit-surface="conversation-scroll-body"]',
+    )!;
+    expect(scrollBody.style.visibility).not.toBe("hidden");
   });
 });

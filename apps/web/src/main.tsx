@@ -37,8 +37,6 @@ import {
 import { applyAppearanceToDocument, getStoredAppearance } from "./lib/appearance";
 import { installDocumentDropNavigationGuard } from "./lib/prevent-document-drop-navigation";
 import { getUiLayoutPortalContainer } from "./lib/ui-layout-scale";
-import "katex/dist/katex.min.css";
-import "streamdown/styles.css";
 import "./styles.css";
 
 // Apply stored appearance preferences before first paint, so portaled overlays match the root styles

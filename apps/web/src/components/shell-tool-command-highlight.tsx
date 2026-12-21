@@ -1,18 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BundledLanguage, TokensResult } from "shiki";
+import type { CodeHighlighterPlugin } from "streamdown";
 
 import {
   plainHighlightResult,
   renderHighlightedCodeLines,
   trimTrailingNewlines,
 } from "@spiritagent/ui/rendering/spirit-message-code-highlight";
-import { spiritShikiCodePlugin } from "@spiritagent/ui/rendering/spirit-shiki-code-plugin";
 import { SPIRIT_SHIKI_PLUS_THEMES } from "@spiritagent/ui/rendering/spirit-shiki-themes";
 import { cn } from "@spiritagent/ui/cn";
 
 const SHIKI_HIGHLIGHT_THEMES = [...SPIRIT_SHIKI_PLUS_THEMES] as ["light-plus", "dark-plus"];
 const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
 const highlightedTokensCache = new Map<string, TokensResult>();
+
+let resolvedShikiPlugin: CodeHighlighterPlugin | null = null;
+let shikiPluginPromise: Promise<CodeHighlighterPlugin> | null = null;
+
+function loadSpiritShikiCodePlugin(): Promise<CodeHighlighterPlugin> {
+  if (resolvedShikiPlugin) {
+    return Promise.resolve(resolvedShikiPlugin);
+  }
+  shikiPluginPromise ??= import("@spiritagent/ui/rendering/spirit-shiki-code-plugin")
+    .then((mod) => {
+      resolvedShikiPlugin = mod.spiritShikiCodePlugin;
+      return mod.spiritShikiCodePlugin;
+    })
+    .catch((error: unknown) => {
+      shikiPluginPromise = null;
+      throw error;
+    });
+  return shikiPluginPromise;
+}
 
 function setCachedHighlight(key: string, result: TokensResult): void {
   highlightedTokensCache.delete(key);
@@ -33,10 +52,9 @@ function useShikiToolCodeHighlight(code: string, language: BundledLanguage): Tok
   const [highlighted, setHighlighted] = useState<{ key: string; result: TokensResult } | null>(
     null,
   );
-  const supportsLanguage = spiritShikiCodePlugin.supportsLanguage(language);
 
   useEffect(() => {
-    if (!supportsLanguage || cachedResult) {
+    if (cachedResult) {
       return;
     }
 
@@ -49,20 +67,35 @@ function useShikiToolCodeHighlight(code: string, language: BundledLanguage): Tok
       }
     };
 
-    const syncResult = spiritShikiCodePlugin.highlight(
-      { code: normalizedCode, language, themes: SHIKI_HIGHLIGHT_THEMES },
-      (highlightedResult) => {
-        commit(highlightedResult as TokensResult);
-      },
-    );
-    if (syncResult) {
-      commit(syncResult as TokensResult);
+    const runWithPlugin = (plugin: CodeHighlighterPlugin) => {
+      if (cancelled || !plugin.supportsLanguage(language)) {
+        return;
+      }
+      const syncResult = plugin.highlight(
+        { code: normalizedCode, language, themes: SHIKI_HIGHLIGHT_THEMES },
+        (highlightedResult) => {
+          commit(highlightedResult as TokensResult);
+        },
+      );
+      if (syncResult) {
+        commit(syncResult as TokensResult);
+      }
+    };
+
+    if (resolvedShikiPlugin) {
+      runWithPlugin(resolvedShikiPlugin);
+    } else {
+      void loadSpiritShikiCodePlugin()
+        .then(runWithPlugin)
+        .catch((error: unknown) => {
+          console.error("[Spirit Shiki] Failed to load code highlighter plugin:", error);
+        });
     }
 
     return () => {
       cancelled = true;
     };
-  }, [cachedResult, normalizedCode, requestKey, supportsLanguage, language]);
+  }, [cachedResult, normalizedCode, requestKey, language]);
 
   if (cachedResult) {
     return cachedResult;
