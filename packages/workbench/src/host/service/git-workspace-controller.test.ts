@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it, vi } from "vitest";
+
+import type { WorkspaceGitSnapshotRead } from "@spiritagent/workspace/git";
+
+const gitMocks = vi.hoisted(() => ({
+  readWorkspaceGitSnapshot: vi.fn<(workspaceRoot: string) => Promise<WorkspaceGitSnapshotRead>>(),
+  readPrimaryRepoRoot: vi.fn<(workspaceRoot: string) => Promise<string>>(),
+  createWorkspaceGitWorktree: vi.fn(),
+}));
+
+vi.mock("@spiritagent/workspace/git", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spiritagent/workspace/git")>();
+  return {
+    ...actual,
+    readWorkspaceGitSnapshot: gitMocks.readWorkspaceGitSnapshot,
+    readPrimaryRepoRoot: gitMocks.readPrimaryRepoRoot,
+    createWorkspaceGitWorktree: gitMocks.createWorkspaceGitWorktree,
+  };
+});
+
+import { GitWorkspaceController } from "./git-workspace-controller.js";
+import type { HostState, WorkbenchServiceContext } from "./service-context.js";
+
+function makeSnapshot(branch: string, hasChanges = false): WorkspaceGitSnapshotRead {
+  return {
+    isRepository: true,
+    branch,
+    hasChanges,
+    branches: [branch],
+    aheadCount: 0,
+    behindCount: 0,
+    needsPush: false,
+    workLocation: "local",
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createController(workspaceRoot = "/ws/project") {
+  const state = {
+    workspaceRoot,
+    workspaceBinding: "project" as const,
+    availableWorkspaces: [{ path: workspaceRoot, label: "project" }],
+    git: { ...makeSnapshot("main"), revision: 1 },
+  } as unknown as HostState;
+
+  const ctx = {
+    state: () => state,
+    requireState: () => state,
+    activeBundle: () => ({ id: "sess-1", workLocation: "local" as const }),
+    sessionRegistry: { getActive: () => undefined, get: () => undefined, all: () => [] },
+    sessions: {
+      visiblePaneSessionIds: () => ["sess-1"],
+      clearPaneSessionSliceCache: () => {},
+      ensureVisiblePaneScopedGit: async () => {},
+    },
+    runtime: {
+      emitLiveSnapshotUpdate: () => {},
+      notifySessionListUpdated: () => {},
+      refreshHostMetadata: async () => {},
+      refreshLspSnapshot: async () => {},
+    },
+    tasks: {
+      syncTasksWatcher: () => {},
+      evaluateWorkspaceTasksTrust: async () => {},
+    },
+    extensions: {
+      notifyWorkspaceStartup: () => {},
+    },
+    runSerialized: async <T>(work: () => Promise<T>) => work(),
+  } as unknown as WorkbenchServiceContext;
+
+  return { controller: new GitWorkspaceController(ctx), state };
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("GitWorkspaceController git snapshot coalescing", () => {
+  it("coalesces concurrent in-flight readWorkspaceGitSnapshot calls for the same workspace", async () => {
+    const first = deferred<WorkspaceGitSnapshotRead>();
+    gitMocks.readWorkspaceGitSnapshot.mockImplementationOnce(() => first.promise);
+
+    const { controller, state } = createController("/ws/project");
+    try {
+      const p1 = controller.refreshGitState();
+      const p2 = controller.refreshGitState();
+      const p3 = controller.refreshGitState();
+
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 1);
+
+      first.resolve(makeSnapshot("feat/coalesced", true));
+      await Promise.all([p1, p2, p3]);
+
+      assert.equal(state.git.branch, "feat/coalesced");
+      assert.equal(state.git.hasChanges, true);
+
+      // Once settled, a subsequent call starts a fresh read rather than reusing stale data.
+      gitMocks.readWorkspaceGitSnapshot.mockResolvedValueOnce(makeSnapshot("feat/next", false));
+      await controller.refreshGitState();
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 2);
+      assert.equal(state.git.branch, "feat/next");
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("bypasses stale in-flight snapshot when forceFresh is requested after a git mutation", async () => {
+    const stale = deferred<WorkspaceGitSnapshotRead>();
+    const fresh = deferred<WorkspaceGitSnapshotRead>();
+    gitMocks.readWorkspaceGitSnapshot
+      .mockImplementationOnce(() => stale.promise)
+      .mockImplementationOnce(() => fresh.promise);
+
+    const { controller, state } = createController("/ws/project");
+    try {
+      const pStale = controller.refreshGitState();
+      const pFresh = controller.refreshGitState({ forceFresh: true });
+      const pJoinedFresh = controller.refreshGitState();
+
+      // forceFresh starts a second read; subsequent concurrent callers join the fresh one.
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 2);
+
+      stale.resolve(makeSnapshot("old-branch", true));
+      await pStale;
+      fresh.resolve(makeSnapshot("new-branch", false));
+      await Promise.all([pFresh, pJoinedFresh]);
+
+      assert.equal(state.git.branch, "new-branch");
+      assert.equal(state.git.hasChanges, false);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("invalidates in-flight snapshot on recorded file change and runs a fresh follow-up read", async () => {
+    const preEdit = deferred<WorkspaceGitSnapshotRead>();
+    const postEdit = deferred<WorkspaceGitSnapshotRead>();
+    gitMocks.readWorkspaceGitSnapshot
+      .mockImplementationOnce(() => preEdit.promise)
+      .mockImplementationOnce(() => postEdit.promise);
+
+    const { controller, state } = createController("/ws/project");
+    try {
+      const firstRun = controller.runCoalescedGitRefresh();
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 1);
+
+      controller.applyRecordedWorkspaceFileChange({
+        resolvedPath: "/ws/project/src/index.ts",
+        kind: "edit",
+      } as never);
+
+      preEdit.resolve(makeSnapshot("main", false));
+      // Allow the queued second pass to start
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 2);
+
+      postEdit.resolve(makeSnapshot("main", true));
+      await firstRun;
+
+      assert.equal(state.git.hasChanges, true);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("clears in-flight entry on rejection so subsequent reads recover", async () => {
+    gitMocks.readWorkspaceGitSnapshot
+      .mockRejectedValueOnce(new Error("git busy"))
+      .mockResolvedValueOnce(makeSnapshot("recovered", false));
+
+    const { controller, state } = createController("/ws/project");
+    try {
+      await assert.rejects(() => controller.refreshGitState(), /git busy/);
+      await controller.refreshGitState();
+      assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 2);
+      assert.equal(state.git.branch, "recovered");
+    } finally {
+      controller.shutdown();
+    }
+  });
+});
