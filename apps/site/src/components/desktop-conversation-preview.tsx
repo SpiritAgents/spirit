@@ -27,6 +27,7 @@ import type {
   ModelPickerModelProfile,
   ModelRef,
 } from "@spiritagent/ui/model-picker";
+import { usePreviewComposerSuggestions } from "@/components/use-preview-composer-suggestions";
 import { UiPreviewProviders } from "@/components/ui-preview-providers";
 import { useTranslation } from "@/lib/desktop-preview-i18n";
 import {
@@ -202,6 +203,9 @@ const MANUAL_ASSISTANT_RESPONSE_DELAY_MS = 220;
 const PREVIEW_BRANCHES = ["main", "feat/code-mode", "fix/oauth-refresh"] as const;
 
 export function DesktopConversationPreview({
+  fileTree,
+  sessions,
+  activeSessionPath,
   workspaceRoot,
   workspaceBinding = "project",
   currentBranch = "main",
@@ -1034,6 +1038,14 @@ export function DesktopConversationPreview({
     [stopDemo],
   );
 
+  const suggestions = usePreviewComposerSuggestions({
+    inputRef: composerRichInputRef,
+    segments: composerSegments,
+    text: composer,
+    fileTree: workspaceBinding === "project" ? fileTree : undefined,
+    sessions,
+    activeSessionPath,
+  });
   const isEmptySession = displayedMessages.length === 0;
   const activeWorkspaceLabel = useMemo(() => {
     if (workspaceBinding === "none") {
@@ -1169,6 +1181,7 @@ export function DesktopConversationPreview({
           <div className="grid gap-1.5">
             <UiPreviewProviders>
               <ComposerSurface
+                {...suggestions}
                 richInputRef={composerRichInputRef}
                 segments={composerSegments}
                 localFileAttachments={[]}
@@ -1195,7 +1208,8 @@ export function DesktopConversationPreview({
           </div>
 
           {isEmptySession ? (
-            <div className="flex flex-wrap items-center gap-1 px-1">
+            // Keep dark-mode plus-lighter blending local so Chromium can blur this row behind suggestions.
+            <div className="isolate flex flex-wrap items-center gap-1 px-1">
               <EmptyStateWorkspaceSelector
                 currentWorkspaceRoot={workspaceRoot}
                 workspaceBinding={workspaceBinding}

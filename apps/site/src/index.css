@@ -3,6 +3,7 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 @import "@spiritagent/ui/theme.css";
+@import "@spiritagent/ui/rendering/dock-clip.css";
 @import "@spiritagent/ui/chrome/darwin-top-chrome.css";
 @source "../../../packages/ui/src";
 

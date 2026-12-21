@@ -53,7 +53,7 @@ function createTestVitePlugin(): Plugin {
   return {
     name: "site-use-effect-regression-mocks",
     enforce: "pre",
-    resolveId(source) {
+    resolveId(source, importer) {
       if (source.endsWith(".css")) {
         return virtualCssId;
       }
@@ -69,7 +69,7 @@ function createTestVitePlugin(): Plugin {
       if (source === "next/dynamic" || source.endsWith("/next/dynamic.js")) {
         return virtualNextDynamicId;
       }
-      if (source === "@spiritagent/ui/composer") {
+      if (source === "@spiritagent/ui/composer" && !importer?.endsWith("/use-preview-composer-suggestions.ts")) {
         return virtualComposerId;
       }
       if (
