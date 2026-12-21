@@ -1,3 +1,7 @@
+/** The capture keeps separators in split text so Markdown can render them verbatim. */
+export const CJK_TEXT_DELIMITER =
+  /([，。；：、・！？…“”‘’＂＇（）【】《》〈〉「」『』〔〕〖〗〘〙〚〛［］｛｝])/u;
+
 /**
  * Unspaced CJK scripts (Han, Hiragana, Katakana) where Latin/digit/path runs take typographic
  * spacing. Korean Hangul uses explicit word spaces and attaches particles/counters directly

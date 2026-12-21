@@ -1,8 +1,8 @@
 import type { Link, Root, Text } from "mdast";
 import type { Node, Parent } from "unist";
 
-const CJK_AUTOLINK_DELIMITER =
-  /([，。；：、・！？…“”‘’＂＇（）【】《》〈〉「」『』〔〕〖〗〘〙〚〛［］｛｝])/u;
+import { CJK_TEXT_DELIMITER } from "../cjk.js";
+
 const BARE_URL_PREFIX = /^(?:(https?:\/\/)|(www\.))/i;
 const TRAILING_ASCII_PUNCTUATION = /[!"&'),.:;<>?\]}]+$/;
 
@@ -87,9 +87,9 @@ function appendBareUrl(nodes: Array<Link | Text>, value: string): boolean {
 
 function splitBareAutolink(link: Link): Array<Link | Text> | null {
   const raw = (link.children[0] as Text).value;
-  if (!CJK_AUTOLINK_DELIMITER.test(raw)) return null;
+  if (!CJK_TEXT_DELIMITER.test(raw)) return null;
 
-  const pieces = raw.split(CJK_AUTOLINK_DELIMITER);
+  const pieces = raw.split(CJK_TEXT_DELIMITER);
   const nodes: Array<Link | Text> = [];
   if (!appendBareUrl(nodes, pieces.shift() ?? "")) return null;
 
