@@ -106,7 +106,6 @@ export function useComposerController({
     getLiveComposerSegments: draft.getLiveComposerSegments,
     resetComposerAfterSend: draft.resetComposerAfterSend,
     applyForkSlash: suggestions.applyForkSlash,
-    handleComposerSuggestionKeyDown: suggestions.handleComposerSuggestionKeyDown,
   });
 
   const composerConfig = snapshot?.config;
@@ -191,14 +190,7 @@ export function useComposerController({
     composerCursorCodeUnits: suggestions.composerCursorCodeUnits,
     setComposerCursorCodeUnits: suggestions.setComposerCursorCodeUnits,
     suggestionMenu: suggestions.suggestionMenu,
-    slashSelectedIndex: suggestions.slashSelectedIndex,
     setSlashSelectedIndex: suggestions.setSlashSelectedIndex,
-    fileReferenceSuggestions: suggestions.fileReferenceSuggestions,
-    fileReferenceSelectedIndex: suggestions.fileReferenceSelectedIndex,
-    setFileReferenceSelectedIndex: suggestions.setFileReferenceSelectedIndex,
-    fileReferenceMenuView: suggestions.fileReferenceMenuView,
-    atReferenceMenuItems: suggestions.atReferenceMenuItems,
-    activeFileReferenceQuery: suggestions.activeFileReferenceQuery,
     filePickerOpen,
     setFilePickerOpen,
     actionPickerOpen,
@@ -207,17 +199,10 @@ export function useComposerController({
     branchCheckoutBlockedByChanges: send.branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange: send.handleBranchCheckoutDialogOpenChange,
     composerRichInputRef,
-    slashQuery: suggestions.slashQuery,
-    slashSuggestions: suggestions.slashSuggestions,
-    applySlashSuggestionItem: suggestions.applySlashSuggestionItem,
     prefillSkillChip: suggestions.prefillSkillChip,
     runActionPaletteItem: suggestions.runActionPaletteItem,
     isActionPaletteItemDisabled: suggestions.isActionPaletteItemDisabled,
     filterActionPaletteItem: suggestions.filterActionPaletteItem,
-    applyFileReferenceSuggestion: suggestions.applyFileReferenceSuggestion,
-    applySessionReferenceSuggestion: suggestions.applySessionReferenceSuggestion,
-    openAtReferenceSessions: suggestions.openAtReferenceSessions,
-    backAtReferenceMenu: suggestions.backAtReferenceMenu,
     insertComposerText: suggestions.insertComposerText,
     insertMentionTrigger: suggestions.insertMentionTrigger,
     insertCommandTriggerFromPalette: suggestions.insertCommandTriggerFromPalette,
@@ -236,7 +221,6 @@ export function useComposerController({
     submitComposerMessage: send.submitComposerMessage,
     confirmBranchCheckoutAndSend: send.confirmBranchCheckoutAndSend,
     discardBranchChangesAndCheckoutSend: send.discardBranchChangesAndCheckoutSend,
-    handleComposerSuggestionKeyDown: suggestions.handleComposerSuggestionKeyDown,
     handleComposerKeyDown: send.handleComposerKeyDown,
     handlePaneKeyDown: send.handlePaneKeyDown,
     workspaceFileIndex: suggestions.workspaceFileIndex,
@@ -249,8 +233,6 @@ export function useComposerController({
     commitBusy,
     gitChipBusy,
     focusComposer,
-    dismissFileReferenceSuggestions: suggestions.dismissFileReferenceSuggestions,
-    dismissSlashSuggestions: suggestions.dismissSlashSuggestions,
     paneQuestionControls:
       draft.isPaneIsolated && pendingQuestions
         ? {

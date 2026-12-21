@@ -27,7 +27,6 @@ export interface UseComposerSendOptions {
   getLiveComposerSegments: () => RichSegment[];
   resetComposerAfterSend: () => void;
   applyForkSlash: () => void;
-  handleComposerSuggestionKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
 }
 
 export function useComposerSend({
@@ -41,7 +40,6 @@ export function useComposerSend({
   getLiveComposerSegments,
   resetComposerAfterSend,
   applyForkSlash,
-  handleComposerSuggestionKeyDown,
 }: UseComposerSendOptions) {
   const [branchCheckoutDialogOpen, setBranchCheckoutDialogOpen] = useState(false);
   const [branchCheckoutBlockedByChanges, setBranchCheckoutBlockedByChanges] = useState(false);
@@ -196,7 +194,6 @@ export function useComposerSend({
 
   const handleComposerKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-      handleComposerSuggestionKeyDown(event);
       if (event.defaultPrevented) {
         return;
       }
@@ -220,7 +217,6 @@ export function useComposerSend({
     [
       composerLocalFileAttachments,
       getLiveComposerSegments,
-      handleComposerSuggestionKeyDown,
       pendingApproval,
       runtime,
       submitApprovalAllowShortcut,

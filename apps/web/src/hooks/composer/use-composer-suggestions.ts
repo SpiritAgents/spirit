@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type Dispatch,
-  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   type SetStateAction,
 } from "react";
@@ -16,7 +15,6 @@ import {
 } from "@spiritagent/api/workspace-file-reference-query";
 import {
   buildSkillSlashSuggestions,
-  handleSuggestionKeyDown,
   buildAtReferenceMenuItems,
   currentWorkspaceFileReferenceQueryFromSegments,
   type AtReferenceMenuItem,
@@ -755,43 +753,20 @@ export function useComposerSuggestions({
     slashSuggestions,
   ]);
 
-  const handleComposerSuggestionKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLTextAreaElement>) =>
-      handleSuggestionKeyDown(event, suggestionMenu),
-    [suggestionMenu],
-  );
-
   return {
     suggestionMenu,
     composerCursorCodeUnits,
     setComposerCursorCodeUnits,
-    slashSelectedIndex,
     setSlashSelectedIndex,
-    fileReferenceSuggestions,
-    fileReferenceSelectedIndex,
-    setFileReferenceSelectedIndex,
-    fileReferenceMenuView,
-    atReferenceMenuItems,
-    activeFileReferenceQuery,
-    slashQuery,
-    slashSuggestions,
     applyForkSlash,
-    applySlashSuggestionItem,
     prefillSkillChip,
     runActionPaletteItem,
     isActionPaletteItemDisabled,
     filterActionPaletteItem,
-    applyFileReferenceSuggestion,
-    applySessionReferenceSuggestion,
-    openAtReferenceSessions,
-    backAtReferenceMenu,
     insertComposerText,
     insertMentionTrigger,
     insertCommandTriggerFromPalette,
-    handleComposerSuggestionKeyDown,
     workspaceFileIndex,
     recentFilePool,
-    dismissFileReferenceSuggestions,
-    dismissSlashSuggestions,
   };
 }

@@ -62,7 +62,6 @@ function SendHarness({
     getLiveComposerSegments: () => segments,
     resetComposerAfterSend: () => {},
     applyForkSlash: () => {},
-    handleComposerSuggestionKeyDown: () => {},
   });
 
   return (
