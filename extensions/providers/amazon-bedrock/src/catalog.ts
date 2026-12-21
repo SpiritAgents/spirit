@@ -18,6 +18,7 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
+import type { BedrockAwsCredentialProvider } from "./auth-cache.js";
 import type { BedrockAuthMode } from "./endpoints.js";
 
 function isDeprecatedBedrockModel(summary: FoundationModelSummary): boolean {
@@ -88,6 +89,7 @@ export interface ListBedrockCatalogOptions {
   secretAccessKey?: string;
   sessionToken?: string;
   awsProfile?: string;
+  credentialProvider?: BedrockAwsCredentialProvider;
   signal: AbortSignal;
 }
 
@@ -105,10 +107,13 @@ export async function listBedrockFoundationModels(
 
   let credentials:
     | { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
+    | BedrockAwsCredentialProvider
     | ReturnType<typeof fromIni>;
 
   if (options.authMode === "profile") {
-    credentials = fromIni(options.awsProfile ? { profile: options.awsProfile } : {});
+    credentials =
+      options.credentialProvider ??
+      fromIni(options.awsProfile ? { profile: options.awsProfile } : {});
   } else {
     const accessKeyId = options.accessKeyId?.trim();
     const secretAccessKey = options.secretAccessKey?.trim();

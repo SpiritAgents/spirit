@@ -182,8 +182,20 @@ interface ProviderContribution {
   configSchema?: { properties?: Record<string, unknown> };
 }
 
-export function resolveEvalProvider(repoRoot: string, providerId: string) {
-  const manifests = globSync("extensions/providers/*/spirit-extension.json", { cwd: repoRoot });
+export interface ResolvedEvalProvider {
+  extensionId: string;
+  apiKeyEnv: string | undefined;
+  configProperties: Record<string, unknown> | undefined;
+}
+
+const MAX_CACHED_PROVIDER_MANIFEST_ROOTS = 32;
+const providerManifestIndexCache = new Map<string, Map<string, ResolvedEvalProvider>>();
+
+function buildProviderManifestIndex(repoRoot: string): Map<string, ResolvedEvalProvider> {
+  const index = new Map<string, ResolvedEvalProvider>();
+  const manifests = globSync("extensions/providers/*/spirit-extension.json", {
+    cwd: repoRoot,
+  }).sort();
   for (const file of manifests) {
     let extension: {
       sourceId: string;
@@ -197,18 +209,44 @@ export function resolveEvalProvider(repoRoot: string, providerId: string) {
     }
     const providers = extension?.manifest?.contributes?.providers;
     if (!Array.isArray(providers) || extension.sourceId !== "built-in" || !extension.name) continue;
-    const provider = providers.find((item) => item.id === providerId);
-    if (!provider) continue;
-
-    const slots = provider.credentialSlots;
-    const slot = slots?.find((item) => item.key === "apiKey") ?? slots?.[0];
-    return {
-      extensionId: `${extension.sourceId}/${extension.name}`,
-      apiKeyEnv: typeof slot?.envHint === "string" ? slot.envHint.trim() || undefined : undefined,
-      configProperties: provider.configSchema?.properties,
-    };
+    for (const provider of providers) {
+      if (!provider?.id || index.has(provider.id)) continue;
+      const slots = provider.credentialSlots;
+      const slot = slots?.find((item) => item.key === "apiKey") ?? slots?.[0];
+      index.set(provider.id, {
+        extensionId: `${extension.sourceId}/${extension.name}`,
+        apiKeyEnv: typeof slot?.envHint === "string" ? slot.envHint.trim() || undefined : undefined,
+        configProperties: provider.configSchema?.properties,
+      });
+    }
   }
-  return undefined;
+  return index;
+}
+
+export function clearEvalProviderCache(): void {
+  providerManifestIndexCache.clear();
+}
+
+export function resolveEvalProvider(
+  repoRoot: string,
+  providerId: string,
+): ResolvedEvalProvider | undefined {
+  const normalizedRoot = path.resolve(repoRoot);
+  let index = providerManifestIndexCache.get(normalizedRoot);
+  if (index) {
+    providerManifestIndexCache.delete(normalizedRoot);
+    providerManifestIndexCache.set(normalizedRoot, index);
+  } else {
+    index = buildProviderManifestIndex(normalizedRoot);
+    providerManifestIndexCache.set(normalizedRoot, index);
+    while (providerManifestIndexCache.size > MAX_CACHED_PROVIDER_MANIFEST_ROOTS) {
+      const oldest = providerManifestIndexCache.keys().next().value;
+      if (oldest === undefined) break;
+      providerManifestIndexCache.delete(oldest);
+    }
+  }
+  const entry = index.get(providerId);
+  return entry ? { ...entry } : undefined;
 }
 
 export function resolveProviderApiKeyEnv(repoRoot: string, providerId: string): string | undefined {

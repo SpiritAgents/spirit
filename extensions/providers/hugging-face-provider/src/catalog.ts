@@ -290,34 +290,59 @@ export async function listHuggingFaceCatalog(options: {
   fetch: typeof globalThis.fetch;
   signal: AbortSignal;
 }): Promise<ModelProfile[]> {
-  const routerPayload = await fetchHuggingFaceRouterModelsPayload({
+  if (!options.hubBaseUrl) {
+    const routerPayload = await fetchHuggingFaceRouterModelsPayload({
+      baseUrl: options.baseUrl,
+      apiKey: options.apiKey,
+      fetch: options.fetch,
+      signal: options.signal,
+    });
+    return mergeHuggingFaceCatalogProfiles(parseHuggingFaceRouterCatalogPayload(routerPayload));
+  }
+
+  const hubAbortController = new AbortController();
+  const onOuterAbort = () => {
+    hubAbortController.abort(options.signal.reason);
+  };
+  if (options.signal.aborted) {
+    hubAbortController.abort(options.signal.reason);
+  } else {
+    options.signal.addEventListener("abort", onOuterAbort, { once: true });
+  }
+
+  const hubBaseUrl = options.hubBaseUrl;
+  const routerPromise = fetchHuggingFaceRouterModelsPayload({
     baseUrl: options.baseUrl,
     apiKey: options.apiKey,
     fetch: options.fetch,
     signal: options.signal,
-  });
-  const routerModels = parseHuggingFaceRouterCatalogPayload(routerPayload);
+  })
+    .then(parseHuggingFaceRouterCatalogPayload)
+    .catch((error) => {
+      // Cancel in-flight Hub pagination if the primary Router request fails.
+      hubAbortController.abort();
+      throw error;
+    });
 
-  if (!options.hubBaseUrl) {
-    return mergeHuggingFaceCatalogProfiles(routerModels);
-  }
-
-  const hubLists = await Promise.all(
-    HUGGING_FACE_HUB_MEDIA_PIPELINE_TAGS.map((pipelineTag) =>
-      listHubMediaModelsForPipelineTag({
-        hubBaseUrl: options.hubBaseUrl!,
-        pipelineTag,
-        apiKey: options.apiKey,
-        fetch: options.fetch,
-        signal: options.signal,
-      }).catch((error) => {
-        if (options.signal.aborted) {
-          throw error;
-        }
-        return [] as ModelProfile[];
-      }),
-    ),
+  const hubPromises = HUGGING_FACE_HUB_MEDIA_PIPELINE_TAGS.map((pipelineTag) =>
+    listHubMediaModelsForPipelineTag({
+      hubBaseUrl,
+      pipelineTag,
+      apiKey: options.apiKey,
+      fetch: options.fetch,
+      signal: hubAbortController.signal,
+    }).catch((error) => {
+      if (options.signal.aborted) {
+        throw error;
+      }
+      return [] as ModelProfile[];
+    }),
   );
 
-  return mergeHuggingFaceCatalogProfiles([...routerModels, ...hubLists.flat()]);
+  try {
+    const [routerModels, ...hubLists] = await Promise.all([routerPromise, ...hubPromises]);
+    return mergeHuggingFaceCatalogProfiles([...routerModels, ...hubLists.flat()]);
+  } finally {
+    options.signal.removeEventListener("abort", onOuterAbort);
+  }
 }

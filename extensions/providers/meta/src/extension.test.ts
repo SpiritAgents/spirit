@@ -6,7 +6,11 @@ import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/pr
 
 import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { activate, META_PROVIDER_ID } from "./extension.js";
-import { uploadMetaResponsesAsset } from "./file-upload.js";
+import {
+  META_UPLOAD_CACHE_MAX_ENTRIES,
+  rewriteMetaResponsesAssets,
+  uploadMetaResponsesAsset,
+} from "./file-upload.js";
 
 describe("meta provider extension", () => {
   const { startServer, createTestContext } = providerFixture("meta", "/v1", "meta-test-key");
@@ -211,5 +215,174 @@ describe("meta provider extension", () => {
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
+  });
+
+  it("uploads multi-message assets with bounded concurrency, preserves order, deduplicates, and bounds uploadCache via LRU", async () => {
+    const assetsMap: Record<string, { bytes: Uint8Array; mimeType: string; filename: string }> = {};
+    for (let i = 0; i < 8; i += 1) {
+      assetsMap[`doc-${i}`] = {
+        bytes: new Uint8Array([i + 1]),
+        mimeType: "application/pdf",
+        filename: `doc-${i}.pdf`,
+      };
+    }
+    const ctx = createTestContext({ baseUrl: "http://127.0.0.1:1/v1" }, {}, { assets: assetsMap });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let uploadCalls = 0;
+    const mockFetch: typeof globalThis.fetch = async (_input, init) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      uploadCalls += 1;
+      const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+      const match = /filename="doc-(\d+)\.pdf"/u.exec(bodyStr);
+      const idx = Number(match?.[1] ?? 0);
+      // Reverse delay so later uploads finish earlier, proving order preservation
+      await new Promise((r) => setTimeout(r, (8 - idx) * 4));
+      inFlight -= 1;
+      return new Response(JSON.stringify({ id: `file_${idx}` }), { status: 200 });
+    };
+
+    const messages = [
+      ...Array.from({ length: 8 }, (_, i) => ({
+        role: "user" as const,
+        content: [
+          {
+            type: "file" as const,
+            asset: { id: `doc-${i}`, mimeType: "application/pdf" },
+            mimeType: "application/pdf",
+          },
+        ],
+      })),
+      // Duplicate reference to doc-0 must not trigger a second upload
+      {
+        role: "user" as const,
+        content: [
+          {
+            type: "file" as const,
+            asset: { id: "doc-0", mimeType: "application/pdf" },
+            mimeType: "application/pdf",
+          },
+        ],
+      },
+    ];
+
+    const cache = new Map<string, string>();
+    const rewritten = await rewriteMetaResponsesAssets(messages, {
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "meta-key",
+      fetch: mockFetch,
+      assets: ctx.assets,
+      signal: new AbortController().signal,
+      cache,
+    });
+
+    assert.equal(uploadCalls, 8);
+    assert.ok(maxInFlight > 1 && maxInFlight <= 4, `expected 2..4 in-flight, got ${maxInFlight}`);
+    for (let i = 0; i < 8; i += 1) {
+      const part = rewritten[i]?.role === "user" ? rewritten[i]!.content[0] : undefined;
+      assert.deepEqual(part, {
+        type: "file",
+        url: `https://meta-file.spirit.invalid/file_${i}`,
+        mimeType: "application/pdf",
+      });
+    }
+    const dupPart = rewritten[8]?.role === "user" ? rewritten[8]!.content[0] : undefined;
+    assert.deepEqual(dupPart, {
+      type: "file",
+      url: "https://meta-file.spirit.invalid/file_0",
+      mimeType: "application/pdf",
+    });
+
+    // LRU eviction bounds uploadCache to META_UPLOAD_CACHE_MAX_ENTRIES while retaining recently touched entries
+    const lruCache = new Map<string, string>();
+    const totalEntries = META_UPLOAD_CACHE_MAX_ENTRIES + 20;
+    const lruAssets: Record<string, { bytes: Uint8Array; mimeType: string; filename: string }> = {};
+    for (let i = 0; i < totalEntries; i += 1) {
+      lruAssets[`a-${i}`] = {
+        bytes: new Uint8Array([1]),
+        mimeType: "application/pdf",
+        filename: `a-${i}.pdf`,
+      };
+    }
+    const lruCtx = createTestContext(
+      { baseUrl: "http://127.0.0.1:1/v1" },
+      {},
+      { assets: lruAssets },
+    );
+    const fastFetch: typeof globalThis.fetch = async (_input, init) => {
+      const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+      const m = /filename="a-(\d+)\.pdf"/u.exec(bodyStr);
+      return new Response(JSON.stringify({ id: `f_${m?.[1]}` }), { status: 200 });
+    };
+    const lruOpts = {
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "k",
+      fetch: fastFetch,
+      assets: lruCtx.assets,
+      signal: new AbortController().signal,
+      cache: lruCache,
+    };
+    for (let i = 0; i < META_UPLOAD_CACHE_MAX_ENTRIES; i += 1) {
+      await uploadMetaResponsesAsset({ id: `a-${i}` }, lruOpts);
+    }
+    // Touch a-0 so a-1 becomes the LRU victim
+    assert.equal(await uploadMetaResponsesAsset({ id: "a-0" }, lruOpts), "f_0");
+    await uploadMetaResponsesAsset({ id: `a-${META_UPLOAD_CACHE_MAX_ENTRIES}` }, lruOpts);
+    assert.equal(lruCache.size, META_UPLOAD_CACHE_MAX_ENTRIES);
+    assert.equal(lruCache.has("http://127.0.0.1:1/v1/files\0user_data\0a-0"), true);
+    assert.equal(lruCache.has("http://127.0.0.1:1/v1/files\0user_data\0a-1"), false);
+
+    // Sibling in-flight uploads are aborted immediately when one upload in the batch fails
+    let siblingAborted = false;
+    const abortTestFetch: typeof globalThis.fetch = async (_input, init) => {
+      const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+      if (bodyStr.includes('filename="doc-1.pdf"')) {
+        return new Response("unauthorized", { status: 401 });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const abortNow = () => {
+          siblingAborted = true;
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) {
+          abortNow();
+        } else {
+          init?.signal?.addEventListener("abort", abortNow, { once: true });
+        }
+      });
+    };
+    await assert.rejects(
+      () =>
+        rewriteMetaResponsesAssets(
+          [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "file",
+                  asset: { id: "doc-0", mimeType: "application/pdf" },
+                  mimeType: "application/pdf",
+                },
+                {
+                  type: "file",
+                  asset: { id: "doc-1", mimeType: "application/pdf" },
+                  mimeType: "application/pdf",
+                },
+              ],
+            },
+          ],
+          {
+            baseUrl: "http://127.0.0.1:1/v1",
+            apiKey: "meta-key",
+            fetch: abortTestFetch,
+            assets: ctx.assets,
+            signal: new AbortController().signal,
+          },
+        ),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "auth",
+    );
+    assert.equal(siblingAborted, true);
   });
 });

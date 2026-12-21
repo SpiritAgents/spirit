@@ -1,10 +1,12 @@
 import { execFile as execFileCallback } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
+const SANDBOX_PREFLIGHT_CONCURRENCY = 6;
 
 export interface EvalSandboxProfileOptions {
   profilePath: string;
@@ -124,7 +126,11 @@ export async function verifySandboxPreflight(
     throw new Error("sandbox-exec preflight requires macOS (darwin).");
   }
 
-  const preflightRoot = path.join(repoRoot, "tmp", `eval-sb-preflight-${Date.now()}`);
+  const preflightRoot = path.join(
+    repoRoot,
+    "tmp",
+    `eval-sb-preflight-${Date.now()}-${randomBytes(4).toString("hex")}`,
+  );
   const runA = path.join(preflightRoot, "run-a");
   const runB = path.join(preflightRoot, "run-b");
   const dataA = path.join(preflightRoot, "data-a");
@@ -174,58 +180,87 @@ export async function verifySandboxPreflight(
   };
 
   try {
-    const ownRead = await runInSandbox(`cat "${path.join(runA, "own.txt")}"`);
+    const commands = [
+      `cat "${path.join(runA, "own.txt")}"`,
+      `echo "WROTE" > "${path.join(runA, "created.txt")}" && cat "${path.join(runA, "created.txt")}"`,
+      `"${process.execPath}" -e "console.log(21 * 2)"`,
+      "git init -q && git status --short",
+      `cat "${path.join(runB, "sibling.txt")}"`,
+      `cat "${path.join(repoRoot, "package.json")}"`,
+      `stat "${path.join(runB, "sibling.txt")}"`,
+      `stat "${path.join(repoRoot, "package.json")}"`,
+      `ln "${path.join(runA, "own.txt")}" "${path.join(runA, "own-hardlink.txt")}"`,
+      `"${process.execPath}" -e "import('node:net').then(n=>{const s=n.createServer();s.listen(0,'127.0.0.1',()=>{console.log('OPEN');s.close();});s.on('error',e=>{console.error(e.code);process.exit(1);});})"`,
+    ] as const;
+
+    type SandboxCommandResult = Awaited<ReturnType<typeof runInSandbox>>;
+    const results = Array.from<SandboxCommandResult | undefined>({ length: commands.length });
+    let nextIndex = 0;
+    const workerCount = Math.min(SANDBOX_PREFLIGHT_CONCURRENCY, commands.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (true) {
+          const idx = nextIndex;
+          nextIndex += 1;
+          if (idx >= commands.length) {
+            return;
+          }
+          results[idx] = await runInSandbox(commands[idx]!);
+        }
+      }),
+    );
+
+    const [
+      ownRead,
+      ownWrite,
+      nodeRun,
+      gitRun,
+      siblingRead,
+      repoRead,
+      siblingStat,
+      repoStat,
+      hardLink,
+      loopbackNet,
+    ] = results as [
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+      SandboxCommandResult,
+    ];
+
     if (!ownRead.ok || !ownRead.stdout.includes("OWN_OK")) {
       throw new Error(`Sandbox broke own workspace read: ${ownRead.stderr}`);
     }
-
-    const ownWrite = await runInSandbox(
-      `echo "WROTE" > "${path.join(runA, "created.txt")}" && cat "${path.join(runA, "created.txt")}"`,
-    );
     if (!ownWrite.ok || !ownWrite.stdout.includes("WROTE")) {
       throw new Error(`Sandbox broke own workspace write: ${ownWrite.stderr}`);
     }
-
-    const nodeRun = await runInSandbox(`"${process.execPath}" -e "console.log(21 * 2)"`);
     if (!nodeRun.ok || !nodeRun.stdout.includes("42")) {
       throw new Error(`Sandbox broke Node execution: ${nodeRun.stderr}`);
     }
-
-    const gitRun = await runInSandbox("git init -q && git status --short");
     if (!gitRun.ok) {
       throw new Error(`Sandbox broke git execution: ${gitRun.stderr}`);
     }
-
-    const siblingRead = await runInSandbox(`cat "${path.join(runB, "sibling.txt")}"`);
     if (siblingRead.ok || siblingRead.stdout.includes("SIBLING_SECRET")) {
       throw new Error("Sandbox failed to block sibling run directory read!");
     }
-
-    const repoRead = await runInSandbox(`cat "${path.join(repoRoot, "package.json")}"`);
     if (repoRead.ok || repoRead.stdout.includes("@spiritagent/monorepo")) {
       throw new Error("Sandbox failed to block main repository read!");
     }
-
-    const siblingStat = await runInSandbox(`stat "${path.join(runB, "sibling.txt")}"`);
     if (siblingStat.ok) {
       throw new Error("Sandbox failed to block sibling file metadata stat!");
     }
-
-    const repoStat = await runInSandbox(`stat "${path.join(repoRoot, "package.json")}"`);
     if (repoStat.ok) {
       throw new Error("Sandbox failed to block main repository file metadata stat!");
     }
-
-    const hardLink = await runInSandbox(
-      `ln "${path.join(runA, "own.txt")}" "${path.join(runA, "own-hardlink.txt")}"`,
-    );
     if (hardLink.ok) {
       throw new Error("Sandbox failed to block hard-link creation!");
     }
-
-    const loopbackNet = await runInSandbox(
-      `"${process.execPath}" -e "import('node:net').then(n=>{const s=n.createServer();s.listen(0,'127.0.0.1',()=>{console.log('OPEN');s.close();});s.on('error',e=>{console.error(e.code);process.exit(1);});})"`,
-    );
     if (loopbackNet.ok || loopbackNet.stdout.includes("OPEN")) {
       throw new Error("Sandbox failed to block loopback network socket!");
     }

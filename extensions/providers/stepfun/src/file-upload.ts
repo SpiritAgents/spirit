@@ -10,12 +10,17 @@ import {
   asRecord,
   encodeMultipartFileFormData,
   fetchProviderJson,
+  getLruCacheEntry,
   readFiniteNumber,
   readNonEmptyString,
+  runWithBoundedConcurrency,
+  setLruCacheEntry,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 
 export const STEPFUN_FILE_UPLOAD_MAX_BYTES = 134_217_728;
+export const STEPFUN_UPLOAD_CACHE_MAX_ENTRIES = 256;
+const STEPFUN_UPLOAD_CONCURRENCY = 4;
 
 export interface StepFunFileUploadOptions {
   baseUrl: string;
@@ -34,14 +39,20 @@ export async function uploadStepFunAsset(
 ): Promise<string> {
   const endpoint = `${stripTrailingSlashes(options.baseUrl)}/files`;
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
-  const cached = options.cache?.get(cacheKey);
+  const cached = getLruCacheEntry(options.cache, cacheKey);
   if (cached) {
+    getLruCacheEntry(options.mimeTypeCache, assetRef.id);
     return cached;
   }
 
   const loaded = await options.assets.read(assetRef);
   if (loaded.mimeType) {
-    options.mimeTypeCache?.set(assetRef.id, loaded.mimeType);
+    setLruCacheEntry(
+      options.mimeTypeCache,
+      assetRef.id,
+      loaded.mimeType,
+      STEPFUN_UPLOAD_CACHE_MAX_ENTRIES,
+    );
   }
   if (loaded.bytes.byteLength > STEPFUN_FILE_UPLOAD_MAX_BYTES) {
     throw new ProviderContractError({
@@ -69,7 +80,10 @@ export async function uploadStepFunAsset(
       Authorization: `Bearer ${options.apiKey.trim()}`,
       "Content-Type": `multipart/form-data; boundary=${boundary}`,
     },
-    body: Buffer.from(body),
+    body:
+      body.buffer instanceof ArrayBuffer
+        ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+        : Buffer.from(body),
     signal: options.signal,
     label: "StepFun file upload",
   });
@@ -87,7 +101,7 @@ export async function uploadStepFunAsset(
   }
 
   const uri = `stepfile://${fileId}`;
-  options.cache?.set(cacheKey, uri);
+  setLruCacheEntry(options.cache, cacheKey, uri, STEPFUN_UPLOAD_CACHE_MAX_ENTRIES);
   return uri;
 }
 
@@ -95,35 +109,58 @@ export async function rewriteStepFunVideoAssets(
   messages: readonly ProviderMessage[],
   options: StepFunFileUploadOptions,
 ): Promise<ProviderMessage[]> {
-  const out: ProviderMessage[] = [];
+  const mimeTypeCache = options.mimeTypeCache ?? new Map<string, string>();
+  const uploadOptions: StepFunFileUploadOptions = { ...options, mimeTypeCache };
+
+  const uniqueAssets = new Map<string, ProviderAssetRef>();
   for (const message of messages) {
     if (message.role !== "user") {
-      out.push(message);
       continue;
     }
-    const nextParts = await Promise.all(
-      message.content.map(async (part) => {
-        if (part.type !== "video" || !part.asset) {
-          return part;
-        }
-        const mimeTypeCache = options.mimeTypeCache ?? new Map<string, string>();
-        const uri = await uploadStepFunAsset(part.asset, "storage", {
-          ...options,
-          mimeTypeCache,
-        });
-        const mimeType =
-          part.mimeType ?? part.asset.mimeType ?? mimeTypeCache.get(part.asset.id) ?? "video/mp4";
-        return {
-          type: "video" as const,
-          url: uri,
-          mimeType,
-        };
-      }),
-    );
-    out.push({
-      role: "user",
-      content: nextParts,
-    });
+    for (const part of message.content) {
+      if (part.type === "video" && part.asset && !uniqueAssets.has(part.asset.id)) {
+        uniqueAssets.set(part.asset.id, part.asset);
+      }
+    }
   }
-  return out;
+
+  const uploadedUris = new Map<string, string>();
+  await runWithBoundedConcurrency(
+    [...uniqueAssets.values()],
+    STEPFUN_UPLOAD_CONCURRENCY,
+    options.signal,
+    async (assetRef, batchSignal) => {
+      const uri = await uploadStepFunAsset(assetRef, "storage", {
+        ...uploadOptions,
+        signal: batchSignal,
+      });
+      uploadedUris.set(assetRef.id, uri);
+    },
+  );
+
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+    const nextParts = message.content.map((part) => {
+      if (part.type !== "video" || !part.asset) {
+        return part;
+      }
+      const uri = uploadedUris.get(part.asset.id)!;
+      const mimeType =
+        part.mimeType ??
+        part.asset.mimeType ??
+        getLruCacheEntry(mimeTypeCache, part.asset.id) ??
+        "video/mp4";
+      return {
+        type: "video" as const,
+        url: uri,
+        mimeType,
+      };
+    });
+    return {
+      role: "user" as const,
+      content: nextParts,
+    };
+  });
 }

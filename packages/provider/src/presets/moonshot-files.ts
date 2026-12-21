@@ -5,10 +5,16 @@ import { classifyHttpStatus, ProviderContractError } from "../error.js";
 import {
   asRecord,
   encodeMultipartFileFormData,
+  getLruCacheEntry,
   readNonEmptyString,
+  runWithBoundedConcurrency,
+  setLruCacheEntry,
   stripTrailingSlashes,
 } from "../helpers.js";
 import type { ProviderAssetRef, ProviderMessage } from "../types.js";
+
+export const MOONSHOT_UPLOAD_CACHE_MAX_ENTRIES = 256;
+const MOONSHOT_UPLOAD_CONCURRENCY = 4;
 
 export interface MoonshotUploadedAsset {
   uri: string;
@@ -42,11 +48,11 @@ export async function uploadMoonshotAssetWithMeta(
   const endpoint = `${stripTrailingSlashes(options.baseUrl)}/files`;
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
   const fallbackMimeType = purpose === "video" ? "video/mp4" : "application/octet-stream";
-  const cachedUri = options.cache?.get(cacheKey);
+  const cachedUri = getLruCacheEntry(options.cache, cacheKey);
   if (cachedUri) {
     const cachedMime =
-      options.mimeTypeCache?.get(cacheKey) ??
-      options.mimeTypeCache?.get(assetRef.id) ??
+      getLruCacheEntry(options.mimeTypeCache, cacheKey) ??
+      getLruCacheEntry(options.mimeTypeCache, assetRef.id) ??
       assetRef.mimeType;
     return {
       uri: cachedUri,
@@ -78,7 +84,10 @@ export async function uploadMoonshotAssetWithMeta(
         Authorization: `Bearer ${options.apiKey.trim()}`,
         "Content-Type": `multipart/form-data; boundary=${boundary}`,
       },
-      body: Buffer.from(body),
+      body:
+        body.buffer instanceof ArrayBuffer
+          ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+          : Buffer.from(body),
       signal: options.signal,
     });
   } catch (error) {
@@ -130,8 +139,13 @@ export async function uploadMoonshotAssetWithMeta(
   }
 
   const uri = `ms://${fileId}`;
-  options.cache?.set(cacheKey, uri);
-  options.mimeTypeCache?.set(cacheKey, resolvedMimeType);
+  setLruCacheEntry(options.cache, cacheKey, uri, MOONSHOT_UPLOAD_CACHE_MAX_ENTRIES);
+  setLruCacheEntry(
+    options.mimeTypeCache,
+    cacheKey,
+    resolvedMimeType,
+    MOONSHOT_UPLOAD_CACHE_MAX_ENTRIES,
+  );
   return { uri, mimeType: resolvedMimeType };
 }
 
@@ -155,36 +169,57 @@ export async function rewriteMoonshotVideoAssets(
   messages: readonly ProviderMessage[],
   options: MoonshotFileUploadOptions,
 ): Promise<ProviderMessage[]> {
-  const out: ProviderMessage[] = [];
+  const uniqueAssets = new Map<string, ProviderAssetRef>();
   for (const message of messages) {
     if (message.role !== "user") {
-      out.push(message);
       continue;
     }
-    const nextParts = await Promise.all(
-      message.content.map(async (part) => {
-        if (part.type !== "video" || !part.asset) {
-          return part;
-        }
-        const uploaded = await uploadMoonshotAssetWithMeta(part.asset, "video", options);
-        const candidateMime =
-          readNonEmptyString(part.mimeType) ??
-          readNonEmptyString(part.asset.mimeType) ??
-          uploaded.mimeType;
-        const mimeType = candidateMime.toLowerCase().startsWith("video/")
-          ? candidateMime
-          : "video/mp4";
-        return {
-          type: "video" as const,
-          url: uploaded.uri,
-          mimeType,
-        };
-      }),
-    );
-    out.push({
-      role: "user",
-      content: nextParts,
-    });
+    for (const part of message.content) {
+      if (part.type === "video" && part.asset && !uniqueAssets.has(part.asset.id)) {
+        uniqueAssets.set(part.asset.id, part.asset);
+      }
+    }
   }
-  return out;
+
+  const uploadedByAssetId = new Map<string, MoonshotUploadedAsset>();
+  await runWithBoundedConcurrency(
+    [...uniqueAssets.values()],
+    MOONSHOT_UPLOAD_CONCURRENCY,
+    options.signal,
+    async (assetRef, batchSignal) => {
+      const uploaded = await uploadMoonshotAssetWithMeta(assetRef, "video", {
+        ...options,
+        signal: batchSignal,
+      });
+      uploadedByAssetId.set(assetRef.id, uploaded);
+    },
+  );
+
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+    const nextParts = message.content.map((part) => {
+      if (part.type !== "video" || !part.asset) {
+        return part;
+      }
+      const uploaded = uploadedByAssetId.get(part.asset.id)!;
+      const candidateMime =
+        readNonEmptyString(part.mimeType) ??
+        readNonEmptyString(part.asset.mimeType) ??
+        uploaded.mimeType;
+      const mimeType = candidateMime.toLowerCase().startsWith("video/")
+        ? candidateMime
+        : "video/mp4";
+      return {
+        type: "video" as const,
+        url: uploaded.uri,
+        mimeType,
+      };
+    });
+    return {
+      role: "user" as const,
+      content: nextParts,
+    };
+  });
 }

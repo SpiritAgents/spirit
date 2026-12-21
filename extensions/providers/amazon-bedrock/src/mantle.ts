@@ -1,5 +1,4 @@
 import { createHash, createHmac } from "node:crypto";
-import { fromIni } from "@aws-sdk/credential-providers";
 
 import { ProviderContractError, type ProviderInstanceContext } from "@spiritagent/provider";
 import {
@@ -8,6 +7,13 @@ import {
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 
+import {
+  AWS_PROFILE_EXPIRATION_MARGIN_MS,
+  AWS_PROFILE_STATIC_CREDENTIAL_TTL_MS,
+  createCachedIniCredentialProvider,
+  readAwsIniEnvFingerprint,
+  type BedrockAwsCredentialProvider,
+} from "./auth-cache.js";
 import { normalizeAwsRegion, type BedrockAuthMode } from "./endpoints.js";
 
 const BEDROCK_SIGV4_SERVICE = "bedrock";
@@ -131,10 +137,16 @@ export function generateBedrockSigV4BearerToken(
   return `bedrock-api-key-${Buffer.from(presignedWithoutScheme, "utf8").toString("base64")}`;
 }
 
+export interface BedrockMantleTokenResolver {
+  (): Promise<string>;
+  invalidate: () => void;
+}
+
 /**
  * Resolves a Bearer token for Bedrock Mantle Responses requests:
  * - `bearer` mode: uses the stored `bearerToken` credential directly
- * - `iam` / `profile` mode: mints and caches a SigV4-presigned `bedrock-api-key-...` token
+ * - `iam` / `profile` mode: mints and caches a SigV4-presigned `bedrock-api-key-...` token,
+ *   returning the cached token before re-reading OS keyring or `~/.aws` INI files.
  */
 export function createBedrockMantleTokenResolver(
   ctx: ProviderInstanceContext,
@@ -142,11 +154,40 @@ export function createBedrockMantleTokenResolver(
     authMode: BedrockAuthMode;
     awsRegion: string;
     awsProfile?: string;
+    profileCredentialProvider?: BedrockAwsCredentialProvider;
+    now?: () => number;
   },
-): () => Promise<string> {
-  let cached: { cacheKey: string; token: string; expiresAtMs: number } | undefined;
+): BedrockMantleTokenResolver {
+  const getNow = options.now ?? Date.now;
+  const ownedIniProvider =
+    options.authMode === "profile" && !options.profileCredentialProvider
+      ? createCachedIniCredentialProvider(options.awsProfile, { now: getNow })
+      : undefined;
+  const loadProfileCredentials =
+    options.profileCredentialProvider ?? ownedIniProvider?.getCredentials;
 
-  return async () => {
+  let generation = 0;
+  let cached:
+    | {
+        envFingerprint: string;
+        credFingerprint: string;
+        token: string;
+        refreshAtMs: number;
+        revalidateAtMs: number;
+      }
+    | undefined;
+  let inFlight:
+    | { generation: number; envFingerprint: string; promise: Promise<string> }
+    | undefined;
+
+  const invalidate = () => {
+    generation += 1;
+    cached = undefined;
+    inFlight = undefined;
+    ownedIniProvider?.invalidate();
+  };
+
+  const resolve = (async (): Promise<string> => {
     if (options.authMode === "bearer") {
       return requireCredential(
         ctx,
@@ -155,56 +196,135 @@ export function createBedrockMantleTokenResolver(
       );
     }
 
-    let accessKeyId: string | undefined;
-    let secretAccessKey: string | undefined;
-    let sessionToken: string | undefined;
+    const envFingerprint =
+      options.authMode === "profile" ? readAwsIniEnvFingerprint(options.awsProfile) : "iam";
+    const nowMs = getNow();
 
-    if (options.authMode === "profile") {
-      const resolved = await fromIni(options.awsProfile ? { profile: options.awsProfile } : {})();
-      accessKeyId = resolved.accessKeyId?.trim();
-      secretAccessKey = resolved.secretAccessKey?.trim();
-      sessionToken = resolved.sessionToken?.trim();
-    } else {
-      const [rawKey, rawSecret, rawSession] = await Promise.all([
-        ctx.credentials.get("accessKeyId"),
-        ctx.credentials.get("secretAccessKey"),
-        ctx.credentials.get("sessionToken"),
-      ]);
-      accessKeyId = rawKey?.trim();
-      secretAccessKey = rawSecret?.trim();
-      sessionToken = rawSession?.trim();
-    }
-
-    if (!accessKeyId || !secretAccessKey) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Amazon Bedrock IAM authentication requires Access Key ID and Secret Access Key.",
-      });
-    }
-
-    const nowMs = Date.now();
-    const cacheKey = `${options.awsRegion}\0${accessKeyId}\0${secretAccessKey}\0${sessionToken ?? ""}`;
     if (
       cached &&
-      cached.cacheKey === cacheKey &&
-      nowMs < cached.expiresAtMs - BEDROCK_TOKEN_REFRESH_MARGIN_MS
+      cached.envFingerprint === envFingerprint &&
+      nowMs < cached.refreshAtMs &&
+      nowMs < cached.revalidateAtMs
     ) {
       return cached.token;
     }
 
-    const token = generateBedrockSigV4BearerToken({
-      region: options.awsRegion,
-      accessKeyId,
-      secretAccessKey,
-      ...(sessionToken ? { sessionToken } : {}),
-      now: new Date(nowMs),
-    });
-    cached = {
-      cacheKey,
-      token,
-      expiresAtMs: nowMs + BEDROCK_TOKEN_EXPIRES_SECONDS * 1000,
+    if (
+      inFlight &&
+      inFlight.generation === generation &&
+      inFlight.envFingerprint === envFingerprint
+    ) {
+      return inFlight.promise;
+    }
+
+    const requestGeneration = generation;
+    const mintPromise = (async (): Promise<string> => {
+      let accessKeyId: string | undefined;
+      let secretAccessKey: string | undefined;
+      let sessionToken: string | undefined;
+      let credentialExpirationMs: number | undefined;
+
+      if (options.authMode === "profile") {
+        const resolved = await loadProfileCredentials!();
+        accessKeyId = resolved.accessKeyId?.trim();
+        secretAccessKey = resolved.secretAccessKey?.trim();
+        sessionToken = resolved.sessionToken?.trim();
+        if (resolved.expiration instanceof Date && Number.isFinite(resolved.expiration.getTime())) {
+          credentialExpirationMs = resolved.expiration.getTime();
+        }
+      } else {
+        const [rawKey, rawSecret, rawSession] = await Promise.all([
+          ctx.credentials.get("accessKeyId"),
+          ctx.credentials.get("secretAccessKey"),
+          ctx.credentials.get("sessionToken"),
+        ]);
+        accessKeyId = rawKey?.trim();
+        secretAccessKey = rawSecret?.trim();
+        sessionToken = rawSession?.trim();
+      }
+
+      if (!accessKeyId || !secretAccessKey) {
+        throw new ProviderContractError({
+          kind: "auth",
+          retryable: false,
+          message:
+            "Amazon Bedrock IAM authentication requires Access Key ID and Secret Access Key.",
+        });
+      }
+
+      const credFingerprint = sha256Hex(
+        `${options.awsRegion}\0${accessKeyId}\0${secretAccessKey}\0${sessionToken ?? ""}`,
+      );
+      const mintNowMs = getNow();
+
+      // Revalidation hit: underlying credentials did not change and the cached SigV4 token is
+      // still within its lifetime, so extend revalidation without re-minting.
+      if (
+        generation === requestGeneration &&
+        cached &&
+        cached.envFingerprint === envFingerprint &&
+        cached.credFingerprint === credFingerprint &&
+        mintNowMs < cached.refreshAtMs
+      ) {
+        cached = {
+          ...cached,
+          revalidateAtMs:
+            credentialExpirationMs === undefined
+              ? Math.min(cached.refreshAtMs, mintNowMs + AWS_PROFILE_STATIC_CREDENTIAL_TTL_MS)
+              : cached.refreshAtMs,
+        };
+        return cached.token;
+      }
+
+      const token = generateBedrockSigV4BearerToken({
+        region: options.awsRegion,
+        accessKeyId,
+        secretAccessKey,
+        ...(sessionToken ? { sessionToken } : {}),
+        now: new Date(mintNowMs),
+      });
+
+      const defaultRefreshAtMs =
+        mintNowMs + BEDROCK_TOKEN_EXPIRES_SECONDS * 1000 - BEDROCK_TOKEN_REFRESH_MARGIN_MS;
+      // Align STS-capped refresh with AWS_PROFILE_EXPIRATION_MARGIN_MS so Mantle and the
+      // underlying INI cache refresh in lockstep instead of re-minting in a loop.
+      const refreshAtMs =
+        credentialExpirationMs !== undefined
+          ? Math.min(defaultRefreshAtMs, credentialExpirationMs - AWS_PROFILE_EXPIRATION_MARGIN_MS)
+          : defaultRefreshAtMs;
+      const revalidateAtMs =
+        credentialExpirationMs === undefined
+          ? Math.min(refreshAtMs, mintNowMs + AWS_PROFILE_STATIC_CREDENTIAL_TTL_MS)
+          : refreshAtMs;
+
+      if (generation === requestGeneration) {
+        cached = {
+          envFingerprint,
+          credFingerprint,
+          token,
+          refreshAtMs,
+          revalidateAtMs,
+        };
+      }
+      return token;
+    })();
+
+    const tracked = {
+      generation: requestGeneration,
+      envFingerprint,
+      promise: mintPromise,
     };
-    return token;
-  };
+    inFlight = tracked;
+
+    try {
+      return await mintPromise;
+    } finally {
+      if (inFlight === tracked) {
+        inFlight = undefined;
+      }
+    }
+  }) as BedrockMantleTokenResolver;
+
+  resolve.invalidate = invalidate;
+  return resolve;
 }

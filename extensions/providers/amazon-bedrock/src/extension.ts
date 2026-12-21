@@ -1,5 +1,5 @@
+import { createHash } from "node:crypto";
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
-import { fromIni } from "@aws-sdk/credential-providers";
 import type { LanguageModel } from "ai";
 
 import {
@@ -17,6 +17,7 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import { createCachedIniCredentialProvider } from "./auth-cache.js";
 import { generateBedrockJsonSchema, streamBedrockTurn } from "./bedrock-stream.js";
 import { listBedrockFoundationModels } from "./catalog.js";
 import { normalizeAwsRegion, type BedrockAuthMode } from "./endpoints.js";
@@ -54,8 +55,45 @@ export function readBedrockProviderConfig(config: JsonObject): BedrockProviderCo
   };
 }
 
+function hashBedrockFingerprint(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
 function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readBedrockProviderConfig(ctx.config);
+  const cachedIniProvider =
+    parsed.authMode === "profile"
+      ? createCachedIniCredentialProvider(parsed.awsProfile)
+      : undefined;
+
+  let cachedBedrockProvider:
+    | {
+        fingerprint: string;
+        provider: ReturnType<typeof createAmazonBedrock>;
+      }
+    | undefined;
+
+  const mantleBaseUrl = resolveBedrockMantleBaseUrl(parsed.awsRegion, parsed.baseUrl);
+  const mantleTokenResolver = createBedrockMantleTokenResolver(ctx, {
+    authMode: parsed.authMode,
+    awsRegion: parsed.awsRegion,
+    ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
+    ...(cachedIniProvider ? { profileCredentialProvider: cachedIniProvider.getCredentials } : {}),
+  });
+
+  const invalidateBedrockAuth = () => {
+    cachedIniProvider?.invalidate();
+    cachedBedrockProvider = undefined;
+    mantleTokenResolver.invalidate();
+  };
+
+  const bedrockFetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await ctx.fetch(input, init);
+    if (response.status === 401 || response.status === 403) {
+      invalidateBedrockAuth();
+    }
+    return response;
+  };
 
   async function resolveLanguageModel(modelName: string): Promise<LanguageModel> {
     if (parsed.authMode === "bearer") {
@@ -64,24 +102,35 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
         "bearerToken",
         "Amazon Bedrock Bearer token is not configured.",
       );
-      const provider = createAmazonBedrock({
-        region: parsed.awsRegion,
-        apiKey: bearerToken,
-        ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-        fetch: ctx.fetch,
-      });
-      return provider(modelName);
+      const fingerprint = `bearer\0${hashBedrockFingerprint(bearerToken)}`;
+      if (cachedBedrockProvider?.fingerprint !== fingerprint) {
+        cachedBedrockProvider = {
+          fingerprint,
+          provider: createAmazonBedrock({
+            region: parsed.awsRegion,
+            apiKey: bearerToken,
+            ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+            fetch: bedrockFetch,
+          }),
+        };
+      }
+      return cachedBedrockProvider.provider(modelName);
     }
 
     if (parsed.authMode === "profile") {
-      const credentialProvider = fromIni(parsed.awsProfile ? { profile: parsed.awsProfile } : {});
-      const provider = createAmazonBedrock({
-        region: parsed.awsRegion,
-        credentialProvider,
-        ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-        fetch: ctx.fetch,
-      });
-      return provider(modelName);
+      const fingerprint = `profile\0${parsed.awsRegion}\0${parsed.awsProfile ?? ""}\0${parsed.baseUrl ?? ""}`;
+      if (cachedBedrockProvider?.fingerprint !== fingerprint) {
+        cachedBedrockProvider = {
+          fingerprint,
+          provider: createAmazonBedrock({
+            region: parsed.awsRegion,
+            credentialProvider: cachedIniProvider!.getCredentials,
+            ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+            fetch: bedrockFetch,
+          }),
+        };
+      }
+      return cachedBedrockProvider.provider(modelName);
     }
 
     const [accessKeyId, secretAccessKey, sessionToken] = await Promise.all([
@@ -99,26 +148,27 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
         message: "Amazon Bedrock IAM authentication requires Access Key ID and Secret Access Key.",
       });
     }
-    const provider = createAmazonBedrock({
-      region: parsed.awsRegion,
-      accessKeyId: trimmedKey,
-      secretAccessKey: trimmedSecret,
-      ...(trimmedSession ? { sessionToken: trimmedSession } : {}),
-      ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-      fetch: ctx.fetch,
-    });
-    return provider(modelName);
+    const fingerprint = `iam\0${hashBedrockFingerprint(`${trimmedKey}\0${trimmedSecret}\0${trimmedSession ?? ""}`)}`;
+    if (cachedBedrockProvider?.fingerprint !== fingerprint) {
+      cachedBedrockProvider = {
+        fingerprint,
+        provider: createAmazonBedrock({
+          region: parsed.awsRegion,
+          accessKeyId: trimmedKey,
+          secretAccessKey: trimmedSecret,
+          ...(trimmedSession ? { sessionToken: trimmedSession } : {}),
+          ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+          fetch: bedrockFetch,
+        }),
+      };
+    }
+    return cachedBedrockProvider.provider(modelName);
   }
 
-  const mantleBaseUrl = resolveBedrockMantleBaseUrl(parsed.awsRegion, parsed.baseUrl);
-  const mantleTokenResolver = createBedrockMantleTokenResolver(ctx, {
-    authMode: parsed.authMode,
-    awsRegion: parsed.awsRegion,
-    ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
-  });
   const mantleResponses = createResponsesPreset(ctx, {
     baseUrl: mantleBaseUrl,
     apiKey: mantleTokenResolver,
+    fetch: bedrockFetch,
     storedState: false,
     reasoningSummary: "auto",
   });
@@ -133,22 +183,35 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
           ])
         : [undefined, undefined, undefined];
 
-    return listBedrockFoundationModels({
-      authMode: parsed.authMode,
-      region: parsed.awsRegion,
-      ...(accessKeyId ? { accessKeyId } : {}),
-      ...(secretAccessKey ? { secretAccessKey } : {}),
-      ...(sessionToken ? { sessionToken } : {}),
-      ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
-      signal,
-    });
+    try {
+      return await listBedrockFoundationModels({
+        authMode: parsed.authMode,
+        region: parsed.awsRegion,
+        ...(accessKeyId ? { accessKeyId } : {}),
+        ...(secretAccessKey ? { secretAccessKey } : {}),
+        ...(sessionToken ? { sessionToken } : {}),
+        ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
+        ...(cachedIniProvider ? { credentialProvider: cachedIniProvider.getCredentials } : {}),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof ProviderContractError && error.kind === "auth") {
+        invalidateBedrockAuth();
+      }
+      throw error;
+    }
   }
 
   return {
     chat: {
       async *streamTurn(request) {
         if (isBedrockMantleOpenAiModel(request.model.name)) {
-          yield* mantleResponses.chat.streamTurn(request);
+          for await (const event of mantleResponses.chat.streamTurn(request)) {
+            if (event.type === "error" && event.error.kind === "auth") {
+              invalidateBedrockAuth();
+            }
+            yield event;
+          }
           return;
         }
         let model: LanguageModel;
@@ -168,16 +231,35 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
           };
           return;
         }
-        yield* streamBedrockTurn({ ctx, request, model });
+        for await (const event of streamBedrockTurn({ ctx, request, model })) {
+          if (event.type === "error" && event.error.kind === "auth") {
+            invalidateBedrockAuth();
+          }
+          yield event;
+        }
       },
     },
     jsonSchema: {
       async generate(request) {
         if (isBedrockMantleOpenAiModel(request.model.name)) {
-          return mantleResponses.jsonSchema.generate(request);
+          try {
+            return await mantleResponses.jsonSchema.generate(request);
+          } catch (error) {
+            if (error instanceof ProviderContractError && error.kind === "auth") {
+              invalidateBedrockAuth();
+            }
+            throw error;
+          }
         }
         const model = await resolveLanguageModel(request.model.name);
-        return generateBedrockJsonSchema({ ctx, request, model });
+        try {
+          return await generateBedrockJsonSchema({ ctx, request, model });
+        } catch (error) {
+          if (error instanceof ProviderContractError && error.kind === "auth") {
+            invalidateBedrockAuth();
+          }
+          throw error;
+        }
       },
     },
     catalog: {

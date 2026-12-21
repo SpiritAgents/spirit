@@ -10,12 +10,17 @@ import {
   asRecord,
   encodeMultipartFileFormData,
   fetchProviderJson,
+  getLruCacheEntry,
   readFiniteNumber,
   readNonEmptyString,
+  runWithBoundedConcurrency,
+  setLruCacheEntry,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 
 export const META_RESPONSES_FILE_UPLOAD_MAX_BYTES = 1_073_741_824;
+export const META_UPLOAD_CACHE_MAX_ENTRIES = 256;
+const META_UPLOAD_CONCURRENCY = 4;
 const META_FILE_URL_PREFIX = "https://meta-file.spirit.invalid/";
 
 export interface MetaFileUploadOptions {
@@ -34,7 +39,7 @@ export async function uploadMetaResponsesAsset(
   const endpoint = `${stripTrailingSlashes(options.baseUrl)}/files`;
   const purpose = "user_data";
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
-  const cached = options.cache?.get(cacheKey);
+  const cached = getLruCacheEntry(options.cache, cacheKey);
   if (cached) {
     return cached;
   }
@@ -66,7 +71,10 @@ export async function uploadMetaResponsesAsset(
       Authorization: `Bearer ${options.apiKey.trim()}`,
       "Content-Type": `multipart/form-data; boundary=${boundary}`,
     },
-    body: Buffer.from(body),
+    body:
+      body.buffer instanceof ArrayBuffer
+        ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+        : Buffer.from(body),
     signal: options.signal,
     label: "Meta file upload",
   });
@@ -83,7 +91,7 @@ export async function uploadMetaResponsesAsset(
     });
   }
 
-  options.cache?.set(cacheKey, fileId);
+  setLruCacheEntry(options.cache, cacheKey, fileId, META_UPLOAD_CACHE_MAX_ENTRIES);
   return fileId;
 }
 
@@ -96,39 +104,58 @@ export async function rewriteMetaResponsesAssets(
   messages: readonly ProviderMessage[],
   options: MetaFileUploadOptions,
 ): Promise<ProviderMessage[]> {
-  const out: ProviderMessage[] = [];
+  const uniqueAssets = new Map<string, ProviderAssetRef>();
   for (const message of messages) {
     if (message.role !== "user") {
-      out.push(message);
       continue;
     }
-    const nextParts = await Promise.all(
-      message.content.map(async (part) => {
-        if (
-          (part.type === "file" || part.type === "video" || part.type === "audio") &&
-          part.asset
-        ) {
-          const fileId = await uploadMetaResponsesAsset(part.asset, options);
-          const url = `${META_FILE_URL_PREFIX}${encodeURIComponent(fileId)}`;
-          // Meta `/files` already stored the real MIME type; `application/pdf` satisfies
-          // `@ai-sdk/openai`'s `supportedUrls` allowlist so AI SDK emits `input_file.file_url`
-          // without trying to download the placeholder URL before `createMetaResponsesFileIdFetch`
-          // rewrites it into `{ type: "input_file", file_id }`.
-          return {
-            type: "file" as const,
-            url,
-            mimeType: "application/pdf",
-          };
-        }
-        return part;
-      }),
-    );
-    out.push({
-      role: "user",
-      content: nextParts,
-    });
+    for (const part of message.content) {
+      if (
+        (part.type === "file" || part.type === "video" || part.type === "audio") &&
+        part.asset &&
+        !uniqueAssets.has(part.asset.id)
+      ) {
+        uniqueAssets.set(part.asset.id, part.asset);
+      }
+    }
   }
-  return out;
+
+  const uploadedFileIds = new Map<string, string>();
+  await runWithBoundedConcurrency(
+    [...uniqueAssets.values()],
+    META_UPLOAD_CONCURRENCY,
+    options.signal,
+    async (assetRef, batchSignal) => {
+      const fileId = await uploadMetaResponsesAsset(assetRef, { ...options, signal: batchSignal });
+      uploadedFileIds.set(assetRef.id, fileId);
+    },
+  );
+
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+    const nextParts = message.content.map((part) => {
+      if ((part.type === "file" || part.type === "video" || part.type === "audio") && part.asset) {
+        const fileId = uploadedFileIds.get(part.asset.id)!;
+        const url = `${META_FILE_URL_PREFIX}${encodeURIComponent(fileId)}`;
+        // Meta `/files` already stored the real MIME type; `application/pdf` satisfies
+        // `@ai-sdk/openai`'s `supportedUrls` allowlist so AI SDK emits `input_file.file_url`
+        // without trying to download the placeholder URL before `createMetaResponsesFileIdFetch`
+        // rewrites it into `{ type: "input_file", file_id }`.
+        return {
+          type: "file" as const,
+          url,
+          mimeType: "application/pdf",
+        };
+      }
+      return part;
+    });
+    return {
+      role: "user" as const,
+      content: nextParts,
+    };
+  });
 }
 
 function rewriteInputFileRefs(node: unknown): unknown {

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { json as readJson } from "node:stream/consumers";
-import { describe, it } from "vitest";
+import { GoogleAuth } from "google-auth-library";
+import { afterEach, describe, it, vi } from "vitest";
 
 import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/provider";
 
 import { providerFixture } from "../../../../packages/provider/test/fixture.js";
+import { buildVertexAuthCacheKey, clearVertexGoogleAuthCache } from "./auth-cache.js";
 import { listVertexPublisherModels, parseVertexCatalogPayload } from "./catalog.js";
 import { vertexApiBaseFromProjectAndLocation } from "./endpoints.js";
 import { activate, GOOGLE_VERTEX_AI_PROVIDER_ID } from "./extension.js";
@@ -17,6 +19,11 @@ import {
 
 describe("google-vertex-ai provider extension", () => {
   const { startServer, createTestContext } = providerFixture("google-vertex-ai", "");
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearVertexGoogleAuthCache();
+  });
 
   it("streams Gemini in Express mode with thinkingConfig and rejects catalog listing", async () => {
     const capturedRequests: Array<{
@@ -460,5 +467,183 @@ describe("google-vertex-ai provider extension", () => {
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
+  });
+
+  it("caches GoogleAuth clients across turns and catalog calls, invalidates on credential rotation or 401, and replays multi-tool state without O(K^2) copies", async () => {
+    let clientInits = 0;
+    let tokenSeq = 0;
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockImplementation(async function (
+      this: GoogleAuth,
+    ) {
+      if (this.cachedCredential) {
+        return this.cachedCredential;
+      }
+      clientInits += 1;
+      const issued = `ya29.cached-${++tokenSeq}`;
+      const fakeClient = {
+        async getAccessToken() {
+          return { token: issued };
+        },
+      };
+      this.cachedCredential = fakeClient as never;
+      return fakeClient as never;
+    });
+
+    const seenAuthHeaders: string[] = [];
+    let return401Next = false;
+    const { baseUrl } = await startServer(async (req, res) => {
+      seenAuthHeaders.push(req.headers.authorization ?? "");
+      for await (const chunk of req) {
+        void chunk;
+      }
+      if (return401Next) {
+        return401Next = false;
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: 401, message: "Unauthorized" } }));
+        return;
+      }
+      if (req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            publisherModels: [{ name: "publishers/google/models/gemini-2.5-pro" }],
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(
+        `data: ${JSON.stringify({
+          candidates: [
+            { content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" },
+          ],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+        })}\n\n`,
+      );
+    });
+
+    let activePrivateKey = "-----BEGIN PRIVATE KEY-----\nKEY_ONE\n-----END PRIVATE KEY-----\n";
+    const ctx = createTestContext({
+      authMode: "service-account",
+      project: "cache-proj",
+      location: "us-central1",
+      baseUrl: `${baseUrl}/v1/projects/cache-proj/locations/us-central1`,
+    });
+    ctx.credentials.get = async (slot) => {
+      if (slot === "clientEmail") return "svc@cache-proj.iam.gserviceaccount.com";
+      if (slot === "privateKey") return activePrivateKey;
+      return undefined;
+    };
+
+    const instance = await activate().providers[GOOGLE_VERTEX_AI_PROVIDER_ID].createInstance(ctx);
+    const runTurn = async () => {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "gemini-2.5-pro", profile: undefined },
+        knobs: {},
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    };
+
+    // 2 turns + 1 catalog call share a single GoogleAuth client initialization
+    await runTurn();
+    await runTurn();
+    await instance.catalog!.list(new AbortController().signal);
+    assert.equal(clientInits, 1);
+    assert.deepEqual(seenAuthHeaders, [
+      "Bearer ya29.cached-1",
+      "Bearer ya29.cached-1",
+      "Bearer ya29.cached-1",
+    ]);
+
+    // 401 response evicts the cached auth client so the next turn re-initializes
+    return401Next = true;
+    await runTurn();
+    await runTurn();
+    assert.equal(clientInits, 2);
+    assert.equal(seenAuthHeaders.at(-1), "Bearer ya29.cached-2");
+
+    // 401 on catalog.list also invalidates the cached streamTurn provider (no stale AuthClient reuse)
+    return401Next = true;
+    await assert.rejects(
+      () => instance.catalog!.list(new AbortController().signal),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "auth",
+    );
+    await runTurn();
+    assert.equal(clientInits, 3);
+    assert.equal(seenAuthHeaders.at(-1), "Bearer ya29.cached-3");
+
+    // Rotating the private key produces a new cache key and re-initializes immediately
+    activePrivateKey = "-----BEGIN PRIVATE KEY-----\nKEY_TWO\n-----END PRIVATE KEY-----\n";
+    await runTurn();
+    assert.equal(clientInits, 4);
+    assert.equal(seenAuthHeaders.at(-1), "Bearer ya29.cached-4");
+
+    // ADC cache key tracks CLOUDSDK_CONFIG and GOOGLE_CLOUD_QUOTA_PROJECT changes
+    const prevCloudSdk = process.env.CLOUDSDK_CONFIG;
+    const prevQuotaProj = process.env.GOOGLE_CLOUD_QUOTA_PROJECT;
+    try {
+      process.env.CLOUDSDK_CONFIG = "/cfg-a";
+      process.env.GOOGLE_CLOUD_QUOTA_PROJECT = "quota-a";
+      const k1 = buildVertexAuthCacheKey({ project: "p1" });
+      process.env.CLOUDSDK_CONFIG = "/cfg-b";
+      const k2 = buildVertexAuthCacheKey({ project: "p1" });
+      process.env.GOOGLE_CLOUD_QUOTA_PROJECT = "quota-b";
+      const k3 = buildVertexAuthCacheKey({ project: "p1" });
+      assert.notEqual(k1, k2);
+      assert.notEqual(k2, k3);
+    } finally {
+      if (prevCloudSdk === undefined) delete process.env.CLOUDSDK_CONFIG;
+      else process.env.CLOUDSDK_CONFIG = prevCloudSdk;
+      if (prevQuotaProj === undefined) delete process.env.GOOGLE_CLOUD_QUOTA_PROJECT;
+      else process.env.GOOGLE_CLOUD_QUOTA_PROJECT = prevQuotaProj;
+    }
+
+    // Multi-tool providerState replay preserves each signature and ignores prototype properties
+    const multiToolAssistant = {
+      role: "assistant" as const,
+      content: [
+        {
+          type: "tool-call" as const,
+          toolCallId: "tc_a",
+          toolName: "read_file",
+          arguments: { path: "a" },
+        },
+        {
+          type: "tool-call" as const,
+          toolCallId: "tc_b",
+          toolName: "read_file",
+          arguments: { path: "b" },
+        },
+        {
+          type: "tool-call" as const,
+          toolCallId: "toString",
+          toolName: "read_file",
+          arguments: { path: "c" },
+        },
+      ],
+      providerState: {
+        producer: { instanceId: "google-vertex-ai", model: "gemini-3.1-pro-preview" },
+        data: {
+          toolCallSignatures: { tc_a: "sig-a", tc_b: "sig-b" },
+          reasoningParts: [{ type: "reasoning", text: "Step", thoughtSignature: "sig-r" }],
+        },
+      },
+    };
+    const built = await buildVertexModelMessages({
+      messages: [multiToolAssistant],
+      assets: ctx.assets,
+      producerScope: { instanceId: "google-vertex-ai", model: "gemini-3.1-pro-preview" },
+    });
+    const parts = (built[0] as { content: Array<Record<string, unknown>> }).content;
+    assert.deepEqual(parts[0]?.providerOptions, { vertex: { thoughtSignature: "sig-r" } });
+    assert.deepEqual(parts[1]?.providerOptions, { vertex: { thoughtSignature: "sig-a" } });
+    assert.deepEqual(parts[2]?.providerOptions, { vertex: { thoughtSignature: "sig-b" } });
+    assert.equal(parts[3]?.providerOptions, undefined);
   });
 });

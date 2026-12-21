@@ -6,7 +6,12 @@ import { ProviderContractError, type ProviderStreamEvent } from "@spiritagent/pr
 
 import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
 import { activate, STEPFUN_PROVIDER_ID } from "./extension.js";
-import { STEPFUN_FILE_UPLOAD_MAX_BYTES, uploadStepFunAsset } from "./file-upload.js";
+import {
+  rewriteStepFunVideoAssets,
+  STEPFUN_FILE_UPLOAD_MAX_BYTES,
+  STEPFUN_UPLOAD_CACHE_MAX_ENTRIES,
+  uploadStepFunAsset,
+} from "./file-upload.js";
 import {
   createStepFunSearchMcpServer,
   executeStepFunWebSearch,
@@ -305,5 +310,52 @@ describe("stepfun provider extension", () => {
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
+  });
+
+  it("parallelizes multi-message StepFun video uploads with bounded concurrency and preserves order", async () => {
+    const assetsMap: Record<string, { bytes: Uint8Array; mimeType: string; filename: string }> = {};
+    for (let i = 0; i < 6; i += 1) {
+      assetsMap[`sv-${i}`] = {
+        bytes: new Uint8Array([i + 1]),
+        mimeType: "video/webm",
+        filename: `sv-${i}.webm`,
+      };
+    }
+    const ctx = createTestContext({ baseUrl: "http://127.0.0.1:1/v1" }, {}, { assets: assetsMap });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const cache = new Map<string, string>();
+    const mimeTypeCache = new Map<string, string>();
+    const rewritten = await rewriteStepFunVideoAssets(
+      Array.from({ length: 6 }, (_, i) => ({
+        role: "user" as const,
+        content: [{ type: "video" as const, asset: { id: `sv-${i}` } }],
+      })),
+      {
+        baseUrl: "http://127.0.0.1:1/v1",
+        apiKey: "sf-key",
+        fetch: async (_input, init) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          const bodyStr = Buffer.from(init?.body as Uint8Array).toString("utf8");
+          const idx = Number(/filename="sv-(\d+)\.webm"/u.exec(bodyStr)?.[1] ?? 0);
+          await new Promise((r) => setTimeout(r, (6 - idx) * 4));
+          inFlight -= 1;
+          return new Response(JSON.stringify({ id: `sf_${idx}` }), { status: 200 });
+        },
+        assets: ctx.assets,
+        signal: new AbortController().signal,
+        cache,
+        mimeTypeCache,
+      },
+    );
+
+    assert.ok(maxInFlight > 1 && maxInFlight <= 4);
+    for (let i = 0; i < 6; i += 1) {
+      const part = rewritten[i]?.role === "user" ? rewritten[i]!.content[0] : undefined;
+      assert.deepEqual(part, { type: "video", url: `stepfile://sf_${i}`, mimeType: "video/webm" });
+    }
+    assert.ok(cache.size <= STEPFUN_UPLOAD_CACHE_MAX_ENTRIES);
   });
 });

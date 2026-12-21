@@ -225,6 +225,8 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
   return profiles;
 }
 
+const MAX_CACHED_OPENROUTER_FACETS = 16;
+
 function createOpenRouterServiceTierFetch(
   serviceTier: string,
   baseFetch: typeof globalThis.fetch,
@@ -242,9 +244,10 @@ function createOpenRouterServiceTierFetch(
     if (!isJsonObject(parsed)) {
       return baseFetch(input, init);
     }
+    parsed.service_tier = serviceTier;
     return baseFetch(input, {
       ...init,
-      body: JSON.stringify({ ...parsed, service_tier: serviceTier }),
+      body: JSON.stringify(parsed),
     });
   };
 }
@@ -307,6 +310,28 @@ export function createOpenRouterInstance(
   };
 
   const defaultFacets = makeFacets();
+  const cachedTurnFacets = new Map<string, ReturnType<typeof makeFacets>>();
+  const getOrCreateTurnFacets = (
+    cacheKey: string,
+    buildCustomFetch: () => typeof globalThis.fetch,
+  ): ReturnType<typeof makeFacets> => {
+    const existing = cachedTurnFacets.get(cacheKey);
+    if (existing) {
+      cachedTurnFacets.delete(cacheKey);
+      cachedTurnFacets.set(cacheKey, existing);
+      return existing;
+    }
+    const created = makeFacets(buildCustomFetch());
+    cachedTurnFacets.set(cacheKey, created);
+    while (cachedTurnFacets.size > MAX_CACHED_OPENROUTER_FACETS) {
+      const oldest = cachedTurnFacets.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      cachedTurnFacets.delete(oldest);
+    }
+    return created;
+  };
   const videoGeneration = createOpenRouterVideoCapability(ctx, {
     baseUrl: parsed.baseUrl,
     requireApiKey,
@@ -332,14 +357,17 @@ export function createOpenRouterInstance(
         if (parsed.protocol === "messages") {
           const serviceTier = request.knobs.serviceTier;
           if (serviceTier !== undefined) {
-            const turnFacets = makeFacets(createOpenRouterServiceTierFetch(serviceTier, ctx.fetch));
+            const turnFacets = getOrCreateTurnFacets(`tier\0${serviceTier}`, () =>
+              createOpenRouterServiceTierFetch(serviceTier, ctx.fetch),
+            );
             yield* turnFacets.chat.streamTurn(request);
             return;
           }
         } else {
           const reasoning = buildOpenRouterAnthropicReasoningBody(request);
           if (reasoning !== undefined) {
-            const turnFacets = makeFacets(
+            const reasoningKey = `reasoning\0${reasoning === "omit" ? "omit" : JSON.stringify(reasoning)}`;
+            const turnFacets = getOrCreateTurnFacets(reasoningKey, () =>
               createOpenRouterAnthropicReasoningFetch(reasoning, ctx.fetch),
             );
             yield* turnFacets.chat.streamTurn(request);
@@ -352,8 +380,9 @@ export function createOpenRouterInstance(
     jsonSchema: {
       async generate(request) {
         if (parsed.protocol === "messages" && request.knobs?.serviceTier !== undefined) {
-          const turnFacets = makeFacets(
-            createOpenRouterServiceTierFetch(request.knobs.serviceTier, ctx.fetch),
+          const serviceTier = request.knobs.serviceTier;
+          const turnFacets = getOrCreateTurnFacets(`tier\0${serviceTier}`, () =>
+            createOpenRouterServiceTierFetch(serviceTier, ctx.fetch),
           );
           return turnFacets.jsonSchema.generate(request);
         }

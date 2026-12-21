@@ -112,7 +112,10 @@ function attachCacheControlToWireMessage(
  * the last leading non-empty `system` message and up to the last two recent `user`/`tool` turn
  * tails (skipping `assistant` messages), matching `@ai-sdk/alibaba`'s wire encoding.
  */
-export function applyAlibabaPromptCacheToMessages(messages: readonly unknown[]): unknown[] {
+function applyAlibabaPromptCacheToMessagesInternal(messages: readonly unknown[]): {
+  messages: unknown[];
+  changed: boolean;
+} {
   let systemIndex: number | undefined;
   for (let i = 0; i < messages.length; i += 1) {
     const item = messages[i];
@@ -158,65 +161,46 @@ export function applyAlibabaPromptCacheToMessages(messages: readonly unknown[]):
 
   const historyIndices = new Set(turnTails.slice(-2));
   if (systemIndex === undefined && historyIndices.size === 0) {
-    return [...messages];
+    return { messages: [...messages], changed: false };
   }
 
-  return messages.map((item, idx) => {
+  let changed = false;
+  const nextMessages = messages.map((item, idx) => {
     if (idx !== systemIndex && !historyIndices.has(idx)) {
       return item;
     }
     if (typeof item !== "object" || item === null || Array.isArray(item)) {
       return item;
     }
-    return attachCacheControlToWireMessage(item as Record<string, unknown>);
+    const updated = attachCacheControlToWireMessage(item as Record<string, unknown>);
+    if (updated !== item) {
+      changed = true;
+    }
+    return updated;
   });
+  return { messages: nextMessages, changed };
+}
+
+export function applyAlibabaPromptCacheToMessages(messages: readonly unknown[]): unknown[] {
+  return applyAlibabaPromptCacheToMessagesInternal(messages).messages;
 }
 
 /**
- * Wraps `fetch` to attach DashScope explicit `cache_control: { type: "ephemeral" }` breakpoints
- * to outgoing Chat Completions JSON request bodies.
+ * Single-pass JSON request-body transformer that applies DashScope prompt-cache breakpoints and/or
+ * in-band body flags (`enable_search`, `search_options`, `enable_code_interpreter`) without
+ * stacking multiple full-body `JSON.parse`/`JSON.stringify` passes.
  */
-export function createAlibabaPromptCacheFetch(
+function createAlibabaRequestTransformFetch(
   baseFetch: typeof globalThis.fetch,
+  options: {
+    promptCache?: boolean;
+    flags?: AlibabaToolFlags;
+  },
 ): typeof globalThis.fetch {
-  return async (input, init) => {
-    if (init?.method?.toUpperCase() === "GET" || typeof init?.body !== "string") {
-      return baseFetch(input, init);
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(init.body);
-    } catch {
-      return baseFetch(input, init);
-    }
-
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return baseFetch(input, init);
-    }
-
-    const record = parsed as Record<string, unknown>;
-    if (!Array.isArray(record.messages)) {
-      return baseFetch(input, init);
-    }
-
-    const patched = {
-      ...record,
-      messages: applyAlibabaPromptCacheToMessages(record.messages),
-    };
-    return baseFetch(input, { ...init, body: JSON.stringify(patched) });
-  };
-}
-
-/**
- * Wraps `fetch` to inject Alibaba in-band body flags (`enable_search`, `search_options`,
- * `enable_code_interpreter`) into model request JSON bodies on agent turns.
- */
-export function createAlibabaBodyFlagsFetch(
-  baseFetch: typeof globalThis.fetch,
-  flags: AlibabaToolFlags,
-): typeof globalThis.fetch {
-  if (!flags.webSearchEnabled && !flags.codeInterpreterEnabled) {
+  const applyPromptCache = options.promptCache === true;
+  const applyWebSearch = options.flags?.webSearchEnabled === true;
+  const applyCodeInterpreter = options.flags?.codeInterpreterEnabled === true;
+  if (!applyPromptCache && !applyWebSearch && !applyCodeInterpreter) {
     return baseFetch;
   }
 
@@ -237,28 +221,66 @@ export function createAlibabaBodyFlagsFetch(
     }
 
     const record = parsed as Record<string, unknown>;
-    const isModelRequest =
-      Array.isArray(record.messages) || Array.isArray(record.input) || Array.isArray(record.prompt);
-    if (!isModelRequest) {
+    let changed = false;
+
+    if (applyPromptCache && Array.isArray(record.messages)) {
+      const result = applyAlibabaPromptCacheToMessagesInternal(record.messages);
+      if (result.changed) {
+        record.messages = result.messages;
+        changed = true;
+      }
+    }
+
+    if (applyWebSearch || applyCodeInterpreter) {
+      const isModelRequest =
+        Array.isArray(record.messages) ||
+        Array.isArray(record.input) ||
+        Array.isArray(record.prompt);
+      if (isModelRequest) {
+        if (applyWebSearch) {
+          record.enable_search = true;
+          record.search_options = {
+            ...(typeof record.search_options === "object" && record.search_options !== null
+              ? (record.search_options as Record<string, unknown>)
+              : {}),
+            search_strategy: "agent_max",
+          };
+          changed = true;
+        }
+        if (applyCodeInterpreter) {
+          record.enable_code_interpreter = true;
+          changed = true;
+        }
+      }
+    }
+
+    if (!changed) {
       return baseFetch(input, init);
     }
 
-    const patched: Record<string, unknown> = { ...record };
-    if (flags.webSearchEnabled) {
-      patched.enable_search = true;
-      patched.search_options = {
-        ...(typeof record.search_options === "object" && record.search_options !== null
-          ? (record.search_options as Record<string, unknown>)
-          : {}),
-        search_strategy: "agent_max",
-      };
-    }
-    if (flags.codeInterpreterEnabled) {
-      patched.enable_code_interpreter = true;
-    }
-
-    return baseFetch(input, { ...init, body: JSON.stringify(patched) });
+    return baseFetch(input, { ...init, body: JSON.stringify(record) });
   };
+}
+
+/**
+ * Wraps `fetch` to attach DashScope explicit `cache_control: { type: "ephemeral" }` breakpoints
+ * to outgoing Chat Completions JSON request bodies.
+ */
+export function createAlibabaPromptCacheFetch(
+  baseFetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return createAlibabaRequestTransformFetch(baseFetch, { promptCache: true });
+}
+
+/**
+ * Wraps `fetch` to inject Alibaba in-band body flags (`enable_search`, `search_options`,
+ * `enable_code_interpreter`) into model request JSON bodies on agent turns.
+ */
+export function createAlibabaBodyFlagsFetch(
+  baseFetch: typeof globalThis.fetch,
+  flags: AlibabaToolFlags,
+): typeof globalThis.fetch {
+  return createAlibabaRequestTransformFetch(baseFetch, { flags });
 }
 
 export function parseAlibabaCatalogPayload(payload: unknown): ModelProfile[] {
@@ -312,11 +334,15 @@ function createAlibabaInstance(ctx: ProviderInstanceContext): ProviderInstance {
     });
 
   const plainFacets = buildFacets(ctx.fetch);
-  const cachedFetch = createAlibabaPromptCacheFetch(ctx.fetch);
-  const cachedFacets = buildFacets(cachedFetch);
+  const cachedFacets = buildFacets(createAlibabaPromptCacheFetch(ctx.fetch));
   const agentFacets =
     flags.webSearchEnabled || flags.codeInterpreterEnabled
-      ? buildFacets(createAlibabaBodyFlagsFetch(cachedFetch, flags))
+      ? buildFacets(
+          createAlibabaRequestTransformFetch(ctx.fetch, {
+            promptCache: true,
+            flags,
+          }),
+        )
       : cachedFacets;
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {

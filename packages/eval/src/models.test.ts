@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  clearEvalProviderCache,
   computeRoundCostUsd,
   EVAL_MODELS,
   resolveEvalProvider,
@@ -67,6 +68,14 @@ describe("models", () => {
       extensionId: "built-in/sample-provider",
       configProperties: properties,
     });
+    // Cached lookup returns an equivalent defensive copy and misses return undefined
+    const cachedHit = resolveEvalProvider(repo.path, "sample");
+    expect(cachedHit).toMatchObject({
+      extensionId: "built-in/sample-provider",
+      apiKeyEnv: "SAMPLE_TOKEN",
+    });
+    expect(resolveEvalProvider(repo.path, "unknown-provider")).toBeUndefined();
+    clearEvalProviderCache();
   });
 
   it("throws on unknown non-provider selector", () => {

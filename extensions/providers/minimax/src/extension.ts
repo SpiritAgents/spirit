@@ -24,7 +24,11 @@ import {
   resolveMiniMaxFileUploadUrl,
   resolveMiniMaxOpenAiBaseUrl,
 } from "./endpoints.js";
-import { createMiniMaxVideoRewriteFetch, prepareMiniMaxVideoMessages } from "./file-upload.js";
+import {
+  MINIMAX_VIDEO_PLACEHOLDER_PREFIX,
+  prepareMiniMaxVideoMessages,
+  rewriteMiniMaxVideoPlaceholdersInRecord,
+} from "./file-upload.js";
 
 export const MINIMAX_PROVIDER_ID = "minimax";
 
@@ -72,11 +76,52 @@ export function parseMiniMaxCatalogPayload(payload: unknown): ModelProfile[] {
   return profiles;
 }
 
-export function createMiniMaxWebSearchFetch(
+function injectMiniMaxWebSearchToolInRecord(record: Record<string, unknown>): boolean {
+  const isModelRequest = Array.isArray(record.messages) || Array.isArray(record.input);
+  if (!isModelRequest) {
+    return false;
+  }
+
+  const existingTools = Array.isArray(record.tools) ? record.tools : undefined;
+  if (
+    existingTools?.some((entry) => {
+      const toolRecord = asRecord(entry);
+      return (
+        toolRecord?.type === MINIMAX_WEB_SEARCH_TOOL.type &&
+        toolRecord?.name === MINIMAX_WEB_SEARCH_TOOL.name
+      );
+    })
+  ) {
+    return false;
+  }
+
+  record.tools = existingTools
+    ? [...existingTools, MINIMAX_WEB_SEARCH_TOOL]
+    : [MINIMAX_WEB_SEARCH_TOOL];
+  return true;
+}
+
+function createMiniMaxRequestFetch(
   baseFetch: typeof globalThis.fetch,
+  options: {
+    injectWebSearch: boolean;
+    videoPlaceholders?: ReadonlyMap<string, string>;
+  },
 ): typeof globalThis.fetch {
+  const hasVideoPlaceholders =
+    options.videoPlaceholders !== undefined && options.videoPlaceholders.size > 0;
+  if (!options.injectWebSearch && !hasVideoPlaceholders) {
+    return baseFetch;
+  }
+
   return async (input, init) => {
     if (init?.method?.toUpperCase() === "GET" || typeof init?.body !== "string") {
+      return baseFetch(input, init);
+    }
+
+    const mightHaveVideo =
+      hasVideoPlaceholders && init.body.includes(MINIMAX_VIDEO_PLACEHOLDER_PREFIX);
+    if (!options.injectWebSearch && !mightHaveVideo) {
       return baseFetch(input, init);
     }
 
@@ -92,28 +137,29 @@ export function createMiniMaxWebSearchFetch(
       return baseFetch(input, init);
     }
 
-    const isModelRequest = Array.isArray(record.messages) || Array.isArray(record.input);
-    if (!isModelRequest) {
-      return baseFetch(input, init);
+    let changed = false;
+    if (mightHaveVideo && options.videoPlaceholders) {
+      changed = rewriteMiniMaxVideoPlaceholdersInRecord(record, options.videoPlaceholders);
+    }
+    if (options.injectWebSearch && injectMiniMaxWebSearchToolInRecord(record)) {
+      changed = true;
     }
 
-    const existingTools = Array.isArray(record.tools) ? [...record.tools] : [];
-    const alreadyPresent = existingTools.some((entry) => {
-      const toolRecord = asRecord(entry);
-      return (
-        toolRecord?.type === MINIMAX_WEB_SEARCH_TOOL.type &&
-        toolRecord?.name === MINIMAX_WEB_SEARCH_TOOL.name
-      );
-    });
-    if (!alreadyPresent) {
-      existingTools.push(MINIMAX_WEB_SEARCH_TOOL);
+    if (!changed) {
+      return baseFetch(input, init);
     }
 
     return baseFetch(input, {
       ...init,
-      body: JSON.stringify({ ...record, tools: existingTools }),
+      body: JSON.stringify(record),
     });
   };
+}
+
+export function createMiniMaxWebSearchFetch(
+  baseFetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return createMiniMaxRequestFetch(baseFetch, { injectWebSearch: true });
 }
 
 function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
@@ -181,9 +227,11 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
               signal: request.signal,
               cache: uploadCache,
             });
-          const baseFetch = useWebSearch ? createMiniMaxWebSearchFetch(ctx.fetch) : ctx.fetch;
           const turnFacets = buildFacets(
-            createMiniMaxVideoRewriteFetch(baseFetch, videoPlaceholders),
+            createMiniMaxRequestFetch(ctx.fetch, {
+              injectWebSearch: useWebSearch,
+              videoPlaceholders,
+            }),
           );
           yield* turnFacets.chat.streamTurn({
             ...request,

@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { createVertex } from "@ai-sdk/google-vertex";
 import type { LanguageModel } from "ai";
+import type { GoogleAuth } from "google-auth-library";
 
 import {
   ProviderContractError,
@@ -15,6 +17,12 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
+import {
+  buildVertexAuthCacheKey,
+  evictVertexGoogleAuth,
+  isVertexGoogleAuthActive,
+  resolveCachedVertexAuthClient,
+} from "./auth-cache.js";
 import { listVertexPublisherModels } from "./catalog.js";
 import {
   DEFAULT_VERTEX_EXPRESS_BASE_URL,
@@ -83,6 +91,40 @@ async function resolveServiceAccountCredentials(
 
 function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readVertexProviderConfig(ctx.config);
+  let cachedProvider:
+    | {
+        fingerprint: string;
+        authCacheKey?: string;
+        auth?: GoogleAuth;
+        provider: ReturnType<typeof createVertex>;
+      }
+    | undefined;
+
+  const invalidateCachedProvider = (authCacheKey?: string, expectedAuth?: GoogleAuth) => {
+    if (authCacheKey) {
+      evictVertexGoogleAuth(authCacheKey, expectedAuth);
+    }
+    if (
+      !authCacheKey ||
+      (cachedProvider?.authCacheKey === authCacheKey &&
+        (expectedAuth === undefined || cachedProvider.auth === expectedAuth))
+    ) {
+      cachedProvider = undefined;
+    }
+  };
+
+  const wrapAuthWatchingFetch = (
+    authCacheKey: string,
+    auth: GoogleAuth,
+  ): typeof globalThis.fetch => {
+    return async (input, init) => {
+      const response = await ctx.fetch(input, init);
+      if (response.status === 401 || response.status === 403) {
+        invalidateCachedProvider(authCacheKey, auth);
+      }
+      return response;
+    };
+  };
 
   async function resolveLanguageModel(modelName: string): Promise<LanguageModel> {
     let provider: ReturnType<typeof createVertex>;
@@ -93,11 +135,18 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
         "apiKey",
         "Google Vertex AI Express API key is not configured.",
       );
-      provider = createVertex({
-        apiKey,
-        baseURL: parsed.baseUrl ?? DEFAULT_VERTEX_EXPRESS_BASE_URL,
-        fetch: ctx.fetch,
-      });
+      const baseURL = parsed.baseUrl ?? DEFAULT_VERTEX_EXPRESS_BASE_URL;
+      const fingerprint = `express\0${createHash("sha256").update(apiKey, "utf8").digest("hex")}\0${baseURL}`;
+      if (cachedProvider?.fingerprint === fingerprint) {
+        provider = cachedProvider.provider;
+      } else {
+        provider = createVertex({
+          apiKey,
+          baseURL,
+          fetch: ctx.fetch,
+        });
+        cachedProvider = { fingerprint, provider };
+      }
     } else if (!parsed.project) {
       throw new ProviderContractError({
         kind: "invalid-request",
@@ -106,25 +155,57 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
       });
     } else if (parsed.authMode === "service-account") {
       const { clientEmail, privateKey } = await resolveServiceAccountCredentials(ctx);
-      provider = createVertex({
+      const authInput = {
         project: parsed.project,
-        location: parsed.location,
-        ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-        googleAuthOptions: {
-          credentials: {
-            client_email: clientEmail,
-            private_key: privateKey,
+        clientEmail,
+        privateKey,
+      };
+      const authCacheKey = buildVertexAuthCacheKey(authInput);
+      const fingerprint = `sa\0${authCacheKey}\0${parsed.location}\0${parsed.baseUrl ?? ""}`;
+      if (
+        cachedProvider?.fingerprint === fingerprint &&
+        cachedProvider.auth !== undefined &&
+        isVertexGoogleAuthActive(authCacheKey, cachedProvider.auth)
+      ) {
+        provider = cachedProvider.provider;
+      } else {
+        const { auth, client: authClient } = await resolveCachedVertexAuthClient(authInput);
+        provider = createVertex({
+          project: parsed.project,
+          location: parsed.location,
+          ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+          googleAuthOptions: {
+            // Reuse the shared cached AuthClient so GoogleAuth does not re-sign JWTs or
+            // re-exchange OAuth tokens on every turn or across stream/catalog calls.
+            authClient: authClient as never,
           },
-        },
-        fetch: ctx.fetch,
-      });
+          fetch: wrapAuthWatchingFetch(authCacheKey, auth),
+        });
+        cachedProvider = { fingerprint, authCacheKey, auth, provider };
+      }
     } else {
-      provider = createVertex({
-        project: parsed.project,
-        location: parsed.location,
-        ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-        fetch: ctx.fetch,
-      });
+      const authInput = { project: parsed.project };
+      const authCacheKey = buildVertexAuthCacheKey(authInput);
+      const fingerprint = `adc\0${authCacheKey}\0${parsed.location}\0${parsed.baseUrl ?? ""}`;
+      if (
+        cachedProvider?.fingerprint === fingerprint &&
+        cachedProvider.auth !== undefined &&
+        isVertexGoogleAuthActive(authCacheKey, cachedProvider.auth)
+      ) {
+        provider = cachedProvider.provider;
+      } else {
+        const { auth, client: authClient } = await resolveCachedVertexAuthClient(authInput);
+        provider = createVertex({
+          project: parsed.project,
+          location: parsed.location,
+          ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+          googleAuthOptions: {
+            authClient: authClient as never,
+          },
+          fetch: wrapAuthWatchingFetch(authCacheKey, auth),
+        });
+        cachedProvider = { fingerprint, authCacheKey, auth, provider };
+      }
     }
 
     // @ai-sdk/google-vertex@5.0.144 bundles @ai-sdk/provider@4.0.39 (adding `"interrupted"` to
@@ -155,14 +236,31 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
         ? await resolveServiceAccountCredentials(ctx)
         : undefined;
 
-    return listVertexPublisherModels({
-      project: parsed.project,
-      location: parsed.location,
-      ...(sa ? { clientEmail: sa.clientEmail, privateKey: sa.privateKey } : {}),
-      ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}),
-      fetch: ctx.fetch,
-      signal,
-    });
+    try {
+      return await listVertexPublisherModels({
+        project: parsed.project,
+        location: parsed.location,
+        ...(sa ? { clientEmail: sa.clientEmail, privateKey: sa.privateKey } : {}),
+        ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}),
+        fetch: ctx.fetch,
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof ProviderContractError && error.kind === "auth") {
+        const authCacheKey = buildVertexAuthCacheKey({
+          project: parsed.project,
+          ...(sa ? { clientEmail: sa.clientEmail, privateKey: sa.privateKey } : {}),
+        });
+        if (
+          cachedProvider?.authCacheKey === authCacheKey &&
+          (cachedProvider.auth === undefined ||
+            !isVertexGoogleAuthActive(authCacheKey, cachedProvider.auth))
+        ) {
+          cachedProvider = undefined;
+        }
+      }
+      throw error;
+    }
   }
 
   return {
@@ -185,13 +283,33 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
           };
           return;
         }
-        yield* streamVertexTurn({ ctx, request, model });
+        const authKeyBeforeTurn = cachedProvider?.authCacheKey;
+        const authBeforeTurn = cachedProvider?.auth;
+        for await (const event of streamVertexTurn({ ctx, request, model })) {
+          if (event.type === "error" && event.error.kind === "auth" && authKeyBeforeTurn) {
+            invalidateCachedProvider(authKeyBeforeTurn, authBeforeTurn);
+          }
+          yield event;
+        }
       },
     },
     jsonSchema: {
       async generate(request) {
         const model = await resolveLanguageModel(request.model.name);
-        return generateVertexJsonSchema({ ctx, request, model });
+        const authKeyBeforeCall = cachedProvider?.authCacheKey;
+        const authBeforeCall = cachedProvider?.auth;
+        try {
+          return await generateVertexJsonSchema({ ctx, request, model });
+        } catch (error) {
+          if (
+            authKeyBeforeCall &&
+            error instanceof ProviderContractError &&
+            error.kind === "auth"
+          ) {
+            invalidateCachedProvider(authKeyBeforeCall, authBeforeCall);
+          }
+          throw error;
+        }
       },
     },
     catalog: {
