@@ -61,7 +61,11 @@ import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
-import { PresentationJournal } from "./presentation-journal.js";
+import {
+  NON_UI_MAX_JOURNAL_BYTES,
+  NON_UI_MAX_JOURNAL_ENTRIES,
+  PresentationJournal,
+} from "./presentation-journal.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import {
   buildRuntimeBasicInfo,
@@ -141,6 +145,8 @@ export interface ServerRuntimeOptions {
   requestWorkspaceCapabilityTrust?: RequestWorkspaceCapabilityTrust;
   /** Tool-written file changes — broadcast to clients for rewind bookkeeping. */
   onFileChange?: (change: unknown) => void;
+  /** Invoked synchronously after durable session state is saved to SQLite. */
+  onPersisted?: () => void;
   /** Bound to the owning session for the lifetime of the runtime. */
   setThreadTitle?: (title: string) => Promise<void>;
   log?: (message: string) => void;
@@ -261,17 +267,38 @@ export async function createServerRuntime(
     let result: ServerRuntimeResult;
     let closed = false;
     let initialized = saved?.initialized ?? false;
-    const presentation = new PresentationJournal(saved?.presentation);
+    const sessionKind = saved?.kind ?? options.sessionKind ?? "default";
+    const rawSessionStore = openSessionStore(options.spiritDataDir);
+    const timelineSequence = saved
+      ? (rawSessionStore.readTimelineState(sessionId)?.presentationSequence ?? 0)
+      : 0;
+    const isSequenceOnly = sessionKind === "dream-collector" || sessionKind === "subagent";
+    const isUiHost = options.hostKind === "desktop" || options.hostKind === "web";
+    const savedPresentationGap = Boolean(
+      saved?.presentation &&
+      !isSequenceOnly &&
+      saved.presentation.sequence > timelineSequence &&
+      saved.presentation.entries.length === 0 &&
+      (saved.archive?.llmHistory?.length ?? 0) > 0,
+    );
+    const presentation = new PresentationJournal(
+      saved?.presentation,
+      isSequenceOnly
+        ? { maxEntries: 0 }
+        : isUiHost
+          ? savedPresentationGap
+            ? { truncated: true }
+            : undefined
+          : {
+              maxEntries: NON_UI_MAX_JOURNAL_ENTRIES,
+              maxBytes: NON_UI_MAX_JOURNAL_BYTES,
+              ...(savedPresentationGap ? { truncated: true } : {}),
+            },
+    );
     // A timeline is stored before its journal acknowledgement; after a crash between the two,
     // the timeline's cursor is the truth.
     if (saved) {
-      presentation.acknowledge(
-        Math.min(
-          openSessionStore(options.spiritDataDir).readTimelineState(sessionId)
-            ?.presentationSequence ?? 0,
-          presentation.snapshot().sequence,
-        ),
-      );
+      presentation.acknowledge(Math.min(timelineSequence, presentation.sequence));
     }
     const onEvent: ServerRuntimeOptions["onEvent"] = (event) =>
       options.onEvent(event, presentation.append({ kind: "runtime", event }));
@@ -319,8 +346,14 @@ export async function createServerRuntime(
         ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
         initialized,
         archive: buildArchiveForPersistence(),
-        presentation: presentation.snapshot(),
+        presentation: presentation.snapshotForPersistence(),
       });
+      if (presentation.truncated && rawSessionStore.readTimelineState(sessionId)) {
+        // Unacknowledged head entries were evicted on a non-UI host; drop the stale timeline
+        // checkpoint so Desktop/CLI restores project cleanly from llmHistory instead of missing turns.
+        rawSessionStore.clearTimeline(sessionId);
+      }
+      options.onPersisted?.();
     };
     const taskStore = new SessionBackgroundTaskStore({
       spiritDataDir: options.spiritDataDir,
@@ -345,7 +378,6 @@ export async function createServerRuntime(
         if (task.background) onEvent({ kind: "background-task-output", task, chunk });
       },
     });
-    const sessionKind = saved?.kind ?? options.sessionKind ?? "default";
     const origin = saved?.origin ?? options.origin;
     const initialTitle = options.title ?? saved?.title;
     let modelRef = options.modelRef ?? saved?.modelRef;

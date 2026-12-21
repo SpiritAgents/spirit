@@ -119,6 +119,8 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private languageModelSelectorResolver: (() => readonly string[]) | undefined;
   private languageModelSelectors: readonly string[] = [];
   private mcpCatalogRevision = -1;
+  private toolDefinitionsDirty = true;
+  private lastLspProviderKey = "";
   private mcpUiOpener: McpUiOpener | undefined;
   private activeProvider: ActiveMcpProviderContext | undefined;
   private activeSession: ActiveMcpSessionContext | undefined;
@@ -135,13 +137,13 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   /** Sets the resolved model profile used to drive declaration-based tool selection (`apply_patch`). */
   setModelProfile(profile: import("@spiritagent/provider").ResolvedModelProfile | undefined): void {
     this.modelProfileForToolDefinitions = profile;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   /** Sets the active session provider context used for `spirit/provider` MCP isolation and routing. */
   setActiveProvider(provider: ActiveMcpProviderContext | undefined): void {
     this.activeProvider = provider;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   /** Sets the active caller session context forwarded via `_meta["spirit/session"]` to authorized extension MCP servers. */
@@ -157,54 +159,55 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   /** Explicitly toggles `web_fetch` tool exposure. */
   setWebFetchEnabled(enabled: boolean): void {
     this.webFetchEnabledOverride = enabled;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   setBuiltInLazyTools(entries: readonly BuiltInLazyToolIndexEntry[] | undefined): void {
     this.builtInLazyToolsCache = Array.isArray(entries) ? [...entries] : [];
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   codeModeToolDescriptors(): readonly CodeModeToolDescriptor[] {
-    this.refreshLanguageModelSelectors();
-    if (this.mcp.catalogRevision() !== this.mcpCatalogRevision) {
-      this.refreshMergedToolDefinitions();
-    }
+    this.ensureMergedToolDefinitionsFresh();
     return this.codeModeToolDescriptorsCache;
   }
 
   /** Resolve the current provider catalog whenever model-visible tool definitions are read. */
   setLanguageModelSelectorResolver(resolver: (() => readonly string[]) | undefined): void {
     this.languageModelSelectorResolver = resolver;
-    this.refreshLanguageModelSelectors();
+    this.toolDefinitionsDirty = true;
   }
 
   setLocalHostService(service: LocalHostToolService | undefined): void {
     this.localHostService = service;
     this.hostToolDefinitionsLoaded = false;
     this.hostToolDefinitionsCache = [];
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   setTodoToolDefinitions(definitions: readonly ToolDefinition[] | undefined): void {
     this.todoToolDefinitionsCache = definitions ? [...definitions] : [];
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   setDreamToolDefinitions(definitions: readonly ToolDefinition[] | undefined): void {
     this.dreamToolDefinitionsCache = definitions ? [...definitions] : [];
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   /** When enabled, `execute` exposes only `dreamToolDefinitionsCache` (no MCP/lazy/provider tools). */
   setDreamOnlyToolSurface(enabled: boolean): void {
     this.dreamOnlyToolSurface = enabled;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   setBackgroundTaskExposure(enabled: boolean): void {
+    if (this.backgroundTasksEnabled === enabled) {
+      return;
+    }
     this.backgroundTasksEnabled = enabled;
     this.hostToolDefinitionsLoaded = false;
+    this.toolDefinitionsDirty = true;
   }
 
   setApprovalLevel(level: LazyToolGatewayApprovalLevel): void {
@@ -224,13 +227,13 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     await this.lsp?.dispose();
     this.lsp = undefined;
     if (!this.lspBindings) {
-      this.refreshMergedToolDefinitions();
+      this.toolDefinitionsDirty = true;
       return;
     }
     const lsp = new this.lspBindings.LspService(workspaceRoot);
     await lsp.probe();
     this.lsp = lsp.enabled ? lsp : undefined;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   lspServiceSnapshot(): LspHostServiceInstance | undefined {
@@ -240,12 +243,11 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   async disposeLsp(): Promise<void> {
     await this.lsp?.dispose();
     this.lsp = undefined;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   async refreshCaches(): Promise<void> {
     if (this.dreamOnlyToolSurface) {
-      this.refreshMergedToolDefinitions();
       return;
     }
     if (!this.hostToolDefinitionsLoaded) {
@@ -258,17 +260,14 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         backgroundTasksEnabled: this.backgroundTasksEnabled,
       });
       this.hostToolDefinitionsLoaded = true;
+      this.toolDefinitionsDirty = true;
     }
 
     this.mcp.ensureToolingCacheInBackground();
-    this.refreshMergedToolDefinitions();
   }
 
   toolDefinitionsJson(): readonly ToolDefinition[] {
-    this.refreshLanguageModelSelectors();
-    if (this.mcp.catalogRevision() !== this.mcpCatalogRevision) {
-      this.refreshMergedToolDefinitions();
-    }
+    this.ensureMergedToolDefinitionsFresh();
     return this.toolDefinitionsCache;
   }
 
@@ -641,7 +640,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   startMcpBackgroundRefresh(): void {
     this.mcp.startBackgroundRefreshInBackground(true);
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   mcpStatusSnapshot(): McpStatusSnapshot {
@@ -649,6 +648,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   mcpToolCatalogSnapshot() {
+    this.ensureMergedToolDefinitionsFresh();
     const merged = mergeLazyToolCatalogSnapshots(
       this.mcp.catalogSnapshot({ activeProvider: this.activeProvider }),
       this.builtInLazyToolsCache,
@@ -668,7 +668,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   async addMcpServer(name: string, config: JsonValue): Promise<string> {
     const result = await this.peer.call<string>("host.addMcpServer", { name, config });
     this.mcp.startBackgroundRefreshInBackground(true);
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
     return result;
   }
 
@@ -952,7 +952,41 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     };
   }
 
-  private refreshMergedToolDefinitions(): void {
+  private currentLspToolDefinitionsKey(): string {
+    if (!this.lsp?.enabled) {
+      return "";
+    }
+    const providers = this.lsp.readyProvidersForToolDefinitions();
+    if (providers.length === 0) {
+      return "enabled:";
+    }
+    let key = "enabled:";
+    for (const provider of providers) {
+      key += `${provider.displayName}|${provider.languageLabels.join(",")}|${provider.extensions.join(",")};`;
+    }
+    return key;
+  }
+
+  private ensureMergedToolDefinitionsFresh(): void {
+    if (this.dreamOnlyToolSurface) {
+      if (this.toolDefinitionsDirty) {
+        this.refreshMergedToolDefinitions();
+      }
+      return;
+    }
+    this.refreshLanguageModelSelectors();
+    const lspKey = this.currentLspToolDefinitionsKey();
+    if (
+      this.toolDefinitionsDirty ||
+      this.mcp.catalogRevision() !== this.mcpCatalogRevision ||
+      lspKey !== this.lastLspProviderKey
+    ) {
+      this.refreshMergedToolDefinitions(lspKey);
+    }
+  }
+
+  private refreshMergedToolDefinitions(lspKey?: string): void {
+    this.toolDefinitionsDirty = false;
     if (this.dreamOnlyToolSurface) {
       this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
         nonLazyFunctionDefinitions: this.dreamToolDefinitionsCache,
@@ -982,6 +1016,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     const lspDefinitions = this.lsp?.enabled
       ? buildLspHostToolDefinitions(this.lsp.readyProvidersForToolDefinitions())
       : [];
+    this.lastLspProviderKey = lspKey ?? this.currentLspToolDefinitionsKey();
     const mcpDefinitions = this.mcp.toolDefinitionsJson({
       activeProvider: this.activeProvider,
     });
@@ -1021,7 +1056,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return;
     }
     this.languageModelSelectors = next;
-    this.refreshMergedToolDefinitions();
+    this.toolDefinitionsDirty = true;
   }
 
   private async executeLspDiagnosticsTool(
