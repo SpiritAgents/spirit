@@ -5,8 +5,8 @@ import { product } from "@spiritagent/product";
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@spiritagent/ui/cn";
 
-/** Exact 5x10 Braille dot mark from apps/cli/src/ui/conversation.rs `EMPTY_STATE_GLYPH_LINES`. */
-const EMPTY_STATE_GLYPH_LINES = ["⣷⣦⣤⣀", "⢸⣿⣿⣿⣿⣶⣤⣄⡀", "⢸⣿⣿⡿⠛⠛⠛⠉⠉⠁", "⠈⣿⡿⠁", " ⡟"] as const;
+/** Match apps/cli/src/ui/conversation.rs EMPTY_STATE_GLYPH_LINES. */
+const EMPTY_STATE_GLYPH_LINES = ["⡟⠲⢤⣀", "⢳  ⠈⠙⠲⢤⣀", "⢸  ⡠⠴⠒⠒⠚⠋", "⠸⡄⡼⠁", " ⡿⠁"] as const;
 
 const EMPTY_STATE_GLYPH_TEXT = EMPTY_STATE_GLYPH_LINES.join("\n");
 
