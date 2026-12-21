@@ -94,6 +94,14 @@ describe("background task storage", () => {
     await rm(record.outputPath);
     await expect(store.appendOutput(record.id, "lost")).rejects.toThrow();
     await expect(store.readOutputTail(record.id, 10)).rejects.toThrow();
+
+    if (process.platform !== "win32") {
+      // On POSIX, unlinking the output file while a pooled append handle is open must fail on reuse.
+      const active = await create();
+      await store.appendOutput(active.id, "first");
+      await rm(active.outputPath);
+      await expect(store.appendOutput(active.id, "after-unlink")).rejects.toThrow();
+    }
   });
 
   it("does not accept path traversal or record identity changes", async () => {
@@ -155,8 +163,72 @@ describe("background task storage", () => {
 
   it("removes task records together with their session", async () => {
     const { store, create, spiritDataDir, ownerSessionId } = await fixture();
-    await create();
+    const record = await create();
+    await store.appendOutput(record.id, "open-handle-data");
     await openSessionStore(spiritDataDir).deleteSession(ownerSessionId);
     expect(await store.list()).toEqual([]);
+  });
+
+  it("handles surrogate pairs, lone surrogates, and pool eviction across many tasks", async () => {
+    const { store, create } = await fixture();
+    const record = await create();
+    // Mix ASCII, BMP CJK, consecutive surrogate pairs, and exact boundaries.
+    const text = "a中🙂🔥🚀完成z";
+    await store.appendOutput(record.id, text);
+    for (let k = 1; k <= 12; k += 1) {
+      expect(await store.readOutputTail(record.id, k)).toBe(Array.from(text).slice(-k).join(""));
+    }
+
+    // Stream concurrently to more than MAX_OPEN_APPEND_HANDLES (8) tasks to exercise LRU eviction.
+    const many = await Promise.all(Array.from({ length: 12 }, () => create()));
+    await Promise.all(
+      many.map(async (task, index) => {
+        for (let chunk = 0; chunk < 5; chunk += 1) {
+          await store.appendOutput(task.id, `t${index}-${chunk}\n`);
+        }
+      }),
+    );
+    await store.close();
+    for (let index = 0; index < many.length; index += 1) {
+      const task = many[index]!;
+      const expected = Array.from({ length: 5 }, (_, c) => `t${index}-${c}\n`).join("");
+      expect(await readFile(task.outputPath, "utf8")).toBe(expected);
+    }
+
+    // Deleting a task invalidates cached metadata and closes any pooled handle.
+    await store.appendOutput(many[0]!.id, "before-delete");
+    await store.delete(many[0]!.id);
+    await expect(store.appendOutput(many[0]!.id, "after-delete")).rejects.toThrow(
+      "Unknown background task",
+    );
+  });
+
+  it("invalidates cached task metadata across sibling store instances and session deletion", async () => {
+    const { store, create, spiritDataDir, ownerSessionId } = await fixture();
+    const record = await create();
+    await store.appendOutput(record.id, "from-owner");
+
+    // A second store instance transitions the task to terminal; the first instance must observe it.
+    const sibling = new SessionBackgroundTaskStore({
+      spiritDataDir,
+      ownerSessionId,
+      owner: { id: "test-owner", pid: process.pid },
+    });
+    await sibling.save({
+      ...record,
+      status: "completed",
+      terminalEventId: `${record.id}:completed`,
+      elapsedMs: 100,
+    });
+    await expect(store.appendOutput(record.id, "late-write")).rejects.toThrow("has finished");
+
+    // Deleting the session invalidates cached metadata even when no append handle is currently open.
+    const second = await create();
+    await store.readOutputTail(second.id, 10);
+    await openSessionStore(spiritDataDir).deleteSession(ownerSessionId);
+    await expect(store.appendOutput(second.id, "after-session-delete")).rejects.toThrow(
+      "Unknown background task",
+    );
+    await expect(store.readOutputTail(second.id, 10)).rejects.toThrow("Unknown background task");
   });
 });

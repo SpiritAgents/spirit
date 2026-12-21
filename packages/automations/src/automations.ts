@@ -41,6 +41,14 @@ interface HostAutomationFile {
   runs: AutomationRun[];
 }
 
+interface AutomationFileSummary {
+  definition: AutomationDefinition;
+  hasRunning: boolean;
+  lastRunAtUnixMs?: number;
+}
+
+const MAX_CONCURRENT_FILE_READS = 8;
+
 const AUTOMATIONS_DIR_NAME = "automations";
 
 export function automationsDirPath(spiritDataDir: string): string {
@@ -135,6 +143,29 @@ function failInterruptedRuns(file: HostAutomationFile): boolean {
   return changed;
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results: R[] = Array.from({ length: items.length });
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await mapper(items[index]!, index);
+      }
+    }),
+  );
+  return results;
+}
+
 export class HostAutomationStore {
   constructor(private readonly spiritDataDir: string) {}
 
@@ -160,17 +191,21 @@ export class HostAutomationStore {
    * schedule. Check outstanding runs during the same scan that finds due work.
    */
   async scanSchedule(): Promise<{ definitions: AutomationDefinition[]; recovered: boolean }> {
+    const files = await this.listAutomationFiles();
+    const summaries = await mapWithConcurrency(files, MAX_CONCURRENT_FILE_READS, (filePath) =>
+      this.loadFileSummaryAt(filePath),
+    );
     const definitions: AutomationDefinition[] = [];
     let recovered = false;
-    for (const filePath of await this.listAutomationFiles()) {
-      let file = await this.loadFileAt(filePath);
-      if (!file) continue;
-      if (file.runs.some((run) => run.status === "running")) {
-        const { id } = file.definition;
+    for (const summary of summaries) {
+      if (!summary) continue;
+      let definition: AutomationDefinition | undefined = summary.definition;
+      if (summary.hasRunning) {
+        const { id } = summary.definition;
         const release = await this.tryAcquireRun(id);
         if (release) {
           try {
-            file = await this.write(id, async () => {
+            const updated = await this.write(id, async () => {
               const current = await this.loadFile(id);
               if (current && failInterruptedRuns(current)) {
                 await this.saveFile(id, current);
@@ -178,36 +213,37 @@ export class HostAutomationStore {
               }
               return current;
             });
+            definition = updated?.definition;
           } finally {
             await release();
           }
         }
       }
-      if (file?.definition.enabled) definitions.push(file.definition);
+      if (definition?.enabled) definitions.push(definition);
     }
     return { definitions, recovered };
   }
 
   async listSummaries(): Promise<AutomationListItem[]> {
     const files = await this.listAutomationFiles();
+    const loaded = await mapWithConcurrency(files, MAX_CONCURRENT_FILE_READS, (filePath) =>
+      this.loadFileSummaryAt(filePath),
+    );
     const summaries: AutomationListItem[] = [];
-    for (const filePath of files) {
-      const file = await this.loadFileAt(filePath);
-      if (!file) {
+    for (const entry of loaded) {
+      if (!entry) {
         continue;
       }
-      const lastRun = file.runs
-        .slice()
-        .sort((left, right) => right.startedAtUnixMs - left.startedAtUnixMs)[0];
+      const { definition, lastRunAtUnixMs } = entry;
       summaries.push({
-        id: file.definition.id,
-        title: file.definition.title,
-        scheduleLabel: formatTriggerLabel(file.definition.trigger),
-        trigger: file.definition.trigger,
-        enabled: file.definition.enabled,
-        ...(file.definition.triggerError ? { triggerError: file.definition.triggerError } : {}),
-        ...(lastRun ? { lastRunAtUnixMs: lastRun.startedAtUnixMs } : {}),
-        updatedAtUnixMs: file.definition.updatedAtUnixMs,
+        id: definition.id,
+        title: definition.title,
+        scheduleLabel: formatTriggerLabel(definition.trigger),
+        trigger: definition.trigger,
+        enabled: definition.enabled,
+        ...(definition.triggerError ? { triggerError: definition.triggerError } : {}),
+        ...(lastRunAtUnixMs !== undefined ? { lastRunAtUnixMs } : {}),
+        updatedAtUnixMs: definition.updatedAtUnixMs,
       });
     }
     return summaries.sort((left, right) => right.updatedAtUnixMs - left.updatedAtUnixMs);
@@ -481,7 +517,13 @@ export class HostAutomationStore {
     return file;
   }
 
-  private async loadFileAt(filePath: string): Promise<HostAutomationFile | undefined> {
+  private async loadRawRecordAt(filePath: string): Promise<
+    | {
+        definition: AutomationDefinition;
+        record: Record<string, unknown>;
+      }
+    | undefined
+  > {
     const raw = await readFile(filePath, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
       throw error;
@@ -505,6 +547,46 @@ export class HostAutomationStore {
     ) {
       return undefined;
     }
+    return { definition, record };
+  }
+
+  /**
+   * Lightweight metadata read for `scanSchedule()` and `listSummaries()` that scans `runs` in
+   * O(R) without allocating normalized `AutomationRun` copies or sorting the array.
+   */
+  private async loadFileSummaryAt(filePath: string): Promise<AutomationFileSummary | undefined> {
+    const loaded = await this.loadRawRecordAt(filePath);
+    if (!loaded) {
+      return undefined;
+    }
+    const { definition, record } = loaded;
+    let hasRunning = false;
+    let lastRunAtUnixMs: number | undefined;
+    if (Array.isArray(record.runs)) {
+      for (let index = 0; index < record.runs.length; index += 1) {
+        const info = inspectRawAutomationRun(record.runs[index]);
+        if (!info) continue;
+        if (info.running) {
+          hasRunning = true;
+        }
+        if (lastRunAtUnixMs === undefined || info.startedAtUnixMs > lastRunAtUnixMs) {
+          lastRunAtUnixMs = info.startedAtUnixMs;
+        }
+      }
+    }
+    return {
+      definition,
+      hasRunning,
+      ...(lastRunAtUnixMs !== undefined ? { lastRunAtUnixMs } : {}),
+    };
+  }
+
+  private async loadFileAt(filePath: string): Promise<HostAutomationFile | undefined> {
+    const loaded = await this.loadRawRecordAt(filePath);
+    if (!loaded) {
+      return undefined;
+    }
+    const { definition, record } = loaded;
     return {
       version: 1,
       definition,
@@ -570,6 +652,40 @@ function normalizeAutomationDefinition(value: unknown): AutomationDefinition | u
     ...(typeof record.triggerError === "string" && record.triggerError.trim()
       ? { triggerError: record.triggerError.trim() }
       : {}),
+  };
+}
+
+function inspectRawAutomationRun(
+  value: unknown,
+): { startedAtUnixMs: number; running: boolean } | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Partial<AutomationRun>;
+  if (
+    typeof record.id !== "string" ||
+    !record.id.trim() ||
+    typeof record.automationId !== "string" ||
+    !record.automationId.trim() ||
+    typeof record.sessionId !== "string" ||
+    !record.sessionId.trim()
+  ) {
+    return undefined;
+  }
+  if (
+    record.status !== "running" &&
+    record.status !== "blocked" &&
+    record.status !== "completed" &&
+    record.status !== "failed"
+  ) {
+    return undefined;
+  }
+  if (typeof record.startedAtUnixMs !== "number") {
+    return undefined;
+  }
+  return {
+    startedAtUnixMs: record.startedAtUnixMs,
+    running: record.status === "running",
   };
 }
 

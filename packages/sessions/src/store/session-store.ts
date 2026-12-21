@@ -179,7 +179,13 @@ type HistoryEntry = ChatArchive["llmHistory"][number];
 /** Contents larger than this live in a blob file instead of a database row. */
 const INLINE_FILE_CONTENT_MAX_BYTES = 256 * 1024;
 const MAIN_TIMELINE_SCOPE = "";
-const MAX_HASH_SNAPSHOT_NODES = 4096;
+/**
+ * High enough to cache large structured tool outputs (>4096 nodes) while still
+ * bounding snapshot memory on pathological graphs.
+ */
+const MAX_HASH_SNAPSHOT_NODES = 65_536;
+const MAX_CACHED_HISTORY_CHAINS = 128;
+const MAX_CONCURRENT_BLOB_READS = 16;
 
 const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
   worktree_path, worktree_branch, model_ref, approval_level,
@@ -304,17 +310,95 @@ function checkpointFromRow(row: SqlRow): RewindCheckpointMetadata {
  */
 export class SessionStore {
   private readonly database: SessionDatabase;
+  private readonly historyChainCache = new Map<number, Array<{ id: number; hash: string }>>();
+  private lastDataVersion: number | undefined;
+  private backgroundTaskVersion = 0;
+  private readonly beforeDeleteHooks = new Map<string, Set<() => Promise<void>>>();
 
   constructor(readonly spiritDataDir: string) {
     this.database = new SessionDatabase(sessionsDatabasePath(spiritDataDir));
   }
 
   close(): void {
+    const pendingHooks: Array<() => Promise<void>> = [];
+    for (const hooks of this.beforeDeleteHooks.values()) {
+      for (const hook of hooks) {
+        pendingHooks.push(hook);
+      }
+    }
+    this.beforeDeleteHooks.clear();
+    for (const hook of pendingHooks) {
+      void hook().catch(() => {});
+    }
+    this.historyChainCache.clear();
+    this.lastDataVersion = undefined;
+    this.backgroundTaskVersion += 1;
     this.database.close();
   }
 
+  /** Monotonic in-process counter bumped on background task inserts, updates, deletes, and rollbacks. */
+  getBackgroundTaskVersion(): number {
+    return this.backgroundTaskVersion;
+  }
+
+  /** SQLite `PRAGMA data_version` for detecting mutations committed by other connections. */
+  getDataVersion(): number {
+    return Number(this.database.get("PRAGMA data_version")?.data_version ?? 0);
+  }
+
+  /**
+   * Registers an async cleanup callback invoked before a session's files are removed.
+   * Callers should register only while holding open resources (e.g. pooled log FDs) and
+   * invoke the returned disposer as soon as those resources are released.
+   */
+  registerBeforeDeleteHook(sessionId: string, hook: () => Promise<void>): () => void {
+    let hooks = this.beforeDeleteHooks.get(sessionId);
+    if (!hooks) {
+      hooks = new Set();
+      this.beforeDeleteHooks.set(sessionId, hooks);
+    }
+    hooks.add(hook);
+    return () => {
+      const current = this.beforeDeleteHooks.get(sessionId);
+      if (!current) {
+        return;
+      }
+      current.delete(hook);
+      if (current.size === 0) {
+        this.beforeDeleteHooks.delete(sessionId);
+      }
+    };
+  }
+
+  private syncHistoryChainCache(): void {
+    const version = Number(this.database.get("PRAGMA data_version")?.data_version ?? 0);
+    if (this.lastDataVersion !== version) {
+      this.historyChainCache.clear();
+      this.lastDataVersion = version;
+    }
+  }
+
+  private cacheHistoryChain(head: number, chain: Array<{ id: number; hash: string }>): void {
+    if (this.historyChainCache.has(head)) {
+      this.historyChainCache.delete(head);
+    } else if (this.historyChainCache.size >= MAX_CACHED_HISTORY_CHAINS) {
+      const oldest = this.historyChainCache.keys().next().value;
+      if (oldest !== undefined) {
+        this.historyChainCache.delete(oldest);
+      }
+    }
+    this.historyChainCache.set(head, chain);
+  }
+
   transaction<T>(work: () => T): T {
-    return this.database.transaction(work);
+    try {
+      return this.database.transaction(work);
+    } catch (error) {
+      // Clear in-memory caches on outer or inner rollback so rolled-back rowids/state are never reused.
+      this.historyChainCache.clear();
+      this.backgroundTaskVersion += 1;
+      throw error;
+    }
   }
 
   // Sessions
@@ -444,10 +528,16 @@ export class SessionStore {
   /** Removes the session's rows and its files. Resolves to false for an unknown session. */
   async deleteSession(sessionId: string): Promise<boolean> {
     assertSessionId(sessionId);
+    const hooks = this.beforeDeleteHooks.get(sessionId);
+    if (hooks && hooks.size > 0) {
+      await Promise.all([...hooks].map((hook) => hook().catch(() => {})));
+    }
     const deleted = this.database.transaction(() => {
       this.database.run("DELETE FROM session_leases WHERE session_id = ?", sessionId);
       return this.database.run("DELETE FROM sessions WHERE id = ?", sessionId).changes > 0;
     });
+    this.historyChainCache.clear();
+    this.backgroundTaskVersion += 1;
     await Promise.all([
       rm(sessionFilesDir(this.spiritDataDir, sessionId), { recursive: true, force: true }),
       rm(sessionBlobsDir(this.spiritDataDir, sessionId), { recursive: true, force: true }),
@@ -459,10 +549,17 @@ export class SessionStore {
 
   /** Entry IDs and hashes of the chain ending at `head`, oldest first. */
   private historyChain(head: number | null): Array<{ id: number; hash: string }> {
+    this.syncHistoryChainCache();
     if (head === null) {
       return [];
     }
-    return this.database
+    const cached = this.historyChainCache.get(head);
+    if (cached) {
+      this.historyChainCache.delete(head);
+      this.historyChainCache.set(head, cached);
+      return cached;
+    }
+    const chain = this.database
       .all(
         `WITH RECURSIVE chain (id, parent_id, hash, depth) AS (
            SELECT id, parent_id, hash, 0 FROM history_entries WHERE id = ?
@@ -474,6 +571,8 @@ export class SessionStore {
         head,
       )
       .map((row) => ({ id: Number(row.id), hash: String(row.hash) }));
+    this.cacheHistoryChain(head, chain);
+    return chain;
   }
 
   private readHistory(head: number | null): HistoryEntry[] {
@@ -522,6 +621,10 @@ export class SessionStore {
     }
 
     let nextHead = shared > 0 ? chain[shared - 1]!.id : null;
+    if (shared === chain.length && shared === entries.length) {
+      return { head: nextHead, diverged: false };
+    }
+    const nextChain = shared > 0 ? chain.slice(0, shared) : [];
     for (let index = shared; index < entries.length; index += 1) {
       const entry = entries[index]!;
       let hash = hashes.get(index);
@@ -539,12 +642,17 @@ export class SessionStore {
         hash,
         payload,
       ).lastInsertRowid;
+      nextChain.push({ id: nextHead, hash });
+    }
+    if (nextHead !== null) {
+      this.cacheHistoryChain(nextHead, nextChain);
     }
     return { head: nextHead, diverged: shared < chain.length };
   }
 
   /** Deletes history entries no head reaches: the session's, a subagent's, or a checkpoint's. */
   private collectUnreachableHistory(sessionId: string): void {
+    this.historyChainCache.clear();
     this.database.run(
       `WITH RECURSIVE live (id) AS (
          SELECT history_head FROM sessions WHERE id = ?1
@@ -604,77 +712,83 @@ export class SessionStore {
 
   /** Persists a runtime archive, writing only history entries the session does not hold yet. */
   saveArchive(sessionId: string, archive: ChatArchive): void {
-    this.database.transaction(() => {
-      const row = this.sessionRow(sessionId, "history_head");
-      const main = this.writeHistory(
-        sessionId,
-        optionalNumber(row.history_head) ?? null,
-        archive.llmHistory,
-      );
-      let diverged = main.diverged;
+    try {
+      this.database.transaction(() => {
+        const row = this.sessionRow(sessionId, "history_head");
+        const main = this.writeHistory(
+          sessionId,
+          optionalNumber(row.history_head) ?? null,
+          archive.llmHistory,
+        );
+        let diverged = main.diverged;
 
-      const storedSubagents = new Map(
-        this.database
-          .all(
-            "SELECT subagent_session_id, history_head FROM subagent_sessions WHERE session_id = ?",
+        const storedSubagents = new Map(
+          this.database
+            .all(
+              "SELECT subagent_session_id, history_head FROM subagent_sessions WHERE session_id = ?",
+              sessionId,
+            )
+            .map((subagent) => [
+              String(subagent.subagent_session_id),
+              optionalNumber(subagent.history_head) ?? null,
+            ]),
+        );
+        const subagents = archive.subagentSessions ?? [];
+        subagents.forEach((subagent, position) => {
+          const { llmHistory, ...state } = subagent;
+          const subagentSessionId = subagent.summary.sessionId;
+          const written = this.writeHistory(
             sessionId,
-          )
-          .map((subagent) => [
-            String(subagent.subagent_session_id),
-            optionalNumber(subagent.history_head) ?? null,
-          ]),
-      );
-      const subagents = archive.subagentSessions ?? [];
-      subagents.forEach((subagent, position) => {
-        const { llmHistory, ...state } = subagent;
-        const subagentSessionId = subagent.summary.sessionId;
-        const written = this.writeHistory(
-          sessionId,
-          storedSubagents.get(subagentSessionId) ?? null,
-          llmHistory,
-        );
-        diverged ||= written.diverged;
-        storedSubagents.delete(subagentSessionId);
-        this.database.run(
-          `INSERT INTO subagent_sessions (session_id, subagent_session_id, position, state, history_head)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (session_id, subagent_session_id) DO UPDATE
-           SET position = excluded.position, state = excluded.state,
-               history_head = excluded.history_head`,
-          sessionId,
-          subagentSessionId,
-          position,
-          JSON.stringify(state),
-          written.head,
-        );
-      });
-      for (const removed of storedSubagents.keys()) {
-        diverged = true;
-        this.database.run(
-          "DELETE FROM subagent_sessions WHERE session_id = ? AND subagent_session_id = ?",
-          sessionId,
-          removed,
-        );
-      }
+            storedSubagents.get(subagentSessionId) ?? null,
+            llmHistory,
+          );
+          diverged ||= written.diverged;
+          storedSubagents.delete(subagentSessionId);
+          this.database.run(
+            `INSERT INTO subagent_sessions (session_id, subagent_session_id, position, state, history_head)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (session_id, subagent_session_id) DO UPDATE
+             SET position = excluded.position, state = excluded.state,
+                 history_head = excluded.history_head`,
+            sessionId,
+            subagentSessionId,
+            position,
+            JSON.stringify(state),
+            written.head,
+          );
+        });
+        for (const removed of storedSubagents.keys()) {
+          diverged = true;
+          this.database.run(
+            "DELETE FROM subagent_sessions WHERE session_id = ? AND subagent_session_id = ?",
+            sessionId,
+            removed,
+          );
+        }
 
-      const runtimeState = {
-        ...(archive.backgroundTaskNotifications?.length
-          ? { backgroundTaskNotifications: archive.backgroundTaskNotifications }
-          : {}),
-        ...(archive.nestedAgentsSeen && Object.keys(archive.nestedAgentsSeen).length > 0
-          ? { nestedAgentsSeen: archive.nestedAgentsSeen }
-          : {}),
-      };
-      this.database.run(
-        "UPDATE sessions SET history_head = ?, runtime_state = ? WHERE id = ?",
-        main.head,
-        Object.keys(runtimeState).length > 0 ? JSON.stringify(runtimeState) : null,
-        sessionId,
-      );
-      if (diverged) {
-        this.collectUnreachableHistory(sessionId);
-      }
-    });
+        const runtimeState = {
+          ...(archive.backgroundTaskNotifications?.length
+            ? { backgroundTaskNotifications: archive.backgroundTaskNotifications }
+            : {}),
+          ...(archive.nestedAgentsSeen && Object.keys(archive.nestedAgentsSeen).length > 0
+            ? { nestedAgentsSeen: archive.nestedAgentsSeen }
+            : {}),
+        };
+        this.database.run(
+          "UPDATE sessions SET history_head = ?, runtime_state = ? WHERE id = ?",
+          main.head,
+          Object.keys(runtimeState).length > 0 ? JSON.stringify(runtimeState) : null,
+          sessionId,
+        );
+        if (diverged) {
+          this.collectUnreachableHistory(sessionId);
+        }
+      });
+    } catch (error) {
+      // Never retain history head entries inserted during a rolled-back transaction.
+      this.historyChainCache.clear();
+      throw error;
+    }
   }
 
   // Presentation journal
@@ -788,8 +902,31 @@ export class SessionStore {
     turnCount: number,
     turns: ReadonlyArray<{ position: number; payload: string; hash: string }>,
     presentationSequence: number | undefined,
+    verifyContiguous: boolean,
   ): number {
     const row = this.sessionRow(sessionId, "timeline_revision, timeline_presentation_sequence");
+    if (verifyContiguous && turnCount > 0) {
+      // Every prior write maintains contiguous positions [0..existingCount-1], so an O(log N)
+      // primary-key seek on MAX(position) tells us which newly grown positions must be supplied.
+      const existing = this.database.get(
+        "SELECT MAX(position) AS max_position FROM timeline_turns WHERE session_id = ? AND scope = ?",
+        sessionId,
+        scope,
+      );
+      const maxPosition = optionalNumber(existing?.max_position);
+      const existingCount = maxPosition === undefined ? 0 : maxPosition + 1;
+      if (turnCount > existingCount) {
+        const provided = new Set<number>();
+        for (const turn of turns) {
+          provided.add(turn.position);
+        }
+        for (let position = existingCount; position < turnCount; position += 1) {
+          if (!provided.has(position)) {
+            throw new Error("The timeline update leaves a gap in the stored turns.");
+          }
+        }
+      }
+    }
     for (const turn of turns) {
       this.database.run(
         `INSERT INTO timeline_turns (session_id, scope, position, hash, payload)
@@ -809,14 +946,6 @@ export class SessionStore {
       scope,
       turnCount,
     );
-    const stored = this.database.get(
-      "SELECT COUNT(*) AS turns FROM timeline_turns WHERE session_id = ? AND scope = ?",
-      sessionId,
-      scope,
-    );
-    if (Number(stored?.turns) !== turnCount) {
-      throw new Error("The timeline update leaves a gap in the stored turns.");
-    }
     if (scope !== MAIN_TIMELINE_SCOPE) {
       return Number(row.timeline_revision);
     }
@@ -854,6 +983,7 @@ export class SessionStore {
         update.turnCount,
         turns,
         update.presentationSequence,
+        true,
       ),
     );
   }
@@ -893,6 +1023,7 @@ export class SessionStore {
         turns.length,
         changed,
         options.presentationSequence,
+        false,
       );
     });
   }
@@ -1089,20 +1220,6 @@ export class SessionStore {
     return hash;
   }
 
-  private async loadFileContent(sessionId: string, hash: string): Promise<string> {
-    const row = this.database.get(
-      "SELECT content FROM file_contents WHERE session_id = ? AND hash = ?",
-      sessionId,
-      hash,
-    );
-    if (!row) {
-      throw new Error(`Missing rewind file content: ${hash}`);
-    }
-    return row.content instanceof Uint8Array
-      ? Buffer.from(row.content).toString("utf8")
-      : readFile(this.blobPath(sessionId, hash), "utf8");
-  }
-
   /** Records a tool-written file change so a later rewind can restore the file. */
   async recordFileChange(
     sessionId: string,
@@ -1144,30 +1261,94 @@ export class SessionStore {
 
   /** File changes recorded after `sequence`, oldest first, with their file contents. */
   async listFileChangesAfter(sessionId: string, sequence: number): Promise<StoredFileChange[]> {
-    const changes: StoredFileChange[] = [];
-    for (const row of this.database.all(
-      `SELECT sequence, record, before_hash, after_hash FROM rewind_file_changes
-       WHERE session_id = ? AND sequence > ? ORDER BY sequence`,
+    const rows = this.database.all(
+      `SELECT c.sequence, c.record,
+              c.before_hash,
+              bc.hash AS before_found_hash,
+              bc.content AS before_content,
+              c.after_hash,
+              ac.hash AS after_found_hash,
+              ac.content AS after_content
+       FROM rewind_file_changes AS c
+       LEFT JOIN file_contents AS bc
+         ON bc.session_id = c.session_id AND bc.hash = c.before_hash
+       LEFT JOIN file_contents AS ac
+         ON ac.session_id = c.session_id AND ac.hash = c.after_hash
+       WHERE c.session_id = ? AND c.sequence > ?
+       ORDER BY c.sequence`,
       sessionId,
       sequence,
-    )) {
-      const record = JSON.parse(String(row.record)) as StoredFileChange;
+    );
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const decodedByHash = new Map<string, string>();
+    const externalHashes: string[] = [];
+    const queuedExternal = new Set<string>();
+
+    const registerContent = (
+      hash: string | undefined,
+      foundHash: SqlValue | undefined,
+      inlineContent: SqlValue | undefined,
+    ): void => {
+      if (!hash) {
+        return;
+      }
+      if (foundHash === null || foundHash === undefined) {
+        throw new Error(`Missing rewind file content: ${hash}`);
+      }
+      if (decodedByHash.has(hash) || queuedExternal.has(hash)) {
+        return;
+      }
+      if (inlineContent instanceof Uint8Array) {
+        decodedByHash.set(hash, Buffer.from(inlineContent).toString("utf8"));
+      } else {
+        queuedExternal.add(hash);
+        externalHashes.push(hash);
+      }
+    };
+
+    const parsedRows = rows.map((row) => {
       const beforeHash = optionalText(row.before_hash);
       const afterHash = optionalText(row.after_hash);
-      changes.push({
-        ...record,
+      registerContent(beforeHash, row.before_found_hash, row.before_content);
+      registerContent(afterHash, row.after_found_hash, row.after_content);
+      return {
         sequence: Number(row.sequence),
-        before: {
-          ...record.before,
-          ...(beforeHash ? { content: await this.loadFileContent(sessionId, beforeHash) } : {}),
-        },
-        after: {
-          ...record.after,
-          ...(afterHash ? { content: await this.loadFileContent(sessionId, afterHash) } : {}),
-        },
-      });
+        record: JSON.parse(String(row.record)) as StoredFileChange,
+        beforeHash,
+        afterHash,
+      };
+    });
+
+    if (externalHashes.length > 0) {
+      let nextIndex = 0;
+      const workerCount = Math.min(MAX_CONCURRENT_BLOB_READS, externalHashes.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIndex < externalHashes.length) {
+            const hash = externalHashes[nextIndex]!;
+            nextIndex += 1;
+            const content = await readFile(this.blobPath(sessionId, hash), "utf8");
+            decodedByHash.set(hash, content);
+          }
+        }),
+      );
     }
-    return changes;
+
+    return parsedRows.map(({ sequence: rowSequence, record, beforeHash, afterHash }) => ({
+      ...record,
+      sequence: rowSequence,
+      before: {
+        ...record.before,
+        ...(beforeHash ? { content: decodedByHash.get(beforeHash)! } : {}),
+      },
+      after: {
+        ...record.after,
+        ...(afterHash ? { content: decodedByHash.get(afterHash)! } : {}),
+      },
+    }));
   }
 
   /**
@@ -1250,15 +1431,22 @@ export class SessionStore {
 
   /** Deletes file contents no recorded change refers to; returns the hashes kept as blob files. */
   private collectUnreferencedFileContents(sessionId: string): string[] {
-    const unreferenced = `session_id = ?1 AND hash NOT IN (
-      SELECT before_hash FROM rewind_file_changes WHERE session_id = ?1 AND before_hash IS NOT NULL
-      UNION
-      SELECT after_hash FROM rewind_file_changes WHERE session_id = ?1 AND after_hash IS NOT NULL
-    )`;
-    const blobs = this.database
-      .all(`SELECT hash FROM file_contents WHERE ${unreferenced} AND content IS NULL`, sessionId)
-      .map((row) => String(row.hash));
-    this.database.run(`DELETE FROM file_contents WHERE ${unreferenced}`, sessionId);
+    const deleted = this.database.all(
+      `DELETE FROM file_contents
+       WHERE session_id = ?1 AND hash NOT IN (
+         SELECT before_hash FROM rewind_file_changes WHERE session_id = ?1 AND before_hash IS NOT NULL
+         UNION
+         SELECT after_hash FROM rewind_file_changes WHERE session_id = ?1 AND after_hash IS NOT NULL
+       )
+       RETURNING hash, content IS NULL AS is_blob`,
+      sessionId,
+    );
+    const blobs: string[] = [];
+    for (const row of deleted) {
+      if (row.is_blob === 1) {
+        blobs.push(String(row.hash));
+      }
+    }
     return blobs;
   }
 
@@ -1266,15 +1454,18 @@ export class SessionStore {
 
   /** Inserts a task record; returns false when the ID is already taken. */
   insertBackgroundTask(sessionId: string, record: BackgroundTaskRecord): boolean {
-    return (
-      this.database.run(
-        `INSERT INTO background_tasks (session_id, id, record) VALUES (?, ?, ?)
-         ON CONFLICT (session_id, id) DO NOTHING`,
-        sessionId,
-        record.id,
-        JSON.stringify(record),
-      ).changes > 0
+    const result = this.database.run(
+      `INSERT INTO background_tasks (session_id, id, record) VALUES (?, ?, ?)
+       ON CONFLICT (session_id, id) DO NOTHING`,
+      sessionId,
+      record.id,
+      JSON.stringify(record),
     );
+    if (result.changes > 0) {
+      this.backgroundTaskVersion += 1;
+      return true;
+    }
+    return false;
   }
 
   getBackgroundTask(sessionId: string, taskId: string): BackgroundTaskRecord | undefined {
@@ -1296,14 +1487,18 @@ export class SessionStore {
     if (result.changes === 0) {
       throw new Error(`Unknown background task: ${record.id}`);
     }
+    this.backgroundTaskVersion += 1;
   }
 
   deleteBackgroundTask(sessionId: string, taskId: string): void {
-    this.database.run(
+    const result = this.database.run(
       "DELETE FROM background_tasks WHERE session_id = ? AND id = ?",
       sessionId,
       taskId,
     );
+    if (result.changes > 0) {
+      this.backgroundTaskVersion += 1;
+    }
   }
 
   listBackgroundTasks(sessionId: string): BackgroundTaskRecord[] {

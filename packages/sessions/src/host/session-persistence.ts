@@ -7,7 +7,7 @@ import {
   normalizeTimelineSnapshotForPersistence,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "./chat-schema.js";
-import type { DesktopTimelineTurnSnapshot } from "./message-timeline.js";
+import type { DesktopMessageTimeline, DesktopTimelineTurnSnapshot } from "./message-timeline.js";
 import type { PersistedSessionState, SessionBundle } from "./session-bundle.js";
 import { buildSessionClientState, serializeSubagentTimelinesFromMessages } from "./sessions.js";
 import {
@@ -32,7 +32,11 @@ export interface TimelinePushTarget {
   ): void;
 }
 
-const MAX_SNAPSHOT_NODES = 4096;
+/**
+ * High enough to cover large structured tool outputs (e.g. >4096-node MCP App payloads)
+ * while still bounding memory against pathological graphs.
+ */
+const MAX_SNAPSHOT_NODES = 65_536;
 
 interface CachedTurnFingerprint {
   fingerprint: string;
@@ -44,14 +48,28 @@ interface CachedNormalizedTurn {
   normalized: PersistedDesktopTimelineTurnSnapshot | null;
 }
 
+interface CachedBundleTimeline {
+  timelineInstance: DesktopMessageTimeline;
+  revision: number;
+  byTurnId: Map<number, CachedNormalizedTurn>;
+  turns: PersistedDesktopTimelineTurnSnapshot[];
+}
+
 interface CachedSubagentTimeline {
   snapshot: IdentitySnapshotNode;
   turns: PersistedDesktopTimelineTurnSnapshot[];
 }
 
+interface CachedPersistedBundlePush {
+  timelineInstance: DesktopMessageTimeline;
+  revision: number;
+  fingerprints: readonly string[];
+}
+
 const turnFingerprintCache = new WeakMap<object, CachedTurnFingerprint>();
-const bundleNormalizedTurnCache = new WeakMap<SessionBundle, Map<number, CachedNormalizedTurn>>();
+const bundleNormalizedTurnCache = new WeakMap<SessionBundle, CachedBundleTimeline>();
 const subagentTimelineCache = new WeakMap<ConversationMessageSnapshot[], CachedSubagentTimeline>();
+const persistedBundlePushCache = new WeakMap<PersistedSessionState, CachedPersistedBundlePush>();
 
 function hashTurnPayload(turn: unknown): string {
   return createHash("sha256").update(JSON.stringify(turn), "utf8").digest("base64url").slice(0, 22);
@@ -96,11 +114,19 @@ function changedTurns(
   return { update: { turnCount: turns.length, turns: changed }, fingerprints };
 }
 
-function normalizeTimelineCached(
-  bundle: SessionBundle,
-  snapshot: readonly DesktopTimelineTurnSnapshot[],
-): PersistedDesktopTimelineTurnSnapshot[] {
-  const previousByTurnId = bundleNormalizedTurnCache.get(bundle);
+function normalizeTimelineCached(bundle: SessionBundle): PersistedDesktopTimelineTurnSnapshot[] {
+  const timelineInstance = bundle.messageTimeline;
+  const revision = timelineInstance.revision();
+  const previous = bundleNormalizedTurnCache.get(bundle);
+  if (
+    previous &&
+    previous.timelineInstance === timelineInstance &&
+    previous.revision === revision
+  ) {
+    return previous.turns;
+  }
+  const snapshot: readonly DesktopTimelineTurnSnapshot[] = timelineInstance.snapshot();
+  const previousByTurnId = previous?.byTurnId;
   const nextByTurnId = new Map<number, CachedNormalizedTurn>();
   const result: PersistedDesktopTimelineTurnSnapshot[] = [];
   for (const turn of snapshot) {
@@ -121,7 +147,12 @@ function normalizeTimelineCached(
       result.push(normalized);
     }
   }
-  bundleNormalizedTurnCache.set(bundle, nextByTurnId);
+  bundleNormalizedTurnCache.set(bundle, {
+    timelineInstance,
+    revision,
+    byTurnId: nextByTurnId,
+    turns: result,
+  });
   return result;
 }
 
@@ -163,7 +194,7 @@ function persistedTimelines(bundle: SessionBundle): {
   subagentTimelines: Record<string, PersistedDesktopTimelineTurnSnapshot[]>;
 } {
   return {
-    timeline: normalizeTimelineCached(bundle, bundle.messageTimeline.snapshot()),
+    timeline: normalizeTimelineCached(bundle),
     subagentTimelines: serializeSubagentTimelinesCached(bundle.subagentDesktopMessagesBySessionId),
   };
 }
@@ -174,11 +205,17 @@ function persistedTimelines(bundle: SessionBundle): {
  */
 export function markTimelinesPersisted(bundle: SessionBundle, presentationSequence?: number): void {
   const { timeline, subagentTimelines } = persistedTimelines(bundle);
+  const fingerprints = timeline.map(turnFingerprint);
   bundle.persisted.presentationSequence = presentationSequence;
-  bundle.persisted.timeline = timeline.map(turnFingerprint);
+  bundle.persisted.timeline = fingerprints;
   bundle.persisted.subagentTimelines = new Map(
     Object.entries(subagentTimelines).map(([id, turns]) => [id, turns.map(turnFingerprint)]),
   );
+  persistedBundlePushCache.set(bundle.persisted, {
+    timelineInstance: bundle.messageTimeline,
+    revision: bundle.messageTimeline.revision(),
+    fingerprints,
+  });
 }
 
 /** Records the bundle's client state as what the daemon holds: right after loading it. */
@@ -235,6 +272,7 @@ export function pushChangedTimelines(
       persisted.timeline = undefined;
       persisted.subagentTimelines = new Map();
       persisted.presentationSequence = undefined;
+      persistedBundlePushCache.delete(persisted);
     },
   );
   persisted.presentationSequence = presentationSequence;
@@ -264,13 +302,34 @@ export async function persistDesktopSessionBundle(
   }
   // The user turn of a worktree bootstrap is shown before the daemon has started it, and
   // deferred events are projected later: either way the timeline is ahead of or behind its
-  // presentation sequence.
+  // presentation sequence. Guard behind settled runtime state before normalizing timelines.
   if (
     runtime &&
+    !runtime.isBusy() &&
+    !runtime.needsProjection() &&
     bundle.deferredRuntimeHostEvents.length === 0 &&
     !bundle.pendingWorktreeBootstrap
   ) {
-    pushChangedTimelines(bundle.persisted, runtime, persistedTimelines(bundle));
+    const cachedPush = persistedBundlePushCache.get(bundle.persisted);
+    const mainUnchanged =
+      cachedPush !== undefined &&
+      cachedPush.timelineInstance === bundle.messageTimeline &&
+      cachedPush.revision === bundle.messageTimeline.revision() &&
+      bundle.persisted.timeline === cachedPush.fingerprints;
+    const noSubagents =
+      bundle.subagentDesktopMessagesBySessionId.size === 0 &&
+      bundle.persisted.subagentTimelines.size === 0;
+    const acknowledged = bundle.persisted.presentationSequence === runtime.presentationSequence();
+    if (!(mainUnchanged && noSubagents && acknowledged)) {
+      pushChangedTimelines(bundle.persisted, runtime, persistedTimelines(bundle));
+      if (bundle.persisted.timeline) {
+        persistedBundlePushCache.set(bundle.persisted, {
+          timelineInstance: bundle.messageTimeline,
+          revision: bundle.messageTimeline.revision(),
+          fingerprints: bundle.persisted.timeline,
+        });
+      }
+    }
   }
   const clientState = buildSessionClientState(bundle);
   const serialized = JSON.stringify(clientState);

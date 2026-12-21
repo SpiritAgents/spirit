@@ -36,4 +36,51 @@ describe("identity-snapshot", () => {
     assert.equal(captureIdentitySnapshot({ toJSON: () => "custom" }, { remaining: 10 }), null);
     assert.equal(captureIdentitySnapshot({ a: { b: { c: 1 } } }, { remaining: 2 }), null);
   });
+
+  test("rejects cyclic graphs, supports shared DAG references, and detects mutations in >4096-node trees", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    assert.equal(captureIdentitySnapshot(cyclic, { remaining: 100 }), null);
+
+    const shared = { label: "shared" };
+    const dag = { left: shared, right: shared };
+    const dagSnap = captureIdentitySnapshot(dag, { remaining: 10 });
+    assert.ok(dagSnap);
+    assert.equal(matchesIdentitySnapshot(dag, dagSnap), true);
+    shared.label = "changed";
+    assert.equal(matchesIdentitySnapshot(dag, dagSnap), false);
+
+    const big = {
+      items: Array.from({ length: 5_000 }, (_, i) => ({ id: i, flag: i % 2 === 0 })),
+    };
+    const bigSnap = captureIdentitySnapshot(big, { remaining: 65_536 });
+    assert.ok(bigSnap);
+    assert.equal(matchesIdentitySnapshot(big, bigSnap), true);
+    big.items[4_999]!.flag = !big.items[4_999]!.flag;
+    assert.equal(matchesIdentitySnapshot(big, bigSnap), false);
+  });
+
+  test("short-circuits deeply frozen data trees without hiding frozen getters", () => {
+    const frozenLeaf = Object.freeze({ value: 42 });
+    const frozenRoot = Object.freeze({ leaf: frozenLeaf, list: Object.freeze([1, 2]) });
+    const snap = captureIdentitySnapshot(frozenRoot, { remaining: 16 });
+    assert.ok(snap);
+    assert.equal(matchesIdentitySnapshot(frozenRoot, snap), true);
+    assert.equal(matchesIdentitySnapshot({ leaf: { value: 42 }, list: [1, 2] }, snap), true);
+    assert.equal(matchesIdentitySnapshot({ leaf: { value: 43 }, list: [1, 2] }, snap), false);
+
+    let counter = 0;
+    const withGetter = Object.freeze(
+      Object.defineProperty({}, "tick", {
+        enumerable: true,
+        get() {
+          counter += 1;
+          return counter;
+        },
+      }),
+    );
+    const getterSnap = captureIdentitySnapshot(withGetter, { remaining: 16 });
+    assert.ok(getterSnap);
+    assert.equal(matchesIdentitySnapshot(withGetter, getterSnap), false);
+  });
 });
