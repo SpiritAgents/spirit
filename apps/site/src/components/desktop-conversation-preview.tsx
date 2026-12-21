@@ -236,6 +236,16 @@ export function DesktopConversationPreview({
   const [workLocation, setWorkLocation] = useState<WorkLocationKind>("local");
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
   const composer = segmentsToPlainText(composerSegments);
+  const previewMessage = composerSegments.some((segment) => segment.kind === "sessionReference")
+    ? composerSegments
+        .map((segment) =>
+          segment.kind === "sessionReference"
+            ? `@${segment.title}`
+            : segmentsToPlainText([segment]),
+        )
+        .join("")
+        .trim()
+    : composer.trim();
   const setComposer = useCallback(
     (text: string) => setComposerSegments(text ? [{ kind: "text", value: text }] : []),
     [],
@@ -426,8 +436,7 @@ export function DesktopConversationPreview({
   };
 
   const handleManualSubmit = () => {
-    const trimmed = composer.trim();
-    if (!trimmed || busy) {
+    if (!previewMessage || busy) {
       return;
     }
 
@@ -440,7 +449,7 @@ export function DesktopConversationPreview({
       {
         id: allocateMessageId(),
         role: "user",
-        content: trimmed,
+        content: previewMessage,
         pending: false,
       },
     ]);
@@ -1162,7 +1171,7 @@ export function DesktopConversationPreview({
                 catalogHints={catalogHints}
                 activeModel={activeModelRef}
                 canSend={
-                  (composer.trim().length > 0 || browserElementAttachments.length > 0) && !busy
+                  (previewMessage.length > 0 || browserElementAttachments.length > 0) && !busy
                 }
                 busy={busy}
                 showAddContextButton
