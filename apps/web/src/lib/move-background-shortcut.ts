@@ -31,9 +31,10 @@ export function moveBackgroundShortcutTargetForMessages(
   sessionId?: string,
 ): MoveBackgroundShortcutTarget {
   const toolCallId = firstMoveableBackgroundToolCallId(messages);
+  const trimmedSessionId = sessionId?.trim();
   return {
     eligible: toolCallId !== undefined,
-    ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
+    ...(trimmedSessionId ? { sessionId: trimmedSessionId } : {}),
     ...(toolCallId ? { toolCallId } : {}),
   };
 }

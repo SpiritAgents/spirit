@@ -1,7 +1,16 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Plus } from "@spiritagent/icons/plus";
 import { FolderClosed, FolderOpen } from "lucide-react";
-import { memo, useState, type MouseEvent, type PointerEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { SessionListGitTooltip } from "@/components/session-list-git-tooltip";
@@ -14,11 +23,10 @@ import { Button } from "@spiritagent/ui/button";
 import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { RovingFocusAction, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
-import { useOptionalConversationSplit } from "@/contexts/conversation-split-context";
+import { useOptionalConversationSplitSidebarDrag } from "@/contexts/conversation-split-context";
 import { DESKTOP_SIDEBAR_TEXT_CLASS } from "@/lib/desktop-typography";
 import { setSidebarSessionDragData } from "@/lib/sidebar-session-drag";
 import { cn } from "@spiritagent/ui/cn";
-import type { SessionListItem } from "@spiritagent/api/types";
 
 import { SessionListLoadMore, SessionListRow } from "./session-list-row";
 import {
@@ -35,13 +43,12 @@ type WorkspaceSessionGroupCollapsibleProps = {
   expanded: boolean;
   disabled?: boolean;
   translucency?: boolean;
-  visibleSessions: SessionListItem[];
-  hiddenSessionCount: number;
+  visibleCount: number;
   unseenCompletedSessionIds?: ReadonlySet<string>;
   isSessionSelected(sessionId: string): boolean;
-  onOpenChange(open: boolean): void;
+  onOpenChange(groupId: string, open: boolean): void;
   onSelectSession(sessionId: string): void;
-  onLoadMore(): void;
+  onLoadMore(groupId: string, total: number): void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
   newThreadBusy?: boolean;
   renamingSessionId?: string | null;
@@ -49,10 +56,10 @@ type WorkspaceSessionGroupCollapsibleProps = {
   onRenameValueChange?: (value: string) => void;
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
-  onRenameStart?: (session: SessionListItem) => void;
+  onRenameStart?: (sessionId: string) => void;
   canRenameSession?: boolean;
-  groupNodeRef?(node: HTMLElement | null): void;
-  headerPointerHandlers?: {
+  onRegisterGroupNode?(groupId: string, node: HTMLElement | null): void;
+  getHeaderPointerHandlers?(groupId: string): {
     onPointerDown(event: PointerEvent<HTMLElement>): void;
   };
   onHeaderClickCapture?(event: MouseEvent<HTMLElement>): void;
@@ -66,8 +73,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
   expanded,
   disabled,
   translucency,
-  visibleSessions,
-  hiddenSessionCount,
+  visibleCount,
   unseenCompletedSessionIds,
   isSessionSelected,
   onOpenChange,
@@ -82,21 +88,73 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
   onRenameCancel,
   onRenameStart,
   canRenameSession = false,
-  groupNodeRef,
-  headerPointerHandlers,
+  onRegisterGroupNode,
+  getHeaderPointerHandlers,
   onHeaderClickCapture,
   isDragging = false,
   isPressing = false,
   workspaceReorderActive = false,
 }: WorkspaceSessionGroupCollapsibleProps) {
   const { t } = useTranslation();
-  const split = useOptionalConversationSplit();
+  const splitDrag = useOptionalConversationSplitSidebarDrag();
+  const groupNodeInnerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRoot = group.rootPath?.trim() ?? "";
   const workspaceNewThreadDragEnabled =
-    Boolean(split) && Boolean(workspaceRoot) && !disabled && !newThreadBusy;
+    Boolean(splitDrag) && Boolean(workspaceRoot) && !disabled && !newThreadBusy;
   const [workspaceRowHovered, setWorkspaceRowHovered] = useState(false);
   const [plusTooltipAnchorLocked, setPlusTooltipAnchorLocked] = useState(false);
   const showWorkspaceRowHoverChrome = workspaceRowHovered || isDragging || isPressing;
+
+  const visibleSessions = useMemo(
+    () => group.sessions.slice(0, visibleCount),
+    [group.sessions, visibleCount],
+  );
+  const hiddenSessionCount = group.sessions.length - visibleSessions.length;
+
+  const groupNodeRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      groupNodeInnerRef.current = node;
+      onRegisterGroupNode?.(group.id, node);
+    },
+    [group.id, onRegisterGroupNode],
+  );
+
+  const headerPointerHandlers = useMemo(
+    () => getHeaderPointerHandlers?.(group.id),
+    [getHeaderPointerHandlers, group.id],
+  );
+
+  const handleCollapseOpenChange = useCallback(
+    (open: boolean) => {
+      if (disabled) {
+        return;
+      }
+      onOpenChange(group.id, open);
+    },
+    [disabled, group.id, onOpenChange],
+  );
+
+  const handleLoadMore = useCallback(() => {
+    onLoadMore(group.id, group.sessions.length);
+  }, [group.id, group.sessions.length, onLoadMore]);
+
+  // AnimatedCollapseContent skips height variable writes while settled open, so refresh it
+  // synchronously before paint when drag-reorder freezes the expanded height via CSS.
+  useLayoutEffect(() => {
+    if (!isDragging) {
+      return;
+    }
+    const content = groupNodeInnerRef.current?.querySelector(
+      '[data-slot="animated-collapse-content"]',
+    );
+    if (!(content instanceof HTMLElement) || content.getAttribute("data-state") !== "open") {
+      return;
+    }
+    const inner = content.firstElementChild;
+    if (inner instanceof HTMLElement) {
+      content.style.setProperty("--spirit-collapsible-content-height", `${inner.scrollHeight}px`);
+    }
+  }, [isDragging]);
 
   return (
     <div
@@ -110,7 +168,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
       )}
       aria-grabbed={isDragging ? true : undefined}
     >
-      <AnimatedCollapse open={expanded} onOpenChange={onOpenChange} className="min-w-0">
+      <AnimatedCollapse open={expanded} onOpenChange={handleCollapseOpenChange} className="min-w-0">
         <div
           className={cn(
             "group/workspace-row flex h-[34px] w-full min-w-0 items-center overflow-hidden rounded-md",
@@ -214,7 +272,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     aria-label={t("threadSidebar.newThreadInWorkspace", { workspace: group.label })}
                     onClick={() => onNewThreadInWorkspace(workspaceRoot)}
                     onDragStart={(event) => {
-                      if (!split || !workspaceNewThreadDragEnabled) {
+                      if (!splitDrag || !workspaceNewThreadDragEnabled) {
                         event.preventDefault();
                         return;
                       }
@@ -223,9 +281,9 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                         workspaceRoot,
                       };
                       setSidebarSessionDragData(event.dataTransfer, payload);
-                      split.startSidebarSessionDrag(payload);
+                      splitDrag.startSidebarSessionDrag(payload);
                     }}
-                    onDragEnd={() => split?.clearSidebarSessionDrag()}
+                    onDragEnd={() => splitDrag?.clearSidebarSessionDrag()}
                   >
                     <Plus className="size-3.5" aria-hidden strokeWidth={1.75} />
                   </Button>
@@ -241,39 +299,40 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
         <AnimatedCollapseContent className="min-w-0">
           <SessionListGitTooltip>
             <SessionListGitTooltip.Zone className="flex min-w-0 flex-col">
-              {visibleSessions.map((session) => (
-                <SessionListGitTooltip.Row key={session.sessionId} session={session}>
-                  <SessionListRow
-                    sessionId={session.sessionId}
-                    displayName={session.displayName}
-                    gitBranch={session.gitBranch}
-                    isBusy={session.isBusy}
-                    isBlocked={session.isBlocked}
-                    showCompletedUnseen={unseenCompletedSessionIds?.has(session.sessionId) === true}
-                    nested
-                    selected={isSessionSelected(session.sessionId)}
-                    disabled={disabled}
-                    translucency={translucency}
-                    onSelectSession={onSelectSession}
-                    renaming={renamingSessionId === session.sessionId}
-                    renameValue={renamingSessionId === session.sessionId ? renameValue : undefined}
-                    onRenameValueChange={onRenameValueChange}
-                    onRenameCommit={onRenameCommit}
-                    onRenameCancel={onRenameCancel}
-                    onRenameStart={
-                      canRenameSession && !session.isBusy
-                        ? () => onRenameStart?.(session)
-                        : undefined
-                    }
-                  />
-                </SessionListGitTooltip.Row>
-              ))}
+              {visibleSessions.map((session) => {
+                const isRenaming = renamingSessionId === session.sessionId;
+                return (
+                  <SessionListGitTooltip.Row key={session.sessionId} session={session}>
+                    <SessionListRow
+                      sessionId={session.sessionId}
+                      displayName={session.displayName}
+                      gitBranch={session.gitBranch}
+                      isBusy={session.isBusy}
+                      isBlocked={session.isBlocked}
+                      showCompletedUnseen={
+                        unseenCompletedSessionIds?.has(session.sessionId) === true
+                      }
+                      nested
+                      selected={isSessionSelected(session.sessionId)}
+                      disabled={disabled}
+                      translucency={translucency}
+                      onSelectSession={onSelectSession}
+                      renaming={isRenaming}
+                      renameValue={isRenaming ? renameValue : undefined}
+                      onRenameValueChange={isRenaming ? onRenameValueChange : undefined}
+                      onRenameCommit={isRenaming ? onRenameCommit : undefined}
+                      onRenameCancel={isRenaming ? onRenameCancel : undefined}
+                      onRenameStart={canRenameSession ? onRenameStart : undefined}
+                    />
+                  </SessionListGitTooltip.Row>
+                );
+              })}
               <SessionListLoadMore
                 tabStopId={`workspace-load-more:${group.id}`}
                 hiddenCount={hiddenSessionCount}
                 nested
                 disabled={disabled}
-                onLoadMore={onLoadMore}
+                onLoadMore={handleLoadMore}
               />
             </SessionListGitTooltip.Zone>
           </SessionListGitTooltip>

@@ -1,4 +1,5 @@
 import { X } from "@spiritagent/icons/x";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { sidebarSessionsScrollInsetClass } from "@/lib/mask-styles";
@@ -8,6 +9,7 @@ import { FlatSessionList } from "./flat-session-list";
 import { SIDEBAR_SESSION_PAGE_SIZE } from "./session-grouping";
 import { SessionListNav } from "./session-list-nav";
 import { SidebarSectionCollapsible } from "@spiritagent/ui/chrome/thread-sidebar-primitives";
+import type { SessionWorkspaceGroup } from "./types";
 import type { SidebarActionsAndDialogsState } from "./use-sidebar-actions-and-dialogs";
 import type { SidebarSessionRenameState } from "./use-sidebar-session-rename";
 import type { SidebarSessionsModel } from "./use-sidebar-sessions-model";
@@ -35,6 +37,35 @@ type SessionsSidebarContentProps = {
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
 };
 
+function findRenamingSectionTarget(
+  renamingSessionId: string | null,
+  pinnedSessions: readonly { sessionId: string }[],
+  unboundSessions: readonly { sessionId: string }[],
+  workspaceGroups: readonly SessionWorkspaceGroup[],
+): { kind: "pinned" } | { kind: "unbound" } | { kind: "workspace"; groupId: string } | null {
+  if (!renamingSessionId) {
+    return null;
+  }
+  for (const session of pinnedSessions) {
+    if (session.sessionId === renamingSessionId) {
+      return { kind: "pinned" };
+    }
+  }
+  for (const session of unboundSessions) {
+    if (session.sessionId === renamingSessionId) {
+      return { kind: "unbound" };
+    }
+  }
+  for (const group of workspaceGroups) {
+    for (const session of group.sessions) {
+      if (session.sessionId === renamingSessionId) {
+        return { kind: "workspace", groupId: group.id };
+      }
+    }
+  }
+  return null;
+}
+
 export function SessionsSidebarContent({
   model,
   rename,
@@ -59,6 +90,37 @@ export function SessionsSidebarContent({
   const showPinned = model.pinnedSessions.length > 0;
   const showWorkspaces = model.workspaceGroups.length > 0;
   const showUnbound = model.unboundSessions.length > 0;
+
+  const sessionByIdRef = useRef(model.sessionById);
+  const renameStartRef = useRef(rename.handleRenameStart);
+  useLayoutEffect(() => {
+    sessionByIdRef.current = model.sessionById;
+    renameStartRef.current = rename.handleRenameStart;
+  }, [model.sessionById, rename.handleRenameStart]);
+
+  const handleRenameStartById = useCallback((sessionId: string) => {
+    const session = sessionByIdRef.current.get(sessionId);
+    if (session) {
+      renameStartRef.current(session);
+    }
+  }, []);
+
+  const { pinnedSessions, unboundSessions, workspaceGroups } = model;
+  const { renamingSessionId } = rename;
+  const renamingTarget = useMemo(
+    () =>
+      findRenamingSectionTarget(
+        renamingSessionId,
+        pinnedSessions,
+        unboundSessions,
+        workspaceGroups,
+      ),
+    [pinnedSessions, renamingSessionId, unboundSessions, workspaceGroups],
+  );
+  const isRenamingPinned = renamingTarget?.kind === "pinned";
+  const isRenamingUnbound = renamingTarget?.kind === "unbound";
+  const renamingWorkspaceGroupId =
+    renamingTarget?.kind === "workspace" ? renamingTarget.groupId : null;
 
   return (
     <div className={cn("min-w-0 px-1.5", sidebarSessionsScrollInsetClass)}>
@@ -93,7 +155,12 @@ export function SessionsSidebarContent({
               translucency={translucency}
               unseenCompletedSessionIds={unseenCompletedSessionIds}
               canRenameSession={canRenameSession}
-              rename={rename}
+              renamingSessionId={isRenamingPinned ? rename.renamingSessionId : null}
+              renameValue={isRenamingPinned ? rename.renameValue : undefined}
+              onRenameValueChange={isRenamingPinned ? rename.setRenameValue : undefined}
+              onRenameCommit={isRenamingPinned ? rename.commitRename : undefined}
+              onRenameCancel={isRenamingPinned ? rename.handleRenameCancel : undefined}
+              onRenameStart={canRenameSession ? handleRenameStartById : undefined}
               isSessionSelected={isSessionSelected}
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMorePinnedSessions}
@@ -148,8 +215,7 @@ export function SessionsSidebarContent({
               const expanded = model.collapsedWorkspaceIds[group.id] !== false;
               const visibleCount =
                 model.visibleCountByWorkspaceGroupId[group.id] ?? SIDEBAR_SESSION_PAGE_SIZE;
-              const visibleSessions = group.sessions.slice(0, visibleCount);
-              const hiddenSessionCount = group.sessions.length - visibleSessions.length;
+              const isRenamingInGroup = renamingWorkspaceGroupId === group.id;
 
               return (
                 <WorkspaceSessionGroupCollapsible
@@ -158,35 +224,23 @@ export function SessionsSidebarContent({
                   expanded={expanded}
                   disabled={disabled}
                   translucency={translucency}
-                  visibleSessions={visibleSessions}
-                  hiddenSessionCount={hiddenSessionCount}
+                  visibleCount={visibleCount}
                   unseenCompletedSessionIds={unseenCompletedSessionIds}
                   isSessionSelected={isSessionSelected}
-                  onOpenChange={(open) => {
-                    if (disabled) {
-                      return;
-                    }
-                    model.setWorkspaceGroupExpanded(group.id, open);
-                  }}
+                  onOpenChange={model.setWorkspaceGroupExpanded}
                   onSelectSession={onSelectSession}
-                  onLoadMore={() =>
-                    model.loadMoreWorkspaceGroupSessions(group.id, group.sessions.length)
-                  }
+                  onLoadMore={model.loadMoreWorkspaceGroupSessions}
                   onNewThreadInWorkspace={onNewThreadInWorkspace}
                   newThreadBusy={newThreadBusy}
-                  renamingSessionId={rename.renamingSessionId}
-                  renameValue={rename.renameValue}
-                  onRenameValueChange={rename.setRenameValue}
-                  onRenameCommit={rename.commitRename}
-                  onRenameCancel={rename.handleRenameCancel}
-                  onRenameStart={rename.handleRenameStart}
+                  renamingSessionId={isRenamingInGroup ? rename.renamingSessionId : null}
+                  renameValue={isRenamingInGroup ? rename.renameValue : undefined}
+                  onRenameValueChange={isRenamingInGroup ? rename.setRenameValue : undefined}
+                  onRenameCommit={isRenamingInGroup ? rename.commitRename : undefined}
+                  onRenameCancel={isRenamingInGroup ? rename.handleRenameCancel : undefined}
+                  onRenameStart={canRenameSession ? handleRenameStartById : undefined}
                   canRenameSession={canRenameSession}
-                  groupNodeRef={(node) =>
-                    model.workspaceGroupReorder.registerGroupNode(group.id, node)
-                  }
-                  headerPointerHandlers={model.workspaceGroupReorder.getHeaderPointerHandlers(
-                    group.id,
-                  )}
+                  onRegisterGroupNode={model.workspaceGroupReorder.registerGroupNode}
+                  getHeaderPointerHandlers={model.workspaceGroupReorder.getHeaderPointerHandlers}
                   onHeaderClickCapture={model.workspaceGroupReorder.handleHeaderClickCapture}
                   isDragging={model.workspaceGroupReorder.draggingGroupId === group.id}
                   isPressing={model.workspaceGroupReorder.pressingGroupId === group.id}
@@ -245,7 +299,12 @@ export function SessionsSidebarContent({
               translucency={translucency}
               unseenCompletedSessionIds={unseenCompletedSessionIds}
               canRenameSession={canRenameSession}
-              rename={rename}
+              renamingSessionId={isRenamingUnbound ? rename.renamingSessionId : null}
+              renameValue={isRenamingUnbound ? rename.renameValue : undefined}
+              onRenameValueChange={isRenamingUnbound ? rename.setRenameValue : undefined}
+              onRenameCommit={isRenamingUnbound ? rename.commitRename : undefined}
+              onRenameCancel={isRenamingUnbound ? rename.handleRenameCancel : undefined}
+              onRenameStart={canRenameSession ? handleRenameStartById : undefined}
               isSessionSelected={isSessionSelected}
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMoreUnboundSessions}

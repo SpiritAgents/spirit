@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act } from "react";
+import { act, Profiler, useLayoutEffect, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { render } from "./test/render.js";
@@ -123,5 +123,149 @@ describe("RovingFocusGroup action synchronization", () => {
     });
     expect(onTabStopChange).toHaveBeenCalledTimes(2);
     expect(onTabStopChange).toHaveBeenLastCalledWith("row-2");
+  });
+
+  it("re-renders only the outgoing and incoming items/actions when focus moves across many items", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `row-${i}`);
+    const itemCommits = new Map<string, number>();
+    const actionCommits = new Map<string, number>();
+
+    const container = render(
+      <RovingFocusGroup orientation="vertical" defaultCurrentTabStopId="row-0">
+        {ids.map((id) => (
+          <div key={id}>
+            <Profiler
+              id={`item-${id}`}
+              onRender={() => {
+                itemCommits.set(id, (itemCommits.get(id) ?? 0) + 1);
+              }}
+            >
+              <RovingFocusItem asChild tabStopId={id}>
+                <button id={id} type="button">
+                  {id}
+                </button>
+              </RovingFocusItem>
+            </Profiler>
+            <Profiler
+              id={`act-${id}`}
+              onRender={() => {
+                actionCommits.set(id, (actionCommits.get(id) ?? 0) + 1);
+              }}
+            >
+              <RovingFocusAction tabStopId={id}>
+                <button id={`act-${id}`} type="button">
+                  act-{id}
+                </button>
+              </RovingFocusAction>
+            </Profiler>
+          </div>
+        ))}
+      </RovingFocusGroup>,
+    );
+
+    itemCommits.clear();
+    actionCommits.clear();
+
+    const row5 = container.querySelector<HTMLButtonElement>("#row-5")!;
+    act(() => {
+      row5.focus();
+    });
+
+    // Only outgoing row-0 and incoming row-5 should re-render.
+    expect(Array.from(itemCommits.keys()).sort()).toEqual(["row-0", "row-5"]);
+    expect(Array.from(actionCommits.keys()).sort()).toEqual(["row-0", "row-5"]);
+    expect(container.querySelector<HTMLButtonElement>("#row-0")!.tabIndex).toBe(-1);
+    expect(row5.tabIndex).toBe(0);
+    expect(container.querySelector<HTMLButtonElement>("#act-row-5")!.tabIndex).toBe(0);
+  });
+
+  it("supports Shift+Tab exit, loop navigation, and RTL horizontal arrow reversal", async () => {
+    const container = render(
+      <RovingFocusGroup orientation="horizontal" dir="rtl" loop defaultCurrentTabStopId="first">
+        <RovingFocusItem asChild tabStopId="first">
+          <button id="rtl-first" type="button">
+            First
+          </button>
+        </RovingFocusItem>
+        <RovingFocusItem asChild tabStopId="second">
+          <button id="rtl-second" type="button">
+            Second
+          </button>
+        </RovingFocusItem>
+      </RovingFocusGroup>,
+    );
+
+    const group = container.firstElementChild as HTMLElement;
+    const first = container.querySelector<HTMLButtonElement>("#rtl-first")!;
+    const second = container.querySelector<HTMLButtonElement>("#rtl-second")!;
+
+    act(() => {
+      first.focus();
+    });
+    // In RTL, ArrowLeft advances to the next item.
+    act(() => {
+      first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.activeElement).toBe(second);
+
+    // With loop=true, ArrowLeft wraps from second back to first.
+    act(() => {
+      second.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.activeElement).toBe(first);
+
+    // Shift+Tab temporarily takes the group container out of Tab order until blur.
+    expect(group.tabIndex).toBe(0);
+    act(() => {
+      first.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }),
+      );
+    });
+    expect(group.tabIndex).toBe(-1);
+    act(() => {
+      first.blur();
+    });
+    expect(group.tabIndex).toBe(0);
+  });
+
+  it("honors controlled mode and onCurrentTabStopIdChange during mount-time child focus", () => {
+    const onTabStopChange = vi.fn();
+
+    function AutoFocusChild() {
+      const ref = useRef<HTMLButtonElement | null>(null);
+      useLayoutEffect(() => {
+        ref.current?.focus();
+      }, []);
+      return (
+        <RovingFocusItem asChild tabStopId="row-2">
+          <button ref={ref} id="mount-row-2" type="button">
+            Row 2
+          </button>
+        </RovingFocusItem>
+      );
+    }
+
+    const container = render(
+      <RovingFocusGroup currentTabStopId="row-1" onCurrentTabStopIdChange={onTabStopChange}>
+        <RovingFocusItem asChild tabStopId="row-1">
+          <button id="mount-row-1" type="button">
+            Row 1
+          </button>
+        </RovingFocusItem>
+        <AutoFocusChild />
+      </RovingFocusGroup>,
+    );
+
+    expect(onTabStopChange).toHaveBeenCalledTimes(1);
+    expect(onTabStopChange).toHaveBeenCalledWith("row-2");
+    // Controlled prop remained "row-1", so tabIndex must not be mutated to "row-2".
+    expect(container.querySelector<HTMLButtonElement>("#mount-row-1")!.tabIndex).toBe(0);
+    expect(container.querySelector<HTMLButtonElement>("#mount-row-2")!.tabIndex).toBe(-1);
   });
 });

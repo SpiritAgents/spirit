@@ -22,10 +22,10 @@ import {
   type SplitLayoutNode,
 } from "@/lib/conversation-split-layout";
 import {
-  moveBackgroundShortcutTargetForMessages,
+  firstMoveableBackgroundToolCallId,
   type MoveBackgroundShortcutTarget,
 } from "@/lib/move-background-shortcut";
-import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
+import { isForegroundDraftSession, resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 
 import {
   computeLayoutDecision,
@@ -34,6 +34,7 @@ import {
 import type {
   ConversationSplitContextValue,
   ConversationSplitProviderProps,
+  SidebarSessionDragPayload,
 } from "./conversation-split/types";
 import { useSplitPaneActions } from "./conversation-split/use-split-pane-actions";
 import { useSplitPaneDrag } from "./conversation-split/use-split-pane-drag";
@@ -49,7 +50,14 @@ const EMPTY_MOVE_BACKGROUND_SHORTCUT_TARGET: MoveBackgroundShortcutTarget = {
   eligible: false,
 };
 
+export type ConversationSplitSidebarDragActions = {
+  startSidebarSessionDrag: ConversationSplitContextValue["startSidebarSessionDrag"];
+  clearSidebarSessionDrag: (expectedPayload?: SidebarSessionDragPayload) => void;
+};
+
 const ConversationSplitContext = createContext<ConversationSplitContextValue | null>(null);
+const ConversationSplitSidebarDragContext =
+  createContext<ConversationSplitSidebarDragActions | null>(null);
 
 export function ConversationSplitProvider({
   runtime,
@@ -76,6 +84,7 @@ export function ConversationSplitProvider({
   const snapshotRef = useRef(snapshot);
   const layoutResolveGenerationRef = useRef(0);
   const layoutNavigationLockRef = useRef(false);
+  const lastSyncedLayoutKeyRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     layoutRef.current = layout;
@@ -84,18 +93,30 @@ export function ConversationSplitProvider({
     snapshotRef.current = snapshot;
   }, [focusedPaneId, layout, runtime, snapshot]);
 
-  const moveBackgroundShortcutTarget = useMemo(() => {
-    const sessionId = focusedPaneId
-      ? layout
-        ? findLeafByPaneId(layout, focusedPaneId)?.sessionId
-        : undefined
-      : snapshot?.activeSession?.sessionId;
-    const paneSnapshot = sessionId ? resolvePaneDesktopSnapshot(snapshot, sessionId) : null;
-    return moveBackgroundShortcutTargetForMessages(
-      paneSnapshot?.conversation.messages ?? [],
-      sessionId,
-    );
-  }, [focusedPaneId, layout, snapshot]);
+  const focusedSessionId = focusedPaneId
+    ? layout
+      ? findLeafByPaneId(layout, focusedPaneId)?.sessionId
+      : undefined
+    : snapshot?.activeSession?.sessionId;
+  const focusedPaneMessages = focusedSessionId
+    ? resolvePaneDesktopSnapshot(snapshot, focusedSessionId)?.conversation.messages
+    : undefined;
+  const moveBackgroundToolCallId = focusedPaneMessages
+    ? firstMoveableBackgroundToolCallId(focusedPaneMessages)
+    : undefined;
+  const moveBackgroundEligible = moveBackgroundToolCallId !== undefined;
+  const moveBackgroundSessionId = focusedSessionId?.trim() || undefined;
+
+  const moveBackgroundShortcutTarget = useMemo<MoveBackgroundShortcutTarget>(() => {
+    if (!moveBackgroundEligible && !moveBackgroundSessionId) {
+      return EMPTY_MOVE_BACKGROUND_SHORTCUT_TARGET;
+    }
+    return {
+      eligible: moveBackgroundEligible,
+      ...(moveBackgroundSessionId ? { sessionId: moveBackgroundSessionId } : {}),
+      ...(moveBackgroundToolCallId ? { toolCallId: moveBackgroundToolCallId } : {}),
+    };
+  }, [moveBackgroundEligible, moveBackgroundSessionId, moveBackgroundToolCallId]);
 
   useLayoutEffect(() => {
     if (!onMoveBackgroundShortcutTargetChange) {
@@ -133,20 +154,35 @@ export function ConversationSplitProvider({
     [runtimeApiReady, setVisiblePaneSessions],
   );
 
+  const activeSessionIsForegroundDraft = activeSessionId
+    ? isForegroundDraftSession(snapshot, activeSessionId)
+    : false;
+
   useLayoutEffect(() => {
-    if (!activeSessionId || layoutNavigationLockRef.current) {
+    if (!activeSessionId) {
+      lastSyncedLayoutKeyRef.current = null;
       return;
     }
+    if (layoutNavigationPending || layoutNavigationLockRef.current) {
+      return;
+    }
+    const syncKey = `${activeSessionId}\0${activeSessionIsForegroundDraft ? "1" : "0"}`;
+    if (lastSyncedLayoutKeyRef.current === syncKey) {
+      return;
+    }
+    lastSyncedLayoutKeyRef.current = syncKey;
 
+    // Layout helpers only inspect snapshot to check isForegroundDraftSession(snapshot, activeSessionId).
+    const layoutSnapshot = activeSessionIsForegroundDraft ? snapshotRef.current : null;
     const generation = ++layoutResolveGenerationRef.current;
     const current = layoutRef.current;
     const next = resolveLayoutForActiveSession(
       activeSessionId,
       current,
       rootPaneIdRef.current,
-      snapshot,
+      layoutSnapshot,
     );
-    const decision = computeLayoutDecision(current, activeSessionId, snapshot);
+    const decision = computeLayoutDecision(current, activeSessionId, layoutSnapshot);
     const nextSessionIds = collectPaneSessionIds(next);
     const nextPaneCount = countPanes(next);
     const currentPaneCount = current ? countPanes(current) : 0;
@@ -212,7 +248,12 @@ export function ConversationSplitProvider({
     if (current !== next) {
       setLayout(next);
     }
-  }, [activeSessionId, snapshot, syncVisibleSessionIds]);
+  }, [
+    activeSessionId,
+    activeSessionIsForegroundDraft,
+    layoutNavigationPending,
+    syncVisibleSessionIds,
+  ]);
 
   // Renormalize focus only on layout/session transitions; focusPane owns mid-transition clicks.
   const [focusLayoutSync, setFocusLayoutSync] = useState<{
@@ -287,6 +328,45 @@ export function ConversationSplitProvider({
     return source ? sessionCandidateFromListItem(source) : null;
   }, [drag.sidebarSessionDragPayload, runtime.sessions]);
 
+  const actionsRef = useRef(actions);
+  useLayoutEffect(() => {
+    actionsRef.current = actions;
+  }, [actions]);
+
+  const stableActions = useMemo(
+    () => ({
+      focusPane: (...args: Parameters<ConversationSplitContextValue["focusPane"]>) =>
+        actionsRef.current.focusPane(...args),
+      splitPane: (...args: Parameters<ConversationSplitContextValue["splitPane"]>) =>
+        actionsRef.current.splitPane(...args),
+      beginSideChat: (...args: Parameters<ConversationSplitContextValue["beginSideChat"]>) =>
+        actionsRef.current.beginSideChat(...args),
+      addMessageQuoteToSideChat: (
+        ...args: Parameters<ConversationSplitContextValue["addMessageQuoteToSideChat"]>
+      ) => actionsRef.current.addMessageQuoteToSideChat(...args),
+      closePaneById: (...args: Parameters<ConversationSplitContextValue["closePaneById"]>) =>
+        actionsRef.current.closePaneById(...args),
+      collapsePaneLayoutById: (
+        ...args: Parameters<ConversationSplitContextValue["collapsePaneLayoutById"]>
+      ) => actionsRef.current.collapsePaneLayoutById(...args),
+      updateRatio: (...args: Parameters<ConversationSplitContextValue["updateRatio"]>) =>
+        actionsRef.current.updateRatio(...args),
+      updateRatios: (...args: Parameters<ConversationSplitContextValue["updateRatios"]>) =>
+        actionsRef.current.updateRatios(...args),
+      persistLayoutBinding: () => actionsRef.current.persistLayoutBinding(),
+      setSplitResizeHighlight: (
+        ...args: Parameters<ConversationSplitContextValue["setSplitResizeHighlight"]>
+      ) => actionsRef.current.setSplitResizeHighlight(...args),
+      completeSidebarSessionDrop: (
+        ...args: Parameters<ConversationSplitContextValue["completeSidebarSessionDrop"]>
+      ) => actionsRef.current.completeSidebarSessionDrop(...args),
+      openStoredSessionInSplitPane: (
+        ...args: Parameters<ConversationSplitContextValue["openStoredSessionInSplitPane"]>
+      ) => actionsRef.current.openStoredSessionInSplitPane(...args),
+    }),
+    [],
+  );
+
   const value = useMemo<ConversationSplitContextValue>(
     () => ({
       layout,
@@ -294,18 +374,18 @@ export function ConversationSplitProvider({
       anchorPaneId: layout ? findWorkspaceToolsAnchorPaneId(layout) : null,
       threadSidebarAnchorPaneId: layout ? findThreadSidebarAnchorPaneId(layout) : null,
       paneCount,
-      focusPane: actions.focusPane,
-      splitPane: actions.splitPane,
-      beginSideChat: actions.beginSideChat,
-      addMessageQuoteToSideChat: actions.addMessageQuoteToSideChat,
+      focusPane: stableActions.focusPane,
+      splitPane: stableActions.splitPane,
+      beginSideChat: stableActions.beginSideChat,
+      addMessageQuoteToSideChat: stableActions.addMessageQuoteToSideChat,
       isSideChatPane: registries.isSideChatPane,
-      closePaneById: actions.closePaneById,
-      collapsePaneLayoutById: actions.collapsePaneLayoutById,
-      updateRatio: actions.updateRatio,
-      updateRatios: actions.updateRatios,
-      persistLayoutBinding: actions.persistLayoutBinding,
+      closePaneById: stableActions.closePaneById,
+      collapsePaneLayoutById: stableActions.collapsePaneLayoutById,
+      updateRatio: stableActions.updateRatio,
+      updateRatios: stableActions.updateRatios,
+      persistLayoutBinding: stableActions.persistLayoutBinding,
       highlightedSplitIds: actions.highlightedSplitIds,
-      setSplitResizeHighlight: actions.setSplitResizeHighlight,
+      setSplitResizeHighlight: stableActions.setSplitResizeHighlight,
       startPaneDrag: drag.startPaneDrag,
       clearPaneDrag: drag.clearPaneDrag,
       completePaneDrop: drag.completePaneDrop,
@@ -317,8 +397,8 @@ export function ConversationSplitProvider({
       draggedSessionReference,
       startSidebarSessionDrag: drag.startSidebarSessionDrag,
       clearSidebarSessionDrag: drag.clearSidebarSessionDrag,
-      completeSidebarSessionDrop: actions.completeSidebarSessionDrop,
-      openStoredSessionInSplitPane: actions.openStoredSessionInSplitPane,
+      completeSidebarSessionDrop: stableActions.completeSidebarSessionDrop,
+      openStoredSessionInSplitPane: stableActions.openStoredSessionInSplitPane,
       registerQuoteScrollHandler: registries.registerQuoteScrollHandler,
       requestQuoteScroll: registries.requestQuoteScroll,
       layoutNavigationPending,
@@ -330,19 +410,7 @@ export function ConversationSplitProvider({
       moveBackgroundShortcutTarget,
     }),
     [
-      actions.addMessageQuoteToSideChat,
-      actions.beginSideChat,
-      actions.closePaneById,
-      actions.collapsePaneLayoutById,
-      actions.completeSidebarSessionDrop,
-      actions.focusPane,
       actions.highlightedSplitIds,
-      actions.openStoredSessionInSplitPane,
-      actions.persistLayoutBinding,
-      actions.setSplitResizeHighlight,
-      actions.splitPane,
-      actions.updateRatio,
-      actions.updateRatios,
       conversationAbortShortcutTargetRef,
       drag.clearPaneDrag,
       drag.clearSidebarSessionDrag,
@@ -367,11 +435,24 @@ export function ConversationSplitProvider({
       registries.registerPaneComposerInsert,
       registries.registerQuoteScrollHandler,
       registries.requestQuoteScroll,
+      stableActions,
     ],
   );
 
+  const sidebarDragActions = useMemo<ConversationSplitSidebarDragActions>(
+    () => ({
+      startSidebarSessionDrag: drag.startSidebarSessionDrag,
+      clearSidebarSessionDrag: drag.clearSidebarSessionDrag,
+    }),
+    [drag.clearSidebarSessionDrag, drag.startSidebarSessionDrag],
+  );
+
   return (
-    <ConversationSplitContext.Provider value={value}>{children}</ConversationSplitContext.Provider>
+    <ConversationSplitSidebarDragContext.Provider value={sidebarDragActions}>
+      <ConversationSplitContext.Provider value={value}>
+        {children}
+      </ConversationSplitContext.Provider>
+    </ConversationSplitSidebarDragContext.Provider>
   );
 }
 
@@ -385,4 +466,8 @@ export function useConversationSplit(): ConversationSplitContextValue {
 
 export function useOptionalConversationSplit(): ConversationSplitContextValue | null {
   return useContext(ConversationSplitContext);
+}
+
+export function useOptionalConversationSplitSidebarDrag(): ConversationSplitSidebarDragActions | null {
+  return useContext(ConversationSplitSidebarDragContext);
 }

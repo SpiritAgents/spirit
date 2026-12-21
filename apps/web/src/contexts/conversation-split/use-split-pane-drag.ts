@@ -34,6 +34,7 @@ export function useSplitPaneDrag({ layoutRef, snapshotRef, setLayout }: UseSplit
   } | null>(null);
   const [sidebarSessionDragPayload, setSidebarSessionDragPayload] =
     useState<SidebarSessionDragPayload | null>(null);
+  const sidebarSessionDragPayloadRef = useRef<SidebarSessionDragPayload | null>(null);
   const dragSourcePaneIdRef = useRef<string | null>(null);
 
   const sidebarSessionDragActive = sidebarSessionDragPayload !== null;
@@ -141,13 +142,24 @@ export function useSplitPaneDrag({ layoutRef, snapshotRef, setLayout }: UseSplit
   );
 
   const startSidebarSessionDrag = useCallback((payload: SidebarSessionDragPayload) => {
+    sidebarSessionDragPayloadRef.current = payload;
     setSidebarSessionDragPayload(payload);
   }, []);
 
-  const clearSidebarSessionDrag = useCallback(() => {
-    setSidebarSessionDragPayload(null);
-    setPaneDropTarget(null);
-  }, [setPaneDropTarget]);
+  const clearSidebarSessionDrag = useCallback(
+    (expectedPayload?: SidebarSessionDragPayload) => {
+      if (
+        expectedPayload !== undefined &&
+        sidebarSessionDragPayloadRef.current !== expectedPayload
+      ) {
+        return;
+      }
+      sidebarSessionDragPayloadRef.current = null;
+      setSidebarSessionDragPayload(null);
+      setPaneDropTarget(null);
+    },
+    [setPaneDropTarget],
+  );
 
   return {
     paneDragActive,

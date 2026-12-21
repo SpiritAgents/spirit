@@ -208,3 +208,140 @@ test("mention (@) autocomplete ignores Enter and navigation keys during IME comp
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
   expect(handle.insertWorkspaceFileReference).toHaveBeenCalledOnce();
 });
+
+test("returns constant empty slashSuggestions when closed and derives selection without render-time setState cascades", async () => {
+  const runtime = makeRuntimeStub({
+    getWorkspaceFileReferenceIndex: vi.fn(async () => ({
+      ready: true,
+      files: ["src/app.ts", "src/app-shell.ts"],
+      truncated: false,
+    })),
+    sessions: [
+      {
+        sessionId: "other-1",
+        displayName: "Other Thread",
+        modifiedAtUnixMs: 1000,
+        workspaceRoot: "/workspace",
+        transcriptPath: "/tmp/other-1.jsonl",
+      },
+    ],
+  });
+  const baseSnapshot = makeSnapshot({ workspaceRoot: "/workspace-suggestions-perf" });
+  const { ref } = makeRichInputRef();
+  const setComposerSegments = vi.fn();
+  const setComposerText = vi.fn();
+  const resetComposerAfterSend = vi.fn();
+  const ensureConversationSurface = vi.fn();
+  const handleNewThread = vi.fn();
+
+  let renders = 0;
+  const { result, rerender } = renderHook(
+    ({
+      text,
+      segments,
+      snapshot,
+    }: {
+      text: string;
+      segments: RichSegment[];
+      snapshot: DesktopSnapshot;
+    }) => {
+      renders += 1;
+      return useComposerSuggestions({
+        runtime,
+        snapshot,
+        activeSessionReadOnly: false,
+        composerSegments: segments,
+        composerText: text,
+        setComposerSegments,
+        setComposerText,
+        getLiveComposerSegments: () => segments,
+        composerRichInputRef: ref,
+        resetComposerAfterSend,
+        ensureConversationSurface,
+        handleNewThread,
+      });
+    },
+    {
+      initialProps: {
+        text: "",
+        segments: [{ kind: "text", value: "" }] as RichSegment[],
+        snapshot: baseSnapshot,
+      },
+    },
+  );
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  // Streaming deltas while !slashQuery must return the exact same empty slashSuggestions reference.
+  const emptySlashRef = result.current.slashSuggestions;
+  expect(emptySlashRef).toEqual([]);
+  for (let i = 0; i < 5; i += 1) {
+    rerender({
+      text: "",
+      segments: [{ kind: "text", value: "" }],
+      snapshot: makeSnapshot({
+        workspaceRoot: "/workspace-suggestions-perf",
+        conversation: {
+          ...baseSnapshot.conversation,
+          messages: [{ id: 1, role: "assistant", content: `delta ${i}`, pending: true }],
+        },
+      }),
+    });
+    expect(result.current.slashSuggestions).toBe(emptySlashRef);
+  }
+
+  // Typing "@src/app" one step at a time should execute exactly 1 render per step (no render-time setState cascade).
+  const steps = ["@", "@s", "@sr", "@src", "@src/", "@src/a", "@src/ap", "@src/app"];
+  renders = 0;
+  for (const step of steps) {
+    const segments: RichSegment[] = [{ kind: "text", value: step }];
+    act(() => {
+      result.current.setComposerCursorCodeUnits(step.length);
+      rerender({ text: step, segments, snapshot: baseSnapshot });
+    });
+  }
+  expect(renders).toBe(steps.length);
+  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+
+  // ArrowDown advances selection and typing another character resets effective selection to 0 cleanly.
+  act(() => {
+    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowDown").event);
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(1);
+
+  const nextSegments: RichSegment[] = [{ kind: "text", value: "@src/app." }];
+  act(() => {
+    result.current.setComposerCursorCodeUnits(9);
+    rerender({ text: "@src/app.", segments: nextSegments, snapshot: baseSnapshot });
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+
+  // When the stored index becomes out of bounds (e.g., list shrinks or reset to -1),
+  // ArrowUp/ArrowDown immediately move from the clamped effective index (0) without getting stuck.
+  const atSegments: RichSegment[] = [{ kind: "text", value: "@src/" }];
+  act(() => {
+    result.current.setComposerCursorCodeUnits(5);
+    rerender({ text: "@src/", segments: atSegments, snapshot: baseSnapshot });
+  });
+  act(() => {
+    result.current.setFileReferenceSelectedIndex(99);
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  act(() => {
+    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowUp").event);
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(
+    result.current.atReferenceMenuItems.length - 1,
+  );
+
+  act(() => {
+    result.current.setFileReferenceSelectedIndex(-1);
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(0);
+  act(() => {
+    result.current.handleComposerSuggestionKeyDown(makeKeyEvent("ArrowDown").event);
+  });
+  expect(result.current.fileReferenceSelectedIndex).toBe(1);
+});

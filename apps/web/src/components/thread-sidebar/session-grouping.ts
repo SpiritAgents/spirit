@@ -10,12 +10,30 @@ export function describeRenameError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function toForwardLowerPath(value: string): string {
+  const normalized = value.includes("\\") ? value.replace(/\\/g, "/") : value;
+  return normalized.toLowerCase();
+}
+
+function stripTrailingSeparators(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code === 47 || code === 92) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function samePath(a: string, b: string): boolean {
-  return a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+  return toForwardLowerPath(a) === toForwardLowerPath(b);
 }
 
 export function normalizePath(value: string): string {
-  return value.replace(/\\/g, "/").replace(/\/+$/g, "").toLowerCase();
+  return toForwardLowerPath(stripTrailingSeparators(value));
 }
 
 export function deriveWorkspaceLabel(workspaceRoot: string | null | undefined): string {
@@ -23,7 +41,8 @@ export function deriveWorkspaceLabel(workspaceRoot: string | null | undefined): 
   if (!trimmed) {
     return i18n.t("threadSidebar.currentWorkspace");
   }
-  const normalized = trimmed.replace(/\\/g, "/").replace(/\/+$/g, "");
+  const stripped = stripTrailingSeparators(trimmed);
+  const normalized = stripped.includes("\\") ? stripped.replace(/\\/g, "/") : stripped;
   const lastSlash = normalized.lastIndexOf("/");
   return lastSlash >= 0 ? normalized.slice(lastSlash + 1) || normalized : normalized;
 }
@@ -57,6 +76,7 @@ export function buildWorkspaceGroups(
 ): SessionWorkspaceGroup[] {
   const currentWorkspaceRoot = workspaceRoot?.trim() || null;
   const groups = new Map<string, SessionWorkspaceGroup>();
+  const resolvedRootCache = new Map<string, { groupingRoot: string; id: string }>();
 
   for (const session of sessions) {
     const rootPath = session.workspaceRoot?.trim() || currentWorkspaceRoot;
@@ -64,9 +84,14 @@ export function buildWorkspaceGroups(
       continue;
     }
 
-    const groupingRoot = resolveWorkspaceGroupingRoot(rootPath);
-    const id = normalizePath(groupingRoot);
-    const existing = groups.get(id);
+    let resolved = resolvedRootCache.get(rootPath);
+    if (!resolved) {
+      const groupingRoot = resolveWorkspaceGroupingRoot(rootPath);
+      resolved = { groupingRoot, id: normalizePath(groupingRoot) };
+      resolvedRootCache.set(rootPath, resolved);
+    }
+
+    const existing = groups.get(resolved.id);
     if (existing) {
       existing.sessions.push(session);
       existing.latestModifiedAtUnixMs = Math.max(
@@ -76,10 +101,10 @@ export function buildWorkspaceGroups(
       continue;
     }
 
-    groups.set(id, {
-      id,
-      label: deriveWorkspaceLabel(groupingRoot),
-      rootPath: groupingRoot,
+    groups.set(resolved.id, {
+      id: resolved.id,
+      label: deriveWorkspaceLabel(resolved.groupingRoot),
+      rootPath: resolved.groupingRoot,
       sessions: [session],
       latestModifiedAtUnixMs: session.modifiedAtUnixMs,
     });
@@ -106,10 +131,12 @@ export function partitionSessionsForSidebar(
   if (!home) {
     return { bound: sessions, unbound: [] };
   }
+  const normalizedHome = toForwardLowerPath(home);
   const bound: SessionListItem[] = [];
   const unbound: SessionListItem[] = [];
   for (const session of sessions) {
-    if (isNoWorkspaceSession(session, home)) {
+    const root = session.workspaceRoot?.trim();
+    if (!root || toForwardLowerPath(root) === normalizedHome) {
       unbound.push(session);
     } else {
       bound.push(session);

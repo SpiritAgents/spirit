@@ -4,6 +4,7 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -58,14 +59,17 @@ function AnimatedCollapse({
     [isControlled, onOpenChange],
   );
 
+  const contextValue = useMemo<AnimatedCollapseContextValue>(
+    () => ({
+      open: resolvedOpen,
+      onOpenChange: handleOpenChange,
+      contentId,
+    }),
+    [contentId, handleOpenChange, resolvedOpen],
+  );
+
   return (
-    <AnimatedCollapseContext.Provider
-      value={{
-        open: resolvedOpen,
-        onOpenChange: handleOpenChange,
-        contentId,
-      }}
-    >
+    <AnimatedCollapseContext.Provider value={contextValue}>
       <div data-slot="animated-collapse" className={className}>
         {children}
       </div>
@@ -123,7 +127,7 @@ function AnimatedCollapseContent({
   // frame — lagging and subject to the RO loop limit, with measured row heights showing jagged steps.
   // Once settled, height is content-driven and nested animations propagate in the same frame through
   // pure layout.
-  const [expandSettled, setExpandSettled] = useState(false);
+  const [expandSettled, setExpandSettled] = useState(open);
   const [collapseSettled, setCollapseSettled] = useState(!open);
   // A toggle that lands while the previous animation is still running must not restart from
   // the keyframes' fixed ends: the content would first jump to fully open (or fully closed).
@@ -167,11 +171,17 @@ function AnimatedCollapseContent({
     outer.style.removeProperty("animation");
   }, [open]);
 
-  const previousHeightInputsRef = useRef<{ open: boolean; children: ReactNode } | null>(null);
+  const isSettledOpen = open && expandSettled;
+  const isSettledClosed = !open && (!shouldAnimate || collapseSettled);
+  const trackHeight = mounted && !isSettledOpen && !isSettledClosed;
+
   useLayoutEffect(() => {
+    if (!trackHeight) {
+      return;
+    }
     const outer = outerRef.current;
     const inner = innerRef.current;
-    if (!outer || !inner || !mounted) {
+    if (!outer || !inner) {
       return;
     }
 
@@ -179,19 +189,14 @@ function AnimatedCollapseContent({
       outer.style.setProperty("--spirit-collapsible-content-height", `${inner.scrollHeight}px`);
     };
 
-    const previous = previousHeightInputsRef.current;
-    const inputsChanged = !previous || previous.open !== open || previous.children !== children;
-    previousHeightInputsRef.current = { open, children };
-    if (inputsChanged) {
-      syncHeight();
-    }
+    syncHeight();
 
     const observer = new ResizeObserver(() => {
       syncHeight();
     });
     observer.observe(inner);
     return () => observer.disconnect();
-  }, [mounted, open, children]);
+  }, [trackHeight]);
 
   useLayoutEffect(() => {
     if (!handoffPending) {

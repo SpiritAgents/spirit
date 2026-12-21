@@ -212,6 +212,14 @@ function useOptionalTooltipRegistrationContext<
   return useContext(TooltipRegistrationContext) as TooltipRegistrationContextValue<TItem> | null;
 }
 
+/**
+ * Lightweight presence check for an enclosing `Tooltip` root without subscribing to
+ * `TooltipGlobalContext` (so callers do not re-render on unrelated tooltip hover/open changes).
+ */
+export function useHasTooltipRegistration(): boolean {
+  return useContext(TooltipRegistrationContext) !== null;
+}
+
 export function useTooltipTriggerProps<TItem>(item: TItem) {
   const registration = useTooltipRegistrationContext<TItem>();
   const actions = useTooltipStableActions();

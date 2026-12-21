@@ -4,9 +4,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type TransitionEvent as ReactTransitionEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -23,7 +25,6 @@ import { WorkspaceFileReferenceMenu } from "@/components/workspace-file-referenc
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
 import {
   bindSharedRichInputHandle,
-  useFocusedPaneComposerBinding,
   useFocusedPaneComposerStore,
   type FocusedPaneComposerBinding,
 } from "@/contexts/focused-pane-composer-context";
@@ -42,6 +43,12 @@ const COLLAPSED_INDICATOR_HEIGHT_PX = 10;
 
 /** Matches the shell width/height/border-radius transition duration in styles.css (340ms + settle margin). */
 const MORPH_SETTLE_MS = 370;
+
+/** Matches the 300ms slide-down transform transition in styles.css (+ settle margin). */
+const EXIT_UNMOUNT_MS = 320;
+
+const NOOP_SUBSCRIBE = () => () => {};
+const RETURN_NULL = () => null;
 
 /** Open Radix/ARIA triggers inside the floating Composer that own portaled interactive overlays. */
 const OWNED_OVERLAY_TRIGGER_SELECTOR =
@@ -116,15 +123,88 @@ export type WorkspaceToolsFloatingComposerProps = {
   bindingOverride?: FocusedPaneComposerBinding | null;
 };
 
+function useConditionalFocusedPaneComposerBinding(
+  active: boolean,
+  override: FocusedPaneComposerBinding | null | undefined,
+): FocusedPaneComposerBinding | null {
+  const store = useFocusedPaneComposerStore();
+  const lastBindingRef = useRef<FocusedPaneComposerBinding | null>(null);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (override !== undefined || !active || !store) {
+        return NOOP_SUBSCRIBE();
+      }
+      return store.subscribeBinding(listener);
+    },
+    [active, override, store],
+  );
+  const getSnapshot = useCallback((): FocusedPaneComposerBinding | null => {
+    if (override !== undefined) {
+      return override;
+    }
+    if (active) {
+      return store?.getBinding() ?? null;
+    }
+    return lastBindingRef.current;
+  }, [active, override, store]);
+
+  const binding = useSyncExternalStore(subscribe, getSnapshot, RETURN_NULL);
+
+  useLayoutEffect(() => {
+    if (active) {
+      lastBindingRef.current = binding;
+    }
+  }, [active, binding]);
+
+  return binding;
+}
+
 export function WorkspaceToolsFloatingComposer({
   visible,
   useTranslucency,
   bindingOverride,
 }: WorkspaceToolsFloatingComposerProps) {
+  const [mounted, setMounted] = useState(visible);
+  const [animateEnter, setAnimateEnter] = useState(false);
+
+  if (visible && !mounted) {
+    setMounted(true);
+    setAnimateEnter(true);
+  }
+
+  const handleExitComplete = useCallback(() => {
+    setMounted(false);
+    setAnimateEnter(false);
+  }, []);
+
+  if (!mounted) {
+    return null;
+  }
+
+  return (
+    <WorkspaceToolsFloatingComposerActive
+      visible={visible}
+      useTranslucency={useTranslucency}
+      bindingOverride={bindingOverride}
+      animateEnter={animateEnter}
+      onExitComplete={handleExitComplete}
+    />
+  );
+}
+
+function WorkspaceToolsFloatingComposerActive({
+  visible,
+  useTranslucency,
+  bindingOverride,
+  animateEnter,
+  onExitComplete,
+}: WorkspaceToolsFloatingComposerProps & {
+  animateEnter: boolean;
+  onExitComplete: () => void;
+}) {
   const { t } = useTranslation();
   const store = useFocusedPaneComposerStore();
-  const contextBinding = useFocusedPaneComposerBinding();
-  const binding = bindingOverride !== undefined ? bindingOverride : contextBinding;
+  const binding = useConditionalFocusedPaneComposerBinding(visible, bindingOverride);
   const effectiveVisible = visible && binding !== null;
 
   const floatingOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -168,6 +248,58 @@ export function WorkspaceToolsFloatingComposer({
     effectiveVisibleRef.current = effectiveVisible;
     morphPhaseRef.current = morphPhase;
   }, [effectiveVisible, morphPhase]);
+
+  // Trigger the CSS slide-up enter transition on false -> true mounts without hiding the surface
+  // behind `data-visible="false"` (which would set visibility:hidden and block immediate focus).
+  const hasAnimatedEnterRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!animateEnter || hasAnimatedEnterRef.current || !effectiveVisible) {
+      return;
+    }
+    hasAnimatedEnterRef.current = true;
+    if (prefersReducedMotion()) {
+      return;
+    }
+    const overlayEl = floatingOverlayRef.current;
+    if (!overlayEl) {
+      return;
+    }
+    overlayEl.style.transition = "none";
+    overlayEl.style.transform = "translate3d(0, calc(100% + 2rem), 0)";
+    void overlayEl.offsetWidth;
+    overlayEl.style.removeProperty("transition");
+    overlayEl.style.removeProperty("transform");
+  }, [animateEnter, effectiveVisible]);
+
+  // Unmount once the slide-down exit transition completes (or immediately under reduced motion).
+  useEffect(() => {
+    if (visible) {
+      return;
+    }
+    if (!binding || prefersReducedMotion()) {
+      onExitComplete();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onExitComplete();
+    }, EXIT_UNMOUNT_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [binding, onExitComplete, visible]);
+
+  const handleOverlayTransitionEnd = useCallback(
+    (event: ReactTransitionEvent<HTMLDivElement>) => {
+      if (
+        !visible &&
+        event.target === floatingOverlayRef.current &&
+        event.propertyName === "transform"
+      ) {
+        onExitComplete();
+      }
+    },
+    [onExitComplete, visible],
+  );
 
   useEffect(() => clearMorphTimer, [clearMorphTimer]);
 
@@ -669,6 +801,7 @@ export function WorkspaceToolsFloatingComposer({
       inert={!effectiveVisible}
       onBlur={handleFloatingFocusOut}
       onKeyDown={handleFloatingKeyDown}
+      onTransitionEnd={handleOverlayTransitionEnd}
       className="pointer-events-none absolute inset-x-0 bottom-0 z-30 pb-4"
     >
       <div
