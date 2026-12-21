@@ -73,7 +73,12 @@ import {
 } from "@/contexts/desktop-preview-density-context";
 import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
-import type { ConversationMessageSnapshot, DesktopWorkspaceBinding } from "@/types/spirit-desktop";
+import type {
+  ConversationMessageSnapshot,
+  DesktopWorkspaceBinding,
+  SessionListItem,
+  WorkspaceExplorerEntry,
+} from "@/types/spirit-desktop";
 
 type AvailableWorkspace = {
   label: string;
@@ -83,6 +88,9 @@ type AvailableWorkspace = {
 export type DemoStaticSnapshot = "defaultEnd";
 
 type DesktopConversationPreviewProps = {
+  fileTree: Record<string, WorkspaceExplorerEntry[]>;
+  sessions: SessionListItem[];
+  activeSessionPath: string | null;
   workspaceRoot: string;
   workspaceBinding?: DesktopWorkspaceBinding;
   currentBranch?: string;

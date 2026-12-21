@@ -666,6 +666,9 @@ test("switching demos and unmounting cancel pending manual replies while reduced
         TooltipProvider,
         null,
         createElement(DesktopConversationPreview, {
+          fileTree: {},
+          sessions: [],
+          activeSessionPath: null,
           workspaceRoot: "/work/project",
           availableWorkspaces: [{ label: "project", path: "/work/project" }],
           models: [

@@ -748,6 +748,7 @@ export function SpiritDesktopWindow({
             designModeDemoState={designModeDemoState}
             setDesignModeDemoState={setDesignModeDemoState}
             designModeUserInteractRef={designModeUserInteractRef}
+            fileTree={currentPreview.tree}
             listExplorerChildren={listExplorerChildren}
             currentBranch={currentBranch}
             messages={messages}
@@ -799,6 +800,7 @@ type SpiritDesktopWindowBodyProps = {
   designModeDemoState: DesignModeDemoState;
   setDesignModeDemoState: Dispatch<SetStateAction<DesignModeDemoState>>;
   designModeUserInteractRef: React.MutableRefObject<(() => void) | null>;
+  fileTree: WorkspacePreviewState["tree"];
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
   currentBranch: string;
   messages: Messages;
@@ -845,6 +847,7 @@ function SpiritDesktopWindowBody({
   designModeDemoState,
   setDesignModeDemoState,
   designModeUserInteractRef,
+  fileTree,
   listExplorerChildren,
   currentBranch,
   messages,
@@ -1012,6 +1015,9 @@ function SpiritDesktopWindowBody({
 
                 {activeSurface === "conversation" ? (
                   <DesktopConversationPreview
+                    fileTree={fileTree}
+                    sessions={sessions}
+                    activeSessionPath={activeSessionPath}
                     workspaceRoot={workspaceRoot}
                     workspaceBinding={workspaceBinding}
                     currentBranch={currentBranch}
