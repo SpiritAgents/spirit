@@ -8,6 +8,7 @@ import { useTranslation } from "@/lib/desktop-preview-i18n";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
+import { SkillChip } from "@spiritagent/ui/composer";
 
 const TIMELINE_MS = {
   thinking: 200,
@@ -111,16 +112,9 @@ export function LandingMultiModelReviewDemo() {
       className="relative flex w-full flex-1 flex-col rounded-[10px] border border-border/80 bg-background px-5 py-5 shadow-[0_20px_56px_-18px_rgba(0,0,0,0.14)] dark:border-white/10 dark:bg-[#000000] dark:shadow-[0_28px_72px_rgba(0,0,0,0.52)] sm:px-7 sm:py-6"
     >
       <div className="@container flex flex-col gap-3 sm:gap-4">
-        {/* User prompt bubble with Spirit's native /review skill chip styling */}
         <div className="flex justify-end">
           <div className="max-w-[92%] rounded-2xl rounded-ee-md bg-muted px-3.5 py-2 text-[13px] leading-relaxed text-foreground dark:bg-muted/65">
-            <span
-              dir="ltr"
-              className={`me-1.5 inline whitespace-nowrap ${FONT_WEIGHT_NORMAL} text-yellow-600 dark:text-amber-400`}
-            >
-              /review
-            </span>
-            <span>{copy.userPrompt}</span>
+            <SkillChip alias="/review" variant="message" /> <span>{copy.userPrompt}</span>
           </div>
         </div>
 

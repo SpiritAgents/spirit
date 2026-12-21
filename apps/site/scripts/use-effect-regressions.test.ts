@@ -69,7 +69,11 @@ function createTestVitePlugin(): Plugin {
       if (source === "next/dynamic" || source.endsWith("/next/dynamic.js")) {
         return virtualNextDynamicId;
       }
-      if (source === "@spiritagent/ui/composer" && !importer?.endsWith("/use-preview-composer-suggestions.ts")) {
+      if (
+        source === "@spiritagent/ui/composer" &&
+        !importer?.endsWith("/use-preview-composer-suggestions.ts") &&
+        !importer?.endsWith("/landing-multi-model-review-demo.tsx")
+      ) {
         return virtualComposerId;
       }
       if (
