@@ -52,6 +52,30 @@ export function buildModelCatalogEntryIndex(
   return index;
 }
 
+/** Direct single-model catalog lookup without indexing every provider's catalog. */
+export function findModelCatalogEntryDirect(
+  model: Pick<ModelPickerModelProfile, "providerId" | "name">,
+  hints: readonly ModelCatalogHint[] | undefined,
+): ModelCatalogEntry | undefined {
+  if (!hints || hints.length === 0) {
+    return undefined;
+  }
+  const targetProviderId = modelCatalogHintKey({ providerId: model.providerId });
+  let matched: ModelCatalogEntry | undefined;
+  for (const hint of hints) {
+    if (modelCatalogHintKey({ providerId: hint.providerId }) !== targetProviderId) {
+      continue;
+    }
+    for (const entry of hint.modelCatalog ?? []) {
+      const id = entry.id.trim();
+      if (id === model.name) {
+        matched = entry;
+      }
+    }
+  }
+  return matched;
+}
+
 export function findModelCatalogEntry(
   model: ModelPickerModelProfile,
   hints: readonly ModelCatalogHint[] | undefined,
@@ -132,11 +156,12 @@ function catalogMetadataHasAnyValue(entry: ModelCatalogEntry | undefined): boole
 export function buildModelCatalogDetailMap(
   models: readonly ModelPickerModelProfile[],
   hints: readonly ModelCatalogHint[] | undefined,
+  entryIndex?: Map<string, ModelCatalogEntry>,
 ): Map<string, ModelCatalogEntry> {
-  const entryIndex = buildModelCatalogEntryIndex(hints);
+  const resolvedEntryIndex = entryIndex ?? buildModelCatalogEntryIndex(hints);
   const detailByModelName = new Map<string, ModelCatalogEntry>();
   for (const model of models) {
-    const catalogEntry = findModelCatalogEntry(model, hints, entryIndex);
+    const catalogEntry = findModelCatalogEntry(model, hints, resolvedEntryIndex);
     if (modelHasCatalogDetail(catalogEntry)) {
       detailByModelName.set(modelCatalogScopeEntryKey(model), catalogEntry as ModelCatalogEntry);
     }
@@ -149,11 +174,12 @@ export function buildModelCatalogDisplayTitleMap(
   runtime: ModelPickerRuntime,
   models: readonly ModelPickerModelProfile[],
   hints: readonly ModelCatalogHint[] | undefined,
+  entryIndex?: Map<string, ModelCatalogEntry>,
 ): Map<string, string> {
-  const entryIndex = buildModelCatalogEntryIndex(hints);
+  const resolvedEntryIndex = entryIndex ?? buildModelCatalogEntryIndex(hints);
   const titles = new Map<string, string>();
   for (const model of models) {
-    const catalogEntry = findModelCatalogEntry(model, hints, entryIndex);
+    const catalogEntry = findModelCatalogEntry(model, hints, resolvedEntryIndex);
     titles.set(
       modelCatalogScopeEntryKey(model),
       modelCatalogDisplayTitle(runtime, model, catalogEntry),
