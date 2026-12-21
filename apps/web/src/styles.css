@@ -1186,11 +1186,6 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   background: color-mix(in oklab, var(--foreground) 24%, transparent);
 }
 
-.spirit-composer-suggestion-open-settle,
-.spirit-composer-suggestion-open-settle * {
-  cursor: text !important;
-}
-
 /* Session-navigation placeholder: delayed fade-in so fast switches never show the spinner */
 @keyframes spirit-nav-placeholder-fade {
   from {
