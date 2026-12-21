@@ -61,9 +61,82 @@ jobs:
           path: packages/product/dist/
           if-no-files-found: error
 
+  build-workspace:
+    name: Build shared workspace
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore Turbo cache
+        id: turbo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-release-turbo-v1-${{ env.SPIRIT_PRODUCT_QUALITY }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-release-turbo-v1-${{ env.SPIRIT_PRODUCT_QUALITY }}-
+
+      - name: Build shared JS workspace packages
+        run: pnpm exec turbo run build --filter="@spiritagent/desktop^..." $(node scripts/release/npm-packages.mjs --filters) --summarize
+
+      - name: Prune Turbo cache
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
+        run: node scripts/ci/prune-turbo-cache.mjs
+
+      - name: Save Turbo cache
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-release-turbo-v1-${{ env.SPIRIT_PRODUCT_QUALITY }}-${{ github.sha }}
+
+      - name: Archive workspace build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          paths=(
+            packages/*/dist
+            extensions/*/dist
+            extensions/providers/*/dist
+            apps/web/dist
+            packages/icons/src/icons
+            packages/icons/src/index.ts
+          )
+          if [ "${#paths[@]}" -eq 0 ]; then
+            echo "::error::No workspace build outputs found to archive."
+            exit 1
+          fi
+          tar -czf workspace-dist.tar.gz "${paths[@]}"
+
+      - name: Upload workspace build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-dist
+          path: workspace-dist.tar.gz
+          if-no-files-found: error
+
   cli:
     name: CLI ${{ matrix.package_target }}
-    needs: verify
+    needs:
+      - verify
+      - build-workspace
     env:
       PRODUCT_NAME: ${{ needs.verify.outputs.product_name }}
       SPIRIT_PRODUCT_ARTIFACT_DIR: packages/product/dist
@@ -120,14 +193,59 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --cpu=x64 --cpu=arm64
 
-      - name: Build TypeScript runtime
-        run: pnpm exec turbo run build --filter=@spiritagent/workbench
+      - name: Download workspace build outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: workspace-dist
+          path: .
+
+      - name: Extract workspace build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf workspace-dist.tar.gz
+          rm -f workspace-dist.tar.gz
 
       - name: Setup Rust target
         run: rustup target add ${{ matrix.rust_target }}
 
-      - name: Install cross
+      - name: Cache Cargo dependencies
+        if: matrix.builder != 'cross'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target
+          key: ${{ runner.os }}-release-cargo-${{ matrix.rust_target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-cargo-${{ matrix.rust_target }}-
+
+      # Exclude `target` for Docker-based `cross` builds where container processes can create
+      # root-owned files that break actions/cache save/restore on the runner host.
+      - name: Cache Cargo registry for cross builds
         if: matrix.builder == 'cross'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-release-cargo-registry-${{ matrix.rust_target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-cargo-registry-${{ matrix.rust_target }}-
+
+      - name: Cache cross binary
+        if: matrix.builder == 'cross'
+        id: cross-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cross
+          key: ${{ runner.os }}-cross-v1
+
+      - name: Install cross
+        if: matrix.builder == 'cross' && steps.cross-cache.outputs.cache-hit != 'true'
         run: cargo install cross --locked
 
       - name: Build CLI
@@ -238,7 +356,9 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.package_target }}
-    needs: verify
+    needs:
+      - verify
+      - build-workspace
     runs-on: ${{ matrix.os }}
     # Only the macOS legs sign, so only they get the signing secrets; an empty name means no
     # environment at all, which also keeps the Windows and Linux legs out of the deployment log.
@@ -289,8 +409,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --cpu=x64 --cpu=arm64
 
-      - name: Build Desktop
-        run: pnpm run build:desktop
+      - name: Download workspace build outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: workspace-dist
+          path: .
+
+      - name: Extract workspace build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf workspace-dist.tar.gz
+          rm -f workspace-dist.tar.gz
+
+      - name: Build Desktop Electron main and native addon
+        run: pnpm --filter @spiritagent/desktop run build
 
       - name: Select Xcode 26 for Icon Composer
         if: matrix.platform == 'mac'
@@ -645,8 +778,18 @@ jobs:
       - name: Install dependencies for npm stage
         run: pnpm install --frozen-lockfile
 
-      - name: Build packages for npm stage
-        run: pnpm exec turbo run build $(node scripts/release/npm-packages.mjs --filters)
+      - name: Download workspace build outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: workspace-dist
+          path: .
+
+      - name: Extract workspace build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf workspace-dist.tar.gz
+          rm -f workspace-dist.tar.gz
 
       - name: Stage npm packages
         run: |
