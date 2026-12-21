@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 import { resolveBundledRipgrepPath } from "@spiritagent/process/bundled-ripgrep-env";
 import type { GrepToolOutputMode } from "@spiritagent/api/tools";
@@ -106,16 +107,14 @@ function appendQueryArgs(args: string[], options: RipgrepSearchOptions): void {
   }
 }
 
-export function buildRipgrepArgs(options: RipgrepSearchOptions): string[] {
+function appendCommonSearchFilterArgs(
+  args: string[],
+  options: RipgrepSearchOptions,
+  includeContext: boolean,
+): void {
   const { globPattern } = options;
-  const args: string[] = [
-    "--json",
-    "--no-heading",
-    "--color=never",
-    "--line-number",
-    "--max-filesize",
-    MAX_SEARCH_FILE_SIZE,
-  ];
+
+  args.push("--no-config", "--color=never", "--max-filesize", MAX_SEARCH_FILE_SIZE);
 
   // Always pass --hidden so dot-directories like .github/ or .spec/ are searchable consistently
   // with or without a glob filter; .gitignore rules remain in effect unless includeIgnored is true.
@@ -131,14 +130,16 @@ export function buildRipgrepArgs(options: RipgrepSearchOptions): string[] {
     args.push("-g", excludedGlob);
   }
 
-  if (options.context !== undefined) {
-    args.push("--context", String(options.context));
-  }
-  if (options.beforeContext !== undefined) {
-    args.push("--before-context", String(options.beforeContext));
-  }
-  if (options.afterContext !== undefined) {
-    args.push("--after-context", String(options.afterContext));
+  if (includeContext) {
+    if (options.context !== undefined) {
+      args.push("--context", String(options.context));
+    }
+    if (options.beforeContext !== undefined) {
+      args.push("--before-context", String(options.beforeContext));
+    }
+    if (options.afterContext !== undefined) {
+      args.push("--after-context", String(options.afterContext));
+    }
   }
 
   if (options.fileType) {
@@ -156,6 +157,23 @@ export function buildRipgrepArgs(options: RipgrepSearchOptions): string[] {
   // workspace-relative -g globs like "src/**/*.ts" against the absolute file path,
   // so they never match. With "." the reported paths are cwd-relative and globs work.
   args.push(".");
+}
+
+export function buildRipgrepArgs(options: RipgrepSearchOptions): string[] {
+  const args: string[] = ["--json", "--no-heading", "--line-number"];
+  appendCommonSearchFilterArgs(args, options, true);
+  return args;
+}
+
+export function buildRipgrepFilesWithMatchesArgs(options: RipgrepSearchOptions): string[] {
+  const args: string[] = ["--files-with-matches", "-0"];
+  appendCommonSearchFilterArgs(args, options, false);
+  return args;
+}
+
+export function buildRipgrepCountMatchesArgs(options: RipgrepSearchOptions): string[] {
+  const args: string[] = ["--count", "-H", "-0"];
+  appendCommonSearchFilterArgs(args, options, false);
   return args;
 }
 
@@ -230,6 +248,27 @@ function waitForChildClose(child: ReturnType<typeof spawn>): Promise<number | nu
   });
 }
 
+function throwOnRipgrepExitError(
+  exitCode: number | null,
+  stderr: string,
+  isRegexp: boolean | undefined,
+): void {
+  if (exitCode === 2) {
+    const fileTypeError = /unrecognized file type:\s*(?<type>\S+)/u.exec(stderr);
+    if (fileTypeError?.groups?.type) {
+      throw new Error(`Invalid file type: ${fileTypeError.groups.type}`);
+    }
+    if (isRegexp) {
+      throw mapRipgrepRegexError(stderr);
+    }
+    throw new Error(stderr.trim() || `ripgrep failed with exit code ${exitCode}`);
+  }
+
+  if (exitCode !== 0 && exitCode !== 1) {
+    throw new Error(stderr.trim() || `ripgrep failed with exit code ${exitCode}`);
+  }
+}
+
 function consumeRipgrepStdoutLines(params: {
   stdoutBuffer: string;
   workspaceRoot: string;
@@ -237,13 +276,14 @@ function consumeRipgrepStdoutLines(params: {
   maxMatches: number | undefined;
   isPathExcluded?: (relativePath: string) => boolean;
 }): { stdoutBuffer: string; limitReached: boolean } {
-  let { stdoutBuffer, workspaceRoot, matches, maxMatches, isPathExcluded } = params;
+  const { stdoutBuffer, workspaceRoot, matches, maxMatches, isPathExcluded } = params;
   let limitReached = false;
-  let newlineIndex = stdoutBuffer.indexOf("\n");
+  let start = 0;
+  let newlineIndex = stdoutBuffer.indexOf("\n", start);
 
   while (newlineIndex >= 0) {
-    const line = stdoutBuffer.slice(0, newlineIndex);
-    stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
+    const line = stdoutBuffer.slice(start, newlineIndex);
+    start = newlineIndex + 1;
     const parsed = parseRipgrepJsonMatchLine(line, workspaceRoot);
     if (
       parsed &&
@@ -253,10 +293,13 @@ function consumeRipgrepStdoutLines(params: {
       limitReached = true;
       break;
     }
-    newlineIndex = stdoutBuffer.indexOf("\n");
+    newlineIndex = stdoutBuffer.indexOf("\n", start);
   }
 
-  return { stdoutBuffer, limitReached };
+  return {
+    stdoutBuffer: start === 0 ? stdoutBuffer : stdoutBuffer.slice(start),
+    limitReached,
+  };
 }
 
 export async function runRipgrepSearch(
@@ -274,6 +317,8 @@ export async function runRipgrepSearch(
   });
 
   const matches: RipgrepMatch[] = [];
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
   let stderr = "";
   let stdoutBuffer = "";
   let limitReached = false;
@@ -283,7 +328,7 @@ export async function runRipgrepSearch(
     if (limitReached) {
       return;
     }
-    stdoutBuffer += chunk.toString();
+    stdoutBuffer += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
     const consumed = consumeRipgrepStdoutLines({
       stdoutBuffer,
       workspaceRoot: options.workspaceRoot,
@@ -299,12 +344,14 @@ export async function runRipgrepSearch(
   });
 
   child.stderr.on("data", (chunk: Buffer | string) => {
-    stderr += chunk.toString();
+    stderr += typeof chunk === "string" ? chunk : stderrDecoder.write(chunk);
   });
 
   const exitCode = await waitForChildClose(child);
+  stderr += stderrDecoder.end();
 
   if (!limitReached) {
+    stdoutBuffer += stdoutDecoder.end();
     const trailing = parseRipgrepJsonMatchLine(stdoutBuffer, options.workspaceRoot);
     if (
       trailing &&
@@ -319,22 +366,194 @@ export async function runRipgrepSearch(
     return { matches, truncated: true };
   }
 
-  if (exitCode === 2) {
-    const fileTypeError = /unrecognized file type:\s*(?<type>\S+)/u.exec(stderr);
-    if (fileTypeError?.groups?.type) {
-      throw new Error(`Invalid file type: ${fileTypeError.groups.type}`);
-    }
-    if (options.isRegexp) {
-      throw mapRipgrepRegexError(stderr);
-    }
-    throw new Error(stderr.trim() || `ripgrep failed with exit code ${exitCode}`);
-  }
-
-  if (exitCode !== 0 && exitCode !== 1) {
-    throw new Error(stderr.trim() || `ripgrep failed with exit code ${exitCode}`);
-  }
-
+  throwOnRipgrepExitError(exitCode, stderr, options.isRegexp);
   return { matches, truncated: false };
+}
+
+export type RipgrepFilesWithMatchesResult = {
+  files: string[];
+  truncated: boolean;
+};
+
+export type RipgrepFileMatchCount = {
+  file: string;
+  count: number;
+};
+
+export type RipgrepCountMatchesResult = {
+  counts: RipgrepFileMatchCount[];
+  truncated: boolean;
+};
+
+export async function runRipgrepFilesWithMatches(
+  options: RipgrepSearchOptions,
+): Promise<RipgrepFilesWithMatchesResult> {
+  const rgExecutable = resolveBundledRipgrepPath();
+  if (!rgExecutable) {
+    throw new Error("Could not resolve bundled ripgrep executable");
+  }
+
+  const args = buildRipgrepFilesWithMatchesArgs(options);
+  const child = spawn(rgExecutable, args, {
+    cwd: options.workspaceRoot,
+    windowsHide: true,
+  });
+
+  const files: string[] = [];
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
+  let stderr = "";
+  let stdoutBuffer = "";
+  let limitReached = false;
+  const maxMatches = options.maxMatches;
+
+  const recordPath = (rawPath: string): boolean => {
+    if (!rawPath) {
+      return false;
+    }
+    const relativePath = toRelativePath(options.workspaceRoot, rawPath);
+    if (options.isPathExcluded?.(relativePath)) {
+      return false;
+    }
+    files.push(relativePath);
+    return maxMatches !== undefined && files.length >= maxMatches;
+  };
+
+  child.stdout.on("data", (chunk: Buffer | string) => {
+    if (limitReached) {
+      return;
+    }
+    stdoutBuffer += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+    let start = 0;
+    let nulIndex = stdoutBuffer.indexOf("\0", start);
+    while (nulIndex >= 0) {
+      const rawPath = stdoutBuffer.slice(start, nulIndex);
+      start = nulIndex + 1;
+      if (recordPath(rawPath)) {
+        limitReached = true;
+        child.kill();
+        break;
+      }
+      nulIndex = stdoutBuffer.indexOf("\0", start);
+    }
+    stdoutBuffer = start === 0 ? stdoutBuffer : stdoutBuffer.slice(start);
+  });
+
+  child.stderr.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : stderrDecoder.write(chunk);
+  });
+
+  const exitCode = await waitForChildClose(child);
+  stderr += stderrDecoder.end();
+
+  if (!limitReached) {
+    stdoutBuffer += stdoutDecoder.end();
+    if (stdoutBuffer.length > 0 && recordPath(stdoutBuffer)) {
+      limitReached = true;
+    }
+  }
+
+  if (limitReached) {
+    return { files, truncated: true };
+  }
+
+  throwOnRipgrepExitError(exitCode, stderr, options.isRegexp);
+  return { files, truncated: false };
+}
+
+export async function runRipgrepCountMatches(
+  options: RipgrepSearchOptions,
+): Promise<RipgrepCountMatchesResult> {
+  const rgExecutable = resolveBundledRipgrepPath();
+  if (!rgExecutable) {
+    throw new Error("Could not resolve bundled ripgrep executable");
+  }
+
+  const args = buildRipgrepCountMatchesArgs(options);
+  const child = spawn(rgExecutable, args, {
+    cwd: options.workspaceRoot,
+    windowsHide: true,
+  });
+
+  const counts: RipgrepFileMatchCount[] = [];
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
+  let stderr = "";
+  let stdoutBuffer = "";
+  let limitReached = false;
+  const maxMatches = options.maxMatches;
+
+  const recordCountEntry = (rawPath: string, rawCount: string): boolean => {
+    if (!rawPath) {
+      return false;
+    }
+    const count = Number.parseInt(rawCount.trim(), 10);
+    if (!Number.isFinite(count) || count <= 0) {
+      return false;
+    }
+    const relativePath = toRelativePath(options.workspaceRoot, rawPath);
+    if (options.isPathExcluded?.(relativePath)) {
+      return false;
+    }
+    counts.push({ file: relativePath, count });
+    return maxMatches !== undefined && counts.length >= maxMatches;
+  };
+
+  child.stdout.on("data", (chunk: Buffer | string) => {
+    if (limitReached) {
+      return;
+    }
+    stdoutBuffer += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+    // `rg --count -H -0` writes `<path>\0<line-count>\n` per matching file.
+    let start = 0;
+    while (start < stdoutBuffer.length) {
+      const nulIndex = stdoutBuffer.indexOf("\0", start);
+      if (nulIndex < 0) {
+        break;
+      }
+      const newlineIndex = stdoutBuffer.indexOf("\n", nulIndex + 1);
+      if (newlineIndex < 0) {
+        break;
+      }
+      const rawPath = stdoutBuffer.slice(start, nulIndex);
+      const rawCount = stdoutBuffer.slice(nulIndex + 1, newlineIndex);
+      start = newlineIndex + 1;
+      if (recordCountEntry(rawPath, rawCount)) {
+        limitReached = true;
+        child.kill();
+        break;
+      }
+    }
+    stdoutBuffer = start === 0 ? stdoutBuffer : stdoutBuffer.slice(start);
+  });
+
+  child.stderr.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : stderrDecoder.write(chunk);
+  });
+
+  const exitCode = await waitForChildClose(child);
+  stderr += stderrDecoder.end();
+
+  if (!limitReached) {
+    stdoutBuffer += stdoutDecoder.end();
+    if (stdoutBuffer.length > 0) {
+      const nulIndex = stdoutBuffer.indexOf("\0");
+      if (nulIndex > 0) {
+        const rawPath = stdoutBuffer.slice(0, nulIndex);
+        const rawCount = stdoutBuffer.slice(nulIndex + 1);
+        if (recordCountEntry(rawPath, rawCount)) {
+          limitReached = true;
+        }
+      }
+    }
+  }
+
+  if (limitReached) {
+    return { counts, truncated: true };
+  }
+
+  throwOnRipgrepExitError(exitCode, stderr, options.isRegexp);
+  return { counts, truncated: false };
 }
 
 /** Default entry cap for the grep tool; page further results with offset. */
@@ -403,6 +622,48 @@ export type GrepToolJsonOutput =
       internalLimitHit?: boolean;
     };
 
+export function formatGrepFilesWithMatchesOutput(
+  allFiles: readonly string[],
+  options: Pick<FormatGrepToolOutputOptions, "offset" | "headLimit" | "truncated"> = {},
+): string {
+  const offset = options.offset ?? 0;
+  const headLimit = options.headLimit ?? GREP_TOOL_DEFAULT_HEAD_LIMIT;
+  const internalLimitHit = options.truncated === true;
+  const page = allFiles.slice(offset, offset + headLimit);
+  const hasMore = offset + page.length < allFiles.length;
+  const payload: GrepToolJsonOutput = {
+    mode: "files_with_matches",
+    files: page,
+    totalFiles: allFiles.length,
+    offset,
+    truncated: hasMore || internalLimitHit,
+    ...(hasMore ? { nextOffset: offset + page.length } : {}),
+    ...(internalLimitHit ? { internalLimitHit: true } : {}),
+  };
+  return JSON.stringify(payload);
+}
+
+export function formatGrepCountMatchesOutput(
+  allCounts: readonly RipgrepFileMatchCount[],
+  options: Pick<FormatGrepToolOutputOptions, "offset" | "headLimit" | "truncated"> = {},
+): string {
+  const offset = options.offset ?? 0;
+  const headLimit = options.headLimit ?? GREP_TOOL_DEFAULT_HEAD_LIMIT;
+  const internalLimitHit = options.truncated === true;
+  const page = allCounts.slice(offset, offset + headLimit);
+  const hasMore = offset + page.length < allCounts.length;
+  const payload: GrepToolJsonOutput = {
+    mode: "count_matches",
+    counts: page,
+    totalFiles: allCounts.length,
+    offset,
+    truncated: hasMore || internalLimitHit,
+    ...(hasMore ? { nextOffset: offset + page.length } : {}),
+    ...(internalLimitHit ? { internalLimitHit: true } : {}),
+  };
+  return JSON.stringify(payload);
+}
+
 export function formatGrepToolOutput(
   matches: readonly RipgrepMatch[],
   options: FormatGrepToolOutputOptions = {},
@@ -464,19 +725,11 @@ export function formatGrepToolOutput(
   }
 
   if (mode === "files_with_matches") {
-    const allFiles = uniqueMatchPaths(realMatches);
-    const page = allFiles.slice(offset, offset + headLimit);
-    const hasMore = offset + page.length < allFiles.length;
-    const payload: GrepToolJsonOutput = {
-      mode: "files_with_matches",
-      files: page,
-      totalFiles: allFiles.length,
+    return formatGrepFilesWithMatchesOutput(uniqueMatchPaths(realMatches), {
       offset,
-      truncated: hasMore || internalLimitHit,
-      ...(hasMore ? { nextOffset: offset + page.length } : {}),
-      ...(internalLimitHit ? { internalLimitHit: true } : {}),
-    };
-    return JSON.stringify(payload);
+      headLimit,
+      truncated: internalLimitHit,
+    });
   }
 
   const countsMap = new Map<string, number>();
@@ -484,16 +737,9 @@ export function formatGrepToolOutput(
     countsMap.set(match.relativePath, (countsMap.get(match.relativePath) ?? 0) + 1);
   }
   const allCounts = [...countsMap.entries()].map(([file, count]) => ({ file, count }));
-  const page = allCounts.slice(offset, offset + headLimit);
-  const hasMore = offset + page.length < allCounts.length;
-  const payload: GrepToolJsonOutput = {
-    mode: "count_matches",
-    counts: page,
-    totalFiles: allCounts.length,
+  return formatGrepCountMatchesOutput(allCounts, {
     offset,
-    truncated: hasMore || internalLimitHit,
-    ...(hasMore ? { nextOffset: offset + page.length } : {}),
-    ...(internalLimitHit ? { internalLimitHit: true } : {}),
-  };
-  return JSON.stringify(payload);
+    headLimit,
+    truncated: internalLimitHit,
+  });
 }

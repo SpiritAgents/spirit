@@ -248,6 +248,153 @@ function evaluateShellPermissionDepth(
   };
 }
 
+interface CompiledReadFileRule {
+  readonly pattern: string;
+  readonly action: PermissionRuleAction;
+  readonly isAbsolute: boolean;
+  readonly matchKey: string;
+}
+
+export interface CompileReadFileRulesOptions {
+  /** Defaults to true on win32/darwin and false elsewhere. */
+  caseInsensitive?: boolean;
+}
+
+export interface CompiledReadFileRules {
+  readonly hasDenyRules: boolean;
+  readonly hasAskRules: boolean;
+  readonly hasAllowRules: boolean;
+  /** Full read_file permission evaluation with exact parity to `evaluateReadFilePermission`. */
+  evaluate(filePath: string): PermissionEvalResult;
+  /**
+   * Fast path for search/glob exclusion predicates where `allow` rules never
+   * override `deny` or explicit `ask` and never trigger exclusion.
+   */
+  matchDenyOrAsk(filePath: string, includeAsk: boolean): PermissionMatch | undefined;
+}
+
+function matchFirstRuleInBucket(
+  bucket: readonly CompiledReadFileRule[],
+  fileKey: string,
+  getRelative: () => string | undefined,
+): PermissionMatch | undefined {
+  for (let index = 0; index < bucket.length; index += 1) {
+    const rule = bucket[index]!;
+    if (rule.isAbsolute) {
+      if (matchPermissionPattern(rule.matchKey, fileKey)) {
+        return { pattern: rule.pattern, action: rule.action };
+      }
+    } else {
+      const relative = getRelative();
+      if (relative !== undefined && matchPermissionPattern(rule.matchKey, relative)) {
+        return { pattern: rule.pattern, action: rule.action };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pre-compiles `read_file` rules for a fixed `workspaceRoot` so repeated
+ * evaluations (such as filtering search/glob results) normalize patterns and
+ * `workspaceRoot` once, partition rules into deny/ask/allow buckets sorted by
+ * specificity (length descending, config order on ties), short-circuit on the
+ * first winning match, and compute `fileKey` / `relativePath` at most once per
+ * evaluated file.
+ */
+export function compileReadFileRules(
+  rules: PermissionDomainRules,
+  workspaceRoot: string,
+  options?: CompileReadFileRulesOptions,
+): CompiledReadFileRules {
+  const caseInsensitive =
+    options?.caseInsensitive ?? (process.platform === "win32" || process.platform === "darwin");
+  const workspaceRootKey = pathMatchKey(workspaceRoot, caseInsensitive);
+
+  const denyRules: CompiledReadFileRule[] = [];
+  const askRules: CompiledReadFileRule[] = [];
+  const allowRules: CompiledReadFileRule[] = [];
+
+  for (const [pattern, action] of Object.entries(rules)) {
+    const compiled: CompiledReadFileRule = {
+      pattern,
+      action,
+      isAbsolute: isAbsolutePathPattern(pattern),
+      matchKey: pathMatchKey(pattern, caseInsensitive),
+    };
+    if (action === "deny") {
+      denyRules.push(compiled);
+    } else if (action === "ask") {
+      askRules.push(compiled);
+    } else {
+      allowRules.push(compiled);
+    }
+  }
+
+  // Stable descending sort by pattern length matches `mostSpecific` (longest wins, config order on ties).
+  const bySpecificityDesc = (left: CompiledReadFileRule, right: CompiledReadFileRule): number =>
+    right.pattern.length - left.pattern.length;
+  denyRules.sort(bySpecificityDesc);
+  askRules.sort(bySpecificityDesc);
+  allowRules.sort(bySpecificityDesc);
+
+  const createRelativeResolver = (fileKey: string): (() => string | undefined) => {
+    let computed = false;
+    let cachedRelative: string | undefined;
+    return () => {
+      if (!computed) {
+        computed = true;
+        const relative = path.posix.relative(workspaceRootKey, fileKey);
+        cachedRelative = isRelativePathEscape(relative) ? undefined : relative;
+      }
+      return cachedRelative;
+    };
+  };
+
+  return {
+    hasDenyRules: denyRules.length > 0,
+    hasAskRules: askRules.length > 0,
+    hasAllowRules: allowRules.length > 0,
+    evaluate(filePath: string): PermissionEvalResult {
+      if (denyRules.length === 0 && askRules.length === 0 && allowRules.length === 0) {
+        return { verdict: "ask" };
+      }
+      const fileKey = pathMatchKey(filePath, caseInsensitive);
+      const getRelative = createRelativeResolver(fileKey);
+
+      const deny = matchFirstRuleInBucket(denyRules, fileKey, getRelative);
+      if (deny) {
+        return { verdict: "deny", matched: deny };
+      }
+      const ask = matchFirstRuleInBucket(askRules, fileKey, getRelative);
+      if (ask) {
+        return { verdict: "ask", matched: ask };
+      }
+      const allow = matchFirstRuleInBucket(allowRules, fileKey, getRelative);
+      if (allow) {
+        return { verdict: "allow", matched: allow };
+      }
+      return { verdict: "ask" };
+    },
+    matchDenyOrAsk(filePath: string, includeAsk: boolean): PermissionMatch | undefined {
+      if (denyRules.length === 0 && (!includeAsk || askRules.length === 0)) {
+        return undefined;
+      }
+      const fileKey = pathMatchKey(filePath, caseInsensitive);
+      const getRelative = createRelativeResolver(fileKey);
+
+      const deny = matchFirstRuleInBucket(denyRules, fileKey, getRelative);
+      if (deny) {
+        return deny;
+      }
+      if (includeAsk) {
+        return matchFirstRuleInBucket(askRules, fileKey, getRelative);
+      }
+      return undefined;
+    },
+  };
+}
+
 /**
  * Evaluates a canonical (realpath'd) absolute `filePath` — resolved by the
  * caller — against read_file rules normalized at config-load time.
@@ -273,11 +420,34 @@ export function evaluateReadFilePermission(
   rules: PermissionDomainRules,
   ctx: { workspaceRoot: string },
 ): PermissionEvalResult {
+  const entries = Object.entries(rules);
+  if (entries.length === 0) {
+    return { verdict: "ask" };
+  }
   const caseInsensitive = process.platform === "win32" || process.platform === "darwin";
+  const fileKey = pathMatchKey(filePath, caseInsensitive);
+  const workspaceRootKey = pathMatchKey(ctx.workspaceRoot, caseInsensitive);
+  let relativeComputed = false;
+  let cachedRelative: string | undefined;
+
   const matches: PermissionMatch[] = [];
-  for (const [pattern, action] of Object.entries(rules)) {
-    if (matchReadFilePattern(pattern, filePath, ctx.workspaceRoot, caseInsensitive)) {
-      matches.push({ pattern, action });
+  for (const [pattern, action] of entries) {
+    if (isAbsolutePathPattern(pattern)) {
+      if (matchPermissionPattern(pathMatchKey(pattern, caseInsensitive), fileKey)) {
+        matches.push({ pattern, action });
+      }
+    } else {
+      if (!relativeComputed) {
+        relativeComputed = true;
+        const relative = path.posix.relative(workspaceRootKey, fileKey);
+        cachedRelative = isRelativePathEscape(relative) ? undefined : relative;
+      }
+      if (
+        cachedRelative !== undefined &&
+        matchPermissionPattern(pathMatchKey(pattern, caseInsensitive), cachedRelative)
+      ) {
+        matches.push({ pattern, action });
+      }
     }
   }
   return pickVerdict(matches);

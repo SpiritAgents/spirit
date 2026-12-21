@@ -21,6 +21,7 @@ import {
   savePermissionRule,
   type PermissionConfigLoadResult,
 } from "@spiritagent/permissions";
+import { compileReadFileRules } from "@spiritagent/permissions/evaluate";
 import {
   buildApprovalFileContentPreview,
   buildApprovalFileDiffPreview,
@@ -251,15 +252,79 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
   }): ((relativePath: string) => boolean) | undefined {
     const rules = this.loadPermissionRules().read_file ?? {};
     const bypass = this.ctx.getApprovalLevel?.() === "bypass-approval";
+    const excludeExplicitAsk = options.excludeExplicitAsk && !bypass;
     const hasRelevantRule = Object.values(rules).some(
-      (action) => action === "deny" || (options.excludeExplicitAsk && !bypass && action === "ask"),
+      (action) => action === "deny" || (excludeExplicitAsk && action === "ask"),
     );
     if (!hasRelevantRule && !this.ctx.restrictFilesystemToWorkspace) {
       return undefined;
     }
 
     const workspaceRoot = canonicalWorkspaceRoot(this.ctx.workspaceRoot);
+    const restrictToWorkspace = this.ctx.restrictFilesystemToWorkspace;
+    const tryCanonicalizeRoot = (target: string): string | undefined => {
+      try {
+        return canonicalizePath(target);
+      } catch {
+        return undefined;
+      }
+    };
+    // Pre-canonicalize constant roots once per predicate instead of re-running
+    // realpathSync on every matched file. Fail closed (undefined) if canonicalization fails.
+    const canonicalWorkspace = restrictToWorkspace ? tryCanonicalizeRoot(workspaceRoot) : undefined;
+    const canonicalSpiritDataDir = restrictToWorkspace
+      ? canonicalPathOrResolved(this.ctx.context.spiritDataDir)
+      : undefined;
+    const canonicalSessionFilesRoot = canonicalSpiritDataDir
+      ? tryCanonicalizeRoot(sessionFilesRoot(canonicalSpiritDataDir))
+      : undefined;
+    const canonicalWebViewDownloadsRoot = canonicalSpiritDataDir
+      ? tryCanonicalizeRoot(webViewDownloadsRoot(canonicalSpiritDataDir))
+      : undefined;
+
+    const compiledRules = hasRelevantRule ? compileReadFileRules(rules, workspaceRoot) : undefined;
     const cache = new Map<string, boolean>();
+    const dirRealpathCache = new Map<string, string | null>([[workspaceRoot, workspaceRoot]]);
+
+    const resolveCanonicalCandidate = (
+      absolute: string,
+    ): { canonical: string; realpathSucceeded: boolean; resolvedByRealpath: boolean } => {
+      if (absolute === workspaceRoot) {
+        return { canonical: workspaceRoot, realpathSucceeded: true, resolvedByRealpath: true };
+      }
+      const parentDir = path.dirname(absolute);
+      let canonicalParent = dirRealpathCache.get(parentDir);
+      if (canonicalParent === undefined) {
+        try {
+          canonicalParent = realpathSync(parentDir);
+        } catch {
+          canonicalParent = null;
+        }
+        dirRealpathCache.set(parentDir, canonicalParent);
+      }
+      if (canonicalParent !== null) {
+        const leafPath = path.join(canonicalParent, path.basename(absolute));
+        try {
+          const st = lstatSync(leafPath);
+          if (!st.isSymbolicLink()) {
+            return { canonical: leafPath, realpathSucceeded: true, resolvedByRealpath: false };
+          }
+        } catch {
+          // Entry disappeared or is unreadable; fall through to realpathSync.
+        }
+      }
+      try {
+        return {
+          canonical: realpathSync(absolute),
+          realpathSucceeded: true,
+          resolvedByRealpath: true,
+        };
+      } catch {
+        // Keep unresolved absolute path when the entry disappeared or is unreadable.
+        return { canonical: absolute, realpathSucceeded: false, resolvedByRealpath: false };
+      }
+    };
+
     return (relativePath: string): boolean => {
       const cached = cache.get(relativePath);
       if (cached !== undefined) {
@@ -267,37 +332,59 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       }
 
       const absolute = path.resolve(workspaceRoot, relativePath);
-      let canonical = absolute;
-      try {
-        canonical = realpathSync(absolute);
-      } catch {
-        // Keep unresolved absolute path when the entry disappeared or is unreadable.
-      }
+      const resolved = resolveCanonicalCandidate(absolute);
+      let { canonical } = resolved;
 
-      const isDisallowed = (candidate: string): boolean => {
-        if (this.ctx.restrictFilesystemToWorkspace) {
-          const allowed =
-            isWithinRoot(canonical, workspaceRoot) ||
-            isSpiritDataInternalReadPath(canonical, this.ctx.context.spiritDataDir);
-          if (!allowed) {
-            return true;
-          }
-        }
-        const evaluation = evaluateReadFilePermission(candidate, rules, { workspaceRoot });
-        if (evaluation.verdict === "deny") {
+      if (restrictToWorkspace) {
+        // When realpath succeeded and the roots canonicalized cleanly, both sides
+        // are already canonical so lexical prefix comparison avoids redundant
+        // realpathSync calls. Otherwise (e.g. a dangling symlink), fall back to
+        // full canonicalize containment so symlink escapes still fail closed.
+        const allowed =
+          resolved.realpathSucceeded && canonicalWorkspace !== undefined
+            ? isWithinRoot(canonical, canonicalWorkspace, { canonicalize: false }) ||
+              (canonicalSessionFilesRoot !== undefined &&
+                isWithinRoot(canonical, canonicalSessionFilesRoot, { canonicalize: false })) ||
+              (canonicalWebViewDownloadsRoot !== undefined &&
+                isWithinRoot(canonical, canonicalWebViewDownloadsRoot, { canonicalize: false }))
+            : isWithinRoot(canonical, workspaceRoot) ||
+              isSpiritDataInternalReadPath(canonical, this.ctx.context.spiritDataDir);
+        if (!allowed) {
+          cache.set(relativePath, true);
           return true;
         }
-        return (
-          options.excludeExplicitAsk &&
-          !bypass &&
-          evaluation.matched !== undefined &&
-          evaluation.verdict === "ask" &&
-          !this.sessionApprovals.has(sessionApprovalKey({ kind: "read_file", path: canonical }))
+      }
+
+      const isDisallowedByRules = (candidate: string): boolean => {
+        if (!compiledRules) {
+          return false;
+        }
+        const matched = compiledRules.matchDenyOrAsk(candidate, excludeExplicitAsk);
+        if (!matched) {
+          return false;
+        }
+        if (matched.action === "deny") {
+          return true;
+        }
+        if (this.sessionApprovals.size === 0) {
+          return true;
+        }
+        // Session approvals are keyed by exact realpath; on case-insensitive filesystems,
+        // confirm canonical casing via realpathSync before consulting session memory.
+        if (!resolved.resolvedByRealpath && resolved.realpathSucceeded) {
+          try {
+            canonical = realpathSync(absolute);
+          } catch {
+            // Keep leafPath when realpath fails.
+          }
+        }
+        return !this.sessionApprovals.has(
+          sessionApprovalKey({ kind: "read_file", path: canonical }),
         );
       };
 
       const excluded =
-        isDisallowed(canonical) || (canonical !== absolute && isDisallowed(absolute));
+        isDisallowedByRules(canonical) || (canonical !== absolute && isDisallowedByRules(absolute));
       cache.set(relativePath, excluded);
       return excluded;
     };

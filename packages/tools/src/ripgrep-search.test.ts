@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "vitest";
 
-import { formatGrepToolOutput, runRipgrepSearch } from "./ripgrep-search.js";
+import {
+  formatGrepCountMatchesOutput,
+  formatGrepFilesWithMatchesOutput,
+  formatGrepToolOutput,
+  runRipgrepCountMatches,
+  runRipgrepFilesWithMatches,
+  runRipgrepSearch,
+} from "./ripgrep-search.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -224,5 +231,177 @@ test("runRipgrepSearch rejects unknown file types with a clear error", async () 
         }),
       /Invalid file type: not-a-real-type/u,
     );
+  });
+});
+
+test("runRipgrepFilesWithMatches and runRipgrepCountMatches support exclusions, caps, special paths, and multi-match counts", async () => {
+  await withTempWorkspace(async (root) => {
+    await mkdir(join(root, "sub"), { recursive: true });
+    await writeFile(join(root, "alpha.txt"), "needle one needle\nneedle two\n", "utf8");
+    await writeFile(join(root, "sub", "colon:file.txt"), "needle\n", "utf8");
+    await writeFile(join(root, "secret.txt"), "needle secret\n", "utf8");
+    await writeFile(join(root, "中文文件.txt"), "needle 你好\n", "utf8");
+
+    const excludeSecret = (relativePath: string) => relativePath === "secret.txt";
+
+    const filesRes = await runRipgrepFilesWithMatches({
+      workspaceRoot: root,
+      query: "needle",
+      isRegexp: true,
+      isPathExcluded: excludeSecret,
+    });
+    assert.equal(filesRes.truncated, false);
+    assert.deepEqual([...filesRes.files].sort(), [
+      "alpha.txt",
+      "sub/colon:file.txt",
+      "中文文件.txt",
+    ]);
+
+    const countsRes = await runRipgrepCountMatches({
+      workspaceRoot: root,
+      query: "needle",
+      isRegexp: true,
+      isPathExcluded: excludeSecret,
+    });
+    assert.equal(countsRes.truncated, false);
+    assert.deepEqual(
+      [...countsRes.counts].sort((a, b) => a.file.localeCompare(b.file)),
+      [
+        { file: "alpha.txt", count: 2 },
+        { file: "sub/colon:file.txt", count: 1 },
+        { file: "中文文件.txt", count: 1 },
+      ],
+    );
+
+    // Truncation caps stop early and report truncated: true while still honoring exclusions.
+    const cappedFiles = await runRipgrepFilesWithMatches({
+      workspaceRoot: root,
+      query: "needle",
+      maxMatches: 2,
+      isPathExcluded: excludeSecret,
+    });
+    assert.equal(cappedFiles.files.length, 2);
+    assert.equal(cappedFiles.truncated, true);
+    assert.equal(cappedFiles.files.includes("secret.txt"), false);
+
+    const cappedCounts = await runRipgrepCountMatches({
+      workspaceRoot: root,
+      query: "needle",
+      maxMatches: 2,
+      isPathExcluded: excludeSecret,
+    });
+    assert.equal(cappedCounts.counts.length, 2);
+    assert.equal(cappedCounts.truncated, true);
+    assert.equal(
+      cappedCounts.counts.some((entry) => entry.file === "secret.txt"),
+      false,
+    );
+
+    // Pagination & internalLimitHit formatting parity
+    const pagedFiles = JSON.parse(
+      formatGrepFilesWithMatchesOutput(["a.ts", "b.ts", "c.ts"], {
+        offset: 1,
+        headLimit: 1,
+        truncated: true,
+      }),
+    );
+    assert.deepEqual(pagedFiles, {
+      mode: "files_with_matches",
+      files: ["b.ts"],
+      totalFiles: 3,
+      offset: 1,
+      truncated: true,
+      nextOffset: 2,
+      internalLimitHit: true,
+    });
+
+    const pagedCounts = JSON.parse(
+      formatGrepCountMatchesOutput(
+        [
+          { file: "a.ts", count: 5 },
+          { file: "b.ts", count: 2 },
+        ],
+        { offset: 1, headLimit: 5, truncated: false },
+      ),
+    );
+    assert.deepEqual(pagedCounts, {
+      mode: "count_matches",
+      counts: [{ file: "b.ts", count: 2 }],
+      totalFiles: 2,
+      offset: 1,
+      truncated: false,
+    });
+
+    // Invalid regex & fileType errors match content mode.
+    await assert.rejects(
+      () => runRipgrepFilesWithMatches({ workspaceRoot: root, query: "(", isRegexp: true }),
+      /Invalid regex/u,
+    );
+    await assert.rejects(
+      () =>
+        runRipgrepCountMatches({
+          workspaceRoot: root,
+          query: "needle",
+          fileType: "not-a-real-type",
+        }),
+      /Invalid file type: not-a-real-type/u,
+    );
+  });
+});
+
+test("runRipgrepSearch decodes multi-byte UTF-8 lines across large multi-chunk stdout streams", async () => {
+  await withTempWorkspace(async (root) => {
+    // Emit > 128 KiB of CJK match lines so stdout splits across multiple 64 KiB chunks.
+    const payload = `${Array.from({ length: 1200 }, (_, i) => `row-${i}: needle 你好世界🚀`).join("\n")}\n`;
+    await writeFile(join(root, "large-utf8.txt"), payload, "utf8");
+
+    const { matches, truncated } = await runRipgrepSearch({
+      workspaceRoot: root,
+      query: "needle",
+      maxMatches: 5000,
+    });
+
+    assert.equal(truncated, false);
+    assert.equal(matches.length, 1200);
+    assert.equal(
+      matches.some((entry) => entry.lineText.includes("\uFFFD")),
+      false,
+    );
+    assert.equal(matches[1199]?.lineText, "row-1199: needle 你好世界🚀");
+  });
+});
+
+test("ripgrep search and count_matches ignore user RIPGREP_CONFIG_PATH overrides", async () => {
+  await withTempWorkspace(async (root) => {
+    const rgConfigPath = join(root, "user-rg-config");
+    await writeFile(rgConfigPath, "--no-filename\n--no-ignore\n", "utf8");
+    await writeFile(join(root, ".gitignore"), "ignored.txt\n", "utf8");
+    await writeFile(join(root, "ignored.txt"), "needle\n", "utf8");
+    await writeFile(join(root, "tracked.txt"), "needle needle\n", "utf8");
+    await initGitRepo(root);
+
+    const prevConfig = process.env.RIPGREP_CONFIG_PATH;
+    process.env.RIPGREP_CONFIG_PATH = rgConfigPath;
+    try {
+      const counts = await runRipgrepCountMatches({
+        workspaceRoot: root,
+        query: "needle",
+        isRegexp: true,
+      });
+      assert.deepEqual(counts.counts, [{ file: "tracked.txt", count: 1 }]);
+
+      const files = await runRipgrepFilesWithMatches({
+        workspaceRoot: root,
+        query: "needle",
+        isRegexp: true,
+      });
+      assert.deepEqual(files.files, ["tracked.txt"]);
+    } finally {
+      if (prevConfig === undefined) {
+        delete process.env.RIPGREP_CONFIG_PATH;
+      } else {
+        process.env.RIPGREP_CONFIG_PATH = prevConfig;
+      }
+    }
   });
 });
