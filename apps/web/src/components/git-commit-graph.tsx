@@ -61,7 +61,20 @@ function activeLanesForRow(row: GitCommitGraphRow): number[] {
 }
 
 function maxLaneOnRow(row: GitCommitGraphRow): number {
-  return activeLanesForRow(row).reduce((max, lane) => Math.max(max, lane), row.lane);
+  let max = row.lane;
+  for (let index = 0; index < row.passingLanes.length; index += 1) {
+    const lane = row.passingLanes[index]!;
+    if (lane > max) {
+      max = lane;
+    }
+  }
+  for (let index = 0; index < row.mergeLanes.length; index += 1) {
+    const lane = row.mergeLanes[index]!;
+    if (lane > max) {
+      max = lane;
+    }
+  }
+  return max;
 }
 
 /** Text starts this many px after the commit node's lane center (dot radius + gap). */
@@ -232,14 +245,32 @@ function mergeParentRowIndex(
 const CommitGraphLaneSvg = memo(function CommitGraphLaneSvg({
   rows,
   graphWidth,
+  startIndex,
+  endIndex,
 }: {
   rows: GitCommitGraphRow[];
   graphWidth: number;
+  startIndex: number;
+  endIndex: number;
 }) {
-  const height = rows.length * ROW_HEIGHT_PX;
+  const hasRange = rows.length > 0 && graphWidth > 0 && startIndex >= 0 && endIndex >= startIndex;
+  const clampedStart = hasRange ? Math.max(0, Math.min(rows.length - 1, startIndex)) : 0;
+  const clampedEnd = hasRange ? Math.max(clampedStart, Math.min(rows.length - 1, endIndex)) : -1;
+  // Expand the emitted row range by 1 row on each end so curves entering/leaving the
+  // first and last virtualized rows are always rendered, and pad the SVG viewport by
+  // another row on each end so adjacent-row center curves never clip at the SVG edge.
+  const rangeStart = hasRange ? Math.max(0, clampedStart - 1) : 0;
+  const rangeEnd = hasRange ? Math.min(rows.length - 1, clampedEnd + 1) : -1;
+  const svgTopRow = hasRange ? Math.max(0, rangeStart - 1) : 0;
+  const svgBottomRow = hasRange ? Math.min(rows.length - 1, rangeEnd + 1) : -1;
+  const offsetY = svgTopRow * ROW_HEIGHT_PX;
+  const height = hasRange ? (svgBottomRow - svgTopRow + 1) * ROW_HEIGHT_PX : 0;
 
   const { verticals, curves } = useMemo(() => {
-    const rowTop = rowTopY;
+    if (!hasRange) {
+      return { verticals: [] as string[], curves: [] as string[] };
+    }
+    const rowTop = (i: number): number => rowTopY(i) - offsetY;
     const rowCenter = (i: number): number => rowTop(i) + ROW_HEIGHT_PX / 2;
     const rowBottom = (i: number): number => rowTop(i) + ROW_HEIGHT_PX;
     const builder = new LanePathBuilder();
@@ -248,7 +279,7 @@ const CommitGraphLaneSvg = memo(function CommitGraphLaneSvg({
       builder.appendVertical(lane, x, y1, y2);
     };
 
-    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    for (let rowIndex = rangeStart; rowIndex <= rangeEnd; rowIndex += 1) {
       const row = rows[rowIndex]!;
       const yTop = rowTop(rowIndex);
       const yCenter = rowCenter(rowIndex);
@@ -394,12 +425,17 @@ const CommitGraphLaneSvg = memo(function CommitGraphLaneSvg({
     }
 
     return builder.toPathLists();
-  }, [rows]);
+  }, [hasRange, offsetY, rangeEnd, rangeStart, rows]);
+
+  if (!hasRange) {
+    return null;
+  }
 
   return (
     <svg
       width={graphWidth}
       height={height}
+      style={{ transform: `translateY(${offsetY}px)` }}
       className="pointer-events-none absolute left-0 top-0 shrink-0"
       aria-hidden
     >
@@ -446,10 +482,17 @@ function CommitGraphGutter({
 }) {
   const rowCenter = (i: number): number => rowTopY(i) + ROW_HEIGHT_PX / 2;
   const height = rows.length * ROW_HEIGHT_PX;
+  const startIndex = virtualItems.length > 0 ? virtualItems[0]!.index : -1;
+  const endIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.index : -1;
 
   return (
     <>
-      <CommitGraphLaneSvg rows={rows} graphWidth={graphWidth} />
+      <CommitGraphLaneSvg
+        rows={rows}
+        graphWidth={graphWidth}
+        startIndex={startIndex}
+        endIndex={endIndex}
+      />
       <div
         className="pointer-events-none absolute left-0 top-0"
         style={{ width: graphWidth, height }}
@@ -549,7 +592,7 @@ function CommitGraphRowDetail({ row }: { row: GitCommitGraphRow }) {
   );
 }
 
-function CommitGraphRowWithHover({
+const CommitGraphRowWithHover = memo(function CommitGraphRowWithHover({
   row,
   textInset,
 }: {
@@ -581,7 +624,7 @@ function CommitGraphRowWithHover({
       <TooltipItem item={row}>{rowButton}</TooltipItem>
     </div>
   );
-}
+});
 
 export function GitCommitGraph({
   history,
