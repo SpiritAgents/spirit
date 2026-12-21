@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, type RefObject } from "
 import { useTranslation } from "react-i18next";
 
 import { EXTENSION_PAGE_CONTEXT, type ExtensionPageIdentity } from "@/lib/extension-page-frame";
-import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
+import { getSharedHostThemeSnapshot, subscribeHostThemeChanges } from "@/lib/extension-view-tokens";
 import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
 
 /** Keep all sandboxed surfaces in sync with the same document tokens and locale. */
@@ -12,14 +12,18 @@ export function useExtensionPageContext(
   context: Record<string, unknown>,
   useTranslucency?: boolean,
   attempt = 0,
+  visible = true,
 ) {
   const { i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const lastSync = useRef<{ attempt: number; signature: string } | undefined>(undefined);
+  const wasVisibleRef = useRef(visible);
+
   const sendContext = useCallback(
-    (locale = language, force = true) => {
+    (locale = language, force = false) => {
       const target = frame.current?.contentWindow;
       if (!target || !identity) return;
+      const themeSnapshot = getSharedHostThemeSnapshot();
       const payload = {
         type: EXTENSION_PAGE_CONTEXT,
         ...identity,
@@ -27,8 +31,9 @@ export function useExtensionPageContext(
         locale,
         dir: getLocaleDirection(locale),
         theme: {
-          ...collectHostDocumentChrome(),
-          cssText: collectHostThemeCssText(),
+          htmlClassName: themeSnapshot.htmlClassName,
+          htmlStyle: themeSnapshot.htmlStyle,
+          cssText: themeSnapshot.cssText,
           useTranslucency,
         },
       };
@@ -46,26 +51,31 @@ export function useExtensionPageContext(
   );
 
   // A cached page can request context before the host listener attaches. Avoid
-  // duplicating the synchronous locale update on the following React render.
+  // duplicating the synchronous locale update on the following React render, and
+  // skip pushing background updates to hidden frames until they become visible again.
   useEffect(() => {
-    sendContext(undefined, false);
-  }, [sendContext]);
+    if (visible) {
+      wasVisibleRef.current = true;
+      sendContext(undefined, false);
+      return;
+    }
+    if (wasVisibleRef.current) {
+      wasVisibleRef.current = false;
+      sendContext(undefined, false);
+    }
+  }, [sendContext, visible]);
 
-  const refresh = useEffectEvent((locale?: string) => sendContext(locale));
-  const attached = identity !== null;
+  const refresh = useEffectEvent((locale?: string) => sendContext(locale, false));
+  const observeActive = identity !== null && visible;
   useEffect(() => {
-    if (!attached) return;
-    const unregister = registerLocaleFrameSync((locale) => refresh(locale));
-    const observer = new MutationObserver(() => refresh());
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
-    });
+    if (!observeActive) return;
+    const unregisterLocale = registerLocaleFrameSync((locale) => refresh(locale));
+    const unregisterTheme = subscribeHostThemeChanges(() => refresh());
     return () => {
-      observer.disconnect();
-      unregister();
+      unregisterTheme();
+      unregisterLocale();
     };
-  }, [attached]);
+  }, [observeActive]);
 
   return sendContext;
 }
