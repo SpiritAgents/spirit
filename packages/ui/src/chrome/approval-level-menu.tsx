@@ -1,4 +1,3 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { ShieldBan, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -54,13 +53,6 @@ function approvalLevelTriggerTextClass(level: ApprovalLevel): string {
   return "text-muted-foreground";
 }
 
-function approvalLevelChevronClass(level: ApprovalLevel): string {
-  if (level === "bypass-approval") {
-    return "text-yellow-600/85 dark:text-yellow-500/80";
-  }
-  return "text-muted-foreground/80";
-}
-
 export function ApprovalLevelMenu({
   approvalLevel,
   labels,
@@ -102,11 +94,6 @@ export function ApprovalLevelMenu({
                 strokeWidth={1.75}
               />
               <span className="min-w-0 truncate">{label}</span>
-              <ChevronDown
-                className={cn("size-3 shrink-0", approvalLevelChevronClass(approvalLevel))}
-                aria-hidden
-                strokeWidth={1.75}
-              />
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>

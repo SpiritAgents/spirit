@@ -1,4 +1,3 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useMemo, useState } from "react";
 import { FolderPlus, MessageCircle } from "lucide-react";
 
@@ -186,11 +185,6 @@ export function WorkspaceSelectorMenu({
                 <span ref={triggerLabelRef} className="min-w-0 truncate">
                   {currentWorkspaceLabel}
                 </span>
-                <ChevronDown
-                  className="size-3 shrink-0 text-muted-foreground/80"
-                  aria-hidden
-                  strokeWidth={1.75}
-                />
               </button>
             </FilteredOverlayMenuTrigger>
           </TooltipTrigger>

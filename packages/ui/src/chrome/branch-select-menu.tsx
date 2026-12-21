@@ -1,4 +1,3 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { GitBranch } from "lucide-react";
 import { useState } from "react";
 
@@ -126,11 +125,6 @@ export function BranchSelectMenu({
               <span ref={labelRef} className="min-w-0 flex-1 truncate">
                 {label}
               </span>
-              <ChevronDown
-                className="size-3 shrink-0 text-muted-foreground/80"
-                aria-hidden
-                strokeWidth={1.75}
-              />
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>

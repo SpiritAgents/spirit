@@ -1149,56 +1149,6 @@ export function DesktopConversationPreview({
             </Doodle>
           ) : null}
 
-          {isEmptySession ? (
-            <div className="flex flex-wrap items-center gap-1 ps-1">
-              <EmptyStateWorkspaceSelector
-                currentWorkspaceRoot={workspaceRoot}
-                workspaceBinding={workspaceBinding}
-                availableWorkspaces={availableWorkspaces}
-                disabled={busy}
-                onSelectWorkspace={handleSelectWorkspace}
-                onSelectNoWorkspace={() => {
-                  stopDemo();
-                  onSelectNoWorkspace?.();
-                }}
-                onAddWorkspace={handleAddWorkspaceClick}
-              />
-              {workspaceBinding === "project" ? (
-                <>
-                  <BranchSelectMenu
-                    branches={demoBranches}
-                    selectedBranch={selectedBranch}
-                    currentBranch={currentBranch}
-                    labels={branchLabels}
-                    disabled={busy}
-                    onBranchChange={(branch) => {
-                      stopDemo();
-                      setSelectedBranch(branch);
-                    }}
-                  />
-                  <WorkLocationMenu
-                    workLocation={workLocation}
-                    labels={workLocationLabels}
-                    disabled={busy}
-                    onWorkLocationChange={(nextLocation) => {
-                      stopDemo();
-                      setWorkLocation(nextLocation);
-                    }}
-                  />
-                </>
-              ) : null}
-              <ApprovalLevelMenu
-                approvalLevel={approvalLevel}
-                labels={approvalLevelLabels}
-                disabled={busy}
-                onApprovalLevelChange={(nextLevel) => {
-                  stopDemo();
-                  setApprovalLevel(nextLevel);
-                }}
-              />
-            </div>
-          ) : null}
-
           <div className="grid gap-1.5">
             <UiPreviewProviders>
               <ComposerSurface
@@ -1226,6 +1176,58 @@ export function DesktopConversationPreview({
               />
             </UiPreviewProviders>
           </div>
+
+          {isEmptySession ? (
+            <div className="flex flex-wrap items-center gap-1 px-1">
+              <EmptyStateWorkspaceSelector
+                currentWorkspaceRoot={workspaceRoot}
+                workspaceBinding={workspaceBinding}
+                availableWorkspaces={availableWorkspaces}
+                disabled={busy}
+                onSelectWorkspace={handleSelectWorkspace}
+                onSelectNoWorkspace={() => {
+                  stopDemo();
+                  onSelectNoWorkspace?.();
+                }}
+                onAddWorkspace={handleAddWorkspaceClick}
+              />
+              <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+                {workspaceBinding === "project" ? (
+                  <>
+                    <BranchSelectMenu
+                      branches={demoBranches}
+                      selectedBranch={selectedBranch}
+                      currentBranch={currentBranch}
+                      labels={branchLabels}
+                      disabled={busy}
+                      onBranchChange={(branch) => {
+                        stopDemo();
+                        setSelectedBranch(branch);
+                      }}
+                    />
+                    <WorkLocationMenu
+                      workLocation={workLocation}
+                      labels={workLocationLabels}
+                      disabled={busy}
+                      onWorkLocationChange={(nextLocation) => {
+                        stopDemo();
+                        setWorkLocation(nextLocation);
+                      }}
+                    />
+                  </>
+                ) : null}
+                <ApprovalLevelMenu
+                  approvalLevel={approvalLevel}
+                  labels={approvalLevelLabels}
+                  disabled={busy}
+                  onApprovalLevelChange={(nextLevel) => {
+                    stopDemo();
+                    setApprovalLevel(nextLevel);
+                  }}
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

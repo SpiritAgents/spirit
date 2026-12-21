@@ -1,4 +1,3 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { AlertTriangle } from "lucide-react";
 import {
   memo,
@@ -690,11 +689,6 @@ export const ModelPickerMenu = memo(function ModelPickerMenu({
                       {modelRefKey(activeModelRef) || labels.selectModel}
                     </span>
                   )}
-                  <ChevronDown
-                    className="size-3 shrink-0 text-muted-foreground/80"
-                    aria-hidden
-                    strokeWidth={1.75}
-                  />
                 </button>
               </FilteredOverlayMenuTrigger>
             </TooltipTrigger>

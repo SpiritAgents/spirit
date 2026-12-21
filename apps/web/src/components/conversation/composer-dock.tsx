@@ -457,6 +457,15 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const gitControlsDisabled = workspaceControlsDisabled || commitBusy;
   const approvalSessionId = useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined;
   const questionsSessionId = approvalSessionId;
+  const approvalLevelMenu = (
+    <ApprovalLevelMenu
+      approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
+      disabled={activeSessionReadOnly}
+      onApprovalLevelChange={(level) => {
+        void runtime.setApprovalLevel(level, approvalSessionId);
+      }}
+    />
+  );
 
   return (
     <div
@@ -503,100 +512,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
             </div>
           ) : null}
           <div className="space-y-2">
-            {showWorkspaceBindingControls ? (
-              <div className="flex flex-wrap items-center gap-1 ps-1">
-                <EmptyStateWorkspaceSelector
-                  currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
-                  workspaceBinding={snapshot?.workspaceBinding ?? "project"}
-                  availableWorkspaces={snapshot?.availableWorkspaces ?? []}
-                  disabled={workspaceControlsDisabled}
-                  onSelectWorkspace={(workspaceRoot) => {
-                    if (
-                      snapshot?.workspaceBinding === "project" &&
-                      snapshot.workspaceRoot &&
-                      sameWorkspacePath(snapshot.workspaceRoot, workspaceRoot)
-                    ) {
-                      return;
-                    }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
-                      return;
-                    }
-                    void runtime.switchWorkspaceRoot(workspaceRoot);
-                  }}
-                  onSelectNoWorkspace={() => {
-                    if (snapshot?.workspaceBinding === "none") {
-                      return;
-                    }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
-                      return;
-                    }
-                    void runtime.switchToNoWorkspaceBinding();
-                  }}
-                  onAddWorkspace={
-                    runtime.hostKind === "electron"
-                      ? () => {
-                          void (async () => {
-                            const workspaceRoot = await runtime.pickWorkspaceDirectory();
-                            if (!workspaceRoot) {
-                              return;
-                            }
-                            if (useIsolatedPaneWorkspace && paneSessionId) {
-                              await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
-                              return;
-                            }
-                            await runtime.switchWorkspaceRoot(workspaceRoot);
-                          })();
-                        }
-                      : undefined
-                  }
-                />
-                {isEmptySession ? (
-                  <>
-                    {snapshot?.git.isRepository === true ? (
-                      <>
-                        <BranchSelectMenu
-                          branches={snapshot.git.branches}
-                          selectedBranch={snapshot.git.selectedBranch}
-                          currentBranch={snapshot.git.branch}
-                          disabled={gitControlsDisabled}
-                          onBranchChange={(branch) => {
-                            if (useIsolatedPaneWorkspace && paneSessionId) {
-                              void runtime.setPanePendingGitBranch(paneSessionId, branch);
-                              return;
-                            }
-                            void runtime.setPendingGitBranch(branch);
-                          }}
-                        />
-                        <WorkLocationMenu
-                          workLocation={snapshot.git.workLocation ?? "local"}
-                          disabled={gitControlsDisabled}
-                          onWorkLocationChange={(workLocation) => {
-                            if (useIsolatedPaneWorkspace && paneSessionId) {
-                              void runtime.setPaneWorkLocation(paneSessionId, workLocation);
-                              return;
-                            }
-                            void runtime.setWorkLocation(workLocation);
-                          }}
-                        />
-                      </>
-                    ) : null}
-                    <ApprovalLevelMenu
-                      approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
-                      disabled={activeSessionReadOnly}
-                      onApprovalLevelChange={(level) => {
-                        void runtime.setApprovalLevel(
-                          level,
-                          useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
-                        );
-                      }}
-                    />
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-
             <ComposerRewindWarningsBanner
               warnings={rewindWarnings}
               sessionKey={paneSessionId ?? snapshot?.activeSession?.sessionId ?? ""}
@@ -774,21 +689,95 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   )}
                 >
                   <div className="pointer-events-auto relative z-[11] flex items-center justify-between gap-3 pe-3 ps-1">
-                    <ApprovalLevelMenu
-                      approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
-                      disabled={activeSessionReadOnly}
-                      onApprovalLevelChange={(level) => {
-                        void runtime.setApprovalLevel(
-                          level,
-                          useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
-                        );
-                      }}
-                    />
+                    {approvalLevelMenu}
                     <ComposerContextUsageRing usage={snapshot?.conversation.contextUsage} />
                   </div>
                 </div>
               ) : null}
             </div>
+
+            {isEmptySession && showWorkspaceBindingControls ? (
+              <div className="flex flex-wrap items-center gap-1 px-1">
+                <EmptyStateWorkspaceSelector
+                  currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
+                  workspaceBinding={snapshot?.workspaceBinding ?? "project"}
+                  availableWorkspaces={snapshot?.availableWorkspaces ?? []}
+                  disabled={workspaceControlsDisabled}
+                  onSelectWorkspace={(workspaceRoot) => {
+                    if (
+                      snapshot?.workspaceBinding === "project" &&
+                      snapshot.workspaceRoot &&
+                      sameWorkspacePath(snapshot.workspaceRoot, workspaceRoot)
+                    ) {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                      return;
+                    }
+                    void runtime.switchWorkspaceRoot(workspaceRoot);
+                  }}
+                  onSelectNoWorkspace={() => {
+                    if (snapshot?.workspaceBinding === "none") {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
+                      return;
+                    }
+                    void runtime.switchToNoWorkspaceBinding();
+                  }}
+                  onAddWorkspace={
+                    runtime.hostKind === "electron"
+                      ? () => {
+                          void (async () => {
+                            const workspaceRoot = await runtime.pickWorkspaceDirectory();
+                            if (!workspaceRoot) {
+                              return;
+                            }
+                            if (useIsolatedPaneWorkspace && paneSessionId) {
+                              await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                              return;
+                            }
+                            await runtime.switchWorkspaceRoot(workspaceRoot);
+                          })();
+                        }
+                      : undefined
+                  }
+                />
+                <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+                  {snapshot?.git.isRepository === true ? (
+                    <>
+                      <BranchSelectMenu
+                        branches={snapshot.git.branches}
+                        selectedBranch={snapshot.git.selectedBranch}
+                        currentBranch={snapshot.git.branch}
+                        disabled={gitControlsDisabled}
+                        onBranchChange={(branch) => {
+                          if (useIsolatedPaneWorkspace && paneSessionId) {
+                            void runtime.setPanePendingGitBranch(paneSessionId, branch);
+                            return;
+                          }
+                          void runtime.setPendingGitBranch(branch);
+                        }}
+                      />
+                      <WorkLocationMenu
+                        workLocation={snapshot.git.workLocation ?? "local"}
+                        disabled={gitControlsDisabled}
+                        onWorkLocationChange={(workLocation) => {
+                          if (useIsolatedPaneWorkspace && paneSessionId) {
+                            void runtime.setPaneWorkLocation(paneSessionId, workLocation);
+                            return;
+                          }
+                          void runtime.setWorkLocation(workLocation);
+                        }}
+                      />
+                    </>
+                  ) : null}
+                  {approvalLevelMenu}
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

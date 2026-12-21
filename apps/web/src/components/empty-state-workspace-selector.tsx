@@ -21,7 +21,7 @@ export function EmptyStateWorkspaceSelector({
   onAddWorkspace,
 }: EmptyStateWorkspaceSelectorProps) {
   return (
-    <div className="flex justify-start">
+    <div className="flex min-w-0 grow basis-12 justify-start">
       <WorkspaceSelectorMenu
         currentWorkspaceRoot={currentWorkspaceRoot}
         workspaceBinding={workspaceBinding}
