@@ -1,4 +1,6 @@
-import { FONT_WEIGHT_NORMAL } from "../typography.js";
+import { INLINE_CHIP_LAYOUT, MESSAGE_BUBBLE_CHIP_LAYOUT } from "./composer-inline-chip-styles.js";
 
-// Keep --chip-pad and --chip-mx in sync with px and mx so selection spacers cover both.
-export const SKILL_CHIP_CLASS = `inline whitespace-nowrap px-0.5 py-0.5 text-sm ${FONT_WEIGHT_NORMAL} leading-none text-yellow-600 mx-0.5 [--chip-pad:2px] [--chip-mx:2px] dark:text-amber-400`;
+const SKILL_CHIP_COLOR = "text-yellow-600 dark:text-amber-400";
+
+export const SKILL_CHIP_CLASS = `${INLINE_CHIP_LAYOUT} ${SKILL_CHIP_COLOR}`;
+export const SKILL_MESSAGE_CHIP_CLASS = `${MESSAGE_BUBBLE_CHIP_LAYOUT} ${SKILL_CHIP_COLOR}`;

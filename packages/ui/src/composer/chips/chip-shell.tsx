@@ -142,24 +142,6 @@ export function ChipLabel({
   );
 }
 
-// Only iconless chips need this spacer. Stacking it with ChipIcon shifts the icon baseline.
-export function ChipLeadingSpacer() {
-  return (
-    <span
-      aria-hidden="true"
-      data-chip-leading-spacer="true"
-      className="text-transparent"
-      style={{
-        lineHeight: 0,
-        letterSpacing: "calc(var(--chip-pad, 0px) + var(--chip-mx, 0px) - 1em)",
-        marginInlineStart: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
-      }}
-    >
-      {CHIP_ICON_SPACER_GLYPH}
-    </span>
-  );
-}
-
 // The spacers use the 1em advance of U+3000 to paint native selection over empty space.
 const CHIP_ICON_SPACER_GLYPH = String.fromCodePoint(0x3000);
 
