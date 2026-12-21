@@ -72,24 +72,78 @@ export function conversationScrollOccludeShapeFromRects(
   };
 }
 
-export function readElementUniformBorderRadius(element: HTMLElement): number {
+interface CachedElementBorderRadii {
+  className: string;
+  inlineStyle: string;
+  rootClassName: string;
+  rootStyle: string;
+  uniform: number;
+  top: number;
+}
+
+const borderRadiiCache = new WeakMap<HTMLElement, CachedElementBorderRadii>();
+
+function readCachedElementBorderRadii(element: HTMLElement): CachedElementBorderRadii {
+  const root = element.ownerDocument.documentElement;
+  const className = element.className;
+  const inlineStyle = element.getAttribute("style") ?? "";
+  const rootClassName = root.className;
+  const rootStyle = root.getAttribute("style") ?? "";
+  const cached = borderRadiiCache.get(element);
+  if (
+    cached &&
+    cached.className === className &&
+    cached.inlineStyle === inlineStyle &&
+    cached.rootClassName === rootClassName &&
+    cached.rootStyle === rootStyle
+  ) {
+    return cached;
+  }
+
   const style = getComputedStyle(element);
-  return Math.max(
-    0,
-    Number.parseFloat(style.borderTopLeftRadius) || 0,
-    Number.parseFloat(style.borderTopRightRadius) || 0,
-    Number.parseFloat(style.borderBottomRightRadius) || 0,
-    Number.parseFloat(style.borderBottomLeftRadius) || 0,
-  );
+  const topLeft = Number.parseFloat(style.borderTopLeftRadius) || 0;
+  const topRight = Number.parseFloat(style.borderTopRightRadius) || 0;
+  const bottomRight = Number.parseFloat(style.borderBottomRightRadius) || 0;
+  const bottomLeft = Number.parseFloat(style.borderBottomLeftRadius) || 0;
+  const top = Math.max(0, topLeft, topRight);
+  const uniform = Math.max(top, bottomRight, bottomLeft);
+  const next: CachedElementBorderRadii = {
+    className,
+    inlineStyle,
+    rootClassName,
+    rootStyle,
+    uniform,
+    top,
+  };
+  borderRadiiCache.set(element, next);
+  return next;
+}
+
+export function readElementUniformBorderRadius(element: HTMLElement): number {
+  return readCachedElementBorderRadii(element).uniform;
 }
 
 export function readElementTopBorderRadius(element: HTMLElement): number {
-  const style = getComputedStyle(element);
-  return Math.max(
-    0,
-    Number.parseFloat(style.borderTopLeftRadius) || 0,
-    Number.parseFloat(style.borderTopRightRadius) || 0,
-  );
+  return readCachedElementBorderRadii(element).top;
+}
+
+export function conversationScrollOccludeMaskSignature(
+  input: ConversationScrollOccludeMaskInput,
+): string {
+  const vw = Math.ceil(input.viewportWidth);
+  const vh = Math.ceil(input.viewportHeight);
+  if (vw <= 0 || vh <= 0) {
+    return "";
+  }
+  const bottomPart =
+    input.bottomSlabFromY == null
+      ? ""
+      : Math.min(vh, Math.max(0, input.bottomSlabFromY)).toFixed(2);
+  let sig = `${vw}x${vh}|${bottomPart}`;
+  for (const shape of input.shapes) {
+    sig += `|${shape.x.toFixed(2)},${shape.y.toFixed(2)},${shape.width.toFixed(2)},${shape.height.toFixed(2)},${shape.rx.toFixed(2)},${shape.ry.toFixed(2)},${shape.roundTopOnly ? 1 : 0}`;
+  }
+  return sig;
 }
 
 function shapeToSvg(shape: ConversationScrollOccludeShape): string {

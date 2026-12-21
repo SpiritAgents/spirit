@@ -39,6 +39,7 @@ import {
 import { desktopTranslucencyTintInnerClass } from "@/lib/desktop-translucency-surface";
 import {
   buildConversationScrollOccludeMaskStyle,
+  conversationScrollOccludeMaskSignature,
   conversationScrollOccludeShapeFromRects,
   readElementTopBorderRadius,
   readElementUniformBorderRadius,
@@ -250,26 +251,52 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     [ref],
   );
 
+  const showScrollToBottomRef = useRef(showScrollToBottom);
+  const syncOccludeRef = useRef<(() => void) | null>(null);
+
+  useLayoutEffect(() => {
+    showScrollToBottomRef.current = showScrollToBottom;
+    syncOccludeRef.current?.();
+  }, [isEmptySession, showScrollToBottom, useTranslucency]);
+
   useLayoutEffect(() => {
     if (!onScrollOccludeMaskStyleChange) {
+      syncOccludeRef.current = null;
       return;
     }
     if (isEmptySession || !useTranslucency) {
+      syncOccludeRef.current = null;
       onScrollOccludeMaskStyleChange(undefined);
       return;
     }
     const dock = dockElementRef.current;
     const chrome = composerChromeRef.current;
     if (!dock || !chrome) {
+      syncOccludeRef.current = null;
       onScrollOccludeMaskStyleChange(undefined);
       return;
     }
 
+    let rafId: number | null = null;
+    let lastSignature: string | undefined;
+    let observedViewport: HTMLElement | null = null;
+    let observer: ResizeObserver | null = null;
+
     const syncOcclude = () => {
       const viewport = getScrollViewport?.() ?? null;
       if (!viewport) {
-        onScrollOccludeMaskStyleChange(undefined);
+        if (lastSignature !== "") {
+          lastSignature = "";
+          onScrollOccludeMaskStyleChange(undefined);
+        }
         return;
+      }
+      if (observer && viewport !== observedViewport) {
+        if (observedViewport) {
+          observer.unobserve(observedViewport);
+        }
+        observedViewport = viewport;
+        observer.observe(viewport);
       }
       const viewportRect = viewport.getBoundingClientRect();
       const shapes: ConversationScrollOccludeShape[] = [];
@@ -310,7 +337,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
         );
       }
 
-      const scrollToBottom = showScrollToBottom
+      const scrollToBottom = showScrollToBottomRef.current
         ? dock.querySelector<HTMLElement>('[data-spirit-surface="composer-scroll-to-bottom"]')
         : null;
       if (scrollToBottom) {
@@ -352,37 +379,55 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
         bottomSlabFromY = surfaceRect.bottom - viewportRect.top - radius;
       }
 
-      onScrollOccludeMaskStyleChange(
-        buildConversationScrollOccludeMaskStyle({
-          viewportWidth: viewport.clientWidth,
-          viewportHeight: viewport.clientHeight,
-          shapes,
-          bottomSlabFromY,
-        }),
-      );
+      const input = {
+        viewportWidth: viewport.clientWidth,
+        viewportHeight: viewport.clientHeight,
+        shapes,
+        bottomSlabFromY,
+      };
+      const nextSignature = conversationScrollOccludeMaskSignature(input);
+      if (nextSignature === lastSignature) {
+        return;
+      }
+      lastSignature = nextSignature;
+      onScrollOccludeMaskStyleChange(buildConversationScrollOccludeMaskStyle(input));
     };
 
-    syncOcclude();
-    const observer = new ResizeObserver(syncOcclude);
+    const scheduleSyncOcclude = () => {
+      if (rafId !== null) {
+        return;
+      }
+      if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+        syncOcclude();
+        return;
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncOcclude();
+      });
+    };
+
+    observer = new ResizeObserver(scheduleSyncOcclude);
     observer.observe(dock);
     observer.observe(chrome);
-    const viewport = getScrollViewport?.() ?? null;
-    if (viewport) {
-      observer.observe(viewport);
+    observedViewport = getScrollViewport?.() ?? null;
+    if (observedViewport) {
+      observer.observe(observedViewport);
     }
-    window.addEventListener("resize", syncOcclude);
+    syncOccludeRef.current = syncOcclude;
+    syncOcclude();
+
     return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", syncOcclude);
+      syncOccludeRef.current = null;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      observer?.disconnect();
+      observer = null;
       onScrollOccludeMaskStyleChange(undefined);
     };
-  }, [
-    getScrollViewport,
-    isEmptySession,
-    onScrollOccludeMaskStyleChange,
-    showScrollToBottom,
-    useTranslucency,
-  ]);
+  }, [getScrollViewport, isEmptySession, onScrollOccludeMaskStyleChange, useTranslucency]);
   const fileReferenceAnchor = useComposerSuggestionAnchor(
     localRichInputRef,
     !floatingComposerActive && activeFileReferenceQuery ? composerCursorCodeUnits : null,
