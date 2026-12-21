@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
@@ -107,7 +107,7 @@ test("streaming Markdown preserves old blocks and animates only newly appended c
   }
 });
 
-test("streaming defers link preview requests until the final URL", async () => {
+test("streaming defers link preview requests until the final URL and hover or focus intent", async () => {
   const initialContent = "See https://docs.example.com";
   const fetchDocument = vi.fn(async ({ url }: { url: string }) => ({
     url,
@@ -122,6 +122,8 @@ test("streaming defers link preview requests until the final URL", async () => {
     </AgentLinkPreviewProvider>,
   );
   await waitFor(() => expect(document.querySelector("a")).not.toBeNull());
+  // Even explicit focus must not fetch an incomplete streaming URL.
+  fireEvent.focus(document.querySelector("a")!);
   expect(fetchDocument).not.toHaveBeenCalled();
 
   rerender(
@@ -132,6 +134,7 @@ test("streaming defers link preview requests until the final URL", async () => {
     </AgentLinkPreviewProvider>,
   );
   await waitFor(() => expect(document.querySelector("a")?.getAttribute("href")).toContain("/api"));
+  fireEvent.focus(document.querySelector("a")!);
   expect(fetchDocument).not.toHaveBeenCalled();
 
   rerender(
@@ -141,11 +144,20 @@ test("streaming defers link preview requests until the final URL", async () => {
       </TooltipProvider>
     </AgentLinkPreviewProvider>,
   );
+  await waitFor(() =>
+    expect(document.querySelector("a")?.getAttribute("href")).toBe(
+      "https://docs.example.com/api/v2",
+    ),
+  );
+  // Settling without hover/focus intent does not eagerly fan out a fetch.
+  expect(fetchDocument).not.toHaveBeenCalled();
+
+  fireEvent.focus(document.querySelector("a")!);
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
   expect(fetchDocument).toHaveBeenCalledWith({ url: "https://docs.example.com/api/v2" });
 });
 
-test("streaming loads completed links immediately while still deferring an incomplete trailing URL", async () => {
+test("streaming enables hover/focus previews on completed links while deferring an incomplete trailing URL", async () => {
   const fetchDocument = vi.fn(async ({ url }: { url: string }) => ({
     url,
     finalUrl: url,
@@ -163,6 +175,12 @@ test("streaming loads completed links immediately while still deferring an incom
     </AgentLinkPreviewProvider>,
   );
 
+  await waitFor(() => expect(document.querySelectorAll("a").length).toBeGreaterThanOrEqual(1));
+  // Completed links stay lazy until hovered or focused.
+  expect(fetchDocument).not.toHaveBeenCalled();
+  for (const anchor of document.querySelectorAll("a")) {
+    fireEvent.focus(anchor);
+  }
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
   expect(fetchDocument).toHaveBeenCalledWith({ url: "https://first.example/docs" });
 
@@ -179,6 +197,10 @@ test("streaming loads completed links immediately while still deferring an incom
     </AgentLinkPreviewProvider>,
   );
 
+  await waitFor(() => expect(document.querySelectorAll("a")).toHaveLength(3));
+  for (const anchor of document.querySelectorAll("a")) {
+    fireEvent.focus(anchor);
+  }
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(2));
   expect(fetchDocument).toHaveBeenNthCalledWith(2, { url: "https://second.example/page" });
 
@@ -195,6 +217,12 @@ test("streaming loads completed links immediately while still deferring an incom
     </AgentLinkPreviewProvider>,
   );
 
+  await waitFor(() =>
+    expect(document.querySelectorAll("a")[2]?.getAttribute("href")).toBe(
+      "https://third.example/info",
+    ),
+  );
+  fireEvent.focus(document.querySelectorAll("a")[2]!);
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(3));
   expect(fetchDocument).toHaveBeenNthCalledWith(3, { url: "https://third.example/info" });
 });

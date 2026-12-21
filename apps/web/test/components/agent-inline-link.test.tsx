@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { AgentLinkFavicon } from "@/components/agent-link-favicon";
@@ -111,7 +111,7 @@ test("favicon loading falls back from declared SVG to origin bitmap and currentC
   expect(container.querySelector("[data-agent-link-favicon='fallback']")).not.toBeNull();
 });
 
-test("bare labels preserve the full URL and streaming animation nodes", async () => {
+test("bare labels preserve the full URL and streaming animation nodes and defer metadata fetch until hover or focus", async () => {
   const fetchDocument = vi.fn(async () => previewDocument('<link rel="icon" href="/default.svg">'));
   const children = [
     <span key="protocol" data-testid="protocol" data-sd-animate>
@@ -132,18 +132,31 @@ test("bare labels preserve the full URL and streaming animation nodes", async ()
     </TooltipProvider>,
   );
 
-  await waitFor(() =>
-    expect(document.querySelectorAll("[data-agent-link-favicon='site']")).toHaveLength(2),
-  );
-  expect(fetchDocument).toHaveBeenCalledTimes(1);
+  // Mounting does not eagerly fan out metadata fetches.
+  await Promise.resolve();
+  expect(fetchDocument).toHaveBeenCalledTimes(0);
+
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("https://spirit.dev");
   expect(links[1]!.textContent).toBe("https://spirit.dev");
   expect(screen.getAllByTestId("protocol")[0]!.textContent).toBe("https://");
   expect(document.querySelectorAll("[data-sd-animate]").length).toBeGreaterThan(0);
+
+  // Rapid pointer sweep across the link cancels before firing a fetch.
+  fireEvent.pointerEnter(links[0]!);
+  fireEvent.pointerLeave(links[0]!);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetchDocument).toHaveBeenCalledTimes(0);
+
+  // Sustained hover triggers a single deduplicated fetch shared with sibling links.
+  fireEvent.pointerEnter(links[0]!);
+  await waitFor(() =>
+    expect(document.querySelectorAll("[data-agent-link-favicon='site']")).toHaveLength(2),
+  );
+  expect(fetchDocument).toHaveBeenCalledTimes(1);
 });
 
-test("custom labels and non-HTTP links retain their existing content", async () => {
+test("custom labels and non-HTTP links retain their existing content and fetch only on HTTP focus/hover", async () => {
   const fetchDocument = vi.fn(async () => previewDocument(""));
   const { container } = render(
     <TooltipProvider>
@@ -153,42 +166,136 @@ test("custom labels and non-HTTP links retain their existing content", async () 
       </AgentLinkPreviewProvider>
     </TooltipProvider>,
   );
-  expect(screen.getByRole("link", { name: "Read the documentation" }).textContent).toBe(
-    "Read the documentation",
-  );
-  expect(screen.getByRole("link", { name: "Local section" }).textContent).toBe("Local section");
-  expect(screen.getByRole("link", { name: "Local section" }).querySelector("img, svg")).toBeNull();
+  const httpLink = screen.getByRole("link", { name: "Read the documentation" });
+  const localLink = screen.getByRole("link", { name: "Local section" });
+  expect(httpLink.textContent).toBe("Read the documentation");
+  expect(localLink.textContent).toBe("Local section");
+  expect(localLink.querySelector("img, svg")).toBeNull();
+
+  fireEvent.focus(localLink);
+  await Promise.resolve();
+  expect(fetchDocument).toHaveBeenCalledTimes(0);
+
+  fireEvent.focus(httpLink);
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
   expect(container.querySelectorAll("[data-agent-link-favicon]")).toHaveLength(1);
 });
 
-test("failed metadata loads are cached per URL and retain a fixed-size Globe", async () => {
-  const fetchDocument = vi.fn(async () => {
-    throw new Error("unavailable");
-  });
-  const { container, rerender } = render(
-    <TooltipProvider>
-      <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
-        <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
-        <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
-      </AgentLinkPreviewProvider>
-    </TooltipProvider>,
-  );
-  await waitFor(() =>
-    expect(container.querySelectorAll("[data-agent-link-favicon='fallback']")).toHaveLength(2),
-  );
-  expect(fetchDocument).toHaveBeenCalledTimes(1);
-  rerender(
-    <TooltipProvider>
-      <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
-        <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
-        <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
-        <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
-      </AgentLinkPreviewProvider>
-    </TooltipProvider>,
-  );
-  await waitFor(() =>
-    expect(container.querySelectorAll("[data-agent-link-favicon='fallback']")).toHaveLength(3),
-  );
-  expect(fetchDocument).toHaveBeenCalledTimes(1);
+test("failed metadata loads are cached within TTL, bound by LRU, and retain a fixed-size Globe", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetchDocument = vi.fn(async ({ url }: { url: string }) => {
+      if (url === "https://spirit.dev") {
+        throw new Error("unavailable");
+      }
+      return previewDocument('<link rel="icon" href="/default.svg">', url);
+    });
+    const { container, rerender } = render(
+      <TooltipProvider>
+        <AgentLinkPreviewProvider
+          fetchDocument={fetchDocument}
+          maxCacheEntries={2}
+          failedRetryTtlMs={500}
+        >
+          <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
+        </AgentLinkPreviewProvider>
+      </TooltipProvider>,
+    );
+
+    const initialLinks = screen.getAllByRole("link");
+    fireEvent.focus(initialLinks[0]!);
+    fireEvent.focus(initialLinks[1]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(container.querySelectorAll("[data-agent-link-favicon='fallback']")).toHaveLength(2);
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TooltipProvider>
+        <AgentLinkPreviewProvider
+          fetchDocument={fetchDocument}
+          maxCacheEntries={2}
+          failedRetryTtlMs={500}
+        >
+          <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev">https://spirit.dev</AgentInlineLink>
+        </AgentLinkPreviewProvider>
+      </TooltipProvider>,
+    );
+    fireEvent.focus(screen.getAllByRole("link")[2]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(container.querySelectorAll("[data-agent-link-favicon='fallback']")).toHaveLength(3);
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+
+    // After TTL expires, re-focusing the same previously failed link retries the fetch.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    fireEvent.focus(screen.getAllByRole("link")[0]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(fetchDocument).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <TooltipProvider>
+        <AgentLinkPreviewProvider
+          fetchDocument={fetchDocument}
+          maxCacheEntries={2}
+          failedRetryTtlMs={500}
+        >
+          <AgentInlineLink href="https://spirit.dev/a">a</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev/b">b</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev/c">c</AgentInlineLink>
+        </AgentLinkPreviewProvider>
+      </TooltipProvider>,
+    );
+    const lruLinks = screen.getAllByRole("link");
+    fireEvent.focus(lruLinks[0]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    fireEvent.focus(lruLinks[1]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    // Focusing /c evicts /a from the 2-entry LRU cache.
+    fireEvent.focus(lruLinks[2]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(fetchDocument).toHaveBeenCalledTimes(5);
+
+    // Re-mounting /a triggers a fresh fetch because it was evicted, while /b stays cached.
+    rerender(
+      <TooltipProvider>
+        <AgentLinkPreviewProvider
+          fetchDocument={fetchDocument}
+          maxCacheEntries={2}
+          failedRetryTtlMs={500}
+        >
+          <AgentInlineLink href="https://spirit.dev/b">b</AgentInlineLink>
+          <AgentInlineLink href="https://spirit.dev/a">a</AgentInlineLink>
+        </AgentLinkPreviewProvider>
+      </TooltipProvider>,
+    );
+    const afterEvict = screen.getAllByRole("link");
+    fireEvent.focus(afterEvict[0]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(fetchDocument).toHaveBeenCalledTimes(5);
+    fireEvent.focus(afterEvict[1]!);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(fetchDocument).toHaveBeenCalledTimes(6);
+  } finally {
+    vi.useRealTimers();
+  }
 });
