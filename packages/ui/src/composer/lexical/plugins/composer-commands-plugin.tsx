@@ -141,9 +141,10 @@ export function ComposerCommandsPlugin({
         if (!text) {
           return true;
         }
-        editor.focus();
         const current = mergeAdjacentTextSegments(segmentsRef.current);
-        const caret = lexicalSelectionToSegmentCaret(editor, current) ?? caretAtEnd(current);
+        // Add Context owns focus. Save the insertion point before the DOM selection resets.
+        const caret = getInsertionCaret();
+        editor.getRootElement()?.focus({ preventScroll: true });
         const seg = current[caret.segmentIndex];
         if (seg?.kind === "text") {
           const before = seg.value.slice(0, caret.offset);
