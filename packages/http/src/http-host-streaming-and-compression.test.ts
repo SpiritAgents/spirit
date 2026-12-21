@@ -386,7 +386,16 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
       for (const listener of listeners) listener(snap2);
       assert.ok(sharedDeltaCache.deltaJsonPrefix?.includes('"conversation-delta"'));
 
-      // Push chunks while letting the fast client drain; the paused slow client backs up TCP buffers and gets evicted.
+      const waitUntil = async (predicate: () => boolean, timeoutMs = 2_000): Promise<void> => {
+        const deadline = Date.now() + timeoutMs;
+        while (!predicate() && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      };
+
+      // Push chunks in batches below maxBufferedBytes, waiting for the healthy fast consumer to
+      // drain each batch so CPU contention on CI never backs up dev-fast while paused dev-slow
+      // fills its buffers and gets evicted.
       const bigChunk = "z".repeat(16 * 1024);
       for (let i = 0; i < 400; i += 1) {
         if (slowStreamResolved) {
@@ -396,12 +405,13 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
           listener({ kind: "pressure", index: i, data: bigChunk });
         }
         if (i % 4 === 3) {
-          await new Promise((r) => setTimeout(r, 2));
+          const expectedFastLines = 2 + i + 1;
+          await waitUntil(() => slowStreamResolved || fastLines.length >= expectedFastLines);
         }
       }
 
-      // Wait briefly for close propagation and fast client drain.
-      await new Promise((r) => setTimeout(r, 60));
+      // Wait for close propagation and fast client drain.
+      await waitUntil(() => slowStreamResolved && listeners.size === 1 && fastLines.length >= 2);
 
       assert.equal(listeners.size, 1, "stalled client should have been unsubscribed");
       assert.equal(slowStreamResolved, true, "stalled handler promise should resolve on eviction");
@@ -412,7 +422,7 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
       );
       // Resuming the paused client drains any already-queued loopback bytes and observes socket close.
       slowRes.resume();
-      await new Promise((r) => setTimeout(r, 30));
+      await waitUntil(() => slowClosed);
       assert.equal(slowClosed, true, "stalled client response should close once drained");
       assert.ok(
         connectionEvents.some((e) => e.deviceId === "dev-slow" && e.connected === false),
