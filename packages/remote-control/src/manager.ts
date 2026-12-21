@@ -47,6 +47,7 @@ interface CachedDeviceTokenEntry {
 export class RemoteControlManager {
   private readonly store: ConfigStore;
   private readonly configPath: string;
+  private readonly hostLeasePath: string;
   /** In-memory cache of webHost config keyed by config.json stat signature (mtimeMs:size:ino). */
   private cachedConfig: RemoteControlConfig | undefined;
   private cachedConfigStatKey: string | undefined;
@@ -56,6 +57,12 @@ export class RemoteControlManager {
   /** Number of in-flight update() calls and FIFO tail promise to preserve mutation ordering. */
   private activeUpdates = 0;
   private updateChain: Promise<void> = Promise.resolve();
+  /** In-memory cache of the active Web Host lease keyed by remote-control-host.json stat signature. */
+  private cachedHostLease: HostLease | undefined;
+  private cachedHostLeaseStatKey: string | undefined;
+  /** Bumped ONLY on disk writes/removes so in-memory heartbeats never invalidate concurrent reads. */
+  private hostLeaseDiskGeneration = 0;
+  private lastPersistedHeartbeatAt = 0;
   /** Live /api/events streams reported by remote HTTP host processes: instanceId -> deviceId -> connectionIds. */
   private readonly remoteDeviceConnections = new Map<string, Map<string, Set<string>>>();
   /** Synchronously tracks revoked device IDs to prevent in-flight reportDeviceConnection races. */
@@ -66,10 +73,11 @@ export class RemoteControlManager {
   constructor(private readonly options: RemoteControlManagerOptions) {
     this.store = createConfigStore({ dataDir: options.dataDir });
     this.configPath = configFilePath(options.dataDir);
+    this.hostLeasePath = hostLeasePath(options.dataDir);
   }
 
   async initialize(): Promise<void> {
-    const state = await this.read();
+    const [state] = await Promise.all([this.read(), this.readHostLeaseCached()]);
     if (state.pendingPairing) {
       await this.update((current) => ({ ...current, pendingPairing: undefined }));
     }
@@ -411,32 +419,33 @@ export class RemoteControlManager {
   }
 
   async registerHost(instanceId: string, pid: number, host: string, port: number): Promise<void> {
-    const path = hostLeasePath(this.options.dataDir);
-    const existing = await readHostLease(path);
-    const wasAvailable = await this.hostAvailable();
+    const existing = await this.readHostLeaseCached();
+    const wasAvailable = isHostLeaseAvailable(existing);
     if (
       existing?.instanceId === instanceId &&
       existing.pid === pid &&
       existing.host === host &&
       existing.port === port
     ) {
-      // Heartbeats keep the lease fresh without producing a remote.updated feedback loop.
-      await writeFileAtomic(
-        path,
-        JSON.stringify({
-          ...existing,
-          heartbeatAt: Date.now(),
-        }),
-      );
-      if (!wasAvailable) {
-        this.options.onStateChanged?.(await this.getState());
+      const refreshed: HostLease = {
+        ...existing,
+        heartbeatAt: Date.now(),
+      };
+      if (wasAvailable) {
+        // Keep steady-state heartbeats in memory to avoid rewriting on every heartbeat;
+        // refresh disk atomically before the 30s TTL so daemon restarts stay warm.
+        this.cachedHostLease = refreshed;
+        if (refreshed.heartbeatAt - this.lastPersistedHeartbeatAt >= HOST_LEASE_DISK_REFRESH_MS) {
+          await this.refreshHostLeaseOnDisk(refreshed);
+        }
+        return;
       }
+      await this.writeHostLeaseCached(refreshed);
+      this.options.onStateChanged?.(await this.getState());
       return;
     }
-    if (wasAvailable) {
-      if (existing?.instanceId !== instanceId) {
-        throw new Error("Remote Control Host is already running.");
-      }
+    if (wasAvailable && existing?.instanceId !== instanceId) {
+      throw new Error("Remote Control Host is already running.");
     }
     // A new host instance is taking over; drop any stale connections tracked under dead instances.
     for (const trackedInstanceId of this.remoteDeviceConnections.keys()) {
@@ -444,25 +453,31 @@ export class RemoteControlManager {
         this.remoteDeviceConnections.delete(trackedInstanceId);
       }
     }
-    await writeFileAtomic(
-      path,
-      JSON.stringify({
-        instanceId,
-        pid,
-        host,
-        port,
-        startedAt: Date.now(),
-        heartbeatAt: Date.now(),
-      }),
-    );
+    const now = Date.now();
+    await this.writeHostLeaseCached({
+      instanceId,
+      pid,
+      host,
+      port,
+      startedAt: now,
+      heartbeatAt: now,
+    });
     this.options.onStateChanged?.(await this.getState());
   }
 
   async unregisterHost(instanceId: string): Promise<void> {
     this.remoteDeviceConnections.delete(instanceId);
-    const current = await readHostLease(hostLeasePath(this.options.dataDir));
+    const current = await this.readHostLeaseCached();
     if (current?.instanceId !== instanceId) return;
-    await rm(hostLeasePath(this.options.dataDir), { force: true });
+    this.hostLeaseDiskGeneration += 1;
+    this.cachedHostLease = undefined;
+    this.cachedHostLeaseStatKey = undefined;
+    this.lastPersistedHeartbeatAt = 0;
+    const removeGen = this.hostLeaseDiskGeneration;
+    await rm(this.hostLeasePath, { force: true });
+    if (this.hostLeaseDiskGeneration === removeGen) {
+      this.cachedHostLeaseStatKey = "ENOENT";
+    }
     this.options.onStateChanged?.(await this.getState());
   }
 
@@ -486,23 +501,76 @@ export class RemoteControlManager {
 
   private async hostAvailable(): Promise<boolean> {
     try {
-      const lease = await readHostLease(hostLeasePath(this.options.dataDir));
-      if (!lease) {
-        return false;
-      }
-      if (Date.now() - lease.heartbeatAt > 30_000) {
-        return false;
-      }
-      try {
-        process.kill(lease.pid, 0);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== "EPERM") {
-          return false;
-        }
-      }
-      return true;
+      return isHostLeaseAvailable(await this.readHostLeaseCached());
     } catch {
       return false;
+    }
+  }
+
+  private async readHostLeaseStatKey(): Promise<string> {
+    try {
+      const info = await stat(this.hostLeasePath, { bigint: true });
+      return `${info.mtimeNs}:${info.ctimeNs}:${info.size}:${info.ino}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return "ENOENT";
+      }
+      return "";
+    }
+  }
+
+  private async readHostLeaseCached(): Promise<HostLease | undefined> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const preDiskGen = this.hostLeaseDiskGeneration;
+      const preStatKey = await this.readHostLeaseStatKey();
+      if (this.hostLeaseDiskGeneration !== preDiskGen) {
+        continue;
+      }
+      if (preStatKey === "ENOENT") {
+        this.cachedHostLease = undefined;
+        this.cachedHostLeaseStatKey = "ENOENT";
+        this.lastPersistedHeartbeatAt = 0;
+        return undefined;
+      }
+      if (preStatKey && this.cachedHostLeaseStatKey === preStatKey) {
+        return this.cachedHostLease;
+      }
+      const lease = await readHostLease(this.hostLeasePath);
+      const postStatKey = await this.readHostLeaseStatKey();
+      if (this.hostLeaseDiskGeneration !== preDiskGen) {
+        continue;
+      }
+      if (preStatKey && postStatKey === preStatKey) {
+        this.cachedHostLease = lease;
+        this.cachedHostLeaseStatKey = postStatKey;
+        this.lastPersistedHeartbeatAt = lease?.heartbeatAt ?? 0;
+      }
+      return lease;
+    }
+    return this.cachedHostLease;
+  }
+
+  private async writeHostLeaseCached(lease: HostLease): Promise<void> {
+    this.hostLeaseDiskGeneration += 1;
+    this.cachedHostLease = lease;
+    this.cachedHostLeaseStatKey = undefined;
+    const writeGen = this.hostLeaseDiskGeneration;
+    await writeFileAtomic(this.hostLeasePath, JSON.stringify(lease));
+    const statKey = await this.readHostLeaseStatKey();
+    if (this.hostLeaseDiskGeneration === writeGen && statKey && statKey !== "ENOENT") {
+      this.cachedHostLeaseStatKey = statKey;
+      this.lastPersistedHeartbeatAt = lease.heartbeatAt;
+    }
+  }
+
+  private async refreshHostLeaseOnDisk(lease: HostLease): Promise<void> {
+    this.hostLeaseDiskGeneration += 1;
+    const writeGen = this.hostLeaseDiskGeneration;
+    await writeFileAtomic(this.hostLeasePath, JSON.stringify(lease));
+    const statKey = await this.readHostLeaseStatKey();
+    if (this.hostLeaseDiskGeneration === writeGen && statKey && statKey !== "ENOENT") {
+      this.cachedHostLeaseStatKey = statKey;
+      this.lastPersistedHeartbeatAt = lease.heartbeatAt;
     }
   }
 
@@ -631,23 +699,42 @@ export class RemoteControlManager {
   }
 }
 
+const HOST_LEASE_TTL_MS = 30_000;
+const HOST_LEASE_DISK_REFRESH_MS = 15_000;
+
+interface HostLease {
+  instanceId: string;
+  pid: number;
+  host: string;
+  port: number;
+  startedAt: number;
+  heartbeatAt: number;
+}
+
+function isHostLeaseAvailable(lease: HostLease | undefined): boolean {
+  if (!lease) {
+    return false;
+  }
+  if (Date.now() - lease.heartbeatAt > HOST_LEASE_TTL_MS) {
+    return false;
+  }
+  try {
+    process.kill(lease.pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "EPERM") {
+      return false;
+    }
+  }
+  return true;
+}
+
 function hostLeasePath(dataDir: string): string {
   return join(dataDir, "server", "remote-control-host.json");
 }
 
-async function readHostLease(path: string): Promise<
-  | {
-      instanceId: string;
-      pid: number;
-      host: string;
-      port: number;
-      startedAt: number;
-      heartbeatAt: number;
-    }
-  | undefined
-> {
+async function readHostLease(path: string): Promise<HostLease | undefined> {
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    return JSON.parse(await readFile(path, "utf8")) as HostLease;
   } catch {
     return undefined;
   }

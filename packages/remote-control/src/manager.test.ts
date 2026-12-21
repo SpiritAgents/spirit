@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -466,6 +466,101 @@ test("concurrent disable or cancelOwnerPairing serializes behind an in-flight en
     await Promise.all([pairPromise, cancelPromise]);
 
     assert.equal((await manager.getState()).pendingPairing, undefined);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("steady-state host heartbeats stay in memory without rewriting disk, while endpoint changes and unregister persist", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "remote-control-memory-heartbeat-"));
+  try {
+    const manager = new RemoteControlManager({ dataDir });
+    await manager.initialize();
+    const leasePath = join(dataDir, "server", "remote-control-host.json");
+
+    await manager.registerHost("workbench-mem", process.pid, "127.0.0.1", 7788);
+    const initialStat = await stat(leasePath, { bigint: true });
+
+    // Steady-state heartbeats do not rewrite remote-control-host.json.
+    for (let i = 0; i < 5; i += 1) {
+      await manager.registerHost("workbench-mem", process.pid, "127.0.0.1", 7788);
+    }
+    const afterHeartbeatStat = await stat(leasePath, { bigint: true });
+    assert.equal(afterHeartbeatStat.mtimeNs, initialStat.mtimeNs);
+    assert.equal(afterHeartbeatStat.ino, initialStat.ino);
+    assert.equal((await manager.getState()).hostAvailable, true);
+
+    // Another active instance cannot hijack an available host lease.
+    await assert.rejects(
+      manager.registerHost("workbench-other", process.pid, "127.0.0.1", 7799),
+      /already running/,
+    );
+
+    // Changing host/port writes the updated lease to disk.
+    await manager.registerHost("workbench-mem", process.pid, "127.0.0.1", 7799);
+    const updatedLease = JSON.parse(await readFile(leasePath, "utf8")) as { port: number };
+    assert.equal(updatedLease.port, 7799);
+
+    // Unregister removes the lease file and clears availability.
+    await manager.unregisterHost("workbench-mem");
+    assert.equal((await manager.getState()).hostAvailable, false);
+    await assert.rejects(stat(leasePath));
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent getState during an in-memory heartbeat never observes a stale disk lease", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "remote-control-concurrent-hb-"));
+  try {
+    const manager = new RemoteControlManager({ dataDir });
+    await manager.initialize();
+    await manager.registerHost("workbench-conc", process.pid, "127.0.0.1", 7788);
+
+    // Backdate the cached persisted timestamp while leaving the on-disk file older than 30s,
+    // keeping the in-memory lease fresh — simulating >30s uptime right before a disk refresh.
+    const internal = manager as unknown as {
+      cachedHostLease?: { heartbeatAt: number };
+      lastPersistedHeartbeatAt: number;
+      readHostLeaseStatKey: () => Promise<string>;
+    };
+    const origStatKey = internal.readHostLeaseStatKey.bind(manager);
+    const leasePath = join(dataDir, "server", "remote-control-host.json");
+    const onDisk = JSON.parse(await readFile(leasePath, "utf8")) as { heartbeatAt: number };
+    onDisk.heartbeatAt = Date.now() - 35_000;
+    await writeFile(leasePath, JSON.stringify(onDisk), "utf8");
+    // Synchronize statKey to the older disk file while keeping the in-memory lease fresh.
+    const statKey = await origStatKey();
+    (manager as unknown as { cachedHostLeaseStatKey: string }).cachedHostLeaseStatKey = statKey;
+    internal.cachedHostLease!.heartbeatAt = Date.now();
+    internal.lastPersistedHeartbeatAt = Date.now();
+
+    // Pause getState's statKey read while an in-memory heartbeat runs concurrently.
+    let releaseStat!: () => void;
+    let statEntered!: () => void;
+    const statEnteredPromise = new Promise<void>((resolve) => {
+      statEntered = resolve;
+    });
+    const statGate = new Promise<void>((resolve) => {
+      releaseStat = resolve;
+    });
+    let pausedOnce = false;
+    internal.readHostLeaseStatKey = async () => {
+      if (!pausedOnce) {
+        pausedOnce = true;
+        statEntered();
+        await statGate;
+      }
+      return origStatKey();
+    };
+
+    const inFlightState = manager.getState();
+    await statEnteredPromise;
+    await manager.registerHost("workbench-conc", process.pid, "127.0.0.1", 7788);
+    releaseStat();
+
+    const state = await inFlightState;
+    assert.equal(state.hostAvailable, true);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
