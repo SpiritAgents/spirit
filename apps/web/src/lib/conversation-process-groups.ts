@@ -87,47 +87,6 @@ export function isProcessEligibleMetaMessage(
   );
 }
 
-function lastUserMessageIndex(messages: readonly ConversationMessageSnapshot[]): number {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      return index;
-    }
-  }
-  return -1;
-}
-
-function hasAssistantBodyTextBeforeInTurn(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): boolean {
-  const lastUser = lastUserMessageIndex(messages);
-  for (let index = Math.max(0, lastUser + 1); index < messageIndex; index += 1) {
-    if (isAssistantBodyTextMessage(messages[index])) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function hasAssistantBodyTextLaterInTurn(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): boolean {
-  for (let index = messageIndex + 1; index < messages.length; index += 1) {
-    const candidate = messages[index];
-    if (!candidate) {
-      continue;
-    }
-    if (candidate.role === "user") {
-      break;
-    }
-    if (isAssistantBodyTextMessage(candidate)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function collectToolCountsForIndices(
   messages: readonly ConversationMessageSnapshot[],
   messageIndices: readonly number[],
@@ -149,32 +108,13 @@ function shouldExposeLoneThinkingAsMessage(
   messages: readonly ConversationMessageSnapshot[],
   messageIndices: readonly number[],
   runStart: number,
+  firstBodyAfterLastUser: number,
 ): boolean {
   return (
     messageIndices.length === 1 &&
-    !hasAssistantBodyTextBeforeInTurn(messages, runStart) &&
+    runStart <= firstBodyAfterLastUser &&
     Boolean(messages[messageIndices[0] ?? -1]?.aux?.thinking?.trim())
   );
-}
-
-function nextAssistantBodyIndexInTurn(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-  isIgnoredToolIndex?: (index: number) => boolean,
-): number | undefined {
-  for (let index = messageIndex + 1; index < messages.length; index += 1) {
-    const candidate = messages[index];
-    if (!candidate || candidate.role === "user") {
-      break;
-    }
-    if (isAssistantBodyTextMessage(candidate)) {
-      return index;
-    }
-    if (candidate.tool && !isIgnoredToolIndex?.(index)) {
-      return undefined;
-    }
-  }
-  return undefined;
 }
 
 /** Continue and similar scenarios: the turn already has body text, and thinking directly precedes the next body segment with no visible tool in between. */
@@ -182,7 +122,8 @@ function shouldExposeSandwichedThinkingAsMessage(
   messages: readonly ConversationMessageSnapshot[],
   messageIndices: readonly number[],
   runStart: number,
-  isIgnoredToolIndex?: (index: number) => boolean,
+  firstBodyAfterLastUser: number,
+  nextDirectBodyIndexInTurn: Int32Array,
 ): boolean {
   if (messageIndices.length !== 1) {
     return false;
@@ -191,10 +132,10 @@ function shouldExposeSandwichedThinkingAsMessage(
   if (!message?.aux?.thinking?.trim()) {
     return false;
   }
-  if (!hasAssistantBodyTextBeforeInTurn(messages, runStart)) {
+  if (runStart <= firstBodyAfterLastUser) {
     return false;
   }
-  return nextAssistantBodyIndexInTurn(messages, runStart, isIgnoredToolIndex) !== undefined;
+  return (nextDirectBodyIndexInTurn[runStart] ?? -1) >= 0;
 }
 
 function buildProcessGroupId(scopeKey: string, runStart: number): string {
@@ -289,6 +230,37 @@ export function buildConversationRenderItems(
   const isIgnoredToolIndex = (messageIndex: number): boolean =>
     isElidedShellIndex(messageIndex) || isSkippedChildMessage(messages[messageIndex]);
 
+  // Single O(N) reverse pass replaces O(K^2) per-run lookaheads for sealing and sandwiched thinking.
+  const messageCount = messages.length;
+  const hasBodyLaterInTurn = new Uint8Array(messageCount);
+  const nextDirectBodyIndexInTurn = new Int32Array(messageCount);
+  let seenBodyInTurn = false;
+  let nextBodyOrStop = -1;
+  let foundLastUser = false;
+  let firstBodyAfterLastUser = Number.POSITIVE_INFINITY;
+  for (let i = messageCount - 1; i >= 0; i -= 1) {
+    const candidate = messages[i];
+    hasBodyLaterInTurn[i] = seenBodyInTurn ? 1 : 0;
+    nextDirectBodyIndexInTurn[i] = nextBodyOrStop;
+    if (!candidate) {
+      nextBodyOrStop = -1;
+    } else if (candidate.role === "user") {
+      seenBodyInTurn = false;
+      nextBodyOrStop = -1;
+      if (!foundLastUser) {
+        foundLastUser = true;
+      }
+    } else if (isAssistantBodyTextMessage(candidate)) {
+      seenBodyInTurn = true;
+      nextBodyOrStop = i;
+      if (!foundLastUser) {
+        firstBodyAfterLastUser = i;
+      }
+    } else if (candidate.tool && !isIgnoredToolIndex(i)) {
+      nextBodyOrStop = -1;
+    }
+  }
+
   const runHasNonElidedExecute = (messageIndices: readonly number[]): boolean =>
     messageIndices.some((messageIndex) => {
       const tool = messages[messageIndex]?.tool;
@@ -382,7 +354,7 @@ export function buildConversationRenderItems(
       index += 1;
     }
 
-    const sealed = hasAssistantBodyTextLaterInTurn(messages, runStart);
+    const sealed = hasBodyLaterInTurn[runStart] === 1;
 
     if (!runHasToolActivity(messageIndices)) {
       const visibleAuxIndices = messageIndices.filter(
@@ -399,12 +371,18 @@ export function buildConversationRenderItems(
         continue;
       }
       if (
-        shouldExposeLoneThinkingAsMessage(messages, visibleAuxIndices, visibleAuxIndices[0]!) ||
+        shouldExposeLoneThinkingAsMessage(
+          messages,
+          visibleAuxIndices,
+          visibleAuxIndices[0]!,
+          firstBodyAfterLastUser,
+        ) ||
         shouldExposeSandwichedThinkingAsMessage(
           messages,
           visibleAuxIndices,
           visibleAuxIndices[0]!,
-          isIgnoredToolIndex,
+          firstBodyAfterLastUser,
+          nextDirectBodyIndexInTurn,
         )
       ) {
         items.push({ kind: "message", messageIndex: visibleAuxIndices[0]! });
@@ -421,7 +399,12 @@ export function buildConversationRenderItems(
 
   if (
     pendingAuxIndices.length === 1 &&
-    shouldExposeLoneThinkingAsMessage(messages, pendingAuxIndices, pendingAuxIndices[0]!)
+    shouldExposeLoneThinkingAsMessage(
+      messages,
+      pendingAuxIndices,
+      pendingAuxIndices[0]!,
+      firstBodyAfterLastUser,
+    )
   ) {
     items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
   } else if (pendingAuxIndices.length > 0) {
@@ -466,12 +449,18 @@ export function buildConversationRenderItems(
       }
       if (
         !item.sealed ||
-        shouldExposeLoneThinkingAsMessage(messages, visibleIndices, visibleIndices[0]!) ||
+        shouldExposeLoneThinkingAsMessage(
+          messages,
+          visibleIndices,
+          visibleIndices[0]!,
+          firstBodyAfterLastUser,
+        ) ||
         shouldExposeSandwichedThinkingAsMessage(
           messages,
           visibleIndices,
           visibleIndices[0]!,
-          isIgnoredToolIndex,
+          firstBodyAfterLastUser,
+          nextDirectBodyIndexInTurn,
         )
       ) {
         for (const messageIndex of visibleIndices) {

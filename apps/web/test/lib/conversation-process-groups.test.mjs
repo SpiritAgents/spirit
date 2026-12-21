@@ -973,3 +973,26 @@ test("sandwiched thinking followed only by an elided execute and hidden child st
     [0, 1, 2, 5],
   );
 });
+
+test("multi-turn precomputed sealing keeps earlier turn lone thinking and final turn sandwiched thinking intact", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Turn 1", pending: false },
+    { id: 2, role: "assistant", content: "", pending: false, aux: { thinking: "turn 1 thought" } },
+    { id: 3, role: "assistant", content: "Turn 1 answer.", pending: false },
+    { id: 4, role: "user", content: "Turn 2", pending: false },
+    { id: 5, role: "assistant", content: "Part A.", pending: false },
+    { id: 6, role: "assistant", content: "", pending: false, aux: { thinking: "between parts" } },
+    { id: 7, role: "assistant", content: "Part B.", pending: false },
+    { id: 8, role: "assistant", content: "", pending: false, aux: { thinking: "before tool" } },
+    toolMessage(9, { toolName: "read_file", toolCallId: "r-1" }),
+    { id: 10, role: "assistant", content: "Final answer.", pending: false },
+  ];
+
+  const items = buildConversationRenderItems(messages, scopeKey);
+  assert.deepEqual(
+    items.map((item) =>
+      item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
+    ),
+    [0, 1, 2, 3, 4, 5, 6, "group:7,8", 9],
+  );
+});

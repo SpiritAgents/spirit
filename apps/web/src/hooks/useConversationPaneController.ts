@@ -32,6 +32,8 @@ type ApprovalPreviewDemo = ReturnType<typeof useApprovalPreviewDemo>;
 type ToolCardPreviewDemo = ReturnType<typeof useToolCardPreviewDemo>;
 type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;
 
+const NOOP = () => {};
+
 export type UseConversationPaneControllerOptions = {
   runtime: DesktopRuntime;
   baseSnapshot: DesktopSnapshot | null;
@@ -131,22 +133,14 @@ export function useConversationPaneController({
     snapshot: paneSnapshot,
     subagentViewActive: paneSubagentViewActive,
     subagentViewer,
-    compactionDemo: {
-      ...compactionDemo,
-      active: paneCompactionDemoActive,
-    },
-    longConversationListDemo: {
-      ...longConversationListDemo,
-      active: paneLongConversationListDemoActive,
-    },
-    approvalPreviewDemo: {
-      ...approvalPreviewDemo,
-      active: paneApprovalPreviewDemoActive,
-    },
-    toolCardPreviewDemo: {
-      ...toolCardPreviewDemo,
-      active: paneToolCardPreviewDemoActive,
-    },
+    compactionDemo,
+    compactionDemoActive: paneCompactionDemoActive,
+    longConversationListDemo,
+    longConversationListDemoActive: paneLongConversationListDemoActive,
+    approvalPreviewDemo,
+    approvalPreviewDemoActive: paneApprovalPreviewDemoActive,
+    toolCardPreviewDemo,
+    toolCardPreviewDemoActive: paneToolCardPreviewDemoActive,
     t,
     language,
     useIsolatedPane,
@@ -190,7 +184,7 @@ export function useConversationPaneController({
     pendingApproval: conversation.pendingApproval,
     pendingQuestions: conversation.pendingQuestions,
     conversationInterruptible: conversation.conversationInterruptible,
-    handleNewThread: onNewThread ?? (() => {}),
+    handleNewThread: onNewThread ?? NOOP,
     paneSessionId: useIsolatedPane ? sessionId : undefined,
     onBeginSideChat,
   });
@@ -366,6 +360,11 @@ export function useConversationPaneController({
     ],
   );
 
+  const subagentViewerBack = subagentViewer.back;
+  const handleExitSubagentViewer = useCallback(() => {
+    void subagentViewerBack();
+  }, [subagentViewerBack]);
+
   return {
     paneSnapshot,
     paneIsEmptySession,
@@ -384,11 +383,7 @@ export function useConversationPaneController({
     conversationScrollOccludeMaskStyle: conversation.conversationScrollOccludeMaskStyle,
     rewindDraft: messageRewind.rewindDraft,
     onRewindDraftClear: messageRewind.cancelMessageRewind,
-    onExitSubagentViewer: paneSubagentViewActive
-      ? () => {
-          void subagentViewer.back();
-        }
-      : undefined,
+    onExitSubagentViewer: paneSubagentViewActive ? handleExitSubagentViewer : undefined,
     subagentViewActive: paneSubagentViewActive,
     compactionDemoActive: paneCompactionDemoActive,
     longConversationListDemoActive: paneLongConversationListDemoActive,

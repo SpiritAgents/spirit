@@ -20,24 +20,19 @@ import {
 } from "@/lib/conversation-continue-ui";
 import {
   findRenderIndexForMessageId,
-  isMessageHiddenByProcessGroup,
   type ConversationRenderItem,
 } from "@/lib/conversation-process-groups";
 import { PROCESS_TOOL_CATEGORY_ORDER } from "@/lib/process-tool-category";
 import {
-  isAssistantReasoningLive,
-  shouldCollapseThinkingDuringToolPreview,
-  shouldShowAssistantThinkingCollapsible,
-} from "@/lib/conversation-thinking-ui";
-import {
   assistantTurnStartIndexForRenderItem,
-  isMessageInActiveStreamingTurn,
-  messageShowsAssistantTurnActions,
+  buildConversationTurnIndex,
+  isAssistantReasoningLiveWithTurnIndex,
   resolveTurnActionsToolbarHostIndex,
   shouldClearAssistantTurnHover,
+  shouldShowAssistantThinkingCollapsibleWithTurnIndex,
 } from "@/lib/message-turn-actions-ui";
 import { copyTextToClipboard } from "@/lib/copy-text-to-clipboard";
-import { canCopyAssistantTurn, formatAssistantTurnCopyText } from "@/lib/message-turn-copy";
+import { formatAssistantTurnCopyText } from "@/lib/message-turn-copy";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type {
@@ -456,9 +451,10 @@ export function ConversationList({
 }: ConversationListProps) {
   const { t } = useTranslation();
   const [hoveredAssistantTurnStart, setHoveredAssistantTurnStart] = useState<number | null>(null);
+  const turnIndex = useMemo(() => buildConversationTurnIndex(messages), [messages]);
   const turnActionsToolbarHostIndex = useMemo(
-    () => resolveTurnActionsToolbarHostIndex(messages, conversationRenderItems),
-    [conversationRenderItems, messages],
+    () => resolveTurnActionsToolbarHostIndex(messages, conversationRenderItems, turnIndex),
+    [conversationRenderItems, messages, turnIndex],
   );
 
   const handleAssistantTurnPointerEnter = useCallback((turnStart: number) => {
@@ -784,8 +780,11 @@ export function ConversationList({
     [],
   );
 
+  const showSubagentEmptyNotice = subagentViewActive && messages.length === 0;
+
   // scrollMargin = offset of the list start relative to the scroll viewport top (including shell
-  // pt-6/7), otherwise translateY and scrollToIndex would be offset as a whole.
+  // pt-6/7), otherwise translateY and scrollToIndex would be offset as a whole. Observe only the
+  // viewport (never the growing listEl) so streaming height growth does not trigger layout reads.
   useLayoutEffect(() => {
     const viewport = scrollElement;
     const listEl = sizingRef.current;
@@ -801,9 +800,38 @@ export function ConversationList({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
-    observer.observe(listEl);
     return () => observer.disconnect();
-  }, [scrollElement, sessionId, conversationListScopeKey, conversationListRemountEpoch]);
+  }, [
+    scrollElement,
+    sessionId,
+    conversationListScopeKey,
+    conversationListRemountEpoch,
+    showSubagentEmptyNotice,
+  ]);
+
+  const setContainerRef = useCallback((el: HTMLDivElement | null) => {
+    sizingRef.current = el;
+    virtualizerRef.current.containerRef(el);
+  }, []);
+
+  // Reference-stable row ref so React only invokes measurement on mount/unmount rather than
+  // tearing down and re-running measureElement on every streaming delta or scroll frame.
+  const measureRowElement = useCallback((el: HTMLDivElement | null) => {
+    const instance = virtualizerRef.current;
+    instance.measureElement(el);
+    // For rows mounting mid-scroll that have never been measured, virtual-core defers to
+    // ResizeObserver; take a one-shot height reading on initial mount so upward scroll does not
+    // jump before paint.
+    if (el && instance.isScrolling) {
+      const index = instance.indexFromElement(el);
+      if (index >= 0) {
+        const key = getItemKeyRef.current(index);
+        if (!instance.itemSizeCache.has(key)) {
+          instance.resizeItem(index, el.offsetHeight);
+        }
+      }
+    }
+  }, []);
 
   const notifyQuoteScrollHandled = useEffectEvent(() => {
     onQuoteScrollHandled?.();
@@ -856,7 +884,11 @@ export function ConversationList({
     if (!renderItem) {
       return null;
     }
-    const assistantTurnStart = assistantTurnStartIndexForRenderItem(renderItem, messages);
+    const assistantTurnStart = assistantTurnStartIndexForRenderItem(
+      renderItem,
+      messages,
+      turnIndex,
+    );
     const turnActionsHoverRevealed =
       assistantTurnStart !== null && hoveredAssistantTurnStart === assistantTurnStart;
 
@@ -914,7 +946,6 @@ export function ConversationList({
       return null;
     }
     const queuedCanMoveUp = message.queued === true && (queuedBeforeCounts[index] ?? 0) > 0;
-    const hiddenByProcessGroup = isMessageHiddenByProcessGroup(conversationRenderItems, index);
     const rewindSelected = rewindDraft?.listIndex === index;
     const showContinueButton =
       turnContinue?.showContinueAtIndex === index &&
@@ -932,30 +963,29 @@ export function ConversationList({
         pendingAuxState={pendingAuxForRow}
         listIndex={index}
         message={message}
-        hiddenByProcessGroup={hiddenByProcessGroup}
+        hiddenByProcessGroup={false}
         externalRowGap
         compactAfterPrevious={false}
         tightenAfterPreviousMeta={false}
-        showThinkingCollapsible={shouldShowAssistantThinkingCollapsible(
+        showThinkingCollapsible={shouldShowAssistantThinkingCollapsibleWithTurnIndex(
           message,
           conversationPendingAuxState,
           messages,
+          turnIndex,
           index,
         )}
-        thinkingReasoningLive={isAssistantReasoningLive(
+        thinkingReasoningLive={isAssistantReasoningLiveWithTurnIndex(
           message,
           conversationPendingAuxState,
-          messages,
+          turnIndex,
           index,
         )}
-        collapseThinkingDuringToolPreview={shouldCollapseThinkingDuringToolPreview(messages, index)}
-        turnActionsEligible={messageShowsAssistantTurnActions(message, messages, index)}
-        inActiveStreamingTurn={isMessageInActiveStreamingTurn(
-          messages,
-          index,
-          conversationIsBusy === true,
-        )}
-        canCopyTurn={canCopyAssistantTurn(messages, index)}
+        collapseThinkingDuringToolPreview={turnIndex.hasLaterToolInTurn[index] === 1}
+        turnActionsEligible={turnIndex.turnActionsEligible[index] === 1}
+        inActiveStreamingTurn={
+          conversationIsBusy === true && turnIndex.length > 0 && index > turnIndex.activeTurnStart
+        }
+        canCopyTurn={turnIndex.canCopyTurnByIndex[index] === 1}
         onCopyTurn={handleCopyTurn}
         showContinueButton={showContinueButton}
         continueTarget={showContinueButton ? turnContinue?.continuableMessage : undefined}
@@ -1051,7 +1081,7 @@ export function ConversationList({
       <ToolCallDiffHostProvider value={toolCallDiffHostValue}>
         <ExecuteChildToolsProvider value={executeChildTools}>
           <AsyncBlockScrollAnchorProvider value={asyncBlockScrollAnchorValue}>
-            {subagentViewActive && messages.length === 0 ? (
+            {showSubagentEmptyNotice ? (
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {t("app.subagentViewerEmpty")}
               </p>
@@ -1059,23 +1089,14 @@ export function ConversationList({
             <div
               key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
               // The virtualizer owns container height and row transforms.
-              ref={(el) => {
-                sizingRef.current = el;
-                virtualizer.containerRef(el);
-              }}
+              ref={setContainerRef}
               data-spirit-surface="conversation-list"
               className="relative w-full"
             >
               {virtualItems.map((virtualItem) => (
                 <div
                   key={virtualItem.key}
-                  ref={(el) => {
-                    virtualizer.measureElement(el);
-                    // During scrolling, measureElement defers measurement until after paint.
-                    if (el && virtualizer.isScrolling) {
-                      virtualizer.resizeItem(virtualItem.index, el.offsetHeight);
-                    }
-                  }}
+                  ref={measureRowElement}
                   data-index={virtualItem.index}
                   className="absolute left-0 top-0 w-full"
                   style={{
