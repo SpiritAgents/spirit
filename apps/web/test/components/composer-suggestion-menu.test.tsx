@@ -3,7 +3,7 @@
 import "./setup";
 
 import { useRef, useState } from "react";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   ComposerSuggestionMenu,
@@ -71,6 +71,41 @@ test("hover changes the Enter target without moving focus away from the editor",
   expect(document.activeElement).toBe(editor);
   fireEvent.keyDown(editor, { key: "Enter" });
   expect(select).toHaveBeenCalledWith(2);
+});
+
+test("wheel and momentum follow the row under the pointer until keyboard navigation takes over", () => {
+  const select = vi.fn();
+  const view = render(<Harness select={select} dismiss={vi.fn()} />);
+  const editor = view.getByRole("textbox");
+  editor.focus();
+  const rows = view.getAllByRole("option");
+  const viewport = rows[0]!.closest("[data-radix-scroll-area-viewport]")!;
+  const original = document.elementFromPoint;
+  let hovered = rows[1]!;
+  document.elementFromPoint = (x, y) => (x === 60 && y === 80 ? hovered.firstElementChild : null);
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.wheel(rows[0]!, { clientX: 60, clientY: 80, deltaY: 28 });
+    act(() => vi.advanceTimersToNextFrame());
+    expect(view.getByRole("option", { selected: true })).toBe(hovered);
+
+    hovered = rows[2]!;
+    fireEvent.scroll(viewport);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(view.getByRole("option", { selected: true })).toBe(hovered);
+    expect(document.activeElement).toBe(editor);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(select).toHaveBeenCalledWith(2);
+
+    fireEvent.wheel(hovered, { clientX: 60, clientY: 80, deltaY: 28 });
+    fireEvent.keyDown(editor, { key: "ArrowUp" });
+    fireEvent.scroll(viewport);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(view.getByRole("option", { selected: true })).toBe(rows[1]);
+  } finally {
+    vi.useRealTimers();
+    document.elementFromPoint = original;
+  }
 });
 
 test("clicks within the composer preserve the menu and outside clicks dismiss it", () => {

@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { cn } from "../cn.js";
+import { observeListWheelHover } from "../rendering/list-wheel-hover.js";
 import { scrollAreaViewport } from "../rendering/use-sticky-header-pinned.js";
 import {
   StickyScrollArea,
@@ -167,6 +168,10 @@ export function ComposerSuggestionMenu({
   const scrollRoot = useRef<HTMLDivElement>(null);
   const getViewport = useCallback(() => scrollAreaViewport(scrollRoot.current), []);
   const pointerIndex = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const viewport = getViewport();
+    if (viewport) return observeListWheelHover(viewport, '[role="option"]');
+  }, [getViewport]);
 
   useLayoutEffect(() => {
     const outside = (event: Event) => {
