@@ -57,7 +57,8 @@ export function mapSessionSetupError(err: unknown): RequestError {
     message.includes("Run --setup") ||
     message.includes("No active model configured") ||
     message.includes("No API key found") ||
-    message.includes("Provider credentials are not configured")
+    message.includes("Provider credentials are not configured") ||
+    message.includes("Invalid configuration:")
   ) {
     return RequestError.authRequired(undefined, message);
   }

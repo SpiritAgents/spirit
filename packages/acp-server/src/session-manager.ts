@@ -117,6 +117,12 @@ interface TrackedSession extends AcpSessionState {
   seenTrustRequestIds: Set<string>;
 }
 
+export interface SessionManagerOptions {
+  onSessionDropped?: (sessionId: string) => void;
+}
+
+const REATTACH_CONCURRENCY = 8;
+
 /**
  * Thin ACP session manager backed by Spirit Server Daemon over WebSocket JSON-RPC.
  * Owns only client-side session tracking, prompt waiters, and notification routing.
@@ -124,6 +130,7 @@ interface TrackedSession extends AcpSessionState {
 export class SessionManager {
   private readonly daemon: AcpDaemonConnection;
   private readonly ownsDaemon: boolean;
+  private readonly onSessionDropped: ((sessionId: string) => void) | undefined;
   private readonly sessions = new Map<string, TrackedSession>();
   private readonly creating = new Set<Promise<unknown>>();
   private readonly openings = new Map<
@@ -135,8 +142,13 @@ export class SessionManager {
   private readonly unsubscribeConnected: () => void;
   private shuttingDown = false;
 
-  constructor(globalConfig: AcpServerConfig, daemon?: AcpDaemonConnection) {
+  constructor(
+    globalConfig: AcpServerConfig,
+    daemon?: AcpDaemonConnection,
+    options?: SessionManagerOptions,
+  ) {
     this.ownsDaemon = daemon === undefined;
+    this.onSessionDropped = options?.onSessionDropped;
     this.daemon =
       daemon ??
       new AcpDaemonConnection({
@@ -182,11 +194,17 @@ export class SessionManager {
       workspaceRoot,
       requireConfiguredModel: true,
     });
+    const initialWorkspaceRoot = info.workspaceRoot;
+    const initialBinding = inferWorkspaceBinding(initialWorkspaceRoot);
+    const attachPromise = this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
+      sessionId: info.sessionId,
+    });
+    const skillCatalogPromise = this.shuttingDown
+      ? Promise.resolve<ToolAgentEnabledSkillCatalogEntry[]>([])
+      : this.loadSkillCatalog(initialWorkspaceRoot, undefined, initialBinding);
     let attached: SessionAttachResult;
     try {
-      attached = await this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
-        sessionId: info.sessionId,
-      });
+      attached = await attachPromise;
     } catch (error) {
       await this.daemon
         .call(SESSION_DETACH, { sessionId: info.sessionId, closeIfUnattached: true })
@@ -214,11 +232,12 @@ export class SessionManager {
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    tracked.enabledSkillCatalog = await this.loadSkillCatalog(
-      attached.session.workspaceRoot,
-      undefined,
-      tracked.workspaceBinding,
-    );
+    const workspaceUnchanged =
+      normalizeComparablePath(attached.session.workspaceRoot) ===
+        normalizeComparablePath(initialWorkspaceRoot) && workspaceBinding === initialBinding;
+    tracked.enabledSkillCatalog = workspaceUnchanged
+      ? await skillCatalogPromise
+      : await this.loadSkillCatalog(attached.session.workspaceRoot, undefined, workspaceBinding);
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
@@ -233,6 +252,7 @@ export class SessionManager {
     options?: {
       onTrustRequest?: TrustRequestSink;
       onTitleUpdated?: TitleUpdatedSink;
+      verifyLiveCredentials?: () => Promise<boolean>;
     },
   ): Promise<LoadedSessionState> {
     if (this.shuttingDown) {
@@ -249,6 +269,9 @@ export class SessionManager {
     if (live && !live.closing) {
       if (path.resolve(live.workspaceRoot) !== path.resolve(workspaceRoot)) {
         throw new Error("The stored session belongs to a different workspace.");
+      }
+      if (options?.verifyLiveCredentials && !(await options.verifyLiveCredentials())) {
+        throw new Error("Provider credentials are not configured.");
       }
       return this.fetchLoadedState(live);
     }
@@ -275,6 +298,7 @@ export class SessionManager {
     options?: {
       onTrustRequest?: TrustRequestSink;
       onTitleUpdated?: TitleUpdatedSink;
+      verifyLiveCredentials?: () => Promise<boolean>;
     },
   ): Promise<LoadedSessionState> {
     const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
@@ -283,11 +307,43 @@ export class SessionManager {
       requireExisting: true,
       requireConfiguredModel: true,
     });
+    // Daemon `openSession` returns already-live sessions (e.g. opened by Desktop/Web without
+    // `requireConfiguredModel`, or kept live after credential removal) without re-running
+    // `requireConfiguredModel`. Verify credentials only on those live-session hits so cold
+    // `loadSession` stays free of extra `provider.listInstances` RPCs.
+    if (
+      options?.verifyLiveCredentials &&
+      (!info.model?.trim() || info.hostKind !== "acp" || info.attachmentCount > 0)
+    ) {
+      if (!(await options.verifyLiveCredentials())) {
+        throw new Error("Provider credentials are not configured.");
+      }
+    }
+    const initialWorkspaceRoot = info.workspaceRoot;
+    const initialBinding = inferWorkspaceBinding(initialWorkspaceRoot);
+    const attachPromise = this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
+      sessionId: info.sessionId,
+    });
+    const skillCatalogPromise = this.shuttingDown
+      ? Promise.resolve<ToolAgentEnabledSkillCatalogEntry[]>([])
+      : this.loadSkillCatalog(initialWorkspaceRoot, undefined, initialBinding);
+    const exportPromise: Promise<
+      { ok: true; value: { llmHistory?: LlmMessage[] } } | { ok: false; error: unknown }
+    > = this.shuttingDown
+      ? Promise.resolve({ ok: true as const, value: { llmHistory: [] } })
+      : this.daemon
+          .call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+            sessionId: info.sessionId,
+            messages: [],
+            assistantAux: [],
+          })
+          .then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
     let attached: SessionAttachResult;
     try {
-      attached = await this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
-        sessionId: info.sessionId,
-      });
+      attached = await attachPromise;
     } catch (error) {
       await this.daemon
         .call(SESSION_DETACH, { sessionId: info.sessionId, closeIfUnattached: true })
@@ -315,17 +371,26 @@ export class SessionManager {
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    tracked.enabledSkillCatalog = await this.loadSkillCatalog(
-      attached.session.workspaceRoot,
-      undefined,
-      tracked.workspaceBinding,
-    );
+    const workspaceUnchanged =
+      normalizeComparablePath(attached.session.workspaceRoot) ===
+        normalizeComparablePath(initialWorkspaceRoot) && workspaceBinding === initialBinding;
+    const [catalog, exportResult] = await Promise.all([
+      workspaceUnchanged
+        ? skillCatalogPromise
+        : this.loadSkillCatalog(attached.session.workspaceRoot, undefined, workspaceBinding),
+      exportPromise,
+    ]);
+    tracked.enabledSkillCatalog = catalog;
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    const loaded = await this.fetchLoadedState(
+    if (!exportResult.ok) {
+      throw exportResult.error;
+    }
+    const loaded = this.buildLoadedState(
       tracked,
-      attached.snapshot as DaemonSnapshotLike | undefined,
+      (attached.snapshot as DaemonSnapshotLike | undefined) ?? {},
+      exportResult.value,
     );
     this.inspectSnapshotInteractions(tracked, attached.snapshot as DaemonSnapshotLike | undefined);
     return loaded;
@@ -335,19 +400,28 @@ export class SessionManager {
     tracked: TrackedSession,
     existingSnapshot?: DaemonSnapshotLike,
   ): Promise<LoadedSessionState> {
-    const snapshot =
-      existingSnapshot ??
-      (
-        await this.daemon.call<{ snapshot?: DaemonSnapshotLike }>("session.poll", {
-          sessionId: tracked.sessionId,
-        })
-      )?.snapshot ??
-      {};
-    const exported = await this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
-      sessionId: tracked.sessionId,
-      messages: [],
-      assistantAux: [],
-    });
+    const [snapshot, exported] = await Promise.all([
+      existingSnapshot !== undefined
+        ? Promise.resolve(existingSnapshot)
+        : this.daemon
+            .call<{ snapshot?: DaemonSnapshotLike }>("session.poll", {
+              sessionId: tracked.sessionId,
+            })
+            .then((result) => result?.snapshot ?? {}),
+      this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+        sessionId: tracked.sessionId,
+        messages: [],
+        assistantAux: [],
+      }),
+    ]);
+    return this.buildLoadedState(tracked, snapshot, exported);
+  }
+
+  private buildLoadedState(
+    tracked: TrackedSession,
+    snapshot: DaemonSnapshotLike,
+    exported: { llmHistory?: LlmMessage[] } | undefined,
+  ): LoadedSessionState {
     return {
       ...this.summary(tracked),
       history: Array.isArray(exported?.llmHistory) ? exported.llmHistory : [],
@@ -863,86 +937,147 @@ export class SessionManager {
   }
 
   private async reattachSessions(client: ServerRpcClient): Promise<void> {
-    for (const [sessionId, session] of Array.from(this.sessions.entries())) {
-      if (!session.needsReattach) {
-        continue;
+    const candidates = Array.from(this.sessions.entries()).filter(
+      ([, session]) => session.needsReattach,
+    );
+    if (candidates.length === 0) {
+      return;
+    }
+
+    const catalogCache = new Map<string, Promise<ToolAgentEnabledSkillCatalogEntry[]>>();
+    const loadCatalogCoalesced = (
+      workspaceRoot: string,
+      workspaceBinding: "project" | "none",
+    ): Promise<ToolAgentEnabledSkillCatalogEntry[]> => {
+      const key = `${workspaceBinding}\0${normalizeComparablePath(workspaceRoot)}`;
+      let pending = catalogCache.get(key);
+      if (!pending) {
+        pending = this.loadSkillCatalog(workspaceRoot, client, workspaceBinding);
+        catalogCache.set(key, pending);
       }
-      let restoredOnDaemon = false;
-      try {
-        let attached: SessionAttachResult;
+      return pending;
+    };
+
+    const pendingInteractions: Array<
+      | { sessionId: string; session: TrackedSession; snapshot: DaemonSnapshotLike | undefined }
+      | undefined
+    > = Array.from({ length: candidates.length });
+    let nextIndex = 0;
+
+    const worker = async (): Promise<void> => {
+      while (nextIndex < candidates.length) {
+        if (!client.isConnected()) {
+          return;
+        }
+        const index = nextIndex;
+        nextIndex += 1;
+        const [sessionId, session] = candidates[index]!;
+        if (!session.needsReattach) {
+          continue;
+        }
+        let restoredOnDaemon = false;
         try {
-          // Prefer attaching directly when the session is still live on the daemon so a
-          // transient disconnect never recreates or tears down an active session.
-          attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
-            sessionId,
-          });
-        } catch (attachError) {
-          const message = attachError instanceof Error ? attachError.message : String(attachError);
-          if (!client.isConnected() || !/session not found/i.test(message)) {
-            throw attachError;
+          let attached: SessionAttachResult;
+          try {
+            // Prefer attaching directly when the session is still live on the daemon so a
+            // transient disconnect never recreates or tears down an active session.
+            attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
+              sessionId,
+            });
+          } catch (attachError) {
+            const message =
+              attachError instanceof Error ? attachError.message : String(attachError);
+            if (!client.isConnected() || !/session not found/i.test(message)) {
+              throw attachError;
+            }
+            await client.call<SessionInfo>(SESSION_CREATE, {
+              sessionId,
+              workspaceRoot: session.workspaceRoot,
+              requireExisting: true,
+            });
+            restoredOnDaemon = true;
+            attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
+              sessionId,
+            });
           }
-          await client.call<SessionInfo>(SESSION_CREATE, {
-            sessionId,
-            workspaceRoot: session.workspaceRoot,
-            requireExisting: true,
-          });
-          restoredOnDaemon = true;
-          attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
-            sessionId,
-          });
-        }
-        const previousWorkspaceRoot = session.workspaceRoot;
-        const previousWorkspaceBinding = session.workspaceBinding;
-        const nextWorkspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
-        session.needsReattach = false;
-        session.workspaceRoot = attached.session.workspaceRoot;
-        session.workspaceBinding = nextWorkspaceBinding;
-        if (!isAttachedBusy(attached)) {
-          session.ownedTurnId = undefined;
-        }
-        const workspaceChanged =
-          normalizeComparablePath(attached.session.workspaceRoot) !==
-            normalizeComparablePath(previousWorkspaceRoot) ||
-          nextWorkspaceBinding !== previousWorkspaceBinding;
-        if (workspaceChanged && !session.closing) {
-          const seq = (session.workspaceChangeSeq += 1);
-          const catalog = await this.loadSkillCatalog(
-            session.workspaceRoot,
-            client,
-            session.workspaceBinding,
+          // If the socket dropped after SESSION_ATTACH resolved but before this microtask
+          // resumed, `handleDisconnect` already marked `needsReattach = true` — do not clear it.
+          if (!client.isConnected()) {
+            return;
+          }
+          const previousWorkspaceRoot = session.workspaceRoot;
+          const previousWorkspaceBinding = session.workspaceBinding;
+          const nextWorkspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
+          session.needsReattach = false;
+          session.workspaceRoot = attached.session.workspaceRoot;
+          session.workspaceBinding = nextWorkspaceBinding;
+          if (!isAttachedBusy(attached)) {
+            session.ownedTurnId = undefined;
+          }
+          const workspaceChanged =
+            normalizeComparablePath(attached.session.workspaceRoot) !==
+              normalizeComparablePath(previousWorkspaceRoot) ||
+            nextWorkspaceBinding !== previousWorkspaceBinding;
+          if (workspaceChanged && !session.closing) {
+            const seq = (session.workspaceChangeSeq += 1);
+            const catalog = await loadCatalogCoalesced(
+              session.workspaceRoot,
+              session.workspaceBinding,
+            );
+            if (
+              !this.shuttingDown &&
+              !session.closing &&
+              this.sessions.get(sessionId) === session &&
+              session.workspaceChangeSeq === seq
+            ) {
+              session.enabledSkillCatalog = catalog;
+            }
+          }
+          if (!session.closing) {
+            pendingInteractions[index] = {
+              sessionId,
+              session,
+              snapshot: attached.snapshot as DaemonSnapshotLike | undefined,
+            };
+          }
+        } catch (error) {
+          if (restoredOnDaemon && client.isConnected()) {
+            await client
+              .call(SESSION_DETACH, { sessionId, closeIfUnattached: true })
+              .catch(() => {});
+          }
+          console.error(
+            `[acp-server] Failed to reattach session ${sessionId} after reconnect:`,
+            error,
           );
-          if (
-            !this.shuttingDown &&
-            !session.closing &&
-            this.sessions.get(sessionId) === session &&
-            session.workspaceChangeSeq === seq
-          ) {
-            session.enabledSkillCatalog = catalog;
+          if (session.waiter) {
+            session.waiter.reject(error);
+            session.waiter = undefined;
+          }
+          // Only forget the session when the connection is still live and reattach itself was
+          // rejected; a mid-reattach socket drop keeps `needsReattach = true` for the next retry.
+          if (!session.closing && client.isConnected()) {
+            this.sessions.delete(sessionId);
+            this.onSessionDropped?.(sessionId);
           }
         }
-        if (!session.closing) {
-          this.inspectSnapshotInteractions(
-            session,
-            attached.snapshot as DaemonSnapshotLike | undefined,
-          );
-        }
-      } catch (error) {
-        if (restoredOnDaemon && client.isConnected()) {
-          await client.call(SESSION_DETACH, { sessionId, closeIfUnattached: true }).catch(() => {});
-        }
-        console.error(
-          `[acp-server] Failed to reattach session ${sessionId} after reconnect:`,
-          error,
-        );
-        if (session.waiter) {
-          session.waiter.reject(error);
-          session.waiter = undefined;
-        }
-        // Only forget the session when the connection is still live and reattach itself was
-        // rejected; a mid-reattach socket drop keeps `needsReattach = true` for the next retry.
-        if (!session.closing && client.isConnected()) {
-          this.sessions.delete(sessionId);
-        }
+      }
+    };
+
+    const workerCount = Math.min(REATTACH_CONCURRENCY, candidates.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+    if (!client.isConnected()) {
+      return;
+    }
+    for (const item of pendingInteractions) {
+      if (
+        item &&
+        !item.session.closing &&
+        !item.session.needsReattach &&
+        this.sessions.get(item.sessionId) === item.session
+      ) {
+        this.inspectSnapshotInteractions(item.session, item.snapshot);
       }
     }
   }

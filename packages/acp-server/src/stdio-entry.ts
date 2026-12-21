@@ -2,7 +2,7 @@
 
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { createInitialAuthStateAsync } from "./auth/session-auth.js";
+import { AuthState } from "./auth/auth-state.js";
 import { SpiritAcpAgent } from "./acp-agent.js";
 import { loadBaseConfig } from "./config.js";
 import { AcpDaemonConnection } from "./daemon-client.js";
@@ -31,7 +31,10 @@ async function main(): Promise<void> {
     dataDir: config.spiritDataDir,
     workspaceRoot: config.workspaceRoot,
   });
-  const authState = await createInitialAuthStateAsync(config, daemon);
+  // Do not block AgentSideConnection / ACP initialize on daemon spawn or provider inspection.
+  // Daemon `session.create({ requireConfiguredModel: true })` enforces credentials and maps
+  // missing/unavailable provider setup to `authRequired`; explicit logout clears `authState`.
+  const authState = new AuthState(true);
 
   const output = Writable.toWeb(process.stdout);
   const input = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;
@@ -42,6 +45,10 @@ async function main(): Promise<void> {
     agent = new SpiritAcpAgent(conn, config, authState, daemon);
     return agent;
   }, stream);
+
+  // Pre-warm the daemon connection in the background after listeners are wired so daemon
+  // discovery/handshake overlaps with editor startup without blocking `initialize`.
+  void daemon.ensureConnected().catch(() => {});
   let shutdown: Promise<void> | undefined;
   const stop = () =>
     (shutdown ??= (agent?.shutdown() ?? Promise.resolve()).finally(() => daemon.close()));
@@ -62,6 +69,9 @@ async function main(): Promise<void> {
     process.removeListener("SIGTERM", onSignal);
     await stop();
   }
+  // Exit explicitly once the ACP stdio stream closes so a background daemon pre-warm
+  // (`connectOrSpawnServer` polling) cannot keep the event loop alive on immediate EOF.
+  process.exit(process.exitCode ?? 0);
 }
 
 main().catch((err) => {

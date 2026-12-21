@@ -1506,4 +1506,211 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
     await manager.shutdown();
   });
+
+  it("skips duplicate PROVIDER_LIST_INSTANCES on newSession/loadSession and maps daemon auth errors", async () => {
+    let providerListCalls = 0;
+    let failCredentials = false;
+    const { daemon } = createSessionHarness(async (method, params) => {
+      switch (method) {
+        case PROVIDER_LIST_INSTANCES:
+          providerListCalls += 1;
+          return { instances: [] };
+        case SESSION_CREATE:
+          if (failCredentials) {
+            throw new Error("No active model configured.");
+          }
+          return sessionInfo(String(params?.["sessionId"] ?? "sess-no-preflight"));
+        case SESSION_ATTACH:
+          return {
+            session: sessionInfo(String(params?.["sessionId"] ?? "sess-no-preflight")),
+            snapshot: {},
+          };
+        case "session.exportArchive":
+          return { llmHistory: [] };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        default:
+          return {};
+      }
+    });
+    const authState = new AuthState(true);
+    const agent = new SpiritAcpAgent(
+      { async sessionUpdate() {} } as unknown as AgentSideConnection,
+      { workspaceRoot: "/tmp/ws", spiritDataDir: "/tmp/data" },
+      authState,
+      daemon,
+    );
+    try {
+      await agent.newSession({ cwd: "/tmp/ws", mcpServers: [] });
+      await agent.loadSession({ sessionId: "sess-loaded", cwd: "/tmp/ws", mcpServers: [] });
+      assert.equal(providerListCalls, 0);
+
+      failCredentials = true;
+      await assert.rejects(
+        () => agent.newSession({ cwd: "/tmp/ws", mcpServers: [] }),
+        (err: { code?: number }) => err?.code === -32000,
+      );
+      assert.equal(providerListCalls, 0);
+
+      failCredentials = false;
+      await agent.unstable_logout({});
+      await assert.rejects(
+        () => agent.newSession({ cwd: "/tmp/ws", mcpServers: [] }),
+        (err: { code?: number }) => err?.code === -32000,
+      );
+      await assert.rejects(
+        () => agent.loadSession({ sessionId: "sess-loaded", cwd: "/tmp/ws", mcpServers: [] }),
+        (err: { code?: number }) => err?.code === -32000,
+      );
+      assert.equal(providerListCalls, 0);
+    } finally {
+      await agent.shutdown();
+    }
+  });
+
+  it("pipelines openExistingSession RPCs after session.create and handles attach failure without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    cleanups.push(async () => {
+      process.off("unhandledRejection", onUnhandled);
+    });
+
+    const inFlight = new Set<string>();
+    let maxConcurrent = 0;
+    let failAttach = false;
+    const detached: string[] = [];
+
+    const { manager } = createSessionHarness(async (method, params) => {
+      if (
+        method === SESSION_ATTACH ||
+        method === "host.loadCliMetadata" ||
+        method === "session.exportArchive"
+      ) {
+        inFlight.add(method);
+        maxConcurrent = Math.max(maxConcurrent, inFlight.size);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        inFlight.delete(method);
+      }
+      switch (method) {
+        case SESSION_CREATE:
+          return sessionInfo(String(params?.["sessionId"] ?? "sess-open"));
+        case SESSION_ATTACH:
+          if (failAttach) {
+            throw new Error("attach rejected");
+          }
+          return { session: sessionInfo(String(params?.["sessionId"])), snapshot: {} };
+        case "host.loadCliMetadata":
+          return workspaceSkillMetadata(params);
+        case "session.exportArchive":
+          if (failAttach) {
+            throw new Error("export failed alongside attach");
+          }
+          return { llmHistory: [] };
+        case SESSION_DETACH:
+          detached.push(String(params?.["sessionId"] ?? ""));
+          return { closed: true };
+        default:
+          return {};
+      }
+    });
+
+    const loaded = await manager.loadSession("sess-parallel", "/tmp/ws", () => {});
+    assert.equal(loaded.sessionId, "sess-parallel");
+    assert.equal(loaded.enabledSkillCatalog.length, 1);
+    assert.equal(maxConcurrent, 3);
+
+    failAttach = true;
+    await assert.rejects(
+      () => manager.loadSession("sess-attach-err", "/tmp/ws", () => {}),
+      /attach rejected/,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(detached, ["sess-attach-err"]);
+    assert.deepEqual(unhandled, []);
+    await manager.shutdown();
+  });
+
+  it("reattaches sessions with bounded concurrency, partial-failure isolation, and deterministic interaction order", async () => {
+    const total = 12;
+    let activeAttaches = 0;
+    let maxActiveAttaches = 0;
+    let reattachMode = false;
+    const deliveredApprovals: string[] = [];
+    const droppedSessions: string[] = [];
+
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      const id = String(params?.["sessionId"] ?? "");
+      switch (method) {
+        case SESSION_CREATE:
+          return sessionInfo(id || `s-${Math.random()}`);
+        case SESSION_ATTACH: {
+          if (reattachMode) {
+            activeAttaches += 1;
+            maxActiveAttaches = Math.max(maxActiveAttaches, activeAttaches);
+            // Reverse delay so later sessions settle before earlier ones.
+            const idx = Number(id.replace("sess-r-", "")) || 0;
+            await new Promise((resolve) => setTimeout(resolve, (total - idx) * 2));
+            activeAttaches -= 1;
+            if (id === "sess-r-3") {
+              throw new Error("permanent attach rejection");
+            }
+            return {
+              session: sessionInfo(id),
+              snapshot: {
+                currentPendingApproval: {
+                  requestId: `req-${id}`,
+                  toolName: "shell",
+                  summary: "run",
+                  arguments: {},
+                },
+              },
+            };
+          }
+          return { session: sessionInfo(id), snapshot: {} };
+        }
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
+
+    const { daemon, disconnect, reconnect } = createSessionHarness(rpcCall);
+    const manager = new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
+      daemon,
+      {
+        onSessionDropped: (sid) => droppedSessions.push(sid),
+      },
+    );
+
+    const createdIds: string[] = [];
+    for (let i = 0; i < total; i += 1) {
+      const loaded = await manager.loadSession(`sess-r-${i}`, "/tmp/ws", (_sid, event) => {
+        if (event.kind === "approval-requested" && event.approval.requestId) {
+          deliveredApprovals.push(event.approval.requestId);
+        }
+      });
+      createdIds.push(loaded.sessionId);
+    }
+
+    reattachMode = true;
+    disconnect(new Error("socket dropped"));
+    await reconnect();
+
+    assert.ok(maxActiveAttaches > 1, `expected parallel reattach, got max=${maxActiveAttaches}`);
+    assert.ok(
+      maxActiveAttaches <= 8,
+      `expected bounded concurrency <= 8, got ${maxActiveAttaches}`,
+    );
+    assert.deepEqual(droppedSessions, ["sess-r-3"]);
+    assert.equal(manager.getSession("sess-r-3"), undefined);
+    const expectedOrder = createdIds.filter((id) => id !== "sess-r-3").map((id) => `req-${id}`);
+    assert.deepEqual(deliveredApprovals, expectedOrder);
+
+    await manager.shutdown();
+  });
 });

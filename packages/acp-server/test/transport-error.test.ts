@@ -6,11 +6,15 @@ import { ServerRpcError } from "@spiritagent/server/client";
 
 import { mapSessionSetupError } from "../src/transport/map-setup-error.js";
 
-test("mapSessionSetupError maps missing credentials to authRequired", () => {
+test("mapSessionSetupError maps missing credentials and invalid configuration to authRequired", () => {
   const err = mapSessionSetupError(
     new Error('No API key found for model "synth-alpha". Run --setup again.'),
   );
   assert.equal(err.code, -32000);
+  const invalidConfigErr = mapSessionSetupError(
+    new Error("Invalid configuration: Expected schemaVersion 1."),
+  );
+  assert.equal(invalidConfigErr.code, -32000);
 });
 
 test("mapSessionSetupError maps ServerRpcError ProviderInstanceUnavailableError to authRequired with structured data", () => {

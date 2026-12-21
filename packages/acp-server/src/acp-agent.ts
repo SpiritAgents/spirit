@@ -7,7 +7,7 @@ import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/ag
 import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
 import { TERMINAL_AUTH_METHOD_ID } from "./auth/constants.js";
-import { canCreateSessionAsync, hasResolvableCredentialsAsync } from "./auth/session-auth.js";
+import { hasResolvableCredentialsAsync } from "./auth/session-auth.js";
 import { AcpDaemonConnection } from "./daemon-client.js";
 import {
   mapRuntimeEventToUpdate,
@@ -28,7 +28,6 @@ import type { AcpServerConfig } from "./types.js";
 
 export class SpiritAcpAgent implements acp.Agent {
   private readonly connection: acp.AgentSideConnection;
-  private readonly config: AcpServerConfig;
   private readonly daemon: AcpDaemonConnection;
   private readonly ownsDaemon: boolean;
   private readonly sessionManager: SessionManager;
@@ -45,7 +44,6 @@ export class SpiritAcpAgent implements acp.Agent {
     daemon?: AcpDaemonConnection,
   ) {
     this.connection = connection;
-    this.config = config;
     this.authState = authState;
     this.ownsDaemon = daemon === undefined;
     this.daemon =
@@ -54,7 +52,12 @@ export class SpiritAcpAgent implements acp.Agent {
         dataDir: config.spiritDataDir,
         workspaceRoot: config.workspaceRoot,
       });
-    this.sessionManager = new SessionManager(config, this.daemon);
+    this.sessionManager = new SessionManager(config, this.daemon, {
+      onSessionDropped: (sessionId) => {
+        this.mapperStates.delete(sessionId);
+        this.promptGenerations.delete(sessionId);
+      },
+    });
   }
 
   async initialize(_params: schema.InitializeRequest): Promise<schema.InitializeResponse> {
@@ -85,7 +88,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async newSession(params: schema.NewSessionRequest): Promise<schema.NewSessionResponse> {
-    if (!(await canCreateSessionAsync(this.config, this.authState, this.daemon))) {
+    if (!this.authState.isAuthenticated()) {
       throw RequestError.authRequired(
         undefined,
         "Authentication required before creating a session",
@@ -141,7 +144,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async loadSession(params: schema.LoadSessionRequest): Promise<schema.LoadSessionResponse> {
-    if (!(await canCreateSessionAsync(this.config, this.authState, this.daemon))) {
+    if (!this.authState.isAuthenticated()) {
       throw RequestError.authRequired();
     }
     this.loadingSessions.add(params.sessionId);
