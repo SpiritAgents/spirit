@@ -3,6 +3,7 @@ import { Square } from "@spiritagent/icons/square";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -22,6 +23,8 @@ import {
   ComposerLocalFileStrip,
   type ComposerLocalFileAttachmentView,
 } from "./composer-local-file-strip.js";
+import { ComposerSuggestionMenu } from "./composer-suggestion-menu.js";
+import type { ComposerSuggestionMenuState } from "./suggestion-navigation.js";
 import { ComposerAddContextMenu } from "./composer-add-context-menu.js";
 import {
   ComposerRichInput,
@@ -83,6 +86,7 @@ function isComposerChromeInteractiveTarget(target: EventTarget | null): boolean 
 export type ComposerMorphPhase = "expanded" | "collapsing" | "collapsed" | "expanding";
 
 export type ComposerSurfaceProps = {
+  suggestionMenu?: ComposerSuggestionMenuState;
   segments: readonly RichSegment[];
   onSegmentsChange(segments: RichSegment[]): void;
   localFileAttachments: readonly ComposerLocalFileAttachmentView[];
@@ -160,6 +164,7 @@ export type ComposerSurfaceProps = {
 };
 
 export function ComposerSurface({
+  suggestionMenu,
   segments,
   onSegmentsChange,
   localFileAttachments,
@@ -211,6 +216,7 @@ export function ComposerSurface({
   contentInert = false,
 }: ComposerSurfaceProps) {
   const labels = useComposerLabels();
+  const menuId = useId();
   const [dragOver, setDragOver] = useState(false);
   useEffect(() => {
     if (!dragOver) {
@@ -598,6 +604,8 @@ export function ComposerSurface({
   const richInputElement = (
     <ComposerRichInput
       ref={richInputRef}
+      suggestionListId={suggestionMenu ? menuId : undefined}
+      suggestionMenu={suggestionMenu}
       segments={segments}
       onSegmentsChange={onSegmentsChange}
       elementAttachments={browserElementAttachments}
@@ -652,7 +660,8 @@ export function ComposerSurface({
       ? { width: `${morphExpandedWidthPx}px` }
       : undefined;
 
-  return (
+  const shape = isSingleLinePill ? "rounded-[20px]" : "rounded-2xl";
+  const surface = (
     <div
       ref={setSurfaceRef}
       data-spirit-surface="composer-surface"
@@ -660,7 +669,7 @@ export function ComposerSurface({
       data-morph-phase={morphPhase}
       className={cn(
         "relative w-full overflow-hidden focus-within:ring-0",
-        isSingleLinePill ? "rounded-[20px]" : "rounded-2xl",
+        shape,
         DESKTOP_COMPOSER_SURFACE_EDGE,
         DESKTOP_ELEVATION_SHADOW_SM,
         dragOver && "border-ring/40 dark:border-white/12",
@@ -792,6 +801,26 @@ export function ComposerSurface({
           </>
         )}
       </div>
+    </div>
+  );
+
+  return (
+    <div className="relative w-full min-w-0">
+      {surface}
+      {suggestionMenu && (
+        <ComposerSuggestionMenu
+          key={`${suggestionMenu.onBack ? "nested" : "root"}:${suggestionMenu.query}`}
+          id={menuId}
+          rootRef={surfaceRef}
+          menu={suggestionMenu}
+          className={cn(
+            shape,
+            DESKTOP_COMPOSER_SURFACE_EDGE,
+            DESKTOP_ELEVATION_SHADOW_SM,
+            desktopFloatingComposerSurfaceBackdropClass(useTranslucency),
+          )}
+        />
+      )}
     </div>
   );
 }

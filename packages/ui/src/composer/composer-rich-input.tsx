@@ -29,6 +29,10 @@ import { ComposerCommandsPlugin } from "./lexical/plugins/composer-commands-plug
 import { ComposerNoInlineFormatPlugin } from "./lexical/plugins/composer-no-inline-format-plugin.js";
 import { ComposerOnChangePlugin } from "./lexical/plugins/composer-on-change-plugin.js";
 import { ComposerSegmentsHydratePlugin } from "./lexical/plugins/composer-segments-hydrate-plugin.js";
+import {
+  handleSuggestionKeyDown,
+  type ComposerSuggestionMenuState,
+} from "./suggestion-navigation.js";
 import { useComposerKeyDownCommand } from "./use-composer-keydown-command.js";
 import {
   useComposerRichInputHandle,
@@ -56,6 +60,8 @@ type Props = {
   onSegmentsChange(segments: RichSegment[]): void;
   elementAttachments?: readonly BrowserElementAttachment[];
   placeholder?: string;
+  suggestionListId?: string;
+  suggestionMenu?: ComposerSuggestionMenuState;
   readOnly?: boolean;
   className?: string;
   onElementAttachmentsChange(attachments: BrowserElementAttachment[]): void;
@@ -86,6 +92,8 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       onSegmentsChange,
       elementAttachments,
       placeholder,
+      suggestionListId,
+      suggestionMenu,
       readOnly,
       className,
       onElementAttachmentsChange,
@@ -226,9 +234,22 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
             <ContentEditable
               ref={contentEditableRef}
               aria-multiline="true"
+              aria-autocomplete="list"
+              aria-controls={suggestionListId}
+              aria-activedescendant={
+                suggestionListId && suggestionMenu && suggestionMenu.selectedIndex >= 0
+                  ? `${suggestionListId}-${suggestionMenu.selectedIndex}`
+                  : undefined
+              }
               aria-label={placeholder}
               onCompositionStart={handleCompositionStart}
               onCompositionEnd={handleCompositionEnd}
+              onKeyDownCapture={(event) => {
+                // Lexical's native Escape handler blurs the editor before React's bubble phase.
+                if (!suggestionMenu || event.defaultPrevented) return;
+                handleSuggestionKeyDown(event, suggestionMenu);
+                if (event.defaultPrevented) event.stopPropagation();
+              }}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               className={cn(
