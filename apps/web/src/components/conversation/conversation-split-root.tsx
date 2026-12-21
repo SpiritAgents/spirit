@@ -1,6 +1,10 @@
 import {
+  createContext,
   useCallback,
+  useContext,
+  useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -68,6 +72,20 @@ type ConversationSplitRootProps = {
 const MIN_RATIO = clampSplitRatio(0);
 const MAX_RATIO = clampSplitRatio(1);
 
+type SplitDomRegistry = Map<string, (ratio: number) => void>;
+const SplitDomRegistryContext = createContext<SplitDomRegistry | null>(null);
+
+let pendingShellDividerSyncRafId: number | null = null;
+function scheduleSyncAllConversationSplitShellDividers(): void {
+  if (pendingShellDividerSyncRafId !== null) {
+    return;
+  }
+  pendingShellDividerSyncRafId = window.requestAnimationFrame(() => {
+    pendingShellDividerSyncRafId = null;
+    syncAllConversationSplitShellDividers();
+  });
+}
+
 function splitIdsForJunction(junction: SplitJunctionSpec): string[] {
   return [...new Set([...junction.xSplitIds, ...junction.ySplitIds])];
 }
@@ -95,7 +113,14 @@ function SplitDivider({
   const [isResizing, setIsResizing] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const dragRef = useRef<{ start: number; startRatio: number } | null>(null);
+  const dragRef = useRef<{
+    start: number;
+    startRatio: number;
+    latestRatio: number;
+    moved: boolean;
+    pointerId: number;
+  } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const isRtl = useIsRtl();
   const dragCursor = useDragResizeCursor();
   const grow = direction === "horizontal" ? (isRtl ? "left" : "right") : "down";
@@ -110,35 +135,50 @@ function SplitDivider({
     layoutKey: ratio,
   });
 
+  const cancelPendingDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingDragRaf();
+      if (dragRef.current !== null) {
+        dragRef.current = null;
+        dragCursor.end();
+      }
+    };
+  }, [cancelPendingDragRaf, dragCursor]);
+
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       event.preventDefault();
+      cancelPendingDragRaf();
       const container = containerRef.current?.parentElement;
       if (!container) {
         return;
       }
-      const rect = container.getBoundingClientRect();
-      const startRatio =
-        direction === "horizontal"
-          ? (isRtl ? rect.right - event.clientX : event.clientX - rect.left) /
-            Math.max(rect.width, 1)
-          : (event.clientY - rect.top) / Math.max(rect.height, 1);
       dragRef.current = {
         start: direction === "horizontal" ? event.clientX : event.clientY,
-        startRatio,
+        startRatio: ratio,
+        latestRatio: ratio,
+        moved: false,
+        pointerId: event.pointerId,
       };
       setIsResizing(true);
-      dragCursor.start(resizeCursor(clampSplitRatio(startRatio), MIN_RATIO, MAX_RATIO, grow));
+      dragCursor.start(resizeCursor(clampSplitRatio(ratio), MIN_RATIO, MAX_RATIO, grow));
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [direction, dragCursor, grow, isRtl],
+    [cancelPendingDragRaf, direction, dragCursor, grow, ratio],
   );
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       const container = containerRef.current?.parentElement;
-      if (!drag || !container) {
+      if (!drag || !container || event.pointerId !== drag.pointerId) {
         return;
       }
       const rect = container.getBoundingClientRect();
@@ -148,31 +188,62 @@ function SplitDivider({
             Math.max(rect.width, 1)
           : (event.clientY - rect.top) / Math.max(rect.height, 1);
       const clamped = clampSplitRatio(nextRatio);
+      drag.moved = true;
+      drag.latestRatio = clamped;
       dragCursor.update(resizeCursor(clamped, MIN_RATIO, MAX_RATIO, grow));
-      onRatioPreview(clamped);
-      requestAnimationFrame(() => {
-        syncAllConversationSplitShellDividers();
-      });
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const activeDrag = dragRef.current;
+          if (!activeDrag) {
+            return;
+          }
+          onRatioPreview(activeDrag.latestRatio);
+          separatorRef.current?.setAttribute(
+            "aria-valuenow",
+            String(Math.round(activeDrag.latestRatio * 100)),
+          );
+          syncAllConversationSplitShellDividers();
+        });
+      }
     },
     [direction, dragCursor, grow, isRtl, onRatioPreview],
   );
 
   const endResize = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) {
+        return;
+      }
+      cancelPendingDragRaf();
       dragRef.current = null;
       dragCursor.end();
       setIsResizing(false);
-      onRatioCommit();
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      } catch {
-        // already released
+      if (event.type === "pointercancel" || event.type === "lostpointercapture") {
+        if (drag.moved) {
+          onRatioPreview(drag.startRatio);
+          separatorRef.current?.setAttribute(
+            "aria-valuenow",
+            String(Math.round(drag.startRatio * 100)),
+          );
+        }
+      } else if (drag.moved) {
+        onRatioPreview(drag.latestRatio);
+        onRatioCommit();
       }
-      requestAnimationFrame(() => {
-        syncAllConversationSplitShellDividers();
-      });
+      if (event.type !== "lostpointercapture") {
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        } catch {
+          // already released
+        }
+      }
+      if (drag.moved) {
+        scheduleSyncAllConversationSplitShellDividers();
+      }
     },
-    [dragCursor, onRatioCommit],
+    [cancelPendingDragRaf, dragCursor, onRatioCommit, onRatioPreview],
   );
 
   const applyDiscreteRatio = useCallback(
@@ -180,9 +251,7 @@ function SplitDivider({
       const clamped = clampSplitRatio(nextRatio);
       onRatioPreview(clamped);
       onRatioCommit();
-      requestAnimationFrame(() => {
-        syncAllConversationSplitShellDividers();
-      });
+      scheduleSyncAllConversationSplitShellDividers();
     },
     [onRatioCommit, onRatioPreview],
   );
@@ -247,6 +316,7 @@ function SplitDivider({
         onPointerMove={onPointerMove}
         onPointerUp={endResize}
         onPointerCancel={endResize}
+        onLostPointerCapture={endResize}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         onKeyDown={onKeyDown}
@@ -258,34 +328,72 @@ function SplitDivider({
 
 function SplitJunctionHandle({
   junction,
-  onResize,
+  onPreview,
+  onCommit,
   onKeyboardResize,
   onHighlight,
-  onDragEnd,
 }: {
   junction: SplitJunctionSpec;
-  onResize: (junction: SplitJunctionSpec, clientX: number, clientY: number) => void;
+  onPreview: (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => void;
+  onCommit: (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => void;
   onKeyboardResize: (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => void;
   onHighlight: (splitIds: Iterable<string> | null) => void;
-  onDragEnd: () => void;
 }) {
   const { t } = useTranslation();
   const isRtl = useIsRtl();
-  const draggingRef = useRef(false);
+  const handleRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    junction: SplitJunctionSpec;
+    startXRatio: number;
+    startYRatio: number;
+    xRatio: number;
+    yRatio: number;
+  } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const dragCursor = useDragResizeCursor();
-  const cursorAt = useCallback(
+
+  const applyHandleDomPosition = useCallback((xRatio: number, yRatio: number) => {
+    const el = handleRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.insetInlineStart = `calc(${xRatio * 100}% - 4px)`;
+    el.style.top = `calc(${yRatio * 100}% - 4px)`;
+    el.setAttribute("aria-valuenow", String(Math.round(xRatio * 100)));
+    el.setAttribute("aria-valuetext", `${Math.round(xRatio * 100)}%, ${Math.round(yRatio * 100)}%`);
+  }, []);
+
+  const cancelPendingDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingDragRaf();
+      if (dragRef.current !== null) {
+        dragRef.current = null;
+        dragCursor.end();
+        onHighlight(null);
+      }
+    };
+  }, [cancelPendingDragRaf, dragCursor, onHighlight]);
+
+  const computeRatiosAt = useCallback(
     (element: HTMLDivElement, clientX: number, clientY: number) => {
       const rect = element.parentElement?.getBoundingClientRect();
-      if (!rect) return "move";
-      return junctionResizeCursor(
-        clampSplitRatio(
+      if (!rect) {
+        return null;
+      }
+      return {
+        xRatio: clampSplitRatio(
           (isRtl ? rect.right - clientX : clientX - rect.left) / Math.max(rect.width, 1),
         ),
-        clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1)),
-        MIN_RATIO,
-        MAX_RATIO,
-        isRtl ? "left" : "right",
-      );
+        yRatio: clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1)),
+      };
     },
     [isRtl],
   );
@@ -294,39 +402,106 @@ function SplitJunctionHandle({
     (event: ReactPointerEvent<HTMLDivElement>) => {
       event.preventDefault();
       event.stopPropagation();
-      draggingRef.current = true;
-      dragCursor.start(cursorAt(event.currentTarget, event.clientX, event.clientY));
+      cancelPendingDragRaf();
+      const ratios = computeRatiosAt(event.currentTarget, event.clientX, event.clientY);
+      const xRatio = ratios?.xRatio ?? junction.xRatio;
+      const yRatio = ratios?.yRatio ?? junction.yRatio;
+      dragRef.current = {
+        pointerId: event.pointerId,
+        junction,
+        startXRatio: junction.xRatio,
+        startYRatio: junction.yRatio,
+        xRatio,
+        yRatio,
+      };
+      dragCursor.start(
+        ratios
+          ? junctionResizeCursor(xRatio, yRatio, MIN_RATIO, MAX_RATIO, isRtl ? "left" : "right")
+          : "move",
+      );
       onHighlight(splitIdsForJunction(junction));
       event.currentTarget.setPointerCapture(event.pointerId);
-      onResize(junction, event.clientX, event.clientY);
+      onPreview(junction, xRatio, yRatio);
+      applyHandleDomPosition(xRatio, yRatio);
+      scheduleSyncAllConversationSplitShellDividers();
     },
-    [cursorAt, dragCursor, junction, onHighlight, onResize],
+    [
+      applyHandleDomPosition,
+      cancelPendingDragRaf,
+      computeRatiosAt,
+      dragCursor,
+      isRtl,
+      junction,
+      onHighlight,
+      onPreview,
+    ],
   );
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!draggingRef.current) {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) {
         return;
       }
-      dragCursor.update(cursorAt(event.currentTarget, event.clientX, event.clientY));
-      onResize(junction, event.clientX, event.clientY);
+      const ratios = computeRatiosAt(event.currentTarget, event.clientX, event.clientY);
+      if (!ratios) {
+        return;
+      }
+      drag.xRatio = ratios.xRatio;
+      drag.yRatio = ratios.yRatio;
+      dragCursor.update(
+        junctionResizeCursor(
+          ratios.xRatio,
+          ratios.yRatio,
+          MIN_RATIO,
+          MAX_RATIO,
+          isRtl ? "left" : "right",
+        ),
+      );
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const active = dragRef.current;
+          if (!active) {
+            return;
+          }
+          onPreview(active.junction, active.xRatio, active.yRatio);
+          applyHandleDomPosition(active.xRatio, active.yRatio);
+          syncAllConversationSplitShellDividers();
+        });
+      }
     },
-    [cursorAt, dragCursor, junction, onResize],
+    [applyHandleDomPosition, computeRatiosAt, dragCursor, isRtl, onPreview],
   );
 
   const endDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      draggingRef.current = false;
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) {
+        return;
+      }
+      cancelPendingDragRaf();
+      dragRef.current = null;
       dragCursor.end();
       onHighlight(null);
-      onDragEnd();
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      } catch {
-        // already released
+      if (event.type === "pointercancel" || event.type === "lostpointercapture") {
+        onPreview(drag.junction, drag.startXRatio, drag.startYRatio);
+        applyHandleDomPosition(drag.startXRatio, drag.startYRatio);
+      } else {
+        onPreview(drag.junction, drag.xRatio, drag.yRatio);
+        applyHandleDomPosition(drag.xRatio, drag.yRatio);
+        onCommit(drag.junction, drag.xRatio, drag.yRatio);
       }
+      if (event.type !== "lostpointercapture") {
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        } catch {
+          // already released
+        }
+      }
+      scheduleSyncAllConversationSplitShellDividers();
     },
-    [dragCursor, onDragEnd, onHighlight],
+    [applyHandleDomPosition, cancelPendingDragRaf, dragCursor, onCommit, onHighlight, onPreview],
   );
 
   const onKeyDown = useCallback(
@@ -381,6 +556,7 @@ function SplitJunctionHandle({
 
   return (
     <div
+      ref={handleRef}
       role="separator"
       tabIndex={0}
       aria-label={t("app.resizeSplitIntersection")}
@@ -409,15 +585,16 @@ function SplitJunctionHandle({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onPointerEnter={() => onHighlight(splitIdsForJunction(junction))}
       onPointerLeave={(event) => {
-        if (!draggingRef.current && !event.currentTarget.matches(":focus")) {
+        if (!dragRef.current && !event.currentTarget.matches(":focus")) {
           onHighlight(null);
         }
       }}
       onFocus={() => onHighlight(splitIdsForJunction(junction))}
       onBlur={() => {
-        if (!draggingRef.current) {
+        if (!dragRef.current) {
           onHighlight(null);
         }
       }}
@@ -504,7 +681,7 @@ function SplitLayoutSplitRenderer({
   renderPane: ConversationSplitRootProps["renderPane"];
 }) {
   const split = useConversationSplit();
-  const isRtl = useIsRtl();
+  const splitDomRegistry = useContext(SplitDomRegistryContext);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const firstPaneRef = useRef<HTMLDivElement | null>(null);
   const secondPaneRef = useRef<HTMLDivElement | null>(null);
@@ -523,6 +700,18 @@ function SplitLayoutSplitRenderer({
     }
   }, []);
 
+  useLayoutEffect(() => {
+    if (!splitDomRegistry) {
+      return undefined;
+    }
+    splitDomRegistry.set(node.splitId, applyFlexRatio);
+    return () => {
+      if (splitDomRegistry.get(node.splitId) === applyFlexRatio) {
+        splitDomRegistry.delete(node.splitId);
+      }
+    };
+  }, [applyFlexRatio, node.splitId, splitDomRegistry]);
+
   const commitFlexRatio = useCallback(() => {
     const ratio = pendingRatioRef.current;
     split.updateRatio(node.splitId, ratio, { persist: false });
@@ -534,33 +723,24 @@ function SplitLayoutSplitRenderer({
     applyFlexRatio(node.ratio);
   }, [applyFlexRatio, node.ratio]);
 
-  const handleJunctionResize = useCallback(
-    (junction: SplitJunctionSpec, clientX: number, clientY: number) => {
-      const container = splitContainerRef.current;
-      if (!container) {
+  const handleJunctionPreview = useCallback(
+    (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => {
+      if (!splitDomRegistry) {
         return;
       }
-      const rect = container.getBoundingClientRect();
-      const xRatio = clampSplitRatio(
-        (isRtl ? rect.right - clientX : clientX - rect.left) / Math.max(rect.width, 1),
-      );
-      const yRatio = clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1));
-      const updates: { splitId: string; ratio: number }[] = [];
+      const clampedX = clampSplitRatio(xRatio);
+      const clampedY = clampSplitRatio(yRatio);
       for (const splitId of junction.xSplitIds) {
-        updates.push({ splitId, ratio: xRatio });
+        splitDomRegistry.get(splitId)?.(clampedX);
       }
       for (const splitId of junction.ySplitIds) {
-        updates.push({ splitId, ratio: yRatio });
+        splitDomRegistry.get(splitId)?.(clampedY);
       }
-      split.updateRatios(updates, { persist: false });
-      requestAnimationFrame(() => {
-        syncAllConversationSplitShellDividers();
-      });
     },
-    [isRtl, split],
+    [splitDomRegistry],
   );
 
-  const handleJunctionKeyboardResize = useCallback(
+  const handleJunctionCommit = useCallback(
     (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => {
       const clampedX = clampSplitRatio(xRatio);
       const clampedY = clampSplitRatio(yRatio);
@@ -573,9 +753,7 @@ function SplitLayoutSplitRenderer({
       }
       split.updateRatios(updates, { persist: false });
       split.persistLayoutBinding();
-      requestAnimationFrame(() => {
-        syncAllConversationSplitShellDividers();
-      });
+      scheduleSyncAllConversationSplitShellDividers();
     },
     [split],
   );
@@ -583,7 +761,7 @@ function SplitLayoutSplitRenderer({
   const isHorizontal = node.direction === "horizontal";
   const firstFlex = node.ratio;
   const secondFlex = 1 - node.ratio;
-  const junctions = collectSplitJunctions(node);
+  const junctions = useMemo(() => collectSplitJunctions(node), [node]);
 
   return (
     <div
@@ -630,10 +808,10 @@ function SplitLayoutSplitRenderer({
         <SplitJunctionHandle
           key={junction.id}
           junction={junction}
-          onResize={handleJunctionResize}
-          onKeyboardResize={handleJunctionKeyboardResize}
+          onPreview={handleJunctionPreview}
+          onCommit={handleJunctionCommit}
+          onKeyboardResize={handleJunctionCommit}
           onHighlight={split.setSplitResizeHighlight}
-          onDragEnd={() => split.persistLayoutBinding()}
         />
       ))}
     </div>
@@ -642,23 +820,26 @@ function SplitLayoutSplitRenderer({
 
 export function ConversationSplitRoot({ useTranslucency, renderPane }: ConversationSplitRootProps) {
   const { layout } = useConversationSplit();
+  const [splitDomRegistry] = useState<SplitDomRegistry>(() => new Map());
 
   if (!layout) {
     return null;
   }
 
   return (
-    <div
-      data-conversation-split-shell
-      data-spirit-surface="conversation-split-root"
-      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
-    >
-      <ConversationPaneDropIndicator />
-      <SplitLayoutRenderer
-        node={layout}
-        useTranslucency={useTranslucency}
-        renderPane={renderPane}
-      />
-    </div>
+    <SplitDomRegistryContext.Provider value={splitDomRegistry}>
+      <div
+        data-conversation-split-shell
+        data-spirit-surface="conversation-split-root"
+        className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
+        <ConversationPaneDropIndicator />
+        <SplitLayoutRenderer
+          node={layout}
+          useTranslucency={useTranslucency}
+          renderPane={renderPane}
+        />
+      </div>
+    </SplitDomRegistryContext.Provider>
   );
 }
