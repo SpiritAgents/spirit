@@ -267,7 +267,7 @@ jobs:
             platform: mac
             arch: x64
             package_target: darwin-x64
-          - os: macos-14
+          - os: macos-15
             platform: mac
             arch: arm64
             package_target: darwin-arm64
@@ -291,6 +291,13 @@ jobs:
 
       - name: Build Desktop
         run: pnpm run build:desktop
+
+      - name: Select Xcode 26 for Icon Composer
+        if: matrix.platform == 'mac'
+        run: |
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)"
+          test -n "$xcode"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Generate brand assets
         working-directory: apps/desktop

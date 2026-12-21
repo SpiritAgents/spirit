@@ -36,15 +36,12 @@ export function renderOAuthClientMetadata(product) {
 }
 
 async function renderLogoPng() {
-  const [{ createOpticalLogoSvg }, { default: sharp }] = await Promise.all([
-    import("@spiritagent/brand/src/optical-logo.js"),
-    import("sharp"),
-  ]);
+  const { default: sharp } = await import("sharp");
   const source = readFileSync(
     new URL("../../../packages/brand/assets/logo-dark.svg", import.meta.url),
     "utf8",
   );
-  return sharp(Buffer.from(createOpticalLogoSvg(source, LOGO_SIZE))).png().toBuffer();
+  return sharp(Buffer.from(source)).resize(LOGO_SIZE).png().toBuffer();
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

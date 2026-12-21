@@ -1,6 +1,6 @@
 /**
  * Brand a copy of the stock Electron.app for unpackaged macOS development.
- * Dock / Cmd-Tab read the bundle name and ICNS; do not use app.dock.setIcon
+ * Dock / Cmd-Tab read the bundle name and icon catalog; do not use app.dock.setIcon
  * (that paints the square canvas and skips the system squircle).
  *
  * The stock app under node_modules is read-only. Product name matches
@@ -59,14 +59,22 @@ export function hashTree(dir) {
   return JSON.stringify(files);
 }
 
-export function computeStamp({ electronVersion, icnsHash, productName, bundleId, urlProtocol }) {
-  return { electronVersion, icnsHash, productName, bundleId, urlProtocol };
+export function computeStamp({
+  electronVersion,
+  icnsHash,
+  catalogHash,
+  productName,
+  bundleId,
+  urlProtocol,
+}) {
+  return { electronVersion, icnsHash, catalogHash, productName, bundleId, urlProtocol };
 }
 
 function stampsEqual(a, b) {
   return (
     a?.electronVersion === b.electronVersion &&
     a?.icnsHash === b.icnsHash &&
+    a?.catalogHash === b.catalogHash &&
     a?.productName === b.productName &&
     a?.bundleId === b.bundleId &&
     a?.urlProtocol === b.urlProtocol
@@ -136,6 +144,7 @@ export function copyAppBundle(srcApp, destApp) {
 export function applyBrandToCopiedApp({
   appDir,
   icnsSrc,
+  catalogSrc,
   productName,
   bundleId,
   urlProtocol = product.urlProtocol,
@@ -144,6 +153,7 @@ export function applyBrandToCopiedApp({
   const icnsDest = path.join(appDir, "Contents", "Resources", STOCK_ICON_FILE);
   fs.mkdirSync(path.dirname(icnsDest), { recursive: true });
   fs.copyFileSync(icnsSrc, icnsDest);
+  fs.copyFileSync(catalogSrc, path.join(appDir, "Contents", "Resources", "Assets.car"));
 
   const plistPath = path.join(appDir, "Contents", "Info.plist");
   const xml =
@@ -155,6 +165,8 @@ export function applyBrandToCopiedApp({
     throw new Error(`Info.plist must contain a dictionary: ${plistPath}`);
   }
   Object.assign(metadata, {
+    CFBundleIconName: "Spirit",
+    CFBundleIconFile: STOCK_ICON_FILE,
     CFBundleName: productName,
     CFBundleDisplayName: productName,
     CFBundleIdentifier: bundleId,
@@ -171,7 +183,6 @@ export function ensureDevElectronBundle({
   desktopRoot,
   electronExec,
   electronVersion,
-  icnsPath,
   platform = process.platform,
   adHocSign = platform === "darwin",
   log = () => {},
@@ -182,8 +193,10 @@ export function ensureDevElectronBundle({
   if (typeof electronExec !== "string") {
     throw new Error("require('electron') did not return an executable path");
   }
-  if (!fs.existsSync(icnsPath)) {
-    throw new Error("missing build/icon.icns; run gen-brand-assets.mjs on macOS first");
+  const icnsPath = path.join(desktopRoot, "build", "Spirit.icns");
+  const catalogPath = path.join(desktopRoot, "build", "Assets.car");
+  if (!fs.existsSync(icnsPath) || !fs.existsSync(catalogPath)) {
+    throw new Error("Missing Apple icon assets. Run gen-brand-assets.mjs with Xcode 26 or later.");
   }
 
   const srcApp = resolveStockElectronApp(electronExec);
@@ -193,6 +206,7 @@ export function ensureDevElectronBundle({
   const stamp = computeStamp({
     electronVersion,
     icnsHash: hashFile(icnsPath),
+    catalogHash: hashFile(catalogPath),
     productName: DEV_PRODUCT_NAME,
     bundleId: DEV_BUNDLE_ID,
     urlProtocol: product.urlProtocol,
@@ -210,6 +224,7 @@ export function ensureDevElectronBundle({
   applyBrandToCopiedApp({
     appDir: destApp,
     icnsSrc: icnsPath,
+    catalogSrc: catalogPath,
     productName: DEV_PRODUCT_NAME,
     bundleId: DEV_BUNDLE_ID,
     adHocSign,

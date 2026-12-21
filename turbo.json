@@ -26,8 +26,6 @@
         "$TURBO_ROOT$/packages/i18n/src/locales/*.json",
         "!NOTICE.md",
         "!public/notice.md",
-        "!public/favicon.svg",
-        "!public/favicon-dark.svg",
         "!public/install",
         "!public/install.ps1",
         "!public/oauth/**",

@@ -25,14 +25,14 @@ const TOOL_IMAGE_MAX_ROWS: u16 = 12;
 const TOOL_IMAGE_MEDIUM_ROWS: u16 = 8;
 const TOOL_IMAGE_MIN_ROWS: u16 = 6;
 
-// Rasterized from packages/brand/assets/glyph-{black,white}.svg (142x157) into 2x4 Braille dots.
+// The outline mark at 18 × 20 dots, grouped into 2 × 4 Braille cells.
 #[rustfmt::skip]
 pub(in crate::ui) const EMPTY_STATE_GLYPH_LINES: &[&str] = &[
-    "⣷⣦⣤⣀",
-    "⢸⣿⣿⣿⣿⣶⣤⣄⡀",
-    "⢸⣿⣿⡿⠛⠛⠛⠉⠉⠁",
-    "⠈⣿⡿⠁",
-    " ⡟",
+    "⡟⠲⢤⣀",
+    "⢳  ⠈⠙⠲⢤⣀",
+    "⢸  ⡠⠴⠒⠒⠚⠋",
+    "⠸⡄⡼⠁",
+    " ⡿⠁",
 ];
 
 pub(in crate::ui) fn empty_state_glyph_size() -> (u16, u16) {

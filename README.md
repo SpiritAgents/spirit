@@ -1,9 +1,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="packages/brand/assets/logo-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="packages/brand/assets/logo-light.svg" />
-  <img alt="Spirit Logo" src="packages/brand/assets/logo-dark.svg" width="120" />
+  <source media="(prefers-color-scheme: dark)" srcset="packages/brand/assets/mark-white.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="packages/brand/assets/mark-black.svg" />
+  <img alt="Spirit Mark" src="packages/brand/assets/mark-black.svg" width="80" />
 </picture>
 
 # Spirit

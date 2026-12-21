@@ -909,62 +909,36 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     background: color-mix(in srgb, var(--foreground) 28%, transparent);
   }
 
-  .spirit-glass-logo {
-    --spirit-fill-strong: rgba(31, 31, 31, 0.06);
-    --spirit-fill-mid: rgba(31, 31, 31, 0.025);
-    --spirit-fill-tail: rgba(31, 31, 31, 0.01);
-    --spirit-inner-strong: rgba(255, 255, 255, 0.28);
-    --spirit-inner-tail: rgba(31, 31, 31, 0.018);
-    --spirit-fresnel-a: rgba(31, 31, 31, 0.12);
-    --spirit-fresnel-b: rgba(31, 31, 31, 0.055);
-    --spirit-fresnel-c: rgba(31, 31, 31, 0.045);
-    --spirit-fresnel-d: rgba(31, 31, 31, 0.1);
-    --spirit-stroke-main: rgba(31, 31, 31, 0.34);
-    --spirit-stroke-soft: rgba(31, 31, 31, 0.1);
-  }
-
-  html.dark .spirit-glass-logo {
-    --spirit-fill-strong: rgba(255, 255, 255, 0.16);
-    --spirit-fill-mid: rgba(255, 255, 255, 0.04);
-    --spirit-fill-tail: rgba(220, 230, 255, 0.02);
-    --spirit-inner-strong: rgba(255, 255, 255, 0.06);
-    --spirit-inner-tail: rgba(200, 220, 255, 0.03);
-    --spirit-fresnel-a: rgba(190, 215, 255, 0.35);
-    --spirit-fresnel-b: rgba(255, 200, 200, 0.1);
-    --spirit-fresnel-c: rgba(200, 255, 215, 0.1);
-    --spirit-fresnel-d: rgba(215, 200, 255, 0.25);
-    --spirit-stroke-main: rgba(255, 255, 255, 0.65);
-    --spirit-stroke-soft: rgba(255, 255, 255, 0.2);
-  }
-
-  /* Skeleton style: wide soft gradient + translating background, avoiding the retro feel of a narrow "chrome highlight" strip */
-  @keyframes spirit-launch-shimmer-bg {
-    0% {
-      background-position: 125% 50%;
+  @keyframes spirit-logo-sweep {
+    from {
+      transform: translateX(-58%);
     }
-    100% {
-      background-position: -125% 50%;
+    72%,
+    to {
+      transform: translateX(64%);
     }
   }
 
-  .spirit-launch-shimmer-sweep {
+  html.dark .spirit-logo-highlight {
+    filter: drop-shadow(0 0 3px rgb(255 255 255 / 80%));
+  }
+
+  .spirit-logo-sweep {
     position: absolute;
     inset: 0;
     background: linear-gradient(
-      118deg,
-      transparent 0%,
-      transparent 28%,
-      color-mix(in oklab, var(--foreground) 4%, transparent) 42%,
-      color-mix(in oklab, var(--foreground) 7%, transparent) 50%,
-      color-mix(in oklab, var(--foreground) 4%, transparent) 58%,
-      transparent 72%,
-      transparent 100%
+      110deg,
+      transparent 34%,
+      rgb(255 255 255 / 34%) 43%,
+      white 50%,
+      rgb(255 255 255 / 34%) 57%,
+      transparent 66%
     );
-    background-size: 240% 160%;
-    background-position: 125% 50%;
-    background-repeat: no-repeat;
-    animation: spirit-launch-shimmer-bg 2.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-    will-change: background-position;
+    animation: spirit-logo-sweep 1.8s cubic-bezier(0.28, 0, 0.58, 1) both;
+  }
+
+  .spirit-logo-sweep[data-repeat="true"] {
+    animation-iteration-count: infinite;
   }
 
   @keyframes spirit-thinking-text-shimmer-pos {
@@ -1174,7 +1148,7 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
       animation: none;
     }
 
-    .spirit-launch-shimmer-sweep {
+    .spirit-logo-sweep {
       animation: none;
       opacity: 0;
     }

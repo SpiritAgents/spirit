@@ -23,17 +23,16 @@ import { Badge } from "@spiritagent/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@spiritagent/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@spiritagent/ui/popover";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { useAppearance } from "@/hooks/useAppearance";
 import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import { DESKTOP_CANVAS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
-import type { AppearancePreference } from "@/lib/appearance";
 import type { DesktopDreamCollectorState, DesktopDreamOverviewItem } from "@spiritagent/api/types";
 
 type DreamGraphCardProps = {
   items: DesktopDreamOverviewItem[];
   workspaceRoot?: string;
   gitBranch?: string;
-  appearance: AppearancePreference;
   collectorState: DesktopDreamCollectorState;
   dreamEnabled: boolean;
   debugMode: boolean;
@@ -298,7 +297,7 @@ function DreamLogoNode({ data }: NodeProps<Node<DreamLogoNodeData>>) {
       <img
         src={data.iconSrc}
         alt={product.name}
-        className="h-16 w-16 object-contain"
+        className="h-16 w-16 rounded-2xl object-contain"
         draggable={false}
       />
     </div>
@@ -453,19 +452,14 @@ function dreamGraphHeightPx(count: number): number {
 
 function DreamGraphCanvas({
   items,
-  appearance,
   workspaceRoot,
   gitBranch,
-}: {
-  items: DesktopDreamOverviewItem[];
-  appearance: AppearancePreference;
-  workspaceRoot?: string;
-  gitBranch?: string;
-}) {
+}: Pick<DreamGraphCardProps, "items" | "workspaceRoot" | "gitBranch">) {
   const { t } = useTranslation();
+  const { resolvedDark } = useAppearance();
   const [selectedDreamId, setSelectedDreamId] = useState<string | null>(null);
   const [pinnedNodeIds, setPinnedNodeIds] = useState<string[]>([]);
-  const iconSrc = spiritAgentBrandIconSrc(appearance !== "light");
+  const iconSrc = spiritAgentBrandIconSrc(resolvedDark);
   const itemIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const graphNodeIds = useMemo(
     () => new Set(["context", "logo", ...items.map((item) => item.id)]),
@@ -562,7 +556,6 @@ export function DreamGraphCard({
   items,
   workspaceRoot,
   gitBranch,
-  appearance,
   collectorState,
   dreamEnabled,
   debugMode,
@@ -593,7 +586,6 @@ export function DreamGraphCard({
         <ReactFlowProvider>
           <DreamGraphCanvas
             items={graphItems}
-            appearance={appearance}
             workspaceRoot={workspaceRoot}
             gitBranch={gitBranch}
           />

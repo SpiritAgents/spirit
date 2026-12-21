@@ -1,0 +1,51 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "extended-srgb:0.99000,0.99000,0.99000,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "extended-srgb:0.02500,0.02500,0.02500,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Arrow.svg",
+          "name": "Spirit",
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:0.04500,0.04500,0.04500,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.98000,0.98000,0.98000,1.00000"
+              }
+            }
+          ],
+          "glass": true
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.385
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

@@ -36,7 +36,6 @@ try {
     desktopRoot,
     electronExec,
     electronVersion,
-    icnsPath: path.join(desktopRoot, "build", "icon.icns"),
     log: console.log,
   });
 } catch (err) {

@@ -133,7 +133,6 @@ export function SettingsView({
               />
             ) : tab === "dreams" ? (
               <DreamSettingsPanel
-                appearance={appearance}
                 settings={settings}
                 snapshot={snapshot}
                 onSavePatch={onSavePatch}

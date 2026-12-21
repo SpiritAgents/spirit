@@ -41,7 +41,12 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
 mac:
-  icon: build/icon.png
+  icon: build/Spirit.icns
+  extendInfo:
+    CFBundleIconName: Spirit
+  extraResources:
+    - from: build/Assets.car
+      to: Assets.car
   # Info.plist LSApplicationCategoryType; mapped to "效率与财务" (Productivity & Finance) in the Apps app (Tahoe+).
   # Do not rely on Electron's default developer-tools category (the new Apps app no longer has it).
   category: public.app-category.productivity
@@ -70,6 +75,7 @@ dmg:
       type: link
       path: /Applications
 linux:
+  icon: build/icon.png
   executableName: spirit-desktop
   maintainer: Yu <332389783+yureDesign@users.noreply.github.com>
   target:

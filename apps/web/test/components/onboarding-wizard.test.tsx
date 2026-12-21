@@ -5,11 +5,6 @@ import "./setup";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-vi.mock("@spiritagent/brand", () => ({
-  SpiritGlassLogo: () => <div data-testid="brand-logo" />,
-  spiritGlassLogoMaskStyle: () => ({}),
-}));
-
 vi.mock("@/components/onboarding/onboarding-connect-step", () => ({
   OnboardingConnectControls: () => <div data-testid="connect-controls" />,
 }));

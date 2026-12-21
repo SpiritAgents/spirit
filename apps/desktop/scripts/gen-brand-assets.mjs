@@ -1,26 +1,11 @@
-/**
- * Generates all packaging/runtime icons from the @spiritagent/brand SVG sources (outputs are not committed, see .gitignore):
- * - build/icon.png (512)          — macOS packaging icon + Windows window/taskbar icon; source logo-dark.svg, natively opaque canvas
- * - build/icon.ico (16/32/48/256) — Windows/Linux electron-builder; same source
- * - build/icon.icns               — macOS only; multi-resolution ICNS for the branded dev bundle; electron-builder mac still uses build/icon.png
- * - build/tray/iconTemplate.png (22) / @2x (44) — macOS Template tray icon; source glyph constant
- * - build/tray/tray-win-dark-taskbar-32.png / tray-win-light-taskbar-32.png (32) — Windows dark/light taskbar tray variants; source glyph constant
- * - build/background.png (540x408) / @2x (1080x816) — DMG window background; source dmg-background.svg (540x380)
- *
- * The DMG window height includes the Finder title bar (~28pt), so the background image needs a 28px white band at the bottom,
- * matching the dmg comment in electron-builder.yml; adjust BG_BOTTOM_PAD when the design changes.
- */
+/** Build platform icons, template tray images and the DMG background from the shared artwork. */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  SPIRIT_GLASS_LOGO_PATH,
-  SPIRIT_GLASS_LOGO_VIEWBOX,
-} from "@spiritagent/brand/src/constants.js";
-import { createOpticalLogoSvg } from "@spiritagent/brand/src/optical-logo.js";
+import { logoSvg, markSvg, SPIRIT_MARK_PATH } from "@spiritagent/brand/src/mark.js";
 import { imagesToIco } from "png-to-ico";
 import { readPNG } from "png-to-ico/lib/png.js";
 import sharp from "sharp";
@@ -32,16 +17,15 @@ const trayDir = path.join(buildDir, "tray");
 
 const brandRoot = path.join(desktopRoot, "..", "..", "packages", "brand");
 const brandAssetsDir = path.join(brandRoot, "assets");
-const appIconSvg = path.join(brandAssetsDir, "logo-dark.svg");
-const appIconSvgSource = fs.readFileSync(appIconSvg, "utf8");
+const appleIcon = path.join(brandAssetsDir, "Spirit.icon");
 const dmgBackgroundSvg = path.join(brandAssetsDir, "dmg-background.svg");
 const STAMP_FILE = path.join(buildDir, ".brand-assets-stamp.json");
 
 const BRAND_INPUT_FILES = [
-  appIconSvg,
   dmgBackgroundSvg,
-  path.join(brandRoot, "src", "constants.js"),
-  path.join(brandRoot, "src", "optical-logo.js"),
+  path.join(appleIcon, "icon.json"),
+  path.join(appleIcon, "Assets", "Arrow.svg"),
+  path.join(brandRoot, "src", "mark.js"),
   fileURLToPath(import.meta.url),
 ];
 
@@ -59,7 +43,7 @@ export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = proc
     path.join(outBuildDir, "background@2x.png"),
   ];
   if (platform === "darwin") {
-    outputs.push(path.join(outBuildDir, "icon.icns"));
+    outputs.push(path.join(outBuildDir, "Spirit.icns"), path.join(outBuildDir, "Assets.car"));
   }
   return outputs;
 }
@@ -99,42 +83,13 @@ export function isBrandAssetsUpToDate({
 }
 
 const ICO_SIZES = [16, 32, 48, 256];
-/** Apple iconset slots; keep the canvas square and opaque so Dock/Finder apply the system squircle. */
-const MAC_ICONSET_SIZES = [
-  ["icon_16x16.png", 16],
-  ["icon_16x16@2x.png", 32],
-  ["icon_32x32.png", 32],
-  ["icon_32x32@2x.png", 64],
-  ["icon_128x128.png", 128],
-  ["icon_128x128@2x.png", 256],
-  ["icon_256x256.png", 256],
-  ["icon_256x256@2x.png", 512],
-  ["icon_512x512.png", 512],
-  ["icon_512x512@2x.png", 1024],
-];
 /** DMG background bottom white band: content area 380pt + 28pt = window 408pt */
 const BG_BOTTOM_PAD = 28;
 
 function renderAppIconPng(size) {
-  const opticalSvg = createOpticalLogoSvg(appIconSvgSource, size);
-  return sharp(Buffer.from(opticalSvg)).png().toBuffer();
-}
-
-/** Tray icon: scale the glyph to a 0.82 padding ratio and center it (same as the original gen-tray-icons) */
-export function buildTraySquareSvg(size, fill = "#000000") {
-  const padRatio = 0.82;
-  const scale =
-    (size * padRatio) / Math.max(SPIRIT_GLASS_LOGO_VIEWBOX.width, SPIRIT_GLASS_LOGO_VIEWBOX.height);
-  const drawnW = SPIRIT_GLASS_LOGO_VIEWBOX.width * scale;
-  const drawnH = SPIRIT_GLASS_LOGO_VIEWBOX.height * scale;
-  const offsetX = (size - drawnW) / 2;
-  const offsetY = (size - drawnH) / 2;
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <g transform="translate(${offsetX.toFixed(3)},${offsetY.toFixed(3)}) scale(${scale.toFixed(6)})">
-    <path d="${SPIRIT_GLASS_LOGO_PATH}" fill="${fill}"/>
-  </g>
-</svg>`;
+  return sharp(Buffer.from(logoSvg({ size, theme: "dark" })))
+    .png()
+    .toBuffer();
 }
 
 async function genPackagerIcons() {
@@ -151,41 +106,74 @@ async function genPackagerIcons() {
   console.log(`Wrote ${path.relative(desktopRoot, iconIcoPath)} (${ICO_SIZES.join("/")})`);
 }
 
-/**
- * Rasterize logo-dark.svg into a full Apple iconset and compile it with iconutil.
- * The PNGs stay square and opaque: baking a squircle here (or feeding the PNG to app.dock.setIcon)
- * produces the hard-cornered Dock tile that bypasses macOS's own mask.
- */
-async function genMacIcns() {
-  if (process.platform !== "darwin") {
-    return;
-  }
-  const iconsetDir = path.join(buildDir, "icon.iconset");
-  fs.rmSync(iconsetDir, { recursive: true, force: true });
-  fs.mkdirSync(iconsetDir, { recursive: true });
+// Both bundles need the named catalog for appearance switching and the ICNS for older systems.
+function genMacIcon() {
+  if (process.platform !== "darwin") return;
+  const output = fs.mkdtempSync(path.join(buildDir, "apple-icon-"));
   try {
-    for (const [fileName, size] of MAC_ICONSET_SIZES) {
-      await sharp(await renderAppIconPng(size)).toFile(path.join(iconsetDir, fileName));
+    execFileSync(
+      "xcrun",
+      [
+        "actool",
+        appleIcon,
+        "--compile",
+        output,
+        "--output-partial-info-plist",
+        path.join(output, "Info.plist"),
+        "--app-icon",
+        "Spirit",
+        "--platform",
+        "macosx",
+        "--target-device",
+        "mac",
+        "--minimum-deployment-target",
+        "12.0",
+        "--output-format",
+        "human-readable-text",
+      ],
+      { stdio: "inherit" },
+    );
+    for (const file of ["Spirit.icns", "Assets.car"]) {
+      fs.renameSync(path.join(output, file), path.join(buildDir, file));
     }
-    const icnsPath = path.join(buildDir, "icon.icns");
-    execFileSync("iconutil", ["-c", "icns", iconsetDir, "-o", icnsPath], { stdio: "pipe" });
-    console.log(`Wrote ${path.relative(desktopRoot, icnsPath)}`);
   } finally {
-    fs.rmSync(iconsetDir, { recursive: true, force: true });
+    fs.rmSync(output, { recursive: true, force: true });
   }
+}
+
+// The menu bar has a 22 pt slot. Keep the ink inside 16 pt and bias it slightly
+// down and right to balance the empty space below the long upper edge.
+export function menuBarTemplateSvg(scale) {
+  const size = 22 * scale;
+  const markScale = 0.0925;
+  const stroke = 1.4;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 22 22">
+    <path transform="translate(5.25 4.05) scale(${markScale})" d="${SPIRIT_MARK_PATH}"
+      fill="none" stroke="black" stroke-width="${stroke / markScale}" stroke-linejoin="round"/>
+  </svg>`;
 }
 
 async function genTrayIcons() {
   fs.mkdirSync(trayDir, { recursive: true });
   fs.rmSync(path.join(trayDir, "iconTemplate-32.png"), { force: true });
+  for (const scale of [1, 2]) {
+    const fileName = scale === 1 ? "iconTemplate.png" : "iconTemplate@2x.png";
+    await sharp(Buffer.from(menuBarTemplateSvg(scale)))
+      .png()
+      .toFile(path.join(trayDir, fileName));
+  }
   for (const [fileName, size, fill] of [
-    ["iconTemplate.png", 22, "#000000"],
-    ["iconTemplate@2x.png", 44, "#000000"],
     ["tray-win-dark-taskbar-32.png", 32, "#ffffff"],
     ["tray-win-light-taskbar-32.png", 32, "#000000"],
   ]) {
     const outPath = path.join(trayDir, fileName);
-    await sharp(Buffer.from(buildTraySquareSvg(size, fill), "utf8"))
+    const height = Math.round(size * 0.82);
+    const mark = await sharp(Buffer.from(markSvg(fill)), { density: 288 })
+      .resize({ height })
+      .png()
+      .toBuffer();
+    await sharp({ create: { width: size, height: size, channels: 4, background: "#0000" } })
+      .composite([{ input: mark }])
       .png()
       .toFile(outPath);
     console.log(`Wrote ${path.relative(desktopRoot, outPath)} (${size}x${size})`);
@@ -230,7 +218,7 @@ async function main() {
   }
   fs.mkdirSync(buildDir, { recursive: true });
   await genPackagerIcons();
-  await genMacIcns();
+  genMacIcon();
   await genTrayIcons();
   await genDmgBackground();
   fs.writeFileSync(STAMP_FILE, `${JSON.stringify(stamp, null, 2)}\n`);

@@ -1,6 +1,6 @@
 "use client";
 
-import { GlassLogoShowcase } from "@/components/glass-logo-showcase";
+import { LandingCta } from "@/components/landing-cta";
 import { Hero } from "@/components/hero";
 import { LandingAgentScaffold } from "@/components/landing-agent-scaffold";
 import { LandingConnectorsScaffold } from "@/components/landing-connectors-scaffold";
@@ -16,7 +16,7 @@ export function HomePage() {
         <Hero />
         <LandingAgentScaffold />
         <LandingConnectorsScaffold />
-        <GlassLogoShowcase />
+        <LandingCta />
       </main>
       <SiteFooter />
     </>

@@ -1,4 +1,5 @@
-<!-- Keep in sync with packages/brand/assets/glyph-black.svg: change the glyph in the brand package first, then copy it here -->
-<svg xmlns="http://www.w3.org/2000/svg" width="142" height="157" viewBox="0 0 142 157">
-  <path d="M0 0L141.409 69.4512L70.7825 78.2408C61.5778 79.3863 53.5378 85.016 49.3132 93.2737L16.8979 156.635L0 0Z" fill="#000000"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 1024 1024">
+  <style>@media(prefers-color-scheme:dark){rect{fill:#000}path{stroke:#fff}}</style>
+  <rect width="1024" height="1024" rx="224" fill="#fff"/>
+  <path transform="translate(270.46 214.688) scale(4.16)" d="M0 0L141.409 69.4512L70.7825 78.2408C61.5778 79.3863 53.5378 85.016 49.3132 93.2737L16.8979 156.635L0 0Z" fill="none" stroke="#000" stroke-width="15.384615384615383" stroke-linejoin="round"/>
 </svg>

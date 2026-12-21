@@ -1,13 +1,10 @@
 import { getElectronShellBridge } from "@/adapters/electron";
 import { useEffect, useLayoutEffect, useState } from "react";
 
-import { SpiritGlassLogo, spiritGlassLogoMaskStyle } from "@spiritagent/brand";
-
+import { LoadingLogo } from "@/components/loading-logo";
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
 import type { ShellOverlayPhase } from "@/lib/desktop-shell";
 import { cn } from "@spiritagent/ui/cn";
-
-const LAUNCH_LOGO_WIDTH_PX = 72;
 
 const EXIT_MS = 520;
 
@@ -78,16 +75,8 @@ export function LaunchSplash({
           "relative shrink-0 transition-[opacity,transform] duration-[420ms] ease-out motion-reduce:duration-150",
           exiting ? "scale-[0.97] opacity-0 motion-reduce:scale-100" : "scale-100 opacity-100",
         )}
-        style={{ width: LAUNCH_LOGO_WIDTH_PX }}
       >
-        <SpiritGlassLogo width={LAUNCH_LOGO_WIDTH_PX} className="relative z-0" />
-        <div
-          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-          style={spiritGlassLogoMaskStyle()}
-          aria-hidden
-        >
-          <div className="spirit-launch-shimmer-sweep" />
-        </div>
+        <LoadingLogo variant="launch" />
       </div>
     </div>
   );
