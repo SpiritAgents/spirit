@@ -1,3 +1,4 @@
+import type { StoredSessionDocument } from "@spiritagent/api/stored-sessions";
 import type {
   BeginSplitPaneSessionRequest,
   CloseSplitPaneSessionRequest,
@@ -13,7 +14,11 @@ import {
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
 import { releaseSessionBundle } from "./session-release.js";
-import { isSessionNotFound } from "./daemon-sessions.js";
+import { isSessionNotFound, loadDaemonSession } from "./daemon-sessions.js";
+import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
+import { sameWorkspaceRoot } from "./service-utils.js";
+import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
+import { isEphemeralDebugSessionId, restoreStoredSessionState } from "./sessions.js";
 import {
   ensureVisiblePaneActiveModels,
   freezePaneActiveModelIfNeeded,
@@ -97,6 +102,12 @@ export async function beginSplitPaneSessionCommand(
   });
 }
 
+type PrefetchedPaneSession =
+  | { kind: "cached" }
+  | { kind: "loaded"; document: StoredSessionDocument; workspaceRoot: string }
+  | { kind: "not-found" }
+  | { kind: "error" };
+
 /**
  * Loads the sessions of the visible panes. A pane whose session the daemon does not hold was
  * showing a draft that was never stored (or a session deleted since): it gets a fresh draft
@@ -107,18 +118,70 @@ async function registerVisiblePaneSessions(
   visible: readonly string[],
 ): Promise<void> {
   ctx.setVisiblePaneSessionIds(visible);
-  for (const sessionId of visible) {
-    try {
-      await ensureStoredSessionBundleRegistered(ctx, sessionId);
-    } catch (error) {
-      if (!isSessionNotFound(error)) {
+  const registry = ctx.sessionRegistry();
+  const prefetched = await Promise.all(
+    visible.map(async (sessionId): Promise<PrefetchedPaneSession> => {
+      if (registry.get(sessionId) || isEphemeralDebugSessionId(sessionId)) {
+        return { kind: "cached" };
+      }
+      try {
+        const document = await loadDaemonSession(sessionId);
+        const workspaceRoot = await resolveStoredSessionWorkspaceRoot({
+          workspaceRoot: document.workspaceRoot,
+          gitBranch: document.gitBranch,
+        });
+        return { kind: "loaded", document, workspaceRoot };
+      } catch (error) {
+        return isSessionNotFound(error) ? { kind: "not-found" } : { kind: "error" };
+      }
+    }),
+  );
+
+  for (let index = 0; index < visible.length; index += 1) {
+    const sessionId = visible[index]!;
+    const outcome = prefetched[index]!;
+    if (outcome.kind === "cached" || outcome.kind === "error") {
+      continue;
+    }
+    if (outcome.kind === "not-found") {
+      if (registry.get(sessionId)) {
         continue;
       }
       // The pane is known only by its session here, so the session ID stands in for the pane ID.
-      const bundle = ctx
-        .sessionRegistry()
-        .beginPaneSession(ctx.requireState().workspaceRoot, sessionId, "default", sessionId);
+      const bundle = registry.beginPaneSession(
+        ctx.requireState().workspaceRoot,
+        sessionId,
+        "default",
+        sessionId,
+      );
       await ctx.prepareNewSessionBundle(bundle);
+      continue;
+    }
+    try {
+      const sameWorkspace =
+        ctx.isInitialized() &&
+        Boolean(ctx.currentWorkspaceRoot()) &&
+        sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, outcome.workspaceRoot);
+      await ctx.ensureInitialized(outcome.workspaceRoot, {
+        ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
+        preserveRecentWorkspaces: true,
+      });
+      if (registry.get(sessionId)) {
+        continue;
+      }
+      const bundle = registry.registerRestored(
+        outcome.workspaceRoot,
+        restoreStoredSessionState(outcome.document),
+        (messages, timeline) => ctx.createMessageTimelineFromMessages(messages, timeline),
+      );
+      if (!bundle.runtime) {
+        if (outcome.document.desktopMessageTimeline.length > 0) {
+          markTimelinesPersisted(bundle);
+        }
+        markClientStatePersisted(bundle);
+      }
+    } catch {
+      // Preserve partial-failure isolation across panes.
     }
   }
 }
