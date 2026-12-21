@@ -247,6 +247,7 @@ export async function createServerRuntime(
   const executors = new Set<HostToolExecutorProxy>();
   const ownedDisposables = new Set<() => Promise<void>>();
   let lease: RuntimeSessionLease | undefined;
+  let ownedTaskStore: SessionBackgroundTaskStore | undefined;
   try {
     const sessionLease = await acquireRuntimeSessionLease(
       options.spiritDataDir,
@@ -360,6 +361,7 @@ export async function createServerRuntime(
       ownerSessionId: sessionId,
       owner: owner.owner,
     });
+    ownedTaskStore = taskStore;
     await taskStore.recoverInterrupted((identity) =>
       isBackgroundTaskOwnerAlive(options.spiritDataDir, identity),
     );
@@ -516,6 +518,7 @@ export async function createServerRuntime(
           const disposed = await Promise.allSettled([
             ...[...executors].map((executor) => executor.disposeLsp()),
             ...[...ownedDisposables].map((disposeOwned) => disposeOwned()),
+            taskStore.close(),
             sessionLease.release(),
             ...(options.taskOwner ? [] : [owner.close()]),
           ]);
@@ -542,6 +545,7 @@ export async function createServerRuntime(
     const cleanup = await Promise.allSettled([
       ...[...executors].map((executor) => executor.disposeLsp()),
       ...[...ownedDisposables].map((disposeOwned) => disposeOwned()),
+      ...(ownedTaskStore ? [ownedTaskStore.close()] : []),
       ...(lease ? [lease.release()] : []),
       ...(options.taskOwner ? [] : [owner.close()]),
     ]);
@@ -609,6 +613,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       }));
 
   const disposeOwnedResources = async (): Promise<void> => {
+    transcriptWriter.evictSession(sessionId);
     const cleanups: Promise<void>[] = [];
     if (ownsMcpService) {
       cleanups.push(mcpService.dispose());

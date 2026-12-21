@@ -343,7 +343,7 @@ fn run_interactive(
 ) -> Result<()> {
     let inline = resolve_session_tui_mode(options, config).is_inline();
     let (mut guard, mut terminal) = TerminalGuard::enter(inline)?;
-    let run_result = run_app(&mut terminal, &mut guard, options, inline);
+    let run_result = run_app(&mut terminal, &mut guard, options, config, inline);
     drop(terminal);
     drop(guard);
     run_result
@@ -353,9 +353,10 @@ fn run_app(
     terminal: &mut Terminal<tui::InlineBackend>,
     guard: &mut TerminalGuard,
     options: &GlobalCliOptions,
+    config: &spirit::model_registry::AppConfig,
     inline: bool,
 ) -> Result<()> {
-    let mut shell = TuiShell::new_with_mode(inline)?;
+    let mut shell = TuiShell::new_with_config(inline, config.clone())?;
     let result = run_shell(terminal, guard, options, inline, &mut shell);
     shell.shutdown();
     result
