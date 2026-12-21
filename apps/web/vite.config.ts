@@ -126,6 +126,82 @@ export function workspaceSourceAliases() {
   return aliases;
 }
 
+export const webCodeSplittingGroups = [
+  {
+    name: "vendor-react",
+    // Keep Vite's tiny preload helper alongside React so lazy vendor chunks (e.g.
+    // streamdown/markdown) cannot claim it via recursive dependencies and pull
+    // themselves into the eager startup preload graph.
+    test: /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|vite[\\/]preload-helper)/,
+    priority: 30,
+  },
+  {
+    name: "vendor-radix",
+    test: /[\\/]node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|cmdk)[\\/]/,
+    priority: 26,
+  },
+  {
+    name: "vendor-lexical",
+    test: /[\\/]node_modules[\\/](?:lexical|@lexical)[\\/]/,
+    priority: 25,
+  },
+  // Consolidate shared UI primitives, style helpers (clsx/tailwind-merge/cva), and
+  // icons above vendor-markdown so streamdown's dependency on clsx/tailwind-merge
+  // cannot pull vendor-markdown or vendor-katex into the eager preload graph.
+  {
+    name: "vendor-ui",
+    test: /[\\/](?:node_modules[\\/](?:clsx|tailwind-merge|class-variance-authority|lucide-react)[\\/]|packages[\\/](?:ui[\\/](?:dist|src)[\\/](?:(?!rendering[\\/])|rendering[\\/]file-picker-path(?:\.[a-z]+)?$)|icons[\\/](?:dist|src)[\\/]))/,
+    minShareCount: 2,
+    priority: 24,
+  },
+  {
+    name: "vendor-katex",
+    // Keep KaTeX JS and its remark/rehype adapters in one chunk while excluding
+    // katex.min.css so CSS emits standalone and loads strictly via ensureKatexStylesLoaded().
+    // Disable recursive dep capture so shared hast/property-information helpers do not
+    // create a vendor-markdown <-> vendor-katex circular chunk dependency.
+    test: /[\\/]node_modules[\\/](?:@streamdown[\\/]math|katex|remark-math|rehype-katex)[\\/](?!.*\.css(?:\?|$))/,
+    includeDependenciesRecursively: false,
+    priority: 22,
+  },
+  {
+    name: "vendor-shiki-core",
+    // Prioritize above vendor-markdown so shared hast-util-to-html helpers stay with
+    // Shiki and lazy Shiki/diff/approval chunks never pull vendor-markdown or vendor-katex.
+    test: /[\\/]node_modules[\\/](?:shiki|@shikijs[\\/](?:core|engine-javascript|vscode-textmate|primitive|types))[\\/]/,
+    priority: 21,
+  },
+  {
+    name: "vendor-markdown",
+    test: /[\\/]node_modules[\\/](?:streamdown|remark-|rehype-|unified|micromark|mdast-|hast-|unist-)/,
+    priority: 20,
+  },
+  {
+    name: "vendor-mermaid",
+    test: /[\\/]node_modules[\\/](?:mermaid|@mermaid-js|@streamdown[\\/]mermaid|cytoscape|dagre|elkjs|khroma|d3-|chevrotain|langium|marked|dompurify)/,
+    priority: 18,
+  },
+  {
+    name: "vendor-i18n",
+    test: /[\\/]node_modules[\\/](?:i18next|react-i18next)[\\/]/,
+    priority: 15,
+  },
+  {
+    name: "vendor-mcp",
+    test: /[\\/]node_modules[\\/](?:@modelcontextprotocol|zod)[\\/]/,
+    priority: 15,
+  },
+  // Consolidate tiny leaf shell/domain utilities shared between the entry and lazy
+  // views without pulling lazy-only demos, Monaco helpers, locale JSON packs, or
+  // component modules into the eager preload graph.
+  {
+    name: "shared-app",
+    test: /[\\/](?:apps[\\/]web[\\/]src[\\/](?:lib[\\/](?:safe-storage|reduce-motion|desktop-chrome|desktop-translucency-surface|desktop-typography|desktop-shell|i18n|direction|font|appearance|ui-layout-scale|desktop-renderer-storage|desktop-error-toast)(?:\.[a-z]+)?$|adapters[\\/]electron(?:\.[a-z]+)?$)|packages[\\/](?:api|product|brand)[\\/](?:dist|src)[\\/]|packages[\\/]i18n[\\/](?:dist|src)[\\/](?!locales[\\/]))/,
+    minShareCount: 2,
+    priority: 5,
+  },
+];
+
 export default defineConfig(({ command }) => ({
   base: "./",
   plugins: [
@@ -145,53 +221,7 @@ export default defineConfig(({ command }) => ({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [
-            {
-              name: "vendor-react",
-              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
-              priority: 30,
-            },
-            {
-              name: "vendor-lexical",
-              test: /[\\/]node_modules[\\/](?:lexical|@lexical)[\\/]/,
-              priority: 25,
-            },
-            {
-              name: "vendor-markdown",
-              test: /[\\/]node_modules[\\/](?:streamdown|@streamdown[\\/]math|katex|remark-|rehype-|unified|micromark|mdast-|hast-|unist-)/,
-              priority: 20,
-            },
-            {
-              name: "vendor-radix",
-              test: /[\\/]node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|cmdk)[\\/]/,
-              priority: 15,
-            },
-            {
-              name: "vendor-i18n",
-              test: /[\\/]node_modules[\\/](?:i18next|react-i18next)[\\/]/,
-              priority: 15,
-            },
-            {
-              name: "vendor-mcp",
-              test: /[\\/]node_modules[\\/](?:@modelcontextprotocol|zod)[\\/]/,
-              priority: 15,
-            },
-            {
-              name: "vendor-shiki-core",
-              test: /[\\/]node_modules[\\/](?:shiki|@shikijs[\\/](?:core|engine-javascript|vscode-textmate|primitive|types))[\\/]/,
-              priority: 15,
-            },
-            {
-              name: "vendor-mermaid",
-              test: /[\\/]node_modules[\\/](?:mermaid|@mermaid-js|@streamdown[\\/]mermaid|cytoscape|dagre|elkjs|khroma|d3-|chevrotain|langium|marked|dompurify)/,
-              priority: 18,
-            },
-            {
-              name: "monaco-basic-languages",
-              test: /[\\/]node_modules[\\/]monaco-editor[\\/]esm[\\/]vs[\\/]basic-languages[\\/]/,
-              priority: 16,
-            },
-          ],
+          groups: webCodeSplittingGroups,
         },
       },
     },
