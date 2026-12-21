@@ -14,7 +14,7 @@ import {
   mergeRecentIntoSuggestions,
 } from "@spiritagent/api/workspace-file-reference-query";
 import {
-  buildSkillSlashSuggestions,
+  buildSlashActions,
   buildAtReferenceMenuItems,
   currentWorkspaceFileReferenceQueryFromSegments,
   type AtReferenceMenuItem,
@@ -30,7 +30,7 @@ import {
   syncSegmentsFromExternalValue,
   type ComposerRichInputHandle,
   type RichSegment,
-  type SkillSlashSuggestion,
+  type SlashAction,
 } from "@spiritagent/ui/composer";
 import { useWorkspaceFileIndex } from "@/hooks/use-workspace-file-index";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
@@ -52,7 +52,7 @@ import type {
   WorkspaceFileReferenceSuggestionsResponse,
 } from "@spiritagent/api/types";
 
-const EMPTY_SLASH_SUGGESTIONS: SkillSlashSuggestion[] = [];
+const EMPTY_SLASH_SUGGESTIONS: SlashAction[] = [];
 const EMPTY_AT_REFERENCE_MENU_ITEMS: AtReferenceMenuItem[] = [];
 const EMPTY_SESSION_CANDIDATES: ReturnType<typeof sessionCandidatesFromListItems> = [];
 const SURROGATE_CHAR_RE = /[\uD800-\uDFFF]/;
@@ -141,10 +141,7 @@ export function useComposerSuggestions({
       ...skill,
       enabled: true,
     }));
-    const suggestions = buildSkillSlashSuggestions(slashQuery.raw, [
-      ...settingsSkills,
-      ...extensionSkills,
-    ]);
+    const suggestions = buildSlashActions(slashQuery.raw, [...settingsSkills, ...extensionSkills]);
     const messageId = findLastForkableAssistantMessageId(snapshot?.conversation.messages ?? []);
     const showSideChat = canBeginSideChat({
       conversationBusy: snapshot?.conversation.isBusy === true,
@@ -426,7 +423,7 @@ export function useComposerSuggestions({
   }, [composerRichInputRef, onBeginSideChat, setSlashSelectedIndex, slashQuery]);
 
   const applySlashSuggestionItem = useCallback(
-    (suggestion: SkillSlashSuggestion) => {
+    (suggestion: SlashAction) => {
       if (suggestion.kind === "fork") {
         applyForkSlash();
         return;
@@ -691,7 +688,7 @@ export function useComposerSuggestions({
     insertComposerText("@");
   }, [insertComposerText]);
 
-  const insertCommandTriggerFromPalette = useCallback(() => {
+  const insertActionTrigger = useCallback(() => {
     insertComposerText("/");
   }, [insertComposerText]);
 
@@ -765,7 +762,7 @@ export function useComposerSuggestions({
     filterActionPaletteItem,
     insertComposerText,
     insertMentionTrigger,
-    insertCommandTriggerFromPalette,
+    insertActionTrigger,
     workspaceFileIndex,
     recentFilePool,
   };

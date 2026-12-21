@@ -3,13 +3,10 @@ import { test } from "vitest";
 
 import { currentWorkspaceFileReferenceQuery } from "@spiritagent/api/workspace-file-reference-query";
 
-import {
-  buildSkillSlashSuggestions,
-  currentSkillSlashQueryAtCursor,
-} from "@spiritagent/ui/composer";
+import { buildSlashActions, currentSkillSlashQueryAtCursor } from "@spiritagent/ui/composer";
 
-test("buildSkillSlashSuggestions matches side via btw search alias", () => {
-  const suggestions = buildSkillSlashSuggestions("/btw", []);
+test("buildSlashActions matches side via btw search alias", () => {
+  const suggestions = buildSlashActions("/btw", []);
   const side = suggestions.find((item) => item.kind === "side-chat");
   assert.ok(side);
   assert.equal(side.alias, "/side");

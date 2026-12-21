@@ -354,8 +354,8 @@ pub(in crate::ui) fn build_suggestion_lines(
     let selected = app.selected_suggestion;
     let total = app.slash_suggestions.len();
     let (start, end) = inline_picker_bounds(total, selected, max_items);
-    let visible_commands = &app.slash_suggestions[start..end];
-    let command_column_width = visible_commands
+    let visible_actions = &app.slash_suggestions[start..end];
+    let action_column_width = visible_actions
         .iter()
         .map(|suggestion| {
             UnicodeWidthStr::width(
@@ -386,10 +386,10 @@ pub(in crate::ui) fn build_suggestion_lines(
         .skip(start)
     {
         let is_selected = idx == selected;
-        let command_style = inline_picker_text_style(is_selected);
+        let action_style = inline_picker_text_style(is_selected);
         let summary_style = inline_picker_meta_style(is_selected);
         let marker = picker_selection_prefix_for_dir(is_selected, dir);
-        let command_text = if dir.is_rtl() {
+        let action_text = if dir.is_rtl() {
             format!("{}{}", suggestion.label, marker)
         } else {
             format!("{}{}", marker, suggestion.label)
@@ -400,32 +400,32 @@ pub(in crate::ui) fn build_suggestion_lines(
             let truncated = if dir.is_rtl() {
                 format_rtl_marked_label(&suggestion.label, marker, max_width)
             } else {
-                truncate_to_width(&command_text, max_width)
+                truncate_to_width(&action_text, max_width)
             };
             lines.push(align_picker_line(
-                Line::from(Span::styled(truncated, command_style)),
+                Line::from(Span::styled(truncated, action_style)),
                 dir,
             ));
             continue;
         }
 
-        let command_width = UnicodeWidthStr::width(command_text.as_str());
-        let summary_width = max_width.saturating_sub(command_column_width + description_gap);
+        let action_width = UnicodeWidthStr::width(action_text.as_str());
+        let summary_width = max_width.saturating_sub(action_column_width + description_gap);
         if summary_width == 0 {
             let truncated = if dir.is_rtl() {
                 format_rtl_marked_label(&suggestion.label, marker, max_width)
             } else {
-                truncate_to_width(&command_text, max_width)
+                truncate_to_width(&action_text, max_width)
             };
             lines.push(align_picker_line(
-                Line::from(Span::styled(truncated, command_style)),
+                Line::from(Span::styled(truncated, action_style)),
                 dir,
             ));
             continue;
         }
 
-        let spacing = command_column_width
-            .saturating_sub(command_width)
+        let spacing = action_column_width
+            .saturating_sub(action_width)
             .saturating_add(description_gap);
         let summary_text = truncate_to_width(&summary, summary_width);
 
@@ -433,11 +433,11 @@ pub(in crate::ui) fn build_suggestion_lines(
             vec![
                 Span::styled(summary_text, summary_style),
                 Span::styled(" ".repeat(spacing), summary_style),
-                Span::styled(command_text, command_style),
+                Span::styled(action_text, action_style),
             ]
         } else {
             vec![
-                Span::styled(command_text, command_style),
+                Span::styled(action_text, action_style),
                 Span::styled(" ".repeat(spacing), summary_style),
                 Span::styled(summary_text, summary_style),
             ]

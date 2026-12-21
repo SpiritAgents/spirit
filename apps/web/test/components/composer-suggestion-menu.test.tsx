@@ -7,7 +7,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   ComposerSuggestionMenu,
-  buildSkillSlashSuggestions,
+  buildSlashActions,
   handleSuggestionKeyDown,
   type ComposerSuggestionMenuState,
 } from "@spiritagent/ui/composer";
@@ -28,7 +28,7 @@ function Harness({
   const [index, setIndex] = useState(0);
   const menu: ComposerSuggestionMenuState = {
     query,
-    items: buildSkillSlashSuggestions(query, skills),
+    items: buildSlashActions(query, skills),
     selectedIndex: index,
     onSelectedIndexChange: setIndex,
     onSelect: select,

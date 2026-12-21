@@ -3,22 +3,17 @@ import { isComposerPlainEmpty } from "./composer-segment-model.js";
 import { skillContextText } from "./skill-wire-text.js";
 import type { ComposerSkillListItem } from "./types.js";
 
-export type SkillSlashSuggestionKind =
-  | "export-session"
-  | "compact"
-  | "fork"
-  | "side-chat"
-  | "skill";
+export type SlashActionKind = "export-session" | "compact" | "fork" | "side-chat" | "skill";
 
-export interface SkillSlashSuggestion {
+export interface SlashAction {
   id: string;
   alias: string;
   name: string;
-  /** Title for command palettes such as Ctrl+Shift+P; falls back to name when absent (the slash menu always uses name). */
+  /** Optional Command Palette title. The Actions menu always uses name. */
   paletteName?: string;
   description?: string;
   descriptionKey?: string;
-  kind: SkillSlashSuggestionKind;
+  kind: SlashActionKind;
   /** Extra slash prefixes for suggestion search only; not shown in menu UI. */
   searchAliases?: readonly string[];
 }
@@ -33,7 +28,7 @@ export const FORK_SLASH_ALIAS = "/fork";
 export const SIDE_CHAT_SLASH_ALIAS = "/side";
 export const SIDE_CHAT_SLASH_SEARCH_ALIASES = ["/btw"] as const;
 
-export const STATIC_SLASH_COMMANDS: readonly SkillSlashSuggestion[] = [
+export const STATIC_SLASH_COMMANDS: readonly SlashAction[] = [
   {
     id: "command:export-session",
     alias: EXPORT_SESSION_SLASH_ALIAS,
@@ -70,17 +65,17 @@ export function skillSlashQueryKey(query: ActiveSkillSlashQuery): string {
   return `${query.start}\u0000${query.end}\u0000${query.raw}`;
 }
 
-function slashSuggestionMatchesQuery(suggestion: SkillSlashSuggestion, query: string): boolean {
+function slashSuggestionMatchesQuery(suggestion: SlashAction, query: string): boolean {
   if (suggestion.alias.startsWith(query)) {
     return true;
   }
   return suggestion.searchAliases?.some((alias) => alias.startsWith(query)) ?? false;
 }
 
-export function buildSkillSlashSuggestions(
+export function buildSlashActions(
   query: string | undefined,
   skills: readonly Pick<ComposerSkillListItem, "id" | "name" | "description" | "enabled">[] = [],
-): SkillSlashSuggestion[] {
+): SlashAction[] {
   if (!query) {
     return [];
   }

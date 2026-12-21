@@ -820,7 +820,8 @@
   "composer": {
     "files": "ファイル",
     "mentions": "メンション",
-    "commands": "コマンド",
+    "actions": "アクション",
+    "commandGroup": "コマンド",
     "addContext": "コンテキストを追加",
     "approvalDefault": "デフォルト承認",
     "approvalBypass": "承認スキップ",

@@ -126,7 +126,7 @@ export type ComposerSurfaceProps = {
   canPickLocalFile?: boolean;
   onPickLocalFile?(): void | Promise<void>;
   onInsertMentionTrigger?(): void;
-  onInsertCommandTrigger?(): void;
+  onInsertActionTrigger?(): void;
   onRemoveLocalFileAttachment?(path: string): void;
   onPaste?(event: ReactClipboardEvent<HTMLTextAreaElement>): void;
   onDragOver?(event: ReactDragEvent<HTMLElement>): void;
@@ -196,7 +196,7 @@ export function ComposerSurface({
   canPickLocalFile = false,
   onPickLocalFile,
   onInsertMentionTrigger,
-  onInsertCommandTrigger,
+  onInsertActionTrigger,
   onRemoveLocalFileAttachment,
   onPaste,
   onDragOver,
@@ -629,7 +629,7 @@ export function ComposerSurface({
       canPickLocalFile={canPickLocalFile}
       onPickLocalFile={() => onPickLocalFile?.()}
       onInsertMention={() => onInsertMentionTrigger?.()}
-      onInsertCommand={() => onInsertCommandTrigger?.()}
+      onInsertAction={() => onInsertActionTrigger?.()}
     />
   ) : null;
 

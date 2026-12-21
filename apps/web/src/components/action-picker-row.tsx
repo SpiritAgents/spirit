@@ -17,7 +17,7 @@ import {
   isAppearanceOptionAction,
   type ActionPaletteItem,
 } from "@/lib/action-palette";
-import { SLASH_SUGGESTION_ICONS, type SkillSlashSuggestionKind } from "@spiritagent/ui/composer";
+import { SLASH_ACTION_ICONS, type SlashActionKind } from "@spiritagent/ui/composer";
 import { resolveTaskIcon, type TaskIconResolution } from "@/lib/task-icon";
 
 type ActionPickerRowProps = {
@@ -25,8 +25,8 @@ type ActionPickerRowProps = {
   currentValueLabel?: string;
 };
 
-function SlashCommandIcon({ kind }: { kind: SkillSlashSuggestionKind }) {
-  const Icon = SLASH_SUGGESTION_ICONS[kind];
+function SlashActionIcon({ kind }: { kind: SlashActionKind }) {
+  const Icon = SLASH_ACTION_ICONS[kind];
   return (
     <Icon
       className={cn("size-3.5 shrink-0 text-popover-foreground", DESKTOP_COMMAND_PALETTE_ITEM_TONE)}
@@ -144,7 +144,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <SlashCommandIcon kind={item.kind} />
+      <SlashActionIcon kind={item.kind} />
       <span className={actionPickerPrimaryTitleClass}>{item.paletteName ?? item.name}</span>
     </div>
   );

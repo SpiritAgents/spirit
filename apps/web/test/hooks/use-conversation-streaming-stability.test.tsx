@@ -58,7 +58,7 @@ vi.mock("@/hooks/useComposerController", () => ({
     setComposerCursorCodeUnits: vi.fn(),
     insertMentionTrigger: vi.fn(),
     pickLocalFileFromPalette: vi.fn(),
-    insertCommandTriggerFromPalette: vi.fn(),
+    insertActionTrigger: vi.fn(),
     removeLocalFileAttachment: vi.fn(),
     handleComposerPaste: vi.fn(),
     handleComposerDragOver: vi.fn(),

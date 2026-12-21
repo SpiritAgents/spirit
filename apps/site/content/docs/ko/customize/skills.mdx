@@ -23,7 +23,7 @@ Skill은 `SKILL.md`가 포함된 폴더입니다. {{product.name|mdx}}은 우선
 Skill은 세 가지 방식으로 사용할 수 있습니다:
 
 - **슬래시 명령(`/<skill-name>`)** — 예약된 슬래시 명령과 충돌하지 않는 한 Desktop이나 CLI TUI에서 최상위 슬래시 명령으로 활성화된 Skill을 직접 호출합니다(예: `/create-rule`). CLI TUI에서는 `/skill`로 Skill 토글 패널을 엽니다.
-- **UI 활성화** — Desktop 컴포저 슬래시 메뉴에서 Skill을 선택하거나 설정 작업에서 Skill 칩을 트리거합니다.
+- **UI 활성화** — Desktop 컴포저의 **작업**(`/`) 메뉴에서 Skill을 선택하거나 설정 작업에서 Skill 칩을 트리거합니다.
 - **턴에서 Skill 언급** — 프롬프트에서 Skill을 참조하면, 카탈로그의 Skill이 관련 있어 보일 때 에이전트가 필요에 따라 해당 `SKILL.md`를 읽거나 `/<skill-name>`으로 명시적으로 활성화하도록 요청할 수 있습니다.
 
 슬래시 명령이나 UI/CLI 활성화를 통해 Skill을 명시적으로 활성화하면, 그 전체 내용은 시스템 프롬프트에 추가되지 않고 해당 턴 사용자 메시지의 `<active_skill>` 메타데이터에 주입됩니다.

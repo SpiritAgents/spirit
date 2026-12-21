@@ -205,7 +205,7 @@ export function useComposerController({
     filterActionPaletteItem: suggestions.filterActionPaletteItem,
     insertComposerText: suggestions.insertComposerText,
     insertMentionTrigger: suggestions.insertMentionTrigger,
-    insertCommandTriggerFromPalette: suggestions.insertCommandTriggerFromPalette,
+    insertActionTrigger: suggestions.insertActionTrigger,
     removeLocalFileAttachment: attachments.removeLocalFileAttachment,
     handleBrowserElementPicked: attachments.handleBrowserElementPicked,
     handlePrDiffAddToThread: attachments.handlePrDiffAddToThread,

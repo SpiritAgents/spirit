@@ -173,7 +173,7 @@ export type ComposerDockSectionProps = {
   onComposerCursorCodeUnitsChange: (selectionStart: number) => void;
   onInsertMentionTrigger: () => void;
   onPickLocalFileFromPalette: () => void;
-  onInsertCommandTriggerFromPalette: () => void;
+  onInsertActionTrigger: () => void;
   onRemoveLocalFileAttachment: (path: string) => void;
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
@@ -1120,7 +1120,7 @@ export function ConversationView({
                   onComposerCursorCodeUnitsChange={composerDock.onComposerCursorCodeUnitsChange}
                   onInsertMentionTrigger={composerDock.onInsertMentionTrigger}
                   onPickLocalFileFromPalette={composerDock.onPickLocalFileFromPalette}
-                  onInsertCommandTriggerFromPalette={composerDock.onInsertCommandTriggerFromPalette}
+                  onInsertActionTrigger={composerDock.onInsertActionTrigger}
                   onRemoveLocalFileAttachment={composerDock.onRemoveLocalFileAttachment}
                   onComposerPaste={composerDock.onComposerPaste}
                   onComposerDragOver={composerDock.onComposerDragOver}

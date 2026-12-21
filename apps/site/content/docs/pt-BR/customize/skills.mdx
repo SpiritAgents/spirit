@@ -24,7 +24,7 @@ Por padrão, o {{product.name|mdx}} expõe apenas os metadados das Skills ativad
 Você pode usar uma Skill de três maneiras:
 
 - **Comando de barra (`/<skill-name>`)** — invoque uma Skill ativada diretamente pelo comando de barra de nível superior no Desktop ou na TUI do CLI (por exemplo, `/create-rule`), desde que o nome não colida com um comando de barra reservado. (Na TUI do CLI, `/skill` abre o painel de alternância de Skills.)
-- **Ativação pela interface** — selecione uma Skill no menu de barra do composer do Desktop ou acione um chip de Skill a partir das ações de configurações.
+- **Ativação pela interface** — selecione uma Skill no menu **Ações** (`/`) do composer do Desktop ou acione um chip de Skill a partir das ações de configurações.
 - **Mencionar uma Skill em um turno** — referencie uma Skill no seu prompt; se uma Skill catalogada parecer relevante, o agente pode ler seu `SKILL.md` sob demanda ou pedir que você a ative explicitamente com `/<skill-name>`.
 
 Quando uma Skill é ativada explicitamente via comando de barra ou ativação na UI/CLI, seu conteúdo completo é injetado nesse turno nos metadados `<active_skill>` da mensagem do usuário, em vez de ser adicionado ao prompt do sistema.

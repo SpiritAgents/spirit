@@ -34,7 +34,7 @@ export function useComposerDockFixture(
     onComposerCursorCodeUnitsChange: () => {},
     onInsertMentionTrigger: () => {},
     onPickLocalFileFromPalette: () => {},
-    onInsertCommandTriggerFromPalette: () => {},
+    onInsertActionTrigger: () => {},
     onRemoveLocalFileAttachment: () => {},
     onComposerPaste: () => {},
     onComposerDragOver: () => {},

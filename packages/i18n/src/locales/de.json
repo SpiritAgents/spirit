@@ -820,7 +820,8 @@
   "composer": {
     "files": "Dateien",
     "mentions": "Erwähnungen",
-    "commands": "Befehle",
+    "actions": "Aktionen",
+    "commandGroup": "Befehle",
     "addContext": "Kontext hinzufügen",
     "approvalDefault": "Standardgenehmigung",
     "approvalBypass": "Genehmigung umgehen",

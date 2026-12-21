@@ -839,7 +839,8 @@
   "composer": {
     "files": "الملفات",
     "mentions": "الإشارات",
-    "commands": "الأوامر",
+    "actions": "الإجراءات",
+    "commandGroup": "الأوامر",
     "addContext": "إضافة سياق",
     "approvalDefault": "الموافقة الافتراضية",
     "approvalBypass": "تجاوز الموافقة",

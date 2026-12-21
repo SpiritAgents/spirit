@@ -96,7 +96,7 @@ export type ComposerDockProps = {
   onComposerCursorCodeUnitsChange: (selectionStart: number) => void;
   onInsertMentionTrigger: () => void;
   onPickLocalFileFromPalette: () => void;
-  onInsertCommandTriggerFromPalette: () => void;
+  onInsertActionTrigger: () => void;
   onRemoveLocalFileAttachment: (path: string) => void;
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
@@ -161,7 +161,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     onComposerCursorCodeUnitsChange,
     onInsertMentionTrigger,
     onPickLocalFileFromPalette,
-    onInsertCommandTriggerFromPalette,
+    onInsertActionTrigger,
     onRemoveLocalFileAttachment,
     onComposerPaste,
     onComposerDragOver,
@@ -574,7 +574,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     composerBusy,
                     onPickLocalFileFromPalette,
                     onInsertMentionTrigger,
-                    onInsertCommandTriggerFromPalette,
+                    onInsertActionTrigger,
                     onRemoveLocalFileAttachment,
                     onComposerPaste,
                     onComposerDragOver,

@@ -3,7 +3,7 @@ import { useState, type RefObject } from "react";
 import {
   atReferenceNeedle,
   buildAtReferenceMenuItems,
-  buildSkillSlashSuggestions,
+  buildSlashActions,
   codeUnitIndexToCharCount,
   currentSkillSlashQueryAtCursor,
   currentWorkspaceFileReferenceQueryFromSegments,
@@ -57,14 +57,14 @@ export function usePreviewComposerSuggestions({
       },
     };
     if (slash) {
-      const items = buildSkillSlashSuggestions(slash.raw);
+      const items = buildSlashActions(slash.raw);
       return {
         ...common,
         items,
         selectedIndex: items.length ? selected : -1,
         onSelect(index) {
-          const command = items[index];
-          if (command) inputRef.current?.replaceSkillSlashQuery(slash, command.alias, true);
+          const action = items[index];
+          if (action) inputRef.current?.replaceSkillSlashQuery(slash, action.alias, true);
         },
       };
     }

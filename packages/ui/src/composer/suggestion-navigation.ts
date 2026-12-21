@@ -1,10 +1,10 @@
 import type { Dispatch, KeyboardEvent, SetStateAction } from "react";
 import type { AtReferenceMenuItem } from "./at-reference.js";
-import type { SkillSlashSuggestion } from "./skill-slash.js";
+import type { SlashAction } from "./skill-slash.js";
 
 export type ComposerSuggestionMenuState = {
   query: string;
-  items: readonly (SkillSlashSuggestion | AtReferenceMenuItem)[];
+  items: readonly (SlashAction | AtReferenceMenuItem)[];
   selectedIndex: number;
   onSelectedIndexChange: Dispatch<SetStateAction<number>>;
   onSelect(index: number): void;

@@ -33,7 +33,7 @@ export type BoundComposerDockBindings = {
   composerBusy: boolean;
   onPickLocalFileFromPalette: () => void;
   onInsertMentionTrigger: () => void;
-  onInsertCommandTriggerFromPalette: () => void;
+  onInsertActionTrigger: () => void;
   onRemoveLocalFileAttachment: (path: string) => void;
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
@@ -142,7 +142,7 @@ export function buildBoundComposerSurfaceProps({
     canPickLocalFile: runtime.hostKind === "electron",
     onPickLocalFile: dock.onPickLocalFileFromPalette,
     onInsertMentionTrigger: dock.onInsertMentionTrigger,
-    onInsertCommandTrigger: dock.onInsertCommandTriggerFromPalette,
+    onInsertActionTrigger: dock.onInsertActionTrigger,
     onRemoveLocalFileAttachment: dock.onRemoveLocalFileAttachment,
     onPaste: dock.onComposerPaste,
     onDragOver: dock.onComposerDragOver,

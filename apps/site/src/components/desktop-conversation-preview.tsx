@@ -1198,7 +1198,7 @@ export function DesktopConversationPreview({
                 showAddContextButton
                 canPickLocalFile={false}
                 onInsertMentionTrigger={() => handleInsertContextTrigger("@")}
-                onInsertCommandTrigger={() => handleInsertContextTrigger("/")}
+                onInsertActionTrigger={() => handleInsertContextTrigger("/")}
                 onModelSelect={(ref) => handleModelSelect(ref.name)}
                 onModelEffortSelect={(ref, effort) => onModelEffortSelect?.(ref, effort)}
                 browserElementAttachments={browserElementAttachments}

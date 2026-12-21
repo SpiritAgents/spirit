@@ -820,7 +820,8 @@
   "composer": {
     "files": "파일",
     "mentions": "멘션",
-    "commands": "명령",
+    "actions": "작업",
+    "commandGroup": "명령",
     "addContext": "컨텍스트 추가",
     "approvalDefault": "기본 승인",
     "approvalBypass": "승인 우회",

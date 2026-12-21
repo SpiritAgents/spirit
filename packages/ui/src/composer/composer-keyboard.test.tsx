@@ -35,7 +35,7 @@ describe("Composer keyboard behavior", () => {
               canPickLocalFile
               onPickLocalFile={() => {}}
               onInsertMention={onInsertMention}
-              onInsertCommand={() => {}}
+              onInsertAction={() => {}}
             />
           </ComposerLabelsProvider>
         </TooltipProvider>,

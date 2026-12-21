@@ -299,7 +299,7 @@ export function useConversationPaneController({
     onComposerCursorCodeUnitsChange: composer.setComposerCursorCodeUnits,
     onInsertMentionTrigger: composer.insertMentionTrigger,
     onPickLocalFileFromPalette: composer.pickLocalFileFromPalette,
-    onInsertCommandTriggerFromPalette: composer.insertCommandTriggerFromPalette,
+    onInsertActionTrigger: composer.insertActionTrigger,
     onRemoveLocalFileAttachment: composer.removeLocalFileAttachment,
     onComposerPaste: composer.handleComposerPaste,
     onComposerDragOver: composer.handleComposerDragOver,

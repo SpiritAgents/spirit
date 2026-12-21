@@ -23,7 +23,7 @@ Par défaut, {{product.name|mdx}} n'expose que les métadonnées des Skills acti
 Vous pouvez utiliser une Skill de trois façons :
 
 - **Commande slash (`/<skill-name>`)** — invoquez directement une Skill activée par sa commande slash de premier niveau sur Desktop ou dans le TUI CLI (par exemple `/create-rule`), tant que son nom n'entre pas en collision avec une commande slash réservée. (Dans le TUI CLI, `/skill` ouvre le panneau d'activation des Skills.)
-- **Activation via l'interface** — sélectionnez une Skill dans le menu slash du compositeur Desktop ou déclenchez une pastille Skill depuis les actions des paramètres.
+- **Activation via l'interface** — sélectionnez une Skill dans le menu **Actions** (`/`) du compositeur Desktop ou déclenchez une pastille Skill depuis les actions des paramètres.
 - **Mentionner une Skill dans un tour** — référencez une Skill dans votre invite ; si une Skill du catalogue semble pertinente, l'agent peut lire son `SKILL.md` à la demande ou vous demander de l'activer explicitement avec `/<skill-name>`.
 
 Lorsqu'une Skill est explicitement activée via une commande slash ou l'activation UI/CLI, son contenu complet est injecté pour ce tour dans les métadonnées `<active_skill>` du message utilisateur plutôt qu'ajouté au message système.

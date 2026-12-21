@@ -4,7 +4,7 @@ import {
   LOCALE_LABEL_KEYS,
   type LanguagePreference,
 } from "@spiritagent/i18n/ui-locale";
-import { STATIC_SLASH_COMMANDS, type SkillSlashSuggestion } from "@spiritagent/ui/composer";
+import { STATIC_SLASH_COMMANDS, type SlashAction } from "@spiritagent/ui/composer";
 import type { AppearancePreference } from "@/lib/appearance";
 
 const en = defaultResources["en-US"].translation;
@@ -84,7 +84,7 @@ export type TaskOptionActionPaletteItem = {
   iconId?: string;
 };
 
-export type SlashActionPaletteItem = SkillSlashSuggestion & {
+export type SlashActionPaletteItem = SlashAction & {
   group: "thread";
 };
 

@@ -820,7 +820,8 @@
   "composer": {
     "files": "檔案",
     "mentions": "提及",
-    "commands": "命令",
+    "actions": "動作",
+    "commandGroup": "命令",
     "addContext": "附加上下文",
     "approvalDefault": "預設核准",
     "approvalBypass": "略過核准",

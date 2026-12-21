@@ -26,7 +26,7 @@ import {
   normalizeWorkspaceReferenceDirectoryPath,
   workspaceFileBasename,
 } from "./path-utils.js";
-import { SLASH_SUGGESTION_ICONS } from "./slash-command-icons.js";
+import { SLASH_ACTION_ICONS } from "./slash-action-icons.js";
 import type { ComposerSuggestionMenuState } from "./suggestion-navigation.js";
 import { useWorkspaceFileIcon } from "./workspace-file-icon-context.js";
 
@@ -89,7 +89,7 @@ function groupLabel(item: Item, labels: ComposerLabels) {
     case "skill":
       return labels.skills;
     default:
-      return labels.commands;
+      return labels.commandGroup;
   }
 }
 
@@ -123,11 +123,11 @@ function SuggestionContent({ item }: { item: Item }) {
       title = item.kind === "session" ? item.title : labels.threads;
       break;
     default: {
-      const Icon = SLASH_SUGGESTION_ICONS[item.kind];
+      const Icon = SLASH_ACTION_ICONS[item.kind];
       icon = <Icon strokeWidth={1.75} />;
       title = item.name;
       detail = item.descriptionKey
-        ? labels.commandDescription(item.descriptionKey)
+        ? labels.actionDescription(item.descriptionKey)
         : item.description;
     }
   }
@@ -272,7 +272,7 @@ export function ComposerSuggestionMenu({
       id={id}
       role="listbox"
       aria-label={
-        onBack ? labels.threads : query.startsWith("/") ? labels.commands : labels.mentions
+        onBack ? labels.threads : query.startsWith("/") ? labels.actions : labels.mentions
       }
       className={cn(
         "pointer-events-auto absolute inset-x-0 z-30 overflow-hidden text-[12px] leading-4 select-none",

@@ -53,7 +53,7 @@ function createFixtures(overrides = {}) {
     composerBusy: false,
     onPickLocalFileFromPalette: () => {},
     onInsertMentionTrigger: () => {},
-    onInsertCommandTriggerFromPalette: () => {},
+    onInsertActionTrigger: () => {},
     onRemoveLocalFileAttachment: () => {},
     onComposerPaste: () => {},
     onComposerDragOver: () => {},

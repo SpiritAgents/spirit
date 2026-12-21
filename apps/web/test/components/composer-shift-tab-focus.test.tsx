@@ -3,7 +3,7 @@
 import "./setup";
 
 import { useState } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TFunction } from "i18next";
 
@@ -12,6 +12,7 @@ import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { useComposerController } from "@/hooks/useComposerController";
+import i18n from "@/lib/i18n";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
@@ -91,7 +92,7 @@ function ComposerControllerHarness({
       activeModel: model.ref,
       models: [],
     },
-    skills: [],
+    skillsList: [{ id: "review", name: "review", enabled: true, description: "Review changes" }],
   } as unknown as DesktopSnapshot;
 
   const controller = useComposerController({
@@ -133,6 +134,8 @@ function ComposerControllerHarness({
             onSubmit={() => {}}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
+            showAddContextButton
+            onInsertActionTrigger={controller.insertActionTrigger}
             suggestionMenu={controller.suggestionMenu}
             onKeyDown={controller.handleComposerKeyDown}
             onSelectionChange={(selectionStart) => {
@@ -167,6 +170,24 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+test("Add Context opens Actions with separate command and skill groups and returns focus to the editor", async () => {
+  render(<ComposerControllerHarness />);
+  await flush();
+  const editor = screen.getByRole("textbox");
+  const trigger = screen.getByRole("button", { name: i18n.t("composer.addContext") });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const name = i18n.t("composer.actions");
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+  const list = await screen.findByRole("listbox", { name });
+  expect(editor.getAttribute("aria-controls")).toBe(list.id);
+  expect(editor.textContent).toBe("/");
+  expect(document.activeElement).toBe(editor);
+  const commands = within(list).getByRole("group", { name: i18n.t("composer.commandGroup") });
+  const skills = within(list).getByRole("group", { name: i18n.t("settings.skills") });
+  within(commands).getByRole("option", { name: /Compact/ });
+  within(skills).getByRole("option", { name: /review/ });
 });
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {

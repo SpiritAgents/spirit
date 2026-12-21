@@ -820,7 +820,8 @@
   "composer": {
     "files": "Archivos",
     "mentions": "Menciones",
-    "commands": "Comandos",
+    "actions": "Acciones",
+    "commandGroup": "Comandos",
     "addContext": "Añadir contexto",
     "approvalDefault": "Aprobación por defecto",
     "approvalBypass": "Omitir aprobación",

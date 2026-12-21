@@ -830,7 +830,8 @@
   "composer": {
     "files": "Файлы",
     "mentions": "Упоминания",
-    "commands": "Команды",
+    "actions": "Действия",
+    "commandGroup": "Команды",
     "addContext": "Добавить контекст",
     "approvalDefault": "Обычное подтверждение",
     "approvalBypass": "Без подтверждения",

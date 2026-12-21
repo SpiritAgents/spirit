@@ -25,10 +25,10 @@ type ComposerAddContextMenuProps = {
   canPickLocalFile?: boolean;
   onPickLocalFile(): void | Promise<void>;
   onInsertMention(): void;
-  onInsertCommand(): void;
+  onInsertAction(): void;
 };
 
-type PendingAddContextAction = "files" | "mentions" | "commands";
+type PendingAddContextAction = "files" | "mentions" | "actions";
 
 const menuItemClassName = "gap-2 py-[5px] text-start";
 
@@ -37,7 +37,7 @@ export function ComposerAddContextMenu({
   canPickLocalFile = false,
   onPickLocalFile,
   onInsertMention,
-  onInsertCommand,
+  onInsertAction,
 }: ComposerAddContextMenuProps) {
   const labels = useComposerLabels();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,12 +65,12 @@ export function ComposerAddContextMenu({
         case "mentions":
           onInsertMention();
           break;
-        case "commands":
-          onInsertCommand();
+        case "actions":
+          onInsertAction();
           break;
       }
     },
-    [onInsertCommand, onInsertMention, onPickLocalFile],
+    [onInsertAction, onInsertMention, onPickLocalFile],
   );
 
   return (
@@ -140,11 +140,11 @@ export function ComposerAddContextMenu({
         <DropdownMenuItem
           className={menuItemClassName}
           onSelect={() => {
-            pendingActionRef.current = "commands";
+            pendingActionRef.current = "actions";
           }}
         >
           <Slash className="size-3.5 scale-75 -rotate-[25deg]" aria-hidden strokeWidth={1.75} />
-          <span className="min-w-0 flex-1 truncate">{labels.commands}</span>
+          <span className="min-w-0 flex-1 truncate">{labels.actions}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

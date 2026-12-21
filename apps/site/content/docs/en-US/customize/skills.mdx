@@ -23,7 +23,7 @@ By default, {{product.name|mdx}} exposes only enabled Skills' metadata (`name`, 
 You can use a Skill in three ways:
 
 - **Slash command (`/<skill-name>`)** — invoke an enabled Skill directly by its top-level slash command in Desktop or the CLI TUI (for example `/create-rule`), as long as the name does not collide with a reserved slash command. (In the CLI TUI, `/skill` opens the Skills toggle panel.)
-- **UI activation** — select a Skill from the Desktop composer slash menu or trigger a Skill chip from settings actions.
+- **UI activation** — select a Skill from the **Actions** (`/`) menu in the Desktop composer or trigger a Skill chip from settings actions.
 - **Mentioning a Skill in a turn** — reference a Skill in your prompt; if a cataloged Skill looks relevant, the agent can read its `SKILL.md` on demand or ask you to activate it explicitly with `/<skill-name>`.
 
 When a Skill is explicitly activated via slash command or UI/CLI activation, its full content is injected for that turn in the user message's `<active_skill>` metadata rather than added to the system prompt.

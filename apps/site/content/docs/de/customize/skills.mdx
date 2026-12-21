@@ -23,7 +23,7 @@ Standardmäßig stellt {{product.name|mdx}} im System-Prompt-Katalog nur die Met
 Sie können einen Skill auf drei Arten verwenden:
 
 - **Slash-Befehl (`/<skill-name>`)** – Rufen Sie einen aktivierten Skill direkt über seinen Top-Level-Slash-Befehl in Desktop oder der CLI-TUI auf (zum Beispiel `/create-rule`), sofern der Name nicht mit einem reservierten Slash-Befehl kollidiert. (In der CLI-TUI öffnet `/skill` das Skills-Umschaltfeld.)
-- **UI-Aktivierung** – Wählen Sie einen Skill aus dem Slash-Menü des Desktop-Composers oder lösen Sie einen Skill-Chip über Einstellungsaktionen aus.
+- **UI-Aktivierung** – Wählen Sie einen Skill aus dem Menü **Aktionen** (`/`) des Desktop-Composers oder lösen Sie einen Skill-Chip über Einstellungsaktionen aus.
 - **Erwähnung eines Skills in einer Runde** – Verweisen Sie in Ihrem Prompt auf einen Skill; wirkt ein katalogisierter Skill relevant, kann der Agent dessen `SKILL.md` bei Bedarf lesen oder Sie bitten, ihn explizit mit `/<skill-name>` zu aktivieren.
 
 Wird ein Skill explizit per Slash-Befehl oder UI-/CLI-Aktivierung aktiviert, wird sein vollständiger Inhalt für diese Runde in den `<active_skill>`-Metadaten der Benutzernachricht injiziert, statt zum System-Prompt hinzugefügt zu werden.

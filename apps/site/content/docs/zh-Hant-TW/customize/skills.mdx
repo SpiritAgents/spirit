@@ -23,7 +23,7 @@ Skill 是包含 `SKILL.md` 的資料夾。{{product.name|mdx}} 依優先順序�
 您可以透過三種方式使用 Skill：
 
 - **斜線指令（`/<skill-name>`）** — 在 Desktop 或 CLI TUI 中直接以頂層斜線指令呼叫已啟用的 Skill（例如 `/create-rule`），前提是名稱不與保留的斜線指令衝突。（在 CLI TUI 中，`/skill` 會開啟 Skill 切換面板。）
-- **UI 啟用** — 從 Desktop composer 的斜線選單中選取 Skill，或從設定動作觸發 Skill 晶片。
+- **UI 啟用** — 從 Desktop 輸入框的「動作」選單（`/`）中選取 Skill，或從設定動作觸發 Skill 晶片。
 - **在回合中提及 Skill** — 在提示詞中參照某個 Skill；若目錄中的 Skill 看起來相關，智慧體可按需讀取其 `SKILL.md`，或請您使用 `/<skill-name>` 明確啟用它。
 
 當 Skill 透過斜線指令或 UI／CLI 明確啟用時，其完整內容會在該回合注入至使用者訊息的 `<active_skill>` 中繼資料中，而非加入系統提示詞。
