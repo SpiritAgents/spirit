@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import path from "node:path";
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
 
 import { BadRequestError, isJsonObject } from "./payload-decoders.js";
 
-const MIN_COMPRESS_BYTES = 1024;
+export const MIN_COMPRESS_BYTES = 1024;
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
 
 export function parseAcceptEncodingQ(request: IncomingMessage, encoding: string): number {
   const header = request.headers["accept-encoding"];
@@ -43,7 +47,7 @@ export function acceptsEncoding(request: IncomingMessage, encoding: "br" | "gzip
   return parseAcceptEncodingQ(request, encoding) > 0;
 }
 
-function negotiateContentEncoding(request: IncomingMessage): "br" | "gzip" | undefined {
+export function negotiateContentEncoding(request: IncomingMessage): "br" | "gzip" | undefined {
   const brQ = parseAcceptEncodingQ(request, "br");
   const gzipQ = parseAcceptEncodingQ(request, "gzip");
   if (brQ <= 0 && gzipQ <= 0) {
@@ -60,7 +64,7 @@ export function isCompressibleContentType(contentType: string): boolean {
   );
 }
 
-function appendVaryHeader(response: ServerResponse, token: string): void {
+export function appendVaryHeader(response: ServerResponse, token: string): void {
   const existing = response.getHeader("Vary");
   if (!existing) {
     response.setHeader("Vary", token);
@@ -76,43 +80,49 @@ function appendVaryHeader(response: ServerResponse, token: string): void {
   }
 }
 
-export function writeCompressedResponse(
+export async function compressBuffer(raw: Buffer, encoding: "br" | "gzip"): Promise<Buffer> {
+  if (encoding === "br") {
+    return brotliCompressAsync(raw, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+  }
+  return gzipAsync(raw, { level: 6 });
+}
+
+export async function writeCompressedResponse(
   request: IncomingMessage,
   response: ServerResponse,
   statusCode: number,
   contentType: string,
   raw: Buffer,
-): void {
-  const encoding = raw.length >= MIN_COMPRESS_BYTES ? negotiateContentEncoding(request) : undefined;
-  if (encoding === "br") {
-    const compressed = brotliCompressSync(raw, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
-    });
-    appendVaryHeader(response, "Accept-Encoding");
-    response.writeHead(statusCode, {
-      "Content-Type": contentType,
-      "Content-Encoding": "br",
-      "Content-Length": String(compressed.length),
-    });
-    response.end(compressed);
+  extraHeaders?: Record<string, string>,
+): Promise<void> {
+  if (response.headersSent || response.destroyed || response.writableEnded) {
     return;
   }
-  if (encoding === "gzip") {
-    const compressed = gzipSync(raw, { level: 6 });
+  const isHead = request.method?.toUpperCase() === "HEAD";
+  const encoding = raw.length >= MIN_COMPRESS_BYTES ? negotiateContentEncoding(request) : undefined;
+  if (encoding) {
+    const compressed = await compressBuffer(raw, encoding);
+    if (response.headersSent || response.destroyed || response.writableEnded) {
+      return;
+    }
     appendVaryHeader(response, "Accept-Encoding");
     response.writeHead(statusCode, {
+      ...extraHeaders,
       "Content-Type": contentType,
-      "Content-Encoding": "gzip",
+      "Content-Encoding": encoding,
       "Content-Length": String(compressed.length),
     });
-    response.end(compressed);
+    response.end(isHead ? undefined : compressed);
     return;
   }
   response.writeHead(statusCode, {
+    ...extraHeaders,
     "Content-Type": contentType,
     "Content-Length": String(raw.length),
   });
-  response.end(raw);
+  response.end(isHead ? undefined : raw);
 }
 
 export function writeCors(request: IncomingMessage, response: ServerResponse): boolean {
@@ -138,15 +148,21 @@ export function writeCors(request: IncomingMessage, response: ServerResponse): b
   return true;
 }
 
-export function writeJson(
+export async function writeJson(
   request: IncomingMessage,
   response: ServerResponse,
   statusCode: number,
   payload: unknown,
-): void {
+): Promise<void> {
   writeCors(request, response);
   const raw = Buffer.from(JSON.stringify(payload === undefined ? null : payload), "utf8");
-  writeCompressedResponse(request, response, statusCode, "application/json; charset=utf-8", raw);
+  await writeCompressedResponse(
+    request,
+    response,
+    statusCode,
+    "application/json; charset=utf-8",
+    raw,
+  );
 }
 
 export async function readJsonBody(request: IncomingMessage): Promise<unknown> {

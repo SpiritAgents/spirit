@@ -2,6 +2,9 @@ import { lookup, type LookupAddress } from "node:dns";
 import { request as httpRequest, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { Transform, type Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
 
 import {
   isLoopbackLinkPreviewHostname,
@@ -12,6 +15,10 @@ import type { LinkPreviewDocument } from "@spiritagent/api/types";
 const DEFAULT_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_BYTES = 512 * 1024;
 const DEFAULT_MAX_REDIRECTS = 5;
+const DECOMPRESS_CHUNK_BYTES = 16 * 1024;
+const COMPRESSED_WIRE_OVERHEAD_BYTES = 64 * 1024;
+const HEAD_END_REGEX = /<\/head\s*>/iu;
+const HEAD_PARTIAL_TAIL_REGEX = /<(?:\/(?:h(?:e(?:a(?:d\s*)?)?)?)?)?$/iu;
 
 export type FetchLinkPreviewDocumentOptions = {
   timeoutMs?: number;
@@ -107,7 +114,7 @@ function openResponse(
       lookup: createSafeLookup(options.allowPrivateNetwork === true, allowLoopback),
       headers: {
         Accept: "text/html, application/xhtml+xml",
-        "Accept-Encoding": "identity",
+        "Accept-Encoding": "gzip, br",
         "User-Agent": "Spirit-Link-Preview",
       },
     });
@@ -120,25 +127,153 @@ function openResponse(
   });
 }
 
-async function readLimitedHtml(
+function resolveContentEncoding(header: string | string[] | undefined): "identity" | "gzip" | "br" {
+  const raw = Array.isArray(header) ? header.join(",") : (header ?? "");
+  const tokens = raw
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    return "identity";
+  }
+  if (tokens.length > 1) {
+    throw new Error("Link preview received unsupported content encoding.");
+  }
+  const encoding = tokens[0]!;
+  if (encoding === "identity") {
+    return "identity";
+  }
+  if (encoding === "gzip" || encoding === "x-gzip") {
+    return "gzip";
+  }
+  if (encoding === "br") {
+    return "br";
+  }
+  throw new Error("Link preview received unsupported content encoding.");
+}
+
+function createWireByteLimiter(maxWireBytes: number): Transform {
+  let seen = 0;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      const length = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk);
+      seen += length;
+      if (seen > maxWireBytes) {
+        callback(new Error("Link preview document exceeds the size limit."));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+}
+
+async function readLimitedHeadHtml(
   response: import("node:http").IncomingMessage,
   maxBytes: number,
 ): Promise<string> {
-  const chunks: Buffer[] = [];
-  let size = 0;
+  let wireLimiter: Transform | undefined;
+  let decompressor: Transform | undefined;
+  let source: Readable = response;
+  let abortedForHead = false;
+
   try {
-    for await (const chunk of response) {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      size += buffer.length;
-      if (size > maxBytes) {
+    const encoding = resolveContentEncoding(response.headers["content-encoding"]);
+    const chunkSize = Math.min(DECOMPRESS_CHUNK_BYTES, Math.max(64, maxBytes));
+    const maxOutputLength = maxBytes + Math.min(DECOMPRESS_CHUNK_BYTES, Math.max(1024, maxBytes));
+
+    if (encoding !== "identity") {
+      wireLimiter = createWireByteLimiter(maxBytes + COMPRESSED_WIRE_OVERHEAD_BYTES);
+      decompressor =
+        encoding === "gzip"
+          ? createGunzip({ chunkSize, maxOutputLength })
+          : createBrotliDecompress({ chunkSize, maxOutputLength });
+      const forwardError = (error: Error) => {
+        if (!abortedForHead && decompressor && !decompressor.destroyed) {
+          decompressor.destroy(error);
+        }
+      };
+      response.on("error", forwardError);
+      wireLimiter.on("error", forwardError);
+      response.pipe(wireLimiter).pipe(decompressor);
+      source = decompressor;
+    }
+
+    const decoder = new StringDecoder("utf8");
+    const parts: string[] = [];
+    let overlap = "";
+    let decompressedBytes = 0;
+
+    for await (const rawChunk of source) {
+      const buffer = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+      const nextBytes = decompressedBytes + buffer.length;
+      const decoded = decoder.write(buffer);
+      const searchWindow = overlap + decoded;
+      const headEnd = HEAD_END_REGEX.exec(searchWindow);
+
+      if (headEnd) {
+        const cutInDecoded = headEnd.index + headEnd[0].length - overlap.length;
+        parts.push(cutInDecoded > 0 ? decoded.slice(0, cutInDecoded) : "");
+        const headHtml = parts.join("");
+        if (Buffer.byteLength(headHtml, "utf8") > maxBytes) {
+          throw new Error("Link preview document exceeds the size limit.");
+        }
+        abortedForHead = true;
+        return headHtml;
+      }
+
+      if (nextBytes > maxBytes) {
         throw new Error("Link preview document exceeds the size limit.");
       }
-      chunks.push(buffer);
+      decompressedBytes = nextBytes;
+      parts.push(decoded);
+      const partialTail = HEAD_PARTIAL_TAIL_REGEX.exec(searchWindow);
+      overlap = partialTail ? partialTail[0] : "";
     }
+
+    const trailing = decoder.end();
+    if (trailing) {
+      const searchWindow = overlap + trailing;
+      const headEnd = HEAD_END_REGEX.exec(searchWindow);
+      if (headEnd) {
+        const cutInTrailing = headEnd.index + headEnd[0].length - overlap.length;
+        parts.push(cutInTrailing > 0 ? trailing.slice(0, cutInTrailing) : "");
+        const headHtml = parts.join("");
+        if (Buffer.byteLength(headHtml, "utf8") > maxBytes) {
+          throw new Error("Link preview document exceeds the size limit.");
+        }
+        return headHtml;
+      }
+      parts.push(trailing);
+    }
+    return parts.join("");
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE"
+    ) {
+      throw new Error("Link preview document exceeds the size limit.");
+    }
+    throw error;
   } finally {
-    response.destroy();
+    if (decompressor) {
+      decompressor.on("error", () => {});
+      if (!decompressor.destroyed) {
+        decompressor.destroy();
+      }
+    }
+    if (wireLimiter) {
+      wireLimiter.on("error", () => {});
+      if (!wireLimiter.destroyed) {
+        wireLimiter.destroy();
+      }
+    }
+    response.on("error", () => {});
+    if (!response.destroyed) {
+      response.destroy();
+    }
   }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 export async function fetchLinkPreviewDocument(
@@ -184,12 +319,11 @@ export async function fetchLinkPreviewDocument(
       throw new Error("Link preview target is not an HTML document.");
     }
 
-    const raw = await readLimitedHtml(response, options.maxBytes ?? DEFAULT_MAX_BYTES);
-    const headEnd = /<\/head\s*>/i.exec(raw);
+    const headHtml = await readLimitedHeadHtml(response, options.maxBytes ?? DEFAULT_MAX_BYTES);
     return {
       url: originalUrl.toString(),
       finalUrl: currentUrl.toString(),
-      headHtml: headEnd ? raw.slice(0, headEnd.index + headEnd[0].length) : raw,
+      headHtml,
     };
   }
   throw new Error("Link preview exceeded the redirect limit.");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
 import { afterEach, test } from "vitest";
 
@@ -144,6 +145,131 @@ test("aborts requests that exceed the deadline", async () => {
     fetchLinkPreviewDocument(origin, { allowPrivateNetwork: true, timeoutMs: 20 }),
     /timed out|aborted/i,
   );
+});
+
+test("decompresses gzip and brotli HTML responses", async () => {
+  const html =
+    "<!doctype html><html><head><title>Compressed</title></head><body>body</body></html>";
+  let seenAcceptEncoding = "";
+  const origin = await fixture((request, response) => {
+    seenAcceptEncoding = String(request.headers["accept-encoding"] ?? "");
+    if (request.url === "/gzip") {
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Encoding": "gzip",
+      });
+      response.end(gzipSync(Buffer.from(html, "utf8")));
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Encoding": "br",
+    });
+    response.end(brotliCompressSync(Buffer.from(html, "utf8")));
+  });
+
+  const gzipDoc = await fetchLinkPreviewDocument(`${origin}/gzip`);
+  assert.match(seenAcceptEncoding, /\bgzip\b/);
+  assert.match(seenAcceptEncoding, /\bbr\b/);
+  assert.equal(gzipDoc.headHtml, "<!doctype html><html><head><title>Compressed</title></head>");
+
+  const brDoc = await fetchLinkPreviewDocument(`${origin}/br`);
+  assert.equal(brDoc.headHtml, "<!doctype html><html><head><title>Compressed</title></head>");
+});
+
+test("aborts streaming immediately on </head> split across chunk boundaries even when total body exceeds maxBytes", async () => {
+  let chunksWritten = 0;
+  let serverClosed = false;
+  const origin = await fixture((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    const headChunks = [
+      "<!doctype html><html><head><title>Split ",
+      "Boundary</title></he",
+      "ad   ",
+      "><body>",
+    ];
+    let idx = 0;
+    const timer = setInterval(() => {
+      if (response.destroyed || response.writableEnded) {
+        clearInterval(timer);
+        return;
+      }
+      chunksWritten += 1;
+      if (idx < headChunks.length) {
+        response.write(headChunks[idx]!);
+        idx += 1;
+      } else {
+        response.write("b".repeat(16 * 1024));
+      }
+    }, 2);
+    response.on("close", () => {
+      serverClosed = true;
+      clearInterval(timer);
+    });
+  });
+
+  const doc = await fetchLinkPreviewDocument(origin, { maxBytes: 1024 });
+  assert.equal(doc.headHtml, "<!doctype html><html><head><title>Split Boundary</title></head   >");
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(serverClosed, true);
+  assert.ok(chunksWritten < 15, `expected early abort, wrote ${chunksWritten} chunks`);
+});
+
+test("rejects gzip decompression bombs and unsupported or chained encodings", async () => {
+  // 2MB of zeros compresses to ~2KB on the wire but expands far past maxBytes.
+  const bomb = gzipSync(Buffer.alloc(2 * 1024 * 1024, 0x61));
+  const origin = await fixture((request, response) => {
+    if (request.url === "/bomb") {
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Encoding": "gzip",
+      });
+      response.end(bomb);
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Encoding": request.url === "/chained" ? "gzip, gzip" : "deflate",
+    });
+    response.end(bomb);
+  });
+
+  await assert.rejects(
+    fetchLinkPreviewDocument(`${origin}/bomb`, { maxBytes: 16 * 1024 }),
+    /size limit/,
+  );
+  await assert.rejects(
+    fetchLinkPreviewDocument(`${origin}/chained`),
+    /unsupported content encoding/i,
+  );
+  await assert.rejects(
+    fetchLinkPreviewDocument(`${origin}/deflate`),
+    /unsupported content encoding/i,
+  );
+});
+
+test("destroys response stream immediately on unsupported Content-Encoding", async () => {
+  let closed = false;
+  let chunks = 0;
+  const origin = await fixture((_request, response) => {
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Encoding": "deflate",
+    });
+    const timer = setInterval(() => {
+      chunks += 1;
+      response.write(Buffer.alloc(16_000));
+    }, 2);
+    response.on("close", () => {
+      closed = true;
+      clearInterval(timer);
+    });
+  });
+
+  await assert.rejects(fetchLinkPreviewDocument(origin), /unsupported content encoding/i);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(closed, true);
+  assert.ok(chunks < 20, `expected early abort on unsupported encoding, wrote ${chunks} chunks`);
 });
 
 test("classifies public and special-use IP addresses", () => {

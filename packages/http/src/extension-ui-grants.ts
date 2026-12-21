@@ -29,6 +29,11 @@ export interface ExtensionUiGrant {
 export class ExtensionUiGrantRegistry {
   private readonly grantsByToken = new Map<string, ExtensionUiGrant>();
   private readonly tokensByDevice = new Map<string, Set<string>>();
+  /** Lower bound on the earliest `expiresAt` among live grants; allows O(1) skip when nothing is expired. */
+  private nextExpiryAt = Number.POSITIVE_INFINITY;
+  private maxExpiresAt = Number.NEGATIVE_INFINITY;
+  /** True while insertion order in `grantsByToken` is non-decreasing by `expiresAt`. */
+  private isInsertionOrderSorted = true;
 
   constructor(private readonly defaultTtlMs = DEFAULT_EXTENSION_UI_GRANT_TTL_MS) {}
 
@@ -38,13 +43,24 @@ export class ExtensionUiGrantRegistry {
     options?: { ttlMs?: number; channelId?: string; now?: number },
   ): { token: string; url: string; expiresAt: number } {
     const now = options?.now ?? Date.now();
-    this.pruneExpired(now);
+    if (this.grantsByToken.size > 0 && now >= this.nextExpiryAt) {
+      this.pruneExpired(now);
+    }
 
     const token = randomBytes(24).toString("base64url");
     const ttlMs = options?.ttlMs ?? this.defaultTtlMs;
     const expiresAt = now + ttlMs;
     const grant: ExtensionUiGrant = { token, deviceId, scope, expiresAt };
     this.grantsByToken.set(token, grant);
+
+    if (expiresAt < this.maxExpiresAt) {
+      this.isInsertionOrderSorted = false;
+    } else {
+      this.maxExpiresAt = expiresAt;
+    }
+    if (expiresAt < this.nextExpiryAt) {
+      this.nextExpiryAt = expiresAt;
+    }
 
     let deviceTokens = this.tokensByDevice.get(deviceId);
     if (!deviceTokens) {
@@ -81,6 +97,9 @@ export class ExtensionUiGrantRegistry {
     for (const token of tokens) {
       this.grantsByToken.delete(token);
     }
+    if (this.grantsByToken.size === 0) {
+      this.resetExpiryTracking();
+    }
   }
 
   revokeUnlisted(allowedDeviceIds: ReadonlySet<string>): void {
@@ -94,14 +113,56 @@ export class ExtensionUiGrantRegistry {
   revokeAll(): void {
     this.grantsByToken.clear();
     this.tokensByDevice.clear();
+    this.resetExpiryTracking();
   }
 
   private pruneExpired(now: number): void {
+    if (this.isInsertionOrderSorted) {
+      for (const grant of this.grantsByToken.values()) {
+        if (grant.expiresAt <= now) {
+          this.deleteToken(grant);
+        } else {
+          this.nextExpiryAt = grant.expiresAt;
+          return;
+        }
+      }
+      this.resetExpiryTracking();
+      return;
+    }
+
+    let minRemaining = Number.POSITIVE_INFINITY;
+    let maxRemaining = Number.NEGATIVE_INFINITY;
+    let prevExpiresAt = Number.NEGATIVE_INFINITY;
+    let sorted = true;
     for (const grant of this.grantsByToken.values()) {
       if (grant.expiresAt <= now) {
         this.deleteToken(grant);
+      } else {
+        if (grant.expiresAt < prevExpiresAt) {
+          sorted = false;
+        }
+        prevExpiresAt = grant.expiresAt;
+        if (grant.expiresAt < minRemaining) {
+          minRemaining = grant.expiresAt;
+        }
+        if (grant.expiresAt > maxRemaining) {
+          maxRemaining = grant.expiresAt;
+        }
       }
     }
+    if (this.grantsByToken.size === 0) {
+      this.resetExpiryTracking();
+      return;
+    }
+    this.nextExpiryAt = minRemaining;
+    this.maxExpiresAt = maxRemaining;
+    this.isInsertionOrderSorted = sorted;
+  }
+
+  private resetExpiryTracking(): void {
+    this.nextExpiryAt = Number.POSITIVE_INFINITY;
+    this.maxExpiresAt = Number.NEGATIVE_INFINITY;
+    this.isInsertionOrderSorted = true;
   }
 
   private deleteToken(grant: ExtensionUiGrant): void {
@@ -110,6 +171,9 @@ export class ExtensionUiGrantRegistry {
     deviceTokens?.delete(grant.token);
     if (deviceTokens?.size === 0) {
       this.tokensByDevice.delete(grant.deviceId);
+    }
+    if (this.grantsByToken.size === 0) {
+      this.resetExpiryTracking();
     }
   }
 }

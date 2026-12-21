@@ -9,10 +9,14 @@ import { acceptsEncoding, withHttpSandboxUrl, writeJson } from "./http-io.js";
 import { isJsonObject } from "./payload-decoders.js";
 import { registerDesktopWebHostDeviceConnection } from "./web-host-state.js";
 
+export const DEFAULT_EVENTS_STREAM_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
+
 export interface SharedEventDeltaCache {
   prev?: DesktopSnapshot;
   next?: DesktopSnapshot;
   delta?: DesktopConversationDelta;
+  /** Pre-serialized JSON of `delta` without its trailing `}` so per-client `seq` can be appended without re-running JSON.stringify. */
+  deltaJsonPrefix?: string;
 }
 
 export interface EventsStreamAuthHooks {
@@ -32,6 +36,14 @@ function isDesktopSnapshotLike(value: unknown): value is DesktopSnapshot {
   );
 }
 
+function buildDeltaJsonPrefix(delta: DesktopConversationDelta): string | undefined {
+  if ("seq" in delta) {
+    return undefined;
+  }
+  const serialized = JSON.stringify(delta);
+  return serialized.endsWith("}") ? serialized.slice(0, -1) : undefined;
+}
+
 export async function handleEventsStreamRequest({
   request,
   response,
@@ -42,6 +54,7 @@ export async function handleEventsStreamRequest({
   subscribeExtensionPageEvents,
   sandboxUrl,
   sharedDeltaCache,
+  maxBufferedBytes = DEFAULT_EVENTS_STREAM_MAX_BUFFERED_BYTES,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
@@ -54,9 +67,10 @@ export async function handleEventsStreamRequest({
   subscribeExtensionPageEvents?: (listener: (event: unknown) => void) => () => void;
   sandboxUrl?: string;
   sharedDeltaCache: SharedEventDeltaCache;
+  maxBufferedBytes?: number;
 }): Promise<void> {
   if (!subscribeHostUpdates) {
-    writeJson(request, response, 404, { error: "Host updates are unavailable." });
+    await writeJson(request, response, 404, { error: "Host updates are unavailable." });
     return;
   }
 
@@ -67,6 +81,7 @@ export async function handleEventsStreamRequest({
   let unsubscribeToolTabs = () => {};
   let unsubscribePageEvents = () => {};
   let reportedConnected = false;
+  let onStreamClosed: (() => void) | undefined;
 
   let gzipStream: Gzip | undefined;
 
@@ -88,6 +103,7 @@ export async function handleEventsStreamRequest({
         .onConnectionChanged?.({ deviceId, connectionId, connected: false })
         .catch(() => undefined);
     }
+    onStreamClosed?.();
   };
 
   const forceCloseResponse = () => {
@@ -97,6 +113,16 @@ export async function handleEventsStreamRequest({
     }
     if (!response.destroyed) {
       response.destroy();
+    }
+  };
+
+  const evictSlowConsumer = () => {
+    closeStream();
+    if (!response.destroyed) {
+      response.destroy();
+    }
+    if (response.socket && !response.socket.destroyed) {
+      response.socket.destroy();
     }
   };
 
@@ -133,7 +159,7 @@ export async function handleEventsStreamRequest({
   };
   response.writeHead(200, streamHeaders);
   if (useGzipStream) {
-    gzipStream = createGzip({ level: 6 });
+    gzipStream = createGzip({ level: 1 });
     gzipStream.on("error", () => {
       forceCloseResponse();
     });
@@ -144,9 +170,24 @@ export async function handleEventsStreamRequest({
     response.write("\n");
   }
 
+  const getBufferedBytes = () =>
+    (gzipStream ? gzipStream.writableLength + gzipStream.readableLength : 0) +
+    response.writableLength;
+
   const writeRawLine = (line: string) => {
     if (closed || response.destroyed || response.writableEnded) {
       return;
+    }
+    if (maxBufferedBytes > 0) {
+      const buffered = getBufferedBytes();
+      if (
+        buffered > maxBufferedBytes ||
+        (buffered + line.length * 3 > maxBufferedBytes &&
+          buffered + Buffer.byteLength(line, "utf8") > maxBufferedBytes)
+      ) {
+        evictSlowConsumer();
+        return;
+      }
     }
     if (gzipStream) {
       if (!gzipStream.destroyed && !gzipStream.writableEnded) {
@@ -164,6 +205,10 @@ export async function handleEventsStreamRequest({
   let lastSentSnapshot: DesktopSnapshot | undefined;
   let eventSeq = 0;
 
+  if (closed) {
+    return;
+  }
+
   unsubscribe = subscribeHostUpdates((snapshot) => {
     if (!isDesktopSnapshotLike(snapshot)) {
       writeStreamEvent(withHttpSandboxUrl(snapshot, sandboxUrl));
@@ -172,17 +217,29 @@ export async function handleEventsStreamRequest({
     const nextSeq = (eventSeq += 1);
     if (lastSentSnapshot) {
       let delta: DesktopConversationDelta | undefined;
+      let deltaJsonPrefix: string | undefined;
       if (sharedDeltaCache.prev === lastSentSnapshot && sharedDeltaCache.next === snapshot) {
         delta = sharedDeltaCache.delta;
+        deltaJsonPrefix = sharedDeltaCache.deltaJsonPrefix;
       } else {
         delta = diffLiveSnapshots(lastSentSnapshot, snapshot);
+        deltaJsonPrefix = delta ? buildDeltaJsonPrefix(delta) : undefined;
         sharedDeltaCache.prev = lastSentSnapshot;
         sharedDeltaCache.next = snapshot;
         sharedDeltaCache.delta = delta;
+        sharedDeltaCache.deltaJsonPrefix = deltaJsonPrefix;
       }
       lastSentSnapshot = snapshot;
       if (delta) {
-        writeStreamEvent({ ...delta, seq: nextSeq });
+        if (deltaJsonPrefix !== undefined) {
+          writeRawLine(
+            deltaJsonPrefix === "{"
+              ? `{"seq":${nextSeq}}\n`
+              : `${deltaJsonPrefix},"seq":${nextSeq}}\n`,
+          );
+        } else {
+          writeStreamEvent({ ...delta, seq: nextSeq });
+        }
         return;
       }
     } else {
@@ -194,23 +251,40 @@ export async function handleEventsStreamRequest({
       snapshot: withHttpSandboxUrl(snapshot, sandboxUrl),
     });
   });
+  if (closed) {
+    unsubscribe();
+    unsubscribe = () => {};
+    return;
+  }
 
   if (subscribeWorkspaceToolTabsUpdates) {
     unsubscribeToolTabs = subscribeWorkspaceToolTabsUpdates((windowId, snapshot) => {
       writeStreamEvent({ kind: "workspace-tool-tabs", windowId, snapshot });
     });
+    if (closed) {
+      unsubscribeToolTabs();
+      unsubscribeToolTabs = () => {};
+      return;
+    }
   }
   if (subscribeExtensionPageEvents) {
     unsubscribePageEvents = subscribeExtensionPageEvents((event) => {
       writeStreamEvent({ kind: "extension-page-event", event });
     });
+    if (closed) {
+      unsubscribePageEvents();
+      unsubscribePageEvents = () => {};
+      return;
+    }
   }
 
   await new Promise<void>((resolve) => {
     const finish = () => {
+      onStreamClosed = undefined;
       closeStream();
       resolve();
     };
+    onStreamClosed = finish;
     if (closed || response.destroyed || response.writableEnded) {
       finish();
       return;
