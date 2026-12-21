@@ -141,9 +141,13 @@ describe("skeleton-sweep", () => {
       "read:a",
       "read:b",
       "write:a:--skeleton-shimmer-band",
-      "write:a:--skeleton-shimmer-local-x",
+      "write:a:--skeleton-shimmer-from-x",
+      "write:a:--skeleton-shimmer-to-x",
+      "write:a:--skeleton-shimmer-delay",
       "write:b:--skeleton-shimmer-band",
-      "write:b:--skeleton-shimmer-local-x",
+      "write:b:--skeleton-shimmer-from-x",
+      "write:b:--skeleton-shimmer-to-x",
+      "write:b:--skeleton-shimmer-delay",
     ]);
     expect(Number.parseFloat(elA.style.getPropertyValue("--skeleton-shimmer-band"))).toBeCloseTo(
       110,
@@ -151,6 +155,20 @@ describe("skeleton-sweep", () => {
     expect(Number.parseFloat(elB.style.getPropertyValue("--skeleton-shimmer-band"))).toBeCloseTo(
       110,
     );
+    expect(Number.parseFloat(elA.style.getPropertyValue("--skeleton-shimmer-from-x"))).toBeCloseTo(
+      -110,
+    );
+    expect(Number.parseFloat(elA.style.getPropertyValue("--skeleton-shimmer-to-x"))).toBeCloseTo(
+      200,
+    );
+    expect(Number.parseFloat(elB.style.getPropertyValue("--skeleton-shimmer-from-x"))).toBeCloseTo(
+      -220,
+    );
+    expect(Number.parseFloat(elB.style.getPropertyValue("--skeleton-shimmer-to-x"))).toBeCloseTo(
+      90,
+    );
+    // Compositor-driven CSS animation schedules no further rAF loop once measured.
+    expect(scheduledFrames.size).toBe(0);
   });
 
   it("stops and resumes the sweep when html.spirit-reduce-motion toggles dynamically", async () => {
@@ -168,13 +186,15 @@ describe("skeleton-sweep", () => {
     expect(Number.parseFloat(el.style.getPropertyValue("--skeleton-shimmer-band"))).toBeCloseTo(
       110,
     );
-    expect(scheduledFrames.size).toBe(1);
+    expect(scheduledFrames.size).toBe(0);
 
     document.documentElement.classList.add("spirit-reduce-motion");
     await Promise.resolve();
     expect(scheduledFrames.size).toBe(0);
     expect(el.style.getPropertyValue("--skeleton-shimmer-band")).toBe("");
-    expect(el.style.getPropertyValue("--skeleton-shimmer-local-x")).toBe("");
+    expect(el.style.getPropertyValue("--skeleton-shimmer-from-x")).toBe("");
+    expect(el.style.getPropertyValue("--skeleton-shimmer-to-x")).toBe("");
+    expect(el.style.getPropertyValue("--skeleton-shimmer-delay")).toBe("");
   });
 
   it("respects prefers-reduced-motion fallback, media query changes, explicit off override, and listener cleanup", async () => {
@@ -220,6 +240,21 @@ describe("skeleton-sweep", () => {
       Number.parseFloat(visible.style.getPropertyValue("--skeleton-shimmer-band")),
     ).toBeCloseTo(55);
     expect(hidden.style.getPropertyValue("--skeleton-shimmer-band")).toBe("");
-    expect(hidden.style.getPropertyValue("--skeleton-shimmer-local-x")).toBe("");
+    expect(hidden.style.getPropertyValue("--skeleton-shimmer-from-x")).toBe("");
+    expect(hidden.style.getPropertyValue("--skeleton-shimmer-to-x")).toBe("");
+  });
+
+  it("preserves existing animation delay when another skeleton mounts later so animations stay phase-locked", () => {
+    const first = createTarget({ left: 0, right: 100, width: 100, height: 16 });
+    cleanups.push(registerSkeletonSweepTarget(first));
+    flushAnimationFrame(100);
+    expect(first.style.getPropertyValue("--skeleton-shimmer-delay")).toBe("0s");
+
+    const second = createTarget({ left: 100, right: 200, width: 100, height: 16 });
+    cleanups.push(registerSkeletonSweepTarget(second));
+    flushAnimationFrame(700);
+    // First target keeps its original 0s delay; second target joins at -0.6s phase offset.
+    expect(first.style.getPropertyValue("--skeleton-shimmer-delay")).toBe("0s");
+    expect(second.style.getPropertyValue("--skeleton-shimmer-delay")).toBe("-0.6000s");
   });
 });
