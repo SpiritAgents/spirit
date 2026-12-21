@@ -1,5 +1,5 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { memo, useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
@@ -24,7 +24,7 @@ export type ExplorerCreateRowProps = {
   onCancel: () => void;
 };
 
-export function ExplorerCreateRow({
+export const ExplorerCreateRow = memo(function ExplorerCreateRow({
   depth,
   kind,
   value,
@@ -89,11 +89,12 @@ export function ExplorerCreateRow({
   const rowStyle = { paddingInlineStart };
 
   return (
-    <li className="min-w-0">
+    <div className="min-w-0">
       <div
         className={cn(EXPLORER_ROW_TRIGGER_CLASS, "before:bg-canvas-hover")}
         style={rowStyle}
         role="treeitem"
+        aria-level={depth + 1}
       >
         {EXPLORER_ROW_LEADING_SPACER}
         {icon}
@@ -127,6 +128,6 @@ export function ExplorerCreateRow({
           {error}
         </p>
       ) : null}
-    </li>
+    </div>
   );
-}
+});

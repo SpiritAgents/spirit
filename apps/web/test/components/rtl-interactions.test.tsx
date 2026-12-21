@@ -100,35 +100,49 @@ describe("RTL DOM interactions", () => {
 
   test("ExplorerRow swaps ArrowLeft/ArrowRight in RTL", () => {
     document.documentElement.dir = "rtl";
-    const onClick = vi.fn();
+    const onDirectoryClick = vi.fn();
     const onFocusRoot = vi.fn();
     render(
       <div dir="rtl">
-        <ul>
+        <div role="tree">
           <ExplorerRow
             target={{ kind: "dir", relativePath: "src", name: "src" }}
+            childRel="src"
+            dirRel="src"
+            parentDirRel=""
+            chainRels={["src"]}
             depth={2}
             expanded={false}
             selected={false}
+            ignored={false}
             renaming={false}
             renameValue=""
             renameError=""
             onRenameValueChange={() => {}}
             onRenameCommit={() => {}}
             onRenameCancel={() => {}}
-            onClick={onClick}
+            onFileClick={() => {}}
+            onDirectoryClick={onDirectoryClick}
+            dropHighlight={false}
+            dragEnabled={false}
+            onDragStart={() => {}}
+            onDirectoryDragOver={() => {}}
+            onDirectoryDrop={() => {}}
+            parentTabStopId={null}
+            firstChildTabStopId={null}
+            onNavigateToTabStop={() => {}}
             onFocusRoot={onFocusRoot}
-            leading={null}
-            icon={<span />}
+            ariaPosInSet={1}
+            ariaSetSize={1}
           />
-        </ul>
+        </div>
       </div>,
     );
 
     const item = screen.getByRole("treeitem");
 
     fireEvent.keyDown(item, { key: "ArrowLeft" });
-    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onDirectoryClick).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(item, { key: "ArrowRight" });
     expect(onFocusRoot).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
 import type { HostApi } from "@/host-api";
@@ -36,6 +36,15 @@ export function useExplorerInlineEditing({
   const pendingRenameFocusPathRef = useRef<string | null>(null);
   const renameCommitInFlightRef = useRef(false);
   const createCommitInFlightRef = useRef(false);
+  const creatingEntryRef = useRef(creatingEntry);
+  const renamingPathRef = useRef(renamingPath);
+  const renameValueRef = useRef(renameValue);
+
+  useLayoutEffect(() => {
+    creatingEntryRef.current = creatingEntry;
+    renamingPathRef.current = renamingPath;
+    renameValueRef.current = renameValue;
+  });
 
   const handleRenameCancel = useCallback(() => {
     setRenamingPath(null);
@@ -113,11 +122,12 @@ export function useExplorerInlineEditing({
     if (createCommitInFlightRef.current) {
       return;
     }
-    if (!creatingEntry || !api) {
+    const currentCreating = creatingEntryRef.current;
+    if (!currentCreating || !api) {
       handleCreateCancel();
       return;
     }
-    const trimmed = creatingEntry.value.trim();
+    const trimmed = currentCreating.value.trim();
     if (!trimmed) {
       handleCreateCancel();
       return;
@@ -125,12 +135,12 @@ export function useExplorerInlineEditing({
     createCommitInFlightRef.current = true;
     try {
       const result = await api.createWorkspaceEntry(
-        creatingEntry.parentRel,
+        currentCreating.parentRel,
         trimmed,
-        creatingEntry.kind,
+        currentCreating.kind,
       );
-      const parentRel = creatingEntry.parentRel;
-      const createdKind = creatingEntry.kind;
+      const parentRel = currentCreating.parentRel;
+      const createdKind = currentCreating.kind;
       handleCreateCancel();
       invalidateDir(parentRel);
       if (createdKind === "file") {
@@ -141,29 +151,30 @@ export function useExplorerInlineEditing({
     } finally {
       createCommitInFlightRef.current = false;
     }
-  }, [api, creatingEntry, handleCreateCancel, invalidateDir, onOpenFile]);
+  }, [api, handleCreateCancel, invalidateDir, onOpenFile]);
 
   const handleRenameCommit = useCallback(async () => {
     if (renameCommitInFlightRef.current) {
       return;
     }
-    if (!isElectron || !renamingPath || !api) {
+    const currentRenamingPath = renamingPathRef.current;
+    if (!isElectron || !currentRenamingPath || !api) {
       handleRenameCancel();
       return;
     }
-    const trimmed = renameValue.trim();
-    const currentName = fileBasename(renamingPath);
+    const trimmed = renameValueRef.current.trim();
+    const currentName = fileBasename(currentRenamingPath);
     if (!trimmed || trimmed === currentName) {
       handleRenameCancel();
       return;
     }
     renameCommitInFlightRef.current = true;
     try {
-      const result = await api.renameWorkspaceEntry(renamingPath, trimmed);
-      const parentRel = parentWorkspaceRelativePath(renamingPath);
+      const result = await api.renameWorkspaceEntry(currentRenamingPath, trimmed);
+      const parentRel = parentWorkspaceRelativePath(currentRenamingPath);
       invalidateDir(parentRel);
-      evictExplorerPathPrefix(renamingPath);
-      onWorkspaceEntryRenamed?.(renamingPath, result.relativePath);
+      evictExplorerPathPrefix(currentRenamingPath);
+      onWorkspaceEntryRenamed?.(currentRenamingPath, result.relativePath);
       handleRenameCancel();
     } catch (error) {
       setRenameError(describeError(error));
@@ -177,8 +188,6 @@ export function useExplorerInlineEditing({
     invalidateDir,
     isElectron,
     onWorkspaceEntryRenamed,
-    renameValue,
-    renamingPath,
   ]);
 
   return {
