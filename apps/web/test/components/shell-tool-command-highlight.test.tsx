@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import type { TokensResult } from "shiki";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -47,7 +47,15 @@ test("ShellToolCommandHighlight ignores stale out-of-order async Shiki callbacks
 
   const { container, rerender } = render(<ShellToolCommandHighlight command="git status" />);
 
+  await waitFor(() => {
+    expect(callbacks.has("git status")).toBe(true);
+  });
+
   rerender(<ShellToolCommandHighlight command="git diff --stat" />);
+
+  await waitFor(() => {
+    expect(callbacks.has("git diff --stat")).toBe(true);
+  });
 
   act(() => {
     callbacks.get("git diff --stat")?.(makeHighlightedTokens("git diff --stat", "#005cc5"));

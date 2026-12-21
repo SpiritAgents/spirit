@@ -1,5 +1,5 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useAsyncBlockScrollAnchor } from "@spiritagent/ui/rendering";
+import { useAsyncBlockScrollAnchor } from "@spiritagent/ui/rendering/async-block-height";
 import { Maximize2, Minimize2, PictureInPicture2 } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";

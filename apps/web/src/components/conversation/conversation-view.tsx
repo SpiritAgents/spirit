@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   CSSProperties,
@@ -12,9 +20,12 @@ import { useTranslation } from "react-i18next";
 
 import { ComposerDock } from "@/components/conversation/composer-dock";
 import { BranchCheckoutDialog } from "@/components/branch-checkout-dialog";
-import { ConversationList } from "@/components/conversation/conversation-list";
 import { McpAppPaneProvider } from "@/components/mcp-app/mcp-app-pane-host";
-import { ApprovalPreviewDemoGallery } from "@/components/conversation/approval-preview-demo-gallery";
+import {
+  LazyChunkErrorBoundary,
+  LazyMountSentinel,
+  createRetryableLazy,
+} from "@/components/lazy-chunk-error-boundary";
 import { MessageQuoteActionsProvider } from "@/components/message-quote-actions-context";
 import { ConversationNavPlaceholder } from "@/components/conversation/conversation-nav-placeholder";
 import { ConversationMessageSelectionMenu } from "@/components/conversation/conversation-message-selection-menu";
@@ -50,7 +61,6 @@ import type {
   ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import type { ApprovalPreviewDemoEntry } from "@/lib/approval-preview-demo";
-import { ToolCardPreviewDemoGallery } from "@/components/conversation/tool-card-preview-demo-gallery";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useConversationSendTopScroll } from "@/hooks/useConversationSendTopScroll";
 import { useConversationSessionScrollTail } from "@/hooks/useConversationSessionScrollTail";
@@ -69,6 +79,25 @@ import {
 } from "@/lib/conversation-pane-drop-preview";
 import type { PaneDropZone } from "@/lib/conversation-split-layout";
 import type { PaneContentStatus } from "@/lib/conversation-navigation-pending";
+
+const lazyConversationList = createRetryableLazy(() =>
+  import("@/components/conversation/conversation-list").then((mod) => ({
+    default: mod.ConversationList,
+  })),
+);
+const lazyApprovalPreviewDemoGallery = createRetryableLazy(() =>
+  import("@/components/conversation/approval-preview-demo-gallery").then((mod) => ({
+    default: mod.ApprovalPreviewDemoGallery,
+  })),
+);
+const lazyToolCardPreviewDemoGallery = createRetryableLazy(() =>
+  import("@/components/conversation/tool-card-preview-demo-gallery").then((mod) => ({
+    default: mod.ToolCardPreviewDemoGallery,
+  })),
+);
+const LazyConversationList = lazyConversationList.Component;
+const LazyApprovalPreviewDemoGallery = lazyApprovalPreviewDemoGallery.Component;
+const LazyToolCardPreviewDemoGallery = lazyToolCardPreviewDemoGallery.Component;
 
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];
@@ -431,9 +460,26 @@ export function ConversationView({
         })
       : null;
 
+  const [conversationListCommitted, setConversationListCommitted] = useState(false);
+  const [conversationListRetryEpoch, setConversationListRetryEpoch] = useState(0);
+  const [conversationListError, setConversationListError] = useState(false);
+  const handleRetryConversationListChunk = useCallback(() => {
+    lazyConversationList.reset();
+    setConversationListError(false);
+    setConversationListRetryEpoch((epoch) => epoch + 1);
+  }, []);
+  const [demoGalleryRetryEpoch, setDemoGalleryRetryEpoch] = useState(0);
+  const handleRetryDemoGalleryChunk = useCallback(() => {
+    lazyApprovalPreviewDemoGallery.reset();
+    lazyToolCardPreviewDemoGallery.reset();
+    setDemoGalleryRetryEpoch((epoch) => epoch + 1);
+  }, []);
+
   const conversationContentKey = `${list.sessionId || "__no-session__"}:${list.conversationListScopeKey}:e${list.conversationListRemountEpoch}`;
+  const conversationListVisible = conversationMessagesVisible && !toolCardPreviewDemoActive;
+  const conversationListMounted = conversationListVisible && conversationListCommitted;
   const sendTopScrollEnabled =
-    conversationMessagesVisible &&
+    conversationListMounted &&
     !subagentViewActive &&
     !compactionDemoActive &&
     !longConversationListDemoActive &&
@@ -443,7 +489,7 @@ export function ConversationView({
   const { listSettling } = useConversationSessionScrollTail({
     scrollAreaRef: conversationScrollAreaRef,
     contentKey: conversationContentKey,
-    enabled: conversationMessagesVisible,
+    enabled: conversationListMounted,
     streaming: snapshot?.conversation.isBusy === true,
   });
 
@@ -489,7 +535,7 @@ export function ConversationView({
     pendingAuxState: list.conversationPendingAuxState,
     isBusy: snapshot?.conversation.isBusy === true,
     scrollBedPaddingPx: conversationScrollBedPaddingPx,
-    enabled: conversationMessagesVisible,
+    enabled: conversationListMounted,
     contentKey: conversationContentKey,
     sendTopTriggerNonce,
     isSendTopBlockingTail,
@@ -932,69 +978,102 @@ export function ConversationView({
                       ...(conversationMessagesVisible
                         ? { paddingBottom: conversationScrollBedPaddingPx }
                         : undefined),
-                      // Hide the list until bottom-anchoring settles, avoiding two visible shifts
-                      // ("estimated-height anchoring → measured correction")
-                      ...(listSettling ? { visibility: "hidden" as const } : undefined),
+                      // Hide the list until both the lazy chunk has mounted and bottom-anchoring
+                      // settles, avoiding two visible shifts ("estimated-height anchoring ->
+                      // measured correction"). Never hide the chunk error boundary if loading fails
+                      // or while rendering the Tool Card Preview Demo instead of ConversationList.
+                      ...(!conversationListError &&
+                      (listSettling || (conversationListVisible && !conversationListCommitted))
+                        ? { visibility: "hidden" as const }
+                        : undefined),
                     }}
                   >
                     {toolCardPreviewDemoActive ? (
-                      <ToolCardPreviewDemoGallery tools={toolCardPreviewDemoTools} />
+                      <LazyChunkErrorBoundary
+                        key={`tool-demo:${demoGalleryRetryEpoch}`}
+                        resetChunk={lazyToolCardPreviewDemoGallery.reset}
+                        onRetry={handleRetryDemoGalleryChunk}
+                      >
+                        <Suspense fallback={null}>
+                          <LazyToolCardPreviewDemoGallery tools={toolCardPreviewDemoTools} />
+                        </Suspense>
+                      </LazyChunkErrorBoundary>
                     ) : approvalPreviewDemoActive ? (
-                      <ApprovalPreviewDemoGallery
-                        approvals={approvalPreviewDemoApprovals}
-                        useTranslucency={useTranslucency}
-                        showReasonNotes={approvalDemoShowReasonNotes}
-                      />
-                    ) : conversationMessagesVisible ? (
+                      <LazyChunkErrorBoundary
+                        key={`approval-demo:${demoGalleryRetryEpoch}`}
+                        resetChunk={lazyApprovalPreviewDemoGallery.reset}
+                        onRetry={handleRetryDemoGalleryChunk}
+                      >
+                        <Suspense fallback={null}>
+                          <LazyApprovalPreviewDemoGallery
+                            approvals={approvalPreviewDemoApprovals}
+                            useTranslucency={useTranslucency}
+                            showReasonNotes={approvalDemoShowReasonNotes}
+                          />
+                        </Suspense>
+                      </LazyChunkErrorBoundary>
+                    ) : conversationListVisible ? (
                       <>
-                        <ConversationList
-                          messages={list.messages}
-                          conversationRenderItems={list.conversationRenderItems}
-                          executeChildTools={list.executeChildTools}
-                          pinScrollToTail={pinScrollToTail}
-                          releaseTailFollow={releaseTailFollow}
-                          registerSendTopAnchorResolver={registerSendTopAnchorResolver}
-                          syncSendTopLayout={syncSendTopLayout}
-                          cancelSendTop={cancelSendTop}
-                          quoteScrollRequest={activeQuoteScrollRequest}
-                          onQuoteScrollHandled={handleQuoteScrollHandled}
-                          subagentViewActive={subagentViewActive}
-                          sessionId={list.sessionId}
-                          conversationListScopeKey={list.conversationListScopeKey}
-                          conversationListRemountEpoch={list.conversationListRemountEpoch}
-                          conversationPendingAuxState={list.conversationPendingAuxState}
-                          processGroupManualOpen={list.processGroupManualOpen}
-                          processGroupManualOpenKey={list.processGroupManualOpenKey}
-                          onProcessGroupManualOpenChange={list.onProcessGroupManualOpenChange}
-                          shouldPlayProcessSealAnimation={list.shouldPlayProcessSealAnimation}
-                          workspaceRoot={snapshot?.workspaceRoot ?? ""}
-                          runtime={list.runtime}
-                          turnContinue={list.turnContinue}
-                          activeSessionReadOnly={list.activeSessionReadOnly}
-                          conversationIsBusy={snapshot?.conversation.isBusy === true}
-                          continueBusy={list.continueBusy}
-                          rewindDraft={list.rewindDraft}
-                          onRewindDraftChange={list.onRewindDraftChange}
-                          messageRewindComposerEnabled={list.messageRewindComposerEnabled}
-                          rewindRichInputRef={list.rewindRichInputRef}
-                          models={list.runtime.pickerModels}
-                          providers={list.runtime.pickerProviders}
-                          providerCatalog={list.runtime.pickerProviderCatalog}
-                          activeModel={
-                            snapshot?.config.activeModel ?? list.runtime.settings.activeModel
-                          }
-                          onOpenSubagentViewer={list.onOpenSubagentViewer}
-                          onOpenReadFile={list.onOpenReadFile}
-                          onStartMessageRewind={list.onStartMessageRewind}
-                          onForkMessage={list.onForkMessage}
-                          onSubmitMessageRewind={list.onSubmitMessageRewind}
-                          onRewindRemoveLocalFileAttachment={list.onRewindRemoveLocalFileAttachment}
-                          onRewindPickLocalFile={list.onRewindPickLocalFile}
-                          onRewindPaste={list.onRewindPaste}
-                          onRewindDragOver={list.onRewindDragOver}
-                          onRewindDrop={list.onRewindDrop}
-                          moveBackgroundShortcutTarget={split.moveBackgroundShortcutTarget}
-                        />
+                        <LazyChunkErrorBoundary
+                          key={`conversation-list:${conversationListRetryEpoch}`}
+                          resetChunk={lazyConversationList.reset}
+                          onRetry={handleRetryConversationListChunk}
+                          onErrorChange={setConversationListError}
+                        >
+                          <Suspense fallback={null}>
+                            <LazyMountSentinel onMountChange={setConversationListCommitted} />
+                            <LazyConversationList
+                              messages={list.messages}
+                              conversationRenderItems={list.conversationRenderItems}
+                              executeChildTools={list.executeChildTools}
+                              pinScrollToTail={pinScrollToTail}
+                              releaseTailFollow={releaseTailFollow}
+                              registerSendTopAnchorResolver={registerSendTopAnchorResolver}
+                              syncSendTopLayout={syncSendTopLayout}
+                              cancelSendTop={cancelSendTop}
+                              quoteScrollRequest={activeQuoteScrollRequest}
+                              onQuoteScrollHandled={handleQuoteScrollHandled}
+                              subagentViewActive={subagentViewActive}
+                              sessionId={list.sessionId}
+                              conversationListScopeKey={list.conversationListScopeKey}
+                              conversationListRemountEpoch={list.conversationListRemountEpoch}
+                              conversationPendingAuxState={list.conversationPendingAuxState}
+                              processGroupManualOpen={list.processGroupManualOpen}
+                              processGroupManualOpenKey={list.processGroupManualOpenKey}
+                              onProcessGroupManualOpenChange={list.onProcessGroupManualOpenChange}
+                              shouldPlayProcessSealAnimation={list.shouldPlayProcessSealAnimation}
+                              workspaceRoot={snapshot?.workspaceRoot ?? ""}
+                              runtime={list.runtime}
+                              turnContinue={list.turnContinue}
+                              activeSessionReadOnly={list.activeSessionReadOnly}
+                              conversationIsBusy={snapshot?.conversation.isBusy === true}
+                              continueBusy={list.continueBusy}
+                              rewindDraft={list.rewindDraft}
+                              onRewindDraftChange={list.onRewindDraftChange}
+                              messageRewindComposerEnabled={list.messageRewindComposerEnabled}
+                              rewindRichInputRef={list.rewindRichInputRef}
+                              models={list.runtime.pickerModels}
+                              providers={list.runtime.pickerProviders}
+                              providerCatalog={list.runtime.pickerProviderCatalog}
+                              activeModel={
+                                snapshot?.config.activeModel ?? list.runtime.settings.activeModel
+                              }
+                              onOpenSubagentViewer={list.onOpenSubagentViewer}
+                              onOpenReadFile={list.onOpenReadFile}
+                              onStartMessageRewind={list.onStartMessageRewind}
+                              onForkMessage={list.onForkMessage}
+                              onSubmitMessageRewind={list.onSubmitMessageRewind}
+                              onRewindRemoveLocalFileAttachment={
+                                list.onRewindRemoveLocalFileAttachment
+                              }
+                              onRewindPickLocalFile={list.onRewindPickLocalFile}
+                              onRewindPaste={list.onRewindPaste}
+                              onRewindDragOver={list.onRewindDragOver}
+                              onRewindDrop={list.onRewindDrop}
+                              moveBackgroundShortcutTarget={split.moveBackgroundShortcutTarget}
+                            />
+                          </Suspense>
+                        </LazyChunkErrorBoundary>
                         <div
                           ref={conversationSendSpacerRef}
                           data-spirit-surface="conversation-send-spacer"

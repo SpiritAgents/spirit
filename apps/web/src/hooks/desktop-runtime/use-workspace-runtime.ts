@@ -37,6 +37,8 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     syncWebViewingSessionId,
     stashSessionUi,
     restoreSessionUi,
+    evictSessionUi,
+    pruneSessionUiCache,
   } = core;
 
   const switchWorkspaceRoot = useCallback(
@@ -261,6 +263,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
           for (const session of workspaceSessions) {
             await api.deleteSession(session.sessionId);
             acknowledgeSessionAttention(session.sessionId);
+            evictSessionUi(session.sessionId);
           }
           const next = await forgetWorkspace({ workspaceRoot: workspacePath });
           if (navGeneration !== sessionNavigationGenerationRef.current) {
@@ -283,6 +286,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
             syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
           }
           applySnapshot(next, { navGeneration });
+          pruneSessionUiCache();
           if (!isRemoteWebHostClient(api.kind) || viewingDeletedWorkspace) {
             restoreSessionUi(next);
           }
@@ -316,7 +320,9 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       advanceSessionNavigationGeneration,
       api,
       applySnapshot,
+      evictSessionUi,
       pendingSessionNavigationRef,
+      pruneSessionUiCache,
       refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,

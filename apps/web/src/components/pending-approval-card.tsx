@@ -1,16 +1,17 @@
 import { X } from "@spiritagent/icons/x";
 import { Check } from "@spiritagent/icons/check";
 import { ArrowUp, CircleAlert, CornerDownLeft, ShieldCheck } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Suspense, useCallback, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { DirectoryListPreview } from "@/components/directory-list-preview";
+import {
+  LazyChunkErrorBoundary,
+  createRetryableLazy,
+} from "@/components/lazy-chunk-error-boundary";
 import {
   JsonToolArgumentsHighlight,
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
-import { FileContentPreviewFrame } from "@/components/file-content-preview-frame";
-import { FileDiffPreviewFrame } from "@/components/file-diff-preview-frame";
 import { APPROVAL_LEVEL_ICONS } from "@/components/approval-level-menu";
 import {
   ComposerLabelsProvider,
@@ -32,6 +33,25 @@ import {
 } from "@/lib/desktop-translucency-surface";
 import { cn } from "@spiritagent/ui/cn";
 import type { PendingToolApprovalSnapshot } from "@spiritagent/api/types";
+
+const lazyDirectoryListPreview = createRetryableLazy(() =>
+  import("@/components/directory-list-preview").then((mod) => ({
+    default: mod.DirectoryListPreview,
+  })),
+);
+const lazyFileContentPreviewFrame = createRetryableLazy(() =>
+  import("@/components/file-content-preview-frame").then((mod) => ({
+    default: mod.FileContentPreviewFrame,
+  })),
+);
+const lazyFileDiffPreviewFrame = createRetryableLazy(() =>
+  import("@/components/file-diff-preview-frame").then((mod) => ({
+    default: mod.FileDiffPreviewFrame,
+  })),
+);
+const LazyDirectoryListPreview = lazyDirectoryListPreview.Component;
+const LazyFileContentPreviewFrame = lazyFileContentPreviewFrame.Component;
+const LazyFileDiffPreviewFrame = lazyFileDiffPreviewFrame.Component;
 
 type PendingApprovalCardProps = {
   pendingApproval: PendingToolApprovalSnapshot;
@@ -61,7 +81,15 @@ export function PendingApprovalCard({
 }: PendingApprovalCardProps) {
   const { t } = useTranslation();
   const composerLabels = useComposerLabels();
+  const [previewRetryEpoch, setPreviewRetryEpoch] = useState(0);
+  const handleRetryPreviewChunk = useCallback(() => {
+    lazyDirectoryListPreview.reset();
+    lazyFileContentPreviewFrame.reset();
+    lazyFileDiffPreviewFrame.reset();
+    setPreviewRetryEpoch((epoch) => epoch + 1);
+  }, []);
   const shellCommand = pendingApproval.shellCommand?.trim() || undefined;
+  const approvalBoundaryKey = pendingApproval.requestId ?? pendingApproval.toolName;
   const mcpToolCallArgumentsJson = pendingApproval.mcpToolCallArgumentsJson?.trim() || undefined;
   const guidanceSendDisabled = approveBusy || approvalGuidance.trim().length === 0;
   const requestedApprovalLevel = pendingApproval.requestedApprovalLevel;
@@ -158,17 +186,37 @@ export function PendingApprovalCard({
           // and would blow past the card; the flex column follows the card width and lets the
           // frame's overflow-x-auto scroll long lines instead.
           <CardDescription className="flex min-w-0 flex-col gap-2 text-xs leading-normal">
-            {pendingApproval.fileDiffPreviews.map((preview) => (
-              <FileDiffPreviewFrame key={preview.relativePath} {...preview} />
-            ))}
+            <LazyChunkErrorBoundary
+              key={`diff:${approvalBoundaryKey}:${previewRetryEpoch}`}
+              resetChunk={lazyFileDiffPreviewFrame.reset}
+              onRetry={handleRetryPreviewChunk}
+            >
+              <Suspense fallback={null}>
+                {pendingApproval.fileDiffPreviews.map((preview) => (
+                  <LazyFileDiffPreviewFrame key={preview.relativePath} {...preview} />
+                ))}
+              </Suspense>
+            </LazyChunkErrorBoundary>
           </CardDescription>
         ) : pendingApproval.fileContentPreview ? (
           <CardDescription className="flex min-w-0 flex-col gap-2 text-xs leading-normal">
-            {pendingApproval.fileContentPreview.directory ? (
-              <DirectoryListPreview content={pendingApproval.fileContentPreview.content} />
-            ) : (
-              <FileContentPreviewFrame {...pendingApproval.fileContentPreview} />
-            )}
+            <LazyChunkErrorBoundary
+              key={`content:${approvalBoundaryKey}:${previewRetryEpoch}`}
+              resetChunk={
+                pendingApproval.fileContentPreview.directory
+                  ? lazyDirectoryListPreview.reset
+                  : lazyFileContentPreviewFrame.reset
+              }
+              onRetry={handleRetryPreviewChunk}
+            >
+              <Suspense fallback={null}>
+                {pendingApproval.fileContentPreview.directory ? (
+                  <LazyDirectoryListPreview content={pendingApproval.fileContentPreview.content} />
+                ) : (
+                  <LazyFileContentPreviewFrame {...pendingApproval.fileContentPreview} />
+                )}
+              </Suspense>
+            </LazyChunkErrorBoundary>
           </CardDescription>
         ) : shellCommand ? (
           <CardDescription className="text-xs leading-normal">

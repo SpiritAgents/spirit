@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Block, parseMarkdownIntoBlocks, type BlockProps } from "streamdown";
+import "streamdown/styles.css";
 import type { Pluggable } from "unified";
 
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";

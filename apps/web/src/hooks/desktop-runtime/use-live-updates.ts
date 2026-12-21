@@ -6,6 +6,7 @@ import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@spiri
 import {
   describeError,
   isRemoteWebHostClient,
+  isSessionNavigationAction,
   isWebHostAuthError,
   shouldRefreshDreamSessions,
   WEB_BUSY_POLL_INTERVAL_MS,
@@ -183,7 +184,7 @@ export function useLiveUpdates({
   }, [api, hasBusySession, refreshSessionsSeqRef, webEventStreamHealthy]);
 
   const onDreamFullSnapshot = useEffectEvent((full: DesktopSnapshot) => {
-    applySnapshot(full);
+    applySnapshot(full, { fromFullPush: true });
   });
   const onDreamUpdate = useEffectEvent(
     (apiKind: string, update: DesktopLiveUpdate, triggerResync: () => void) => {
@@ -205,8 +206,7 @@ export function useLiveUpdates({
         Boolean(prevSessionId) &&
         Boolean(nextSessionId) &&
         prevSessionId !== nextSessionId &&
-        busyActionRef.current !== "session" &&
-        busyActionRef.current !== "session-mutation";
+        !isSessionNavigationAction(busyActionRef.current);
       if (blockForegroundSwap && previous?.activeSession) {
         applySnapshot({
           ...next,
@@ -214,7 +214,7 @@ export function useLiveUpdates({
           conversation: previous.conversation,
         });
       } else {
-        applySnapshot(next);
+        applySnapshot(next, { fromFullPush: update.kind !== "conversation-delta" });
       }
       const needRefreshSessions = previous ? shouldRefreshDreamSessions(previous, next) : false;
       if (needRefreshSessions) {

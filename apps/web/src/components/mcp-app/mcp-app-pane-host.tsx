@@ -1,6 +1,7 @@
 import type { McpUiDisplayMode, McpUiResourceCsp } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { ToolExecutionMcpAppUi } from "@spiritagent/agent-core";
 import {
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -15,7 +16,11 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { McpAppIframeInstance } from "@/components/mcp-app/mcp-app-iframe-instance";
+import {
+  LazyChunkErrorBoundary,
+  createRetryableLazy,
+} from "@/components/lazy-chunk-error-boundary";
+import { Spinner } from "@spiritagent/ui/spinner";
 import {
   Dialog,
   DialogContent,
@@ -61,6 +66,13 @@ import {
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type { McpAppPaneContextValue, McpAppRegistryEntry };
+
+const lazyMcpAppIframeInstance = createRetryableLazy(() =>
+  import("@/components/mcp-app/mcp-app-iframe-instance").then((mod) => ({
+    default: mod.McpAppIframeInstance,
+  })),
+);
+const LazyMcpAppIframeInstance = lazyMcpAppIframeInstance.Component;
 
 function makeMcpAppEntryKey(sessionKey: string, appKey: string): string {
   return `${sessionKey}::${appKey}`;
@@ -118,6 +130,11 @@ export function McpAppGlobalHostProvider({
   }, [workspaceTabBridge]);
 
   const [entries, setEntries] = useState<McpAppRegistryEntry[]>([]);
+  const [mcpIframeRetryEpochs, setMcpIframeRetryEpochs] = useState<Record<string, number>>({});
+  const handleRetryMcpIframeChunk = useCallback((entryKey: string) => {
+    lazyMcpAppIframeInstance.reset();
+    setMcpIframeRetryEpochs((prev) => ({ ...prev, [entryKey]: (prev[entryKey] ?? 0) + 1 }));
+  }, []);
   const entriesRef = useRef(entries);
 
   const activeSessionKeyRef = useRef(activeSessionKey);
@@ -962,28 +979,45 @@ export function McpAppGlobalHostProvider({
 
       {entries.map((entry) =>
         createPortal(
-          <McpAppIframeInstance
-            entryKey={entry.entryKey}
-            appKey={entry.appKey}
-            tool={entry.tool}
-            mcpApp={entry.mcpApp}
-            sessionId={entry.sessionId}
-            sandboxUrl={sandboxUrl}
-            displayMode={entry.displayMode}
-            runtime={runtime}
-            isHiddenBySessionSwitch={false}
-            onDisplayModeChange={setDisplayModeByEntryKey}
-            onInlineHeightChange={handleInlineHeightChange}
-            onRequestComposerPrefill={handleRequestComposerPrefill}
-            onRequestOpenLink={handleRequestOpenLink}
-            onRequestToolCallApproval={handleRequestToolCallApproval}
-            registerWrapperElement={registerWrapperElement}
-            registerEnsureBridgeWindow={registerEnsureBridgeWindow}
-            pipRect={entry.pipRect}
-            pipZOrder={entry.pipZOrder}
-            onPipRectCommit={handlePipRectCommit}
-            onPipFocus={handlePipFocus}
-          />,
+          <LazyChunkErrorBoundary
+            key={`${entry.entryKey}:${mcpIframeRetryEpochs[entry.entryKey] ?? 0}`}
+            resetChunk={lazyMcpAppIframeInstance.reset}
+            onRetry={() => handleRetryMcpIframeChunk(entry.entryKey)}
+          >
+            <Suspense
+              fallback={
+                <div
+                  data-spirit-mcp-app-loading={entry.appKey}
+                  className="flex h-full min-h-24 w-full items-center justify-center"
+                >
+                  <Spinner className="size-4 text-muted-foreground" />
+                </div>
+              }
+            >
+              <LazyMcpAppIframeInstance
+                entryKey={entry.entryKey}
+                appKey={entry.appKey}
+                tool={entry.tool}
+                mcpApp={entry.mcpApp}
+                sessionId={entry.sessionId}
+                sandboxUrl={sandboxUrl}
+                displayMode={entry.displayMode}
+                runtime={runtime}
+                isHiddenBySessionSwitch={false}
+                onDisplayModeChange={setDisplayModeByEntryKey}
+                onInlineHeightChange={handleInlineHeightChange}
+                onRequestComposerPrefill={handleRequestComposerPrefill}
+                onRequestOpenLink={handleRequestOpenLink}
+                onRequestToolCallApproval={handleRequestToolCallApproval}
+                registerWrapperElement={registerWrapperElement}
+                registerEnsureBridgeWindow={registerEnsureBridgeWindow}
+                pipRect={entry.pipRect}
+                pipZOrder={entry.pipZOrder}
+                onPipRectCommit={handlePipRectCommit}
+                onPipFocus={handlePipFocus}
+              />
+            </Suspense>
+          </LazyChunkErrorBoundary>,
           entry.portalContainer,
           entry.entryKey,
         ),

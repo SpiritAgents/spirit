@@ -67,6 +67,8 @@ export function useSessionRuntime({
     syncWebViewingSessionId,
     stashSessionUi,
     restoreSessionUi,
+    evictSessionUi,
+    pruneSessionUiCache,
     resetComposerAfterSend,
     applyComposerSeed,
   } = core;
@@ -814,8 +816,15 @@ export function useSessionRuntime({
       const navGeneration = sessionNavigationGenerationRef.current;
       const next = await api.setVisiblePaneSessions({ sessionIds });
       applySnapshot(next, { navGeneration });
+      pruneSessionUiCache();
     },
-    [api, applySnapshot, pendingSessionNavigationRef, sessionNavigationGenerationRef],
+    [
+      api,
+      applySnapshot,
+      pendingSessionNavigationRef,
+      pruneSessionUiCache,
+      sessionNavigationGenerationRef,
+    ],
   );
 
   const syncSplitPaneSessions = useCallback(
@@ -825,8 +834,9 @@ export function useSessionRuntime({
       }
       const next = await api.syncSplitPaneSessions({ sessionIds, focusSessionId });
       applySnapshot(next, { focusSessionId });
+      pruneSessionUiCache();
     },
-    [api, applySnapshot],
+    [api, applySnapshot, pruneSessionUiCache],
   );
 
   const focusPaneSession = useCallback(
@@ -847,9 +857,10 @@ export function useSessionRuntime({
       }
       const next = await api.closeSplitPaneSession({ sessionId });
       applySnapshot(next);
+      pruneSessionUiCache();
       void refreshSessions();
     },
-    [api, applySnapshot, refreshSessions],
+    [api, applySnapshot, pruneSessionUiCache, refreshSessions],
   );
 
   const deleteSession = useCallback(
@@ -863,6 +874,7 @@ export function useSessionRuntime({
         try {
           const next = await api.deleteSession(sessionId);
           acknowledgeSessionAttention(sessionId);
+          evictSessionUi(sessionId);
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return;
           }
@@ -872,6 +884,7 @@ export function useSessionRuntime({
             syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
           }
           applySnapshot(next, { navGeneration });
+          pruneSessionUiCache();
           if (!isRemoteWebHostClient(api.kind) || deletedViewingSession) {
             restoreSessionUi(next);
           }
@@ -906,7 +919,9 @@ export function useSessionRuntime({
       advanceSessionNavigationGeneration,
       api,
       applySnapshot,
+      evictSessionUi,
       pendingSessionNavigationRef,
+      pruneSessionUiCache,
       refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,

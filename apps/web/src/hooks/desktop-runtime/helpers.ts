@@ -50,6 +50,12 @@ export type BusyAction =
   | "git"
   | "remoteControl";
 
+export function isSessionNavigationAction(action: BusyAction): boolean {
+  return (
+    action === "session" || action === "session-mutation" || action === "fork" || action === "reset"
+  );
+}
+
 export interface QuestionDraft {
   selectedOptionIds: string[];
   customText: string;
@@ -67,6 +73,7 @@ export type CheckoutGitBranchResult =
   | { ok: false; reason: "error" };
 
 export type ApplySnapshotOptions = {
+  fromFullPush?: boolean;
   navGeneration?: number;
   focusSessionId?: string;
   fromPaneWorkspaceSwitch?: boolean;

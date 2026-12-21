@@ -162,6 +162,8 @@ export interface DesktopRuntimeCore {
   restoreSessionUi: (
     targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined,
   ) => void;
+  evictSessionUi: (sessionId: string) => void;
+  pruneSessionUiCache: () => void;
   resetComposerAfterSend: () => void;
   applyComposerSeed: (
     seed: string,
