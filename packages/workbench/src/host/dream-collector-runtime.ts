@@ -1,5 +1,4 @@
 import { type RuntimeTurnResult } from "@spiritagent/agent-core";
-import { setImmediate as waitForImmediate } from "node:timers/promises";
 
 import type { HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { ModelRef } from "@spiritagent/config";
@@ -51,12 +50,77 @@ export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollector
   };
 }
 
+const DREAM_COLLECTOR_FALLBACK_POLL_MS = 1_000;
+const DREAM_COLLECTOR_UNTRACKED_POLL_MS = 25;
+
+interface DreamCollectorActivityChannel {
+  version(): number;
+  isDisposed(): boolean;
+  notify(): void;
+  markDisposed(): void;
+  waitForNextActivity(timeoutMs: number): Promise<void>;
+}
+
+function createDreamCollectorActivityChannel(): DreamCollectorActivityChannel {
+  let version = 0;
+  let disposed = false;
+  const waiters = new Set<() => void>();
+
+  const wakeAll = () => {
+    if (waiters.size === 0) {
+      return;
+    }
+    const pending = [...waiters];
+    waiters.clear();
+    for (const wake of pending) {
+      wake();
+    }
+  };
+
+  return {
+    version: () => version,
+    isDisposed: () => disposed,
+    notify() {
+      version += 1;
+      wakeAll();
+    },
+    markDisposed() {
+      disposed = true;
+      version += 1;
+      wakeAll();
+    },
+    waitForNextActivity(timeoutMs: number) {
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          waiters.delete(finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        timer.unref?.();
+        waiters.add(finish);
+      });
+    },
+  };
+}
+
+const runtimeActivityChannels = new WeakMap<RemoteDesktopRuntime, DreamCollectorActivityChannel>();
+
 export async function createDreamCollectorRuntime(
   input: CreateDreamCollectorRuntimeInput,
 ): Promise<DreamCollectorRuntimeHandle> {
+  const activityChannel = createDreamCollectorActivityChannel();
   let runtime: RemoteDesktopRuntime | undefined;
   runtime = await openRemoteDesktopRuntime({
     ...buildDreamCollectorRemoteCreateInput(input),
+    onActivity: () => {
+      activityChannel.notify();
+    },
     onWorkspaceCapabilityTrustRequested: (requestId) => {
       void runtime
         ?.replyWorkspaceCapabilityTrust(requestId, "allowOnce")
@@ -65,11 +129,13 @@ export async function createDreamCollectorRuntime(
         });
     },
   });
+  runtimeActivityChannels.set(runtime, activityChannel);
 
   return {
     runtime,
     // Nothing else attaches to a collector session, so it is closed rather than left running.
     dispose: async () => {
+      activityChannel.markDisposed();
       await runtime.close({ closeSession: true });
     },
   };
@@ -97,10 +163,19 @@ export async function resumeDreamCollectorTurn(
   return waitForDreamCollectorTurnResult(runtime);
 }
 
+function waitForDelay(timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    timer.unref?.();
+  });
+}
+
 async function waitForDreamCollectorTurnResult(
   runtime: RemoteDesktopRuntime,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {
+  const channel = runtimeActivityChannels.get(runtime);
   while (true) {
+    const observedVersion = channel?.version() ?? 0;
     const completed = runtime.takeCompletedTurnResult();
     if (completed) {
       return completed;
@@ -108,8 +183,23 @@ async function waitForDreamCollectorTurnResult(
     if (!runtime.isBusy()) {
       throw new Error("Dream collector runtime ended without a turn result.");
     }
-    runtime.tickThinkingSpinner();
     await runtime.poll();
-    await waitForImmediate();
+    const completedAfterPoll = runtime.takeCompletedTurnResult();
+    if (completedAfterPoll) {
+      return completedAfterPoll;
+    }
+    if (!runtime.isBusy()) {
+      throw new Error("Dream collector runtime ended without a turn result.");
+    }
+    if (channel) {
+      if (channel.isDisposed()) {
+        throw new Error("Dream collector runtime ended without a turn result.");
+      }
+      if (channel.version() === observedVersion) {
+        await channel.waitForNextActivity(DREAM_COLLECTOR_FALLBACK_POLL_MS);
+      }
+    } else {
+      await waitForDelay(DREAM_COLLECTOR_UNTRACKED_POLL_MS);
+    }
   }
 }

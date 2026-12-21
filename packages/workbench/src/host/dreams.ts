@@ -7,6 +7,7 @@ import {
   createHostDreamStore,
   DREAM_RETENTION_MS as HOST_DREAM_RETENTION_MS,
   dreamLogsDirPath,
+  pruneDreamLogs,
 } from "@spiritagent/automations";
 import {
   type HostDreamRecord,
@@ -68,8 +69,11 @@ async function listActiveDreams(input: {
       gitBranch,
     },
   });
-  await dreamStore.pruneExpired();
-  return dreamStore.list({ includeDeleted: false, includeExpired: false });
+  const { records } = await dreamStore.pruneAndList({
+    includeDeleted: false,
+    includeExpired: false,
+  });
+  return records;
 }
 
 export async function buildDreamContextText(input: {
@@ -105,12 +109,17 @@ export interface RunDesktopDreamCollectorOnceInput {
 export interface RunDesktopDreamCollectorOnceDeps {
   getStatus(): DesktopDreamCollectorSnapshot;
   setStatus(next: DesktopDreamCollectorSnapshot): void;
+  onDreamsMutated?: () => void;
+}
+
+export interface RunDesktopDreamCollectorOnceResult {
+  didMutateDreams: boolean;
 }
 
 export async function runDesktopDreamCollectorOnce(
   input: RunDesktopDreamCollectorOnceInput,
   deps: RunDesktopDreamCollectorOnceDeps,
-): Promise<void> {
+): Promise<RunDesktopDreamCollectorOnceResult> {
   const runId = randomUUID();
   const startedAtUnixMs = Date.now();
   const scope = {
@@ -122,9 +131,16 @@ export async function runDesktopDreamCollectorOnce(
   let pendingCount = 0;
   let toolCalls: DesktopDreamCollectorRunLog["toolCalls"] = [];
   let blockedToolName: string | undefined;
+  let didMutateDreams = false;
+  const markDreamsMutated = () => {
+    if (!didMutateDreams) {
+      didMutateDreams = true;
+      deps.onDreamsMutated?.();
+    }
+  };
   try {
-    const cutoffUnixMs = Date.now() - HOST_DREAM_RETENTION_MS;
     const now = Date.now();
+    const cutoffUnixMs = now - HOST_DREAM_RETENTION_MS;
     const storedSessions = (await listDaemonSessions())
       .map(storedSessionListItem)
       .filter((session) => sameWorkspaceRoot(session.workspaceRoot, input.workspaceRoot))
@@ -133,8 +149,11 @@ export async function runDesktopDreamCollectorOnce(
       .sort((left, right) => left.modifiedAtUnixMs - right.modifiedAtUnixMs);
 
     const dreamStore = createHostDreamStore({ spiritDataDir: spiritDataDir(), scope });
-    await dreamStore.pruneExpired(now);
-    const sessionProgressList = await dreamStore.listSessionProgress();
+    const { prunedCount, sessionProgress: sessionProgressList } =
+      await dreamStore.pruneAndListSessionProgress(now);
+    if (prunedCount > 0) {
+      markDreamsMutated();
+    }
     const sessionProgressMap = new Map(
       sessionProgressList.map((entry) => [entry.sessionId, entry]),
     );
@@ -150,7 +169,7 @@ export async function runDesktopDreamCollectorOnce(
           pendingCount: 0,
         }),
       );
-      return;
+      return { didMutateDreams };
     }
 
     sourceSession = pendingSessions[0]!;
@@ -189,7 +208,7 @@ export async function runDesktopDreamCollectorOnce(
           pendingCount: Math.max(0, pendingSessions.length - 1),
         }),
       );
-      return;
+      return { didMutateDreams };
     }
     const collectorSessionId = createSessionId();
     const collectorHandle = await createDreamCollectorRuntime({
@@ -207,44 +226,58 @@ export async function runDesktopDreamCollectorOnce(
     });
     const runtime = collectorHandle.runtime;
     try {
-      let result = await submitDreamCollectorTurn(
-        runtime,
-        buildDreamCollectorPrompt({ sourceSession, scope, sourceContext }),
-      );
-      for (let guard = 0; guard < 4; guard += 1) {
-        toolCalls = result.toolExecutions.map((execution) => ({
-          toolName: execution.toolName,
-          failed: execution.failed,
-        }));
-        if (result.kind === "requires-approval") {
-          const requestId = result.approval.requestId;
-          blockedToolName = result.approval.toolName;
-          const deniedToolName = result.approval.toolName;
-          result = await resumeDreamCollectorTurn(runtime, () =>
-            runtime.continuePendingApproval(
-              {
-                kind: "deny",
-                resultText: `[dream collector policy] denied non-dream tool: ${deniedToolName}`,
-              },
-              requestId,
-            ),
-          );
-          continue;
+      let result;
+      try {
+        result = await submitDreamCollectorTurn(
+          runtime,
+          buildDreamCollectorPrompt({ sourceSession, scope, sourceContext }),
+        );
+        for (let guard = 0; guard < 4; guard += 1) {
+          toolCalls = result.toolExecutions.map((execution) => ({
+            toolName: execution.toolName,
+            failed: execution.failed,
+          }));
+          if (toolCalls.length > 0) {
+            markDreamsMutated();
+          }
+          if (result.kind === "requires-approval") {
+            const requestId = result.approval.requestId;
+            blockedToolName = result.approval.toolName;
+            const deniedToolName = result.approval.toolName;
+            result = await resumeDreamCollectorTurn(runtime, () =>
+              runtime.continuePendingApproval(
+                {
+                  kind: "deny",
+                  resultText: `[dream collector policy] denied non-dream tool: ${deniedToolName}`,
+                },
+                requestId,
+              ),
+            );
+            continue;
+          }
+          if (result.kind === "requires-questions") {
+            const requestId = result.questions.requestId;
+            blockedToolName = result.questions.toolName;
+            result = await resumeDreamCollectorTurn(runtime, () =>
+              runtime.continuePendingQuestions({ status: "skipped" }, requestId),
+            );
+            continue;
+          }
+          break;
         }
-        if (result.kind === "requires-questions") {
-          const requestId = result.questions.requestId;
-          blockedToolName = result.questions.toolName;
-          result = await resumeDreamCollectorTurn(runtime, () =>
-            runtime.continuePendingQuestions({ status: "skipped" }, requestId),
-          );
-          continue;
-        }
-        break;
+      } catch (turnError) {
+        // Conservatively refresh runtime if a started collector turn throws mid-flight,
+        // since daemon-side dream tools may have already written to the store.
+        markDreamsMutated();
+        throw turnError;
       }
       toolCalls = result.toolExecutions.map((execution) => ({
         toolName: execution.toolName,
         failed: execution.failed,
       }));
+      if (toolCalls.length > 0) {
+        markDreamsMutated();
+      }
       if (result.kind !== "completed") {
         throw new Error(
           result.kind === "failed"
@@ -252,6 +285,7 @@ export async function runDesktopDreamCollectorOnce(
             : i18n.t("error.dreamCollectorIncomplete", { kind: result.kind }),
         );
       }
+      markDreamsMutated();
       await dreamStore.upsertSessionProgress({
         sessionId: sourceSession.sessionId,
         ...(sourceSession.displayName ? { displayName: sourceSession.displayName } : {}),
@@ -285,6 +319,7 @@ export async function runDesktopDreamCollectorOnce(
         toolCalls,
         ...(blockedToolName ? { blockedToolName } : {}),
       });
+      return { didMutateDreams };
     } finally {
       await disposeDreamCollectorRuntime(collectorHandle);
       // Debug mode keeps collector sessions so they can be inspected from the session list.
@@ -522,9 +557,13 @@ interface DesktopDreamCollectorRunLog {
 }
 
 async function writeDreamCollectorRunLog(log: DesktopDreamCollectorRunLog): Promise<void> {
-  const logsDir = dreamLogsDirPath(spiritDataDir());
+  const dataDir = spiritDataDir();
+  const logsDir = dreamLogsDirPath(dataDir);
   const fileName = `${log.startedAtUnixMs}-${log.runId}.json`;
   await writeJsonAtomic(path.join(logsDir, fileName), log);
+  await pruneDreamLogs(dataDir, { nowUnixMs: log.finishedAtUnixMs }).catch((error: unknown) => {
+    console.warn("[dream-collector] pruneDreamLogs failed", error);
+  });
 }
 
 export function emptyDreamCollectorSnapshot(
@@ -545,9 +584,28 @@ export function clearDreamCollectorIssue(
 }
 
 function truncateText(value: string, maxChars: number): string {
-  const chars = Array.from(value);
-  if (chars.length <= maxChars) {
+  if (value.length <= maxChars) {
     return value;
   }
-  return `${chars.slice(0, maxChars).join("")}...<truncated>`;
+  let codePointCount = 0;
+  let offset = 0;
+  while (offset < value.length && codePointCount < maxChars) {
+    const code = value.charCodeAt(offset);
+    if (
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      offset + 1 < value.length &&
+      value.charCodeAt(offset + 1) >= 0xdc00 &&
+      value.charCodeAt(offset + 1) <= 0xdfff
+    ) {
+      offset += 2;
+    } else {
+      offset += 1;
+    }
+    codePointCount += 1;
+  }
+  if (offset >= value.length) {
+    return value;
+  }
+  return `${value.slice(0, offset)}...<truncated>`;
 }

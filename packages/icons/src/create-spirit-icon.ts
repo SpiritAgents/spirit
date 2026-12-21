@@ -22,35 +22,34 @@ function toPascalCase(name: string): string {
     .join("");
 }
 
-function mergeClassNames(...classes: Array<string | undefined>): string | undefined {
-  const merged = classes.filter((value): value is string => Boolean(value)).join(" ");
-  return merged.length > 0 ? merged : undefined;
-}
-
 export function createSpiritIcon(name: string, iconNode: SpiritIconNode) {
+  const baseClassName = `spirit-icon spirit-icon-${name}`;
+  const staticChildren: readonly ReactNode[] = Object.freeze(
+    iconNode.map(([tag, attrs], index) =>
+      createElement(tag, { key: attrs.key ?? index, ...attrs }),
+    ),
+  );
+
   const Component = forwardRef<SVGSVGElement, SpiritIconProps>(
     ({ size = 24, color = "currentColor", strokeWidth, className, children, ...rest }, ref) => {
-      const childNodes: ReactNode[] = iconNode.map(([tag, attrs], index) =>
-        createElement(tag, { key: attrs.key ?? index, ...attrs }),
-      );
-      if (children != null) {
-        childNodes.push(children);
+      const svgProps: Record<string, unknown> = {
+        ref,
+        ...defaultAttributes,
+        width: size,
+        height: size,
+        stroke: color,
+        strokeWidth,
+        className: className ? `${baseClassName} ${className}` : baseClassName,
+      };
+      if (children == null && !hasA11yProp(rest)) {
+        svgProps["aria-hidden"] = true;
       }
+      Object.assign(svgProps, rest);
 
       return createElement(
         "svg",
-        {
-          ref,
-          ...defaultAttributes,
-          width: size,
-          height: size,
-          stroke: color,
-          strokeWidth,
-          className: mergeClassNames("spirit-icon", `spirit-icon-${name}`, className),
-          ...(!hasA11yProp(rest) && children == null ? { "aria-hidden": true } : {}),
-          ...rest,
-        },
-        childNodes,
+        svgProps,
+        children == null ? staticChildren : [...staticChildren, children],
       );
     },
   );

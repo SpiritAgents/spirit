@@ -41,6 +41,8 @@ function createTestI18n() {
       "en-US": {
         translation: {
           seeMore: "See {{names}} and {{count}} more",
+          tight: "Hello{{name}}!",
+          nested: "Result: {{value}}",
         },
       },
     },
@@ -105,4 +107,15 @@ test("cjkSpacingPlugin keeps missing placeholders and literal brace values verba
 
   installCjkInterpolationSpacing(i18n);
   assert.equal(i18n.t("connect", { provider: "Alpha" }), "连接 Alpha");
+
+  // Non-CJK templates short-circuit cleanly while still spacing CJK dynamic values (BMP, halfwidth
+  // Katakana, and astral Han) when directly adjacent to Latin characters.
+  assert.equal(
+    i18n.t("nested", { lng: "en-US", value: "{{product.name}}/$&" }),
+    "Result: {{product.name}}/$&",
+  );
+  assert.equal(i18n.t("tight", { lng: "en-US", name: "World" }), "HelloWorld!");
+  assert.equal(i18n.t("tight", { lng: "en-US", name: "本地" }), "Hello 本地!");
+  assert.equal(i18n.t("tight", { lng: "en-US", name: "ｶﾀｶﾅ" }), "Hello ｶﾀｶﾅ!");
+  assert.equal(i18n.t("tight", { lng: "en-US", name: "\u{20000}" }), "Hello \u{20000}!");
 });

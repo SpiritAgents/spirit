@@ -94,10 +94,19 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
     config: cloneDesktopConfig(state.config),
   };
 
+  let didMutateDreams = false;
   void runDesktopDreamCollectorOnce(collectorInput, {
     getStatus: () => ctx.status(),
     setStatus: (next) => ctx.setStatus(next),
+    onDreamsMutated: () => {
+      didMutateDreams = true;
+    },
   })
+    .then((result) => {
+      if (result.didMutateDreams) {
+        didMutateDreams = true;
+      }
+    })
     .catch((error) => {
       const backoffUntilUnixMs = Date.now() + DREAM_COLLECTOR_BACKOFF_MS;
       ctx.setStatus({
@@ -109,6 +118,9 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
     })
     .finally(() => {
       ctx.setRunning(false);
+      if (!didMutateDreams) {
+        return;
+      }
       void ctx.runSerialized(async () => {
         if (!ctx.initialized() || !ctx.state()) {
           return;
@@ -133,6 +145,9 @@ export function startDreamCollectorMonitorIfNeeded(
   }
 
   const timer = setInterval(() => {
+    if (!ctx.initialized() || !ctx.state() || ctx.runtimeBusy() || ctx.running()) {
+      return;
+    }
     void ctx.runSerialized(async () => {
       if (!ctx.initialized() || !ctx.state() || ctx.runtimeBusy()) {
         return;
