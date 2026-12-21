@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::*;
-use crate::view::{ForkPickerView, RewindPickerView, TodoStripItemView, TodoStripView};
+use crate::view::{ForkPickerView, RewindPickerView, TodoStripView};
 
 impl TuiShell {
     pub fn view_model(&self) -> TuiViewModel<'_> {
@@ -11,12 +11,15 @@ impl TuiShell {
             self.messages.len().saturating_sub(VIEW_MODEL_MESSAGE_LIMIT)
         };
         let visible_messages = &self.messages[history_truncated_before..];
-        let subagent_sessions = self
-            .runtime
-            .subagent_sessions()
-            .iter()
-            .map(Self::subagent_summary_view)
-            .collect();
+        let subagent_sessions = if self.overlay.is_subagent() {
+            self.runtime
+                .subagent_sessions()
+                .iter()
+                .map(Self::subagent_summary_view)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let rewind_picker = self.rewind_picker_view();
         let fork_picker = self.fork_picker_view();
         let todo_strip = if self.todo_items.is_empty() {
@@ -28,14 +31,7 @@ impl TuiShell {
                 .filter(|item| item.status == "completed")
                 .count();
             Some(TodoStripView {
-                items: self
-                    .todo_items
-                    .iter()
-                    .map(|item| TodoStripItemView {
-                        title: item.title.clone(),
-                        status: item.status.clone(),
-                    })
-                    .collect(),
+                items: Cow::Borrowed(self.todo_items.as_slice()),
                 expanded: self.todo_strip_expanded,
                 completed_count,
             })
@@ -133,40 +129,44 @@ impl TuiShell {
         self.runtime.is_busy()
     }
 
-    fn rewind_picker_view(&self) -> Option<RewindPickerView> {
+    fn rewind_picker_view(&self) -> Option<RewindPickerView<'_>> {
         let selected_index = self.overlay.rewind_index()?;
 
-        let selectable_message_ids = self
-            .rewind_targets()
-            .into_iter()
-            .map(|(_, message_id, _)| message_id)
-            .collect::<Vec<_>>();
+        let selectable_message_ids =
+            if let Some(cached) = self.overlay.cached_rewind_targets(self.rewind_cache_key()) {
+                Cow::Borrowed(cached)
+            } else {
+                Cow::Owned(self.rewind_target_message_ids())
+            };
         if selectable_message_ids.is_empty() {
             return None;
         }
 
+        let selected_message_id = selectable_message_ids
+            [selected_index.min(selectable_message_ids.len().saturating_sub(1))];
         Some(RewindPickerView {
-            selected_message_id: selectable_message_ids
-                [selected_index.min(selectable_message_ids.len().saturating_sub(1))],
+            selected_message_id,
             selectable_message_ids,
         })
     }
 
-    fn fork_picker_view(&self) -> Option<ForkPickerView> {
+    fn fork_picker_view(&self) -> Option<ForkPickerView<'_>> {
         let selected_index = self.overlay.fork_index()?;
 
-        let selectable_message_ids = self
-            .fork_targets()
-            .into_iter()
-            .map(|(_, message_id, _)| message_id)
-            .collect::<Vec<_>>();
+        let selectable_message_ids =
+            if let Some(cached) = self.overlay.cached_fork_targets(self.fork_cache_key()) {
+                Cow::Borrowed(cached)
+            } else {
+                Cow::Owned(self.fork_target_message_ids())
+            };
         if selectable_message_ids.is_empty() {
             return None;
         }
 
+        let selected_message_id = selectable_message_ids
+            [selected_index.min(selectable_message_ids.len().saturating_sub(1))];
         Some(ForkPickerView {
-            selected_message_id: selectable_message_ids
-                [selected_index.min(selectable_message_ids.len().saturating_sub(1))],
+            selected_message_id,
             selectable_message_ids,
         })
     }

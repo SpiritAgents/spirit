@@ -210,6 +210,10 @@ impl DaemonRuntime {
         self.rewindable_message_ids.contains(&message_id)
     }
 
+    pub fn rewind_checkpoint_revision(&self) -> u64 {
+        self.rewind_checkpoint_revision
+    }
+
     pub fn list_session_todos(&mut self) -> Result<Vec<rewind::HostTodoRecord>> {
         #[derive(serde::Deserialize)]
         struct HostTodoListResponse {
@@ -287,6 +291,7 @@ impl DaemonRuntime {
             self.call_daemon("session.rewind", Some(json!({ "messageId": message_id })))?,
         )?;
         self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
+        self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         self.sync.subagent_message_cache.clear();
         let messages = thread_timeline::normalize_projected_messages(
             result.projected_messages.unwrap_or_default(),

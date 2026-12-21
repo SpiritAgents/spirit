@@ -362,15 +362,15 @@ pub struct SubagentApprovalInputView {
 }
 
 #[derive(Clone, Debug)]
-pub struct RewindPickerView {
+pub struct RewindPickerView<'a> {
     pub selected_message_id: usize,
-    pub selectable_message_ids: Vec<usize>,
+    pub selectable_message_ids: Cow<'a, [usize]>,
 }
 
 #[derive(Clone, Debug)]
-pub struct ForkPickerView {
+pub struct ForkPickerView<'a> {
     pub selected_message_id: usize,
-    pub selectable_message_ids: Vec<usize>,
+    pub selectable_message_ids: Cow<'a, [usize]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -432,14 +432,8 @@ pub struct CliUiHookView {
 }
 
 #[derive(Clone, Debug)]
-pub struct TodoStripItemView {
-    pub title: String,
-    pub status: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct TodoStripView {
-    pub items: Vec<TodoStripItemView>,
+pub struct TodoStripView<'a> {
+    pub items: Cow<'a, [crate::rewind::HostTodoRecord]>,
     pub expanded: bool,
     pub completed_count: usize,
 }
@@ -482,8 +476,8 @@ pub struct TuiViewModel<'a> {
     pub input_suggestion_loading: bool,
     pub slash_suggestions: Cow<'a, [InputSuggestion]>,
     pub selected_suggestion: usize,
-    pub rewind_picker: Option<RewindPickerView>,
-    pub fork_picker: Option<ForkPickerView>,
+    pub rewind_picker: Option<RewindPickerView<'a>>,
+    pub fork_picker: Option<ForkPickerView<'a>>,
     pub model_picker_active: bool,
     pub model_picker_index: usize,
     pub model_picker_items: Cow<'a, [ModelPickerItemView]>,
@@ -517,7 +511,7 @@ pub struct TuiViewModel<'a> {
     pub persisted_standalone_pending_aux: Option<Cow<'a, PendingAssistantAux>>,
     pub persisted_standalone_pending_aux_anchor: Option<usize>,
     pub cli_ui_hooks: Cow<'a, [CliUiHookView]>,
-    pub todo_strip: Option<TodoStripView>,
+    pub todo_strip: Option<TodoStripView<'a>>,
     /// Conversation selection: global line number after wrapping + display column (consistent with WordWrapper).
     pub conversation_sel_anchor: Option<(usize, usize)>,
     pub conversation_sel_head: Option<(usize, usize)>,

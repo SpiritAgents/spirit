@@ -457,7 +457,7 @@ fn fullscreen_fork_picker_suppresses_suggestions_and_shows_fork_footer() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Assistant reply"));
     app.fork_picker = Some(crate::view::ForkPickerView {
         selected_message_id: 1,
-        selectable_message_ids: vec![1],
+        selectable_message_ids: Cow::Borrowed(&[1]),
     });
     app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
     app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/unique-stale-suggestion")]);
@@ -927,8 +927,18 @@ fn slice_row_by_display_cols_keeps_trailing_combining_marks_and_matches_zwj_sele
 
 #[test]
 fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_states() {
-    use crate::view::{TodoStripItemView, TodoStripView};
+    use crate::rewind::HostTodoRecord;
+    use crate::view::TodoStripView;
     use ratatui::{Terminal, backend::TestBackend};
+
+    let todo = |title: &str, status: &str| HostTodoRecord {
+        id: title.to_string(),
+        title: title.to_string(),
+        status: status.to_string(),
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
+        completed_at_unix_ms: (status == "completed").then_some(1),
+    };
 
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.input = Cow::Borrowed("typed-here");
@@ -936,7 +946,7 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
 
     for expanded in [false, true] {
         app.todo_strip = Some(TodoStripView {
-            items: Vec::new(),
+            items: Cow::Borrowed(&[]),
             completed_count: 0,
             expanded,
         });
@@ -947,16 +957,10 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     }
 
     app.todo_strip = Some(TodoStripView {
-        items: vec![
-            TodoStripItemView {
-                title: "First finished task".to_string(),
-                status: "completed".to_string(),
-            },
-            TodoStripItemView {
-                title: "Current active task".to_string(),
-                status: "in_progress".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            todo("First finished task", "completed"),
+            todo("Current active task", "in_progress"),
+        ]),
         completed_count: 1,
         expanded: true,
     });
@@ -1002,16 +1006,10 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     assert!(collapsed_lines[0].ends_with("1/2"));
 
     app.todo_strip = Some(TodoStripView {
-        items: vec![
-            TodoStripItemView {
-                title: "Step one".to_string(),
-                status: "completed".to_string(),
-            },
-            TodoStripItemView {
-                title: "Step two".to_string(),
-                status: "completed".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            todo("Step one", "completed"),
+            todo("Step two", "completed"),
+        ]),
         completed_count: 2,
         expanded: false,
     });
@@ -1947,23 +1945,31 @@ fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow
 
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.direction = crate::locale::TextDirection::Rtl;
+    let make_todo = |title: &str, status: &str| crate::rewind::HostTodoRecord {
+        id: title.to_string(),
+        title: title.to_string(),
+        status: status.to_string(),
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
+        completed_at_unix_ms: (status == "completed").then_some(1),
+    };
     app.todo_strip = Some(crate::view::TodoStripView {
         expanded: true,
         completed_count: 1,
-        items: vec![
-            crate::view::TodoStripItemView {
-                title: "A very long completed task title that overflows width".to_string(),
-                status: "completed".to_string(),
-            },
-            crate::view::TodoStripItemView {
-                title: "A very long active task title that overflows width".to_string(),
-                status: "in_progress".to_string(),
-            },
-            crate::view::TodoStripItemView {
-                title: "A very long pending task title that overflows width".to_string(),
-                status: "pending".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            make_todo(
+                "A very long completed task title that overflows width",
+                "completed",
+            ),
+            make_todo(
+                "A very long active task title that overflows width",
+                "in_progress",
+            ),
+            make_todo(
+                "A very long pending task title that overflows width",
+                "pending",
+            ),
+        ]),
     });
     let lines = render_text_lines(build_input_lines(&app, 18, false));
     assert!(

@@ -131,6 +131,7 @@ impl DaemonRuntime {
         self.mark_turn_started();
         if let Some(rewind) = rewind {
             self.rewindable_message_ids.insert(rewind.message_id);
+            self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         }
         Ok(())
     }

@@ -62,6 +62,8 @@ pub(crate) struct DaemonRuntime {
     pub(crate) sync: RuntimeSyncState,
     /// Messages the daemon holds a rewind checkpoint for.
     rewindable_message_ids: HashSet<usize>,
+    /// Monotonic counter bumped whenever `rewindable_message_ids` changes.
+    rewind_checkpoint_revision: u64,
     daemon_failed: bool,
     last_daemon_error: Option<String>,
     last_reconnect_attempt: Option<Instant>,
@@ -167,6 +169,7 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
+            rewind_checkpoint_revision: 0,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,
@@ -543,6 +546,7 @@ impl DaemonRuntime {
             })
             .unwrap_or_else(|| workspace_binding_for_root(&self.session_workspace_root));
         self.rewindable_message_ids.clear();
+        self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         self.recovered_presentation_sequence = 0;
         self.exported_presentation_sequence = 0;
         self.presentation_sequence = 0;
@@ -616,6 +620,7 @@ impl DaemonRuntime {
             "approvalLevel": self.sync.session.approval_level(),
         }))?;
         self.rewindable_message_ids = rewindable_message_ids.iter().copied().collect();
+        self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         let other_clients = created
             .get("attachmentCount")
             .and_then(Value::as_u64)
@@ -705,6 +710,7 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
+            rewind_checkpoint_revision: 0,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,
