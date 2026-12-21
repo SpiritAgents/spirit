@@ -48,6 +48,7 @@ import {
 } from "@/lib/desktop-translucency-surface";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
+import type { ComposerSuggestionMenuState } from "@spiritagent/ui/composer";
 import type { ActiveWorkspaceFileReferenceQuery } from "@spiritagent/ui/composer";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
@@ -159,6 +160,7 @@ export type ComposerDockSectionProps = {
   ) => void;
   onSubmitQuestions?: () => void;
   onSkipQuestions?: () => void;
+  suggestionMenu?: ComposerSuggestionMenuState;
   fileReferenceSelectedIndex: number;
   onFileReferenceSelectedIndexChange: (index: number) => void;
   fileReferenceMenuView: import("@spiritagent/ui/composer").AtReferenceMenuView;
@@ -1124,25 +1126,7 @@ export function ConversationView({
                   onUpdateQuestionDraft={composerDock.onUpdateQuestionDraft}
                   onSubmitQuestions={composerDock.onSubmitQuestions}
                   onSkipQuestions={composerDock.onSkipQuestions}
-                  fileReferenceSelectedIndex={composerDock.fileReferenceSelectedIndex}
-                  onFileReferenceSelectedIndexChange={
-                    composerDock.onFileReferenceSelectedIndexChange
-                  }
-                  fileReferenceMenuView={composerDock.fileReferenceMenuView}
-                  atReferenceMenuItems={composerDock.atReferenceMenuItems}
-                  onApplyFileReferenceSuggestion={composerDock.onApplyFileReferenceSuggestion}
-                  onApplySessionReferenceSuggestion={composerDock.onApplySessionReferenceSuggestion}
-                  onOpenAtReferenceSessions={composerDock.onOpenAtReferenceSessions}
-                  onBackAtReferenceMenu={composerDock.onBackAtReferenceMenu}
-                  onDismissFileReferenceSuggestions={composerDock.onDismissFileReferenceSuggestions}
-                  activeFileReferenceQuery={composerDock.activeFileReferenceQuery}
-                  slashQuery={composerDock.slashQuery}
-                  slashSuggestions={composerDock.slashSuggestions}
-                  slashSelectedIndex={composerDock.slashSelectedIndex}
-                  onSlashSelectedIndexChange={composerDock.onSlashSelectedIndexChange}
-                  onApplySlashSuggestionItem={composerDock.onApplySlashSuggestionItem}
-                  onDismissSlashSuggestions={composerDock.onDismissSlashSuggestions}
-                  composerCursorCodeUnits={composerDock.composerCursorCodeUnits}
+                  suggestionMenu={composerDock.suggestionMenu}
                   composerPlaceholder={composerDock.composerPlaceholder}
                   composerCanSend={composerDock.composerCanSend}
                   composerHasPayload={composerDock.composerHasPayload}

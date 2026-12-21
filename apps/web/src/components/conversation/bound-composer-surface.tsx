@@ -42,6 +42,7 @@ export type BoundComposerDockBindings = {
 
 type BoundComposerSurfaceLayoutProps = Pick<
   ComposerSurfaceProps,
+  | "suggestionMenu"
   | "layoutMode"
   | "surfaceAppearance"
   | "surfaceElementRef"

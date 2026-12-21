@@ -284,6 +284,7 @@ export function useConversationPaneController({
           onSkipQuestions: composer.paneQuestionControls.onSkipQuestions,
         }
       : {}),
+    suggestionMenu: composer.suggestionMenu,
     fileReferenceSelectedIndex: composer.fileReferenceSelectedIndex,
     onFileReferenceSelectedIndexChange: composer.setFileReferenceSelectedIndex,
     fileReferenceMenuView: composer.fileReferenceMenuView,

@@ -3,7 +3,7 @@
 import "./setup";
 
 import { useState } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TFunction } from "i18next";
 
@@ -133,6 +133,7 @@ function ComposerControllerHarness({
             onSubmit={() => {}}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
+            suggestionMenu={controller.suggestionMenu}
             onKeyDown={controller.handleComposerKeyDown}
             onSelectionChange={(selectionStart) => {
               if (selectionStart !== null) {
@@ -242,4 +243,28 @@ test("Shift+Tab is not swallowed while @ file suggestions are open, whereas plai
   });
 
   expect(plainTab.defaultPrevented).toBe(true);
+});
+
+test("Escape returns from the threads list and keeps the editor ready for a query", async () => {
+  render(
+    <ComposerControllerHarness
+      initialSegments={[{ kind: "text", value: "@" }]}
+      initialCursor={1}
+    />,
+  );
+  await flush();
+  const editor = screen.getByRole("textbox");
+  await act(async () => {
+    editor.focus();
+  });
+  const count = screen.getAllByRole("option").length;
+  fireEvent.keyDown(editor, { key: "ArrowUp" });
+  fireEvent.keyDown(editor, { key: "Enter" });
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  fireEvent.keyDown(editor, { key: "Escape" });
+  expect(screen.getAllByRole("option")).toHaveLength(count);
+  expect(document.activeElement).toBe(editor);
+  fireEvent.keyDown(editor, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(editor);
 });

@@ -190,6 +190,7 @@ export function useComposerController({
     setComposerBrowserElementAttachments: draft.setComposerBrowserElementAttachments,
     composerCursorCodeUnits: suggestions.composerCursorCodeUnits,
     setComposerCursorCodeUnits: suggestions.setComposerCursorCodeUnits,
+    suggestionMenu: suggestions.suggestionMenu,
     slashSelectedIndex: suggestions.slashSelectedIndex,
     setSlashSelectedIndex: suggestions.setSlashSelectedIndex,
     fileReferenceSuggestions: suggestions.fileReferenceSuggestions,

@@ -10,7 +10,6 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
 import { BranchSelectMenu } from "@/components/branch-select-menu";
@@ -20,15 +19,12 @@ import { ComposerChangesCard } from "@/components/composer-changes-card";
 import { ComposerContextUsageRing } from "@/components/composer-context-usage-ring";
 import { ComposerRewindWarningsBanner } from "@/components/composer-rewind-warnings-banner";
 import { ComposerScrollToBottomButton } from "@/components/composer-scroll-to-bottom-button";
-import { ComposerSuggestionDropdown } from "@/components/composer-suggestion-dropdown";
 import { ComposerTodoCard } from "@/components/composer-todo-card";
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import { EmptyStateWorkspaceSelector } from "@/components/empty-state-workspace-selector";
 import { PendingApprovalCard } from "@/components/pending-approval-card";
 import { PendingQuestionsCard } from "@/components/pending-questions-card";
-import { SkillSlashMenu } from "@/components/skill-slash-menu";
 import { WorkLocationMenu } from "@/components/work-location-menu";
-import { WorkspaceFileReferenceMenu } from "@/components/workspace-file-reference-menu";
 import type { BrowserElementAttachment } from "@spiritagent/ui/composer";
 import {
   CONVERSATION_GUTTER_NEG_X,
@@ -45,15 +41,14 @@ import {
   readElementUniformBorderRadius,
   type ConversationScrollOccludeShape,
 } from "@/lib/conversation-scroll-occlude-mask";
-import type { ActiveWorkspaceFileReferenceQuery, RichSegment } from "@spiritagent/ui/composer";
-import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
+import type { RichSegment } from "@spiritagent/ui/composer";
+import type { ComposerSuggestionMenuState } from "@spiritagent/ui/composer";
 import { sameWorkspacePath } from "@spiritagent/ui/chrome/workspace-display-label";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@spiritagent/ui/cn";
 import { useFocusedPaneComposerFloatingActive } from "@/contexts/focused-pane-composer-context";
 import { useComposerSessionDrop } from "@/hooks/composer/use-composer-session-drop";
-import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
@@ -86,27 +81,7 @@ export type ComposerDockProps = {
   ) => void;
   onSubmitQuestions?: () => void;
   onSkipQuestions?: () => void;
-  fileReferenceSelectedIndex: number;
-  onFileReferenceSelectedIndexChange: (index: number) => void;
-  fileReferenceMenuView: import("@spiritagent/ui/composer").AtReferenceMenuView;
-  atReferenceMenuItems: import("@spiritagent/ui/composer").AtReferenceMenuItem[];
-  onApplyFileReferenceSuggestion: (path: string) => void;
-  onApplySessionReferenceSuggestion: (session: {
-    path: string;
-    title: string;
-    sessionId?: string;
-  }) => void;
-  onOpenAtReferenceSessions: () => void;
-  onBackAtReferenceMenu: () => void;
-  onDismissFileReferenceSuggestions: () => void;
-  activeFileReferenceQuery: ActiveWorkspaceFileReferenceQuery | undefined;
-  slashQuery: ActiveSkillSlashQuery | undefined;
-  slashSuggestions: SkillSlashSuggestion[];
-  slashSelectedIndex: number;
-  onSlashSelectedIndexChange: (index: number) => void;
-  onApplySlashSuggestionItem: (suggestion: SkillSlashSuggestion) => void;
-  onDismissSlashSuggestions: () => void;
-  composerCursorCodeUnits: number;
+  suggestionMenu?: ComposerSuggestionMenuState;
   composerPlaceholder: string;
   composerCanSend: boolean;
   composerHasPayload: boolean;
@@ -171,23 +146,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     onUpdateQuestionDraft,
     onSubmitQuestions,
     onSkipQuestions,
-    fileReferenceSelectedIndex,
-    onFileReferenceSelectedIndexChange,
-    fileReferenceMenuView,
-    atReferenceMenuItems,
-    onApplyFileReferenceSuggestion,
-    onApplySessionReferenceSuggestion,
-    onOpenAtReferenceSessions,
-    onBackAtReferenceMenu,
-    onDismissFileReferenceSuggestions,
-    activeFileReferenceQuery,
-    slashQuery,
-    slashSuggestions,
-    slashSelectedIndex,
-    onSlashSelectedIndexChange,
-    onApplySlashSuggestionItem,
-    onDismissSlashSuggestions,
-    composerCursorCodeUnits,
+    suggestionMenu,
     composerPlaceholder,
     composerCanSend,
     composerHasPayload,
@@ -216,9 +175,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   },
   ref,
 ) {
-  const { t } = useTranslation();
   const floatingComposerActive = useFocusedPaneComposerFloatingActive();
-  const composerRootRef = useRef<HTMLDivElement | null>(null);
   const dockElementRef = useRef<HTMLDivElement | null>(null);
   const localRichInputRef = useRef<ComposerRichInputHandle | null>(null);
   const sessionDrop = useComposerSessionDrop(
@@ -428,17 +385,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
       onScrollOccludeMaskStyleChange(undefined);
     };
   }, [getScrollViewport, isEmptySession, onScrollOccludeMaskStyleChange, useTranslucency]);
-  const fileReferenceAnchor = useComposerSuggestionAnchor(
-    localRichInputRef,
-    !floatingComposerActive && activeFileReferenceQuery ? composerCursorCodeUnits : null,
-    composerRootRef,
-  );
-  const slashAnchor = useComposerSuggestionAnchor(
-    localRichInputRef,
-    !floatingComposerActive && slashQuery ? composerCursorCodeUnits : null,
-    composerRootRef,
-  );
-
   const showChangesCard = shouldShowComposerChangesCard(snapshot?.git);
   const changesLineDelta = snapshot?.git.workingTreeLineDelta;
   const hasComposerTodos = Boolean(snapshot?.conversation.todos);
@@ -580,8 +526,11 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               />
             ) : null}
 
-            <div className="relative" ref={composerRootRef}>
-              <div className="relative z-10 flex flex-col" ref={composerChromeRef}>
+            <div className="relative">
+              <div
+                className={cn("relative flex flex-col", suggestionMenu ? "z-30" : "z-10")}
+                ref={composerChromeRef}
+              >
                 {/* Changes row: the button shares the row with Changes in document flow (row height is held up by Changes). */}
                 {!isEmptySession && showChangesCardEffective && changesLineDelta ? (
                   <div className="relative z-20 mb-2 flex shrink-0 items-center gap-2 self-start">
@@ -637,48 +586,10 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   activeSessionReadOnly={activeSessionReadOnly}
                   useTranslucency={useTranslucency}
                   richInputRef={localRichInputRef}
+                  suggestionMenu={floatingComposerActive ? undefined : suggestionMenu}
                   disableModelPickerShortcut={floatingComposerActive}
                 />
               </div>
-              <ComposerSuggestionDropdown
-                active={!floatingComposerActive && Boolean(activeFileReferenceQuery)}
-                anchor={fileReferenceAnchor}
-                composerRootRef={composerRootRef}
-                ariaLabel={
-                  fileReferenceMenuView === "sessions"
-                    ? t("composer.atReference.threadCandidates")
-                    : t("composer.atReference.candidates")
-                }
-                onDismiss={onDismissFileReferenceSuggestions}
-              >
-                {!floatingComposerActive && activeFileReferenceQuery ? (
-                  <WorkspaceFileReferenceMenu
-                    items={atReferenceMenuItems}
-                    selectedIndex={fileReferenceSelectedIndex}
-                    onSelectedIndexChange={onFileReferenceSelectedIndexChange}
-                    onApplyFile={onApplyFileReferenceSuggestion}
-                    onApplySession={onApplySessionReferenceSuggestion}
-                    onOpenSessions={onOpenAtReferenceSessions}
-                    onBack={onBackAtReferenceMenu}
-                  />
-                ) : null}
-              </ComposerSuggestionDropdown>
-              <ComposerSuggestionDropdown
-                active={!floatingComposerActive && Boolean(slashQuery)}
-                anchor={slashAnchor}
-                composerRootRef={composerRootRef}
-                ariaLabel={t("composer.commands")}
-                onDismiss={onDismissSlashSuggestions}
-              >
-                {!floatingComposerActive && slashQuery ? (
-                  <SkillSlashMenu
-                    suggestions={slashSuggestions}
-                    selectedIndex={slashSelectedIndex}
-                    onSelectedIndexChange={onSlashSelectedIndexChange}
-                    onApplySuggestion={onApplySlashSuggestionItem}
-                  />
-                ) : null}
-              </ComposerSuggestionDropdown>
               {!isEmptySession ? (
                 <div
                   className={cn(
@@ -697,7 +608,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
             </div>
 
             {isEmptySession && showWorkspaceBindingControls ? (
-              <div className="flex flex-wrap items-center gap-1 px-1">
+              // Keep dark-mode plus-lighter blending local so Chromium can blur this row behind suggestions.
+              <div className="isolate flex flex-wrap items-center gap-1 px-1">
                 <EmptyStateWorkspaceSelector
                   currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
                   workspaceBinding={snapshot?.workspaceBinding ?? "project"}
