@@ -1488,3 +1488,194 @@ export function isGitMergeConflictError(message: string): boolean {
     /CONFLICT/i.test(message)
   );
 }
+
+export interface GitStatusSummary {
+  isRepository: boolean;
+  branch?: string;
+  upstreamRemote?: string;
+  upstreamBranch?: string;
+  aheadCount: number;
+  behindCount: number;
+  hasChanges: boolean;
+  needsPush: boolean;
+  workingTreeLineDelta?: GitWorkingTreeLineDelta;
+  isWorktree: boolean;
+  worktreeName?: string;
+  primaryRepoRoot?: string;
+  changes: GitWorkingTreeChange[];
+}
+
+export interface GitWorktreeSummaryEntry extends GitWorktreeEntry {
+  isMain: boolean;
+  isBare: boolean;
+}
+
+export interface GitWorktreesSummary {
+  isRepository: boolean;
+  primaryRepoRoot?: string;
+  currentWorkspaceRoot: string;
+  worktrees: GitWorktreeSummaryEntry[];
+}
+
+function isPathInsideWorktree(canonicalWorkspace: string, canonicalWorktree: string): boolean {
+  if (canonicalWorkspace === canonicalWorktree) {
+    return true;
+  }
+  const prefix = canonicalWorktree.endsWith(path.sep)
+    ? canonicalWorktree
+    : `${canonicalWorktree}${path.sep}`;
+  return canonicalWorkspace.startsWith(prefix);
+}
+
+/** Lightweight status summary for host RPCs: single porcelain v2 pass without branch enumeration. */
+export async function readGitStatusSummary(workspaceRoot: string): Promise<GitStatusSummary> {
+  const nonRepoStatus: GitStatusSummary = {
+    isRepository: false,
+    hasChanges: false,
+    aheadCount: 0,
+    behindCount: 0,
+    needsPush: false,
+    isWorktree: false,
+    changes: [],
+  };
+
+  let gitDirInfo: GitDirInfo | undefined;
+  if (!process.env.GIT_DIR) {
+    const canonicalRoot = await canonicalPath(workspaceRoot);
+    if (isInsideDotGitPath(canonicalRoot)) {
+      return nonRepoStatus;
+    }
+    gitDirInfo = await resolveGitDirInfo(canonicalRoot);
+    if (!gitDirInfo) {
+      return nonRepoStatus;
+    }
+  }
+
+  let statusOutput: string;
+  let remotes: string[];
+  let worktreeContext: WorktreeContext;
+  try {
+    const [statusResult, fetchedRemotes, fetchedWorktree] = await Promise.all([
+      runGit(workspaceRoot, [
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+      ]),
+      readCachedGitRemotes(workspaceRoot, gitDirInfo),
+      readWorktreeContext(workspaceRoot, { knownBranch: null }),
+    ]);
+    statusOutput = statusResult.stdout;
+    remotes = fetchedRemotes;
+    worktreeContext = fetchedWorktree;
+  } catch {
+    return nonRepoStatus;
+  }
+
+  const parsedStatus = parseGitStatusPorcelainV2(statusOutput);
+  const branch = parsedStatus.branch;
+  const { upstreamRemote, upstreamBranch } = splitUpstreamRef(parsedStatus.upstream, remotes);
+  const aheadCount = parsedStatus.aheadCount;
+  const behindCount = parsedStatus.behindCount;
+  const hasCommit = parsedStatus.hasCommit;
+  const hasUpstream = Boolean(upstreamRemote && upstreamBranch);
+  const pushRemote = resolveGitPushRemote(remotes, upstreamRemote);
+  const needsPush = computeGitNeedsPush({
+    hasUpstream,
+    aheadCount,
+    hasCommit,
+    ...(pushRemote ? { pushRemote } : {}),
+  });
+  const hasChanges = parsedStatus.changes.length > 0;
+  let workingTreeLineDelta: GitWorkingTreeLineDelta | undefined;
+  if (hasChanges) {
+    const untrackedPaths: string[] = [];
+    let hasTrackedChanges = false;
+    for (const change of parsedStatus.changes) {
+      if (change.code === "??") {
+        untrackedPaths.push(change.path);
+      } else {
+        hasTrackedChanges = true;
+      }
+    }
+    workingTreeLineDelta = await readGitWorkingTreeLineDelta(workspaceRoot, {
+      statusOutput,
+      hasCommit,
+      untrackedPaths,
+      hasTrackedChanges,
+    });
+  }
+
+  return {
+    isRepository: true,
+    ...(branch !== undefined ? { branch } : {}),
+    ...(upstreamRemote !== undefined ? { upstreamRemote } : {}),
+    ...(upstreamBranch !== undefined ? { upstreamBranch } : {}),
+    aheadCount,
+    behindCount,
+    hasChanges,
+    needsPush,
+    ...(workingTreeLineDelta !== undefined ? { workingTreeLineDelta } : {}),
+    isWorktree: worktreeContext.isWorktree,
+    ...(worktreeContext.worktreeName !== undefined
+      ? { worktreeName: worktreeContext.worktreeName }
+      : {}),
+    ...(worktreeContext.repoRoot !== undefined
+      ? { primaryRepoRoot: worktreeContext.repoRoot }
+      : {}),
+    changes: parsedStatus.changes,
+  };
+}
+
+/** Lightweight worktrees summary for host RPCs without building a full workspace snapshot. */
+export async function readGitWorktreesSummary(workspaceRoot: string): Promise<GitWorktreesSummary> {
+  const nonRepoWorktrees: GitWorktreesSummary = {
+    isRepository: false,
+    currentWorkspaceRoot: workspaceRoot,
+    worktrees: [],
+  };
+
+  const canonicalRoot = await canonicalPath(workspaceRoot);
+  if (!process.env.GIT_DIR) {
+    if (isInsideDotGitPath(canonicalRoot) || !(await resolveGitDirInfo(canonicalRoot))) {
+      return nonRepoWorktrees;
+    }
+  }
+
+  try {
+    if (process.env.GIT_DIR) {
+      const { stdout: insideWorkTree } = await runGit(workspaceRoot, [
+        "rev-parse",
+        "--is-inside-work-tree",
+      ]);
+      if (insideWorkTree.trim() !== "true") {
+        return nonRepoWorktrees;
+      }
+    }
+    const primaryRepoRoot = await resolvePrimaryRepoRoot(workspaceRoot);
+    const resolvedPrimaryRoot = path.resolve(primaryRepoRoot);
+    const rawWorktrees = await listGitWorktrees(primaryRepoRoot);
+    if (!process.env.GIT_DIR) {
+      const canonicalWorktrees = await Promise.all(
+        rawWorktrees.filter((entry) => !entry.isBare).map((entry) => canonicalPath(entry.path)),
+      );
+      if (!canonicalWorktrees.some((wt) => isPathInsideWorktree(canonicalRoot, wt))) {
+        return nonRepoWorktrees;
+      }
+    }
+    const worktrees = rawWorktrees.map((entry) => ({
+      ...entry,
+      isMain: path.resolve(entry.path) === resolvedPrimaryRoot,
+      isBare: Boolean(entry.isBare),
+    }));
+    return {
+      isRepository: true,
+      primaryRepoRoot,
+      currentWorkspaceRoot: workspaceRoot,
+      worktrees,
+    };
+  } catch {
+    return nonRepoWorktrees;
+  }
+}

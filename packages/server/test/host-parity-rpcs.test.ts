@@ -472,6 +472,53 @@ describe("HostService parity RPCs", () => {
     assert.ok(linkedWt);
     assert.equal(linkedWt.isMain, false);
     assert.equal(linkedWt.isBare, false);
+
+    // Verify linked worktree gitStatus reports worktree metadata and line delta accurately.
+    writeFileSync(path.join(linkedDir, "README.md"), "# test\nupdated\n");
+    const linkedStatus = (await host.handle("host.gitStatus", {
+      workspaceRoot: linkedDir,
+    })) as {
+      isRepository: boolean;
+      branch?: string;
+      hasChanges: boolean;
+      isWorktree: boolean;
+      worktreeName?: string;
+      primaryRepoRoot?: string;
+      workingTreeLineDelta?: { added: number; removed: number };
+      changes: Array<{ path: string; code: string }>;
+    };
+    assert.equal(linkedStatus.isRepository, true);
+    assert.equal(linkedStatus.branch, "feat-wt");
+    assert.equal(linkedStatus.hasChanges, true);
+    assert.equal(linkedStatus.isWorktree, true);
+    assert.equal(linkedStatus.worktreeName, "wt");
+    assert.ok(linkedStatus.primaryRepoRoot);
+    assert.deepEqual(linkedStatus.workingTreeLineDelta, { added: 1, removed: 0 });
+    assert.ok(linkedStatus.changes.some((c) => c.path === "README.md" && c.code === "M"));
+
+    // Inside .git directory must report as non-repository for both status and worktrees.
+    const dotGitStatus = (await host.handle("host.gitStatus", {
+      workspaceRoot: path.join(repoRoot, ".git"),
+    })) as { isRepository: boolean };
+    const dotGitWorktrees = (await host.handle("host.gitWorktrees", {
+      workspaceRoot: path.join(repoRoot, ".git"),
+    })) as { isRepository: boolean; worktrees: unknown[] };
+    assert.equal(dotGitStatus.isRepository, false);
+    assert.equal(dotGitWorktrees.isRepository, false);
+    assert.deepEqual(dotGitWorktrees.worktrees, []);
+
+    // Bare repository must report as non-repository for both status and worktrees.
+    const bareRepo = freshDir("spirit-git-bare-");
+    execFileSync("git", ["init", "--bare"], { cwd: bareRepo, stdio: "ignore" });
+    const bareStatus = (await host.handle("host.gitStatus", {
+      workspaceRoot: bareRepo,
+    })) as { isRepository: boolean };
+    const bareWorktrees = (await host.handle("host.gitWorktrees", {
+      workspaceRoot: bareRepo,
+    })) as { isRepository: boolean; worktrees: unknown[] };
+    assert.equal(bareStatus.isRepository, false);
+    assert.equal(bareWorktrees.isRepository, false);
+    assert.deepEqual(bareWorktrees.worktrees, []);
   });
 
   it("projects backgroundTaskNotifications in session.loadStored when timeline is empty", async () => {
