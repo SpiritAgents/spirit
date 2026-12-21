@@ -32,8 +32,8 @@ export const WORKSPACE_FILE_INDEX_CACHE_MAX_ENTRIES = 16;
 const ATTACHMENT_HEADER_SNIFF_BYTES = 8 * 1024;
 
 interface WorkspaceFileIndexCacheEntry {
-  promise: Promise<string[]>;
-  files?: string[];
+  promise: Promise<readonly string[]>;
+  files?: readonly string[];
 }
 
 const workspaceFileIndexCache = new Map<string, WorkspaceFileIndexCacheEntry>();
@@ -153,10 +153,12 @@ export async function listCachedWorkspaceFileReferenceSuggestions(
   };
 }
 
-export async function collectWorkspaceFileReferenceIndex(workspaceRoot: string): Promise<string[]> {
+export async function collectWorkspaceFileReferenceIndex(
+  workspaceRoot: string,
+): Promise<readonly string[]> {
   const root = await canonicalWorkspaceRoot(workspaceRoot);
   const entry = ensureWorkspaceFileReferenceIndexCacheEntry(root);
-  return [...(await entry.promise)];
+  return await entry.promise;
 }
 
 export async function primeWorkspaceFileReferenceIndexCache(workspaceRoot: string): Promise<void> {
@@ -198,14 +200,14 @@ export async function clearWorkspaceFileReferenceIndexCache(workspaceRoot?: stri
 
 async function cachedWorkspaceFileReferenceIndex(
   workspaceRoot: string,
-): Promise<string[] | undefined> {
+): Promise<readonly string[] | undefined> {
   const root = await canonicalWorkspaceRoot(workspaceRoot);
   const entry = workspaceFileIndexCache.get(root);
   if (!entry?.files) {
     return undefined;
   }
   touchWorkspaceFileIndexCacheEntry(root, entry);
-  return [...entry.files];
+  return entry.files;
 }
 
 function ensureWorkspaceFileReferenceIndexCacheEntry(root: string): WorkspaceFileIndexCacheEntry {
@@ -215,13 +217,14 @@ function ensureWorkspaceFileReferenceIndexCacheEntry(root: string): WorkspaceFil
   }
 
   const entry: WorkspaceFileIndexCacheEntry = {
-    promise: Promise.resolve([]),
+    promise: Promise.resolve<readonly string[]>([]),
   };
   const pending = collectWorkspaceFileReferenceIndexUncached(root)
     .then((files) => {
       files.sort(WORKSPACE_FILE_PATH_COLLATOR.compare);
-      entry.files = files;
-      return files;
+      const frozenFiles = Object.freeze(files);
+      entry.files = frozenFiles;
+      return frozenFiles;
     })
     .catch((error) => {
       if (workspaceFileIndexCache.get(root) === entry) {
