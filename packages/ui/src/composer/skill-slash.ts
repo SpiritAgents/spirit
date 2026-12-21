@@ -1,3 +1,5 @@
+import { formatTitleFromId } from "@spiritagent/api/display-title";
+import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 import type { RichSegment } from "./composer-segment-model.js";
 import { isComposerPlainEmpty } from "./composer-segment-model.js";
 import { skillContextText } from "./skill-wire-text.js";
@@ -18,6 +20,11 @@ export interface SlashAction {
 
 export function skillSlashAlias(skillName: string): string {
   return `/${skillName}`;
+}
+
+/** Accept both skill names and stored slash aliases. Keep the original alias for invocation. */
+export function formatSkillTitle(nameOrAlias: string): string {
+  return formatTitleFromId(nameOrAlias, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES });
 }
 
 export const EXPORT_SESSION_SLASH_ALIAS = "/export-session";
@@ -68,24 +75,25 @@ export function buildSlashActions(
 
   // Typed spaces also match word separators in aliases such as /export-session.
   const spaced = /\s/u.test(query);
-  const normalize = (value: string) => (spaced ? value.replace(/[-_\s]+/gu, " ") : value);
+  const normalize = (value: string) =>
+    (spaced ? value.replace(/[-_\s]+/gu, " ") : value).toLowerCase();
   const prefix = normalize(query);
   const matches = (alias: string) => normalize(alias).startsWith(prefix);
-  return [
-    ...STATIC_SLASH_COMMANDS.filter(
-      (item) => matches(item.alias) || item.searchAliases?.some(matches),
-    ),
+  const actions: SlashAction[] = [
+    ...STATIC_SLASH_COMMANDS,
     ...skills
       .filter((skill) => skill.enabled)
-      .filter((skill) => matches(skillSlashAlias(skill.name)))
       .map((skill) => ({
         id: skill.id,
         alias: skillSlashAlias(skill.name),
-        name: skill.name,
+        name: formatSkillTitle(skill.name),
         description: skill.description,
         kind: "skill" as const,
       })),
   ];
+  return actions.filter(
+    (item) => matches(item.alias) || matches(`/${item.name}`) || item.searchAliases?.some(matches),
+  );
 }
 
 export function isExportSessionSlashInput(input: string): boolean {

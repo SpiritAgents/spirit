@@ -50,6 +50,19 @@ test("space-separated action names resolve to their original aliases", () => {
   assert.deepEqual(buildSlashActions("/export-session "), []);
 });
 
+test("skill aliases and formatted titles both resolve to the original skill", () => {
+  const skills = [
+    { id: "s", name: "huggingface-mcp", enabled: true },
+    { id: "disabled", name: "huggingface-cli", enabled: false },
+  ];
+  for (const query of ["/huggingface", "/Hugging  Face", "/hugging face mcp"]) {
+    const actions = buildSlashActions(query, skills);
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].name, "Hugging Face MCP");
+    assert.equal(actions[0].alias, "/huggingface-mcp");
+  }
+});
+
 test("isCompactSlashComposerSegments matches chip-only compact composer", async () => {
   const { COMPACT_SLASH_ALIAS, isCompactSlashComposerRequest, isCompactSlashComposerSegments } =
     await import("@spiritagent/ui/composer");

@@ -188,7 +188,7 @@ test("Add Context opens Actions with separate command and skill groups and retur
   const skills = within(list).getByRole("group", { name: i18n.t("settings.skills") });
   within(commands).getByRole("option", { name: /Compact/ });
   within(commands).getByRole("option", { name: /^Export Session/ });
-  within(skills).getByRole("option", { name: /review/ });
+  within(skills).getByRole("option", { name: /^Review/ });
 });
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {

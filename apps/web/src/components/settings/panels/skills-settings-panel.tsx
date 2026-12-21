@@ -2,8 +2,7 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles } from "lucide-react";
-import { formatTitleFromId } from "@spiritagent/api/display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
+import { formatSkillTitle } from "@spiritagent/ui/composer";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { skillRootKindLabel } from "@/components/settings/skill-rule-labels";
@@ -123,9 +122,7 @@ export function SkillsSettingsPanel({
           className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "divide-y divide-settings-card-divider")}
         >
           {items.map((item) => {
-            const skillTitle = formatTitleFromId(item.name, {
-              casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-            });
+            const skillTitle = formatSkillTitle(item.name);
             return (
               <div
                 key={item.id}
@@ -173,7 +170,9 @@ export function SkillsSettingsPanel({
             setDeleteTarget(null);
           }
         }}
-        title={t("settings.deleteSkillConfirmTitle", { name: deleteTarget?.name ?? "" })}
+        title={t("settings.deleteSkillConfirmTitle", {
+          name: deleteTarget ? formatSkillTitle(deleteTarget.name) : "",
+        })}
         description={t("settings.deleteSkillConfirmDescription", {
           location: deleteTarget ? skillRootKindLabel(deleteTarget.rootKind) : "",
         })}
