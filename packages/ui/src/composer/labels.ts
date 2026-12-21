@@ -18,6 +18,11 @@ export type ComposerLabels = {
   files: string;
   mentions: string;
   commands: string;
+  skills: string;
+  threads: string;
+  back: string;
+  noMatches: string;
+  commandDescription: (key: string) => string;
   /** aria-label of the image attachment card when it can be previewed */
   viewLargeImage: string;
   removeAttachment: (name: string) => string;
@@ -50,6 +55,11 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     files: t("composer.files"),
     mentions: t("composer.mentions"),
     commands: t("composer.commands"),
+    skills: t("settings.skills"),
+    threads: t("composer.atReference.threads"),
+    back: t("composer.atReference.back"),
+    noMatches: t("app.noMatches"),
+    commandDescription: (key) => t(key),
     viewLargeImage: t("app.viewLargeImage"),
     removeAttachment: (name) => t("composer.removeAttachment", { name }),
     closeImagePreview: t("app.closeImagePreview"),
