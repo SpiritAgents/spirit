@@ -50,6 +50,47 @@ it("keeps successive session references in insertion order before a line break",
   ]);
 });
 
+it("moves the caret marker between adjacent chips with identical plain-text offsets", async () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+  const container = render(
+    <ComposerRichInput
+      segments={[
+        { kind: "skill", alias: "/review" },
+        { kind: "skill", alias: "/summarize" },
+        { kind: "skill", alias: "/translate" },
+      ]}
+      onSegmentsChange={() => {}}
+      onElementAttachmentsChange={() => {}}
+    />,
+  );
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  await act(async () => {
+    await Promise.resolve();
+    editor.focus();
+  });
+  const paragraph = editor.querySelector("p")!;
+  const chips = paragraph.querySelectorAll("[data-lexical-decorator]");
+  expect(chips).toHaveLength(3);
+  for (const [start, end, expected] of [
+    [1, 1, [chips[1]]],
+    [2, 2, [chips[2]]],
+    [1, 2, []],
+    [1, 1, [chips[1]]],
+    [3, 3, []],
+  ] as const) {
+    await act(async () => {
+      document.getSelection()!.setBaseAndExtent(paragraph, start, paragraph, end);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    const marked = Array.from(paragraph.querySelectorAll("[data-caret-before]"));
+    expect(marked).toEqual(expected);
+  }
+});
+
 it("keeps the insertion point after adjacent chips when backspacing and typing", async () => {
   const originalRect = Range.prototype.getBoundingClientRect;
   Range.prototype.getBoundingClientRect = () => new DOMRect();

@@ -302,9 +302,27 @@ html.spirit-desktop-native.spirit-desktop-translucency
   }
 }
 
-/* Inset visual surface for stacked zero-gap list/menu items: full-height hit area with
-   an inset ::before paint layer so visual separation never creates hover/click dead zones. */
 @layer components {
+  /* At a leading noneditable box Chromium paints a full line-height caret.
+     Flatten only the first decorator and give its paragraph an empty inline box
+     for font metrics. Later decorators need their boxes for distinct caret stops. */
+  [data-lexical-editor] > p > [data-spirit-chip]:first-child {
+    display: contents;
+  }
+
+  [data-lexical-editor] > p:has(> [data-spirit-chip]:first-child)::before {
+    content: "";
+  }
+
+  /* Chromium uses the preceding chip's font metrics when the next chip is an
+     inline-block. Apply this only at the caret so its trailing edge stays inline
+     once the caret moves past it. */
+  [data-lexical-editor] > p > [data-spirit-chip][data-caret-before] {
+    display: inline-block;
+  }
+
+  /* Inset visual surface for stacked zero-gap list/menu items: full-height hit area with
+     an inset ::before paint layer so visual separation never creates hover/click dead zones. */
   .spirit-inset-surface {
     position: relative;
     isolation: isolate;
