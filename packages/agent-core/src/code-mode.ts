@@ -1,6 +1,6 @@
 import {
-  allocateUniqueToolJsPath,
   buildExecuteToolDescription,
+  ToolJsPathAllocator,
   type CodeModeToolAnnotations,
   type CodeModeToolDescriptor,
 } from "@spiritagent/code-mode";
@@ -413,7 +413,7 @@ export function buildCodeModeToolDescriptors(input: {
 }): CodeModeToolDescriptor[] {
   const descriptors: CodeModeToolDescriptor[] = [];
   const seenCanonical = new Set<string>();
-  const usedPaths = new Set<string>();
+  const pathAllocator = new ToolJsPathAllocator();
   const reservedRootKeys = new Set<string>();
 
   for (const definition of input.nonLazyFunctionDefinitions) {
@@ -423,11 +423,7 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(toolName)) continue;
     seenCanonical.add(toolName);
 
-    const { jsPath, toolIdent, rawAlias } = allocateUniqueToolJsPath(
-      undefined,
-      toolName,
-      usedPaths,
-    );
+    const { jsPath, toolIdent, rawAlias } = pathAllocator.allocate(undefined, toolName);
     reservedRootKeys.add(toolIdent);
     const outputSchema =
       input.outputSchemas?.get(toolName) ?? BUILTIN_TOOL_OUTPUT_SCHEMAS[toolName];
@@ -453,10 +449,9 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(canonicalName)) continue;
     seenCanonical.add(canonicalName);
 
-    const { jsPath, namespaceIdent, rawAlias } = allocateUniqueToolJsPath(
+    const { jsPath, namespaceIdent, rawAlias } = pathAllocator.allocate(
       entry.server,
       entry.toolName,
-      usedPaths,
       reservedRootKeys,
     );
     const annotations = toCodeModeAnnotations(entry.annotations);
@@ -498,10 +493,9 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(canonicalName)) continue;
     seenCanonical.add(canonicalName);
 
-    const { jsPath, namespaceIdent, rawAlias } = allocateUniqueToolJsPath(
+    const { jsPath, namespaceIdent, rawAlias } = pathAllocator.allocate(
       entry.server,
       entry.toolName,
-      usedPaths,
       reservedRootKeys,
     );
     descriptors.push({

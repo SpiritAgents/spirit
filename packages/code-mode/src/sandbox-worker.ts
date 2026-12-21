@@ -1,5 +1,4 @@
-import { readFile } from "node:fs/promises";
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort, receiveMessageOnPort, workerData } from "node:worker_threads";
 
 import {
   EvalFlags,
@@ -10,40 +9,21 @@ import {
   type JSValueHandle,
 } from "quickjs-wasi";
 
-import { buildPreludeToolRegistrations, buildSandboxPreludeScript } from "./prelude.js";
-import { buildDescribePayload } from "./schema-to-ts.js";
 import type { CodeModeErrorCode, CodeModeExecutionError, CodeModeLogEntry } from "./types.js";
-import type {
-  HostToWorkerMessage,
-  SandboxWorkerInitData,
-  WorkerToHostMessage,
+import {
+  DESCRIBE_STATE_CANCELLED,
+  DESCRIBE_STATE_READY,
+  DESCRIBE_STATE_WAITING,
+  MAX_DESCRIBE_REQUEST_BYTES,
+  WORKER_CONTROL_DESCRIBE_SLOT,
+  WORKER_CONTROL_INTERRUPT_SLOT,
+  type DescribeResponseMessage,
+  type HostToWorkerMessage,
+  type SandboxWorkerBootstrapData,
+  type WorkerToHostMessage,
 } from "./worker-protocol.js";
 
-interface LoadedWasmAssets {
-  quickjsBytes: Uint8Array;
-  urlExtensionBytes: Uint8Array;
-  encodingExtensionBytes: Uint8Array;
-}
-
-let cachedAssetsPromise: Promise<LoadedWasmAssets> | undefined;
-
-async function loadWasmAssets(): Promise<LoadedWasmAssets> {
-  if (!cachedAssetsPromise) {
-    cachedAssetsPromise = (async () => {
-      const [quickjsBytes, urlBytes, encodingBytes] = await Promise.all([
-        readFile(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))),
-        readFile(new URL(import.meta.resolve("quickjs-wasi/url.so"))),
-        readFile(new URL(import.meta.resolve("quickjs-wasi/encoding.so"))),
-      ]);
-      return {
-        quickjsBytes: new Uint8Array(quickjsBytes),
-        urlExtensionBytes: new Uint8Array(urlBytes),
-        encodingExtensionBytes: new Uint8Array(encodingBytes),
-      };
-    })();
-  }
-  return cachedAssetsPromise;
-}
+const DESCRIBE_WAIT_SLICE_MS = 50;
 
 function post(message: WorkerToHostMessage): void {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node worker_threads MessagePort.postMessage takes no targetOrigin.
@@ -226,261 +206,459 @@ function serializeGuestValue(
   }
 }
 
-async function runWorker(): Promise<void> {
+type RunRequestMessage = Extract<HostToWorkerMessage, { type: "run" }>;
+type ToolResultMessage = Extract<HostToWorkerMessage, { type: "tool-result" }>;
+
+interface ActiveRunDispatcher {
+  readonly runId: number;
+  handleToolResult: (msg: ToolResultMessage) => void;
+}
+
+function startWorkerLoop(): void {
   if (!parentPort) {
     throw new Error("sandbox-worker must be executed inside a Worker thread.");
   }
-  const init = workerData as SandboxWorkerInitData;
-  const interruptFlag = new Int32Array(init.interruptBuffer);
-  const logs: CodeModeLogEntry[] = [];
-  const warnings: string[] = [];
-  const unhandledRejections = new Map<number, string>();
-  let logTruncatedWarned = false;
-  let nextCallId = 1;
-  let totalToolCalls = 0;
-  let finished = false;
 
-  const pendingCalls = new Map<number, Deferred>();
+  const bootstrap = workerData as SandboxWorkerBootstrapData;
+  const control = new Int32Array(bootstrap.controlBuffer);
+  const describePort = bootstrap.describePort;
+  let activeRun: ActiveRunDispatcher | undefined;
 
-  const assets = await loadWasmAssets();
+  const isInterrupted = (): boolean => Atomics.load(control, WORKER_CONTROL_INTERRUPT_SLOT) !== 0;
 
-  const vm = await QuickJS.create({
-    wasm: assets.quickjsBytes,
-    extensions: [
-      { name: "url", wasm: assets.urlExtensionBytes },
-      { name: "encoding", wasm: assets.encodingExtensionBytes },
-    ],
-    memoryLimit: init.memoryLimitBytes,
-    maxStackSize: MAX_STACK_SIZE,
-    intrinsics: Intrinsics.ALL & ~Intrinsics.WEAK_REF,
-    interruptHandler: () => Atomics.load(interruptFlag, 0) !== 0,
-    onUnhandledRejection: (promise: JSValueHandle, reason: JSValueHandle, isHandled: boolean) => {
-      if (isHandled) {
-        unhandledRejections.delete(promise.identity);
-        return;
-      }
-      const err = extractErrorFromHandle(vm, reason, Atomics.load(interruptFlag, 0) !== 0);
-      unhandledRejections.set(
-        promise.identity,
-        `Unhandled promise rejection: ${err.name}: ${err.message}`,
-      );
-    },
-  });
+  const executeRun = async (run: RunRequestMessage): Promise<void> => {
+    const runId = run.runId;
+    const logs: CodeModeLogEntry[] = [];
+    const warnings: string[] = [];
+    const unhandledRejections = new Map<number, string>();
+    const pendingCalls = new Map<number, Deferred>();
+    let logTruncatedWarned = false;
+    let nextCallId = 1;
+    let nextDescribeRequestId = 1;
+    let totalToolCalls = 0;
+    let finished = false;
+    let describeCancelled = false;
+    let vm: QuickJS | undefined;
 
-  const finalize = (payload: Omit<Extract<WorkerToHostMessage, { type: "done" }>, "type">) => {
-    if (finished) return;
-    finished = true;
-
-    for (const message of unhandledRejections.values()) {
-      warnings.push(message);
-    }
-    unhandledRejections.clear();
-
-    if (pendingCalls.size > 0) {
-      const orphanedIds = [...pendingCalls.keys()];
-      pendingCalls.clear();
-      warnings.push(
-        `Cancelled ${orphanedIds.length} unawaited tool call(s) when the script exited.`,
-      );
-      post({ type: "cancel-pending-calls", callIds: orphanedIds });
+    // Drain any stray describe reply before starting a fresh execution.
+    while (receiveMessageOnPort(describePort) !== undefined) {
+      // discard
     }
 
-    try {
-      vm.dispose();
-    } catch {
-      // Best-effort disposal on interrupted/OOM VM.
-    }
+    const finalize = (
+      payload: Omit<Extract<WorkerToHostMessage, { type: "done" }>, "type" | "runId" | "reusable">,
+      canReuse: boolean,
+    ) => {
+      if (finished) return;
+      finished = true;
 
-    post({
-      type: "done",
-      ...payload,
-      logs,
-      warnings,
-    });
-  };
-
-  try {
-    // Register internal host callbacks (captured and removed by prelude immediately).
-    const hostLogFn = vm.newFunction("__spiritHostLog", (levelHandle, textHandle) => {
-      const rawLevel = levelHandle ? vm.dump(levelHandle) : "log";
-      const level: CodeModeLogEntry["level"] =
-        rawLevel === "info" || rawLevel === "warn" || rawLevel === "error" ? rawLevel : "log";
-      const text = textHandle ? String(vm.dump(textHandle) ?? "") : "";
-      if (logs.length < init.maxLogEntries) {
-        const entry: CodeModeLogEntry = {
-          level,
-          text,
-          timestampMs: Date.now(),
-        };
-        logs.push(entry);
-        post({ type: "log", entry });
-      } else if (!logTruncatedWarned) {
-        logTruncatedWarned = true;
-        warnings.push(`Console output capped at ${init.maxLogEntries} entries.`);
+      if (activeRun?.runId === runId) {
+        activeRun = undefined;
       }
-      return vm.undefined;
-    });
 
-    const hostDescribeFn = vm.newFunction("__spiritHostDescribe", (targetJsonHandle) => {
-      const rawJson = targetJsonHandle ? String(vm.dump(targetJsonHandle) ?? '""') : '""';
-      let target: string | string[];
-      try {
-        target = JSON.parse(rawJson) as string | string[];
-      } catch {
-        target = "";
+      for (const message of unhandledRejections.values()) {
+        warnings.push(message);
       }
-      const output = buildDescribePayload(init.tools, target);
-      return vm.newString(output);
-    });
+      unhandledRejections.clear();
 
-    const hostInvokeFn = vm.newFunction(
-      "__spiritHostInvoke",
-      (canonicalNameHandle, jsPathHandle, argsJsonHandle) => {
-        if (totalToolCalls >= init.maxToolCalls) {
-          throw new RangeError(
-            `Exceeded maximum tool call limit of ${init.maxToolCalls} calls per execute invocation.`,
-          );
-        }
-        const canonicalName = canonicalNameHandle ? String(vm.dump(canonicalNameHandle) ?? "") : "";
-        const jsPath = jsPathHandle ? String(vm.dump(jsPathHandle) ?? "") : canonicalName;
-        const argsJson = argsJsonHandle ? String(vm.dump(argsJsonHandle) ?? "{}") : "{}";
-        if (Buffer.byteLength(argsJson, "utf8") > init.maxBoundaryPayloadBytes) {
-          throw new RangeError(
-            `Tool arguments exceeded maximum boundary size of ${init.maxBoundaryPayloadBytes} bytes.`,
-          );
-        }
-
-        totalToolCalls += 1;
-        const callId = nextCallId++;
-        const deferred = vm.newPromise();
-        pendingCalls.set(callId, deferred);
-
-        post({
-          type: "tool-call",
-          callId,
-          canonicalName,
-          jsPath,
-          argsJson,
-        });
-
-        return deferred.handle;
-      },
-    );
-
-    vm.setProp(vm.global, "__spiritHostLog", hostLogFn);
-    vm.setProp(vm.global, "__spiritHostDescribe", hostDescribeFn);
-    vm.setProp(vm.global, "__spiritHostInvoke", hostInvokeFn);
-    hostLogFn.dispose();
-    hostDescribeFn.dispose();
-    hostInvokeFn.dispose();
-
-    const prelude = buildSandboxPreludeScript(buildPreludeToolRegistrations(init.tools));
-    const preludeResult = vm.evalCode(prelude, "<prelude>", EvalFlags.STRICT);
-    preludeResult.dispose();
-
-    parentPort.on("message", (msg: HostToWorkerMessage) => {
-      if (finished || msg.type !== "tool-result") return;
-      const deferred = pendingCalls.get(msg.callId);
-      if (!deferred) return;
-      pendingCalls.delete(msg.callId);
-
-      try {
-        if (msg.ok) {
-          const valHandle =
-            msg.valueJson !== undefined ? vm.newString(msg.valueJson) : vm.undefined;
-          try {
-            deferred.resolve(valHandle);
-          } finally {
-            if (valHandle !== vm.undefined) {
-              valHandle.dispose();
+      if (pendingCalls.size > 0) {
+        const orphanedEntries = [...pendingCalls.entries()];
+        const orphanedIds = orphanedEntries.map(([callId]) => callId);
+        pendingCalls.clear();
+        if (vm) {
+          for (const [, deferred] of orphanedEntries) {
+            if (!isInterrupted()) {
+              try {
+                deferred.resolve(vm.undefined);
+              } catch {
+                // VM may already be unwinding or out of memory; dispose() will release it.
+              }
+            }
+            try {
+              deferred.handle.dispose();
+            } catch {
+              // Ignore handle disposal failures during teardown.
             }
           }
-        } else {
-          const errHandle = vm.newError(msg.error ?? "Tool execution failed.");
-          try {
-            deferred.reject(errHandle);
-          } finally {
-            errHandle.dispose();
-          }
         }
-        vm.executePendingJobs();
-      } catch (error) {
-        finalize({
-          ok: false,
-          hasValue: false,
-          error: extractErrorFromHostException(error, Atomics.load(interruptFlag, 0) !== 0),
+        warnings.push(
+          `Cancelled ${orphanedIds.length} unawaited tool call(s) when the script exited.`,
+        );
+        post({ type: "cancel-pending-calls", runId, callIds: orphanedIds });
+      }
+
+      let disposedCleanly = true;
+      if (vm) {
+        const toDispose = vm;
+        vm = undefined;
+        try {
+          toDispose.dispose();
+        } catch {
+          disposedCleanly = false;
+        }
+      }
+
+      const fatalErrorCode =
+        payload.error?.code === "OutOfMemory" ||
+        payload.error?.code === "Timeout" ||
+        payload.error?.code === "Aborted";
+      const reusable =
+        canReuse && disposedCleanly && !describeCancelled && !isInterrupted() && !fatalErrorCode;
+
+      post({
+        type: "done",
+        runId,
+        ...payload,
+        logs,
+        warnings,
+        reusable,
+      });
+    };
+
+    try {
+      if (isInterrupted()) {
+        finalize(
+          {
+            ok: false,
+            hasValue: false,
+            error: {
+              name: "AbortError",
+              message: "Execution interrupted before starting.",
+              code: "Aborted",
+            },
+            logs,
+            warnings,
+          },
+          false,
+        );
+        return;
+      }
+
+      const instance = await QuickJS.create({
+        wasm: bootstrap.quickjsModule,
+        extensions: [
+          { name: "url", wasm: bootstrap.urlExtensionModule },
+          { name: "encoding", wasm: bootstrap.encodingExtensionModule },
+        ],
+        memoryLimit: run.memoryLimitBytes,
+        maxStackSize: MAX_STACK_SIZE,
+        intrinsics: Intrinsics.ALL & ~Intrinsics.WEAK_REF,
+        interruptHandler: isInterrupted,
+        onUnhandledRejection: (
+          promise: JSValueHandle,
+          reason: JSValueHandle,
+          isHandled: boolean,
+        ) => {
+          if (isHandled) {
+            unhandledRejections.delete(promise.identity);
+            return;
+          }
+          const err = extractErrorFromHandle(instance, reason, isInterrupted());
+          unhandledRejections.set(
+            promise.identity,
+            `Unhandled promise rejection: ${err.name}: ${err.message}`,
+          );
+        },
+      });
+      vm = instance;
+
+      // Register internal host callbacks (captured and removed by prelude immediately).
+      const hostLogFn = instance.newFunction("__spiritHostLog", (levelHandle, textHandle) => {
+        const rawLevel = levelHandle ? instance.dump(levelHandle) : "log";
+        const level: CodeModeLogEntry["level"] =
+          rawLevel === "info" || rawLevel === "warn" || rawLevel === "error" ? rawLevel : "log";
+        const text = textHandle ? String(instance.dump(textHandle) ?? "") : "";
+        if (logs.length < run.maxLogEntries) {
+          const entry: CodeModeLogEntry = {
+            level,
+            text,
+            timestampMs: Date.now(),
+          };
+          logs.push(entry);
+          post({ type: "log", runId, entry });
+        } else if (!logTruncatedWarned) {
+          logTruncatedWarned = true;
+          warnings.push(`Console output capped at ${run.maxLogEntries} entries.`);
+        }
+        return instance.undefined;
+      });
+
+      const hostDescribeFn = instance.newFunction("__spiritHostDescribe", (targetJsonHandle) => {
+        const rawJson = targetJsonHandle ? String(instance.dump(targetJsonHandle) ?? '""') : '""';
+        const maxDescribeBytes = Math.min(run.maxBoundaryPayloadBytes, MAX_DESCRIBE_REQUEST_BYTES);
+        if (
+          rawJson.length * 3 > maxDescribeBytes &&
+          Buffer.byteLength(rawJson, "utf8") > maxDescribeBytes
+        ) {
+          throw new RangeError(
+            `describe() argument exceeded maximum boundary size of ${maxDescribeBytes} bytes.`,
+          );
+        }
+        if (isInterrupted()) {
+          describeCancelled = true;
+          throw new Error("Execution interrupted.");
+        }
+
+        const requestId = nextDescribeRequestId++;
+        Atomics.store(control, WORKER_CONTROL_DESCRIBE_SLOT, DESCRIBE_STATE_WAITING);
+        post({
+          type: "describe-request",
+          runId,
+          requestId,
+          targetJson: rawJson,
+        });
+
+        while (true) {
+          const state = Atomics.load(control, WORKER_CONTROL_DESCRIBE_SLOT);
+          if (state === DESCRIBE_STATE_READY) {
+            break;
+          }
+          if (state === DESCRIBE_STATE_CANCELLED || isInterrupted()) {
+            describeCancelled = true;
+            throw new Error("Execution interrupted.");
+          }
+          Atomics.wait(
+            control,
+            WORKER_CONTROL_DESCRIBE_SLOT,
+            DESCRIBE_STATE_WAITING,
+            DESCRIBE_WAIT_SLICE_MS,
+          );
+        }
+
+        const reply = receiveMessageOnPort(describePort)?.message as
+          | DescribeResponseMessage
+          | undefined;
+        if (!reply || reply.runId !== runId || reply.requestId !== requestId) {
+          describeCancelled = true;
+          throw new Error("describe() host bridge returned an invalid response.");
+        }
+        if (!reply.ok) {
+          throw new RangeError(reply.error ?? "describe() request failed.");
+        }
+        return instance.newString(reply.output ?? "");
+      });
+
+      const hostInvokeFn = instance.newFunction(
+        "__spiritHostInvoke",
+        (canonicalNameHandle, jsPathHandle, argsJsonHandle) => {
+          if (totalToolCalls >= run.maxToolCalls) {
+            throw new RangeError(
+              `Exceeded maximum tool call limit of ${run.maxToolCalls} calls per execute invocation.`,
+            );
+          }
+          const canonicalName = canonicalNameHandle
+            ? String(instance.dump(canonicalNameHandle) ?? "")
+            : "";
+          const jsPath = jsPathHandle ? String(instance.dump(jsPathHandle) ?? "") : canonicalName;
+          const argsJson = argsJsonHandle ? String(instance.dump(argsJsonHandle) ?? "{}") : "{}";
+          if (
+            argsJson.length * 3 > run.maxBoundaryPayloadBytes &&
+            Buffer.byteLength(argsJson, "utf8") > run.maxBoundaryPayloadBytes
+          ) {
+            throw new RangeError(
+              `Tool arguments exceeded maximum boundary size of ${run.maxBoundaryPayloadBytes} bytes.`,
+            );
+          }
+
+          totalToolCalls += 1;
+          const callId = nextCallId++;
+          const deferred = instance.newPromise();
+          pendingCalls.set(callId, deferred);
+
+          post({
+            type: "tool-call",
+            runId,
+            callId,
+            canonicalName,
+            jsPath,
+            argsJson,
+          });
+
+          return deferred.handle;
+        },
+      );
+
+      instance.setProp(instance.global, "__spiritHostLog", hostLogFn);
+      instance.setProp(instance.global, "__spiritHostDescribe", hostDescribeFn);
+      instance.setProp(instance.global, "__spiritHostInvoke", hostInvokeFn);
+      hostLogFn.dispose();
+      hostDescribeFn.dispose();
+      hostInvokeFn.dispose();
+
+      const preludeResult = instance.evalCode(run.preludeScript, "<prelude>", EvalFlags.STRICT);
+      preludeResult.dispose();
+
+      activeRun = {
+        runId,
+        handleToolResult: (msg: ToolResultMessage) => {
+          if (finished) return;
+          const deferred = pendingCalls.get(msg.callId);
+          if (!deferred) return;
+          pendingCalls.delete(msg.callId);
+
+          try {
+            if (msg.ok) {
+              const valHandle =
+                msg.valueJson !== undefined
+                  ? instance.newString(msg.valueJson)
+                  : instance.undefined;
+              try {
+                deferred.resolve(valHandle);
+              } finally {
+                if (valHandle !== instance.undefined) {
+                  valHandle.dispose();
+                }
+              }
+            } else {
+              const errHandle = instance.newError(msg.error ?? "Tool execution failed.");
+              try {
+                deferred.reject(errHandle);
+              } finally {
+                errHandle.dispose();
+              }
+            }
+            instance.executePendingJobs();
+          } catch (error) {
+            finalize(
+              {
+                ok: false,
+                hasValue: false,
+                error: extractErrorFromHostException(error, isInterrupted()),
+                logs,
+                warnings,
+              },
+              false,
+            );
+          } finally {
+            try {
+              deferred.handle.dispose();
+            } catch {
+              // Ignore handle disposal failures if VM was disposed by finalize().
+            }
+          }
+        },
+      };
+
+      const wrapped = wrapGuestCode(instance, run.code);
+      const promiseHandle = instance.evalCode(wrapped, "<execute>", EvalFlags.STRICT);
+      instance.markPromiseHandled(promiseHandle);
+
+      const resolutionPromise = instance.resolvePromise(promiseHandle);
+      instance.executePendingJobs();
+
+      const settled = await resolutionPromise;
+      promiseHandle.dispose();
+
+      if ("error" in settled) {
+        const errorInfo = extractErrorFromHandle(instance, settled.error, isInterrupted());
+        settled.error.dispose();
+        finalize(
+          {
+            ok: false,
+            hasValue: false,
+            error: errorInfo,
+            logs,
+            warnings,
+          },
+          true,
+        );
+        return;
+      }
+
+      const serialized = serializeGuestValue(instance, settled.value, run.maxBoundaryPayloadBytes);
+      settled.value.dispose();
+
+      if (isInterrupted()) {
+        finalize(
+          {
+            ok: false,
+            hasValue: false,
+            error: {
+              name: "Error",
+              message: "Execution interrupted.",
+              code: "Timeout",
+            },
+            logs,
+            warnings,
+          },
+          false,
+        );
+        return;
+      }
+
+      if (serialized.error) {
+        finalize(
+          {
+            ok: false,
+            hasValue: false,
+            error: serialized.error,
+            logs,
+            warnings,
+          },
+          true,
+        );
+        return;
+      }
+
+      finalize(
+        {
+          ok: true,
+          hasValue: serialized.hasValue,
+          ...(serialized.valueJson !== undefined ? { valueJson: serialized.valueJson } : {}),
           logs,
           warnings,
-        });
-      }
-    });
-
-    const wrapped = wrapGuestCode(vm, init.code);
-    const promiseHandle = vm.evalCode(wrapped, "<execute>", EvalFlags.STRICT);
-    vm.markPromiseHandled(promiseHandle);
-
-    const resolutionPromise = vm.resolvePromise(promiseHandle);
-    vm.executePendingJobs();
-
-    const settled = await resolutionPromise;
-    promiseHandle.dispose();
-
-    if ("error" in settled) {
-      const errorInfo = extractErrorFromHandle(
-        vm,
-        settled.error,
-        Atomics.load(interruptFlag, 0) !== 0,
+        },
+        true,
       );
-      settled.error.dispose();
-      finalize({
-        ok: false,
-        hasValue: false,
-        error: errorInfo,
-        logs,
-        warnings,
-      });
+    } catch (error) {
+      finalize(
+        {
+          ok: false,
+          hasValue: false,
+          error: extractErrorFromHostException(error, isInterrupted()),
+          logs,
+          warnings,
+        },
+        false,
+      );
+    }
+  };
+
+  parentPort.on("message", (msg: HostToWorkerMessage) => {
+    if (msg.type === "run") {
+      if (activeRun) {
+        post({
+          type: "done",
+          runId: msg.runId,
+          ok: false,
+          hasValue: false,
+          error: {
+            name: "RuntimeError",
+            message: "Sandbox worker received overlapping run request.",
+            code: "RuntimeError",
+          },
+          logs: [],
+          warnings: [],
+          reusable: false,
+        });
+        return;
+      }
+      // Mark the run slot reserved immediately so any overlapping message before QuickJS.create
+      // finishes is rejected deterministically.
+      activeRun = {
+        runId: msg.runId,
+        handleToolResult: () => {
+          // Tool results cannot arrive before the run executes guest code.
+        },
+      };
+      void executeRun(msg);
       return;
     }
 
-    const serialized = serializeGuestValue(vm, settled.value, init.maxBoundaryPayloadBytes);
-    settled.value.dispose();
-
-    if (serialized.error) {
-      finalize({
-        ok: false,
-        hasValue: false,
-        error: serialized.error,
-        logs,
-        warnings,
-      });
-      return;
+    if (msg.type === "tool-result" && activeRun?.runId === msg.runId) {
+      activeRun.handleToolResult(msg);
     }
-
-    finalize({
-      ok: true,
-      hasValue: serialized.hasValue,
-      ...(serialized.valueJson !== undefined ? { valueJson: serialized.valueJson } : {}),
-      logs,
-      warnings,
-    });
-  } catch (error) {
-    finalize({
-      ok: false,
-      hasValue: false,
-      error: extractErrorFromHostException(error, Atomics.load(interruptFlag, 0) !== 0),
-      logs,
-      warnings,
-    });
-  }
+  });
 }
 
-void runWorker().catch((error) => {
-  post({
-    type: "done",
-    ok: false,
-    hasValue: false,
-    error: extractErrorFromHostException(error, false),
-    logs: [],
-    warnings: [],
-  });
-});
+startWorkerLoop();

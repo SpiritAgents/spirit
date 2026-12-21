@@ -46,9 +46,15 @@ export interface FormatExecutionOutputResult {
   truncated: boolean;
 }
 
-export function formatCodeModeExecutionOutput(
-  input: FormatExecutionOutputInput,
-): FormatExecutionOutputResult {
+export interface PreparedExecutionOutput {
+  readonly fullFormattedText: string;
+  readonly truncated: boolean;
+  render(archivePath?: string): FormatExecutionOutputResult;
+}
+
+export function prepareCodeModeExecutionOutput(
+  input: Omit<FormatExecutionOutputInput, "archivePath">,
+): PreparedExecutionOutput {
   const maxBytes = Math.max(
     input.maxOutputBytes ?? computeCodeModeOutputBudgetBytes(input.toolCalls.length),
     1024,
@@ -80,12 +86,10 @@ export function formatCodeModeExecutionOutput(
   );
 
   const primarySections: string[] = [];
-  let valueSection: string | undefined;
 
   if (input.ok) {
     if (input.hasValue) {
-      valueSection = formatPrimaryValue(input.value);
-      primarySections.push(valueSection);
+      primarySections.push(formatPrimaryValue(input.value));
     } else if (input.logs.length === 0) {
       primarySections.push("(no return value)");
     }
@@ -108,52 +112,76 @@ export function formatCodeModeExecutionOutput(
 
   const rawPrimary = primarySections.join("\n\n");
   const fullFormattedText = [rawPrimary, tailBlock].filter(Boolean).join("\n\n");
-
   const rawPrimaryBytes = Buffer.byteLength(rawPrimary, "utf8");
-  let primaryText: string;
-  let truncated = false;
-
-  if (rawPrimaryBytes <= primaryBudget) {
-    primaryText = rawPrimary;
-  } else {
-    truncated = true;
-    const archiveNotice = formatArchiveNotice(input.archivePath);
-    const noticeReserve = archiveNotice ? Buffer.byteLength(archiveNotice, "utf8") + 2 : 0;
-    const contentBudget = Math.max(primaryBudget - noticeReserve, 256);
-
-    if (
-      input.ok &&
-      input.hasValue &&
-      isPlainObject(input.value) &&
-      Object.keys(input.value).length > 0
-    ) {
-      primaryText = formatTruncatedPlainObjectOutput(input.value, consoleSection, contentBudget);
-    } else {
-      primaryText = truncateUtf8(rawPrimary, contentBudget).text;
-    }
-
-    if (archiveNotice) {
-      primaryText = `${primaryText}\n\n${archiveNotice}`;
-    }
-  }
-
-  const sections = [primaryText];
-  if (tailBlock) {
-    const boundedTail = truncateUtf8(
-      tailBlock,
-      Math.max(RESERVED_METADATA_BYTES, maxBytes - Buffer.byteLength(primaryText, "utf8")),
-    );
-    sections.push(boundedTail.text);
-    if (boundedTail.truncated) {
-      truncated = true;
-    }
-  }
+  const primaryTruncated = rawPrimaryBytes > primaryBudget;
+  const tailTruncated =
+    !primaryTruncated &&
+    tailBlock.length > 0 &&
+    tailBytes > Math.max(RESERVED_METADATA_BYTES, maxBytes - rawPrimaryBytes);
 
   return {
-    formattedText: sections.filter(Boolean).join("\n\n"),
     fullFormattedText,
-    truncated,
+    truncated: primaryTruncated || tailTruncated,
+    render(archivePath?: string): FormatExecutionOutputResult {
+      let primaryText: string;
+      let truncated = false;
+
+      if (!primaryTruncated) {
+        primaryText = rawPrimary;
+      } else {
+        truncated = true;
+        const archiveNotice = formatArchiveNotice(archivePath);
+        const noticeReserve = archiveNotice ? Buffer.byteLength(archiveNotice, "utf8") + 2 : 0;
+        const contentBudget = Math.max(primaryBudget - noticeReserve, 256);
+
+        if (
+          input.ok &&
+          input.hasValue &&
+          isPlainObject(input.value) &&
+          Object.keys(input.value).length > 0
+        ) {
+          primaryText = formatTruncatedPlainObjectOutput(
+            input.value,
+            consoleSection,
+            contentBudget,
+          );
+        } else {
+          primaryText = truncateUtf8(rawPrimary, contentBudget).text;
+        }
+
+        if (archiveNotice) {
+          primaryText = `${primaryText}\n\n${archiveNotice}`;
+        }
+      }
+
+      const sections = [primaryText];
+      if (tailBlock) {
+        const primaryBytes = primaryTruncated
+          ? Buffer.byteLength(primaryText, "utf8")
+          : rawPrimaryBytes;
+        const boundedTail = truncateUtf8(
+          tailBlock,
+          Math.max(RESERVED_METADATA_BYTES, maxBytes - primaryBytes),
+        );
+        sections.push(boundedTail.text);
+        if (boundedTail.truncated) {
+          truncated = true;
+        }
+      }
+
+      return {
+        formattedText: sections.filter(Boolean).join("\n\n"),
+        fullFormattedText,
+        truncated,
+      };
+    },
   };
+}
+
+export function formatCodeModeExecutionOutput(
+  input: FormatExecutionOutputInput,
+): FormatExecutionOutputResult {
+  return prepareCodeModeExecutionOutput(input).render(input.archivePath);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -341,9 +369,23 @@ function truncateUtf8(
   const headBudget = Math.floor((targetBytes * 2) / 3);
   const tailBudget = Math.max(targetBytes - headBudget, 0);
 
-  const buf = Buffer.from(text, "utf8");
-  const head = sliceUtf8Prefix(buf, headBudget);
-  const tail = tailBudget > 0 ? sliceUtf8Suffix(buf, tailBudget) : "";
+  // Each UTF-16 code unit encodes to at least 1 UTF-8 byte (surrogate pairs encode to 4 bytes
+  // for 2 code units), so slicing a bounded UTF-16 window avoids copying multi-MB strings into
+  // a full Buffer while producing identical head/tail slices.
+  let headWindowEnd = Math.min(text.length, headBudget + 2);
+  if (headWindowEnd < text.length && isHighSurrogate(text.charCodeAt(headWindowEnd - 1))) {
+    headWindowEnd += 1;
+  }
+  const head = sliceUtf8Prefix(Buffer.from(text.slice(0, headWindowEnd), "utf8"), headBudget);
+
+  let tail = "";
+  if (tailBudget > 0) {
+    let tailWindowStart = Math.max(0, text.length - tailBudget - 2);
+    if (tailWindowStart > 0 && isLowSurrogate(text.charCodeAt(tailWindowStart))) {
+      tailWindowStart -= 1;
+    }
+    tail = sliceUtf8Suffix(Buffer.from(text.slice(tailWindowStart), "utf8"), tailBudget);
+  }
   const omitted = Math.max(
     totalBytes - Buffer.byteLength(head, "utf8") - Buffer.byteLength(tail, "utf8"),
     0,
@@ -355,6 +397,14 @@ function truncateUtf8(
       : `${head}${notice}`,
     truncated: true,
   };
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 function sliceUtf8Prefix(buf: Buffer, maxBytes: number): string {
