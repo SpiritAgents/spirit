@@ -1,5 +1,5 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GitPullRequest } from "lucide-react";
 
@@ -23,6 +23,7 @@ import type {
   GitHubPullRequestDetail,
   GitHubPullRequestFilesSnapshot,
   GitHubPullRequestForBranchResult,
+  GitHubPullRequestListItem,
   GitHubPullRequestListSnapshot,
   GitHubPullRequestMergeResult,
   GitHubPullRequestTabCounts,
@@ -31,7 +32,7 @@ import type {
   MergeGitHubPullRequestRequest,
 } from "../types.js";
 import { WorkspacePrDetailSkeleton } from "./workspace-pr-detail-skeleton.js";
-import { WorkspacePrDetailView } from "./workspace-pr-detail-view.js";
+import { WorkspacePrDetailView, type WorkspacePrDetailTab } from "./workspace-pr-detail-view.js";
 import { WorkspacePrListView } from "./workspace-pr-list-view.js";
 
 export type WorkspacePrTabProps = {
@@ -128,6 +129,7 @@ export function WorkspacePrTab({
     loadingMoreChecks,
     loadingMoreConversation,
     clearBundle,
+    ensureTabLoaded,
     loadPullRequestBundle,
     loadPullRequestData,
     loadMoreChecks,
@@ -189,6 +191,11 @@ export function WorkspacePrTab({
     refreshAuthStatus: workspace.refreshAuthStatus,
   });
 
+  const [hasVisitedList, setHasVisitedList] = useState(viewMode === "list");
+  if (viewMode === "list" && !hasVisitedList) {
+    setHasVisitedList(true);
+  }
+
   const handleLoadMoreChecks = useCallback(
     () => loadMoreChecks(resolveActiveRequest()),
     [loadMoreChecks, resolveActiveRequest],
@@ -197,6 +204,20 @@ export function WorkspacePrTab({
   const handleLoadMoreConversation = useCallback(
     () => loadMoreConversation(resolveActiveRequest()),
     [loadMoreConversation, resolveActiveRequest],
+  );
+
+  const handleDetailTabChange = useCallback(
+    (tab: WorkspacePrDetailTab) => {
+      void ensureTabLoaded(tab, resolveActiveRequest());
+    },
+    [ensureTabLoaded, resolveActiveRequest],
+  );
+
+  const handleSelectPullRequestClick = useCallback(
+    (item: GitHubPullRequestListItem) => {
+      void handleSelectPullRequest(item);
+    },
+    [handleSelectPullRequest],
   );
 
   const isInitialPrLoad =
@@ -293,6 +314,7 @@ export function WorkspacePrTab({
                 onMerge={actions.handleMergePullRequest}
                 onMarkReady={actions.handleMarkPullRequestReady}
                 onPrDiffAddToThread={onPrDiffAddToThread}
+                onActiveTabChange={handleDetailTabChange}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -302,23 +324,23 @@ export function WorkspacePrTab({
 
           {workspace.branchResult?.repository &&
           gitSnapshot?.isRepository &&
-          viewMode === "list" ? (
+          (viewMode === "list" || hasVisitedList) ? (
             <div
               className={cn(
                 "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-                showListSkeleton && "hidden",
+                (viewMode !== "list" || showListSkeleton) && "hidden",
               )}
+              aria-hidden={viewMode !== "list" || undefined}
             >
               <WorkspacePrListView
                 key={`${workspace.branchResult.repository.owner}/${workspace.branchResult.repository.repo}`}
                 ref={prListViewRef}
                 repository={workspace.branchResult.repository}
+                active={viewMode === "list"}
                 listGitHubPullRequests={listGitHubPullRequests}
                 getGitHubPullRequestTabCounts={getGitHubPullRequestTabCounts}
                 onInitialLoadSettled={workspace.handleListInitialLoadSettled}
-                onSelectPullRequest={(item) => {
-                  void handleSelectPullRequest(item);
-                }}
+                onSelectPullRequest={handleSelectPullRequestClick}
                 className="min-h-0 flex-1"
               />
             </div>

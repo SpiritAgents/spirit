@@ -1,7 +1,7 @@
 import { X } from "@spiritagent/icons/x";
 import { Check } from "@spiritagent/icons/check";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useRef, type ComponentRef } from "react";
+import { memo, useRef, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Circle } from "lucide-react";
 
@@ -49,7 +49,7 @@ function CheckStateIcon({ state, label }: { state: GitHubPullRequestCheckState; 
   return <Spinner className="size-3 shrink-0 text-foreground" aria-label={label} />;
 }
 
-function PrCheckRow({
+const PrCheckRow = memo(function PrCheckRow({
   check,
   onOpenExternal,
 }: {
@@ -94,7 +94,7 @@ function PrCheckRow({
   }
 
   return row;
-}
+});
 
 export function WorkspacePrChecksView({
   checks,

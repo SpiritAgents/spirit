@@ -62,13 +62,14 @@ function buildTabCountsCacheKey(owner: string, repo: string, query: string): str
 }
 
 export type WorkspacePrListViewHandle = {
-  refreshInBackground(): void;
+  refreshInBackground(options?: { skipIfInitialLoading?: boolean }): void;
   invalidateCacheAndRefreshInBackground(): void;
 };
 
 export type WorkspacePrListViewProps = {
   ref?: Ref<WorkspacePrListViewHandle>;
   repository: GitHubRepositoryRef;
+  active?: boolean;
   listGitHubPullRequests: (
     request: ListGitHubPullRequestsRequest,
   ) => Promise<GitHubPullRequestListSnapshot>;
@@ -83,6 +84,7 @@ export type WorkspacePrListViewProps = {
 export function WorkspacePrListView({
   ref,
   repository,
+  active = true,
   listGitHubPullRequests,
   getGitHubPullRequestTabCounts,
   onSelectPullRequest,
@@ -113,6 +115,8 @@ export function WorkspacePrListView({
   const tabCountsCacheRef = useRef(new Map<string, GitHubPullRequestTabCounts>());
   const tabCountsRef = useRef<GitHubPullRequestTabCounts>(tabCounts);
   const initialLoadSettledRef = useRef(false);
+  const initialListFetchInFlightRef = useRef(false);
+  const initialCountsFetchInFlightRef = useRef(false);
   const activeTabRef = useRef(activeTab);
   const debouncedQueryRef = useRef(debouncedQuery);
 
@@ -202,6 +206,7 @@ export function WorkspacePrListView({
 
   useEffect(() => {
     const generation = ++tabCountsGenerationRef.current;
+    initialCountsFetchInFlightRef.current = true;
     void getGitHubPullRequestTabCounts({
       owner,
       repo,
@@ -210,17 +215,22 @@ export function WorkspacePrListView({
         if (generation !== tabCountsGenerationRef.current) {
           return;
         }
+        initialCountsFetchInFlightRef.current = false;
         writeTabCountsCache("", counts);
         if (!debouncedQueryRef.current) {
           updateTabCounts(counts);
         }
       },
       () => {
+        if (generation === tabCountsGenerationRef.current) {
+          initialCountsFetchInFlightRef.current = false;
+        }
         // Keep stale counts on background refresh failure.
       },
     );
     return () => {
       tabCountsGenerationRef.current += 1;
+      initialCountsFetchInFlightRef.current = false;
     };
   }, [getGitHubPullRequestTabCounts, owner, repo, updateTabCounts, writeTabCountsCache]);
 
@@ -357,18 +367,24 @@ export function WorkspacePrListView({
     [commitPageSnapshot, listGitHubPullRequests, notifyInitialLoadSettled, owner, repo],
   );
 
-  const refreshInBackground = useCallback(() => {
-    fetchGenerationRef.current += 1;
-    loadMoreInFlightRef.current = false;
-    setListState((current) =>
-      current?.loadingMore ? { ...current, loadingMore: false } : current,
-    );
-    const query = debouncedQueryRef.current;
-    void fetchPage(activeTabRef.current, query, 1, false);
-    if (!query) {
-      void refreshTabCountsInBackground();
-    }
-  }, [fetchPage, refreshTabCountsInBackground]);
+  const refreshInBackground = useCallback(
+    (options?: { skipIfInitialLoading?: boolean }) => {
+      const skipInitial = options?.skipIfInitialLoading === true;
+      const query = debouncedQueryRef.current;
+      if (!skipInitial || !initialListFetchInFlightRef.current) {
+        fetchGenerationRef.current += 1;
+        loadMoreInFlightRef.current = false;
+        setListState((current) =>
+          current?.loadingMore ? { ...current, loadingMore: false } : current,
+        );
+        void fetchPage(activeTabRef.current, query, 1, false);
+      }
+      if (!query && (!skipInitial || !initialCountsFetchInFlightRef.current)) {
+        void refreshTabCountsInBackground();
+      }
+    },
+    [fetchPage, refreshTabCountsInBackground],
+  );
 
   const invalidateCacheAndRefreshInBackground = useCallback(() => {
     const query = debouncedQueryRef.current;
@@ -416,9 +432,11 @@ export function WorkspacePrListView({
     const query = debouncedQuery;
     const cacheKey = buildListCacheKey(owner, repo, activeTab, query);
     if (listCacheRef.current.has(cacheKey)) {
+      initialListFetchInFlightRef.current = false;
       notifyInitialLoadSettled();
     } else {
       const generation = fetchGenerationRef.current;
+      initialListFetchInFlightRef.current = true;
       void listGitHubPullRequests({
         owner,
         repo,
@@ -430,6 +448,7 @@ export function WorkspacePrListView({
           if (generation !== fetchGenerationRef.current) {
             return;
           }
+          initialListFetchInFlightRef.current = false;
           commitPageSnapshot(activeTab, query, 1, false, snapshot);
           loadMoreInFlightRef.current = false;
           notifyInitialLoadSettled();
@@ -438,6 +457,7 @@ export function WorkspacePrListView({
           if (generation !== fetchGenerationRef.current) {
             return;
           }
+          initialListFetchInFlightRef.current = false;
           setListState({
             key: cacheKey,
             items: [],
@@ -454,6 +474,7 @@ export function WorkspacePrListView({
 
     return () => {
       fetchGenerationRef.current += 1;
+      initialListFetchInFlightRef.current = false;
       if (loadMoreInFlightRef.current) {
         loadMoreInFlightRef.current = false;
         setListState((current) =>
@@ -480,7 +501,7 @@ export function WorkspacePrListView({
   }, [activeTab, debouncedQuery, fetchPage, hasMore, loading, loadingMore, nextPage]);
 
   useInfiniteScrollSentinel({
-    enabled: hasMore && !loadingMore && !loading,
+    enabled: active && hasMore && !loadingMore && !loading,
     itemCount: items.length,
     scrollAreaRef,
     sentinelRef: loadMoreSentinelRef,

@@ -41,15 +41,20 @@ function secretsFixture(initial?: unknown) {
   let queue = Promise.resolve();
   let active = 0;
   let maxActive = 0;
+  let gets = 0;
   return {
     get raw() {
       return raw;
+    },
+    get gets() {
+      return gets;
     },
     get maxActive() {
       return maxActive;
     },
     async get(key: string) {
       assert.equal(key, GITHUB_CREDENTIAL_SLOT);
+      gets += 1;
       return raw;
     },
     async set(key: string, value: string) {
@@ -313,4 +318,149 @@ test("permanently expired refresh metadata reports a disconnected status", async
   });
   assert.deepEqual(await run(() => manager.status()), { connected: false });
   assert.equal(secrets.raw, undefined);
+});
+
+test("valid credentials are cached in memory and invalidated on clear, store, and 401 refresh", async () => {
+  const secrets = secretsFixture(storedCredentials());
+  let refreshCount = 0;
+  const { manager, run } = managerWith(secrets, async () => {
+    refreshCount += 1;
+    return Response.json(tokenResponse(2));
+  });
+
+  assert.equal(await run(() => manager.token()), "fixture-access-0");
+  assert.equal(await run(() => manager.token()), "fixture-access-0");
+  assert.deepEqual(await run(() => manager.status()), {
+    connected: true,
+    login: "fixture-account",
+  });
+  assert.equal(secrets.gets, 1);
+  assert.equal(manager.hasCachedCredentials(), true);
+
+  assert.equal(
+    await run(() => manager.refreshAfterRejected("fixture-access-0")),
+    "fixture-access-2",
+  );
+  assert.equal(refreshCount, 1);
+  assert.equal(await run(() => manager.token()), "fixture-access-2");
+  assert.equal(secrets.gets, 1);
+
+  await manager.clear();
+  assert.equal(manager.hasCachedCredentials(), false);
+  assert.equal(await run(() => manager.token()), undefined);
+  assert.equal(secrets.gets, 2);
+
+  await manager.store(tokenResponse(3), "new-user");
+  assert.equal(manager.hasCachedCredentials(), true);
+  assert.equal(await run(() => manager.token()), "fixture-access-3");
+  assert.equal(secrets.gets, 2);
+});
+
+test("clear during an in-flight secret read cannot repopulate stale cached credentials", async () => {
+  let resolveGet!: (value: string | undefined) => void;
+  let stored: string | undefined = JSON.stringify(storedCredentials());
+  const manager = createGitHubCredentialManager({
+    secrets: {
+      get: () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+      set: async (_key, value) => {
+        stored = value;
+      },
+      update: async (_key, updater) => {
+        stored = await updater(stored);
+        return stored;
+      },
+      delete: async () => {
+        stored = undefined;
+      },
+    },
+    clientId: "fixture-client",
+    now: () => NOW,
+  });
+
+  const pendingRead = manager.read();
+  await manager.clear();
+  resolveGet(JSON.stringify(storedCredentials()));
+  await pendingRead;
+
+  assert.equal(manager.hasCachedCredentials(), false);
+});
+
+test("concurrent read during refresh cannot overwrite rotated credentials with revoked token", async () => {
+  const initialRaw = JSON.stringify(storedCredentials());
+  let stored: string | undefined = initialRaw;
+  let resolveSlowGet!: (value: string | undefined) => void;
+  let slowReadPromise: Promise<GitHubCredentials | undefined> | undefined;
+  let getCalls = 0;
+
+  const manager = createGitHubCredentialManager({
+    secrets: {
+      get: async () => {
+        getCalls += 1;
+        if (getCalls === 1) {
+          return new Promise((resolve) => {
+            resolveSlowGet = resolve;
+          });
+        }
+        return stored;
+      },
+      set: async (_key, value) => {
+        stored = value;
+      },
+      update: async (_key, updater) => {
+        stored = await updater(stored);
+        return stored;
+      },
+      delete: async () => {
+        stored = undefined;
+      },
+    },
+    clientId: "fixture-client",
+    now: () => NOW,
+  });
+
+  const refreshed = await withGitHubRequest(
+    {
+      fetch: async () => {
+        // Start a concurrent readStored() while secrets.update is in flight.
+        void slowReadPromise;
+        return Response.json(tokenResponse(2));
+      },
+    },
+    async () => {
+      const refreshPromise = manager.refreshAfterRejected("fixture-access-0");
+      slowReadPromise = manager.read();
+      return refreshPromise;
+    },
+  );
+  assert.equal(refreshed, "fixture-access-2");
+
+  // Resolve the stale pre-refresh read after refresh committed the rotated token.
+  resolveSlowGet(initialRaw);
+  await slowReadPromise!;
+
+  assert.equal(await manager.token(), "fixture-access-2");
+
+  // Concurrent clear() during store() must not be overwritten by store() populating cache.
+  let resolveSet!: () => void;
+  const manager2 = createGitHubCredentialManager({
+    secrets: {
+      get: async () => undefined,
+      set: () =>
+        new Promise((resolve) => {
+          resolveSet = resolve;
+        }),
+      update: async (_key, updater) => updater(undefined),
+      delete: async () => {},
+    },
+    clientId: "fixture-client",
+    now: () => NOW,
+  });
+  const pendingStore = manager2.store(tokenResponse(3), "fixture-account");
+  await manager2.clear();
+  resolveSet();
+  await pendingStore;
+  assert.equal(manager2.hasCachedCredentials(), false);
 });

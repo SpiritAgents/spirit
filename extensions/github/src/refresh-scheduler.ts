@@ -47,9 +47,8 @@ export function createGitHubRefreshScheduler(options: {
         const credentials = await options.runInBackground(options.read);
         if (readGeneration !== generation || options.signal.aborted) return;
         if (!credentials) {
-          // A peer may authorize later. Only local Secret reads occur while disconnected.
+          // Stay idle while disconnected; authorization wakes the scheduler via start().
           retryDelay = INITIAL_RETRY_DELAY_MS;
-          arm(retryDelay, scheduleRead);
           return;
         }
         retryDelay = INITIAL_RETRY_DELAY_MS;
@@ -66,9 +65,8 @@ export function createGitHubRefreshScheduler(options: {
           return;
         }
         if (error instanceof GitHubOAuthError && error.status === 401) {
-          // Peer reauthorization must be able to wake a host that retired its credential.
+          // Stop background retries after permanent auth rejection until reauthorization calls start().
           retryDelay = INITIAL_RETRY_DELAY_MS;
-          arm(retryDelay, scheduleRead);
           return;
         }
         options.log?.("GitHub access token refresh failed; retrying in the background.");

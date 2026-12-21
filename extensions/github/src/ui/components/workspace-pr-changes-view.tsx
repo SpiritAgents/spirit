@@ -2,6 +2,7 @@ import { useGitHubLayoutPreferences } from "../lib/layout-prefs.js";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -100,7 +101,7 @@ function isPrDiffSelectionAllowed(selection: Selection, root: HTMLElement): bool
   return isDiffCodeSelection(selection, root) || isDiffBlockSelection(selection, root);
 }
 
-function PrChangesSelectionMenu({
+const PrChangesSelectionMenu = memo(function PrChangesSelectionMenu({
   rootRef,
   files,
   prUrl,
@@ -182,13 +183,13 @@ function PrChangesSelectionMenu({
       />
     </TextSelectionActionMenu>
   );
-}
+});
 
 // Match the sticky header so the dock clip starts directly below it.
 const PR_CHANGED_FILE_HEADER_HEIGHT =
   "calc(var(--spacing) * 6 + var(--text-xs) * var(--leading-relaxed))";
 
-function PrChangedFileHeaderButton({
+const PrChangedFileHeaderButton = memo(function PrChangedFileHeaderButton({
   displayPath,
   open,
   additions,
@@ -234,18 +235,18 @@ function PrChangedFileHeaderButton({
       </div>
     </button>
   );
-}
+});
 
 // Clip the diff beneath the transparent sticky header without tracking its scroll position.
-function PrChangedFileCard({
+const PrChangedFileCard = memo(function PrChangedFileCard({
   file,
   open,
-  onOpenChange,
+  onToggleFile,
   onOpenExternal,
 }: {
   file: GitHubPullRequestChangedFile;
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onToggleFile: (filename: string, open: boolean) => void;
   onOpenExternal?: (url: string) => void;
 }) {
   const { t } = useTranslation();
@@ -256,6 +257,17 @@ function PrChangedFileCard({
     file.status === "renamed" && file.previousFilename
       ? `${file.previousFilename} → ${file.filename}`
       : file.filename;
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      onToggleFile(file.filename, nextOpen);
+    },
+    [file.filename, onToggleFile],
+  );
+
+  const handleToggle = useCallback(() => {
+    onToggleFile(file.filename, !open);
+  }, [file.filename, onToggleFile, open]);
 
   useEffect(() => {
     if (!mounted || !file.patch) {
@@ -278,7 +290,7 @@ function PrChangedFileCard({
       className="min-w-0 scroll-mt-0"
       data-pr-changed-file={file.filename}
     >
-      <AnimatedCollapse open={open} onOpenChange={onOpenChange} className="min-w-0">
+      <AnimatedCollapse open={open} onOpenChange={handleOpenChange} className="min-w-0">
         <div
           className={cn("relative", showExpandedChrome && "spirit-dock-header spirit-rule-b z-10")}
         >
@@ -287,7 +299,7 @@ function PrChangedFileCard({
             open={open}
             additions={file.additions}
             deletions={file.deletions}
-            onToggle={() => onOpenChange(!open)}
+            onToggle={handleToggle}
           />
         </div>
         {/* The clip only exists while there is a diff to clip: a long list of collapsed files
@@ -328,7 +340,7 @@ function PrChangedFileCard({
       </AnimatedCollapse>
     </section>
   );
-}
+});
 
 export type WorkspacePrChangesViewProps = {
   files: GitHubPullRequestChangedFile[];
@@ -356,6 +368,8 @@ export function WorkspacePrChangesView({
   const dir = Direction.useDirection();
   const treeResizeGrowDirection = dir === "rtl" ? "left" : "right";
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const treeAsideRef = useRef<HTMLElement>(null);
+  const treeSeparatorRef = useRef<HTMLDivElement>(null);
   const cardsScrollRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const cardsListRef = useRef<HTMLDivElement>(null);
   const treeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -388,6 +402,9 @@ export function WorkspacePrChangesView({
 
   const setFileOpen = useCallback((filename: string, nextOpen: boolean) => {
     setExpandedFilenames((previous) => {
+      if (previous.has(filename) === nextOpen) {
+        return previous;
+      }
       const next = new Set(previous);
       if (nextOpen) {
         next.add(filename);
@@ -424,10 +441,11 @@ export function WorkspacePrChangesView({
     (event: React.PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
       setIsResizingTree(true);
-      treeDragRef.current = { startX: event.clientX, startWidth: treeWidthPx };
+      const startWidth = latestTreeWidthPxRef.current;
+      treeDragRef.current = { startX: event.clientX, startWidth };
       treeDragCursor.start(
         resizeCursor(
-          treeWidthPx,
+          startWidth,
           PR_CHANGES_TREE_MIN_WIDTH_PX,
           maxTreeWidthPx,
           treeResizeGrowDirection,
@@ -435,7 +453,7 @@ export function WorkspacePrChangesView({
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [maxTreeWidthPx, treeDragCursor, treeResizeGrowDirection, treeWidthPx],
+    [maxTreeWidthPx, treeDragCursor, treeResizeGrowDirection],
   );
 
   const onTreeResizePointerMove = useCallback(
@@ -446,11 +464,21 @@ export function WorkspacePrChangesView({
       }
       const delta = dir === "rtl" ? drag.startX - event.clientX : event.clientX - drag.startX;
       const next = clampTreeWidth(drag.startWidth + delta);
-      treeDragCursor.update(
-        resizeCursor(next, PR_CHANGES_TREE_MIN_WIDTH_PX, maxTreeWidthPx, treeResizeGrowDirection),
+      const cursor = resizeCursor(
+        next,
+        PR_CHANGES_TREE_MIN_WIDTH_PX,
+        maxTreeWidthPx,
+        treeResizeGrowDirection,
       );
+      treeDragCursor.update(cursor);
       latestTreeWidthPxRef.current = next;
-      setTreeWidthPx(next);
+      // Update DOM width directly during drag so 60fps pointermove frames do not trigger React re-renders.
+      if (treeAsideRef.current) {
+        treeAsideRef.current.style.width = `${next}px`;
+      }
+      if (treeSeparatorRef.current) {
+        treeSeparatorRef.current.style.cursor = cursor;
+      }
     },
     [clampTreeWidth, dir, maxTreeWidthPx, treeDragCursor, treeResizeGrowDirection],
   );
@@ -460,11 +488,10 @@ export function WorkspacePrChangesView({
       treeDragCursor.end();
       setIsResizingTree(false);
       if (treeDragRef.current) {
+        const finalWidth = latestTreeWidthPxRef.current;
+        setTreeWidthPx(finalWidth);
         const containerWidth = splitContainerRef.current?.clientWidth ?? 0;
-        writePrChangesTreeWidthPx(
-          latestTreeWidthPxRef.current,
-          containerWidth > 0 ? containerWidth : undefined,
-        );
+        writePrChangesTreeWidthPx(finalWidth, containerWidth > 0 ? containerWidth : undefined);
       }
       treeDragRef.current = null;
       try {
@@ -479,6 +506,9 @@ export function WorkspacePrChangesView({
   const revealFrameRef = useRef(0);
   const navigateToFile = useCallback((filename: string) => {
     setExpandedFilenames((previous) => {
+      if (previous.has(filename)) {
+        return previous;
+      }
       const next = new Set(previous);
       next.add(filename);
       return next;
@@ -533,6 +563,7 @@ export function WorkspacePrChangesView({
       )}
     >
       <aside
+        ref={treeAsideRef}
         className="flex min-h-0 shrink-0 flex-col border-e border-border/40"
         style={{ width: treeWidthPx }}
       >
@@ -541,6 +572,7 @@ export function WorkspacePrChangesView({
         </ScrollArea>
       </aside>
       <div
+        ref={treeSeparatorRef}
         role="separator"
         aria-orientation="vertical"
         aria-label={t("workspace.prChangesResizeTreeWidth")}
@@ -586,7 +618,7 @@ export function WorkspacePrChangesView({
               file={file}
               open={expandedFilenames.has(file.filename)}
               onOpenExternal={onOpenExternal}
-              onOpenChange={(nextOpen) => setFileOpen(file.filename, nextOpen)}
+              onToggleFile={setFileOpen}
             />
           ))}
           {hasMore ? (

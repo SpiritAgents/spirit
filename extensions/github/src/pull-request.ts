@@ -106,12 +106,16 @@ export async function getPullRequestDetail(
   number: number,
 ): Promise<GitHubPullRequestDetail> {
   const pullUrl = `${GITHUB_API_BASE_URL}/repos/${repository.owner}/${repository.repo}/pulls/${number}`;
-  const [pullResponse, permissions, viewerMergeHeadlineText] = await Promise.all([
+  const [pullResponse, viewerMergeHeadlineText] = await Promise.all([
     githubFetch(pullUrl, { headers: githubApiHeaders(accessToken) }),
-    getRepositoryPermissions(accessToken, repository).catch(() => null),
     fetchViewerMergeHeadlineText(accessToken, repository, number),
   ]);
-  const item = await readGitHubJson<GitHubPullRequestApiItem>(pullResponse);
+  const [item, permissions] = await Promise.all([
+    readGitHubJson<GitHubPullRequestApiItem>(pullResponse),
+    viewerMergeHeadlineText === null
+      ? getRepositoryPermissions(accessToken, repository).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   return mapPullRequestDetail(item, {
     viewerCanMerge: resolveViewerCanMerge(viewerMergeHeadlineText, permissions),
   });

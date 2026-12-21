@@ -524,3 +524,199 @@ test("usePullRequestSelection preserves pinned PR when branch change and prRevea
   });
   assert.equal(refreshRepositoryInfo.mock.calls.length, 1);
 });
+
+test("usePullRequestSelection pauses polling when document.hidden, resumes on visibilitychange, and stops polling for merged/closed PRs", async () => {
+  let hidden = false;
+  const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+
+  try {
+    const branchResult: GitHubPullRequestForBranchResult = {
+      repository: { owner: "example", repo: "project" },
+      branch: "main",
+      pullRequest: null,
+    };
+    const branchResultRef = { current: branchResult };
+    const detailRef: { current: GitHubPullRequestDetail | null } = { current: null };
+    const getGitHubAuthStatus = vi.fn(async (): Promise<GitHubAuthStatus> => ({
+      connected: true,
+      login: "fixture-account",
+    }));
+    const loadPullRequestBundle = vi.fn(async (_request: unknown, _options?: unknown) => {});
+    const refreshInBackground = vi.fn();
+    const invalidateCacheAndRefreshInBackground = vi.fn();
+
+    const { result, rerender, unmount } = renderHook(
+      ({ detail }: { detail: GitHubPullRequestDetail | null }) =>
+        usePullRequestSelection({
+          gitSnapshot: { isRepository: true, branch: "main" },
+          isActive: true,
+          prTabEnabled: true,
+          prRevealEnabled: false,
+          prRevealNonce: 0,
+          prRevealRequest: null,
+          authStatus: { connected: true, login: "fixture-account" },
+          setAuthStatus: vi.fn(),
+          setAuthCheckPending: vi.fn(),
+          getBranchResult: () => branchResultRef.current,
+          setBranchResult: vi.fn(),
+          setLoadingBranch: vi.fn(),
+          setError: vi.fn(),
+          getGitHubAuthStatus,
+          getGitHubPullRequestForCurrentBranch: vi.fn(async () => branchResult),
+          fetchRepositoryInfo: vi.fn(async () => {}),
+          refreshRepositoryInfo: vi.fn(async () => {}),
+          detail,
+          getActiveDetail: () => detailRef.current,
+          clearBundle: vi.fn(),
+          loadPullRequestBundle,
+          loadPullRequestData: vi.fn(async () => {}),
+          fallbackTabTitle: "Pull Requests",
+        }),
+      { initialProps: { detail: null as GitHubPullRequestDetail | null } },
+    );
+
+    result.current.prListViewRef.current = {
+      refreshInBackground,
+      invalidateCacheAndRefreshInBackground,
+    };
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
+
+    // Hide document: 2 minutes pass with zero polls.
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, 1);
+
+    // Become visible: immediately refreshes once and resumes 30s polling.
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, 2);
+
+    // Select a merged PR: polling pauses automatically.
+    const mergedDetail: GitHubPullRequestDetail = {
+      ...makeDetail(55),
+      state: "closed",
+      merged: true,
+    };
+    await act(async () => {
+      detailRef.current = mergedDetail;
+      await result.current.handleSelectPullRequest(makeListItem(55));
+    });
+    rerender({ detail: mergedDetail });
+
+    const authCallsBeforeMergedWait = getGitHubAuthStatus.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, authCallsBeforeMergedWait);
+
+    // Back to list uses stale-while-revalidate refreshInBackground (not cache invalidation) and resumes polling.
+    const refreshesBeforeBack = refreshInBackground.mock.calls.length;
+    act(() => {
+      detailRef.current = null;
+      result.current.handleBackToList();
+    });
+    rerender({ detail: null });
+    assert.equal(refreshInBackground.mock.calls.length, refreshesBeforeBack + 1);
+    assert.equal(invalidateCacheAndRefreshInBackground.mock.calls.length, 0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, authCallsBeforeMergedWait + 1);
+
+    // Unmount removes visibilitychange listener cleanly.
+    const authCallsBeforeUnmount = getGitHubAuthStatus.mock.calls.length;
+    unmount();
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.equal(getGitHubAuthStatus.mock.calls.length, authCallsBeforeUnmount);
+  } finally {
+    if (originalHidden) {
+      Object.defineProperty(document, "hidden", originalHidden);
+    } else {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  }
+});
+
+test("usePullRequestSelection stays on list after Back when auth reconnects with the same prRevealNonce", async () => {
+  const branchResult: GitHubPullRequestForBranchResult = {
+    repository: { owner: "example", repo: "project" },
+    branch: "main",
+    pullRequest: null,
+  };
+  const branchResultRef = { current: branchResult };
+  const detailRef: { current: GitHubPullRequestDetail | null } = { current: null };
+  const loadPullRequestBundle = vi.fn(async (_request: unknown, _options?: unknown) => {});
+
+  const { result, rerender } = renderHook(
+    ({ authConnected }: { authConnected: boolean }) =>
+      usePullRequestSelection({
+        gitSnapshot: { isRepository: true, branch: "main" },
+        isActive: false,
+        prTabEnabled: true,
+        prRevealEnabled: true,
+        prRevealNonce: 1,
+        prRevealRequest: { owner: "example", repo: "project", number: 99 },
+        authStatus: authConnected
+          ? { connected: true, login: "fixture-account" }
+          : { connected: false },
+        setAuthStatus: vi.fn(),
+        setAuthCheckPending: vi.fn(),
+        getBranchResult: () => branchResultRef.current,
+        setBranchResult: vi.fn(),
+        setLoadingBranch: vi.fn(),
+        setError: vi.fn(),
+        getGitHubAuthStatus: vi.fn(async (): Promise<GitHubAuthStatus> => ({ connected: true })),
+        getGitHubPullRequestForCurrentBranch: vi.fn(async () => branchResult),
+        fetchRepositoryInfo: vi.fn(async () => {}),
+        refreshRepositoryInfo: vi.fn(async () => {}),
+        detail: detailRef.current,
+        getActiveDetail: () => detailRef.current,
+        clearBundle: vi.fn(),
+        loadPullRequestBundle,
+        loadPullRequestData: vi.fn(async () => {}),
+        fallbackTabTitle: "Pull Requests",
+      }),
+    { initialProps: { authConnected: true } },
+  );
+
+  assert.equal(result.current.viewMode, "detail");
+  assert.equal(loadPullRequestBundle.mock.calls.length, 1);
+
+  act(() => {
+    result.current.handleBackToList();
+  });
+  assert.equal(result.current.viewMode, "list");
+
+  // Re-running effect with the same prRevealNonce must NOT bounce back to detail without loading.
+  rerender({ authConnected: false });
+  rerender({ authConnected: true });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  assert.equal(result.current.viewMode, "list");
+  assert.equal(result.current.resolveActiveRequest(), null);
+  assert.equal(loadPullRequestBundle.mock.calls.length, 1);
+});

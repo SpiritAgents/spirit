@@ -65,10 +65,11 @@ export type WorkspacePrDetailViewProps = {
   onMerge?: (method: GitHubPullRequestMergeMethod) => void;
   onMarkReady?: () => void;
   onPrDiffAddToThread?: (attachment: PrDiffAttachment) => void;
+  onActiveTabChange?: (tab: WorkspacePrDetailTab) => void;
   className?: string;
 };
 
-type WorkspacePrDetailTab = "conversations" | "commits" | "checks" | "changes";
+export type WorkspacePrDetailTab = "conversations" | "commits" | "checks" | "changes";
 
 const PR_DETAIL_TABS: readonly WorkspacePrDetailTab[] = [
   "conversations",
@@ -140,11 +141,19 @@ export function WorkspacePrDetailView({
   onMerge,
   onMarkReady,
   onPrDiffAddToThread,
+  onActiveTabChange,
   className,
 }: WorkspacePrDetailViewProps) {
   const { readPrOverviewPaneRatio, writePrOverviewPaneRatio } = useGitHubLayoutPreferences();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<WorkspacePrDetailTab>("conversations");
+  const handleTabChange = useCallback(
+    (nextTab: WorkspacePrDetailTab) => {
+      setActiveTab(nextTab);
+      onActiveTabChange?.(nextTab);
+    },
+    [onActiveTabChange],
+  );
   const actionMode = resolvePrActionMode(detail);
   const mergeHasConflicts = detail.mergeableState === "dirty";
   const mergeDisabled = mergeHasConflicts;
@@ -401,7 +410,7 @@ export function WorkspacePrDetailView({
           label: t(PR_DETAIL_TAB_LABEL_KEYS[id]),
         }))}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={handleTabChange}
         ariaLabel={t("workspace.prDetailTabsAria")}
         edgeToPanelDivider
         shellDividerWatchRefs={prShellDividerWatchRefs}

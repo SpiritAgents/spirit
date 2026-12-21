@@ -96,27 +96,56 @@ function renderDetailLoader(overrides: Partial<Parameters<typeof usePrDetailLoad
   return renderHook(() => usePrDetailLoader(options));
 }
 
-test("usePrDetailLoader loads full bundle and updates branch summary", async () => {
+test("usePrDetailLoader loads detail and conversation, derives commits without duplicate RPC, and defers files/checks until active", async () => {
   const detail = makeDetail();
   const onBranchResultChange = vi.fn();
   const onError = vi.fn();
   const refreshAuthStatus = vi.fn(async () => {});
+  const getFiles = vi.fn(async () => makeFiles());
+  const getCommits = vi.fn(async () => makeCommits());
+  const getChecks = vi.fn(async () => makeChecks());
 
   const { result } = renderDetailLoader({
     getGitHubPullRequestDetail: vi.fn(async () => detail),
+    getGitHubPullRequestConversation: vi.fn(async () =>
+      makeConversation({
+        commits: [
+          {
+            sha: "abc123",
+            subject: "Initial commit",
+            authorLogin: "fixture-account",
+            avatarUrl: "",
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+        nextCommitsPage: 2,
+      }),
+    ),
+    getGitHubPullRequestFiles: getFiles,
+    getGitHubPullRequestCommits: getCommits,
+    getGitHubPullRequestChecks: getChecks,
     onBranchResultChange,
     onError,
     refreshAuthStatus,
   });
 
+  const request = { owner: "example", repo: "project", number: 42 };
   await act(async () => {
-    await result.current.loadPullRequestBundle({ owner: "example", repo: "project", number: 42 });
+    await result.current.loadPullRequestBundle(request);
   });
 
   assert.equal(result.current.detail?.number, 42);
   assert.equal(result.current.getActiveDetail()?.number, 42);
   assert.equal(result.current.loadingDetail, false);
-  assert.equal(result.current.checksSnapshot?.checks.length, 1);
+  assert.equal(result.current.commitsSnapshot?.commits.length, 1);
+  assert.equal(result.current.commitsSnapshot?.hasMore, true);
+  assert.equal(getCommits.mock.calls.length, 0);
+  assert.equal(getFiles.mock.calls.length, 0);
+  assert.equal(getChecks.mock.calls.length, 0);
+  const initialFiles = result.current.filesSnapshot;
+  const initialChecks = result.current.checksSnapshot;
+  assert.equal(initialFiles, null);
+  assert.equal(initialChecks, null);
   assert.equal(onBranchResultChange.mock.calls.length, 1);
   assert.deepEqual(onBranchResultChange.mock.calls[0]?.[0], {
     repository: { owner: "example", repo: "project" },
@@ -134,6 +163,17 @@ test("usePrDetailLoader loads full bundle and updates branch summary", async () 
     },
   });
   assert.equal(refreshAuthStatus.mock.calls.length, 0);
+
+  // Activating Changes and Checks tabs lazily fetches each once.
+  await act(async () => {
+    await result.current.ensureTabLoaded("changes", request);
+    await result.current.ensureTabLoaded("changes", request);
+    await result.current.ensureTabLoaded("checks", request);
+    await result.current.ensureTabLoaded("checks", request);
+  });
+  assert.equal(getFiles.mock.calls.length, 1);
+  assert.equal(getChecks.mock.calls.length, 1);
+  assert.equal(result.current.checksSnapshot?.checks.length ?? 0, 1);
 });
 
 test("usePrDetailLoader preserves bundle on background error and clears on foreground error", async () => {
@@ -155,6 +195,7 @@ test("usePrDetailLoader preserves bundle on background error and clears on foreg
   const request = { owner: "example", repo: "project", number: 42 };
   await act(async () => {
     await result.current.loadPullRequestBundle(request);
+    await result.current.ensureTabLoaded("checks", request);
   });
   assert.equal(result.current.detail?.number, 42);
 
@@ -218,6 +259,7 @@ test("usePrDetailLoader appends paginated checks and conversation pages", async 
   const request = { owner: "example", repo: "project", number: 42 };
   await act(async () => {
     await result.current.loadPullRequestBundle(request);
+    await result.current.ensureTabLoaded("checks", request);
   });
 
   await act(async () => {
@@ -258,7 +300,7 @@ test("usePrDetailLoader clears loading flags when clearBundle cancels an in-flig
   const req = { owner: "example", repo: "project", number: 42 };
   let firstPromise!: Promise<void>;
   act(() => {
-    firstPromise = result.current.loadPullRequestBundle(req);
+    firstPromise = result.current.loadPullRequestBundle(req, { activeTab: "checks" });
   });
   assert.equal(result.current.loadingDetail, true);
   assert.equal(result.current.loadingChecks, true);
@@ -352,7 +394,7 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
   const req2 = { owner: "example", repo: "project", number: 2 };
 
   await act(async () => {
-    await result.current.loadPullRequestBundle(req1);
+    await result.current.loadPullRequestBundle(req1, { activeTab: "checks" });
   });
 
   let staleChecksPromise!: Promise<void>;
@@ -432,4 +474,78 @@ test("usePrDetailLoader resets pagination guards on generation bumps and isolate
     result.current.conversation?.items.map((item) => item.id),
     ["comment-1", "comment-fresh"],
   );
+});
+
+test("usePrDetailLoader preserves mid-poll Checks tab load and loading spinner, and resets active tab on foreground PR switch", async () => {
+  const bgDetail = createDeferred<GitHubPullRequestDetail>();
+  const lateChecks = createDeferred<GitHubPullRequestChecksSnapshot>();
+  const getDetail = vi
+    .fn()
+    .mockResolvedValueOnce(makeDetail({ number: 42 }))
+    .mockReturnValueOnce(bgDetail.promise)
+    .mockResolvedValueOnce(makeDetail({ number: 99 }));
+  const getChecks = vi
+    .fn()
+    .mockResolvedValueOnce(makeChecks())
+    .mockReturnValueOnce(lateChecks.promise);
+  const getFiles = vi.fn(async () => makeFiles());
+
+  const { result } = renderDetailLoader({
+    getGitHubPullRequestDetail: getDetail,
+    getGitHubPullRequestChecks: getChecks,
+    getGitHubPullRequestFiles: getFiles,
+  });
+
+  const req42 = { owner: "example", repo: "project", number: 42 };
+  const req99 = { owner: "example", repo: "project", number: 99 };
+  await act(async () => {
+    await result.current.loadPullRequestBundle(req42);
+  });
+
+  // Start a background poll on conversations, then switch to Checks mid-poll and let Checks finish first.
+  let bgPollPromise!: Promise<void>;
+  act(() => {
+    bgPollPromise = result.current.loadPullRequestBundle(req42, { background: true });
+  });
+  await act(async () => {
+    await result.current.ensureTabLoaded("checks", req42);
+  });
+  assert.equal(result.current.checksSnapshot?.checks.length, 1);
+
+  await act(async () => {
+    bgDetail.resolve(makeDetail({ number: 42 }));
+    await bgPollPromise;
+  });
+  // Settling the background poll must NOT wipe the Checks snapshot just loaded for the active tab.
+  assert.equal(result.current.checksSnapshot?.checks.length, 1);
+
+  // Foreground PR-to-PR switch resets active tab to conversations (does not eagerly fetch checks/files for PR #99).
+  await act(async () => {
+    await result.current.loadPullRequestBundle(req99);
+  });
+  assert.equal(result.current.detail?.number, 99);
+  assert.equal(getChecks.mock.calls.length, 1);
+  assert.equal(getFiles.mock.calls.length, 0);
+
+  // Also verify loading.checks stays true when background poll settles while ensureTabLoaded("checks") is still in flight.
+  const bgDetail2 = createDeferred<GitHubPullRequestDetail>();
+  getDetail.mockReturnValueOnce(bgDetail2.promise);
+  let bgPoll2!: Promise<void>;
+  let checksPromise!: Promise<void>;
+  act(() => {
+    bgPoll2 = result.current.loadPullRequestBundle(req99, { background: true });
+    checksPromise = result.current.ensureTabLoaded("checks", req99);
+  });
+  assert.equal(result.current.loadingChecks, true);
+  await act(async () => {
+    bgDetail2.resolve(makeDetail({ number: 99 }));
+    await bgPoll2;
+  });
+  assert.equal(result.current.loadingChecks, true);
+  await act(async () => {
+    lateChecks.resolve(makeChecks());
+    await checksPromise;
+  });
+  assert.equal(result.current.loadingChecks, false);
+  assert.equal(result.current.checksSnapshot?.checks.length, 1);
 });

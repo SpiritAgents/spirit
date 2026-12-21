@@ -20,6 +20,14 @@ import {
 
 export const GITHUB_PR_REFRESH_INTERVAL_MS = 30_000;
 
+function isDocumentHidden(): boolean {
+  return typeof document !== "undefined" && Boolean(document.hidden);
+}
+
+function isImmutablePullRequest(detail: GitHubPullRequestDetail | null): boolean {
+  return detail != null && (detail.merged || detail.state === "closed");
+}
+
 export type UsePullRequestSelectionOptions = {
   gitSnapshot?: GitHubWorkspaceSnapshot;
   isActive: boolean;
@@ -82,7 +90,9 @@ export function usePullRequestSelection({
   onPrStatusChange,
 }: UsePullRequestSelectionOptions) {
   const branch = resolveGitBranch(gitSnapshot);
-  const [viewMode, setViewMode] = useState<"list" | "detail">("list");
+  const [viewMode, setViewMode] = useState<"list" | "detail">(() =>
+    prRevealEnabled && prRevealRequest && prRevealNonce > 0 ? "detail" : "list",
+  );
   const [prevBranch, setPrevBranch] = useState(branch);
 
   if (branch !== prevBranch) {
@@ -93,9 +103,31 @@ export function usePullRequestSelection({
   }
 
   const pinnedPullRequestRequestRef = useRef<GetGitHubPullRequestDetailRequest | null>(null);
+  const viewModeRef = useRef<"list" | "detail">(viewMode);
+  const lastHandledRevealNonceRef = useRef(0);
   const lastLayoutBranchRef = useRef(branch);
   const lastEffectBranchRef = useRef(branch);
   const prListViewRef = useRef<WorkspacePrListViewHandle | null>(null);
+  const pollControlRef = useRef<{ pause: () => void; resume: () => void } | null>(null);
+
+  useLayoutEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+
+  const isActiveDetailImmutable = useEffectEvent(() => {
+    if (viewModeRef.current !== "detail") {
+      return false;
+    }
+    const activeDetail = getActiveDetail();
+    if (!isImmutablePullRequest(activeDetail)) {
+      return false;
+    }
+    const pinned = pinnedPullRequestRequestRef.current;
+    if (pinned && activeDetail && pinned.number !== activeDetail.number) {
+      return false;
+    }
+    return true;
+  });
 
   const resolveActiveRequest = useCallback(
     () =>
@@ -150,6 +182,9 @@ export function usePullRequestSelection({
 
       const pinnedRequest = pinnedPullRequestRequestRef.current;
       if (pinnedRequest) {
+        if (prRevealEnabled && prRevealNonce > 0) {
+          lastHandledRevealNonceRef.current = prRevealNonce;
+        }
         setError(null);
         await loadPullRequestBundle(pinnedRequest, {
           background: isSamePullRequestRequest(
@@ -163,11 +198,14 @@ export function usePullRequestSelection({
 
       if (viewMode === "list") {
         setError(null);
+        const hadListMounted = prListViewRef.current != null;
         await fetchRepositoryInfo();
         if (isCancelled()) {
           return;
         }
-        prListViewRef.current?.refreshInBackground();
+        if (hadListMounted) {
+          prListViewRef.current?.refreshInBackground({ skipIfInitialLoading: true });
+        }
         clearBundle();
         return;
       }
@@ -230,17 +268,25 @@ export function usePullRequestSelection({
         number: item.number,
       };
       pinnedPullRequestRequestRef.current = request;
+      viewModeRef.current = "detail";
       setViewMode("detail");
       await loadPullRequestBundle(request);
+      if (isImmutablePullRequest(getActiveDetail())) {
+        pollControlRef.current?.pause();
+      } else {
+        pollControlRef.current?.resume();
+      }
     },
-    [getBranchResult, loadPullRequestBundle],
+    [getActiveDetail, getBranchResult, loadPullRequestBundle],
   );
 
   const handleBackToList = useCallback(() => {
     pinnedPullRequestRequestRef.current = null;
+    viewModeRef.current = "list";
     setViewMode("list");
     clearBundle();
-    prListViewRef.current?.invalidateCacheAndRefreshInBackground();
+    prListViewRef.current?.refreshInBackground();
+    pollControlRef.current?.resume();
   }, [clearBundle]);
 
   const clearPinnedPullRequestOnBranchChange = useEffectEvent(() => {
@@ -262,6 +308,9 @@ export function usePullRequestSelection({
     if (!prRevealEnabled || !prRevealRequest || prRevealNonce <= 0) {
       return;
     }
+    if (lastHandledRevealNonceRef.current === prRevealNonce) {
+      return;
+    }
 
     const request: GetGitHubPullRequestDetailRequest = {
       owner: prRevealRequest.owner,
@@ -269,11 +318,17 @@ export function usePullRequestSelection({
       number: prRevealRequest.number,
     };
     pinnedPullRequestRequestRef.current = request;
-    queueMicrotask(() => setViewMode("detail"));
+    viewModeRef.current = "detail";
+    queueMicrotask(() => {
+      if (viewModeRef.current === "detail") {
+        setViewMode("detail");
+      }
+    });
 
     if (!authStatus.connected) {
       return;
     }
+    lastHandledRevealNonceRef.current = prRevealNonce;
 
     const background = isSamePullRequestRequest(
       getActiveDetail(),
@@ -293,12 +348,15 @@ export function usePullRequestSelection({
 
   useEffect(() => {
     if (!isActive || !prTabEnabled) {
+      pollControlRef.current = null;
       return;
     }
 
     let cancelled = false;
     let timerId: number | undefined;
     let loadingBranchActive = false;
+    let inFlight = false;
+    let pausedWhileHidden = false;
 
     const setRunLoadingBranch = (loading: boolean) => {
       if (cancelled) {
@@ -308,36 +366,94 @@ export function usePullRequestSelection({
       syncLoadingBranch(loading);
     };
 
+    const clearTimer = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
+    };
+
     const scheduleNext = () => {
-      if (cancelled) {
+      clearTimer();
+      if (cancelled || isDocumentHidden() || isActiveDetailImmutable()) {
+        if (isDocumentHidden()) {
+          pausedWhileHidden = true;
+        }
         return;
       }
       timerId = window.setTimeout(() => {
+        timerId = undefined;
         void runLoop();
       }, GITHUB_PR_REFRESH_INTERVAL_MS);
     };
 
     const runLoop = async () => {
+      if (cancelled || inFlight) {
+        return;
+      }
+      if (isDocumentHidden()) {
+        pausedWhileHidden = true;
+        clearTimer();
+        return;
+      }
+      clearTimer();
+      inFlight = true;
+      pausedWhileHidden = false;
       try {
         await refreshGitHubPanel(() => cancelled, setRunLoadingBranch);
       } finally {
+        inFlight = false;
         scheduleNext();
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (cancelled) {
+        return;
+      }
+      if (isDocumentHidden()) {
+        pausedWhileHidden = true;
+        clearTimer();
+        return;
+      }
+      if (pausedWhileHidden && !inFlight && !isActiveDetailImmutable()) {
+        pausedWhileHidden = false;
+        void runLoop();
+      }
+    };
+
+    pollControlRef.current = {
+      pause: clearTimer,
+      resume: () => {
+        if (!cancelled && !inFlight && timerId === undefined) {
+          scheduleNext();
+        }
+      },
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     void runLoop();
 
     return () => {
       cancelled = true;
+      pollControlRef.current = null;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (loadingBranchActive) {
         loadingBranchActive = false;
         syncLoadingBranch(false);
       }
-      if (timerId !== undefined) {
-        window.clearTimeout(timerId);
-      }
+      clearTimer();
     };
   }, [isActive, prTabEnabled]);
+
+  const activeDetailIsImmutable = viewMode === "detail" && isImmutablePullRequest(detail);
+  useEffect(() => {
+    if (activeDetailIsImmutable) {
+      pollControlRef.current?.pause();
+    } else {
+      pollControlRef.current?.resume();
+    }
+  }, [activeDetailIsImmutable]);
 
   const handleBranchChanged = useEffectEvent(() => {
     if (!prTabEnabled || !authStatus.connected || !isActive) {

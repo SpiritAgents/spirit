@@ -1,5 +1,7 @@
 import { explainGitHubApiError } from "./api-error.js";
 import { execFile } from "node:child_process";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 
 import { assertGitHubPullRequestMergeMethod, mergePullRequest } from "./pull-request-merge.js";
@@ -38,6 +40,108 @@ import type {
   SearchGitHubAutomationRepositoriesSnapshot,
 } from "./types.js";
 const execFileAsync = promisify(execFile);
+const MAX_ORIGIN_CACHE_ENTRIES = 64;
+
+interface WatchedFileStamp {
+  path: string;
+  mtimeMs: number;
+  size: number;
+  existed: boolean;
+}
+
+interface GitOriginCacheEntry {
+  url: string | null;
+  watchedFiles: WatchedFileStamp[];
+}
+
+async function readFileStamp(filePath: string): Promise<WatchedFileStamp> {
+  try {
+    const info = await stat(filePath);
+    return { path: filePath, mtimeMs: info.mtimeMs, size: info.size, existed: true };
+  } catch {
+    return { path: filePath, mtimeMs: 0, size: 0, existed: false };
+  }
+}
+
+async function resolveGitConfigWatchedFiles(
+  workspaceRoot: string,
+): Promise<WatchedFileStamp[] | null> {
+  if (process.env.GIT_DIR) {
+    return null;
+  }
+  const resolvedRoot = path.resolve(workspaceRoot);
+  const intermediateDotGits: WatchedFileStamp[] = [];
+  let currentDir = resolvedRoot;
+  while (true) {
+    const dotGitPath = path.join(currentDir, ".git");
+    try {
+      const dotGitStat = await stat(dotGitPath);
+      // Watch all intermediate `.git` paths between workspaceRoot and the discovered repo root
+      // so a nested `git init` at any intermediate ancestor invalidates the inherited cache.
+      const watched: WatchedFileStamp[] = [...intermediateDotGits];
+      if (dotGitStat.isDirectory()) {
+        const configStamp = await readFileStamp(path.join(dotGitPath, "config"));
+        if (!configStamp.existed) return null;
+        watched.push(configStamp);
+        return watched;
+      }
+      if (dotGitStat.isFile()) {
+        watched.push({
+          path: dotGitPath,
+          mtimeMs: dotGitStat.mtimeMs,
+          size: dotGitStat.size,
+          existed: true,
+        });
+        const content = await readFile(dotGitPath, "utf8");
+        const match = content.match(/^gitdir:\s*(.+)$/im);
+        if (!match?.[1]) return null;
+        const gitDir = path.resolve(currentDir, match[1].trim());
+        let commonDir = gitDir;
+        const commonDirPath = path.join(gitDir, "commondir");
+        const commonDirStamp = await readFileStamp(commonDirPath);
+        if (commonDirStamp.existed) {
+          watched.push(commonDirStamp);
+          const commonDirRaw = (await readFile(commonDirPath, "utf8")).trim();
+          if (commonDirRaw) {
+            commonDir = path.resolve(gitDir, commonDirRaw);
+          }
+        }
+        const configStamp = await readFileStamp(path.join(commonDir, "config"));
+        if (!configStamp.existed) return null;
+        watched.push(configStamp);
+        if (commonDir !== gitDir) {
+          watched.push(await readFileStamp(path.join(gitDir, "config.worktree")));
+        }
+        return watched;
+      }
+      return null;
+    } catch {
+      intermediateDotGits.push({
+        path: dotGitPath,
+        mtimeMs: 0,
+        size: 0,
+        existed: false,
+      });
+      const parent = path.dirname(currentDir);
+      if (parent === currentDir) {
+        return null;
+      }
+      currentDir = parent;
+    }
+  }
+}
+
+async function isGitOriginCacheEntryFresh(entry: GitOriginCacheEntry): Promise<boolean> {
+  const current = await Promise.all(entry.watchedFiles.map((file) => readFileStamp(file.path)));
+  for (let index = 0; index < entry.watchedFiles.length; index += 1) {
+    const prev = entry.watchedFiles[index]!;
+    const next = current[index]!;
+    if (prev.existed !== next.existed || prev.mtimeMs !== next.mtimeMs || prev.size !== next.size) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export interface GitHubWorkspaceContext {
   workspaceRoot: string;
@@ -51,7 +155,10 @@ export interface GitHubCredentialReader {
 
 export function createGitHubService(
   auth: GitHubCredentialReader,
-  options: { readOrigin?: (root: string) => Promise<string | null> } = {},
+  options: {
+    readOrigin?: (root: string) => Promise<string | null>;
+    onRepoMutation?: (repository: GitHubRepositoryRef) => void;
+  } = {},
 ) {
   const loadGitHubAccessToken = () => auth.token();
   const getGitHubAuthStatusFromStorage = () => auth.status();
@@ -60,7 +167,10 @@ export function createGitHubService(
     return getGitHubAuthStatusFromStorage();
   }
 
-  async function readGitOriginRemoteUrl(workspaceRoot: string): Promise<string | null> {
+  const originCache = new Map<string, GitOriginCacheEntry>();
+  const originInFlight = new Map<string, Promise<string | null>>();
+
+  async function readGitOriginRemoteUrlUncached(workspaceRoot: string): Promise<string | null> {
     try {
       const { stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], {
         cwd: workspaceRoot,
@@ -71,6 +181,42 @@ export function createGitHubService(
     } catch {
       return null;
     }
+  }
+
+  async function readGitOriginRemoteUrl(workspaceRoot: string): Promise<string | null> {
+    const cacheKey = path.resolve(workspaceRoot);
+    const cached = originCache.get(cacheKey);
+    if (cached && (await isGitOriginCacheEntryFresh(cached))) {
+      originCache.delete(cacheKey);
+      originCache.set(cacheKey, cached);
+      return cached.url;
+    }
+
+    const existing = originInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+
+    const pending = (async () => {
+      const watchedFiles = await resolveGitConfigWatchedFiles(workspaceRoot);
+      const url = await readGitOriginRemoteUrlUncached(workspaceRoot);
+      if (watchedFiles) {
+        originCache.delete(cacheKey);
+        if (originCache.size >= MAX_ORIGIN_CACHE_ENTRIES) {
+          const oldest = originCache.keys().next().value;
+          if (oldest !== undefined) originCache.delete(oldest);
+        }
+        originCache.set(cacheKey, { url, watchedFiles });
+      } else {
+        originCache.delete(cacheKey);
+      }
+      return url;
+    })().finally(() => {
+      originInFlight.delete(cacheKey);
+    });
+
+    originInFlight.set(cacheKey, pending);
+    return pending;
   }
 
   const handleGitHubApiError = (error: unknown) =>
@@ -240,7 +386,9 @@ export function createGitHubService(
 
     try {
       const accessToken = await requireGitHubAccessToken();
-      return await mergePullRequest(accessToken, { owner, repo }, number, { mergeMethod });
+      const result = await mergePullRequest(accessToken, { owner, repo }, number, { mergeMethod });
+      options.onRepoMutation?.({ owner, repo });
+      return result;
     } catch (error) {
       throw await handleGitHubApiError(error);
     }
@@ -260,6 +408,7 @@ export function createGitHubService(
         throw new Error("Pull request node ID is unavailable.");
       }
       await markPullRequestReadyForReview(accessToken, nodeId);
+      options.onRepoMutation?.({ owner, repo });
       return await getPullRequestDetail(accessToken, { owner, repo }, number);
     } catch (error) {
       throw await handleGitHubApiError(error);

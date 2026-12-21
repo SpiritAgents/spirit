@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
@@ -15,7 +16,7 @@ export type WorkspacePrCommitsViewProps = {
   className?: string;
 };
 
-function PrCommitRow({
+const PrCommitRow = memo(function PrCommitRow({
   commit,
   onOpenExternal,
 }: {
@@ -64,7 +65,7 @@ function PrCommitRow({
       </div>
     </div>
   );
-}
+});
 
 export function WorkspacePrCommitsView({
   commits,

@@ -5,6 +5,7 @@ import type {
 } from "@spiritagent/extension-sdk/automation";
 import { FALLBACK_LANGUAGE, isValidLanguage } from "@spiritagent/i18n";
 import { resources } from "./locales.js";
+import type { GitHubAutomationIssuesEtagEntry } from "./automation-events.js";
 import { getRepositoryPermissions } from "./repository-permissions.js";
 import { pollGitHubAutomationTriggerProvider } from "./extension-poller.js";
 import type { GitHubService, GitHubCredentialReader } from "./service.js";
@@ -31,14 +32,16 @@ function labels(locale?: string) {
 export function createGitHubAutomationProvider(
   service: GitHubService,
   auth: GitHubCredentialReader,
+  options: { etagCache?: Map<string, GitHubAutomationIssuesEtagEntry> } = {},
 ): AutomationTriggerProvider {
+  const etagCache = options.etagCache ?? new Map<string, GitHubAutomationIssuesEtagEntry>();
   return {
     async validate(input) {
       const config = parseConfig(input.config);
       const token = await auth.token();
       if (!token) throw new Error("Authorize GitHub before creating a repository Automation.");
       try {
-        await getRepositoryPermissions(token, config);
+        await getRepositoryPermissions(token, config, { bypassCache: true });
       } catch (error) {
         throw await explainGitHubApiError(error, auth.clear);
       }
@@ -102,6 +105,7 @@ export function createGitHubAutomationProvider(
         signal: input.signal,
         loadAccessToken: auth.token,
         clearAuthorization: auth.clear,
+        etagCache,
       }),
   };
 }
