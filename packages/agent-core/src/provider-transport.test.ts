@@ -7,6 +7,7 @@ import {
   filterProviderStateForInstance,
   llmMessagesToProviderMessages,
   ProviderContractLlmTransport,
+  readStreamingToolPreviewDone,
   type ProviderRuntimeConfig,
 } from "./provider-transport.js";
 import {
@@ -460,5 +461,71 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       compactAssistant?.role === "assistant" &&
         compactAssistant.content.some((p) => p.type === "provider-tool" && p.id === "ws_1"),
     ).toBe(true);
+  });
+
+  it("forwards the done flag on tool-call-preview stream events", async () => {
+    const previewChat: ProviderChatCapability = {
+      async *streamTurn() {
+        yield {
+          type: "tool-call-preview",
+          toolCallId: "tc-1",
+          toolName: "read_file",
+          argumentsJson: '{"path":"RE',
+          done: false,
+        };
+        yield {
+          type: "tool-call-preview",
+          toolCallId: "tc-1",
+          toolName: "read_file",
+          argumentsJson: '{"path":"README.md"}',
+          done: true,
+        };
+        yield {
+          type: "tool-call-preview",
+          toolCallId: "tc-2",
+          toolName: "ls",
+          argumentsJson: "{}",
+        };
+        yield {
+          type: "finish",
+          result: {
+            assistant: { role: "assistant", content: [{ type: "text", text: "ok" }] },
+            usage: { inputTokens: 10, outputTokens: 5 },
+            finishReason: "stop",
+          },
+        };
+      },
+    };
+
+    const transport = new ProviderContractLlmTransport();
+    const started = await transport.startToolAgentRoundStreaming(
+      {
+        instanceId: "inst-1",
+        model: "demo-1",
+        providerDisplayName: "Demo Provider",
+        profile: undefined,
+        resolveKnobs: () => ({}),
+        chat: previewChat,
+      },
+      { messages: [{ role: "user", content: "hi" }], steps: 0 },
+      [],
+    );
+
+    const previews: Array<{ id: string; done: boolean | undefined; args: string }> = [];
+    for await (const event of started.eventStream) {
+      if (event.kind === "streaming-tool-preview") {
+        previews.push({
+          id: event.toolCallId,
+          done: readStreamingToolPreviewDone(event),
+          args: event.argumentsJson,
+        });
+      }
+    }
+
+    expect(previews).toEqual([
+      { id: "tc-1", done: false, args: '{"path":"RE' },
+      { id: "tc-1", done: true, args: '{"path":"README.md"}' },
+      { id: "tc-2", done: undefined, args: "{}" },
+    ]);
   });
 });

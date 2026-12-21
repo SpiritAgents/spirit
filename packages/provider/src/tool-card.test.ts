@@ -58,6 +58,74 @@ describe("tool-card presentation helpers", () => {
     );
   });
 
+  it("clips long ASCII, Unicode surrogate pairs, whitespace, and partial strings at 160 code points", () => {
+    const paths = ["query"];
+
+    const exact160Ascii = "a".repeat(160);
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: exact160Ascii }),
+      exact160Ascii,
+    );
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: `${exact160Ascii}   ` }),
+      exact160Ascii,
+    );
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: `${exact160Ascii}b` }),
+      `${exact160Ascii}…`,
+    );
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: `${"a".repeat(159)}   b` }),
+      `${"a".repeat(159)} …`,
+    );
+
+    // 160 astral emoji code points = 320 UTF-16 code units; must not clip.
+    const exact160Emoji = "🚀".repeat(160);
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: exact160Emoji }),
+      exact160Emoji,
+    );
+    assert.equal(
+      extractToolCardDetailFromArguments(paths, { query: `${exact160Emoji}🚀` }),
+      `${exact160Emoji}…`,
+    );
+
+    // Long partial JSON string stops scanning early and matches full JSON clipping exactly.
+    const longText = `${"hello world ".repeat(40)}tail`;
+    const fromComplete = extractToolCardDetailFromArguments(
+      paths,
+      undefined,
+      JSON.stringify({ query: longText }),
+    );
+    const fromPartial = extractToolCardDetailFromArguments(
+      paths,
+      undefined,
+      `{"query":"${longText}`,
+    );
+    assert.equal(fromPartial, fromComplete);
+    assert.equal(Array.from(fromPartial!).length, 161);
+
+    // Complete JSON with nested path shadowing resolves the exact nested path via JSON.parse.
+    assert.equal(
+      extractToolCardDetailFromArguments(
+        ["action.query"],
+        undefined,
+        '{"other":{"query":"wrong"},"action":{"query":"right"}}',
+      ),
+      "right",
+    );
+
+    // Leading/inline form-feed and vertical-tab escapes collapse as whitespace without tripping early stop.
+    assert.equal(
+      extractToolCardDetailFromArguments(
+        paths,
+        undefined,
+        `{"query":"${"\\u000c".repeat(165)}hello\\u000bworld`,
+      ),
+      "hello world",
+    );
+  });
+
   it("matches exact and opt-in prefix provider builtin tool declarations", () => {
     const builtinTools = {
       web_search: {
