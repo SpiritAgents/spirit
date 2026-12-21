@@ -74,48 +74,41 @@ function renderWizard(onDone: () => Promise<boolean | void> | void = vi.fn(async
 
 describe("OnboardingWizard accessibility and done guard", () => {
   test("exposes modal dialog semantics, renders Step 1 heading as h1, and moves focus across steps", () => {
-    vi.useFakeTimers();
-    try {
-      renderWizard();
+    renderWizard();
 
-      const dialog = screen.getByRole("dialog");
-      expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
 
-      const headingId = dialog.getAttribute("aria-labelledby");
-      expect(headingId).toBeTruthy();
+    const headingId = dialog.getAttribute("aria-labelledby");
+    expect(headingId).toBeTruthy();
 
-      const step1Heading = document.getElementById(headingId!);
-      expect(step1Heading?.tagName).toBe("H1");
-      expect(document.activeElement).toBe(step1Heading);
+    const step1Heading = document.getElementById(headingId!);
+    expect(step1Heading?.tagName).toBe("H1");
+    expect(document.activeElement).toBe(step1Heading);
 
-      act(() => {
-        vi.advanceTimersByTime(1100);
-      });
+    const welcomeContinue = screen.getByRole("button", { name: "Continue" });
+    expect(welcomeContinue.tabIndex).toBe(0);
+    fireEvent.click(welcomeContinue);
 
-      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    // Step 2 heading takes focus immediately and keeps unique aria-labelledby target while Step 1 exits
+    const matchingHeadings = document.querySelectorAll(`[id="${headingId}"]`);
+    expect(matchingHeadings).toHaveLength(1);
+    const step2Heading = matchingHeadings[0] as HTMLElement;
+    expect(step2Heading.tagName).toBe("H1");
+    expect(step2Heading.textContent).toBe("Appearance");
+    expect(document.activeElement).toBe(step2Heading);
 
-      // Step 2 heading takes focus immediately and keeps unique aria-labelledby target while Step 1 exits
-      const matchingHeadings = document.querySelectorAll(`[id="${headingId}"]`);
-      expect(matchingHeadings).toHaveLength(1);
-      const step2Heading = matchingHeadings[0] as HTMLElement;
-      expect(step2Heading.tagName).toBe("H1");
-      expect(step2Heading.textContent).toBe("Appearance");
-      expect(document.activeElement).toBe(step2Heading);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const step3Heading = document.getElementById(headingId!) as HTMLElement;
+    expect(step3Heading.tagName).toBe("H1");
+    expect(step3Heading.textContent).toBe("Connect a Provider");
+    expect(document.activeElement).toBe(step3Heading);
 
-      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-      const step3Heading = document.getElementById(headingId!) as HTMLElement;
-      expect(step3Heading.tagName).toBe("H1");
-      expect(step3Heading.textContent).toBe("Connect a Provider");
-      expect(document.activeElement).toBe(step3Heading);
-
-      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-      const step4Heading = document.getElementById(headingId!) as HTMLElement;
-      expect(step4Heading.tagName).toBe("H1");
-      expect(step4Heading.textContent).toBe("Attribution");
-      expect(document.activeElement).toBe(step4Heading);
-    } finally {
-      vi.useRealTimers();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const step4Heading = document.getElementById(headingId!) as HTMLElement;
+    expect(step4Heading.tagName).toBe("H1");
+    expect(step4Heading.textContent).toBe("Attribution");
+    expect(document.activeElement).toBe(step4Heading);
   });
 
   test("guards Done against duplicate submissions and surfaces save errors in role=alert", async () => {

@@ -1,9 +1,9 @@
 import { getElectronShellBridge } from "@/adapters/electron";
 import { useEffect, useLayoutEffect, useState } from "react";
 
-import { LoadingLogo } from "@/components/loading-logo";
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
 import type { ShellOverlayPhase } from "@/lib/desktop-shell";
+import { SpiritLogo, spiritLogoMaskStyle } from "@spiritagent/brand";
 import { cn } from "@spiritagent/ui/cn";
 
 const EXIT_MS = 520;
@@ -76,7 +76,13 @@ export function LaunchSplash({
           exiting ? "scale-[0.97] opacity-0 motion-reduce:scale-100" : "scale-100 opacity-100",
         )}
       >
-        <LoadingLogo variant="launch" />
+        <SpiritLogo width={112} className="block opacity-35" />
+        {/* Keep the white sweep independent of the faint base outline. */}
+        <div className="spirit-logo-highlight pointer-events-none absolute inset-0" aria-hidden>
+          <div className="absolute inset-0" style={spiritLogoMaskStyle()}>
+            <div className="spirit-logo-sweep" />
+          </div>
+        </div>
       </div>
     </div>
   );
