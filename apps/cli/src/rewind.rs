@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     ports::AssistantAuxArchiveEntry,
@@ -174,15 +174,40 @@ pub fn persisted_rows(
     session_notices: &[ThreadMessage],
     ids: &MessageIds,
 ) -> Vec<Option<PersistedRow>> {
+    if session_notices.is_empty() {
+        return (0..messages.len())
+            .map(|stored| {
+                Some(PersistedRow {
+                    index: stored,
+                    id: ids.id_at(stored),
+                })
+            })
+            .collect();
+    }
+
+    let notice_set: Option<HashSet<&str>> = if session_notices.len() > 4 {
+        Some(
+            session_notices
+                .iter()
+                .map(|notice| notice.content.as_str())
+                .collect(),
+        )
+    } else {
+        None
+    };
+
     let mut stored = 0;
     messages
         .iter()
         .map(|message| {
             let is_notice = message.role == MessageRole::Agent
                 && message.tool_block.is_none()
-                && session_notices
-                    .iter()
-                    .any(|notice| notice.content == message.content);
+                && match &notice_set {
+                    Some(set) => set.contains(message.content.as_str()),
+                    None => session_notices
+                        .iter()
+                        .any(|notice| notice.content == message.content),
+                };
             if is_notice {
                 return None;
             }
@@ -307,12 +332,14 @@ pub fn assistant_aux_entries(
             }
             let thinking = aux
                 .thinking
-                .clone()
-                .filter(|value| !value.trim().is_empty());
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned);
             let compaction = aux
                 .compaction
-                .clone()
-                .filter(|value| !value.trim().is_empty());
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned);
             if thinking.is_none() && compaction.is_none() {
                 None
             } else {
@@ -331,12 +358,14 @@ pub fn assistant_aux_entries(
 fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSnapshot> {
     let thinking = aux
         .thinking
-        .clone()
-        .filter(|value| !value.trim().is_empty());
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     let compaction = aux
         .compaction
-        .clone()
-        .filter(|value| !value.trim().is_empty());
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     let turn_error = aux.turn_error.filter(|value| *value);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
@@ -358,12 +387,14 @@ fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSn
 fn assistant_aux_data_from_snapshot(snapshot: &MessageAuxSnapshot) -> Option<AssistantAuxData> {
     let thinking = snapshot
         .thinking
-        .clone()
-        .filter(|value| !value.trim().is_empty());
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     let compaction = snapshot
         .compaction
-        .clone()
-        .filter(|value| !value.trim().is_empty());
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     let turn_error = snapshot.turn_error.filter(|value| *value);
     let turn_error_detail = snapshot.turn_error_detail.clone();
     if thinking.is_none()
@@ -514,5 +545,35 @@ mod tests {
             later.iter().map(|entry| entry.id).collect::<Vec<_>>(),
             vec![1, 2, 7, 8, 9]
         );
+    }
+
+    #[test]
+    fn persisted_rows_hashset_path_matches_linear_notice_filtering() {
+        let notices: Vec<ThreadMessage> = (0..8)
+            .map(|i| ThreadMessage::new(MessageRole::Agent, format!("Notice {i}")))
+            .collect();
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "Hello"),
+            notices[0].clone(),
+            ThreadMessage::new(MessageRole::Agent, "World"),
+            notices[7].clone(),
+            ThreadMessage::new(MessageRole::User, "Notice 7"),
+        ];
+        let ids = MessageIds::default();
+        let rows = persisted_rows(&messages, &notices, &ids);
+        assert_eq!(
+            rows,
+            vec![
+                Some(PersistedRow { index: 0, id: 1 }),
+                None,
+                Some(PersistedRow { index: 1, id: 2 }),
+                None,
+                Some(PersistedRow { index: 2, id: 3 }),
+            ]
+        );
+
+        let no_notice_rows = persisted_rows(&messages, &[], &ids);
+        assert_eq!(no_notice_rows.len(), messages.len());
+        assert!(no_notice_rows.iter().all(Option::is_some));
     }
 }

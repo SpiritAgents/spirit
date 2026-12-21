@@ -11,6 +11,7 @@ use crate::{
         parse_pending_subagent_status_text as parse_subagent_status_text,
         strip_subagent_spinner_prefix,
     },
+    view::AssistantAuxData,
 };
 use ratatui::layout::Alignment;
 use std::collections::hash_map::DefaultHasher;
@@ -364,15 +365,111 @@ impl CachedWrappedHistory {
     }
 }
 
+struct WrappedBlockPart {
+    logical_line_count: usize,
+    wrapped_lines: Vec<Line<'static>>,
+    plain_rows: Vec<String>,
+    row_metas: Vec<WrappedRowMeta>,
+    logical_line_offsets: Vec<usize>,
+}
+
+impl WrappedBlockPart {
+    fn from_logical(lines: &[LogicalHistoryLine], wrap_width: u16) -> Self {
+        if lines.is_empty() {
+            return Self {
+                logical_line_count: 0,
+                wrapped_lines: Vec::new(),
+                plain_rows: Vec::new(),
+                row_metas: Vec::new(),
+                logical_line_offsets: Vec::new(),
+            };
+        }
+        let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+            flatten_wrapped_history_with_meta(lines, wrap_width);
+        Self {
+            logical_line_count: lines.len(),
+            wrapped_lines,
+            plain_rows,
+            row_metas,
+            logical_line_offsets,
+        }
+    }
+}
+
+fn combine_pending_block_parts(
+    before: &WrappedBlockPart,
+    spinner: &WrappedBlockPart,
+    after: &WrappedBlockPart,
+) -> CachedWrappedBlock {
+    let total_logical =
+        before.logical_line_count + spinner.logical_line_count + after.logical_line_count;
+    let total_visual =
+        before.wrapped_lines.len() + spinner.wrapped_lines.len() + after.wrapped_lines.len();
+    let mut wrapped_lines = Vec::with_capacity(total_visual);
+    let mut plain_rows = Vec::with_capacity(total_visual);
+    let mut row_metas = Vec::with_capacity(total_visual);
+    let mut logical_line_offsets = Vec::with_capacity(total_logical);
+
+    wrapped_lines.extend(before.wrapped_lines.iter().cloned());
+    plain_rows.extend(before.plain_rows.iter().cloned());
+    row_metas.extend(before.row_metas.iter().copied());
+    logical_line_offsets.extend(before.logical_line_offsets.iter().copied());
+
+    let spinner_base = before.wrapped_lines.len();
+    wrapped_lines.extend(spinner.wrapped_lines.iter().cloned());
+    plain_rows.extend(spinner.plain_rows.iter().cloned());
+    row_metas.extend(spinner.row_metas.iter().copied());
+    logical_line_offsets.extend(
+        spinner
+            .logical_line_offsets
+            .iter()
+            .map(|&off| off + spinner_base),
+    );
+
+    let after_base = spinner_base + spinner.wrapped_lines.len();
+    wrapped_lines.extend(after.wrapped_lines.iter().cloned());
+    plain_rows.extend(after.plain_rows.iter().cloned());
+    row_metas.extend(after.row_metas.iter().copied());
+    logical_line_offsets.extend(
+        after
+            .logical_line_offsets
+            .iter()
+            .map(|&off| off + after_base),
+    );
+
+    CachedWrappedBlock {
+        logical_line_count: total_logical,
+        wrapped_lines,
+        plain_rows,
+        row_metas,
+        logical_line_offsets,
+        pending_image_block: None,
+        tool_call_id: None,
+        parent_tool_call_id: None,
+    }
+}
+
+struct ActivePendingCache {
+    base_key: u64,
+    has_animated_spinner: bool,
+    before_spinner: WrappedBlockPart,
+    after_spinner: WrappedBlockPart,
+    last_spinner_index: Option<u8>,
+    last_block: Option<Arc<CachedWrappedBlock>>,
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct ConversationRenderCache {
     blocks: HashMap<u64, (u64, Arc<CachedWrappedBlock>)>,
     clock: u64,
-    active_pending_block: Option<(u64, Arc<CachedWrappedBlock>)>,
+    active_pending: Option<ActivePendingCache>,
+    last_standalone: Option<(u64, Arc<CachedWrappedBlock>)>,
     last_assembly_key: Option<u64>,
     last_assembled: Option<CachedWrappedHistory>,
     #[cfg(test)]
     pub(in crate::ui) settled_block_builds: usize,
+    #[cfg(test)]
+    pub(in crate::ui) pending_body_builds: usize,
 }
 
 impl ConversationRenderCache {
@@ -416,29 +513,68 @@ struct PendingAssembledBlock {
 fn group_pending_assembled_blocks(
     blocks: Vec<PendingAssembledBlock>,
 ) -> Vec<PendingAssembledBlock> {
-    let mut grouped: Vec<PendingAssembledBlock> = Vec::with_capacity(blocks.len());
-    for entry in blocks {
-        let insert_at = entry
-            .block
-            .parent_tool_call_id
-            .as_deref()
-            .and_then(|parent| {
-                let parent_idx = grouped
-                    .iter()
-                    .rposition(|item| item.block.tool_call_id.as_deref() == Some(parent))?;
-                let mut idx = parent_idx + 1;
-                while idx < grouped.len()
-                    && grouped[idx].block.parent_tool_call_id.as_deref() == Some(parent)
-                {
-                    idx += 1;
-                }
-                Some(idx)
-            });
-        match insert_at {
-            Some(idx) => grouped.insert(idx, entry),
-            None => grouped.push(entry),
+    let n = blocks.len();
+    if n <= 1
+        || !blocks
+            .iter()
+            .any(|entry| entry.block.parent_tool_call_id.is_some())
+    {
+        return blocks;
+    }
+
+    let mut latest_by_tool_id: HashMap<&str, usize> = HashMap::new();
+    let mut first_child: Vec<Option<usize>> = vec![None; n];
+    let mut last_child: Vec<Option<usize>> = vec![None; n];
+    let mut next_sibling: Vec<Option<usize>> = vec![None; n];
+    let mut attached: Vec<bool> = vec![false; n];
+
+    for (i, entry) in blocks.iter().enumerate() {
+        if let Some(parent_id) = entry.block.parent_tool_call_id.as_deref()
+            && let Some(&parent_idx) = latest_by_tool_id.get(parent_id)
+        {
+            if let Some(prev_last) = last_child[parent_idx] {
+                next_sibling[prev_last] = Some(i);
+            } else {
+                first_child[parent_idx] = Some(i);
+            }
+            last_child[parent_idx] = Some(i);
+            attached[i] = true;
+        }
+        if let Some(tool_id) = entry.block.tool_call_id.as_deref() {
+            latest_by_tool_id.insert(tool_id, i);
         }
     }
+    drop(latest_by_tool_id);
+
+    let mut slots: Vec<Option<PendingAssembledBlock>> = blocks.into_iter().map(Some).collect();
+    let mut grouped: Vec<PendingAssembledBlock> = Vec::with_capacity(n);
+    let mut stack: Vec<Option<usize>> = Vec::new();
+
+    for i in 0..n {
+        if attached[i] {
+            continue;
+        }
+        if let Some(entry) = slots[i].take() {
+            grouped.push(entry);
+        }
+        if let Some(child) = first_child[i] {
+            stack.push(Some(child));
+            while let Some(top) = stack.last_mut() {
+                if let Some(curr) = *top {
+                    *top = next_sibling[curr];
+                    if let Some(entry) = slots[curr].take() {
+                        grouped.push(entry);
+                    }
+                    if let Some(grandchild) = first_child[curr] {
+                        stack.push(Some(grandchild));
+                    }
+                } else {
+                    stack.pop();
+                }
+            }
+        }
+    }
+
     grouped
 }
 
@@ -478,34 +614,53 @@ fn hash_pending_aux(aux: &PendingAssistantAux, h: &mut DefaultHasher) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compute_message_block_key(
-    app: &TuiViewModel<'_>,
-    msg: &ThreadMessage,
-    global_idx: usize,
+fn compute_frame_env_hash(
     wrap_width: u16,
     max_width: usize,
+    inline_mode: bool,
+    show_aux_details: bool,
     hooks_hash: u64,
     locale_str: &str,
-    is_pending_assistant: bool,
+    direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
 ) -> u64 {
     let mut h = DefaultHasher::new();
     wrap_width.hash(&mut h);
     max_width.hash(&mut h);
-    app.inline_mode.hash(&mut h);
-    app.show_aux_details.hash(&mut h);
+    inline_mode.hash(&mut h);
+    show_aux_details.hash(&mut h);
     hooks_hash.hash(&mut h);
     locale_str.hash(&mut h);
-    app.direction.hash(&mut h);
-    bidi::bidi_display_mode().hash(&mut h);
+    direction.hash(&mut h);
+    bidi_mode.hash(&mut h);
+    h.finish()
+}
 
+#[inline]
+fn compute_picker_flags(app: &TuiViewModel<'_>, msg: &ThreadMessage, global_idx: usize) -> u8 {
+    if app.rewind_picker.is_none() && app.fork_picker.is_none() {
+        return 0;
+    }
     let message_id = global_idx + 1;
     let selected_rewind =
         msg.role == MessageRole::User && app.is_rewind_selected_message(message_id);
     let selected_fork = msg.role == MessageRole::Agent && app.is_fork_selected_message(message_id);
     let deemphasized = should_picker_deemphasize_message(app, message_id);
-    selected_rewind.hash(&mut h);
-    selected_fork.hash(&mut h);
-    deemphasized.hash(&mut h);
+    u8::from(selected_rewind) | (u8::from(selected_fork) << 1) | (u8::from(deemphasized) << 2)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_message_block_base_key(
+    env_hash: u64,
+    picker_flags: u8,
+    msg: &ThreadMessage,
+    aux: Option<&AssistantAuxData>,
+    is_pending_assistant: bool,
+    pending_aux: Option<&PendingAssistantAux>,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    env_hash.hash(&mut h);
+    picker_flags.hash(&mut h);
 
     (msg.role as u8).hash(&mut h);
     msg.content.hash(&mut h);
@@ -529,7 +684,7 @@ fn compute_message_block_key(
     }
 
     if msg.role == MessageRole::Agent {
-        if let Some(aux) = app.assistant_aux_for_message(global_idx) {
+        if let Some(aux) = aux {
             true.hash(&mut h);
             aux.thinking.hash(&mut h);
             aux.compaction.hash(&mut h);
@@ -540,16 +695,30 @@ fn compute_message_block_key(
 
     is_pending_assistant.hash(&mut h);
     if is_pending_assistant {
-        if let Some(pending_aux) = app.pending_aux_state() {
+        if let Some(pending_aux) = pending_aux {
             true.hash(&mut h);
             hash_pending_aux(pending_aux, &mut h);
-            app.thinking_spinner_index.hash(&mut h);
         } else {
             false.hash(&mut h);
         }
     }
 
     h.finish()
+}
+
+fn combine_key_with_spinner(base_key: u64, spinner_index: u8) -> u64 {
+    let mut h = DefaultHasher::new();
+    base_key.hash(&mut h);
+    spinner_index.hash(&mut h);
+    h.finish()
+}
+
+struct PlannedEntry {
+    idx: usize,
+    global_idx: usize,
+    base_key: u64,
+    key: u64,
+    is_pending_assistant: bool,
 }
 
 pub(in crate::ui) fn build_wrapped_history_cached(
@@ -562,6 +731,17 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     let hooks_hash = hash_cli_ui_hooks(&app.cli_ui_hooks);
     let locale_guard = rust_i18n::locale();
     let locale_str = &*locale_guard;
+    let bidi_mode = bidi::bidi_display_mode();
+    let env_hash = compute_frame_env_hash(
+        wrap_width,
+        max_width,
+        app.inline_mode,
+        app.show_aux_details,
+        hooks_hash,
+        locale_str,
+        app.direction,
+        bidi_mode,
+    );
 
     let (visible_messages, skipped, start_index) = visible_messages(app);
     let effective_standalone_pending_aux = effective_standalone_pending_aux(app);
@@ -574,13 +754,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     );
 
     let mut assembly_hasher = DefaultHasher::new();
-    wrap_width.hash(&mut assembly_hasher);
-    app.inline_mode.hash(&mut assembly_hasher);
-    app.show_aux_details.hash(&mut assembly_hasher);
-    hooks_hash.hash(&mut assembly_hasher);
-    locale_str.hash(&mut assembly_hasher);
-    app.direction.hash(&mut assembly_hasher);
-    bidi::bidi_display_mode().hash(&mut assembly_hasher);
+    env_hash.hash(&mut assembly_hasher);
     skipped.hash(&mut assembly_hasher);
     start_index.hash(&mut assembly_hasher);
     standalone_insert_before.hash(&mut assembly_hasher);
@@ -591,18 +765,27 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 .as_ref()
                 .is_some_and(|live| std::ptr::eq(live, pending_aux))
         });
-    if render_standalone_pending_aux && let Some(pending_aux) = effective_standalone_pending_aux {
-        true.hash(&mut assembly_hasher);
-        hash_pending_aux(pending_aux, &mut assembly_hasher);
-        standalone_animate.hash(&mut assembly_hasher);
+    let standalone_key = if render_standalone_pending_aux
+        && let Some(pending_aux) = effective_standalone_pending_aux
+    {
+        let mut sh = DefaultHasher::new();
+        env_hash.hash(&mut sh);
+        hash_pending_aux(pending_aux, &mut sh);
+        standalone_animate.hash(&mut sh);
         if standalone_animate {
-            app.thinking_spinner_index.hash(&mut assembly_hasher);
+            app.thinking_spinner_index.hash(&mut sh);
         }
+        let sk = sh.finish();
+        true.hash(&mut assembly_hasher);
+        sk.hash(&mut assembly_hasher);
+        Some(sk)
     } else {
         false.hash(&mut assembly_hasher);
-    }
+        None
+    };
 
-    let mut entry_keys: Vec<(usize, usize, u64, bool)> = Vec::with_capacity(visible_messages.len());
+    let mut planned: Vec<PlannedEntry> = Vec::with_capacity(visible_messages.len());
+
     for (idx, msg) in visible_messages.iter().enumerate() {
         let global_idx = start_index + idx;
         if should_hide_pending_assistant_placeholder(app, msg, idx, visible_messages.len()) {
@@ -610,19 +793,43 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         }
         let is_pending_assistant =
             msg.role == MessageRole::Agent && app.is_pending_assistant_message(global_idx);
-        let key = compute_message_block_key(
-            app,
-            msg,
-            global_idx,
-            wrap_width,
-            max_width,
-            hooks_hash,
-            locale_str,
-            is_pending_assistant,
-        );
-        global_idx.hash(&mut assembly_hasher);
-        key.hash(&mut assembly_hasher);
-        entry_keys.push((idx, global_idx, key, is_pending_assistant));
+        let picker_flags = compute_picker_flags(app, msg, global_idx);
+        let aux = if msg.role == MessageRole::Agent && app.show_aux_details {
+            app.assistant_aux_for_message(global_idx)
+        } else {
+            None
+        };
+
+        if !is_pending_assistant {
+            let key = compute_message_block_base_key(env_hash, picker_flags, msg, aux, false, None);
+            global_idx.hash(&mut assembly_hasher);
+            key.hash(&mut assembly_hasher);
+            planned.push(PlannedEntry {
+                idx,
+                global_idx,
+                base_key: key,
+                key,
+                is_pending_assistant: false,
+            });
+        } else {
+            let pending_aux = app.pending_aux_state();
+            let base_key =
+                compute_message_block_base_key(env_hash, picker_flags, msg, aux, true, pending_aux);
+            let key = if pending_aux.is_some() {
+                combine_key_with_spinner(base_key, app.thinking_spinner_index)
+            } else {
+                base_key
+            };
+            global_idx.hash(&mut assembly_hasher);
+            key.hash(&mut assembly_hasher);
+            planned.push(PlannedEntry {
+                idx,
+                global_idx,
+                base_key,
+                key,
+                is_pending_assistant: true,
+            });
+        }
     }
 
     let assembly_key = assembly_hasher.finish();
@@ -632,40 +839,47 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         return assembled.clone();
     }
 
-    let standalone_block: Option<Arc<CachedWrappedBlock>> = if render_standalone_pending_aux {
-        effective_standalone_pending_aux.map(|pending_aux| {
-            let rendered = render_standalone_pending_aux_history_lines(
-                pending_aux,
-                app.show_aux_details,
-                app.thinking_spinner_index,
-                standalone_animate,
-                Some(wrap_width as usize),
-                app.direction,
-            );
-            let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
-                flatten_wrapped_history_with_meta(&rendered, wrap_width);
-            Arc::new(CachedWrappedBlock {
-                logical_line_count: rendered.len(),
-                wrapped_lines,
-                plain_rows,
-                row_metas,
-                logical_line_offsets,
-                pending_image_block: None,
-                tool_call_id: None,
-                parent_tool_call_id: None,
-            })
-        })
-    } else {
-        None
-    };
+    let standalone_block: Option<Arc<CachedWrappedBlock>> =
+        if let (Some(sk), Some(pending_aux)) = (standalone_key, effective_standalone_pending_aux) {
+            if let Some((cached_sk, cached_block)) = cache.last_standalone.as_ref()
+                && *cached_sk == sk
+            {
+                Some(Arc::clone(cached_block))
+            } else {
+                let rendered = render_standalone_pending_aux_history_lines(
+                    pending_aux,
+                    app.show_aux_details,
+                    app.thinking_spinner_index,
+                    standalone_animate,
+                    Some(wrap_width as usize),
+                    app.direction,
+                );
+                let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+                    flatten_wrapped_history_with_meta(&rendered, wrap_width);
+                let built = Arc::new(CachedWrappedBlock {
+                    logical_line_count: rendered.len(),
+                    wrapped_lines,
+                    plain_rows,
+                    row_metas,
+                    logical_line_offsets,
+                    pending_image_block: None,
+                    tool_call_id: None,
+                    parent_tool_call_id: None,
+                });
+                cache.last_standalone = Some((sk, Arc::clone(&built)));
+                Some(built)
+            }
+        } else {
+            None
+        };
 
-    let mut pending_blocks: Vec<PendingAssembledBlock> = Vec::with_capacity(entry_keys.len() + 2);
+    let mut pending_blocks: Vec<PendingAssembledBlock> = Vec::with_capacity(planned.len() + 2);
     let mut inserted_standalone_block = false;
 
-    for (idx, global_idx, key, is_pending_assistant) in entry_keys {
-        let msg = &visible_messages[idx];
+    for entry in planned {
+        let msg = &visible_messages[entry.idx];
         if !inserted_standalone_block
-            && standalone_insert_before == Some(global_idx)
+            && standalone_insert_before == Some(entry.global_idx)
             && let Some(block) = standalone_block.as_ref()
         {
             pending_blocks.push(PendingAssembledBlock {
@@ -675,26 +889,25 @@ pub(in crate::ui) fn build_wrapped_history_cached(
             inserted_standalone_block = true;
         }
 
-        let cached_block = if is_pending_assistant {
-            if let Some((cached_key, block)) = cache.active_pending_block.as_ref()
-                && *cached_key == key
-            {
-                Some(Arc::clone(block))
-            } else {
-                None
-            }
-        } else {
-            cache.get_settled(key)
-        };
-
-        let block = if let Some(hit) = cached_block {
-            hit
-        } else {
-            let mut rendered = render_message_history_lines_with_width(
+        let block = if entry.is_pending_assistant {
+            build_or_reuse_pending_block(
                 app,
                 msg,
-                global_idx,
+                entry.global_idx,
+                entry.base_key,
+                wrap_width,
+                max_width,
+                cache,
+            )
+        } else if let Some(hit) = cache.get_settled(entry.key) {
+            hit
+        } else {
+            let mut rendered = render_message_history_lines_with_width_inner(
+                app,
+                msg,
+                entry.global_idx,
                 Some(wrap_width as usize),
+                false,
             );
             let pending_image_block = if app.inline_mode {
                 None
@@ -729,21 +942,17 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                     .as_ref()
                     .and_then(|tool| tool.parent_tool_call_id.clone()),
             });
-            if is_pending_assistant {
-                cache.active_pending_block = Some((key, Arc::clone(&built)));
-            } else {
-                #[cfg(test)]
-                {
-                    cache.settled_block_builds += 1;
-                }
-                cache.insert_settled(key, Arc::clone(&built));
+            #[cfg(test)]
+            {
+                cache.settled_block_builds += 1;
             }
+            cache.insert_settled(entry.key, Arc::clone(&built));
             built
         };
 
         if block.logical_line_count > 0 {
             pending_blocks.push(PendingAssembledBlock {
-                message_id: Some(global_idx + 1),
+                message_id: Some(entry.global_idx + 1),
                 block,
             });
         }
@@ -1263,12 +1472,205 @@ pub(in crate::ui) fn render_message_lines(
         .collect()
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn render_message_history_lines_with_width(
     app: &TuiViewModel<'_>,
     msg: &ThreadMessage,
     message_index: usize,
     wrap_width: Option<usize>,
 ) -> Vec<LogicalHistoryLine> {
+    render_message_history_lines_with_width_inner(app, msg, message_index, wrap_width, false)
+}
+
+fn render_pending_assistant_spinner_line(
+    app: &TuiViewModel<'_>,
+    message_index: usize,
+    pending_aux: &PendingAssistantAux,
+) -> LogicalHistoryLine {
+    let message_id = message_index + 1;
+    let selected_fork_assistant_message = app.is_fork_selected_message(message_id);
+    let picker_deemphasized_message = should_picker_deemphasize_message(app, message_id);
+    let prefix_style = if selected_fork_assistant_message {
+        primary_text_style().add_modifier(Modifier::BOLD)
+    } else {
+        assistant_message_prefix_style()
+    };
+    let slot_prefix = cli_ui_prefix(CliUiHookSlot::MessageAssistant);
+    let slot_suffix = cli_ui_suffix(CliUiHookSlot::MessageAssistant);
+    let status_span = Span::styled(
+        pending_aux_status_label(pending_aux, app.thinking_spinner_index, true),
+        pending_aux_status_style(pending_aux.kind),
+    );
+    let mut spans = Vec::with_capacity(5);
+    let entry = if app.direction.is_rtl() {
+        if let Some(suffix) = slot_suffix.as_ref() {
+            spans.push(Span::styled(suffix.clone(), prefix_style));
+            spans.push(Span::raw(" "));
+        }
+        spans.push(status_span);
+        let mut chrome_graphemes = 0usize;
+        if let Some(prefix) = slot_prefix.as_ref() {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(prefix.clone(), prefix_style));
+            chrome_graphemes = chrome_graphemes.saturating_add(1 + prefix.graphemes(true).count());
+        }
+        let line = Line::from(spans).alignment(Alignment::Right);
+        if chrome_graphemes > 0 {
+            LogicalHistoryLine::with_rtl_chrome(line, chrome_graphemes)
+        } else {
+            LogicalHistoryLine::plain(line)
+        }
+    } else {
+        if let Some(prefix) = slot_prefix.as_ref() {
+            spans.push(Span::styled(prefix.clone(), prefix_style));
+            spans.push(Span::raw(" "));
+        }
+        spans.push(status_span);
+        if let Some(suffix) = slot_suffix.as_ref() {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(suffix.clone(), prefix_style));
+        }
+        LogicalHistoryLine::plain(Line::from(spans))
+    };
+    maybe_picker_deemphasize_history_lines(vec![entry], picker_deemphasized_message)
+        .into_iter()
+        .next()
+        .expect("single spinner line")
+}
+
+fn build_or_reuse_pending_block(
+    app: &TuiViewModel<'_>,
+    msg: &ThreadMessage,
+    global_idx: usize,
+    base_key: u64,
+    wrap_width: u16,
+    max_width: usize,
+    cache: &mut ConversationRenderCache,
+) -> Arc<CachedWrappedBlock> {
+    if let Some(pending) = cache.active_pending.as_mut()
+        && pending.base_key == base_key
+    {
+        if (!pending.has_animated_spinner
+            || pending.last_spinner_index == Some(app.thinking_spinner_index))
+            && let Some(block) = pending.last_block.as_ref()
+        {
+            return Arc::clone(block);
+        }
+        if pending.has_animated_spinner
+            && let Some(pending_aux) = app.pending_aux_state()
+        {
+            let spinner_line = render_pending_assistant_spinner_line(app, global_idx, pending_aux);
+            let spinner_part = WrappedBlockPart::from_logical(&[spinner_line], wrap_width);
+            let built = Arc::new(combine_pending_block_parts(
+                &pending.before_spinner,
+                &spinner_part,
+                &pending.after_spinner,
+            ));
+            pending.last_spinner_index = Some(app.thinking_spinner_index);
+            pending.last_block = Some(Arc::clone(&built));
+            return built;
+        }
+    }
+
+    #[cfg(test)]
+    {
+        cache.pending_body_builds += 1;
+    }
+
+    let (rendered, spinner_logical_idx) = render_message_history_lines_split_spinner(
+        app,
+        msg,
+        global_idx,
+        Some(wrap_width as usize),
+        true,
+    );
+
+    if let Some(spinner_idx) = spinner_logical_idx {
+        let before = WrappedBlockPart::from_logical(&rendered[..spinner_idx], wrap_width);
+        let spinner =
+            WrappedBlockPart::from_logical(&rendered[spinner_idx..spinner_idx + 1], wrap_width);
+        let after = WrappedBlockPart::from_logical(&rendered[spinner_idx + 1..], wrap_width);
+        let built = Arc::new(combine_pending_block_parts(&before, &spinner, &after));
+        cache.active_pending = Some(ActivePendingCache {
+            base_key,
+            has_animated_spinner: true,
+            before_spinner: before,
+            after_spinner: after,
+            last_spinner_index: Some(app.thinking_spinner_index),
+            last_block: Some(Arc::clone(&built)),
+        });
+        return built;
+    }
+
+    let mut rendered = rendered;
+    let pending_image_block = if app.inline_mode {
+        None
+    } else {
+        msg.tool_block.as_ref().and_then(|tool| {
+            let nested = tool.parent_tool_call_id.is_some();
+            let mut image_block = pending_image_block_for_tool(tool, max_width)?;
+            image_block.line_offset_in_block = rendered.len();
+            rendered.extend(render_tool_image_placeholder_history_lines(
+                image_block.reserved_rows,
+                nested,
+                app.direction,
+            ));
+            Some(image_block)
+        })
+    };
+    let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+        flatten_wrapped_history_with_meta(&rendered, wrap_width);
+    let built = Arc::new(CachedWrappedBlock {
+        logical_line_count: rendered.len(),
+        wrapped_lines,
+        plain_rows,
+        row_metas,
+        logical_line_offsets,
+        pending_image_block,
+        tool_call_id: msg
+            .tool_block
+            .as_ref()
+            .and_then(|tool| tool.tool_call_id.clone()),
+        parent_tool_call_id: msg
+            .tool_block
+            .as_ref()
+            .and_then(|tool| tool.parent_tool_call_id.clone()),
+    });
+    cache.active_pending = Some(ActivePendingCache {
+        base_key,
+        has_animated_spinner: false,
+        before_spinner: WrappedBlockPart::from_logical(&[], wrap_width),
+        after_spinner: WrappedBlockPart::from_logical(&[], wrap_width),
+        last_spinner_index: None,
+        last_block: Some(Arc::clone(&built)),
+    });
+    built
+}
+
+fn render_message_history_lines_with_width_inner(
+    app: &TuiViewModel<'_>,
+    msg: &ThreadMessage,
+    message_index: usize,
+    wrap_width: Option<usize>,
+    bypass_markdown_tail_cache: bool,
+) -> Vec<LogicalHistoryLine> {
+    render_message_history_lines_split_spinner(
+        app,
+        msg,
+        message_index,
+        wrap_width,
+        bypass_markdown_tail_cache,
+    )
+    .0
+}
+
+fn render_message_history_lines_split_spinner(
+    app: &TuiViewModel<'_>,
+    msg: &ThreadMessage,
+    message_index: usize,
+    wrap_width: Option<usize>,
+    bypass_markdown_tail_cache: bool,
+) -> (Vec<LogicalHistoryLine>, Option<usize>) {
     let message_id = message_index + 1;
     let selected_rewind_user_message =
         msg.role == MessageRole::User && app.is_rewind_selected_message(message_id);
@@ -1294,14 +1696,17 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
     };
 
     if let Some(ref tool) = msg.tool_block {
-        return maybe_picker_deemphasize_history_lines(
-            render_tool_card_history_lines_with_dir(
-                prefix_style,
-                tool,
-                app.show_aux_details,
-                app.direction,
+        return (
+            maybe_picker_deemphasize_history_lines(
+                render_tool_card_history_lines_with_dir(
+                    prefix_style,
+                    tool,
+                    app.show_aux_details,
+                    app.direction,
+                ),
+                picker_deemphasized_message,
             ),
-            picker_deemphasized_message,
+            None,
         );
     }
 
@@ -1309,8 +1714,8 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
         msg.role == MessageRole::Agent && app.is_pending_assistant_message(message_index);
 
     let (message_body, embedded_thinking) = match msg.role {
-        MessageRole::Agent => split_embedded_thinking_content(&msg.content),
-        MessageRole::User => (msg.content.clone(), None),
+        MessageRole::Agent => split_embedded_thinking_slices(&msg.content),
+        MessageRole::User => (msg.content.as_str(), None),
     };
 
     let mut pending_aux = if is_pending_assistant {
@@ -1340,29 +1745,40 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
             .unwrap_or(0);
     let markdown_wrap_width = wrap_width.map(|w| w.saturating_sub(hook_width_overhead).max(1));
 
-    let effective_message_body = if !message_body.trim().is_empty() {
-        message_body.clone()
+    let effective_message_body: &str = if !message_body.trim().is_empty() {
+        message_body
     } else {
-        synthetic_subagent_status_text.clone().unwrap_or_default()
+        synthetic_subagent_status_text.as_deref().unwrap_or("")
     };
     let has_message_body = !effective_message_body.trim().is_empty();
+    let render_md = |text: &str, style: Style| {
+        if bypass_markdown_tail_cache || is_pending_assistant {
+            markdown_history_lines_for_direction_streaming(
+                text,
+                style,
+                markdown_wrap_width,
+                app.direction,
+            )
+        } else {
+            markdown_history_lines_for_direction(text, style, markdown_wrap_width, app.direction)
+        }
+    };
     let content_lines: Vec<LogicalHistoryLine> = if has_message_body {
         match msg.role {
-            MessageRole::User if selected_rewind_user_message => patch_lines_foreground(
-                plain_text_lines(&effective_message_body),
-                Some(Color::Reset),
-            )
-            .into_iter()
-            .map(|spans| {
-                let mut line = Line::from(spans);
-                if app.direction.is_rtl() {
-                    line = line.alignment(Alignment::Right);
-                }
-                LogicalHistoryLine::plain(line)
-            })
-            .collect(),
+            MessageRole::User if selected_rewind_user_message => {
+                patch_lines_foreground(plain_text_lines(effective_message_body), Some(Color::Reset))
+                    .into_iter()
+                    .map(|spans| {
+                        let mut line = Line::from(spans);
+                        if app.direction.is_rtl() {
+                            line = line.alignment(Alignment::Right);
+                        }
+                        LogicalHistoryLine::plain(line)
+                    })
+                    .collect()
+            }
             MessageRole::User => patch_lines_foreground(
-                plain_text_lines(&effective_message_body),
+                plain_text_lines(effective_message_body),
                 cli_ui_foreground_color(CliUiHookSlot::MessageUser),
             )
             .into_iter()
@@ -1374,23 +1790,14 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
                 LogicalHistoryLine::plain(line)
             })
             .collect(),
-            MessageRole::Agent if selected_fork_assistant_message => {
-                markdown_history_lines_for_direction(
-                    &effective_message_body,
-                    markdown_message_body_style(
-                        CliUiHookSlot::MessageAssistant,
-                        Some(Color::Reset),
-                    )
+            MessageRole::Agent if selected_fork_assistant_message => render_md(
+                effective_message_body,
+                markdown_message_body_style(CliUiHookSlot::MessageAssistant, Some(Color::Reset))
                     .add_modifier(Modifier::BOLD),
-                    markdown_wrap_width,
-                    app.direction,
-                )
-            }
-            MessageRole::Agent => markdown_history_lines_for_direction(
-                &effective_message_body,
+            ),
+            MessageRole::Agent => render_md(
+                effective_message_body,
                 markdown_message_body_style(CliUiHookSlot::MessageAssistant, None),
-                markdown_wrap_width,
-                app.direction,
             ),
         }
     } else {
@@ -1411,9 +1818,7 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
         .filter(|value| !value.trim().is_empty())
         .filter(|_| !matches!(pending_aux, Some(aux) if aux.kind == AssistantAuxKind::Compacting));
     let embedded_thinking_text = if msg.role == MessageRole::Agent && app.show_aux_details {
-        embedded_thinking
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
+        embedded_thinking.filter(|value| !value.trim().is_empty())
     } else {
         None
     };
@@ -1433,7 +1838,8 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
         };
     let ui_dir = app.direction;
     let mut has_rendered_visible_line = false;
-    let mut push_aligned_line = |content_spans: Vec<Span<'static>>,
+    let mut push_aligned_line = |out: &mut Vec<LogicalHistoryLine>,
+                                 content_spans: Vec<Span<'static>>,
                                  explicit_alignment: Option<Alignment>,
                                  content_meta: LogicalLineMeta| {
         let line_is_rtl = match explicit_alignment {
@@ -1513,17 +1919,19 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
             });
         }
     };
-    let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        push_aligned_line(content_spans, None, LogicalLineMeta::default());
-    };
 
     if let Some(compaction_text) = stored_compaction_text {
-        push_message_line(vec![Span::styled(
-            assistant_aux_title(AssistantAuxKind::Compacting),
-            assistant_aux_title_style(AssistantAuxKind::Compacting),
-        )]);
+        push_aligned_line(
+            &mut out,
+            vec![Span::styled(
+                assistant_aux_title(AssistantAuxKind::Compacting),
+                assistant_aux_title_style(AssistantAuxKind::Compacting),
+            )],
+            None,
+            LogicalLineMeta::default(),
+        );
         render_aux_text_lines(
-            &mut push_message_line,
+            &mut |spans| push_aligned_line(&mut out, spans, None, LogicalLineMeta::default()),
             AssistantAuxKind::Compacting,
             compaction_text,
         );
@@ -1531,21 +1939,28 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
 
     if let Some(thinking_text) = stored_thinking_text {
         if stored_compaction_text.is_some() {
-            push_message_line(vec![Span::styled(
-                assistant_aux_title(AssistantAuxKind::Thinking),
-                assistant_aux_title_style(AssistantAuxKind::Thinking),
-            )]);
+            push_aligned_line(
+                &mut out,
+                vec![Span::styled(
+                    assistant_aux_title(AssistantAuxKind::Thinking),
+                    assistant_aux_title_style(AssistantAuxKind::Thinking),
+                )],
+                None,
+                LogicalLineMeta::default(),
+            );
         }
         render_aux_text_lines(
-            &mut push_message_line,
+            &mut |spans| push_aligned_line(&mut out, spans, None, LogicalLineMeta::default()),
             AssistantAuxKind::Thinking,
             thinking_text,
         );
     }
 
+    let mut spinner_logical_idx = None;
     if let Some(pending_aux) = pending_aux {
+        spinner_logical_idx = Some(out.len());
         render_pending_aux_lines(
-            &mut push_message_line,
+            &mut |spans| push_aligned_line(&mut out, spans, None, LogicalLineMeta::default()),
             pending_aux,
             pending_aux_detail_text,
             app.thinking_spinner_index,
@@ -1555,9 +1970,10 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
 
     let mut iter = content_lines.into_iter();
     if let Some(first) = iter.next() {
-        push_aligned_line(first.line.spans, first.line.alignment, first.meta);
+        push_aligned_line(&mut out, first.line.spans, first.line.alignment, first.meta);
     } else if msg.role == MessageRole::User {
         push_aligned_line(
+            &mut out,
             vec![Span::styled(
                 t!("tui.user.empty_message").into_owned(),
                 Style::default().fg(Color::DarkGray),
@@ -1568,10 +1984,13 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
     }
 
     for entry in iter {
-        push_aligned_line(entry.line.spans, entry.line.alignment, entry.meta);
+        push_aligned_line(&mut out, entry.line.spans, entry.line.alignment, entry.meta);
     }
 
-    maybe_picker_deemphasize_history_lines(out, picker_deemphasized_message)
+    (
+        maybe_picker_deemphasize_history_lines(out, picker_deemphasized_message),
+        spinner_logical_idx,
+    )
 }
 
 pub(in crate::ui) fn should_picker_deemphasize_message(
@@ -1617,10 +2036,10 @@ pub(in crate::ui) fn parse_pending_subagent_status_text(text: &str) -> Option<St
     parse_subagent_status_text(text)
 }
 
-pub(in crate::ui) fn split_embedded_thinking_content(text: &str) -> (String, Option<String>) {
+fn split_embedded_thinking_slices(text: &str) -> (&str, Option<&str>) {
     let trimmed = text.trim_start();
     let Some(after_open) = trimmed.strip_prefix("<think>") else {
-        return (text.to_string(), None);
+        return (text, None);
     };
 
     let (thinking_raw, body_raw) = if let Some(close_idx) = after_open.find("</think>") {
@@ -1633,14 +2052,7 @@ pub(in crate::ui) fn split_embedded_thinking_content(text: &str) -> (String, Opt
     let thinking = thinking_raw.trim();
     let body = body_raw.trim_start_matches(['\r', '\n']);
 
-    (
-        body.to_string(),
-        if thinking.is_empty() {
-            None
-        } else {
-            Some(thinking.to_string())
-        },
-    )
+    (body, (!thinking.is_empty()).then_some(thinking))
 }
 
 pub(in crate::ui) fn tool_phase_label(phase: ToolUiPhase) -> (String, Color) {
@@ -2024,4 +2436,250 @@ pub(in crate::ui) fn visible_messages<'a>(
         app.history_truncated_before,
         app.history_truncated_before,
     )
+}
+
+#[cfg(test)]
+mod conversation_perf_tests {
+    use super::*;
+    use crate::model_registry::AppConfig;
+    use std::borrow::Cow;
+    use std::collections::HashMap;
+
+    fn test_view_model(messages: Vec<ThreadMessage>) -> TuiViewModel<'static> {
+        TuiViewModel {
+            input: Cow::Owned(String::new()),
+            input_cursor: 0,
+            shell_mode_active: false,
+            pending_image_paths: Cow::Owned(vec![]),
+            pending_mcp_resources: Cow::Owned(vec![]),
+            approval_level: crate::ports::ApprovalLevel::Default,
+            history_truncated_before: 0,
+            messages: Cow::Owned(messages),
+            assistant_aux_by_message: Cow::Owned(HashMap::new()),
+            config: Cow::Owned(AppConfig::default()),
+            show_aux_details: false,
+            input_suggestion_kind: None,
+            input_suggestion_loading: false,
+            slash_suggestions: Cow::Owned(vec![]),
+            selected_suggestion: 0,
+            rewind_picker: None,
+            fork_picker: None,
+            model_picker_active: false,
+            model_picker_index: 0,
+            model_picker_items: Cow::Owned(vec![]),
+            language_picker_active: false,
+            language_picker_index: 0,
+            approval_picker_active: false,
+            approval_picker_index: 0,
+            tui_picker_active: false,
+            tui_picker_index: 0,
+            thread_picker_active: false,
+            thread_picker_index: 0,
+            thread_picker_sessions: Cow::Owned(vec![]),
+            subagent_picker_active: false,
+            subagent_picker_index: 0,
+            subagent_sessions: vec![],
+            subagent_view: None,
+            subagent_history_offset_from_bottom: 0,
+            pending_subagent_approval: None,
+            subagent_approval_input: None,
+            image_picker_active: false,
+            image_picker_index: 0,
+            image_picker_files: Cow::Owned(vec![]),
+            marketplace_view: None,
+            bottom_form: None,
+            history_offset_from_bottom: 0,
+            pending_response_active: false,
+            move_background_hint_visible: false,
+            pending_assistant_msg_index: None,
+            pending_aux: None,
+            thinking_spinner_index: 0,
+            persisted_standalone_pending_aux: None,
+            persisted_standalone_pending_aux_anchor: None,
+            cli_ui_hooks: Cow::Owned(vec![]),
+            todo_strip: None,
+            conversation_sel_anchor: None,
+            conversation_sel_head: None,
+            inline_mode: false,
+            committed_history_messages: 0,
+            committed_trailing_standalone_aux: false,
+            context_usage: None,
+            daemon_reconnecting: false,
+            direction: TextDirection::Ltr,
+        }
+    }
+
+    fn naive_group_pending_assembled_blocks(
+        blocks: Vec<PendingAssembledBlock>,
+    ) -> Vec<PendingAssembledBlock> {
+        let mut grouped: Vec<PendingAssembledBlock> = Vec::with_capacity(blocks.len());
+        for entry in blocks {
+            let insert_at = entry
+                .block
+                .parent_tool_call_id
+                .as_deref()
+                .and_then(|parent| {
+                    let parent_idx = grouped
+                        .iter()
+                        .rposition(|item| item.block.tool_call_id.as_deref() == Some(parent))?;
+                    let mut idx = parent_idx + 1;
+                    while idx < grouped.len()
+                        && grouped[idx].block.parent_tool_call_id.as_deref() == Some(parent)
+                    {
+                        idx += 1;
+                    }
+                    Some(idx)
+                });
+            match insert_at {
+                Some(idx) => grouped.insert(idx, entry),
+                None => grouped.push(entry),
+            }
+        }
+        grouped
+    }
+
+    fn make_dummy_block(
+        msg_id: usize,
+        tool_call_id: Option<&str>,
+        parent_tool_call_id: Option<&str>,
+    ) -> PendingAssembledBlock {
+        PendingAssembledBlock {
+            message_id: Some(msg_id),
+            block: Arc::new(CachedWrappedBlock {
+                logical_line_count: 1,
+                wrapped_lines: vec![],
+                plain_rows: vec![],
+                row_metas: vec![],
+                logical_line_offsets: vec![],
+                pending_image_block: None,
+                tool_call_id: tool_call_id.map(str::to_string),
+                parent_tool_call_id: parent_tool_call_id.map(str::to_string),
+            }),
+        }
+    }
+
+    #[test]
+    fn group_pending_assembled_blocks_matches_naive_oracle() {
+        let specs: Vec<(usize, Option<&str>, Option<&str>)> = vec![
+            (1, None, None),
+            (2, Some("orphan-child"), Some("missing-parent")),
+            (3, Some("exec-1"), None),
+            (4, None, None),
+            (5, Some("c-1a"), Some("exec-1")),
+            (6, Some("exec-2"), None),
+            (7, Some("c-1b"), Some("exec-1")),
+            (8, Some("c-2a"), Some("exec-2")),
+            // Duplicate tool_call_id: later children attach to the latest parent.
+            (9, Some("exec-1"), None),
+            (10, Some("c-1c"), Some("exec-1")),
+            // Self-referencing parent stays unattached to itself (matches prior exec-1 or stays).
+            (11, Some("self-id"), Some("self-id")),
+            (12, Some("child-before"), Some("later-parent")),
+            (13, Some("later-parent"), None),
+        ];
+        let input_fast: Vec<_> = specs
+            .iter()
+            .map(|&(id, tc, p)| make_dummy_block(id, tc, p))
+            .collect();
+        let input_naive: Vec<_> = specs
+            .iter()
+            .map(|&(id, tc, p)| make_dummy_block(id, tc, p))
+            .collect();
+
+        let fast_ids: Vec<_> = group_pending_assembled_blocks(input_fast)
+            .into_iter()
+            .map(|b| b.message_id)
+            .collect();
+        let naive_ids: Vec<_> = naive_group_pending_assembled_blocks(input_naive)
+            .into_iter()
+            .map(|b| b.message_id)
+            .collect();
+        assert_eq!(fast_ids, naive_ids);
+    }
+
+    #[test]
+    fn spinner_tick_updates_status_without_rebuilding_pending_markdown_body() {
+        let mut app = test_view_model(vec![
+            ThreadMessage::new(MessageRole::User, "Explain caching"),
+            ThreadMessage::new(
+                MessageRole::Agent,
+                "# Heading\n\nBody paragraph with **bold** and `code`.",
+            ),
+        ]);
+        app.pending_response_active = true;
+        app.pending_assistant_msg_index = Some(1);
+        app.pending_aux = Some(PendingAssistantAux {
+            kind: AssistantAuxKind::Thinking,
+            status_text: "Thinking…".to_string(),
+            detail_text: Some("Detail line 1\nDetail line 2".to_string()),
+        });
+        app.show_aux_details = true;
+
+        let mut cache = ConversationRenderCache::default();
+        for step in 0..8u8 {
+            app.thinking_spinner_index = step;
+            let cached = build_wrapped_history_cached(&app, 60, &mut cache);
+            let mut fresh_cache = ConversationRenderCache::default();
+            let fresh = build_wrapped_history_cached(&app, 60, &mut fresh_cache);
+
+            assert_eq!(cached.total_visual_lines, fresh.total_visual_lines);
+            assert_eq!(
+                cached.slice_visual_lines(0, cached.total_visual_lines, None),
+                fresh.slice_visual_lines(0, fresh.total_visual_lines, None),
+                "spinner step {step} must match uncached render exactly"
+            );
+        }
+        assert_eq!(
+            cache.pending_body_builds, 1,
+            "spinner ticks must not rebuild the pending markdown body"
+        );
+    }
+
+    #[test]
+    fn settled_prefix_cache_invalidates_on_in_place_content_edit() {
+        let mut app = test_view_model(vec![
+            ThreadMessage::new(MessageRole::User, "Short message"),
+            ThreadMessage::new(MessageRole::Agent, "a".repeat(200)),
+        ]);
+        let mut cache = ConversationRenderCache::default();
+        let first = build_wrapped_history_cached(&app, 80, &mut cache);
+        assert_eq!(cache.settled_block_builds, 2);
+
+        // Mutate short settled string in place with identical len/cap.
+        {
+            let s = &mut app.messages.to_mut()[0].content;
+            s.replace_range(6..13, "XXXXXXX");
+        }
+        let after_short = build_wrapped_history_cached(&app, 80, &mut cache);
+        assert_eq!(cache.settled_block_builds, 3);
+        let row0 = after_short.plain_rows().get_row(0).unwrap().to_string();
+        assert!(row0.contains("XXXXXXX"), "got {row0:?}");
+
+        // Mutate long settled string at interior bytes (50..60) with identical len/cap.
+        {
+            let s = &mut app.messages.to_mut()[1].content;
+            s.replace_range(50..60, "YYYYYYYYYY");
+        }
+        let after_long_mid = build_wrapped_history_cached(&app, 80, &mut cache);
+        assert_eq!(cache.settled_block_builds, 4);
+        let mid_rows = after_long_mid.plain_rows();
+        let mid_plain: String = (0..after_long_mid.total_visual_lines)
+            .filter_map(|i| mid_rows.get_row(i))
+            .collect();
+        assert!(mid_plain.contains("YYYYYYYYYY"), "got {mid_plain:?}");
+
+        // Mutate long settled string at tail with identical len/cap.
+        {
+            let s = &mut app.messages.to_mut()[1].content;
+            s.replace_range(190..200, "ZZZZZZZZZZ");
+        }
+        let after_long = build_wrapped_history_cached(&app, 80, &mut cache);
+        assert_eq!(cache.settled_block_builds, 5);
+        assert_ne!(
+            first.plain_rows().get_row(first.total_visual_lines - 1),
+            after_long
+                .plain_rows()
+                .get_row(after_long.total_visual_lines - 1)
+        );
+    }
 }

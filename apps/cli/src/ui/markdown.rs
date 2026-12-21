@@ -9,6 +9,7 @@ use ratatui::{
     text::{Line, Span},
 };
 use std::{
+    borrow::Cow,
     cell::RefCell,
     collections::{HashMap, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
@@ -23,8 +24,9 @@ use crate::{bidi, conversation_select::LogicalHistoryLine, locale::TextDirection
 const MARKDOWN_CACHE_CAPACITY: usize = 1024;
 const MARKDOWN_CACHE_EVICT_TARGET: usize = 768;
 const MIN_BORDERED_TABLE_COL_WIDTH: usize = 4;
+const STATIC_SPACE_PAD: &str = "                                ";
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct MarkdownCacheKey {
     text_hash: u64,
     text: String,
@@ -35,31 +37,92 @@ struct MarkdownCacheKey {
     bidi_mode: bidi::BidiDisplayMode,
 }
 
-impl MarkdownCacheKey {
+#[derive(Clone, Copy)]
+struct MarkdownCacheKeyRef<'a> {
+    bucket_hash: u64,
+    text_hash: u64,
+    text: &'a str,
+    fg: Option<Color>,
+    add_modifier: Modifier,
+    max_width: Option<usize>,
+    direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
+}
+
+impl<'a> MarkdownCacheKeyRef<'a> {
     fn new(
-        text: &str,
+        text: &'a str,
         body_style: Style,
         max_width: Option<usize>,
         direction: TextDirection,
+        bidi_mode: bidi::BidiDisplayMode,
     ) -> Self {
-        let mut hasher = DefaultHasher::new();
-        text.hash(&mut hasher);
+        let mut text_hasher = DefaultHasher::new();
+        text.hash(&mut text_hasher);
+        let text_hash = text_hasher.finish();
+
+        let mut bucket_hasher = DefaultHasher::new();
+        text_hash.hash(&mut bucket_hasher);
+        body_style.fg.hash(&mut bucket_hasher);
+        body_style.add_modifier.hash(&mut bucket_hasher);
+        max_width.hash(&mut bucket_hasher);
+        direction.hash(&mut bucket_hasher);
+        bidi_mode.hash(&mut bucket_hasher);
+        let bucket_hash = bucket_hasher.finish();
+
         Self {
-            text_hash: hasher.finish(),
-            text: text.to_string(),
+            bucket_hash,
+            text_hash,
+            text,
             fg: body_style.fg,
             add_modifier: body_style.add_modifier,
             max_width,
             direction,
-            bidi_mode: bidi::bidi_display_mode(),
+            bidi_mode,
         }
+    }
+
+    fn to_owned_key(self) -> MarkdownCacheKey {
+        MarkdownCacheKey {
+            text_hash: self.text_hash,
+            text: self.text.to_string(),
+            fg: self.fg,
+            add_modifier: self.add_modifier,
+            max_width: self.max_width,
+            direction: self.direction,
+            bidi_mode: self.bidi_mode,
+        }
+    }
+}
+
+impl MarkdownCacheKey {
+    fn matches(&self, other: &MarkdownCacheKeyRef<'_>) -> bool {
+        self.text_hash == other.text_hash
+            && self.fg == other.fg
+            && self.add_modifier == other.add_modifier
+            && self.max_width == other.max_width
+            && self.direction == other.direction
+            && self.bidi_mode == other.bidi_mode
+            && self.text == other.text
     }
 }
 
 type CachedMarkdownLines = Arc<Vec<LogicalHistoryLine>>;
 
+struct MarkdownCacheEntry {
+    key: MarkdownCacheKey,
+    last_used: u64,
+    value: CachedMarkdownLines,
+}
+
+enum MarkdownCacheBucket {
+    Single(MarkdownCacheEntry),
+    Multiple(Vec<MarkdownCacheEntry>),
+}
+
 struct MarkdownLruCache {
-    entries: HashMap<MarkdownCacheKey, (u64, CachedMarkdownLines)>,
+    entries: HashMap<u64, MarkdownCacheBucket>,
+    entry_count: usize,
     clock: u64,
     #[cfg(test)]
     parse_count: usize,
@@ -69,10 +132,23 @@ impl MarkdownLruCache {
     fn new() -> Self {
         Self {
             entries: HashMap::with_capacity(256),
+            entry_count: 0,
             clock: 0,
             #[cfg(test)]
             parse_count: 0,
         }
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.entry_count = 0;
+        self.parse_count = 0;
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entry_count
     }
 
     fn next_tick(&mut self) -> u64 {
@@ -80,38 +156,127 @@ impl MarkdownLruCache {
         self.clock
     }
 
-    fn get(&mut self, key: &MarkdownCacheKey) -> Option<CachedMarkdownLines> {
+    fn get(&mut self, key: &MarkdownCacheKeyRef<'_>) -> Option<CachedMarkdownLines> {
         let tick = self.next_tick();
-        if let Some((last_used, value)) = self.entries.get_mut(key) {
-            *last_used = tick;
-            return Some(Arc::clone(value));
+        let bucket = self.entries.get_mut(&key.bucket_hash)?;
+        match bucket {
+            MarkdownCacheBucket::Single(entry) => {
+                if entry.key.matches(key) {
+                    entry.last_used = tick;
+                    return Some(Arc::clone(&entry.value));
+                }
+                None
+            }
+            MarkdownCacheBucket::Multiple(list) => {
+                for entry in list {
+                    if entry.key.matches(key) {
+                        entry.last_used = tick;
+                        return Some(Arc::clone(&entry.value));
+                    }
+                }
+                None
+            }
         }
-        None
     }
 
-    fn insert(&mut self, key: MarkdownCacheKey, value: CachedMarkdownLines) {
-        if self.entries.len() >= MARKDOWN_CACHE_CAPACITY {
+    fn insert(&mut self, key_ref: &MarkdownCacheKeyRef<'_>, value: CachedMarkdownLines) {
+        if self.entry_count >= MARKDOWN_CACHE_CAPACITY {
             self.evict_lru();
         }
         let tick = self.next_tick();
-        self.entries.insert(key, (tick, value));
+        match self.entries.entry(key_ref.bucket_hash) {
+            std::collections::hash_map::Entry::Vacant(vacant) => {
+                vacant.insert(MarkdownCacheBucket::Single(MarkdownCacheEntry {
+                    key: key_ref.to_owned_key(),
+                    last_used: tick,
+                    value,
+                }));
+                self.entry_count += 1;
+            }
+            std::collections::hash_map::Entry::Occupied(mut occupied) => {
+                let bucket = occupied.get_mut();
+                match bucket {
+                    MarkdownCacheBucket::Single(existing) => {
+                        if existing.key.matches(key_ref) {
+                            existing.last_used = tick;
+                            existing.value = value;
+                            return;
+                        }
+                        let new_entry = MarkdownCacheEntry {
+                            key: key_ref.to_owned_key(),
+                            last_used: tick,
+                            value,
+                        };
+                        let old = std::mem::replace(
+                            bucket,
+                            MarkdownCacheBucket::Multiple(Vec::with_capacity(2)),
+                        );
+                        if let MarkdownCacheBucket::Single(prev) = old
+                            && let MarkdownCacheBucket::Multiple(list) = bucket
+                        {
+                            list.push(prev);
+                            list.push(new_entry);
+                        }
+                        self.entry_count += 1;
+                    }
+                    MarkdownCacheBucket::Multiple(list) => {
+                        for existing in list.iter_mut() {
+                            if existing.key.matches(key_ref) {
+                                existing.last_used = tick;
+                                existing.value = value;
+                                return;
+                            }
+                        }
+                        list.push(MarkdownCacheEntry {
+                            key: key_ref.to_owned_key(),
+                            last_used: tick,
+                            value,
+                        });
+                        self.entry_count += 1;
+                    }
+                }
+            }
+        }
     }
 
     fn evict_lru(&mut self) {
-        if self.entries.len() <= MARKDOWN_CACHE_EVICT_TARGET {
+        if self.entry_count <= MARKDOWN_CACHE_EVICT_TARGET {
             return;
         }
-        let mut timestamps: Vec<u64> = self.entries.values().map(|(ts, _)| *ts).collect();
-        let remove_count = self
-            .entries
-            .len()
-            .saturating_sub(MARKDOWN_CACHE_EVICT_TARGET);
+        let mut timestamps: Vec<u64> = Vec::with_capacity(self.entry_count);
+        for bucket in self.entries.values() {
+            match bucket {
+                MarkdownCacheBucket::Single(entry) => timestamps.push(entry.last_used),
+                MarkdownCacheBucket::Multiple(list) => {
+                    for entry in list {
+                        timestamps.push(entry.last_used);
+                    }
+                }
+            }
+        }
+        let remove_count = self.entry_count.saturating_sub(MARKDOWN_CACHE_EVICT_TARGET);
         if remove_count == 0 || remove_count >= timestamps.len() {
             return;
         }
         let (_, threshold, _) = timestamps.select_nth_unstable(remove_count);
         let cutoff = *threshold;
-        self.entries.retain(|_, (ts, _)| *ts > cutoff);
+        let mut remaining = 0usize;
+        self.entries.retain(|_, bucket| match bucket {
+            MarkdownCacheBucket::Single(entry) => {
+                if entry.last_used > cutoff {
+                    remaining += 1;
+                    true
+                } else {
+                    false
+                }
+            }
+            MarkdownCacheBucket::Multiple(list) => {
+                list.retain(|entry| entry.last_used > cutoff);
+                remaining += list.len();
+                !list.is_empty()
+            }
+        });
+        self.entry_count = remaining;
     }
 }
 
@@ -188,30 +353,66 @@ pub(in crate::ui) fn markdown_history_lines_for_direction(
     max_width: Option<usize>,
     direction: TextDirection,
 ) -> Vec<LogicalHistoryLine> {
+    markdown_history_lines_for_direction_inner(text, body_style, max_width, direction, true)
+}
+
+/// Renders Markdown for an actively streaming assistant message: settled prefix blocks still
+/// populate and hit `MARKDOWN_CACHE`, while the volatile streaming tail block bypasses cache
+/// insertion so transient prefixes never pollute or evict settled entries.
+pub(in crate::ui) fn markdown_history_lines_for_direction_streaming(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
+    markdown_history_lines_for_direction_inner(text, body_style, max_width, direction, false)
+}
+
+fn markdown_history_lines_for_direction_inner(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+    direction: TextDirection,
+    cache_tail: bool,
+) -> Vec<LogicalHistoryLine> {
     if text.is_empty() {
         return vec![LogicalHistoryLine::plain(Line::default())];
     }
 
     let max_width = max_width.map(|w| w.max(1));
+    let bidi_mode = bidi::bidi_display_mode();
 
     // Reference links resolve across Markdown blocks, so cache the whole document.
     if contains_link_reference_definition(text) {
-        return parse_or_get_cached_block(text, body_style, max_width, direction)
-            .as_ref()
-            .clone();
+        return parse_or_get_cached_block(
+            text, body_style, max_width, direction, bidi_mode, cache_tail,
+        )
+        .as_ref()
+        .clone();
     }
 
     let blocks = split_markdown_blocks(text);
     if blocks.len() <= 1 {
         let slice = blocks.first().copied().unwrap_or(text);
-        return parse_or_get_cached_block(slice, body_style, max_width, direction)
-            .as_ref()
-            .clone();
+        return parse_or_get_cached_block(
+            slice, body_style, max_width, direction, bidi_mode, cache_tail,
+        )
+        .as_ref()
+        .clone();
     }
 
+    let last_idx = blocks.len() - 1;
     let mut out = Vec::new();
-    for block in blocks {
-        let rendered = parse_or_get_cached_block(block, body_style, max_width, direction);
+    for (idx, block) in blocks.into_iter().enumerate() {
+        let allow_insert = cache_tail || idx < last_idx;
+        let rendered = parse_or_get_cached_block(
+            block,
+            body_style,
+            max_width,
+            direction,
+            bidi_mode,
+            allow_insert,
+        );
         // An empty single-line sentinel from a whitespace-only block shouldn't add spurious rows.
         if rendered.len() == 1 && rendered[0].line.spans.is_empty() {
             continue;
@@ -233,22 +434,26 @@ fn parse_or_get_cached_block(
     body_style: Style,
     max_width: Option<usize>,
     direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
+    allow_insert: bool,
 ) -> CachedMarkdownLines {
-    let key = MarkdownCacheKey::new(text, body_style, max_width, direction);
+    let key_ref = MarkdownCacheKeyRef::new(text, body_style, max_width, direction, bidi_mode);
     MARKDOWN_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(hit) = cache.get(&key) {
+        if let Some(hit) = cache.get(&key_ref) {
             return hit;
         }
 
         let parsed = Arc::new(parse_markdown_uncached_with_dir(
-            text, body_style, max_width, direction,
+            text, body_style, max_width, direction, bidi_mode,
         ));
         #[cfg(test)]
         {
             cache.parse_count += 1;
         }
-        cache.insert(key, Arc::clone(&parsed));
+        if allow_insert {
+            cache.insert(&key_ref, Arc::clone(&parsed));
+        }
         parsed
     })
 }
@@ -259,10 +464,16 @@ fn parse_markdown_uncached(
     body_style: Style,
     max_width: Option<usize>,
 ) -> Vec<Vec<Span<'static>>> {
-    parse_markdown_uncached_with_dir(text, body_style, max_width, TextDirection::Ltr)
-        .into_iter()
-        .map(|entry| entry.line.spans)
-        .collect()
+    parse_markdown_uncached_with_dir(
+        text,
+        body_style,
+        max_width,
+        TextDirection::Ltr,
+        bidi::bidi_display_mode(),
+    )
+    .into_iter()
+    .map(|entry| entry.line.spans)
+    .collect()
 }
 
 fn parse_markdown_uncached_with_dir(
@@ -270,11 +481,12 @@ fn parse_markdown_uncached_with_dir(
     body_style: Style,
     max_width: Option<usize>,
     direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
 ) -> Vec<LogicalHistoryLine> {
     let arena = Arena::new();
     let root = parse_document(&arena, text, &markdown_options());
 
-    let mut builder = MdBuilder::new(direction);
+    let mut builder = MdBuilder::new(direction, bidi_mode);
     render_markdown_node(root, &mut builder, body_style, 0, false, max_width);
     builder.into_lines()
 }
@@ -764,13 +976,17 @@ fn collect_table_cell_spans<'a>(node: &'a AstNode<'a>, style: Style) -> Vec<Span
 fn collect_inline_styled_spans<'a>(
     node: &'a AstNode<'a>,
     style: Style,
-    out: &mut Vec<(String, Style, bool)>,
+    out: &mut Vec<(Cow<'static, str>, Style, bool)>,
 ) {
     match &node.data.borrow().value {
-        NodeValue::Text(text) => out.push((text.to_string(), style, false)),
+        NodeValue::Text(text) => out.push((Cow::Owned(text.to_string()), style, false)),
         NodeValue::Code(code) => {
             let literal = code.literal.replace(['\r', '\n'], " ");
-            out.push((format!("`{literal}`"), style.fg(Color::Magenta), true));
+            out.push((
+                Cow::Owned(format!("`{literal}`")),
+                style.fg(Color::Magenta),
+                true,
+            ));
         }
         NodeValue::Strong => {
             let strong_style = style.add_modifier(Modifier::BOLD);
@@ -799,7 +1015,7 @@ fn collect_inline_styled_spans<'a>(
             }
         }
         NodeValue::SoftBreak | NodeValue::LineBreak => {
-            out.push((" ".to_string(), style, false));
+            out.push((Cow::Borrowed(" "), style, false));
         }
         _ => {
             for child in node.children() {
@@ -809,49 +1025,78 @@ fn collect_inline_styled_spans<'a>(
     }
 }
 
-fn normalize_cell_spans(raw_spans: Vec<(String, Style, bool)>) -> Vec<Span<'static>> {
-    let mut chars: Vec<(char, Style)> = Vec::new();
-    let mut prev_space = true;
-
-    for (text, style, preserve_spaces) in raw_spans {
-        if preserve_spaces {
-            for ch in text.chars() {
-                chars.push((ch, style));
-                prev_space = false;
-            }
-            continue;
-        }
-        for ch in text.chars() {
-            if ch.is_whitespace() {
-                if !prev_space {
-                    chars.push((' ', style));
-                    prev_space = true;
-                }
-            } else {
-                chars.push((ch, style));
-                prev_space = false;
-            }
-        }
+fn push_coalesced_str(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
+    if text.is_empty() {
+        return;
     }
-
-    while chars.last().is_some_and(|(ch, _)| *ch == ' ') {
-        chars.pop();
+    if let Some(last) = spans.last_mut()
+        && last.style == style
+    {
+        last.content.to_mut().push_str(text);
+        return;
     }
-
-    coalesce_styled_chars(chars)
+    spans.push(Span::styled(text.to_string(), style));
 }
 
-fn coalesce_styled_chars(chars: Vec<(char, Style)>) -> Vec<Span<'static>> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (ch, style) in chars {
-        if let Some(last) = spans.last_mut()
-            && last.style == style
-        {
-            last.content.to_mut().push(ch);
+fn normalize_cell_spans(raw_spans: Vec<(Cow<'static, str>, Style, bool)>) -> Vec<Span<'static>> {
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(raw_spans.len());
+    let mut prev_space = true;
+    let mut pending_space: Option<Style> = None;
+
+    for (text, style, preserve_spaces) in raw_spans {
+        if text.is_empty() {
             continue;
         }
-        spans.push(Span::styled(ch.to_string(), style));
+        if preserve_spaces {
+            if let Some(space_style) = pending_space.take() {
+                push_coalesced_str(&mut spans, " ", space_style);
+            }
+            push_coalesced_str(&mut spans, text.as_ref(), style);
+            prev_space = false;
+            continue;
+        }
+
+        let s = text.as_ref();
+        let mut run_start: Option<usize> = None;
+        for (byte_idx, ch) in s.char_indices() {
+            if ch.is_whitespace() {
+                if let Some(start) = run_start.take() {
+                    if let Some(space_style) = pending_space.take() {
+                        push_coalesced_str(&mut spans, " ", space_style);
+                    }
+                    push_coalesced_str(&mut spans, &s[start..byte_idx], style);
+                    prev_space = false;
+                }
+                if !prev_space {
+                    pending_space = Some(style);
+                    prev_space = true;
+                }
+            } else if run_start.is_none() {
+                run_start = Some(byte_idx);
+            }
+        }
+        if let Some(start) = run_start {
+            if let Some(space_style) = pending_space.take() {
+                push_coalesced_str(&mut spans, " ", space_style);
+            }
+            push_coalesced_str(&mut spans, &s[start..], style);
+            prev_space = false;
+        }
     }
+
+    // Strip any trailing spaces (including from preserve_spaces spans).
+    while let Some(last) = spans.last_mut() {
+        let trimmed_len = last.content.trim_end_matches(' ').len();
+        if trimmed_len == 0 {
+            spans.pop();
+        } else {
+            if trimmed_len < last.content.len() {
+                last.content.to_mut().truncate(trimmed_len);
+            }
+            break;
+        }
+    }
+
     spans
 }
 
@@ -896,64 +1141,144 @@ fn fit_bordered_column_widths(
         return None;
     }
     let available_content = limit - chrome_width;
-    let floors: Vec<usize> = natural_widths
+    let min_required: usize = natural_widths
         .iter()
         .map(|&w| w.clamp(1, MIN_BORDERED_TABLE_COL_WIDTH))
-        .collect();
-    let min_required: usize = floors.iter().sum();
+        .sum();
     if available_content < min_required {
         return None;
     }
 
-    let mut widths = natural_widths.to_vec();
-    let mut total = natural_content;
-    while total > available_content {
-        let Some((idx, _)) = widths
-            .iter()
-            .enumerate()
-            .filter(|(i, w)| **w > floors[*i])
-            .max_by_key(|(_, w)| **w)
-        else {
+    // O(C log C) water-filling equivalent to repeatedly decrementing the widest shrinkable
+    // column (breaking ties by highest column index, matching Iterator::max_by_key).
+    let mut sorted = natural_widths.to_vec();
+    sorted.sort_unstable_by(|a, b| b.cmp(a));
+
+    let mut excess = natural_content - available_content;
+    let mut level = MIN_BORDERED_TABLE_COL_WIDTH;
+    let mut rem = 0usize;
+
+    for k in 0..column_count {
+        let cur = sorted[k];
+        if cur <= MIN_BORDERED_TABLE_COL_WIDTH {
             break;
+        }
+        let next = if k + 1 < column_count {
+            sorted[k + 1].max(MIN_BORDERED_TABLE_COL_WIDTH)
+        } else {
+            MIN_BORDERED_TABLE_COL_WIDTH
         };
-        widths[idx] -= 1;
-        total -= 1;
+        let count = k + 1;
+        let drop = (cur - next).saturating_mul(count);
+        if excess <= drop {
+            let full_steps = excess / count;
+            rem = excess % count;
+            level = cur - full_steps;
+            break;
+        }
+        excess -= drop;
+    }
+
+    let mut widths = natural_widths.to_vec();
+    let mut rem_left = rem;
+    for w in widths.iter_mut().rev() {
+        if *w >= level {
+            if rem_left > 0 {
+                *w = level - 1;
+                rem_left -= 1;
+            } else {
+                *w = level;
+            }
+        }
     }
     Some(widths)
 }
 
-fn coalesce_styled_graphemes(graphemes: Vec<(&str, Style)>) -> Vec<Span<'static>> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (symbol, style) in graphemes {
-        if let Some(last) = spans.last_mut()
-            && last.style == style
-        {
-            last.content.to_mut().push_str(symbol);
+fn push_grapheme_run(out: &mut Vec<Span<'static>>, run: &[(&str, Style, usize)]) {
+    let mut idx = 0usize;
+    while idx < run.len() {
+        let style = run[idx].1;
+        let start = idx;
+        let mut bytes = 0usize;
+        while idx < run.len() && run[idx].1 == style {
+            bytes += run[idx].0.len();
+            idx += 1;
+        }
+        if bytes == 0 {
             continue;
         }
-        spans.push(Span::styled(symbol.to_string(), style));
+        if let Some(last) = out.last_mut()
+            && last.style == style
+        {
+            let buf = last.content.to_mut();
+            buf.reserve(bytes);
+            for &(sym, _, _) in &run[start..idx] {
+                buf.push_str(sym);
+            }
+        } else {
+            let mut text = String::with_capacity(bytes);
+            for &(sym, _, _) in &run[start..idx] {
+                text.push_str(sym);
+            }
+            out.push(Span::styled(text, style));
+        }
     }
-    spans
+}
+
+fn spans_fit_unwrapped_clean(spans: &[Span<'static>], max_width: usize) -> bool {
+    if spans.is_empty() {
+        return false;
+    }
+    let mut total_width = 0usize;
+    let mut prev_ended_space = true;
+    let mut prev_style: Option<Style> = None;
+    for span in spans {
+        let s = span.content.as_ref();
+        if s.is_empty() || prev_style == Some(span.style) {
+            return false;
+        }
+        prev_style = Some(span.style);
+        if prev_ended_space && s.starts_with(' ') {
+            return false;
+        }
+        if s.contains("  ") {
+            return false;
+        }
+        prev_ended_space = s.ends_with(' ');
+        total_width += UnicodeWidthStr::width(s);
+        if total_width > max_width {
+            return false;
+        }
+    }
+    !prev_ended_space
 }
 
 fn wrap_styled_spans(spans: &[Span<'static>], max_width: usize) -> Vec<Vec<Span<'static>>> {
     let max_width = max_width.max(1);
-    let line = Line::from(spans.to_vec());
-    let styled_graphemes: Vec<(&str, Style)> = line
-        .styled_graphemes(Style::default())
-        .map(|g| (g.symbol, g.style))
-        .collect();
+    if spans.is_empty() {
+        return vec![Vec::new()];
+    }
+    if spans_fit_unwrapped_clean(spans, max_width) {
+        return vec![spans.to_vec()];
+    }
+
+    let mut styled_graphemes: Vec<(&str, Style, usize)> = Vec::new();
+    for span in spans {
+        for sym in span.content.graphemes(true) {
+            styled_graphemes.push((sym, span.style, UnicodeWidthStr::width(sym)));
+        }
+    }
     if styled_graphemes.is_empty() {
         return vec![Vec::new()];
     }
 
-    let mut lines: Vec<Vec<(&str, Style)>> = Vec::new();
-    let mut current: Vec<(&str, Style)> = Vec::new();
+    let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut current: Vec<Span<'static>> = Vec::new();
     let mut current_width = 0usize;
 
     let mut idx = 0usize;
     while idx < styled_graphemes.len() {
-        let mut space_token: Option<(&str, Style)> = None;
+        let mut space_token: Option<(&str, Style, usize)> = None;
         while idx < styled_graphemes.len() && styled_graphemes[idx].0 == " " {
             if space_token.is_none() {
                 space_token = Some(styled_graphemes[idx]);
@@ -965,24 +1290,22 @@ fn wrap_styled_spans(spans: &[Span<'static>], max_width: usize) -> Vec<Vec<Span<
         }
 
         let word_start = idx;
+        let mut word_width = 0usize;
         while idx < styled_graphemes.len() && styled_graphemes[idx].0 != " " {
+            word_width += styled_graphemes[idx].2;
             idx += 1;
         }
         let word = &styled_graphemes[word_start..idx];
-        let word_width: usize = word
-            .iter()
-            .map(|(symbol, _)| UnicodeWidthStr::width(*symbol))
-            .sum();
 
         let needs_space = !current.is_empty() && space_token.is_some();
         let space_width = usize::from(needs_space);
 
         if current_width + space_width + word_width <= max_width {
             if let Some(space) = space_token.filter(|_| needs_space) {
-                current.push(space);
+                push_coalesced_str(&mut current, space.0, space.1);
                 current_width += 1;
             }
-            current.extend_from_slice(word);
+            push_grapheme_run(&mut current, word);
             current_width += word_width;
             continue;
         }
@@ -993,21 +1316,27 @@ fn wrap_styled_spans(spans: &[Span<'static>], max_width: usize) -> Vec<Vec<Span<
         }
 
         if word_width <= max_width {
-            current.extend_from_slice(word);
+            push_grapheme_run(&mut current, word);
             current_width = word_width;
             continue;
         }
 
         // Break words wider than `max_width` on grapheme cluster boundaries so VS16/ZWJ emoji
         // and combining marks stay intact and measured widths match `spans_display_width`.
-        for &(symbol, style) in word {
-            let g_width = UnicodeWidthStr::width(symbol);
+        let mut slice_start = 0usize;
+        for (i, &(_, _, g_width)) in word.iter().enumerate() {
             if g_width > 0 && current_width > 0 && current_width + g_width > max_width {
+                if slice_start < i {
+                    push_grapheme_run(&mut current, &word[slice_start..i]);
+                }
                 lines.push(std::mem::take(&mut current));
                 current_width = 0;
+                slice_start = i;
             }
-            current.push((symbol, style));
             current_width += g_width;
+        }
+        if slice_start < word.len() {
+            push_grapheme_run(&mut current, &word[slice_start..]);
         }
     }
 
@@ -1015,11 +1344,19 @@ fn wrap_styled_spans(spans: &[Span<'static>], max_width: usize) -> Vec<Vec<Span<
         lines.push(current);
     }
 
-    lines.into_iter().map(coalesce_styled_graphemes).collect()
+    lines
 }
 
 fn table_border_style() -> Style {
     Style::default().fg(Color::DarkGray)
+}
+
+fn space_pad_span(count: usize, style: Style) -> Span<'static> {
+    if count <= STATIC_SPACE_PAD.len() {
+        Span::styled(&STATIC_SPACE_PAD[..count], style)
+    } else {
+        Span::styled(" ".repeat(count), style)
+    }
 }
 
 fn push_aligned_cell_spans(
@@ -1045,11 +1382,11 @@ fn push_aligned_cell_spans(
         }
     };
     if left_pad > 0 {
-        out.push(Span::styled(" ".repeat(left_pad), row_style));
+        out.push(space_pad_span(left_pad, row_style));
     }
     out.extend(cell_line.iter().cloned());
     if right_pad > 0 {
-        out.push(Span::styled(" ".repeat(right_pad), row_style));
+        out.push(space_pad_span(right_pad, row_style));
     }
 }
 
@@ -1060,17 +1397,15 @@ fn build_table_subrow_spans(
     alignments: &[TableAlignment],
     row_style: Style,
     direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
 ) -> Vec<Span<'static>> {
     let border_style = table_border_style();
-    let mut spans = Vec::new();
-    spans.push(Span::styled("│".to_string(), border_style));
-    let indices: Vec<usize> = if direction.is_rtl() {
-        (0..column_widths.len()).rev().collect()
-    } else {
-        (0..column_widths.len()).collect()
-    };
-    let bidi_mode = bidi::bidi_display_mode();
-    for index in indices {
+    let col_count = column_widths.len();
+    let mut spans = Vec::with_capacity(col_count * 4 + 1);
+    spans.push(Span::styled("│", border_style));
+    let is_rtl = direction.is_rtl();
+    for pos in 0..col_count {
+        let index = if is_rtl { col_count - 1 - pos } else { pos };
         let width = column_widths[index];
         let cell_line = wrapped_cells
             .get(index)
@@ -1092,7 +1427,7 @@ fn build_table_subrow_spans(
             .get(index)
             .copied()
             .unwrap_or(TableAlignment::None);
-        spans.push(Span::raw(" ".to_string()));
+        spans.push(Span::raw(" "));
         push_aligned_cell_spans(
             &mut spans,
             display_cell,
@@ -1101,17 +1436,21 @@ fn build_table_subrow_spans(
             row_style,
             direction,
         );
-        spans.push(Span::raw(" ".to_string()));
-        spans.push(Span::styled("│".to_string(), border_style));
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled("│", border_style));
     }
     spans
 }
 
 fn horizontal_border(left: char, middle: char, right: char, column_widths: &[usize]) -> String {
-    let mut line = String::new();
+    let total_chars: usize =
+        column_widths.iter().map(|w| w + 2).sum::<usize>() + column_widths.len().saturating_add(1);
+    let mut line = String::with_capacity(total_chars * 3);
     line.push(left);
-    for (index, width) in column_widths.iter().enumerate() {
-        line.push_str(&"─".repeat(width + 2));
+    for (index, &width) in column_widths.iter().enumerate() {
+        for _ in 0..(width + 2) {
+            line.push('─');
+        }
         if index + 1 < column_widths.len() {
             line.push(middle);
         }
@@ -1165,10 +1504,7 @@ fn render_stacked_table(
                 && !header.is_empty()
             {
                 combined.extend(header.iter().cloned());
-                combined.push(Span::styled(
-                    ": ".to_string(),
-                    style.add_modifier(Modifier::BOLD),
-                ));
+                combined.push(Span::styled(": ", style.add_modifier(Modifier::BOLD)));
             }
             if let Some(cell) = row.cells.get(col) {
                 combined.extend(cell.iter().cloned());
@@ -1235,6 +1571,7 @@ fn render_bordered_table<'a>(
 
     let border_style = table_border_style();
     let direction = builder.direction;
+    let bidi_mode = builder.bidi_mode;
     let visual_column_widths: Vec<usize> = if direction.is_rtl() {
         column_widths.iter().copied().rev().collect()
     } else {
@@ -1246,6 +1583,12 @@ fn render_bordered_table<'a>(
         horizontal_border('┌', '┬', '┐', &visual_column_widths),
         border_style,
     );
+
+    let mid_border = if rows.len() > 1 {
+        Some(horizontal_border('├', '┼', '┤', &visual_column_widths))
+    } else {
+        None
+    };
 
     for (row_index, (row, wrapped_cells)) in rows.iter().zip(wrapped_rows.iter()).enumerate() {
         let row_style = if row.is_header || row_index == 0 {
@@ -1262,14 +1605,15 @@ fn render_bordered_table<'a>(
                 alignments,
                 row_style,
                 direction,
+                bidi_mode,
             ));
         }
         let is_last_row = row_index + 1 >= rows.len();
-        if !is_last_row && (row_index == 0 || any_body_row_wrapped) {
-            builder.push_preordered_line_styled(
-                horizontal_border('├', '┼', '┤', &visual_column_widths),
-                border_style,
-            );
+        if !is_last_row
+            && (row_index == 0 || any_body_row_wrapped)
+            && let Some(ref border) = mid_border
+        {
+            builder.push_preordered_line_styled(border.clone(), border_style);
         }
     }
 
@@ -1322,6 +1666,7 @@ fn spans_grapheme_count(spans: &[Span<'_>]) -> usize {
 
 struct MdBuilder {
     direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
     lines: Vec<LogicalHistoryLine>,
     current_line: Vec<Span<'static>>,
     pending_rtl_suffix: Vec<Span<'static>>,
@@ -1330,9 +1675,10 @@ struct MdBuilder {
 }
 
 impl MdBuilder {
-    fn new(direction: TextDirection) -> Self {
+    fn new(direction: TextDirection, bidi_mode: bidi::BidiDisplayMode) -> Self {
         Self {
             direction,
+            bidi_mode,
             lines: Vec::new(),
             current_line: Vec::new(),
             pending_rtl_suffix: Vec::new(),
@@ -1564,9 +1910,7 @@ mod markdown_table_tests {
     #[test]
     fn streaming_tail_reuses_settled_blocks_without_reparsing() {
         MARKDOWN_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            cache.entries.clear();
-            cache.parse_count = 0;
+            c.borrow_mut().clear();
         });
 
         let style = conversation_body_text_style();
@@ -1590,9 +1934,7 @@ mod markdown_table_tests {
     #[test]
     fn lru_eviction_preserves_hot_entries_instead_of_clearing_all() {
         MARKDOWN_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            cache.entries.clear();
-            cache.parse_count = 0;
+            c.borrow_mut().clear();
         });
         let style = conversation_body_text_style();
         let hot = "hot paragraph reused often";
@@ -1612,7 +1954,7 @@ mod markdown_table_tests {
             before_recheck, after_recheck,
             "hot entry should survive LRU eviction"
         );
-        let len = MARKDOWN_CACHE.with(|c| c.borrow().entries.len());
+        let len = MARKDOWN_CACHE.with(|c| c.borrow().len());
         assert!(len <= MARKDOWN_CACHE_CAPACITY);
     }
 
@@ -1965,6 +2307,126 @@ See [guide](https://example.com/guide) and https://example.com.\n\n\
                 .iter()
                 .any(|(align, s)| *align == Some(Alignment::Right) && s == " [x] -"),
             "RTL task item starting with table must flush checkbox + bullet marker: {plain:?}"
+        );
+    }
+
+    #[test]
+    fn water_filling_column_widths_matches_step_by_one_oracle() {
+        fn oracle(natural_widths: &[usize], max_width: Option<usize>) -> Option<Vec<usize>> {
+            let column_count = natural_widths.len();
+            if column_count == 0 {
+                return None;
+            }
+            let Some(limit) = max_width else {
+                return Some(natural_widths.to_vec());
+            };
+            let chrome_width = column_count.saturating_mul(3).saturating_add(1);
+            let natural_content: usize = natural_widths.iter().sum();
+            if chrome_width.saturating_add(natural_content) <= limit {
+                return Some(natural_widths.to_vec());
+            }
+            if limit <= chrome_width {
+                return None;
+            }
+            let available_content = limit - chrome_width;
+            let floors: Vec<usize> = natural_widths
+                .iter()
+                .map(|&w| w.clamp(1, super::MIN_BORDERED_TABLE_COL_WIDTH))
+                .collect();
+            let min_required: usize = floors.iter().sum();
+            if available_content < min_required {
+                return None;
+            }
+            let mut widths = natural_widths.to_vec();
+            let mut total = natural_content;
+            while total > available_content {
+                let Some((idx, _)) = widths
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, w)| **w > floors[*i])
+                    .max_by_key(|(_, w)| **w)
+                else {
+                    break;
+                };
+                widths[idx] -= 1;
+                total -= 1;
+            }
+            Some(widths)
+        }
+
+        let cases: &[&[usize]] = &[
+            &[10, 10, 10],
+            &[10, 8, 10],
+            &[10, 2, 10],
+            &[1, 3, 4, 5, 25, 100],
+            &[50, 50, 12, 4, 2, 50],
+            &[300, 15, 2, 80, 80, 1],
+            &[4, 4, 4, 4],
+            &[20],
+        ];
+        for &widths in cases {
+            let max_total = widths.iter().sum::<usize>() + widths.len() * 3 + 5;
+            for limit in 0..=max_total {
+                assert_eq!(
+                    super::fit_bordered_column_widths(widths, Some(limit)),
+                    oracle(widths, Some(limit)),
+                    "mismatch for widths={widths:?} limit={limit}"
+                );
+            }
+        }
+        // Extreme excess case that would be very slow under step-by-1 shrinking.
+        let extreme = [20_000usize, 15_000, 3, 12_000, 8_000, 4];
+        let fitted = super::fit_bordered_column_widths(&extreme, Some(100)).expect("fits");
+        assert_eq!(fitted.iter().sum::<usize>() + extreme.len() * 3 + 1, 100);
+        assert_eq!(fitted[2], 3);
+        assert_eq!(fitted[5], 4);
+    }
+
+    #[test]
+    fn streaming_tail_bypass_prevents_markdown_cache_pollution() {
+        use crate::locale::TextDirection;
+
+        MARKDOWN_CACHE.with(|c| {
+            c.borrow_mut().clear();
+        });
+        let style = conversation_body_text_style();
+        let settled_other = "Previously settled message that must remain cached.";
+        let _ = super::markdown_history_lines_for_direction(
+            settled_other,
+            style,
+            Some(80),
+            TextDirection::Ltr,
+        );
+        let settled_prefix = "# Streaming Doc\n\nSettled paragraph one.\n\n";
+
+        for i in 0..(MARKDOWN_CACHE_CAPACITY + 200) {
+            let doc = format!("{settled_prefix}Volatile streaming tail prefix {i}");
+            let lines = super::markdown_history_lines_for_direction_streaming(
+                &doc,
+                style,
+                Some(80),
+                TextDirection::Ltr,
+            );
+            assert!(!lines.is_empty());
+        }
+
+        let cache_len = MARKDOWN_CACHE.with(|c| c.borrow().len());
+        assert!(
+            cache_len <= 4,
+            "streaming tail prefixes must not pollute MARKDOWN_CACHE, got len={cache_len}"
+        );
+
+        let before = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        let _ = super::markdown_history_lines_for_direction(
+            settled_other,
+            style,
+            Some(80),
+            TextDirection::Ltr,
+        );
+        let after = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        assert_eq!(
+            before, after,
+            "settled entry must still be a zero-parse cache hit after heavy streaming"
         );
     }
 }

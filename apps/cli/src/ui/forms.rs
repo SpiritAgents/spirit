@@ -2,6 +2,69 @@ use super::*;
 use crate::{bidi, locale::TextDirection};
 use ratatui::layout::Alignment;
 use rust_i18n::t;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Zero-allocation equivalent of `bidi::wrap_graphemes_to_width(line, max_width).len()`.
+fn count_wrap_graphemes_to_width(line: &str, max_width: usize) -> usize {
+    let width = max_width.max(1);
+    if line.is_empty() {
+        return 1;
+    }
+    if line.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return line.len() / width + 1;
+    }
+    let mut rows = 1usize;
+    let mut col = 0usize;
+    for g in line.graphemes(true) {
+        let g_width = UnicodeWidthStr::width(g);
+        if g_width > width {
+            continue;
+        }
+        if g_width > 0 && col > 0 && col + g_width > width {
+            rows += 1;
+            col = 0;
+        }
+        if g_width > 0 {
+            col += g_width;
+        }
+    }
+    if col == width {
+        rows += 1;
+    }
+    rows
+}
+
+fn count_bottom_form_footer_lines(text: &str, max_width: usize) -> usize {
+    text.split('\n')
+        .map(|logical| count_wrap_graphemes_to_width(logical, max_width))
+        .sum::<usize>()
+        .max(1)
+}
+
+fn solve_effective_scroll_from_heights(
+    initial_scroll: usize,
+    selected: usize,
+    visible_height: usize,
+    heights: &[u16],
+) -> usize {
+    let Some(&selected_height) = heights.last() else {
+        return selected;
+    };
+    let mut used_height = usize::from(selected_height);
+    if used_height > visible_height {
+        return selected;
+    }
+    let mut best_scroll = selected;
+    for offset in (0..heights.len() - 1).rev() {
+        let needed = usize::from(heights[offset]) + 1;
+        if used_height + needed > visible_height {
+            break;
+        }
+        used_height += needed;
+        best_scroll = initial_scroll + offset;
+    }
+    best_scroll
+}
 
 pub(in crate::ui) struct BottomFormRenderResult {
     pub(in crate::ui) cursor: Option<(u16, u16)>,
@@ -29,8 +92,13 @@ pub(in crate::ui) fn bottom_form_text_visual_line_count(
     placeholder: &str,
     text_inner_w: usize,
 ) -> usize {
-    build_bottom_form_text_lines(value, placeholder, text_inner_w, false)
-        .len()
+    let text = if value.is_empty() { placeholder } else { value };
+    text.split('\n')
+        .map(|raw_logical| {
+            let logical = raw_logical.strip_suffix('\r').unwrap_or(raw_logical);
+            count_wrap_graphemes_to_width(logical, text_inner_w)
+        })
+        .sum::<usize>()
         .max(1)
 }
 
@@ -55,16 +123,12 @@ pub(in crate::ui) fn bottom_form_text_field_outer_height(
     let label_height = if label.trim().is_empty() {
         0
     } else {
-        build_bottom_form_footer_lines(label, field_width)
-            .len()
-            .max(1) as u16
+        count_bottom_form_footer_lines(label, field_width) as u16
     };
     let help_height = if help.trim().is_empty() {
         0
     } else {
-        build_bottom_form_footer_lines(help, field_width)
-            .len()
-            .max(1) as u16
+        count_bottom_form_footer_lines(help, field_width) as u16
     };
 
     label_height
@@ -94,9 +158,7 @@ pub(in crate::ui) fn bottom_form_field_outer_height(
 ) -> u16 {
     match &field.editor {
         BottomFormFieldEditorView::Section { text } => {
-            build_bottom_form_footer_lines(text, field_width)
-                .len()
-                .max(1) as u16
+            count_bottom_form_footer_lines(text, field_width) as u16
         }
         BottomFormFieldEditorView::Text {
             value,
@@ -119,7 +181,7 @@ pub(in crate::ui) fn bottom_form_field_outer_height(
             let help_lines = if field.help.trim().is_empty() {
                 0
             } else {
-                build_bottom_form_footer_lines(&field.help, text_inner_w).len()
+                count_bottom_form_footer_lines(&field.help, text_inner_w)
             };
             (1 + help_lines).max(1) as u16 + 2
         }
@@ -186,6 +248,7 @@ pub(in crate::ui) fn bottom_form_display_height(
     full_height.min(capped.max(3))
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn generic_bottom_form_selection_visible(
     form: &BottomFormView,
     scroll_offset: usize,
@@ -223,20 +286,23 @@ pub(in crate::ui) fn generic_bottom_form_effective_scroll(
     if form.selected_field < effective_scroll {
         effective_scroll = form.selected_field;
     }
-
-    while effective_scroll < form.selected_field
-        && !generic_bottom_form_selection_visible(
-            form,
-            effective_scroll,
-            field_width,
-            text_inner_w,
-            visible_height,
-        )
-    {
-        effective_scroll += 1;
+    if effective_scroll >= form.selected_field {
+        return effective_scroll;
+    }
+    if form.selected_field >= form.fields.len() {
+        return form.selected_field;
     }
 
-    effective_scroll
+    let heights: Vec<u16> = form.fields[effective_scroll..=form.selected_field]
+        .iter()
+        .map(|field| bottom_form_field_outer_height(field, field_width, text_inner_w))
+        .collect();
+    solve_effective_scroll_from_heights(
+        effective_scroll,
+        form.selected_field,
+        visible_height,
+        &heights,
+    )
 }
 
 /// Allocates a `Rect` for each visible field between `fields_limit_y` and the footer; when space is tight it **still draws** the visible part of the field
@@ -314,9 +380,7 @@ pub(in crate::ui) fn ask_questions_block_height(form: &BottomFormView, panel_wid
     let content_w = bottom_form_content_width(panel_width);
     let title_text = ask_questions_title_text(form);
     let meta_height = 1u16;
-    let title_height = build_bottom_form_footer_lines(&title_text, content_w)
-        .len()
-        .max(1) as u16;
+    let title_height = count_bottom_form_footer_lines(&title_text, content_w) as u16;
     let row_heights = (0..ask_questions_form::question_row_count(question))
         .map(|row| ask_questions_row_block_height(question, row, content_w))
         .sum::<u16>();
@@ -379,7 +443,7 @@ pub(in crate::ui) fn ask_questions_row_block_height(
         let summary_lines = option
             .summary
             .as_ref()
-            .map(|summary| build_bottom_form_footer_lines(summary, inner_width).len())
+            .map(|summary| count_bottom_form_footer_lines(summary, inner_width))
             .unwrap_or(0);
         return (1 + summary_lines).max(1) as u16 + 2;
     }
@@ -387,6 +451,7 @@ pub(in crate::ui) fn ask_questions_row_block_height(
     0
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn ask_questions_selection_visible(
     question: &AskQuestionsQuestionView,
     scroll_offset: usize,
@@ -431,12 +496,22 @@ pub(in crate::ui) fn ask_questions_effective_scroll(
     if question.selected_row < effective_scroll {
         effective_scroll = question.selected_row;
     }
-    while effective_scroll < question.selected_row
-        && !ask_questions_selection_visible(question, effective_scroll, field_width, visible_height)
-    {
-        effective_scroll += 1;
+    if effective_scroll >= question.selected_row {
+        return effective_scroll;
     }
-    effective_scroll
+    if question.selected_row >= row_count {
+        return question.selected_row;
+    }
+
+    let heights: Vec<u16> = (effective_scroll..=question.selected_row)
+        .map(|row| ask_questions_row_block_height(question, row, field_width))
+        .collect();
+    solve_effective_scroll_from_heights(
+        effective_scroll,
+        question.selected_row,
+        visible_height,
+        &heights,
+    )
 }
 
 pub(in crate::ui) fn ask_questions_visible_row_areas(
@@ -706,8 +781,7 @@ pub(in crate::ui) fn workspace_trust_block_height(form: &BottomFormView, panel_w
     for field in &form.fields {
         match &field.editor {
             BottomFormFieldEditorView::Section { text } => {
-                let section_lines =
-                    build_bottom_form_footer_lines(text, content_w).len().max(1) as u32;
+                let section_lines = count_bottom_form_footer_lines(text, content_w) as u32;
                 let label_lines = if field.label.trim().is_empty() { 0 } else { 1 };
                 body_lines = body_lines.saturating_add(section_lines + label_lines);
             }
@@ -1217,21 +1291,6 @@ pub(in crate::ui) fn build_bottom_form_text_lines_with_dir(
     lines
 }
 
-pub(in crate::ui) fn build_bottom_form_text_lines(
-    value: &str,
-    placeholder: &str,
-    max_width: usize,
-    is_selected: bool,
-) -> Vec<Line<'static>> {
-    build_bottom_form_text_lines_with_dir(
-        value,
-        placeholder,
-        max_width,
-        is_selected,
-        bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr),
-    )
-}
-
 pub(in crate::ui) fn build_bottom_form_footer_lines(
     text: &str,
     max_width: usize,
@@ -1253,7 +1312,7 @@ pub(in crate::ui) fn build_bottom_form_footer_lines(
 }
 
 pub(in crate::ui) fn bottom_form_footer_height(text: &str, max_width: usize) -> u16 {
-    build_bottom_form_footer_lines(text, max_width).len().max(1) as u16
+    count_bottom_form_footer_lines(text, max_width) as u16
 }
 
 #[cfg(test)]
@@ -2779,5 +2838,211 @@ mod tests {
             narrow_plain.contains("‹ ") && narrow_plain.contains("1:TabOne"),
             "narrow RTL AskQuestions tab bar should show ‹ overflow indicator for next tab: {narrow_plain:?}"
         );
+    }
+
+    #[test]
+    fn count_wrap_graphemes_matches_bidi_wrap_len() {
+        let samples = [
+            "",
+            "a",
+            "abcd",
+            "abcde",
+            "abcdefgh",
+            "中文测试内容",
+            "e\u{0301}x\u{0301}y",
+            "你A你B",
+            "line with spaces and punctuation!",
+        ];
+        for sample in samples {
+            for width in 1..=12 {
+                assert_eq!(
+                    count_wrap_graphemes_to_width(sample, width),
+                    bidi::wrap_graphemes_to_width(sample, width).len(),
+                    "mismatch for sample={sample:?} width={width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn linear_scroll_solvers_match_quadratic_selection_visible_oracle() {
+        fn generic_oracle(
+            form: &BottomFormView,
+            field_width: usize,
+            text_inner_w: usize,
+            visible_height: usize,
+        ) -> usize {
+            if form.fields.is_empty() || visible_height == 0 {
+                return 0;
+            }
+            let mut s = form.scroll_offset.min(form.fields.len().saturating_sub(1));
+            if form.selected_field < s {
+                s = form.selected_field;
+            }
+            while s < form.selected_field
+                && !generic_bottom_form_selection_visible(
+                    form,
+                    s,
+                    field_width,
+                    text_inner_w,
+                    visible_height,
+                )
+            {
+                s += 1;
+            }
+            s
+        }
+
+        fn ask_oracle(
+            form: &BottomFormView,
+            question: &AskQuestionsQuestionView,
+            field_width: usize,
+            visible_height: usize,
+        ) -> usize {
+            if visible_height == 0 {
+                return 0;
+            }
+            let row_count = ask_questions_form::question_row_count(question);
+            if row_count == 0 {
+                return 0;
+            }
+            let mut s = form.scroll_offset.min(row_count.saturating_sub(1));
+            if ask_questions_form::submit_selected(form) {
+                return s;
+            }
+            if question.selected_row < s {
+                s = question.selected_row;
+            }
+            while s < question.selected_row
+                && !ask_questions_selection_visible(question, s, field_width, visible_height)
+            {
+                s += 1;
+            }
+            s
+        }
+
+        let fields: Vec<BottomFormFieldView> = (0..18)
+            .map(|i| match i % 4 {
+                0 => BottomFormFieldView {
+                    label: format!("Text field {i}"),
+                    help: if i % 8 == 0 {
+                        format!("Help line for {i} that wraps cleanly")
+                    } else {
+                        String::new()
+                    },
+                    editor: BottomFormFieldEditorView::Text {
+                        value: format!("line1_{i}\nline2_{i}"),
+                        placeholder: "placeholder".to_string(),
+                        cursor: 0,
+                        disabled: false,
+                        secret: i == 12,
+                    },
+                },
+                1 => BottomFormFieldView {
+                    label: format!("Section {i}"),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Section {
+                        text: format!("Section description {i} with enough text to wrap"),
+                    },
+                },
+                2 => BottomFormFieldView {
+                    label: format!("Choice {i}"),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Choice {
+                        options: vec!["A".to_string(), "B".to_string()],
+                        selected: 0,
+                    },
+                },
+                _ => BottomFormFieldView {
+                    label: format!("Check {i}"),
+                    help: format!("Checkbox help {i}"),
+                    editor: BottomFormFieldEditorView::Checkbox {
+                        id: format!("chk-{i}"),
+                        checked: false,
+                        disabled: false,
+                        path: None,
+                    },
+                },
+            })
+            .collect();
+
+        for scroll_offset in [0, 3, 10, 17, 25] {
+            for selected_field in [0, 2, 7, 17, 20] {
+                for visible_height in [0, 2, 5, 10, 25, 100] {
+                    let form = BottomFormView {
+                        kind: BottomFormKind::McpAdd,
+                        title: "Form".to_string(),
+                        fields: fields.clone(),
+                        selected_field,
+                        scroll_offset,
+                        footer_hint: String::new(),
+                        error_message: None,
+                    };
+                    assert_eq!(
+                        generic_bottom_form_effective_scroll(&form, 24, 22, visible_height),
+                        generic_oracle(&form, 24, 22, visible_height),
+                        "generic mismatch scroll={scroll_offset} sel={selected_field} h={visible_height}"
+                    );
+                }
+            }
+        }
+
+        let base_question = AskQuestionsQuestionView {
+            id: "q1".to_string(),
+            allow_multiple: false,
+            options: (0..15)
+                .map(|i| AskQuestionsOptionView {
+                    id: format!("o-{i}"),
+                    label: format!("Opt {i}"),
+                    summary: (i % 2 == 0).then(|| format!("Summary {i} that wraps over two rows")),
+                    selected: false,
+                })
+                .collect(),
+            selected_row: 0,
+            custom_input: crate::view::AskQuestionsInputFieldView {
+                label: "Custom".to_string(),
+                placeholder: "Type".to_string(),
+                value: "line 1\nline 2".to_string(),
+                cursor: 0,
+            },
+        };
+        for scroll_offset in [0, 4, 15, 20] {
+            for selected_row in [0, 5, 14, 15, 18] {
+                for visible_height in [0, 2, 6, 12, 50] {
+                    let mut q = base_question.clone();
+                    q.selected_row = selected_row;
+                    let form = BottomFormView {
+                        kind: BottomFormKind::AskQuestions {
+                            request_id: None,
+                            tool_call_id: "tc-1".to_string(),
+                            tool_name: "ask_questions".to_string(),
+                            request: crate::ask_questions::AskQuestionsRequest {
+                                title: None,
+                                questions: vec![],
+                            },
+                            submit_selected: false,
+                            validation_message: None,
+                        },
+                        title: "Ask".to_string(),
+                        fields: vec![BottomFormFieldView {
+                            label: "Q".to_string(),
+                            help: String::new(),
+                            editor: BottomFormFieldEditorView::AskQuestion {
+                                question: q.clone(),
+                            },
+                        }],
+                        selected_field: 0,
+                        scroll_offset,
+                        footer_hint: String::new(),
+                        error_message: None,
+                    };
+                    assert_eq!(
+                        ask_questions_effective_scroll(&form, &q, 24, visible_height),
+                        ask_oracle(&form, &q, 24, visible_height),
+                        "ask mismatch scroll={scroll_offset} sel={selected_row} h={visible_height}"
+                    );
+                }
+            }
+        }
     }
 }
