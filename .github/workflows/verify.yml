@@ -6,6 +6,10 @@ on:
     branches:
       - "**"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
@@ -49,17 +53,11 @@ jobs:
       - name: Build TypeScript packages, Desktop, and site
         run: pnpm turbo run build --summarize
 
-      - name: Run boundary checks and non-Vitest package tests
-        run: pnpm run test:checks
-
       - name: Typecheck TypeScript packages (includes test files)
         run: pnpm turbo run typecheck --summarize
 
-      - name: Lint TypeScript (Oxlint)
-        run: pnpm exec oxlint --deny-warnings packages extensions apps/desktop apps/site apps/web
-
-      - name: Check TypeScript formatting (Oxfmt)
-        run: pnpm exec oxfmt --check packages extensions apps/desktop apps/site apps/web
+      - name: Run boundary checks, lint, and format in parallel
+        run: node scripts/ci/run-parallel-checks.mjs
 
       - name: Prune Turbo cache
         if: steps.turbo-cache.outputs.cache-hit != 'true'
@@ -138,8 +136,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-turbo-v1-
 
-      - name: Build workspace packages and Desktop
-        run: pnpm turbo run build --filter=!@spiritagent/site
+      - name: Build Web and workspace dependencies
+        run: pnpm turbo run build --filter=@spiritagent/web...
 
       - name: Test Web renderer and host (Vitest)
         run: pnpm exec vitest run --project=@spiritagent/web
@@ -180,8 +178,8 @@ jobs:
             ${{ runner.os }}-cargo-clippy-
             ${{ runner.os }}-cargo-
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install CLI codegen dependencies
+        run: pnpm --filter @spiritagent/product --filter @spiritagent/i18n install --frozen-lockfile --ignore-scripts
 
       - name: Clippy CLI (deny warnings)
         run: cargo clippy --all-targets -p spirit -- -D warnings
