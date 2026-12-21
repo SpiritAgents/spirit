@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { LoadingLogo } from "@/components/loading-logo";
+import { SpiritLogo } from "@spiritagent/brand";
 import { OnboardingAppearanceControls } from "@/components/onboarding/onboarding-appearance-step";
 import { OnboardingAttributionControls } from "@/components/onboarding/onboarding-attribution-step";
 import { OnboardingConnectControls } from "@/components/onboarding/onboarding-connect-step";
@@ -44,8 +44,6 @@ import type {
 /** Matches the duration of `spirit-oobe-step-exit-*` in styles.css */
 const STEP_EXIT_MS = 200;
 const WIZARD_EXIT_MS = 360;
-const WELCOME_TITLE_DELAY_MS = 500;
-const WELCOME_CONTINUE_DELAY_MS = 1000;
 
 type WizardPhase = "running" | "leaving" | "gone";
 type OnboardingStep = 1 | 2 | 3 | 4;
@@ -83,7 +81,7 @@ type OnboardingWizardProps = {
   onPhaseChange?: (phase: ShellOverlayPhase) => void;
 };
 
-/** Content-block marker for entry stagger: the larger the index, the later it appears (40ms increments). */
+/** The block index sets the reveal order for welcome and step transitions. */
 function oobeBlockProps(index: number): {
   "data-oobe-block": true;
   style: CSSProperties;
@@ -125,7 +123,7 @@ export function OnboardingWizard({
    * entering node's class and restarting the CSS animation from the beginning.
    */
   const [direction, setDirection] = useState<StepDirection>("forward");
-  /** The first entry into Step 1 plays no entry animation; enabled only after the user manually continues/goes back. */
+  /** The initial welcome fades in. Directional transitions start with the first navigation. */
   const [hasManualNavigation, setHasManualNavigation] = useState(false);
   const [leavingStep, setLeavingStep] = useState<LeavingStepState | null>(null);
   /** Snapshot of the Step 3 list bottom-edge fade, used to freeze the mask on exit remount. */
@@ -365,10 +363,11 @@ export function OnboardingWizard({
           data-oobe-step={step}
           className={cn(
             "absolute inset-0",
-            hasManualNavigation &&
-              (direction === "forward"
+            !hasManualNavigation
+              ? "spirit-oobe-welcome-enter"
+              : direction === "forward"
                 ? "spirit-oobe-step-enter-forward"
-                : "spirit-oobe-step-enter-backward"),
+                : "spirit-oobe-step-enter-backward",
           )}
         >
           {renderStep(step)}
@@ -458,48 +457,23 @@ function OnboardingWelcomeStep({
   onContinue: () => void;
 }) {
   const { t } = useTranslation();
-  const [titleVisible, setTitleVisible] = useState(false);
-  const [continueVisible, setContinueVisible] = useState(false);
-
-  // Fixed timing counted from entering Step 1, independent of snapshot readiness (first entry and
-  // returning from Step 2 feel the same)
-  useEffect(() => {
-    const titleTimeout = window.setTimeout(() => setTitleVisible(true), WELCOME_TITLE_DELAY_MS);
-
-    const continueId = window.setTimeout(() => {
-      setContinueVisible(true);
-    }, WELCOME_CONTINUE_DELAY_MS);
-
-    return () => {
-      window.clearTimeout(titleTimeout);
-      window.clearTimeout(continueId);
-    };
-  }, []);
 
   return (
-    <div {...oobeBlockProps(0)} className="flex h-full flex-col items-center justify-center">
-      <LoadingLogo variant="onboarding" />
+    <div className="flex h-full flex-col items-center justify-center">
+      <SpiritLogo {...oobeBlockProps(0)} width={112} className="block shrink-0" />
       <h1
+        {...oobeBlockProps(1)}
         id={headingId}
         tabIndex={-1}
-        className={cn(
-          "mt-5 text-3xl font-normal tracking-tight text-foreground outline-none",
-          "transition-opacity duration-200 ease-out",
-          titleVisible ? "opacity-100" : "pointer-events-none opacity-0",
-        )}
+        className="mt-5 text-3xl font-normal tracking-tight text-foreground outline-none"
       >
         {t("onboarding.welcomeTitle")}
       </h1>
       <Button
+        {...oobeBlockProps(2)}
         type="button"
         onClick={onContinue}
-        className={cn(
-          "mt-8 min-w-36",
-          "transition-opacity duration-200 ease-out",
-          continueVisible ? "opacity-100" : "pointer-events-none opacity-0",
-        )}
-        aria-hidden={!continueVisible}
-        tabIndex={continueVisible ? undefined : -1}
+        className="mt-8 min-w-36 focus-visible:opacity-100!"
       >
         {t("onboarding.continue")}
       </Button>

@@ -911,11 +911,11 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
 
   @keyframes spirit-logo-sweep {
     from {
-      transform: translateX(-58%);
+      transform: translateX(-73%);
     }
     72%,
     to {
-      transform: translateX(64%);
+      transform: translateX(79%);
     }
   }
 
@@ -928,17 +928,13 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     inset: 0;
     background: linear-gradient(
       110deg,
-      transparent 34%,
-      rgb(255 255 255 / 34%) 43%,
-      white 50%,
-      rgb(255 255 255 / 34%) 57%,
-      transparent 66%
+      transparent 24%,
+      rgb(255 255 255 / 40%) 38%,
+      white 48% 52%,
+      rgb(255 255 255 / 40%) 62%,
+      transparent 76%
     );
-    animation: spirit-logo-sweep 1.8s cubic-bezier(0.28, 0, 0.58, 1) both;
-  }
-
-  .spirit-logo-sweep[data-repeat="true"] {
-    animation-iteration-count: infinite;
+    animation: spirit-logo-sweep 1.8s cubic-bezier(0.28, 0, 0.58, 1) infinite;
   }
 
   @keyframes spirit-thinking-text-shimmer-pos {
@@ -1101,6 +1097,11 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     to {
       opacity: 1;
     }
+  }
+
+  html:not(.spirit-reduce-motion) .spirit-oobe-welcome-enter [data-oobe-block] {
+    animation: spirit-oobe-step-fade-in 210ms ease-out backwards;
+    animation-delay: calc(var(--spirit-oobe-block) * 120ms);
   }
 
   .spirit-oobe-step-exit-forward {
