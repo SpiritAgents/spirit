@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 
@@ -99,19 +107,32 @@ export function WorkspaceGitTab({
   const [mergeButtonFlashMerged, setMergeButtonFlashMerged] = useState(false);
   const mergeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const changesPaneWrapperRef = useRef<HTMLDivElement>(null);
   const changesHistorySplitterRef = useRef<HTMLDivElement>(null);
   const historyHeaderRef = useRef<HTMLDivElement>(null);
   const latestChangesPaneHeightPxRef = useRef<number | null>(null);
   const [changesPaneHeightPx, setChangesPaneHeightPx] = useState<number | null>(null);
   const splitDragCursor = useDragResizeCursor();
+  const splitDragRafRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     latestChangesPaneHeightPxRef.current = changesPaneHeightPx;
+    const container = splitContainerRef.current;
+    if (!container) {
+      return;
+    }
+    if (changesPaneHeightPx !== null) {
+      container.style.setProperty("--git-changes-pane-height", `${changesPaneHeightPx}px`);
+    } else {
+      container.style.removeProperty("--git-changes-pane-height");
+    }
   }, [changesPaneHeightPx]);
   const [splitContainerHeightPx, setSplitContainerHeightPx] = useState(0);
   const workingTreeRequestIdRef = useRef(0);
   const historyRequestIdRef = useRef(0);
   const [isResizingSplit, setIsResizingSplit] = useState(false);
-  const splitDragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const splitDragRef = useRef<{ startY: number; startHeight: number; pointerId: number } | null>(
+    null,
+  );
   const hasInitializedSplitFromStorageRef = useRef(false);
   const historyLoadMoreInFlightRef = useRef(false);
 
@@ -164,7 +185,7 @@ export function WorkspaceGitTab({
       enabled: true,
       edge: "bottom",
       dividerAttr: GIT_CHANGES_HISTORY_SPLIT_SHELL_DIVIDER_ATTR,
-      watchRefs: [splitContainerRef],
+      watchRefs: [splitContainerRef, changesPaneWrapperRef],
     },
     [changesPaneHeightPx],
   );
@@ -175,22 +196,47 @@ export function WorkspaceGitTab({
       enabled: true,
       edge: "bottom",
       dividerAttr: GIT_HISTORY_HEADER_SHELL_DIVIDER_ATTR,
-      watchRefs: [splitContainerRef, changesHistorySplitterRef],
+      watchRefs: [splitContainerRef, changesPaneWrapperRef, changesHistorySplitterRef],
     },
     [changesPaneHeightPx],
   );
 
+  const applySplitPreviewHeight = useCallback((heightPx: number) => {
+    splitContainerRef.current?.style.setProperty("--git-changes-pane-height", `${heightPx}px`);
+    changesHistorySplitterRef.current?.setAttribute("aria-valuenow", String(Math.round(heightPx)));
+  }, []);
+
+  const cancelPendingSplitDragRaf = useCallback(() => {
+    if (splitDragRafRef.current !== null) {
+      window.cancelAnimationFrame(splitDragRafRef.current);
+      splitDragRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingSplitDragRaf();
+      if (splitDragRef.current !== null) {
+        splitDragRef.current = null;
+        splitDragCursor.end();
+      }
+    };
+  }, [cancelPendingSplitDragRaf, splitDragCursor]);
+
   const onSplitResizePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
-      setIsResizingSplit(true);
+      cancelPendingSplitDragRaf();
       const containerHeight = splitContainerRef.current?.clientHeight ?? 0;
       const startHeight =
         changesPaneHeightPx ??
         clampChangesPaneHeight(
           containerHeight * readGitChangesPaneRatio(containerHeight || undefined),
         );
-      splitDragRef.current = { startY: event.clientY, startHeight };
+      latestChangesPaneHeightPxRef.current = startHeight;
+      splitDragRef.current = { startY: event.clientY, startHeight, pointerId: event.pointerId };
+      applySplitPreviewHeight(startHeight);
+      setIsResizingSplit(true);
       splitDragCursor.start(
         resizeCursor(
           startHeight,
@@ -201,13 +247,19 @@ export function WorkspaceGitTab({
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [changesPaneHeightPx, clampChangesPaneHeight, splitDragCursor],
+    [
+      applySplitPreviewHeight,
+      cancelPendingSplitDragRaf,
+      changesPaneHeightPx,
+      clampChangesPaneHeight,
+      splitDragCursor,
+    ],
   );
 
   const onSplitResizePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const drag = splitDragRef.current;
-      if (!drag) {
+      if (!drag || event.pointerId !== drag.pointerId) {
         return;
       }
       const delta = event.clientY - drag.startY;
@@ -219,30 +271,53 @@ export function WorkspaceGitTab({
         GIT_SPLITTER_PX;
       splitDragCursor.update(resizeCursor(next, GIT_CHANGES_MIN_PX, max, "down"));
       latestChangesPaneHeightPxRef.current = next;
-      setChangesPaneHeightPx(next);
+      if (splitDragRafRef.current === null) {
+        splitDragRafRef.current = window.requestAnimationFrame(() => {
+          splitDragRafRef.current = null;
+          const pending = latestChangesPaneHeightPxRef.current;
+          if (pending !== null) {
+            applySplitPreviewHeight(pending);
+          }
+        });
+      }
     },
-    [clampChangesPaneHeight, splitDragCursor],
+    [applySplitPreviewHeight, clampChangesPaneHeight, splitDragCursor],
   );
 
   const endSplitResize = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = splitDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) {
+        return;
+      }
+      cancelPendingSplitDragRaf();
+      splitDragRef.current = null;
       splitDragCursor.end();
       setIsResizingSplit(false);
-      if (splitDragRef.current) {
+
+      if (event.type === "pointercancel" || event.type === "lostpointercapture") {
+        latestChangesPaneHeightPxRef.current = drag.startHeight;
+        applySplitPreviewHeight(drag.startHeight);
+      } else {
         const container = splitContainerRef.current;
         const height = latestChangesPaneHeightPxRef.current;
-        if (container && container.clientHeight > 0 && height !== null) {
-          writeGitChangesPaneRatio(height / container.clientHeight, container.clientHeight);
+        if (height !== null) {
+          applySplitPreviewHeight(height);
+          setChangesPaneHeightPx(height);
+          if (container && container.clientHeight > 0) {
+            writeGitChangesPaneRatio(height / container.clientHeight, container.clientHeight);
+          }
         }
       }
-      splitDragRef.current = null;
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      } catch {
-        // already released
+      if (event.type !== "lostpointercapture") {
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        } catch {
+          // already released
+        }
       }
     },
-    [splitDragCursor],
+    [applySplitPreviewHeight, cancelPendingSplitDragRaf, splitDragCursor],
   );
 
   const maxChangesPaneHeightPx = Math.max(
@@ -556,6 +631,16 @@ export function WorkspaceGitTab({
     Boolean(gitSnapshot?.worktreeBranch) &&
     Boolean(gitSnapshot?.primaryRepoRoot);
 
+  const changesPaneStyle = useMemo<CSSProperties>(
+    () =>
+      changesPaneHeightPx !== null || isResizingSplit
+        ? {
+            height: `var(--git-changes-pane-height, ${changesPaneHeightPx ?? GIT_CHANGES_MIN_PX}px)`,
+          }
+        : { maxHeight: "45%" },
+    [changesPaneHeightPx, isResizingSplit],
+  );
+
   return (
     <div
       ref={splitContainerRef}
@@ -565,24 +650,27 @@ export function WorkspaceGitTab({
         className,
       )}
     >
-      <GitChangesSection
-        className="shrink-0 overflow-hidden"
-        style={
-          changesPaneHeightPx !== null ? { height: changesPaneHeightPx } : { maxHeight: "45%" }
-        }
-        gitSnapshot={gitSnapshot}
-        workingTree={workingTree}
-        loading={loadingTree}
-        error={treeError}
-        hasChanges={hasChanges}
-        needsPush={needsPush}
-        canMerge={canMerge}
-        gitBusy={gitChipBusy}
-        mergeFlashMerged={mergeButtonFlashMerged}
-        pushDisabledTitle={pushDisabledTitle}
-        onGitChip={handleGitChip}
-        onOpenChangedFile={onOpenChangedFile}
-      />
+      <div
+        ref={changesPaneWrapperRef}
+        className="flex shrink-0 flex-col overflow-hidden"
+        style={changesPaneStyle}
+      >
+        <GitChangesSection
+          className="min-h-0 flex-1 overflow-hidden"
+          gitSnapshot={gitSnapshot}
+          workingTree={workingTree}
+          loading={loadingTree}
+          error={treeError}
+          hasChanges={hasChanges}
+          needsPush={needsPush}
+          canMerge={canMerge}
+          gitBusy={gitChipBusy}
+          mergeFlashMerged={mergeButtonFlashMerged}
+          pushDisabledTitle={pushDisabledTitle}
+          onGitChip={handleGitChip}
+          onOpenChangedFile={onOpenChangedFile}
+        />
+      </div>
       <div
         ref={changesHistorySplitterRef}
         role="separator"
@@ -608,6 +696,7 @@ export function WorkspaceGitTab({
         onPointerMove={onSplitResizePointerMove}
         onPointerUp={endSplitResize}
         onPointerCancel={endSplitResize}
+        onLostPointerCapture={endSplitResize}
         onKeyDown={onSplitResizeKeyDown}
         onDoubleClick={onSplitResizeDoubleClick}
       >
