@@ -104,4 +104,128 @@ describe("decorateProviderBuiltinToolStream", () => {
     }
     expect(out).toEqual(input);
   });
+
+  it("keeps live detail exact across stabilized prefixes, trailing ellipses, fallback paths, and clipped strings", async () => {
+    const input: ProviderStreamEvent[] = [
+      // Short partial ending with a literal Unicode ellipsis must keep updating.
+      {
+        type: "provider-tool",
+        id: "call-ellipsis",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"wait…',
+      },
+      {
+        type: "provider-tool",
+        id: "call-ellipsis",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"wait… done"}',
+      },
+      // Closed primary key followed by large extra fields stabilizes and stays exact.
+      {
+        type: "provider-tool",
+        id: "call-stable",
+        name: "web_search_20250305",
+        phase: "start",
+        argumentsJson: '{"query":"spirit docs","filters":["a',
+      },
+      {
+        type: "provider-tool",
+        id: "call-stable",
+        name: "web_search_20250305",
+        phase: "start",
+        argumentsJson: '{"query":"spirit docs","filters":["a","b","c"',
+      },
+      {
+        type: "provider-tool",
+        id: "call-stable",
+        name: "web_search_20250305",
+        phase: "done",
+        output: { ok: true },
+      },
+      // Empty primary key falls back to secondary path without locking prematurely.
+      {
+        type: "provider-tool",
+        id: "call-fallback",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"","queries":["first',
+      },
+      {
+        type: "provider-tool",
+        id: "call-fallback",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"","queries":["first query"]}',
+      },
+      // Empty primary key followed by nested duplicate key must not lock fallback queries.0.
+      {
+        type: "provider-tool",
+        id: "call-nested-dup",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"","meta":{"query":"x"},"queries":["first',
+      },
+      {
+        type: "provider-tool",
+        id: "call-nested-dup",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"","meta":{"query":"x"},"queries":["first second',
+      },
+      // Form-feed whitespace primary key must not lock fallback queries.0.
+      {
+        type: "provider-tool",
+        id: "call-ff",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"\\u000c","queries":["alpha',
+      },
+      {
+        type: "provider-tool",
+        id: "call-ff",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"\\u000c","queries":["alpha beta',
+      },
+      // Complete JSON with trailing NBSP must run full JSON.parse instead of hitting stablePrefix.
+      {
+        type: "provider-tool",
+        id: "call-nbsp",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"first",',
+      },
+      {
+        type: "provider-tool",
+        id: "call-nbsp",
+        name: "web_search",
+        phase: "start",
+        argumentsJson: '{"query":"first","query":"second"}\u00a0',
+      },
+    ];
+
+    const out: ProviderStreamEvent[] = [];
+    for await (const event of decorateProviderBuiltinToolStream(fromEvents(input), builtinTools)) {
+      out.push(event);
+    }
+
+    const details = out.map((ev) => (ev.type === "provider-tool" ? ev.detail : undefined));
+    expect(details).toEqual([
+      "wait…",
+      "wait… done",
+      "spirit docs",
+      "spirit docs",
+      "spirit docs",
+      "first",
+      "first query",
+      "first",
+      "first second",
+      "alpha",
+      "alpha beta",
+      "first",
+      "second",
+    ]);
+  });
 });
