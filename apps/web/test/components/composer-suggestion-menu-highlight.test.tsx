@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent } from "@spiritagent/ui/dropdown-menu
 import { SkillSlashMenu } from "@/components/skill-slash-menu";
 import { WorkspaceFileReferenceMenu } from "@/components/workspace-file-reference-menu";
 import i18n from "@/lib/i18n";
-import type { AtReferenceMenuItem } from "@/lib/composer-at-reference-demo";
+import type { AtReferenceMenuItem } from "@spiritagent/ui/composer";
 import type { SkillSlashSuggestion } from "@spiritagent/ui/composer";
 
 beforeEach(async () => {

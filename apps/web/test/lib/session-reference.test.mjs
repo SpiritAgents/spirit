@@ -14,7 +14,7 @@ import {
   sessionReferenceContextText,
 } from "@spiritagent/ui/composer";
 
-import { sessionCandidatesFromListItems } from "../../src/lib/composer-at-reference-demo.ts";
+import { sessionCandidatesFromListItems } from "../../src/lib/composer-session-candidates.ts";
 
 const sessionId = "00000000-0000-4000-8000-000000000010";
 

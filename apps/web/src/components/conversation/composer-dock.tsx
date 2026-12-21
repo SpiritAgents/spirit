@@ -88,8 +88,8 @@ export type ComposerDockProps = {
   onSkipQuestions?: () => void;
   fileReferenceSelectedIndex: number;
   onFileReferenceSelectedIndexChange: (index: number) => void;
-  fileReferenceMenuView: import("@/lib/composer-at-reference-demo").AtReferenceMenuView;
-  atReferenceMenuItems: import("@/lib/composer-at-reference-demo").AtReferenceMenuItem[];
+  fileReferenceMenuView: import("@spiritagent/ui/composer").AtReferenceMenuView;
+  atReferenceMenuItems: import("@spiritagent/ui/composer").AtReferenceMenuItem[];
   onApplyFileReferenceSuggestion: (path: string) => void;
   onApplySessionReferenceSuggestion: (session: {
     path: string;

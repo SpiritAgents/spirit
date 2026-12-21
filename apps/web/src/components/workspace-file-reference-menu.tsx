@@ -9,7 +9,7 @@ import { useComposerSuggestionMenuHighlight } from "@/hooks/useComposerSuggestio
 import { useComposerSuggestionMenuKeyboardScroll } from "@/hooks/useComposerSuggestionMenuKeyboardScroll";
 import { WorkspaceFilePickerRow } from "@/components/workspace-file-picker-row";
 import { DESKTOP_OVERLAY_LIST_ITEM_PRIMARY } from "@/lib/desktop-chrome";
-import type { AtReferenceMenuItem } from "@/lib/composer-at-reference-demo";
+import type { AtReferenceMenuItem } from "@spiritagent/ui/composer";
 import { cn } from "@spiritagent/ui/cn";
 
 type WorkspaceFileReferenceMenuProps = {

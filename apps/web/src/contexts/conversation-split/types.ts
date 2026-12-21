@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
-import type { AtReferenceSessionCandidate } from "@/lib/composer-at-reference-demo";
+import type { AtReferenceSessionCandidate } from "@/lib/composer-session-candidates";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
 import type {

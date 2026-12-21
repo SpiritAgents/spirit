@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { useDarwinConversationSplitChrome } from "@/hooks/useDarwinConversationSplitChrome";
-import { sessionCandidateFromListItem } from "@/lib/composer-at-reference-demo";
+import { sessionCandidateFromListItem } from "@/lib/composer-session-candidates";
 import {
   collectPaneSessionIds,
   collectSplitLayoutLeaves,

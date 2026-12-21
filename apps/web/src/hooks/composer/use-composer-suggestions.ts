@@ -16,7 +16,11 @@ import {
 } from "@spiritagent/api/workspace-file-reference-query";
 import {
   buildSkillSlashSuggestions,
+  atReferenceNeedle,
+  buildAtReferenceMenuItems,
   currentWorkspaceFileReferenceQueryFromSegments,
+  type AtReferenceMenuItem,
+  type AtReferenceMenuView,
   COMPACT_SLASH_ALIAS,
   currentSkillSlashQueryAtCursor,
   emptySegments,
@@ -41,13 +45,7 @@ import {
   isTaskOptionAction,
   type ActionPaletteItem,
 } from "@/lib/action-palette";
-import {
-  atReferenceNeedle,
-  buildAtReferenceMenuItems,
-  sessionCandidatesFromListItems,
-  type AtReferenceMenuItem,
-  type AtReferenceMenuView,
-} from "@/lib/composer-at-reference-demo";
+import { sessionCandidatesFromListItems } from "@/lib/composer-session-candidates";
 import { canBeginSideChat, canForkSession } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 import type {
