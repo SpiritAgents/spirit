@@ -26,6 +26,10 @@ export function worktreeBootstrapToolCallId(sessionId: string): string {
   return `worktree-bootstrap:${sessionId}`;
 }
 
+export function currentWorktreeBootstrapLocale(): string {
+  return i18n.language ?? "";
+}
+
 export function buildWorktreeBootstrapToolSnapshot(
   phase: WorktreeBootstrapPhase,
 ): ToolBlockSnapshot {
@@ -56,15 +60,28 @@ export function isWorktreeSubagentSession(summary: {
   return summary.status === "bootstrapping" || Boolean(summary.worktreePath?.trim());
 }
 
+/** @returns Whether the timeline was mutated (false when an identical card is already present). */
 export function upsertWorktreeBootstrapCardInTimeline(
   timeline: DesktopMessageTimeline,
   sessionId: string,
   phase: WorktreeBootstrapPhase,
-): void {
+): boolean {
   const toolCallId = worktreeBootstrapToolCallId(sessionId);
   const snapshot = buildWorktreeBootstrapToolSnapshot(phase);
+  const existing = timeline.findToolSnapshot(toolCallId);
+  if (
+    existing &&
+    existing.toolName === snapshot.toolName &&
+    existing.phase === snapshot.phase &&
+    existing.headline === snapshot.headline &&
+    existing.headlineDetail === snapshot.headlineDetail &&
+    existing.detailLines.length === 0
+  ) {
+    return false;
+  }
   snapshot.toolCallId = toolCallId;
   timeline.upsertToolMessage(toolCallId, snapshot);
+  return true;
 }
 
 export function resolveWorktreeBootstrapCardPhaseFromSubagentStatus(
