@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ActionPickerRow } from "@/components/action-picker-row";
@@ -44,6 +44,8 @@ type ActionPickerDialogProps = {
   shouldIncludeItem?(item: ActionPaletteItem): boolean;
 };
 
+const EMPTY_TASK_ITEMS: readonly ActionPaletteTaskItem[] = [];
+
 function actionPaletteItemValue(item: ActionPaletteItem): string {
   return item.id;
 }
@@ -52,178 +54,180 @@ function subscribeLocalePreference(onStoreChange: () => void): () => void {
   return subscribeLanguagePreference(() => onStoreChange());
 }
 
-export function ActionPickerDialog({
-  open,
-  onOpenChange,
-  onSelect,
-  onSavePatch,
-  taskItems = [],
-  onRunTask,
-  isItemDisabled,
-  shouldIncludeItem,
-}: ActionPickerDialogProps) {
-  const { t } = useTranslation();
-  const { appearance, setAppearance } = useAppearance();
-  const [query, setQuery] = useState("");
-  const [view, setView] = useState<ActionPaletteView>("root");
-  const [commandValue, setCommandValue] = useState("");
-  const localePreference = useSyncExternalStore(
-    subscribeLocalePreference,
-    getStoredLanguagePreference,
-  );
-  const commandListWheelHoverRef = useCommandListWheelHover();
-  const [previousOpen, setPreviousOpen] = useState(open);
-  if (previousOpen !== open) {
-    setPreviousOpen(open);
-    if (open) {
-      setQuery("");
-      setView("root");
-      setCommandValue("");
-    }
-  }
+type ActionPickerContentProps = ActionPickerDialogProps & {
+  subviewBackRef: { current: (() => boolean) | null };
+};
 
-  const items = useMemo(
-    () =>
-      buildActionPaletteItemsWithTasks(query, t, view, taskItems).filter(
-        (item) => shouldIncludeItem?.(item) ?? true,
-      ),
-    [query, shouldIncludeItem, t, taskItems, view],
-  );
+/**
+ * Freeze rendered items while `open` transitions `true -> false` so Radix's exit animation
+ * plays cleanly without recomputing palette items or flashing empty; Radix unmounts the
+ * content once the exit transition ends, and a new `openCycle` key resets state on reopen.
+ */
+const ActionPickerContent = memo(
+  function ActionPickerContent({
+    open,
+    onOpenChange,
+    onSelect,
+    onSavePatch,
+    taskItems = EMPTY_TASK_ITEMS,
+    onRunTask,
+    isItemDisabled,
+    shouldIncludeItem,
+    subviewBackRef,
+  }: ActionPickerContentProps) {
+    const { t } = useTranslation();
+    const { appearance, setAppearance } = useAppearance();
+    const [query, setQuery] = useState("");
+    const [view, setView] = useState<ActionPaletteView>("root");
+    const [commandValue, setCommandValue] = useState("");
+    const localePreference = useSyncExternalStore(
+      subscribeLocalePreference,
+      getStoredLanguagePreference,
+    );
+    const commandListWheelHoverRef = useCommandListWheelHover();
 
-  const groupedRootItems = useMemo(
-    () => (view === "root" ? groupActionPaletteRootItems(items) : []),
-    [items, view],
-  );
-
-  // cmdk keeps a stale value after view switches (old item id no longer in list),
-  // and skips its internal select-first path while value is truthy. Re-bind to first item.
-  if (open && previousOpen === open) {
-    const visibleIds = new Set(items.map((item) => actionPaletteItemValue(item)));
-    const first = items[0];
-    const nextCommandValue = visibleIds.has(commandValue)
-      ? commandValue
-      : first
-        ? actionPaletteItemValue(first)
-        : "";
-    if (nextCommandValue !== commandValue) {
-      setCommandValue(nextCommandValue);
-    }
-  }
-
-  const goBackToRoot = () => {
-    setView("root");
-    setQuery("");
-  };
-
-  const closeAndSelect = (item: ActionPaletteItem) => {
-    if (isItemDisabled?.(item)) {
-      return;
-    }
-    onOpenChange(false);
-    onSelect(item);
-  };
-
-  const handleSelect = (item: ActionPaletteItem) => {
-    if (isItemDisabled?.(item)) {
-      return;
-    }
-    if (item.kind === "appearance-menu") {
-      setView("appearance");
-      setQuery("");
-      return;
-    }
-    if (item.kind === "locale-menu") {
-      setView("locale");
-      setQuery("");
-      return;
-    }
-    if (item.kind === "task-menu") {
-      setView("tasks");
-      setQuery("");
-      return;
-    }
-    if (item.kind === "task-option") {
-      onOpenChange(false);
-      onRunTask?.(item.taskKey);
-      return;
-    }
-    if (isAppearanceOptionAction(item)) {
-      setAppearance(item.value);
-      return;
-    }
-    if (isLocaleOptionAction(item)) {
-      const nextPreference = item.value;
-      void changeLanguage(nextPreference).then((committed) => {
-        if (committed) {
-          void onSavePatch({ uiLocale: nextPreference });
+    useLayoutEffect(() => {
+      subviewBackRef.current = () => {
+        if (view === "root") {
+          return false;
         }
-      });
-      return;
+        setView("root");
+        setQuery("");
+        return true;
+      };
+      return () => {
+        subviewBackRef.current = null;
+      };
+    }, [subviewBackRef, view]);
+
+    const items = useMemo(
+      () =>
+        buildActionPaletteItemsWithTasks(query, t, view, taskItems).filter(
+          (item) => shouldIncludeItem?.(item) ?? true,
+        ),
+      [query, shouldIncludeItem, t, taskItems, view],
+    );
+
+    const groupedRootItems = useMemo(
+      () => (view === "root" ? groupActionPaletteRootItems(items) : []),
+      [items, view],
+    );
+
+    // cmdk keeps a stale value after view switches (old item id no longer in list),
+    // and skips its internal select-first path while value is truthy. Re-bind to first item.
+    if (open) {
+      const visibleIds = new Set(items.map((item) => actionPaletteItemValue(item)));
+      const first = items[0];
+      const nextCommandValue = visibleIds.has(commandValue)
+        ? commandValue
+        : first
+          ? actionPaletteItemValue(first)
+          : "";
+      if (nextCommandValue !== commandValue) {
+        setCommandValue(nextCommandValue);
+      }
     }
-    closeAndSelect(item);
-  };
 
-  const appearanceCurrentLabel = t(
-    appearance === "system"
-      ? "settings.appearanceSystem"
-      : appearance === "light"
-        ? "settings.appearanceLight"
-        : "settings.appearanceDark",
-  );
-  const localeCurrentLabel = isLanguagePreference(localePreference)
-    ? t(LOCALE_LABEL_KEYS[localePreference])
-    : localePreference;
+    const goBackToRoot = () => {
+      setView("root");
+      setQuery("");
+    };
 
-  const renderItem = (item: ActionPaletteItem) => {
-    const disabled = isItemDisabled?.(item) ?? false;
-    const selected =
-      (isAppearanceOptionAction(item) && item.value === appearance) ||
-      (isLocaleOptionAction(item) && item.value === localePreference);
-    const showCheck = isAppearanceOptionAction(item) || isLocaleOptionAction(item);
+    const closeAndSelect = (item: ActionPaletteItem) => {
+      if (isItemDisabled?.(item)) {
+        return;
+      }
+      onOpenChange(false);
+      onSelect(item);
+    };
+
+    const handleSelect = (item: ActionPaletteItem) => {
+      if (isItemDisabled?.(item)) {
+        return;
+      }
+      if (item.kind === "appearance-menu") {
+        setView("appearance");
+        setQuery("");
+        return;
+      }
+      if (item.kind === "locale-menu") {
+        setView("locale");
+        setQuery("");
+        return;
+      }
+      if (item.kind === "task-menu") {
+        setView("tasks");
+        setQuery("");
+        return;
+      }
+      if (item.kind === "task-option") {
+        onOpenChange(false);
+        onRunTask?.(item.taskKey);
+        return;
+      }
+      if (isAppearanceOptionAction(item)) {
+        setAppearance(item.value);
+        return;
+      }
+      if (isLocaleOptionAction(item)) {
+        const nextPreference = item.value;
+        void changeLanguage(nextPreference).then((committed) => {
+          if (committed) {
+            void onSavePatch({ uiLocale: nextPreference });
+          }
+        });
+        return;
+      }
+      closeAndSelect(item);
+    };
+
+    const appearanceCurrentLabel = t(
+      appearance === "system"
+        ? "settings.appearanceSystem"
+        : appearance === "light"
+          ? "settings.appearanceLight"
+          : "settings.appearanceDark",
+    );
+    const localeCurrentLabel = isLanguagePreference(localePreference)
+      ? t(LOCALE_LABEL_KEYS[localePreference])
+      : localePreference;
+
+    const renderItem = (item: ActionPaletteItem) => {
+      const disabled = isItemDisabled?.(item) ?? false;
+      const selected =
+        (isAppearanceOptionAction(item) && item.value === appearance) ||
+        (isLocaleOptionAction(item) && item.value === localePreference);
+      const showCheck = isAppearanceOptionAction(item) || isLocaleOptionAction(item);
+
+      return (
+        <CommandItem
+          key={actionPaletteItemValue(item)}
+          value={actionPaletteItemValue(item)}
+          disabled={disabled}
+          data-checked={selected ? true : undefined}
+          className={cn(
+            DESKTOP_COMMAND_PALETTE_ITEM_CLASS,
+            disabled && "pointer-events-none opacity-50",
+            showCheck && "[&>svg:last-child]:block",
+            showCheck && !selected && "[&>svg:last-child]:opacity-0",
+          )}
+          onSelect={() => handleSelect(item)}
+        >
+          <ActionPickerRow
+            item={item}
+            currentValueLabel={
+              item.kind === "appearance-menu"
+                ? appearanceCurrentLabel
+                : item.kind === "locale-menu"
+                  ? localeCurrentLabel
+                  : undefined
+            }
+          />
+        </CommandItem>
+      );
+    };
 
     return (
-      <CommandItem
-        key={actionPaletteItemValue(item)}
-        value={actionPaletteItemValue(item)}
-        disabled={disabled}
-        data-checked={selected ? true : undefined}
-        className={cn(
-          DESKTOP_COMMAND_PALETTE_ITEM_CLASS,
-          disabled && "pointer-events-none opacity-50",
-          showCheck && "[&>svg:last-child]:block",
-          showCheck && !selected && "[&>svg:last-child]:opacity-0",
-        )}
-        onSelect={() => handleSelect(item)}
-      >
-        <ActionPickerRow
-          item={item}
-          currentValueLabel={
-            item.kind === "appearance-menu"
-              ? appearanceCurrentLabel
-              : item.kind === "locale-menu"
-                ? localeCurrentLabel
-                : undefined
-          }
-        />
-      </CommandItem>
-    );
-  };
-
-  return (
-    <CommandDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("actionPalette.title")}
-      description={t("actionPalette.description")}
-      className="sm:max-w-xl"
-      onEscapeKeyDown={(event) => {
-        if (view === "root") {
-          return;
-        }
-        event.preventDefault();
-        goBackToRoot();
-      }}
-    >
       <Command
         shouldFilter={false}
         aria-label={t("actionPalette.title")}
@@ -265,6 +269,42 @@ export function ActionPickerDialog({
           {items.length === 0 ? <CommandEmpty>{t("actionPalette.empty")}</CommandEmpty> : null}
         </CommandList>
       </Command>
-    </CommandDialog>
-  );
-}
+    );
+  },
+  (_prev, next) => !next.open,
+);
+
+export const ActionPickerDialog = memo(
+  function ActionPickerDialog(props: ActionPickerDialogProps) {
+    const { t } = useTranslation();
+    const subviewBackRef = useRef<(() => boolean) | null>(null);
+    const [openCycle, setOpenCycle] = useState(props.open ? 1 : 0);
+    const [previousOpen, setPreviousOpen] = useState(props.open);
+    if (previousOpen !== props.open) {
+      setPreviousOpen(props.open);
+      if (props.open) {
+        setOpenCycle((cycle) => cycle + 1);
+      }
+    }
+
+    return (
+      <CommandDialog
+        open={props.open}
+        onOpenChange={props.onOpenChange}
+        title={t("actionPalette.title")}
+        description={t("actionPalette.description")}
+        className="sm:max-w-xl"
+        onEscapeKeyDown={(event) => {
+          if (subviewBackRef.current?.()) {
+            event.preventDefault();
+          }
+        }}
+      >
+        {openCycle > 0 ? (
+          <ActionPickerContent key={openCycle} {...props} subviewBackRef={subviewBackRef} />
+        ) : null}
+      </CommandDialog>
+    );
+  },
+  (prev, next) => !prev.open && !next.open,
+);
