@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { CONTEXT_INJECTION_MAX_BYTES } from "../context-budget.js";
 import {
   createToolExecutionTextOutput,
   type AuthorizationDecision,
@@ -48,7 +49,12 @@ class DeferredShellExecutor implements ToolExecutor<ShellToolRequest> {
     await new Promise<void>((resolve) => {
       this.completions.set(request.command, resolve);
     });
-    return createToolExecutionTextOutput(`done:${request.command}`);
+    // Oversized output for "first" triggers real archive persistence so the test can pause inside the commit gap.
+    const output =
+      request.command === "first"
+        ? `done:${request.command}\n${"x".repeat(CONTEXT_INJECTION_MAX_BYTES)}`
+        : `done:${request.command}`;
+    return createToolExecutionTextOutput(output);
   }
 
   shouldExecuteInBackground(request: ShellToolRequest): boolean {
@@ -246,7 +252,8 @@ test("background slot handoff during commit gap defers late schedules without lo
     "call_2",
   );
 
-  assert.deepEqual(state.messages, ["call_1:done:first"]);
+  assert.equal(state.messages.length, 1);
+  assert.ok(state.messages[0]?.startsWith("call_1:done:first"));
 
   executor.completions.get("second")?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -261,10 +268,8 @@ test("background slot handoff during commit gap defers late schedules without lo
 
   assert.equal(runtime.pendingBackgroundToolExecution, undefined);
   assert.equal(runtime.deferredBackgroundToolExecutions.length, 0);
-  assert.deepEqual(state.messages, [
-    "call_1:done:first",
-    "call_2:done:second",
-    "call_3:done:third",
-  ]);
+  assert.equal(state.messages.length, 3);
+  assert.ok(state.messages[0]?.startsWith("call_1:done:first"));
+  assert.deepEqual(state.messages.slice(1), ["call_2:done:second", "call_3:done:third"]);
   assert.deepEqual(toolResultIds, ["call_1", "call_2", "call_3"]);
 });

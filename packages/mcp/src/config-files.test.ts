@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -68,5 +68,18 @@ test("concurrent MCP file mutations in one process do not lose updates", async (
     );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
+test("loadMcpConfigFileAt treats ENOTDIR ancestor files as empty config", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-mcp-files-enotdir-"));
+  try {
+    const fileInsteadOfDir = path.join(root, ".spirit");
+    await writeFile(fileInsteadOfDir, "not a directory", "utf8");
+    assert.deepEqual(loadMcpConfigFileAt(path.join(fileInsteadOfDir, "mcp.json")), {
+      servers: {},
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

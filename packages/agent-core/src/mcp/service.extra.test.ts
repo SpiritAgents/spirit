@@ -98,3 +98,38 @@ test("extraConfigs failure warns via injected logger without breaking config ref
     await service.dispose();
   }
 });
+
+test("refreshConfig fast-paths unchanged config and re-resolves when referenced env changes", async () => {
+  const envKey = "SPIRIT_MCP_REFRESH_ENV_TEST";
+  const previous = process.env[envKey];
+  process.env[envKey] = "secret-v1";
+  const service = new McpService("/workspace", false, {
+    extraConfigs: () => ({
+      servers: {
+        api: {
+          transport: {
+            type: "http",
+            url: "http://127.0.0.1:9999/mcp",
+            headers: { Authorization: `Bearer \${env:${envKey}}` },
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    assert.equal(await service.refreshConfig(), true);
+    assert.equal(await service.refreshConfig(), false);
+
+    process.env[envKey] = "secret-v2";
+    assert.equal(await service.refreshConfig(), true);
+    assert.equal(await service.refreshConfig(), false);
+  } finally {
+    if (previous === undefined) {
+      delete process.env[envKey];
+    } else {
+      process.env[envKey] = previous;
+    }
+    await service.dispose();
+  }
+});

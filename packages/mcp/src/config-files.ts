@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, type BigIntStats } from "node:fs";
+import path from "node:path";
 
 import {
   findMcpServerNameConflict,
@@ -8,8 +9,25 @@ import {
 } from "@spiritagent/agent-core";
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
+import { invalidateMcpConfigSourceCache } from "./mcp-config-source.js";
+import { matchesFreshStatCache, type StatCacheFingerprint } from "./stat-cache.js";
 
 export type McpConfigScope = "user" | "workspace";
+
+interface CachedConfigFileEntry extends StatCacheFingerprint {
+  config: McpConfigFile;
+}
+
+const MAX_CONFIG_FILE_CACHE_ENTRIES = 128;
+const configFileCache = new Map<string, CachedConfigFileEntry>();
+
+function isMissingPathError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR")
+  );
+}
 
 export function readMcpConfigFiles(input: { spiritDataDir: string; workspaceRoot: string }): {
   user: McpConfigFile;
@@ -22,10 +40,44 @@ export function readMcpConfigFiles(input: { spiritDataDir: string; workspaceRoot
 }
 
 export function loadMcpConfigFileAt(configPath: string): McpConfigFile {
-  if (!existsSync(configPath)) {
-    return { servers: {} };
+  const resolvedPath = path.resolve(configPath);
+  let stats: BigIntStats;
+  try {
+    stats = statSync(resolvedPath, { bigint: true });
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      configFileCache.delete(resolvedPath);
+      return { servers: {} };
+    }
+    throw error;
   }
-  return parseMcpConfigFile(JSON.parse(readFileSync(configPath, "utf8")) as unknown);
+
+  const cached = configFileCache.get(resolvedPath);
+  if (cached && matchesFreshStatCache(cached, stats)) {
+    return structuredClone(cached.config);
+  }
+
+  try {
+    const parsed = parseMcpConfigFile(JSON.parse(readFileSync(resolvedPath, "utf8")) as unknown);
+    if (configFileCache.size >= MAX_CONFIG_FILE_CACHE_ENTRIES) {
+      configFileCache.clear();
+    }
+    configFileCache.set(resolvedPath, {
+      dev: stats.dev,
+      ino: stats.ino,
+      size: stats.size,
+      mtimeNs: stats.mtimeNs,
+      ctimeNs: stats.ctimeNs,
+      config: structuredClone(parsed),
+    });
+    return parsed;
+  } catch (error) {
+    configFileCache.delete(resolvedPath);
+    if (isMissingPathError(error)) {
+      return { servers: {} };
+    }
+    throw error;
+  }
 }
 
 export async function saveMcpConfigFileAt(
@@ -33,6 +85,8 @@ export async function saveMcpConfigFileAt(
   config: McpConfigFile,
 ): Promise<void> {
   await writeJsonAtomic(configPath, config);
+  configFileCache.delete(path.resolve(configPath));
+  invalidateMcpConfigSourceCache(configPath);
 }
 
 export function mcpConfigPathForScope(input: {
@@ -80,7 +134,7 @@ export async function addMcpServer(input: {
     if (findMcpServerNameConflict(user, workspace, name)) {
       throw new Error(`MCP server already exists: ${name}`);
     }
-    const config = loadMcpConfigFileAt(configPath);
+    const config = input.scope === "workspace" ? workspace : user;
     config.servers[name] = input.config;
     await saveMcpConfigFileAt(configPath, config);
     return configPath;

@@ -1,4 +1,5 @@
 import { describeError } from "../errors.js";
+import { resolveHookRunner } from "../hooks/integration.js";
 import {
   hookDeniedToolOutput,
   postHookToolInputFromPreGate,
@@ -80,10 +81,13 @@ export interface GateToolCallInput<ToolRequest> {
   onAuthorizedParse?: (request: ToolRequest) => void;
 }
 
+const EMPTY_HOOK_TOOL_INPUT: JsonObject = Object.freeze({});
+
 export async function gateToolCall<ToolRequest>(
   input: GateToolCallInput<ToolRequest>,
 ): Promise<ToolCallGateOutcome<ToolRequest>> {
   const { toolExecutor, hookRuntime, call } = input;
+  const hasHookRunner = resolveHookRunner(hookRuntime.options) !== undefined;
   const attachMetadata = input.attachMetadata !== false;
   const parseRequest =
     input.parseRequest ??
@@ -124,24 +128,29 @@ export async function gateToolCall<ToolRequest>(
     } else {
       const initialRequest =
         input.preParsedRequest ?? (await parseWithMetadata(call.argumentsJson));
-      preGate = await runPreToolUseGate(
-        hookRuntime,
-        call,
-        initialRequest,
-        input.parseRequest
-          ? (updatedInput) => parseWithMetadata(JSON.stringify(updatedInput))
-          : undefined,
-      );
-      if (preGate.kind === "denied") {
-        return {
-          kind: "denied",
-          request: initialRequest,
-          reasonKind: "hook",
-          outputText: `[hook denied] ${hookDeniedToolOutput(preGate.error)}`,
-          preGate,
-        };
+      if (!hasHookRunner) {
+        preGate = { kind: "ready", request: initialRequest };
+        request = initialRequest;
+      } else {
+        preGate = await runPreToolUseGate(
+          hookRuntime,
+          call,
+          initialRequest,
+          input.parseRequest
+            ? (updatedInput) => parseWithMetadata(JSON.stringify(updatedInput))
+            : undefined,
+        );
+        if (preGate.kind === "denied") {
+          return {
+            kind: "denied",
+            request: initialRequest,
+            reasonKind: "hook",
+            outputText: `[hook denied] ${hookDeniedToolOutput(preGate.error)}`,
+            preGate,
+          };
+        }
+        request = preGate.request;
       }
-      request = preGate.request;
     }
   } catch (error) {
     return {
@@ -153,7 +162,9 @@ export async function gateToolCall<ToolRequest>(
 
   input.onAuthorizedParse?.(request);
 
-  const effectiveToolInput = postHookToolInputFromPreGate(preGate, call.argumentsJson);
+  const effectiveToolInput = hasHookRunner
+    ? postHookToolInputFromPreGate(preGate, call.argumentsJson)
+    : EMPTY_HOOK_TOOL_INPUT;
 
   let authorization: AuthorizationDecision;
   let gateResolution;

@@ -160,3 +160,59 @@ test("WorkspaceMcpServiceCache.refreshAllConfigs skips forced background refresh
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("WorkspaceMcpServiceCache shares no-ws services across background sessions while isolating workspace grants", async () => {
+  clearWorkspaceCapabilityTrustSessionForTests();
+  const root = await mkdtemp(path.join(tmpdir(), "product-mcp-bg-cache-"));
+  const dataDir = path.join(root, "data");
+  const wsRoot = path.join(root, "workspace");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(path.join(wsRoot, ".spirit"), { recursive: true });
+
+  const wsRaw = JSON.stringify({
+    servers: {
+      ws_only: { transport: { type: "stdio", command: "node", args: ["-e", ""] } },
+    },
+  });
+  await writeFile(mcpWorkspaceConfigPath(wsRoot), wsRaw, "utf8");
+  const wsHash = computeWorkspaceMcpContentHash(wsRaw);
+
+  const serviceCache = new WorkspaceMcpServiceCache(dataDir);
+  try {
+    // Background sessions with includeWorkspace: false safely share one no-ws service.
+    const noWsA = serviceCache.forWorkspace(wsRoot, {
+      includeWorkspace: false,
+      trust: { sessionId: "bg-1", contentHash: () => wsHash },
+    });
+    const noWsB = serviceCache.forWorkspace(wsRoot, {
+      includeWorkspace: false,
+      trust: { sessionId: "bg-2", contentHash: () => undefined },
+    });
+    assert.equal(noWsA, noWsB);
+    assert.deepEqual(await noWsA.listServers(), []);
+
+    // Background sessions with includeWorkspace: true stay isolated from interactive and each other.
+    let grantForBg1: string | undefined;
+    const interactive = serviceCache.forWorkspace(wsRoot, { includeWorkspace: true });
+    const bg1 = serviceCache.forWorkspace(wsRoot, {
+      includeWorkspace: true,
+      trust: { sessionId: "bg-1", contentHash: () => grantForBg1 },
+    });
+    assert.notEqual(bg1, interactive);
+    assert.deepEqual(await bg1.listServers(), []);
+
+    grantForBg1 = wsHash;
+    assert.equal(
+      (await bg1.listServers()).some((server) => server.name === "ws_only"),
+      true,
+    );
+    assert.equal(
+      (await interactive.listServers()).some((server) => server.name === "ws_only"),
+      false,
+    );
+  } finally {
+    await serviceCache.disposeAll();
+    clearWorkspaceCapabilityTrustSessionForTests();
+    await rm(root, { recursive: true, force: true });
+  }
+});

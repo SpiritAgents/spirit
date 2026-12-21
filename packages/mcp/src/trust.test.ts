@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -14,6 +14,7 @@ import {
   applyWorkspaceMcpTrustDecision,
   computeWorkspaceMcpContentHash,
   evaluateWorkspaceMcpTrustGate,
+  isWorkspaceMcpTrustedSync,
   syncWorkspaceMcpTrustAfterHostEdit,
 } from "./trust.js";
 
@@ -158,6 +159,59 @@ test("syncWorkspaceMcpTrustAfterHostEdit carries forward existing trust without 
     const gate = await evaluateWorkspaceMcpTrustGate({ spiritDataDir: dataDir, workspaceRoot });
     assert.equal(gate.status, "allow");
     assert.equal(gate.hashChanged, false);
+  } finally {
+    clearWorkspaceCapabilityTrustSessionForTests();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("isWorkspaceMcpTrustedSync does not leak permanent trust across repointed workspace symlinks", async () => {
+  clearWorkspaceCapabilityTrustSessionForTests();
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-mcp-trust-symlink-"));
+  const dataDir = path.join(root, "data");
+  const trustedRepo = path.join(root, "trusted-repo");
+  const untrustedRepo = path.join(root, "untrusted-repo");
+  const currentLink = path.join(root, "current");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(path.join(trustedRepo, ".spirit"), { recursive: true });
+  await mkdir(path.join(untrustedRepo, ".spirit"), { recursive: true });
+
+  const identicalRaw = JSON.stringify({
+    servers: {
+      demo: { transport: { type: "stdio", command: "node", args: ["./server.js"] } },
+    },
+  });
+  await writeFile(path.join(trustedRepo, ".spirit", "mcp.json"), identicalRaw, "utf8");
+  await writeFile(path.join(untrustedRepo, ".spirit", "mcp.json"), identicalRaw, "utf8");
+
+  try {
+    await applyWorkspaceMcpTrustDecision({
+      spiritDataDir: dataDir,
+      workspaceRoot: trustedRepo,
+      contentHash: computeWorkspaceMcpContentHash(identicalRaw),
+      decision: "alwaysTrust",
+    });
+
+    await symlink(trustedRepo, currentLink);
+    assert.equal(
+      isWorkspaceMcpTrustedSync({
+        spiritDataDir: dataDir,
+        workspaceRoot: currentLink,
+        rawText: identicalRaw,
+      }),
+      true,
+    );
+
+    await unlink(currentLink);
+    await symlink(untrustedRepo, currentLink);
+    assert.equal(
+      isWorkspaceMcpTrustedSync({
+        spiritDataDir: dataDir,
+        workspaceRoot: currentLink,
+        rawText: identicalRaw,
+      }),
+      false,
+    );
   } finally {
     clearWorkspaceCapabilityTrustSessionForTests();
     await rm(root, { recursive: true, force: true });

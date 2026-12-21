@@ -85,6 +85,29 @@ export function parseHooksConfigFile(raw: unknown): HooksConfigFile {
   return { version: HOOK_CONFIG_VERSION, hooks };
 }
 
+const MAX_COMPILED_HOOK_MATCHERS = 512;
+const compiledHookMatcherCache = new Map<string, RegExp>();
+
+function compileHookMatcher(pattern: string): RegExp | undefined {
+  const cached = compiledHookMatcherCache.get(pattern);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  let regex: RegExp;
+  try {
+    regex = new RegExp(pattern);
+  } catch {
+    return undefined;
+  }
+
+  if (compiledHookMatcherCache.size >= MAX_COMPILED_HOOK_MATCHERS) {
+    compiledHookMatcherCache.clear();
+  }
+  compiledHookMatcherCache.set(pattern, regex);
+  return regex;
+}
+
 export function resolveMergedHookDefinitions(
   user: HooksConfigFile,
   workspace: HooksConfigFile,
@@ -93,20 +116,28 @@ export function resolveMergedHookDefinitions(
   workspaceConfigDir?: string,
   matcherTarget?: string,
 ): ResolvedHookDefinition[] {
+  const userEntries = user.hooks[event];
+  const workspaceEntries = workspaceConfigDir ? workspace.hooks[event] : undefined;
+  if (
+    (!userEntries || userEntries.length === 0) &&
+    (!workspaceEntries || workspaceEntries.length === 0)
+  ) {
+    return [];
+  }
+
   const resolved: ResolvedHookDefinition[] = [];
 
   const append = (entries: HookDefinition[], scope: "user" | "workspace", configDir: string) => {
     for (const entry of entries) {
       if (entry.matcher && matcherTarget !== undefined) {
-        try {
-          const regex = new RegExp(entry.matcher);
-          if (!regex.test(matcherTarget)) {
-            continue;
-          }
-        } catch {
+        const regex = compileHookMatcher(entry.matcher);
+        if (!regex) {
           console.warn(
             `Ignoring invalid hook matcher for ${event} in ${scope} config: ${entry.matcher}`,
           );
+          continue;
+        }
+        if (!regex.test(matcherTarget)) {
           continue;
         }
       }
@@ -122,9 +153,11 @@ export function resolveMergedHookDefinitions(
     }
   };
 
-  append(user.hooks[event] ?? [], "user", userConfigDir);
-  if (workspaceConfigDir) {
-    append(workspace.hooks[event] ?? [], "workspace", workspaceConfigDir);
+  if (userEntries && userEntries.length > 0) {
+    append(userEntries, "user", userConfigDir);
+  }
+  if (workspaceConfigDir && workspaceEntries && workspaceEntries.length > 0) {
+    append(workspaceEntries, "workspace", workspaceConfigDir);
   }
 
   return resolved;

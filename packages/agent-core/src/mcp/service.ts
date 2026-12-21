@@ -187,6 +187,8 @@ export interface McpConfigSource {
   read(includeWorkspace: boolean): { user: McpConfigFile; workspace: McpConfigFile };
 }
 
+const EMPTY_EXTRA_CONFIG: McpExtraConfigFile = Object.freeze({ servers: Object.freeze({}) });
+
 export class McpService {
   private readonly approvalSources = new WeakMap<
     McpAccessResolveResult,
@@ -205,6 +207,20 @@ export class McpService {
   private configDigestStore = mcpConfigDigest({ servers: {} });
   private diskConfigDigestStore: string | undefined;
   private resolvedConfigDigestStore: string | undefined;
+  private ownershipJsonStore = "{}";
+  private serverScopesJsonStore = "{}";
+  private resolvedEnvVersionStore: number | undefined;
+  private lastDiskUserRef: McpConfigFile | undefined;
+  private lastDiskWorkspaceRef: McpConfigFile | undefined;
+  private lastDiskMergedStore:
+    | {
+        user: McpConfigFile;
+        merged: McpConfigFile;
+        serverScopes: Record<string, McpConfigScope>;
+        serverScopesJson: string;
+        digest: string;
+      }
+    | undefined;
   private toolIndexStore: McpToolIndexEntry[] = [];
   private resourceIndexStore: McpResourceIndexEntry[] = [];
   private serverProviderScopeStore = new Map<string, McpProviderScope>();
@@ -450,8 +466,19 @@ export class McpService {
     }
 
     const argsJson = parsed.arguments === undefined ? undefined : JSON.stringify(parsed.arguments);
-    const mcpRequest = await this.createToolRequest(parsed.server, parsed.tool, argsJson);
-    return this.executeToolRequestWithUi(mcpRequest, options, argsJson);
+    const {
+      request: mcpRequest,
+      server,
+      configChanged,
+    } = await this.createToolRequestWithServer(parsed.server, parsed.tool, argsJson);
+    const canReuseServer = !configChanged && this.toolingCacheInitialized;
+    return this.executeToolRequestWithUiInternal(
+      mcpRequest,
+      options,
+      argsJson,
+      canReuseServer ? server : undefined,
+      canReuseServer,
+    );
   }
 
   isToolRequest(value: JsonValue): value is McpToolRequest {
@@ -553,9 +580,37 @@ export class McpService {
   async refreshConfig(): Promise<boolean> {
     try {
       const extra = await this.loadExtraConfig();
-      const { merged, serverScopes } = this.loadMergedConfig();
-      const nextDiskDigest = mcpConfigDigest(merged);
-      const raw = mergeMcpConfigFiles(extra, merged);
+      const {
+        merged,
+        serverScopes,
+        serverScopesJson: nextServerScopesJson,
+        digest: nextDiskDigest,
+      } = this.loadMergedConfig();
+      const hasExtra = extra !== EMPTY_EXTRA_CONFIG;
+      const raw = hasExtra ? mergeMcpConfigFiles(extra, merged) : merged;
+      const nextOwnership = hasExtra
+        ? retainUnoverlaidExtensionOwnership(
+            extra.extensionServerOwnership,
+            extra.servers,
+            merged.servers,
+          )
+        : {};
+      const nextDigest = hasExtra ? mcpConfigDigest(raw) : nextDiskDigest;
+      const nextOwnershipJson = hasExtra ? JSON.stringify(nextOwnership) : "{}";
+      const { lookup, version: envVersion } = await this.envResolver.getEnvSnapshot();
+
+      if (
+        this.resolvedConfigDigestStore !== undefined &&
+        this.loadErrorStore === undefined &&
+        nextDigest === this.configDigestStore &&
+        nextDiskDigest === this.diskConfigDigestStore &&
+        nextOwnershipJson === this.ownershipJsonStore &&
+        nextServerScopesJson === this.serverScopesJsonStore &&
+        envVersion === this.resolvedEnvVersionStore
+      ) {
+        return false;
+      }
+
       const globalExtraServers = new Set<string>();
       for (const serverName of Object.keys(extra.servers)) {
         if (!(serverName in serverScopes)) {
@@ -564,17 +619,10 @@ export class McpService {
       }
       const previousOwnership = this.extensionServerOwnershipStore;
       const previousResolved = this.loadedConfigStore.resolved;
-      const nextOwnership = retainUnoverlaidExtensionOwnership(
-        extra.extensionServerOwnership,
-        extra.servers,
-        merged.servers,
-      );
-      const nextDigest = mcpConfigDigest(raw);
       const configChanged = nextDigest !== this.configDigestStore;
       if (configChanged) {
         this.statusStore.replaceConfig(raw);
       }
-      const lookup = await this.envResolver.buildEnvLookupStore();
       const resolvedEntries = await Promise.all(
         Object.entries(raw.servers).map(async ([name, server]) => {
           const resolved = await resolveRuntimeServerConfig(
@@ -616,6 +664,9 @@ export class McpService {
       this.pruneStaleServerProviderScopes(previousResolved, previousOwnership);
       this.diskConfigDigestStore = nextDiskDigest;
       this.resolvedConfigDigestStore = nextResolvedDigest;
+      this.ownershipJsonStore = nextOwnershipJson;
+      this.serverScopesJsonStore = nextServerScopesJson;
+      this.resolvedEnvVersionStore = envVersion;
       await this.pool.evictStale(this.loadedConfigStore.resolved);
       if (effectiveChanged) {
         this.configDigestStore = nextDigest;
@@ -625,6 +676,9 @@ export class McpService {
       return effectiveChanged;
     } catch (error) {
       this.loadErrorStore = describeError(error);
+      this.diskConfigDigestStore = undefined;
+      this.resolvedConfigDigestStore = undefined;
+      this.resolvedEnvVersionStore = undefined;
       this.toolingCacheInitialized = false;
       this.toolingInvalidationVersion += 1;
       this.initialExtensions.clear();
@@ -640,13 +694,13 @@ export class McpService {
   private async loadExtraConfig(): Promise<McpExtraConfigFile> {
     const provider = this.serviceOptions.extraConfigs;
     if (!provider) {
-      return { servers: {} };
+      return EMPTY_EXTRA_CONFIG;
     }
     try {
       return await provider();
     } catch (error) {
       this.logger.warn("[mcp-service] extraConfigs.failed", { error: describeError(error) });
-      return { servers: {} };
+      return EMPTY_EXTRA_CONFIG;
     }
   }
 
@@ -758,12 +812,12 @@ export class McpService {
     }
   }
 
-  async createToolRequest(
+  private async createToolRequestWithServer(
     serverName: string,
     toolName: string,
     argsJson?: string,
-  ): Promise<McpToolRequest> {
-    await this.refreshConfig();
+  ): Promise<{ request: McpToolRequest; server: ResolvedMcpServerConfig; configChanged: boolean }> {
+    const configChanged = await this.refreshConfig();
 
     const server = this.loadedConfigStore.resolved[serverName];
     if (!server) {
@@ -771,13 +825,25 @@ export class McpService {
     }
 
     return {
-      kind: "mcpTool",
-      name: `${server.name}/${toolName}`,
-      server: server.name,
-      displayName: server.displayName,
-      toolName,
-      arguments: parseOptionalJsonValue(argsJson),
+      server,
+      configChanged,
+      request: {
+        kind: "mcpTool",
+        name: `${server.name}/${toolName}`,
+        server: server.name,
+        displayName: server.displayName,
+        toolName,
+        arguments: parseOptionalJsonValue(argsJson),
+      },
     };
+  }
+
+  async createToolRequest(
+    serverName: string,
+    toolName: string,
+    argsJson?: string,
+  ): Promise<McpToolRequest> {
+    return (await this.createToolRequestWithServer(serverName, toolName, argsJson)).request;
   }
 
   async authorizeToolRequest(request: McpToolRequest): Promise<void> {
@@ -793,8 +859,12 @@ export class McpService {
     argsJson?: string,
     options?: McpCallToolOptions,
   ): Promise<JsonValue> {
-    const request = await this.createToolRequest(serverName, toolName, argsJson);
-    return this.callToolRequest(request, options);
+    const { request, server } = await this.createToolRequestWithServer(
+      serverName,
+      toolName,
+      argsJson,
+    );
+    return this.callToolRequestWithServer(request, this.assertServerEnabled(server), options);
   }
 
   async executeToolRequest(request: McpToolRequest, options?: McpCallToolOptions): Promise<string> {
@@ -807,7 +877,19 @@ export class McpService {
     options?: McpCallToolOptions,
     rawArgumentsJson?: string,
   ): Promise<ToolExecutionOutput> {
-    await this.ensureToolingCache(request.server);
+    return this.executeToolRequestWithUiInternal(request, options, rawArgumentsJson);
+  }
+
+  private async executeToolRequestWithUiInternal(
+    request: McpToolRequest,
+    options?: McpCallToolOptions,
+    rawArgumentsJson?: string,
+    preResolvedServer?: ResolvedMcpServerConfig,
+    skipToolingEnsure = false,
+  ): Promise<ToolExecutionOutput> {
+    if (!skipToolingEnsure) {
+      await this.ensureToolingCache(request.server);
+    }
     const indexed = findToolIndexEntry(this.toolIndexStore, request.server, request.toolName);
     if (indexed?.ui?.appOnly) {
       throw new McpConfigError(
@@ -815,7 +897,14 @@ export class McpService {
       );
     }
 
-    const result = await this.callToolRequest(request, options);
+    const result =
+      preResolvedServer && skipToolingEnsure
+        ? await this.callToolRequestWithServer(
+            request,
+            this.assertServerEnabled(preResolvedServer),
+            options,
+          )
+        : await this.callToolRequest(request, options);
     const text = JSON.stringify(result, null, 2);
     const baseOutput = createToolExecutionTextOutput(text);
     if (isJsonObject(result) && result.isError === true) {
@@ -875,12 +964,12 @@ export class McpService {
 
     const limiter = this.pool.appLimiterForServer(serverName);
     return limiter.run(async () => {
-      const request = await this.createToolRequest(
+      const { request, server } = await this.createToolRequestWithServer(
         serverName,
         toolName,
         args === undefined ? undefined : JSON.stringify(args),
       );
-      return this.callToolRequest(request, options);
+      return this.callToolRequestWithServer(request, this.assertServerEnabled(server), options);
     });
   }
 
@@ -965,7 +1054,14 @@ export class McpService {
 
   async callToolRequest(request: McpToolRequest, options?: McpCallToolOptions): Promise<JsonValue> {
     const server = await this.requireConnectableServer(request.server);
+    return this.callToolRequestWithServer(request, server, options);
+  }
 
+  private async callToolRequestWithServer(
+    request: McpToolRequest,
+    server: ResolvedMcpServerConfig,
+    options?: McpCallToolOptions,
+  ): Promise<JsonValue> {
     if (options?.enforceProviderScope) {
       const cachedIndexed = findToolIndexEntry(this.toolIndexStore, server.name, request.toolName);
       const hasAuthoritativeCachedScope =
@@ -1405,16 +1501,20 @@ export class McpService {
     );
   }
 
+  private assertServerEnabled(server: ResolvedMcpServerConfig): ResolvedMcpServerConfig {
+    if (!server.enabled) {
+      throw new McpConfigError(`MCP server ${server.name} is disabled; enable it first.`);
+    }
+    return server;
+  }
+
   private async requireConnectableServer(name: string): Promise<ResolvedMcpServerConfig> {
     await this.refreshConfig();
     const server = this.loadedConfigStore.resolved[name];
     if (!server) {
       throw new McpConfigError(`Unknown MCP server: ${name}`);
     }
-    if (!server.enabled) {
-      throw new McpConfigError(`MCP server ${name} is disabled; enable it first.`);
-    }
-    return server;
+    return this.assertServerEnabled(server);
   }
 
   async dispose(): Promise<void> {
@@ -1816,8 +1916,8 @@ export class McpService {
       return false;
     }
     try {
-      const { merged } = this.loadMergedConfig();
-      return mcpConfigDigest(merged) !== this.diskConfigDigestStore;
+      const { digest } = this.loadMergedConfig();
+      return digest !== this.diskConfigDigestStore;
     } catch {
       return true;
     }
@@ -1854,15 +1954,41 @@ export class McpService {
 
   private loadMergedConfig() {
     const files = this.serviceOptions.configSource?.read(this.includeWorkspaceConfig) ?? {
-      user: { servers: {} },
-      workspace: { servers: {} },
+      user: EMPTY_EXTRA_CONFIG,
+      workspace: EMPTY_EXTRA_CONFIG,
     };
-    const workspace = this.includeWorkspaceConfig ? files.workspace : { servers: {} };
-    return {
+    const workspace = this.includeWorkspaceConfig ? files.workspace : EMPTY_EXTRA_CONFIG;
+    if (
+      this.lastDiskMergedStore !== undefined &&
+      files.user === this.lastDiskUserRef &&
+      workspace === this.lastDiskWorkspaceRef &&
+      Object.isFrozen(files.user) &&
+      Object.isFrozen(workspace)
+    ) {
+      return this.lastDiskMergedStore;
+    }
+
+    const merged = mergeMcpConfigFiles(files.user, workspace);
+    const serverScopes = mcpServerScopesFromFiles(files.user, workspace);
+    const serverScopesJson = JSON.stringify(serverScopes);
+    const digest = mcpConfigDigest(merged);
+    const result = {
       user: files.user,
-      merged: mergeMcpConfigFiles(files.user, workspace),
-      serverScopes: mcpServerScopesFromFiles(files.user, workspace),
+      merged,
+      serverScopes,
+      serverScopesJson,
+      digest,
     };
+    if (Object.isFrozen(files.user) && Object.isFrozen(workspace)) {
+      this.lastDiskUserRef = files.user;
+      this.lastDiskWorkspaceRef = workspace;
+      this.lastDiskMergedStore = result;
+    } else {
+      this.lastDiskUserRef = undefined;
+      this.lastDiskWorkspaceRef = undefined;
+      this.lastDiskMergedStore = undefined;
+    }
+    return result;
   }
 
   private computeSharedUserToolingDigest(

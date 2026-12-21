@@ -131,6 +131,7 @@ export interface McpConnectionCallOptions {
 export class McpConnectionPool {
   private readonly connections = new Map<string, PooledMcpConnection>();
   private readonly appCallSemaphores = new Map<string, ServerConcurrencyLimiter>();
+  private readonly serverDigestCache = new WeakMap<ResolvedMcpServerConfig, string>();
   private disposed = false;
 
   constructor(private readonly hooks: McpConnectionPoolHooks) {}
@@ -153,7 +154,11 @@ export class McpConnectionPool {
   }
 
   resolvedServerPoolDigest(server: ResolvedMcpServerConfig): string {
-    return createHash("sha1")
+    const cached = this.serverDigestCache.get(server);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const digest = createHash("sha1")
       .update(
         JSON.stringify({
           server,
@@ -161,6 +166,8 @@ export class McpConnectionPool {
         }),
       )
       .digest("hex");
+    this.serverDigestCache.set(server, digest);
+    return digest;
   }
 
   async withConnection<T>(
