@@ -1,17 +1,55 @@
-import type { PaneSessionSlice } from "@spiritagent/api/types";
+import i18n from "@spiritagent/i18n/host";
+import type { ConversationMessageSnapshot, PaneSessionSlice } from "@spiritagent/api/types";
 import { modelRefKey } from "@spiritagent/config";
 import {
   resolveEffectivePaneActiveModel,
   resolvePaneModelProjection,
 } from "@spiritagent/sessions/host/active-model-sync";
 import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
-import { resolvePaneWorkspaceProjection } from "@spiritagent/sessions/host/host-pane-workspace";
+import {
+  resolveEffectivePaneWorkspaceRoot,
+  resolvePaneWorkspaceProjection,
+} from "@spiritagent/sessions/host/host-pane-workspace";
 import { buildPaneSessionSlice } from "@spiritagent/sessions/host/pane-snapshot";
+import {
+  isNoWorkspaceSessionRoot,
+  sameWorkspaceRoot,
+} from "@spiritagent/sessions/host/service-utils";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import { normalizeWorkspaceBinding } from "@spiritagent/sessions/host/storage";
 
 export interface PaneSessionSliceCacheEntry {
   signature: string;
   slice: PaneSessionSlice;
+  activeSession?: SessionBundle["activeSession"];
+  rewindableMessageIds?: SessionBundle["rewindableMessageIds"];
+  timeline?: SessionBundle["messageTimeline"];
+  baseGit?: SessionBundle["scopedGit"];
+  pendingApproval?: unknown;
+  pendingQuestions?: unknown;
+  cachedTodoSnapshot?: SessionBundle["cachedTodoSnapshot"];
+  archiveSubagentSessions?: SessionBundle["archiveSubagentSessions"];
+  rewindWarnings?: SessionBundle["rewindWarnings"];
+  subagentDesktopMessages?: ReadonlyArray<readonly [string, ConversationMessageSnapshot[]]>;
+}
+
+function sameSubagentDesktopMessages(
+  cached: ReadonlyArray<readonly [string, ConversationMessageSnapshot[]]> | undefined,
+  current: ReadonlyMap<string, ConversationMessageSnapshot[]>,
+): boolean {
+  if (!cached) {
+    return current.size === 0;
+  }
+  if (cached.length !== current.size) {
+    return false;
+  }
+  for (let i = 0; i < cached.length; i += 1) {
+    const [sessionId, messages] = cached[i]!;
+    if (current.get(sessionId) !== messages) {
+      return false;
+    }
+  }
+  return true;
 }
 
 type PaneWorkspaceState = Parameters<typeof resolvePaneWorkspaceProjection>[0]["state"];
@@ -60,6 +98,7 @@ export function buildPaneSessionsSnapshot(
 
   const paneSessions: Record<string, PaneSessionSlice> = {};
   let hasNonActiveVisiblePane = false;
+  const globalBinding = normalizeWorkspaceBinding(state.workspaceBinding);
 
   for (const sessionId of visiblePaneSessionIds) {
     if (sessionId !== activeBundle.id) {
@@ -74,6 +113,115 @@ export function buildPaneSessionsSnapshot(
     const pendingApproval = bundleRuntime?.currentPendingApproval();
     const pendingQuestions = bundleRuntime?.currentPendingQuestions();
     const pendingAux = bundleRuntime?.pendingAuxState();
+    const busy = isSessionBundleBusy(bundle);
+
+    const workspaceRoot = resolveEffectivePaneWorkspaceRoot(bundle, state);
+    const workspaceBinding =
+      bundle.workspaceBinding ?? (isNoWorkspaceSessionRoot(workspaceRoot) ? "none" : "project");
+    const baseGit =
+      bundle.scopedGit ??
+      (sameWorkspaceRoot(workspaceRoot, state.workspaceRoot) && workspaceBinding === globalBinding
+        ? state.git
+        : undefined);
+    const gitSelectedBranch =
+      bundle.pendingGitBranch ?? baseGit?.selectedBranch ?? baseGit?.branch ?? "";
+
+    const pendingAuxFingerprint = pendingAux
+      ? `${pendingAux.kind}\u0001${pendingAux.statusText}\u0001${pendingAux.detailText ?? ""}`
+      : "";
+    const pendingImagePaths = bundleRuntime?.pendingImagePaths();
+    const pendingMcpResources = bundleRuntime?.pendingMcpResources();
+    const childSessions = bundleRuntime?.childSessions();
+    const queuedTurnsFingerprint =
+      bundle.queuedUserTurns.length > 0
+        ? bundle.queuedUserTurns.map((turn) => `${turn.queueId}:${turn.displayText}`).join("\u0001")
+        : "";
+    const childSessionsFingerprint =
+      childSessions && childSessions.length > 0
+        ? childSessions
+            .map(
+              (child) =>
+                `${child.sessionId}\u0002${child.parentToolCallId}\u0002${child.status}\u0002${child.title}\u0002${child.updatedAtUnixMs}\u0002${child.completedAtUnixMs ?? ""}\u0002${child.latestMessage ?? ""}\u0002${child.finalOutput ?? ""}\u0002${child.error ?? ""}\u0002${child.worktreePath ?? ""}\u0002${child.worktreeBranch ?? ""}`,
+            )
+            .join("\u0001")
+        : "";
+    let subagentProjectionsFingerprint = "";
+    if (bundle.subagentConversationProjections.size > 0) {
+      const parts: string[] = [];
+      for (const [subagentId, projection] of bundle.subagentConversationProjections) {
+        parts.push(`${subagentId}:${projection.messageTimeline.revision()}`);
+      }
+      subagentProjectionsFingerprint = parts.join("\u0001");
+    }
+    const pendingImagesFingerprint =
+      pendingImagePaths && pendingImagePaths.length > 0 ? pendingImagePaths.join("\u0001") : "";
+    const pendingMcpFingerprint =
+      pendingMcpResources && pendingMcpResources.length > 0
+        ? pendingMcpResources
+            .map((resource) => `${resource.server}:${resource.uri}:${resource.readAtUnixMs}`)
+            .join("\u0001")
+        : "";
+    const contextUsageFingerprint = bundle.contextUsage
+      ? `${bundle.contextUsage.inputTokens}:${bundle.contextUsage.contextLength}:${bundle.contextUsage.percent}`
+      : "";
+
+    const sliceSignature = [
+      sessionId,
+      i18n.language ?? "",
+      bundle.conversationRevision,
+      bundle.messageTimeline.revision(),
+      busy ? 1 : 0,
+      bundle.draft ? 1 : 0,
+      bundle.activeSession?.displayName ?? "",
+      bundle.activeSession?.readOnly ? 1 : 0,
+      pendingAuxFingerprint,
+      pendingApproval?.toolCallId ?? "",
+      pendingApproval?.requestId ?? "",
+      pendingApproval?.subagentSessionId ?? "",
+      pendingQuestions?.requestId ?? "",
+      bundleRuntime?.pendingUserTurn() ?? "",
+      pendingImagesFingerprint,
+      pendingMcpFingerprint,
+      queuedTurnsFingerprint,
+      childSessionsFingerprint,
+      subagentProjectionsFingerprint,
+      bundle.archiveSubagentSessions.length,
+      bundle.rewindableMessageIds.size,
+      bundle.rewindWarnings.length,
+      contextUsageFingerprint,
+      bundle.lastInputTokens ?? "",
+      workspaceRoot,
+      workspaceBinding,
+      bundle.workLocation,
+      bundle.pendingGitBranch ?? "",
+      baseGit?.revision ?? 0,
+      gitSelectedBranch,
+      bundle.approvalLevel,
+      modelRefKey(resolveEffectivePaneActiveModel(bundle, state)),
+    ].join("\0");
+
+    const cached = cache.get(sessionId);
+    if (
+      cached &&
+      cached.signature === sliceSignature &&
+      cached.activeSession === bundle.activeSession &&
+      cached.rewindableMessageIds === bundle.rewindableMessageIds &&
+      cached.timeline === bundle.messageTimeline &&
+      cached.baseGit === baseGit &&
+      cached.pendingApproval === pendingApproval &&
+      cached.pendingQuestions === pendingQuestions &&
+      cached.cachedTodoSnapshot === bundle.cachedTodoSnapshot &&
+      cached.archiveSubagentSessions === bundle.archiveSubagentSessions &&
+      cached.rewindWarnings === bundle.rewindWarnings &&
+      sameSubagentDesktopMessages(
+        cached.subagentDesktopMessages,
+        bundle.subagentDesktopMessagesBySessionId,
+      )
+    ) {
+      paneSessions[sessionId] = cached.slice;
+      continue;
+    }
+
     const conversationView = conversationSnapshotViewFor(bundle);
     const paneWorkspace = resolvePaneWorkspaceProjection({
       bundle,
@@ -85,35 +233,6 @@ export function buildPaneSessionsSnapshot(
       state,
       isForegroundActive: false,
     });
-    const busy = isSessionBundleBusy(bundle);
-    const sliceSignature = [
-      sessionId,
-      bundle.conversationRevision,
-      bundle.messageTimeline.revision(),
-      busy ? 1 : 0,
-      bundle.draft ? 1 : 0,
-      bundle.activeSession?.displayName ?? "",
-      pendingApproval?.toolCallId ?? "",
-      pendingApproval?.requestId ?? "",
-      pendingQuestions?.requestId ?? "",
-      pendingQuestions ? JSON.stringify(pendingQuestions.request) : "",
-      bundleRuntime?.pendingUserTurn() ?? "",
-      bundleRuntime?.pendingImagePaths()?.length ?? 0,
-      paneWorkspace?.workspaceRoot ?? "",
-      paneWorkspace?.workspaceBinding ?? "",
-      paneWorkspace?.git?.revision ?? 0,
-      paneWorkspace?.git?.selectedBranch ?? paneWorkspace?.git?.branch ?? "",
-      bundle.approvalLevel,
-      paneModel?.activeModel
-        ? modelRefKey(paneModel.activeModel)
-        : modelRefKey(resolveEffectivePaneActiveModel(bundle, state)),
-    ].join("\0");
-
-    const cached = cache.get(sessionId);
-    if (!busy && cached?.signature === sliceSignature) {
-      paneSessions[sessionId] = cached.slice;
-      continue;
-    }
 
     const slice = buildPaneSessionSlice({
       bundle,
@@ -135,13 +254,32 @@ export function buildPaneSessionsSnapshot(
           }
         : {}),
       ...(pendingQuestions ? { pendingQuestions } : {}),
-      pendingImagePaths: [...(bundleRuntime?.pendingImagePaths() ?? [])],
-      pendingMcpResources: [...(bundleRuntime?.pendingMcpResources() ?? [])],
+      pendingImagePaths: [...(pendingImagePaths ?? [])],
+      pendingMcpResources: [...(pendingMcpResources ?? [])],
       ...(bundleRuntime?.pendingUserTurn()
         ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
         : {}),
     });
-    cache.set(sessionId, { signature: sliceSignature, slice });
+    cache.set(sessionId, {
+      signature: sliceSignature,
+      slice,
+      activeSession: bundle.activeSession,
+      rewindableMessageIds: bundle.rewindableMessageIds,
+      timeline: bundle.messageTimeline,
+      baseGit,
+      pendingApproval,
+      pendingQuestions,
+      cachedTodoSnapshot: bundle.cachedTodoSnapshot,
+      archiveSubagentSessions: bundle.archiveSubagentSessions,
+      rewindWarnings: bundle.rewindWarnings,
+      ...(bundle.subagentDesktopMessagesBySessionId.size > 0
+        ? {
+            subagentDesktopMessages: Array.from(
+              bundle.subagentDesktopMessagesBySessionId.entries(),
+            ),
+          }
+        : {}),
+    });
     paneSessions[sessionId] = slice;
   }
 

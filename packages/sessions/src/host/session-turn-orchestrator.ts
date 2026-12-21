@@ -19,7 +19,6 @@ import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { isSessionBundleBusy, markSessionStarted, type SessionBundle } from "./session-bundle.js";
 import { sessionBundleNeedsPumpTick } from "./session-pump.js";
-import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { toolMessageKey } from "./message-ordering.js";
@@ -161,9 +160,7 @@ export async function submitUserTurnAfterInitializedCommand(
   ctx.clearAssistantContinuationMarkers(bundle);
   markSessionStarted(bundle);
   // The daemon rewinds to the stored timeline as it is before this turn.
-  const timelineTurnsBeforeTurn = normalizeTimelineSnapshotForPersistence(
-    bundle.messageTimeline.snapshot(),
-  ).length;
+  const timelineTurnsBeforeTurn = bundle.messageTimeline.persistableTurnCount();
   const localFileAttachments =
     explicitWorkspaceFiles.length > 0
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
@@ -231,11 +228,17 @@ export async function submitUserTurnAfterInitializedCommand(
     throw new Error(i18n.t("error.runtimeNotReady"));
   }
   try {
+    const timelineMessages = bundle.messageTimeline.toMessages();
+    let userMessageIndex = -1;
+    for (let index = timelineMessages.length - 1; index >= 0; index -= 1) {
+      if (timelineMessages[index]?.id === userMessage.id) {
+        userMessageIndex = index;
+        break;
+      }
+    }
     const rewind = {
       messageId: userMessage.id,
-      messageIndex: bundle.messageTimeline
-        .toMessages()
-        .findIndex((message) => message.id === userMessage.id),
+      messageIndex: userMessageIndex,
       timelineTurns: timelineTurnsBeforeTurn,
     };
     await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills, rewind);

@@ -209,7 +209,7 @@ export function logToolSnapshotState(
 }
 
 export function syncSubagentToolStreamingOutput(
-  ctx: ConversationContinuationContext,
+  _ctx: ConversationContinuationContext,
   bundle: SessionBundle,
 ): void {
   const runtime = bundle.runtime;
@@ -217,14 +217,11 @@ export function syncSubagentToolStreamingOutput(
     return;
   }
 
-  refreshArchiveFromRuntime(ctx, bundle);
-
-  const sessions = bundle.archiveSubagentSessions;
+  const sessions = runtime.childSessionArchives();
   if (sessions.length === 0) {
     return;
   }
 
-  const timelineMessages = bundle.messageTimeline.toMessages();
   let updated = false;
   for (const session of sessions) {
     if (session.summary.status !== "running" && session.summary.status !== "blocked") {
@@ -236,9 +233,12 @@ export function syncSubagentToolStreamingOutput(
       continue;
     }
 
-    const existing = timelineMessages.find(
-      (message) => message.tool?.toolCallId === toolCallId,
-    )?.tool;
+    const streamingText = extractSubagentSessionStreamingText(session)?.trim();
+    if (!streamingText) {
+      continue;
+    }
+
+    const existing = bundle.messageTimeline.findToolSnapshot(toolCallId);
     if (!existing) {
       continue;
     }
@@ -253,16 +253,16 @@ export function syncSubagentToolStreamingOutput(
       continue;
     }
 
-    const streamingText = extractSubagentSessionStreamingText(session)?.trim();
+    const nextOutputExcerpt =
+      streamingText.length > 4_000 ? streamingText.slice(0, 4_000) : streamingText;
+    if (existing.outputExcerpt === nextOutputExcerpt) {
+      continue;
+    }
+
     const nextTool = {
       ...existing,
       phase: existing.phase,
-      ...(streamingText
-        ? {
-            outputExcerpt:
-              streamingText.length > 4_000 ? streamingText.slice(0, 4_000) : streamingText,
-          }
-        : {}),
+      outputExcerpt: nextOutputExcerpt,
     };
 
     bundle.messageTimeline.upsertToolMessage(toolCallId, nextTool);
