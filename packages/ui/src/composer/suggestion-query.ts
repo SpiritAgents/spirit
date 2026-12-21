@@ -1,121 +1,42 @@
-import { charCountToCodeUnitIndex, codeUnitIndexToCharCount } from "./path-utils.js";
-import type {
-  ActiveSkillSlashQuery,
-  ActiveWorkspaceFileReferenceQuery,
-} from "./composer-segment-model.js";
-import { workspaceFilePlainToken, type RichSegment } from "./composer-segment-model.js";
+import { CJK_TEXT_DELIMITER } from "../cjk.js";
+import { plainTextLength, type RichSegment } from "./composer-segment-model.js";
+import type { ComposerSuggestionMenuState } from "./suggestion-navigation.js";
 
-function previousCodePointIndex(input: string, fromIndex: number): number {
-  const previousIndex = fromIndex - 1;
-  if (previousIndex <= 0) {
-    return 0;
+// Periods and slashes can be part of a path. Line breaks and tabs always end a query.
+const QUERY_BOUNDARY = /[\r\n\t\v\f\u2028\u2029,;:!?<>"`]/u;
+
+/** Match only the text up to the caret. Both DOM offsets and segment edits use UTF-16. */
+export function currentComposerSuggestionQuery(
+  segments: readonly RichSegment[],
+  text: string,
+  cursor: number,
+) {
+  const end = Math.min(cursor, text.length);
+  let runStart = 0;
+  let offset = 0;
+  for (const segment of segments) {
+    if (offset >= end) break;
+    offset += plainTextLength(segment);
+    // File chips contribute an @ token, while other chips can have zero plain-text width.
+    if (segment.kind !== "text") runStart = offset;
   }
 
-  const codeUnit = input.charCodeAt(previousIndex);
-  if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
-    return previousIndex - 1;
+  for (let start = end - 1; start >= runStart; start--) {
+    const char = text[start]!;
+    if (char !== "@" && char !== "/") continue;
+    if (start > 0 && !/\s/u.test(text[start - 1]!)) continue;
+    const raw = text.slice(start, end);
+    if (/^[@/]\s/u.test(raw) || CJK_TEXT_DELIMITER.test(raw) || QUERY_BOUNDARY.test(raw)) return;
+    return { start, end, raw };
   }
-  return previousIndex;
 }
 
-function tokenStart(input: string, cursor: number): number {
-  for (let index = cursor; index > 0;) {
-    const previousIndex = previousCodePointIndex(input, index);
-    const codePoint = input.codePointAt(previousIndex);
-    if (codePoint === undefined) {
-      break;
-    }
-
-    const char = String.fromCodePoint(codePoint);
-    if (/\s/u.test(char)) {
-      return index;
-    }
-    index = previousIndex;
-  }
-
-  return 0;
-}
-
-function tokenEnd(input: string, cursor: number): number {
-  for (let index = cursor; index < input.length;) {
-    const codePoint = input.codePointAt(index);
-    if (codePoint === undefined) {
-      break;
-    }
-
-    const char = String.fromCodePoint(codePoint);
-    if (/\s/u.test(char)) {
-      return index;
-    }
-    index += codePoint > 0xffff ? 2 : 1;
-  }
-
-  return input.length;
-}
-
-function queryAtCursor(
-  trigger: "@" | "/",
-  input: string,
-  cursorChars: number,
-): ActiveSkillSlashQuery | undefined {
-  if (!input) {
-    return undefined;
-  }
-
-  const cursor = charCountToCodeUnitIndex(input, cursorChars);
-  const start = tokenStart(input, cursor);
-  const end = tokenEnd(input, cursor);
-  if (start >= end) {
-    return undefined;
-  }
-
-  const token = input.slice(start, end);
-  if (!token.startsWith(trigger)) {
-    return undefined;
-  }
-
-  return {
-    start: codeUnitIndexToCharCount(input, start),
-    end: codeUnitIndexToCharCount(input, end),
-    raw: token,
-  };
-}
-
-export function currentSkillSlashQueryAtCursor(input: string, cursorChars: number) {
-  return queryAtCursor("/", input, cursorChars);
-}
-
-function segmentPlainTextCharCount(seg: RichSegment): number {
-  if (seg.kind === "text") {
-    return Array.from(seg.value).length;
-  }
-  if (seg.kind === "workspaceFile") {
-    return Array.from(workspaceFilePlainToken(seg.path)).length;
-  }
-  return 0;
-}
-
-/** Plain-text @ query, but not when the token is a finalized workspaceFile chip. */
-export function currentWorkspaceFileReferenceQueryFromSegments(
-  segments: RichSegment[],
-  plainText: string,
-  cursorChars: number,
-): ActiveWorkspaceFileReferenceQuery | undefined {
-  const query = queryAtCursor("@", plainText, cursorChars);
-  if (!query) {
-    return undefined;
-  }
-
-  let pos = 0;
-  for (const seg of segments) {
-    const len = segmentPlainTextCharCount(seg);
-    const segStart = pos;
-    const segEnd = pos + len;
-    if (seg.kind === "workspaceFile" && query.start >= segStart && query.end <= segEnd) {
-      return undefined;
-    }
-    pos = segEnd;
-  }
-
-  return query;
+/** Navigation rows alone don't count as matches once the user moves on to prose. */
+export function shouldShowSuggestionMenu(
+  raw: string,
+  items: ComposerSuggestionMenuState["items"],
+): boolean {
+  return (
+    !/\s/u.test(raw) || items.some((item) => item.kind !== "back" && item.kind !== "sessions-entry")
+  );
 }

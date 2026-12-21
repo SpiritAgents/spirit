@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { currentWorkspaceFileReferenceQuery } from "@spiritagent/api/workspace-file-reference-query";
+import { buildSlashActions, currentComposerSuggestionQuery } from "@spiritagent/ui/composer";
 
-import { buildSlashActions, currentSkillSlashQueryAtCursor } from "@spiritagent/ui/composer";
+function queryAt(text, cursor = text.length) {
+  return currentComposerSuggestionQuery([{ kind: "text", value: text }], text, cursor);
+}
 
 test("buildSlashActions matches side via btw search alias", () => {
   const suggestions = buildSlashActions("/btw", []);
@@ -12,52 +14,40 @@ test("buildSlashActions matches side via btw search alias", () => {
   assert.equal(side.alias, "/side");
 });
 
-test("currentSkillSlashQueryAtCursor matches slash token in middle of text", () => {
-  const input = "hello /git";
-  const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
-  assert.deepEqual(query, {
-    start: 6,
-    end: 10,
-    raw: "/git",
-  });
+test("the closest standalone trigger owns the text up to the caret", () => {
+  const input = "see @src/foo.ts then /export session";
+  assert.deepEqual(queryAt(input, 8), { start: 4, end: 8, raw: "@src" });
+  assert.equal(queryAt(input, 15)?.raw, "@src/foo.ts");
+  assert.equal(queryAt(input)?.raw, "/export session");
+  assert.equal(queryAt("/fork @one two")?.raw, "@one two");
+  assert.equal(queryAt("aaa\n/")?.raw, "/");
+  assert.equal(queryAt("me@example.test"), undefined);
+  assert.equal(queryAt("src/file.ts"), undefined);
+  assert.equal(queryAt("/fork", 0), undefined);
 });
 
-test("currentSkillSlashQueryAtCursor matches leading slash token", () => {
-  const input = "/fork";
-  const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
-  assert.deepEqual(query, { start: 0, end: 5, raw: "/fork" });
+test("punctuation, line breaks and an empty first word end composer queries", () => {
+  for (const text of [
+    " /，Okay",
+    "/comp、下一句",
+    "@文件。继续",
+    "@one,more",
+    "/ ",
+    "@  file",
+    "/ab\ncd",
+    "@file\tname",
+  ]) {
+    assert.equal(queryAt(text), undefined, text);
+  }
+  assert.equal(queryAt("@.config/foo-test.ts")?.raw, "@.config/foo-test.ts");
+  assert.equal(queryAt("/，Okay", 1)?.raw, "/");
 });
 
-test("currentSkillSlashQueryAtCursor rejects slash command followed by extra text", () => {
-  assert.equal(
-    currentSkillSlashQueryAtCursor("/fork extra", Array.from("/fork extra").length),
-    undefined,
-  );
-  assert.equal(
-    currentSkillSlashQueryAtCursor("hi /foo bar", Array.from("hi /foo bar").length),
-    undefined,
-  );
-});
-
-test("currentSkillSlashQueryAtCursor matches lone slash on second line", () => {
-  const input = "aaa\n/";
-  const query = currentSkillSlashQueryAtCursor(input, Array.from(input).length);
-  assert.deepEqual(query, {
-    start: 4,
-    end: 5,
-    raw: "/",
-  });
-});
-
-test("slash and file-reference queries target different caret tokens", () => {
-  const input = "see @src/foo.ts then /git";
-  const fileCaret = Array.from("see @").length;
-  const slashCaret = Array.from(input).length;
-  const fileQuery = currentWorkspaceFileReferenceQuery(input, fileCaret);
-  const slashQuery = currentSkillSlashQueryAtCursor(input, slashCaret);
-  assert.ok(fileQuery?.raw.startsWith("@"));
-  assert.equal(slashQuery?.raw, "/git");
-  assert.notEqual(fileQuery?.raw, slashQuery?.raw);
+test("space-separated action names resolve to their original aliases", () => {
+  const skills = [{ id: "s", name: "review-change_set", enabled: true }];
+  assert.equal(buildSlashActions("/review  change s", skills)[0]?.alias, "/review-change_set");
+  assert.equal(buildSlashActions("/export　se")[0]?.alias, "/export-session");
+  assert.deepEqual(buildSlashActions("/export-session "), []);
 });
 
 test("isCompactSlashComposerSegments matches chip-only compact composer", async () => {

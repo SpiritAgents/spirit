@@ -73,7 +73,7 @@ export function workspaceFilePlainToken(path: string): string {
   return `@${normalizeWorkspaceFilePath(path)}`;
 }
 
-function plainTextLength(seg: RichSegment): number {
+export function plainTextLength(seg: RichSegment): number {
   if (seg.kind === "text") {
     return seg.value.length;
   }
@@ -746,7 +746,7 @@ export function replaceSkillSlashQueryInSegments(
   ];
 
   const normalized = mergeAdjacentTextSegments(next);
-  const caretPlainOffset = query.start + Array.from(insertText).length;
+  const caretPlainOffset = query.start + insertText.length;
   return {
     segments: normalized,
     caret: plainTextOffsetToCaret(normalized, caretPlainOffset),

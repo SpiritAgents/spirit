@@ -9,24 +9,21 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import {
-  codeUnitIndexToCharCount,
-  mergeRecentIntoSuggestions,
-} from "@spiritagent/api/workspace-file-reference-query";
+import { mergeRecentIntoSuggestions } from "@spiritagent/api/workspace-file-reference-query";
 import {
   buildSlashActions,
   buildAtReferenceMenuItems,
-  currentWorkspaceFileReferenceQueryFromSegments,
+  currentComposerSuggestionQuery,
+  normalizeMentionSearchText,
+  shouldShowSuggestionMenu,
   type AtReferenceMenuItem,
   type AtReferenceMenuView,
   type ComposerSuggestionMenuState,
   COMPACT_SLASH_ALIAS,
-  currentSkillSlashQueryAtCursor,
   emptySegments,
   normalizeComposerPlain,
   segmentsToPlainText,
   skillSlashAlias,
-  skillSlashQueryKey,
   syncSegmentsFromExternalValue,
   type ComposerRichInputHandle,
   type RichSegment,
@@ -55,7 +52,6 @@ import type {
 const EMPTY_SLASH_SUGGESTIONS: SlashAction[] = [];
 const EMPTY_AT_REFERENCE_MENU_ITEMS: AtReferenceMenuItem[] = [];
 const EMPTY_SESSION_CANDIDATES: ReturnType<typeof sessionCandidatesFromListItems> = [];
-const SURROGATE_CHAR_RE = /[\uD800-\uDFFF]/;
 
 export interface UseComposerSuggestionsOptions {
   runtime: DesktopRuntime;
@@ -92,7 +88,7 @@ export function useComposerSuggestions({
   handleNewThread,
   onBeginSideChat,
 }: UseComposerSuggestionsOptions) {
-  const [composerCursorCodeUnits, setComposerCursorCodeUnits] = useState(0);
+  const [composerCursorCodeUnits, setComposerCursorCodeUnits] = useState(composerText.length);
   const [slashSelection, setSlashSelection] = useState<{ queryKey: string; index: number }>({
     queryKey: "",
     index: -1,
@@ -104,47 +100,37 @@ export function useComposerSuggestions({
     queryKey: "",
     index: -1,
   });
-  const [fileReferenceMenuView, setFileReferenceMenuView] = useState<AtReferenceMenuView>("root");
-  const [dismissedFileReferenceKey, setDismissedFileReferenceKey] = useState<string | null>(null);
-  const [dismissedSlashQueryKey, setDismissedSlashQueryKey] = useState<string | null>(null);
+  const [threadStart, setThreadStart] = useState<number>();
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
-  const composerCursorChars = useMemo(() => {
-    if (
-      Number.isInteger(composerCursorCodeUnits) &&
-      (composerCursorCodeUnits <= 0 || !SURROGATE_CHAR_RE.test(composerText))
-    ) {
-      return Math.max(0, Math.min(composerCursorCodeUnits, composerText.length));
-    }
-    return codeUnitIndexToCharCount(composerText, composerCursorCodeUnits);
-  }, [composerCursorCodeUnits, composerText]);
-
-  const rawSlashQuery = useMemo(
-    () => currentSkillSlashQueryAtCursor(composerText, composerCursorChars),
-    [composerCursorChars, composerText],
+  const query = useMemo(
+    () => currentComposerSuggestionQuery(composerSegments, composerText, composerCursorCodeUnits),
+    [composerCursorCodeUnits, composerSegments, composerText],
   );
-  const slashQuery = useMemo(() => {
-    if (!rawSlashQuery) {
-      return undefined;
-    }
-    if (dismissedSlashQueryKey === skillSlashQueryKey(rawSlashQuery)) {
-      return undefined;
-    }
-    return rawSlashQuery;
-  }, [dismissedSlashQueryKey, rawSlashQuery]);
+  const queryKey = query ? `${query.start}:${query.raw}` : "";
+  const activeQuery = dismissedKey === queryKey ? undefined : query;
+  const slashQuery = activeQuery?.raw.startsWith("/") ? activeQuery : undefined;
+  const activeFileReferenceQuery = activeQuery?.raw.startsWith("@") ? activeQuery : undefined;
 
+  const settingsSkills = snapshot?.skillsList;
+  const extensionSkillList = snapshot?.extensionSkills;
+  const messages = snapshot?.conversation.messages;
+  const isBusy = snapshot?.conversation.isBusy;
   const slashSuggestions = useMemo(() => {
     if (!slashQuery) {
       return EMPTY_SLASH_SUGGESTIONS;
     }
-    const settingsSkills = snapshot?.skillsList ?? [];
-    const extensionSkills = (snapshot?.extensionSkills ?? []).map((skill) => ({
+    const extensionSkills = (extensionSkillList ?? []).map((skill) => ({
       ...skill,
       enabled: true,
     }));
-    const suggestions = buildSlashActions(slashQuery.raw, [...settingsSkills, ...extensionSkills]);
-    const messageId = findLastForkableAssistantMessageId(snapshot?.conversation.messages ?? []);
+    const suggestions = buildSlashActions(slashQuery.raw, [
+      ...(settingsSkills ?? []),
+      ...extensionSkills,
+    ]);
+    const messageId = findLastForkableAssistantMessageId(messages ?? []);
     const showSideChat = canBeginSideChat({
-      conversationBusy: snapshot?.conversation.isBusy === true,
+      conversationBusy: isBusy === true,
       activeSessionReadOnly,
       forkBusy: runtime.busyAction === "fork",
       sideChatBusy: runtime.busyAction === "side-chat",
@@ -158,49 +144,20 @@ export function useComposerSuggestions({
     activeSessionReadOnly,
     runtime.busyAction,
     slashQuery,
-    snapshot?.conversation.isBusy,
-    snapshot?.conversation.messages,
-    snapshot?.skillsList,
-    snapshot?.extensionSkills,
+    isBusy,
+    messages,
+    settingsSkills,
+    extensionSkillList,
   ]);
 
-  const fileReferenceQuery = useMemo(
-    () =>
-      currentWorkspaceFileReferenceQueryFromSegments(
-        composerSegments,
-        composerText,
-        composerCursorChars,
-      ),
-    [composerCursorChars, composerSegments, composerText],
-  );
-
-  if (!fileReferenceQuery && dismissedFileReferenceKey !== null) {
-    setDismissedFileReferenceKey(null);
+  if (dismissedKey !== null && dismissedKey !== queryKey) {
+    setDismissedKey(null);
   }
-  if (!fileReferenceQuery && fileReferenceMenuView !== "root") {
-    setFileReferenceMenuView("root");
+  if (threadStart !== undefined && threadStart !== activeFileReferenceQuery?.start) {
+    setThreadStart(undefined);
   }
-  if (!rawSlashQuery && dismissedSlashQueryKey !== null) {
-    setDismissedSlashQueryKey(null);
-  }
-
-  const fileReferenceQueryKey = useMemo(
-    () =>
-      fileReferenceQuery
-        ? `${fileReferenceQuery.start}\u0000${fileReferenceQuery.end}\u0000${fileReferenceQuery.raw}`
-        : "",
-    [fileReferenceQuery],
-  );
-
-  const activeFileReferenceQuery = useMemo(() => {
-    if (!fileReferenceQuery) {
-      return undefined;
-    }
-    if (dismissedFileReferenceKey === fileReferenceQueryKey) {
-      return undefined;
-    }
-    return fileReferenceQuery;
-  }, [dismissedFileReferenceKey, fileReferenceQuery, fileReferenceQueryKey]);
+  const fileReferenceMenuView: AtReferenceMenuView =
+    threadStart === undefined ? "root" : "sessions";
 
   const workspaceFileIndex = useWorkspaceFileIndex({
     workspaceRoot: snapshot?.workspaceRoot ?? "",
@@ -222,16 +179,11 @@ export function useComposerSuggestions({
     if (!activeFileReferenceQuery) {
       return null;
     }
-    const indexSuggestions = workspaceFileIndexReady
-      ? searchWorkspaceFileIndex(activeFileReferenceQuery.raw)
-      : [];
+    const searchText = normalizeMentionSearchText(activeFileReferenceQuery.raw);
+    const indexSuggestions = workspaceFileIndexReady ? searchWorkspaceFileIndex(searchText) : [];
     return {
       query: activeFileReferenceQuery,
-      suggestions: mergeRecentIntoSuggestions(
-        activeFileReferenceQuery.raw,
-        indexSuggestions,
-        recentFileDisplayPaths,
-      ),
+      suggestions: mergeRecentIntoSuggestions(searchText, indexSuggestions, recentFileDisplayPaths),
     };
   }, [
     activeFileReferenceQuery,
@@ -272,11 +224,10 @@ export function useComposerSuggestions({
     });
   }, [atReferenceSessionCandidates, fileReferenceMenuView, fileReferenceSuggestions]);
 
-  const currentSlashQueryKey = rawSlashQuery ? skillSlashQueryKey(rawSlashQuery) : "";
   const slashSelectedIndex =
     slashSuggestions.length === 0
       ? -1
-      : slashSelection.queryKey !== currentSlashQueryKey ||
+      : slashSelection.queryKey !== queryKey ||
           slashSelection.index < 0 ||
           slashSelection.index >= slashSuggestions.length
         ? 0
@@ -287,37 +238,36 @@ export function useComposerSuggestions({
   const fileReferenceSelectedIndex =
     atReferenceMenuItems.length === 0
       ? -1
-      : fileReferenceSelection.queryKey !== fileReferenceQueryKey ||
+      : fileReferenceSelection.queryKey !== queryKey ||
           fileReferenceSelection.index < 0 ||
           fileReferenceSelection.index >= atReferenceMenuItems.length
         ? defaultReferenceIndex
         : fileReferenceSelection.index;
 
   const slashSelectionContextRef = useRef({
-    queryKey: currentSlashQueryKey,
+    queryKey,
     index: slashSelectedIndex,
     itemCount: slashSuggestions.length,
   });
   const fileReferenceSelectionContextRef = useRef({
-    queryKey: fileReferenceQueryKey,
+    queryKey,
     index: fileReferenceSelectedIndex,
     itemCount: atReferenceMenuItems.length,
   });
   useLayoutEffect(() => {
     slashSelectionContextRef.current = {
-      queryKey: currentSlashQueryKey,
+      queryKey,
       index: slashSelectedIndex,
       itemCount: slashSuggestions.length,
     };
     fileReferenceSelectionContextRef.current = {
-      queryKey: fileReferenceQueryKey,
+      queryKey,
       index: fileReferenceSelectedIndex,
       itemCount: atReferenceMenuItems.length,
     };
   }, [
     atReferenceMenuItems.length,
-    currentSlashQueryKey,
-    fileReferenceQueryKey,
+    queryKey,
     fileReferenceSelectedIndex,
     slashSelectedIndex,
     slashSuggestions.length,
@@ -365,7 +315,7 @@ export function useComposerSuggestions({
         setComposerText(replacement);
       }
       setSlashSelectedIndex(-1);
-      setDismissedSlashQueryKey(null);
+      setDismissedKey(null);
       queueMicrotask(() => {
         composerRichInputRef.current?.focus();
       });
@@ -392,7 +342,7 @@ export function useComposerSuggestions({
       return;
     }
     setSlashSelectedIndex(-1);
-    setDismissedSlashQueryKey(null);
+    setDismissedKey(null);
     void runtime
       .forkSession({
         messageId,
@@ -415,7 +365,7 @@ export function useComposerSuggestions({
 
   const applySideChatSlash = useCallback(() => {
     setSlashSelectedIndex(-1);
-    setDismissedSlashQueryKey(null);
+    setDismissedKey(null);
     if (slashQuery) {
       composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
     }
@@ -434,7 +384,7 @@ export function useComposerSuggestions({
       }
       if (suggestion.kind === "skill" || suggestion.kind === "compact") {
         setSlashSelectedIndex(-1);
-        setDismissedSlashQueryKey(null);
+        setDismissedKey(null);
         if (slashQuery) {
           composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
         }
@@ -462,7 +412,7 @@ export function useComposerSuggestions({
       const alias = skillSlashAlias(skillName);
       setComposerSegments(emptySegments());
       setSlashSelectedIndex(-1);
-      setDismissedSlashQueryKey(null);
+      setDismissedKey(null);
       queueMicrotask(() => {
         composerRichInputRef.current?.insertSkillChip(alias, {
           clearText: true,
@@ -583,8 +533,8 @@ export function useComposerSuggestions({
       // The chip counts as a reference even if the message is never sent.
       recentFilePool.recordAtReference(path);
       setFileReferenceSelectedIndex(-1);
-      setFileReferenceMenuView("root");
-      setDismissedFileReferenceKey(null);
+      setThreadStart(undefined);
+      setDismissedKey(null);
     },
     [
       composerRichInputRef,
@@ -603,20 +553,20 @@ export function useComposerSuggestions({
 
       composerRichInputRef.current?.insertSessionReference(session, query, true);
       setFileReferenceSelectedIndex(-1);
-      setFileReferenceMenuView("root");
-      setDismissedFileReferenceKey(null);
+      setThreadStart(undefined);
+      setDismissedKey(null);
     },
     [composerRichInputRef, fileReferenceSuggestionQuery, setFileReferenceSelectedIndex],
   );
 
   const openAtReferenceSessions = useCallback(() => {
-    setFileReferenceMenuView("sessions");
+    setThreadStart(activeFileReferenceQuery?.start);
     // After drilling in, default to the first session; index 0 is "back"
     setFileReferenceSelectedIndex(1);
-  }, [setFileReferenceSelectedIndex]);
+  }, [activeFileReferenceQuery?.start, setFileReferenceSelectedIndex]);
 
   const backAtReferenceMenu = useCallback(() => {
-    setFileReferenceMenuView("root");
+    setThreadStart(undefined);
     setFileReferenceSelectedIndex(0);
   }, [setFileReferenceSelectedIndex]);
 
@@ -667,9 +617,8 @@ export function useComposerSuggestions({
       }
       setSlashSelectedIndex(-1);
       setFileReferenceSelectedIndex(-1);
-      setFileReferenceMenuView("root");
-      setDismissedFileReferenceKey(null);
-      setDismissedSlashQueryKey(null);
+      setThreadStart(undefined);
+      setDismissedKey(null);
       queueMicrotask(() => {
         composerRichInputRef.current?.focus();
       });
@@ -692,23 +641,15 @@ export function useComposerSuggestions({
     insertComposerText("/");
   }, [insertComposerText]);
 
-  const dismissFileReferenceSuggestions = useCallback(() => {
-    setDismissedFileReferenceKey(fileReferenceQueryKey);
-    setFileReferenceSelectedIndex(-1);
-    setFileReferenceMenuView("root");
-  }, [fileReferenceQueryKey, setFileReferenceSelectedIndex]);
-
-  const dismissSlashSuggestions = useCallback(() => {
-    if (!slashQuery) {
-      setSlashSelectedIndex(-1);
-      return;
-    }
-    setDismissedSlashQueryKey(skillSlashQueryKey(slashQuery));
+  const dismissSuggestions = useCallback(() => {
+    setDismissedKey(queryKey);
     setSlashSelectedIndex(-1);
-  }, [setSlashSelectedIndex, slashQuery]);
+    setFileReferenceSelectedIndex(-1);
+    setThreadStart(undefined);
+  }, [queryKey, setFileReferenceSelectedIndex, setSlashSelectedIndex]);
 
   const suggestionMenu = useMemo<ComposerSuggestionMenuState | undefined>(() => {
-    if (slashQuery) {
+    if (slashQuery && shouldShowSuggestionMenu(slashQuery.raw, slashSuggestions)) {
       return {
         query: slashQuery.raw,
         items: slashSuggestions,
@@ -718,10 +659,13 @@ export function useComposerSuggestions({
           const suggestion = slashSuggestions[index];
           if (suggestion) applySlashSuggestionItem(suggestion);
         },
-        onDismiss: dismissSlashSuggestions,
+        onDismiss: dismissSuggestions,
       };
     }
-    if (activeFileReferenceQuery) {
+    if (
+      activeFileReferenceQuery &&
+      shouldShowSuggestionMenu(activeFileReferenceQuery.raw, atReferenceMenuItems)
+    ) {
       return {
         query: activeFileReferenceQuery.raw,
         items: atReferenceMenuItems,
@@ -729,7 +673,7 @@ export function useComposerSuggestions({
         onSelectedIndexChange: setFileReferenceSelectedIndex,
         onSelect: (index) => applyAtReferenceMenuItem(atReferenceMenuItems[index]),
         onBack: fileReferenceMenuView === "sessions" ? backAtReferenceMenu : undefined,
-        onDismiss: dismissFileReferenceSuggestions,
+        onDismiss: dismissSuggestions,
       };
     }
     return undefined;
@@ -739,8 +683,7 @@ export function useComposerSuggestions({
     applySlashSuggestionItem,
     atReferenceMenuItems,
     backAtReferenceMenu,
-    dismissFileReferenceSuggestions,
-    dismissSlashSuggestions,
+    dismissSuggestions,
     fileReferenceMenuView,
     fileReferenceSelectedIndex,
     setFileReferenceSelectedIndex,

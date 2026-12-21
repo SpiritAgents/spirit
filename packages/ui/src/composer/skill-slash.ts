@@ -1,4 +1,4 @@
-import type { ActiveSkillSlashQuery, RichSegment } from "./composer-segment-model.js";
+import type { RichSegment } from "./composer-segment-model.js";
 import { isComposerPlainEmpty } from "./composer-segment-model.js";
 import { skillContextText } from "./skill-wire-text.js";
 import type { ComposerSkillListItem } from "./types.js";
@@ -61,17 +61,6 @@ export const STATIC_SLASH_COMMANDS: readonly SlashAction[] = [
   },
 ] as const;
 
-export function skillSlashQueryKey(query: ActiveSkillSlashQuery): string {
-  return `${query.start}\u0000${query.end}\u0000${query.raw}`;
-}
-
-function slashSuggestionMatchesQuery(suggestion: SlashAction, query: string): boolean {
-  if (suggestion.alias.startsWith(query)) {
-    return true;
-  }
-  return suggestion.searchAliases?.some((alias) => alias.startsWith(query)) ?? false;
-}
-
 export function buildSlashActions(
   query: string | undefined,
   skills: readonly Pick<ComposerSkillListItem, "id" | "name" | "description" | "enabled">[] = [],
@@ -80,11 +69,18 @@ export function buildSlashActions(
     return [];
   }
 
+  // Typed spaces also match word separators in aliases such as /export-session.
+  const spaced = /\s/u.test(query);
+  const normalize = (value: string) => (spaced ? value.replace(/[-_\s]+/gu, " ") : value);
+  const prefix = normalize(query);
+  const matches = (alias: string) => normalize(alias).startsWith(prefix);
   return [
-    ...STATIC_SLASH_COMMANDS.filter((suggestion) => slashSuggestionMatchesQuery(suggestion, query)),
+    ...STATIC_SLASH_COMMANDS.filter(
+      (item) => matches(item.alias) || item.searchAliases?.some(matches),
+    ),
     ...skills
       .filter((skill) => skill.enabled)
-      .filter((skill) => skillSlashAlias(skill.name).startsWith(query))
+      .filter((skill) => matches(skillSlashAlias(skill.name)))
       .map((skill) => ({
         id: skill.id,
         alias: skillSlashAlias(skill.name),

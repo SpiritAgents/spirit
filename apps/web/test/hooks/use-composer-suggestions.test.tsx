@@ -399,3 +399,86 @@ test("thread navigation steps back before dismissing and commits the chosen sess
   press("Escape");
   expect(result.current.suggestionMenu).toBeUndefined();
 });
+
+test("multiword menus follow matches at the caret without intercepting prose", async () => {
+  const runtime = makeRuntimeStub({
+    getWorkspaceFileReferenceIndex: vi.fn(async () => ({
+      ready: true,
+      files: ["docs/文件 一 1234.md"],
+      truncated: false,
+    })),
+    sessions: [
+      {
+        sessionId: "other",
+        displayName: "Design review notes",
+        transcriptPath: "/threads/review.jsonl",
+        modifiedAtUnixMs: 1000,
+        workspaceRoot: "/workspace",
+      },
+    ],
+  });
+  const snapshot = makeSnapshot({ workspaceRoot: "/workspace-multiword" });
+  const { ref, handle } = makeRichInputRef();
+  const { result, rerender } = renderHook(
+    (text: string) => {
+      const segments: RichSegment[] = [{ kind: "text", value: text }];
+      return useComposerSuggestions({
+        runtime,
+        snapshot,
+        activeSessionReadOnly: false,
+        composerSegments: segments,
+        composerText: text,
+        setComposerSegments: vi.fn(),
+        setComposerText: vi.fn(),
+        getLiveComposerSegments: () => segments,
+        composerRichInputRef: ref,
+        resetComposerAfterSend: vi.fn(),
+        ensureConversationSurface: vi.fn(),
+        handleNewThread: vi.fn(),
+      });
+    },
+    { initialProps: "" },
+  );
+  const edit = (text: string, cursor = text.length) => {
+    act(() => {
+      rerender(text);
+      result.current.setComposerCursorCodeUnits(cursor);
+    });
+    return result.current.suggestionMenu;
+  };
+
+  const mention = "@文件  一 1234";
+  edit(mention);
+  await waitFor(() =>
+    expect(result.current.suggestionMenu?.items).toEqual([
+      { kind: "file", path: "docs/文件 一 1234.md" },
+    ]),
+  );
+  const sentence = mention + " 5678";
+  expect(edit(sentence)).toBeUndefined();
+  const enter = makeKeyEvent("Enter");
+  handleSuggestionKeyDown(enter.event, result.current.suggestionMenu);
+  expect(enter.preventDefault).not.toHaveBeenCalled();
+  expect(edit(sentence, mention.length)?.query).toBe(mention);
+  act(() => result.current.suggestionMenu!.onSelect(0));
+  expect(handle.insertWorkspaceFileReference).toHaveBeenCalledWith(
+    "docs/文件 一 1234.md",
+    { start: 0, end: mention.length, raw: mention },
+    true,
+  );
+
+  expect(edit("/no-match")?.items).toEqual([]);
+  expect(edit("@no-match")?.items).toEqual([]);
+  expect(edit("/ ")).toBeUndefined();
+  expect(edit("/export  se")?.items[0]?.kind).toBe("export-session");
+  expect(edit("/export  se more")).toBeUndefined();
+  expect(edit("/export  se")?.items[0]?.kind).toBe("export-session");
+  expect(edit("/export，Okay")).toBeUndefined();
+
+  const root = edit("@")!;
+  act(() => root.onSelect(root.items.length - 1));
+  expect(edit("@Design  review n")?.items.map((item) => item.kind)).toEqual(["back", "session"]);
+  expect(edit("@Design review nothing")).toBeUndefined();
+  expect(edit("@Design review")?.items.map((item) => item.kind)).toEqual(["back", "session"]);
+  expect(edit("@Design review nothing @文件")?.items[0]?.kind).toBe("file");
+});

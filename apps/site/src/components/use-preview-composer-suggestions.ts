@@ -4,9 +4,9 @@ import {
   atReferenceNeedle,
   buildAtReferenceMenuItems,
   buildSlashActions,
-  codeUnitIndexToCharCount,
-  currentSkillSlashQueryAtCursor,
-  currentWorkspaceFileReferenceQueryFromSegments,
+  currentComposerSuggestionQuery,
+  normalizeMentionSearchText,
+  shouldShowSuggestionMenu,
   type ComposerRichInputHandle,
   type ComposerSuggestionMenuState,
   type ComposerSurfaceProps,
@@ -30,20 +30,19 @@ export function usePreviewComposerSuggestions({
   activeSessionPath: string | null;
 }): Pick<ComposerSurfaceProps, "suggestionMenu" | "onSelectionChange"> {
   const [cursor, setCursor] = useState(0);
-  const [inThreads, setInThreads] = useState(false);
+  const [threadStart, setThreadStart] = useState<number>();
   const [selected, setSelected] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const chars = codeUnitIndexToCharCount(text, cursor);
-  const slash = currentSkillSlashQueryAtCursor(text, chars);
-  const mention = currentWorkspaceFileReferenceQueryFromSegments(segments, text, chars);
-  const query = slash ?? mention;
+  const query = currentComposerSuggestionQuery(segments, text, cursor);
+  const mention = query?.raw.startsWith("@");
+  const inThreads = threadStart !== undefined && mention && threadStart === query?.start;
   const key = query && `${query.start}:${query.raw}`;
   const [previousKey, setPreviousKey] = useState(key);
   if (previousKey !== key) {
     setPreviousKey(key);
-    setSelected(inThreads && mention ? 1 : 0);
+    setSelected(inThreads ? 1 : 0);
     setDismissed(false);
-    if (!mention) setInThreads(false);
+    if (!inThreads) setThreadStart(undefined);
   }
 
   function buildMenu(): ComposerSuggestionMenuState | undefined {
@@ -53,18 +52,19 @@ export function usePreviewComposerSuggestions({
       onSelectedIndexChange: setSelected,
       onDismiss: () => {
         setDismissed(true);
-        setInThreads(false);
+        setThreadStart(undefined);
       },
     };
-    if (slash) {
-      const items = buildSlashActions(slash.raw);
+    if (!mention) {
+      const items = buildSlashActions(query.raw);
+      if (!shouldShowSuggestionMenu(query.raw, items)) return undefined;
       return {
         ...common,
         items,
         selectedIndex: items.length ? selected : -1,
         onSelect(index) {
           const action = items[index];
-          if (action) inputRef.current?.replaceSkillSlashQuery(slash, action.alias, true);
+          if (action) inputRef.current?.replaceSkillSlashQuery(query, action.alias, true);
         },
       };
     }
@@ -75,15 +75,16 @@ export function usePreviewComposerSuggestions({
     const items = buildAtReferenceMenuItems({
       view: inThreads ? "sessions" : "root",
       rawQuery: query.raw,
-      fileSuggestions: files.filter((path) => path.toLowerCase().includes(needle)),
+      fileSuggestions: files.filter((path) => normalizeMentionSearchText(path).includes(needle)),
       sessions: sessions
         .filter((session) => session.path !== activeSessionPath)
         .map(({ path, displayName }) => ({ path, title: displayName })),
     });
     const back = () => {
-      setInThreads(false);
+      setThreadStart(undefined);
       setSelected(0);
     };
+    if (!shouldShowSuggestionMenu(query.raw, items)) return undefined;
     return {
       ...common,
       items,
@@ -97,7 +98,7 @@ export function usePreviewComposerSuggestions({
             back();
             break;
           case "sessions-entry":
-            setInThreads(true);
+            setThreadStart(query.start);
             setSelected(1);
             break;
           case "file":

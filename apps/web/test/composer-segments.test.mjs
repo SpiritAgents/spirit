@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  currentComposerSuggestionQuery,
   emptySegments,
   extractComposerChipMetadata,
   insertSegmentAtCaret,
@@ -361,30 +362,33 @@ test("removeInlineChipAtRemovalPoint strips double spacer after create-rule chip
   assert.deepEqual(removed?.segments, [{ kind: "text", value: "" }]);
 });
 
-import { currentWorkspaceFileReferenceQueryFromSegments } from "@spiritagent/ui/composer";
-
-test("currentWorkspaceFileReferenceQueryFromSegments suppresses query on workspaceFile chip", () => {
-  const segments = [{ kind: "workspaceFile", path: "README.md" }];
-  const plain = "@README.md";
-  const cursor = Array.from(plain).length;
-  assert.equal(currentWorkspaceFileReferenceQueryFromSegments(segments, plain, cursor), undefined);
+test("search never extends into or across an existing chip", () => {
+  const file = { kind: "workspaceFile", path: "notes/first draft.md" };
+  for (const segments of [
+    [file],
+    [{ kind: "text", value: "😀 " }, file, { kind: "text", value: " more" }],
+    [
+      { kind: "text", value: "@notes" },
+      { kind: "skill", alias: "/review" },
+      { kind: "text", value: " more" },
+    ],
+  ]) {
+    const plain = segmentsToPlainText(segments);
+    assert.equal(currentComposerSuggestionQuery(segments, plain, plain.length), undefined);
+  }
 });
 
-test("currentWorkspaceFileReferenceQueryFromSegments allows typing @ in text segment", () => {
-  const segments = [{ kind: "text", value: "@readme" }];
-  const plain = "@readme";
-  const cursor = Array.from(plain).length;
-  const query = currentWorkspaceFileReferenceQueryFromSegments(segments, plain, cursor);
-  assert.equal(query?.raw, "@readme");
-});
-
-test("currentWorkspaceFileReferenceQueryFromSegments suppresses chip after supplementary unicode", () => {
-  const emoji = "😀";
-  const segments = [
-    { kind: "text", value: emoji },
-    { kind: "workspaceFile", path: "README.md" },
-  ];
-  const plain = `${emoji}@README.md`;
-  const cursor = Array.from(plain).length;
-  assert.equal(currentWorkspaceFileReferenceQueryFromSegments(segments, plain, cursor), undefined);
+test("applying a multiword result preserves emoji, chips and prose beyond the caret", () => {
+  const file = { kind: "workspaceFile", path: "notes/first draft.md" };
+  const segments = [file, { kind: "text", value: " 😀 @文件  一 后文" }];
+  const text = segmentsToPlainText(segments);
+  const query = currentComposerSuggestionQuery(segments, text, text.indexOf(" 后文"));
+  assert.equal(query.raw, "@文件  一");
+  const result = replaceWorkspaceFileReferenceInSegments(segments, query, "文件 一.md", true);
+  assert.deepEqual(result.segments, [
+    file,
+    { kind: "text", value: " 😀 " },
+    { kind: "workspaceFile", path: "文件 一.md" },
+    { kind: "text", value: " 后文" },
+  ]);
 });

@@ -14,8 +14,12 @@ export type AtReferenceSessionCandidate = {
   sessionId?: string;
 };
 
+export function normalizeMentionSearchText(value: string): string {
+  return value.toLowerCase().replace(/\s+/gu, " ");
+}
+
 export function atReferenceNeedle(rawQuery: string): string {
-  return rawQuery.replace(/^@/u, "").trim().toLowerCase();
+  return normalizeMentionSearchText(rawQuery.replace(/^@/u, "").trim());
 }
 
 export function buildAtReferenceMenuItems(input: {
@@ -34,7 +38,7 @@ export function buildAtReferenceMenuItems(input: {
     ];
   }
   const sessions = input.sessions
-    .filter((session) => !needle || session.title.toLowerCase().includes(needle))
+    .filter((session) => !needle || normalizeMentionSearchText(session.title).includes(needle))
     .map((session): AtReferenceMenuItem => ({ kind: "session", ...session }));
   return input.view === "sessions"
     ? [{ kind: "back" }, ...sessions]
