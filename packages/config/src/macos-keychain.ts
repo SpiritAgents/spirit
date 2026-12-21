@@ -2,6 +2,7 @@ import koffi from "koffi";
 
 const SPIRIT_KEYCHAIN_ACCESS_GROUP_SUFFIX = ".dev.spirit.shared";
 const CF_STRING_ENCODING_UTF8 = 0x08000100;
+const ERR_SEC_DUPLICATE_ITEM = -25299;
 const ERR_SEC_ITEM_NOT_FOUND = -25300;
 
 type CFRef = object;
@@ -65,6 +66,7 @@ function loadBindings() {
       koffi.out("void **"),
     ]),
     itemAdd: security.func("SecItemAdd", "int32_t", ["void *", "void *"]),
+    itemUpdate: security.func("SecItemUpdate", "int32_t", ["void *", "void *"]),
     itemDelete: security.func("SecItemDelete", "int32_t", ["void *"]),
     constants: {
       codeInfoEntitlements: pointer(security, "kSecCodeInfoEntitlementsDict"),
@@ -235,6 +237,42 @@ export function addSharedMacKeychainPassword(
     const query = sharedQuery(scope, service, account, accessGroup);
     b.dictionarySetValue(query, b.constants.secValueData, scope.data(Buffer.from(password)));
     assertStatus("SecItemAdd", b.itemAdd(query, null) as number);
+  });
+}
+
+/**
+ * Updates an existing shared Keychain item in place via `SecItemUpdate`, falling back to
+ * `SecItemAdd` when absent, so single-shard overwrites avoid a delete+add round-trip.
+ */
+export function setSharedMacKeychainPassword(
+  service: string,
+  account: string,
+  password: string,
+): void {
+  const accessGroup = sharedMacKeychainAccessGroup();
+  if (!accessGroup) throw new Error("The process has no Spirit keychain access group");
+  withCoreFoundation((scope) => {
+    const b = api();
+    const query = sharedQuery(scope, service, account, accessGroup);
+    const valueData = scope.data(Buffer.from(password));
+    const updateAttrs = scope.dictionary([[b.constants.secValueData, valueData]]);
+    const updateStatus = b.itemUpdate(query, updateAttrs) as number;
+    if (updateStatus === 0) {
+      return;
+    }
+    if (updateStatus !== ERR_SEC_ITEM_NOT_FOUND) {
+      assertStatus("SecItemUpdate", updateStatus);
+    }
+
+    const addQuery = sharedQuery(scope, service, account, accessGroup);
+    b.dictionarySetValue(addQuery, b.constants.secValueData, valueData);
+    const addStatus = b.itemAdd(addQuery, null) as number;
+    if (addStatus === ERR_SEC_DUPLICATE_ITEM) {
+      // Another writer inserted the item between SecItemUpdate and SecItemAdd; retry update once.
+      assertStatus("SecItemUpdate", b.itemUpdate(query, updateAttrs) as number);
+      return;
+    }
+    assertStatus("SecItemAdd", addStatus);
   });
 }
 

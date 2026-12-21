@@ -1,7 +1,12 @@
 import { Buffer } from "node:buffer";
 import path from "node:path";
 
-import { keyringStore, type KeyringStore } from "./credentials/keyring-store.js";
+import {
+  defaultKeyringStore,
+  keyringStore,
+  type KeyringStore,
+} from "./credentials/keyring-store.js";
+import { getCachedKeyringPassword, invalidateKeyringPasswordCache } from "./keyring-secret.js";
 import type { ProviderCredentialChannel } from "./provider-config.js";
 import { withFileWriteLock } from "./write-lock.js";
 
@@ -36,6 +41,16 @@ function nonBlank(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+function readCachedCredentialPassword(
+  store: KeyringStore,
+  service: string,
+  account: string,
+): string | undefined {
+  return store === defaultKeyringStore
+    ? getCachedKeyringPassword(service, account)
+    : store.getPassword(service, account);
+}
+
 /**
  * Resolves explicit credential channel sources (`value` -> `env` -> external `keyring`)
  * without probing any internal per-instance keyring slot.
@@ -66,7 +81,7 @@ export function resolveProviderCredentialChannel(
 
   if (channel.keyring !== undefined) {
     const fromExternal = nonBlank(
-      store.getPassword(channel.keyring.service, channel.keyring.account),
+      readCachedCredentialPassword(store, channel.keyring.service, channel.keyring.account),
     );
     if (fromExternal !== undefined) {
       return fromExternal;
@@ -94,7 +109,11 @@ export function resolveProviderCredentialSlot(
 
   const store = options.store ?? keyringStore();
   return nonBlank(
-    store.getPassword(PROVIDER_KEYRING_SERVICE, providerUnifiedSlotAccount(instanceId, slot)),
+    readCachedCredentialPassword(
+      store,
+      PROVIDER_KEYRING_SERVICE,
+      providerUnifiedSlotAccount(instanceId, slot),
+    ),
   );
 }
 
@@ -142,6 +161,11 @@ export async function setProviderCredentialSlotLocked(
     instanceId,
     slot,
     async () => {
+      if (store === defaultKeyringStore) {
+        // Invalidate prior cached shard state under the cross-process lock so writes clean up
+        // any shards created by another process.
+        invalidateKeyringPasswordCache(PROVIDER_KEYRING_SERVICE, account);
+      }
       store.setPassword(PROVIDER_KEYRING_SERVICE, account, value);
     },
     options,
@@ -161,6 +185,9 @@ export async function deleteProviderCredentialSlotLocked(
     instanceId,
     slot,
     async () => {
+      if (store === defaultKeyringStore) {
+        invalidateKeyringPasswordCache(PROVIDER_KEYRING_SERVICE, account);
+      }
       store.deletePassword(PROVIDER_KEYRING_SERVICE, account);
     },
     options,
@@ -185,6 +212,10 @@ export async function updateProviderCredentialSlotLocked(
     instanceId,
     slot,
     async () => {
+      if (store === defaultKeyringStore) {
+        // Always read authoritative OS keyring state under the cross-process lock.
+        invalidateKeyringPasswordCache(PROVIDER_KEYRING_SERVICE, account);
+      }
       const current = store.getPassword(PROVIDER_KEYRING_SERVICE, account);
       const next = await updater(current);
       if (next === current) {
@@ -210,7 +241,9 @@ export async function deleteAllProviderInstanceCredentialsLocked(
   options: ProviderCredentialWriteOptions = {},
 ): Promise<void> {
   const uniqueSlots = [...new Set(slots.filter((slot) => slot.trim().length > 0))];
-  for (const slot of uniqueSlots) {
-    await deleteProviderCredentialSlotLocked(spiritDataDir, instanceId, slot, options);
-  }
+  await Promise.all(
+    uniqueSlots.map((slot) =>
+      deleteProviderCredentialSlotLocked(spiritDataDir, instanceId, slot, options),
+    ),
+  );
 }

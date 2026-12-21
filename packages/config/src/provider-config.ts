@@ -7,6 +7,7 @@ import {
   type ModelProfileOverride,
 } from "@spiritagent/provider";
 
+import { clonePlainJsonValue } from "./clone-plain-json.js";
 import {
   SPIRIT_CONFIG_SCHEMA_VERSION,
   SpiritConfigSchemaError,
@@ -143,6 +144,21 @@ const MODEL_VIDEO_DURATION_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "audio",
   "costPerSecondUsd",
 ]);
+const MODEL_PROFILE_POSITIVE_NUMBER_KEYS = ["contextLength", "outputLimit"] as const;
+const MODEL_EFFORT_ALLOWED_KEYS: ReadonlySet<string> = new Set(["values", "default"]);
+const MODEL_THINKING_ALWAYS_ALLOWED_KEYS: ReadonlySet<string> = new Set(["always"]);
+const MODEL_THINKING_SWITCHABLE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "switchable",
+  "defaultState",
+  "blockedEfforts",
+]);
+const MODEL_SERVICE_TIER_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "displayName",
+  "description",
+  "maxInputTokens",
+]);
+const MODEL_EXAMPLE_PRICING_KEYS = ["imageExamplePricing", "videoExamplePricing"] as const;
 const MODEL_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["providerId", "name"]);
 
 const ROLE_MODEL_REF_KEYS = [
@@ -265,7 +281,7 @@ export function validateModelProfileOverride(
       }
     }
   }
-  for (const numKey of ["contextLength", "outputLimit"] as const) {
+  for (const numKey of MODEL_PROFILE_POSITIVE_NUMBER_KEYS) {
     const num = value[numKey];
     if (num !== undefined && (typeof num !== "number" || !Number.isFinite(num) || num <= 0)) {
       throw new SpiritConfigSchemaError(
@@ -278,7 +294,7 @@ export function validateModelProfileOverride(
     if (!isPlainRecord(effort)) {
       throw new SpiritConfigSchemaError(`${context}.effort must be an object.`);
     }
-    assertAllowedKeys(effort, new Set(["values", "default"]), `${context}.effort`);
+    assertAllowedKeys(effort, MODEL_EFFORT_ALLOWED_KEYS, `${context}.effort`);
     if (!Array.isArray(effort["values"])) {
       throw new SpiritConfigSchemaError(`${context}.effort: "values" must be an array.`);
     }
@@ -304,13 +320,9 @@ export function validateModelProfileOverride(
       throw new SpiritConfigSchemaError(`${context}.thinking must be an object.`);
     }
     if (thinking["always"] === true) {
-      assertAllowedKeys(thinking, new Set(["always"]), `${context}.thinking`);
+      assertAllowedKeys(thinking, MODEL_THINKING_ALWAYS_ALLOWED_KEYS, `${context}.thinking`);
     } else if (thinking["switchable"] === true) {
-      assertAllowedKeys(
-        thinking,
-        new Set(["switchable", "defaultState", "blockedEfforts"]),
-        `${context}.thinking`,
-      );
+      assertAllowedKeys(thinking, MODEL_THINKING_SWITCHABLE_ALLOWED_KEYS, `${context}.thinking`);
       if (
         thinking["defaultState"] !== undefined &&
         thinking["defaultState"] !== "on" &&
@@ -349,11 +361,7 @@ export function validateModelProfileOverride(
       if (!isPlainRecord(tier)) {
         throw new SpiritConfigSchemaError(`${tierContext} must be an object.`);
       }
-      assertAllowedKeys(
-        tier,
-        new Set(["id", "displayName", "description", "maxInputTokens"]),
-        tierContext,
-      );
+      assertAllowedKeys(tier, MODEL_SERVICE_TIER_ALLOWED_KEYS, tierContext);
       assertRequiredNonBlankString(tier, "id", tierContext);
       if (tier["displayName"] !== undefined && typeof tier["displayName"] !== "string") {
         throw new SpiritConfigSchemaError(`${tierContext}: "displayName" must be a string.`);
@@ -412,7 +420,7 @@ function validateModelPricingProfile(value: unknown, context: string): void {
       }
     }
   }
-  for (const exampleKey of ["imageExamplePricing", "videoExamplePricing"] as const) {
+  for (const exampleKey of MODEL_EXAMPLE_PRICING_KEYS) {
     const example = value[exampleKey];
     if (example !== undefined) {
       const exampleContext = `${context}.${exampleKey}`;
@@ -461,13 +469,14 @@ function setOwnProperty<T>(target: Record<string, T>, key: string, value: T): vo
   });
 }
 
-function cloneModelProfileOverride(
+function normalizeModelProfileOverride(
   profile: ModelProfileOverride | undefined,
+  cloneProfiles: boolean,
 ): ModelProfileOverride | undefined {
   if (!profile || Object.keys(profile).length === 0) {
     return undefined;
   }
-  return structuredClone(profile);
+  return cloneProfiles ? clonePlainJsonValue(profile) : profile;
 }
 
 /** Safely reads `entry.modelPreferences[modelName]` without prototype chain interference. */
@@ -527,7 +536,11 @@ export function withProviderModelPreferences(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
-function validateManualModelEntry(entry: unknown, context: string): ProviderManualModelEntry {
+function validateManualModelEntry(
+  entry: unknown,
+  context: string,
+  cloneProfiles: boolean,
+): ProviderManualModelEntry {
   if (!isPlainRecord(entry)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
@@ -535,8 +548,9 @@ function validateManualModelEntry(entry: unknown, context: string): ProviderManu
   const name = assertRequiredNonBlankString(entry, "name", context);
   let profile: ModelProfileOverride | undefined;
   if (entry["profile"] !== undefined) {
-    profile = cloneModelProfileOverride(
+    profile = normalizeModelProfileOverride(
       validateModelProfileOverride(entry["profile"], `${context}.profile`),
+      cloneProfiles,
     );
   }
   return {
@@ -548,6 +562,7 @@ function validateManualModelEntry(entry: unknown, context: string): ProviderManu
 function validateModelPreferences(
   entry: unknown,
   context: string,
+  cloneProfiles: boolean,
 ): ProviderModelPreferences | undefined {
   if (!isPlainRecord(entry)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
@@ -581,8 +596,9 @@ function validateModelPreferences(
     normalized.mode = entry["mode"];
   }
   if (entry["profile"] !== undefined) {
-    const profile = cloneModelProfileOverride(
+    const profile = normalizeModelProfileOverride(
       validateModelProfileOverride(entry["profile"], `${context}.profile`),
+      cloneProfiles,
     );
     if (profile !== undefined) {
       normalized.profile = profile;
@@ -620,10 +636,14 @@ export function applyProviderModelPreferencesPatch(
     }
   }
 
-  return validateModelPreferences(next, context);
+  return validateModelPreferences(next, context, true);
 }
 
-function validateInstanceEntry(entry: unknown, context: string): ProviderInstanceConfigEntry {
+function validateInstanceEntry(
+  entry: unknown,
+  context: string,
+  cloneProfiles: boolean,
+): ProviderInstanceConfigEntry {
   if (!isPlainRecord(entry)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
@@ -665,7 +685,11 @@ function validateInstanceEntry(entry: unknown, context: string): ProviderInstanc
     const manualNames = new Set<string>();
     const validatedManual: ProviderManualModelEntry[] = [];
     manualModels.forEach((model, index) => {
-      const validated = validateManualModelEntry(model, `${context}.manualModels[${index}]`);
+      const validated = validateManualModelEntry(
+        model,
+        `${context}.manualModels[${index}]`,
+        cloneProfiles,
+      );
       if (manualNames.has(validated.name)) {
         throw new SpiritConfigSchemaError(
           `${context}.manualModels: duplicate model name ${JSON.stringify(validated.name)}.`,
@@ -695,6 +719,7 @@ function validateInstanceEntry(entry: unknown, context: string): ProviderInstanc
       const validated = validateModelPreferences(
         prefsRecord[modelName],
         `${context}.modelPreferences[${JSON.stringify(modelName)}]`,
+        cloneProfiles,
       );
       if (validated !== undefined) {
         setOwnProperty(cleanedPrefs, modelName, validated);
@@ -747,12 +772,24 @@ function validateRoleModelRef(
   return { providerId, name };
 }
 
+export interface ValidateExtensionProviderConfigOptions {
+  /**
+   * Clone nested model profile overrides into the returned config. Defaults to `true` for
+   * caller isolation; pass `false` when validating freshly parsed JSON that is not aliased.
+   */
+  cloneProfiles?: boolean;
+}
+
 /**
  * Validate provider instance IDs and role references here. Provider Host resolves model
  * availability from catalogs and manual models. Extension IDs and provider-specific config
  * remain opaque.
  */
-export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpiritConfigFile {
+export function validateExtensionProviderConfigShell(
+  raw: unknown,
+  options: ValidateExtensionProviderConfigOptions = {},
+): ExtensionSpiritConfigFile {
+  const cloneProfiles = options.cloneProfiles ?? true;
   if (!isPlainRecord(raw)) {
     throw new SpiritConfigSchemaError("config.json must be a JSON object.");
   }
@@ -769,7 +806,7 @@ export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpi
   const instanceIds = new Set<string>();
   const validatedProviders: ProviderInstanceConfigEntry[] = [];
   providers.forEach((entry, index) => {
-    const validated = validateInstanceEntry(entry, `providers[${index}]`);
+    const validated = validateInstanceEntry(entry, `providers[${index}]`, cloneProfiles);
     if (instanceIds.has(validated.id)) {
       throw new SpiritConfigSchemaError(
         `providers: duplicate provider instance id ${JSON.stringify(validated.id)}.`,

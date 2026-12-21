@@ -1,6 +1,6 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFileSync, realpathSync, statSync, type BigIntStats } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 
 import { writeJsonAtomic } from "./atomic-file.js";
 import { withFileWriteLock } from "./write-lock.js";
@@ -37,8 +37,100 @@ export type WorkspaceCapabilityTrustGateResult<TItem> =
       items: TItem[];
     };
 
+const MAX_TRUST_STORE_CACHE_ENTRIES = 64;
+const MAX_CANONICAL_ENTRY_CACHE_ENTRIES = 512;
+const CANONICAL_FALLBACK_TTL_MS = 5_000;
+
+interface CachedCanonicalIndex {
+  map: Map<string, WorkspaceCapabilityTrustRecord>;
+  expiresAt: number;
+}
+
+interface CachedTrustStoreEntry {
+  statKey: string;
+  store: WorkspaceCapabilityTrustStoreFile;
+  exactByKind: Record<WorkspaceCapabilityKind, Map<string, WorkspaceCapabilityTrustRecord>>;
+  canonicalByKind: Partial<Record<WorkspaceCapabilityKind, CachedCanonicalIndex>>;
+}
+
 const sessionAllow = new Map<string, string>();
 const sessionDeny = new Map<string, string>();
+const trustStoreCache = new Map<string, CachedTrustStoreEntry>();
+const storedRootRealpathCache = new Map<string, { resolved: string; expiresAt: number }>();
+
+function statCacheKey(info: BigIntStats): string {
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+
+function buildExactIndex(
+  records: readonly WorkspaceCapabilityTrustRecord[],
+): Map<string, WorkspaceCapabilityTrustRecord> {
+  const index = new Map<string, WorkspaceCapabilityTrustRecord>();
+  for (const record of records) {
+    if (!index.has(record.workspaceRoot)) {
+      index.set(record.workspaceRoot, record);
+    }
+  }
+  return index;
+}
+
+function createCachedTrustStoreEntry(
+  statKey: string,
+  store: WorkspaceCapabilityTrustStoreFile,
+): CachedTrustStoreEntry {
+  return {
+    statKey,
+    store,
+    exactByKind: {
+      hooks: buildExactIndex(store.hooks),
+      tasks: buildExactIndex(store.tasks),
+      mcp: buildExactIndex(store.mcp),
+    },
+    canonicalByKind: {},
+  };
+}
+
+function storeCachedTrustEntry(fileKey: string, entry: CachedTrustStoreEntry): void {
+  trustStoreCache.delete(fileKey);
+  if (trustStoreCache.size >= MAX_TRUST_STORE_CACHE_ENTRIES) {
+    const oldest = trustStoreCache.keys().next().value;
+    if (oldest !== undefined) {
+      trustStoreCache.delete(oldest);
+    }
+  }
+  trustStoreCache.set(fileKey, entry);
+}
+
+function cloneTrustStore(
+  store: WorkspaceCapabilityTrustStoreFile,
+): WorkspaceCapabilityTrustStoreFile {
+  return {
+    version: store.version,
+    hooks: store.hooks.map((record) => ({ ...record })),
+    tasks: store.tasks.map((record) => ({ ...record })),
+    mcp: store.mcp.map((record) => ({ ...record })),
+  };
+}
+
+function canonicalizeStoredEntryRoot(workspaceRoot: string, now: number): string {
+  const cached = storedRootRealpathCache.get(workspaceRoot);
+  if (cached && cached.expiresAt > now) {
+    return cached.resolved;
+  }
+  const resolved = canonicalizeWorkspaceRoot(workspaceRoot);
+  storedRootRealpathCache.delete(workspaceRoot);
+  if (storedRootRealpathCache.size >= MAX_CANONICAL_ENTRY_CACHE_ENTRIES) {
+    const oldest = storedRootRealpathCache.keys().next().value;
+    if (oldest !== undefined) {
+      storedRootRealpathCache.delete(oldest);
+    }
+  }
+  storedRootRealpathCache.set(workspaceRoot, {
+    resolved,
+    expiresAt: now + CANONICAL_FALLBACK_TTL_MS,
+  });
+  return resolved;
+}
 
 export function workspaceCapabilityTrustPath(spiritDataDir: string): string {
   return join(spiritDataDir, WORKSPACE_CAPABILITY_TRUST_FILE);
@@ -60,13 +152,19 @@ export function canonicalizeWorkspaceRoot(workspaceRoot: string): string {
   }
 }
 
+function sessionKeyForCanonicalRoot(kind: WorkspaceCapabilityKind, canonicalRoot: string): string {
+  return `${kind}\0${canonicalRoot}`;
+}
+
 function sessionKey(kind: WorkspaceCapabilityKind, workspaceRoot: string): string {
-  return `${kind}\0${canonicalizeWorkspaceRoot(workspaceRoot)}`;
+  return sessionKeyForCanonicalRoot(kind, canonicalizeWorkspaceRoot(workspaceRoot));
 }
 
 export function clearWorkspaceCapabilityTrustSessionForTests(): void {
   sessionAllow.clear();
   sessionDeny.clear();
+  trustStoreCache.clear();
+  storedRootRealpathCache.clear();
 }
 
 function normalizeTrustRecords(value: unknown): WorkspaceCapabilityTrustRecord[] {
@@ -104,44 +202,126 @@ function parseWorkspaceCapabilityTrustStore(raw: string): WorkspaceCapabilityTru
   }
 }
 
+function loadCachedTrustStoreSync(spiritDataDir: string): CachedTrustStoreEntry | undefined {
+  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
+  const fileKey = resolve(filePath);
+  let info: BigIntStats;
+  try {
+    info = statSync(filePath, { bigint: true });
+  } catch {
+    trustStoreCache.delete(fileKey);
+    return undefined;
+  }
+
+  const statKey = statCacheKey(info);
+  const cached = trustStoreCache.get(fileKey);
+  if (cached && cached.statKey === statKey) {
+    return cached;
+  }
+
+  try {
+    const store = parseWorkspaceCapabilityTrustStore(readFileSync(filePath, "utf8"));
+    const entry = createCachedTrustStoreEntry(statKey, store);
+    storeCachedTrustEntry(fileKey, entry);
+    return entry;
+  } catch {
+    trustStoreCache.delete(fileKey);
+    return undefined;
+  }
+}
+
+async function loadCachedTrustStore(
+  spiritDataDir: string,
+): Promise<CachedTrustStoreEntry | undefined> {
+  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
+  const fileKey = resolve(filePath);
+  let info: BigIntStats;
+  try {
+    info = await stat(filePath, { bigint: true });
+  } catch {
+    trustStoreCache.delete(fileKey);
+    return undefined;
+  }
+
+  const statKey = statCacheKey(info);
+  const cached = trustStoreCache.get(fileKey);
+  if (cached && cached.statKey === statKey) {
+    return cached;
+  }
+
+  try {
+    const store = parseWorkspaceCapabilityTrustStore(await readFile(filePath, "utf8"));
+    const entry = createCachedTrustStoreEntry(statKey, store);
+    storeCachedTrustEntry(fileKey, entry);
+    return entry;
+  } catch {
+    trustStoreCache.delete(fileKey);
+    return undefined;
+  }
+}
+
 export function loadWorkspaceCapabilityTrustStoreSync(
   spiritDataDir: string,
 ): WorkspaceCapabilityTrustStoreFile {
-  try {
-    return parseWorkspaceCapabilityTrustStore(
-      readFileSync(workspaceCapabilityTrustPath(spiritDataDir), "utf8"),
-    );
-  } catch {
-    return emptyStore();
-  }
+  const cached = loadCachedTrustStoreSync(spiritDataDir);
+  return cached ? cloneTrustStore(cached.store) : emptyStore();
 }
 
 export async function loadWorkspaceCapabilityTrustStore(
   spiritDataDir: string,
 ): Promise<WorkspaceCapabilityTrustStoreFile> {
-  try {
-    return parseWorkspaceCapabilityTrustStore(
-      await readFile(workspaceCapabilityTrustPath(spiritDataDir), "utf8"),
-    );
-  } catch {
-    return emptyStore();
-  }
+  const cached = await loadCachedTrustStore(spiritDataDir);
+  return cached ? cloneTrustStore(cached.store) : emptyStore();
 }
 
 export async function saveWorkspaceCapabilityTrustStore(
   spiritDataDir: string,
   store: WorkspaceCapabilityTrustStoreFile,
 ): Promise<void> {
-  await writeJsonAtomic(workspaceCapabilityTrustPath(spiritDataDir), store);
+  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
+  const fileKey = resolve(filePath);
+  trustStoreCache.delete(fileKey);
+  try {
+    await writeJsonAtomic(filePath, store);
+  } finally {
+    trustStoreCache.delete(fileKey);
+  }
 }
 
-function findPermanentRecord(
-  store: WorkspaceCapabilityTrustStoreFile,
+function findPermanentRecordInCachedEntry(
+  cached: CachedTrustStoreEntry | undefined,
   kind: WorkspaceCapabilityKind,
-  workspaceRoot: string,
+  canonicalRoot: string,
 ): WorkspaceCapabilityTrustRecord | undefined {
-  const root = canonicalizeWorkspaceRoot(workspaceRoot);
-  return store[kind].find((entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) === root);
+  if (!cached) {
+    return undefined;
+  }
+  // Fast path: writes persist canonical paths, so check exact string equality first.
+  const exact = cached.exactByKind[kind].get(canonicalRoot);
+  if (exact) {
+    return exact;
+  }
+
+  const records = cached.store[kind];
+  if (records.length === 0) {
+    return undefined;
+  }
+
+  // Fallback for manually edited or pre-existing non-canonical entries, bounded with a short TTL.
+  const now = Date.now();
+  let canonicalIndex = cached.canonicalByKind[kind];
+  if (!canonicalIndex || canonicalIndex.expiresAt <= now) {
+    const map = new Map<string, WorkspaceCapabilityTrustRecord>();
+    for (const entry of records) {
+      const resolved = canonicalizeStoredEntryRoot(entry.workspaceRoot, now);
+      if (!map.has(resolved)) {
+        map.set(resolved, entry);
+      }
+    }
+    canonicalIndex = { map, expiresAt: now + CANONICAL_FALLBACK_TTL_MS };
+    cached.canonicalByKind[kind] = canonicalIndex;
+  }
+  return canonicalIndex.map.get(canonicalRoot);
 }
 
 export function findPermanentWorkspaceCapabilityTrustSync(
@@ -149,11 +329,12 @@ export function findPermanentWorkspaceCapabilityTrustSync(
   kind: WorkspaceCapabilityKind,
   workspaceRoot: string,
 ): WorkspaceCapabilityTrustRecord | undefined {
-  return findPermanentRecord(
-    loadWorkspaceCapabilityTrustStoreSync(spiritDataDir),
+  const record = findPermanentRecordInCachedEntry(
+    loadCachedTrustStoreSync(spiritDataDir),
     kind,
-    workspaceRoot,
+    canonicalizeWorkspaceRoot(workspaceRoot),
   );
+  return record ? { ...record } : undefined;
 }
 
 export async function findPermanentWorkspaceCapabilityTrust(
@@ -161,11 +342,12 @@ export async function findPermanentWorkspaceCapabilityTrust(
   kind: WorkspaceCapabilityKind,
   workspaceRoot: string,
 ): Promise<WorkspaceCapabilityTrustRecord | undefined> {
-  return findPermanentRecord(
-    await loadWorkspaceCapabilityTrustStore(spiritDataDir),
+  const record = findPermanentRecordInCachedEntry(
+    await loadCachedTrustStore(spiritDataDir),
     kind,
-    workspaceRoot,
+    canonicalizeWorkspaceRoot(workspaceRoot),
   );
+  return record ? { ...record } : undefined;
 }
 
 export async function persistPermanentWorkspaceCapabilityTrust(
@@ -184,9 +366,12 @@ export async function persistPermanentWorkspaceCapabilityTrust(
       decision: "allow",
       decidedAt: new Date().toISOString(),
     };
-    const records = store[kind].filter(
-      (entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) !== root,
-    );
+    const records = store[kind].filter((entry) => {
+      if (entry.workspaceRoot === root) {
+        return false;
+      }
+      return canonicalizeWorkspaceRoot(entry.workspaceRoot) !== root;
+    });
     records.push(next);
     await saveWorkspaceCapabilityTrustStore(spiritDataDir, {
       ...store,
@@ -234,33 +419,32 @@ export async function evaluateWorkspaceCapabilityTrustGate<TItem>(options: {
   contentHash: string | undefined;
   items: readonly TItem[] | (() => TItem[]);
 }): Promise<WorkspaceCapabilityTrustGateResult<TItem>> {
-  const workspaceRoot = options.workspaceRoot?.trim();
-  if (!workspaceRoot || !options.contentHash) {
+  const trimmedRoot = options.workspaceRoot?.trim();
+  if (!trimmedRoot || !options.contentHash) {
     return { status: "none" };
   }
 
+  const canonicalRoot = canonicalizeWorkspaceRoot(trimmedRoot);
   const contentHash = options.contentHash;
-  const permanent = await findPermanentWorkspaceCapabilityTrust(
-    options.spiritDataDir,
-    options.kind,
-    workspaceRoot,
-  );
+  const cachedStore = await loadCachedTrustStore(options.spiritDataDir);
+  const permanent = findPermanentRecordInCachedEntry(cachedStore, options.kind, canonicalRoot);
   const hashChanged = Boolean(permanent && permanent.contentHash !== contentHash);
 
   if (permanent && permanent.contentHash === contentHash) {
     return { status: "allow", contentHash, hashChanged: false };
   }
-  if (hasSessionCapabilityAllow(options.kind, workspaceRoot, contentHash)) {
+  const key = sessionKeyForCanonicalRoot(options.kind, canonicalRoot);
+  if (sessionAllow.get(key) === contentHash) {
     return { status: "allow", contentHash, hashChanged };
   }
-  if (hasSessionCapabilityDeny(options.kind, workspaceRoot, contentHash)) {
+  if (sessionDeny.get(key) === contentHash) {
     return { status: "denied" };
   }
 
   const items = typeof options.items === "function" ? options.items() : [...options.items];
   return {
     status: "needsPrompt",
-    workspaceRoot: canonicalizeWorkspaceRoot(workspaceRoot),
+    workspaceRoot: canonicalRoot,
     contentHash,
     hashChanged,
     items,
@@ -275,18 +459,20 @@ export async function applyWorkspaceCapabilityTrustDecision(options: {
   decision: WorkspaceCapabilityTrustDecision;
 }): Promise<"allow" | "deny"> {
   const kind = options.kind ?? "hooks";
+  const canonicalRoot = canonicalizeWorkspaceRoot(options.workspaceRoot);
+  const key = sessionKeyForCanonicalRoot(kind, canonicalRoot);
   if (options.decision === "deny") {
-    rememberSessionCapabilityDeny(kind, options.workspaceRoot, options.contentHash);
+    sessionDeny.set(key, options.contentHash);
     return "deny";
   }
   if (options.decision === "alwaysTrust") {
     await persistPermanentWorkspaceCapabilityTrust(
       options.spiritDataDir,
       kind,
-      options.workspaceRoot,
+      canonicalRoot,
       options.contentHash,
     );
   }
-  rememberSessionCapabilityAllow(kind, options.workspaceRoot, options.contentHash);
+  sessionAllow.set(key, options.contentHash);
   return "allow";
 }
