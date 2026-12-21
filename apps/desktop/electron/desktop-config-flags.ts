@@ -13,10 +13,32 @@ export interface DesktopConfigFlags {
   onboardingCompleted: boolean;
 }
 
+export interface DesktopBootstrapFlags extends DesktopConfigFlags {
+  osPrefersDark: boolean;
+}
+
+/**
+ * Additional-argument prefix passed via `BrowserWindow` `webPreferences.additionalArguments`
+ * so `preload.ts` reads initial bootstrap flags synchronously without blocking `sendSync` IPC.
+ * Keep the prefix and serialization format in sync with `apps/desktop/electron/preload.ts`.
+ */
+export const DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX = "--spirit-bootstrap-flags=";
+
+export function formatDesktopBootstrapFlagsArg(flags: DesktopBootstrapFlags): string {
+  const translucency = parseTranslucencyPreference(flags.translucency);
+  const onboardingCompleted = flags.onboardingCompleted ? "1" : "0";
+  const osPrefersDark = flags.osPrefersDark ? "1" : "0";
+  return `${DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX}translucency=${translucency}&onboardingCompleted=${onboardingCompleted}&osPrefersDark=${osPrefersDark}`;
+}
+
 export interface DesktopConfigFlagsReader {
   readFlags(): DesktopConfigFlags;
   readTranslucency(): TranslucencyPreference;
   readOnboardingCompleted(): boolean;
+  seedFromConfig(config: {
+    translucency?: unknown;
+    onboardingCompleted?: unknown;
+  }): DesktopConfigFlags;
   invalidateCache(): void;
 }
 
@@ -87,6 +109,25 @@ export function createDesktopConfigFlagsReader(
     return { ...flags };
   }
 
+  function seedFromConfig(config: {
+    translucency?: unknown;
+    onboardingCompleted?: unknown;
+  }): DesktopConfigFlags {
+    const flags: DesktopConfigFlags = {
+      translucency: parseTranslucencyPreference(config.translucency),
+      onboardingCompleted: config.onboardingCompleted === true,
+    };
+    const dataDir = resolveDataDir();
+    const filePath = path.join(dataDir, "config.json");
+    try {
+      const stats = statSync(filePath);
+      cached = { dataDir, mtimeMs: stats.mtimeMs, size: stats.size, flags };
+    } catch {
+      cached = undefined;
+    }
+    return { ...flags };
+  }
+
   return {
     readFlags,
     readTranslucency(): TranslucencyPreference {
@@ -95,6 +136,7 @@ export function createDesktopConfigFlagsReader(
     readOnboardingCompleted(): boolean {
       return readFlags().onboardingCompleted;
     },
+    seedFromConfig,
     invalidateCache(): void {
       cached = undefined;
     },

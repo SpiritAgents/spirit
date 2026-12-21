@@ -9,6 +9,7 @@ import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 
 import {
   createDesktopConfigFlagsReader,
+  formatDesktopBootstrapFlagsArg,
   readTrafficLightPositionFromFile,
   readUiLayoutScaleFromFile,
 } from "../../electron/desktop-config-flags.ts";
@@ -107,6 +108,31 @@ describe("desktop config flags reader", () => {
     writeValidConfig(dirB, { translucency: "sidebar", onboardingCompleted: false });
     reader.invalidateCache();
     assert.deepEqual(reader.readFlags(), { translucency: "sidebar", onboardingCompleted: false });
+  });
+
+  test("seedFromConfig populates the stat-validated cache and formats bootstrap args", () => {
+    const dir = createTempDir("spirit-config-flags-seed-");
+    writeValidConfig(dir, { translucency: "sidebar", onboardingCompleted: true });
+
+    const reader = createDesktopConfigFlagsReader(() => dir);
+    const seeded = reader.seedFromConfig({ translucency: "sidebar", onboardingCompleted: true });
+    assert.deepEqual(seeded, { translucency: "sidebar", onboardingCompleted: true });
+    assert.deepEqual(reader.readFlags(), { translucency: "sidebar", onboardingCompleted: true });
+
+    // Replacing config.json on disk still invalidates the seeded cache via stat change.
+    writeValidConfig(dir, { translucency: "off", onboardingCompleted: false });
+    const future = new Date(Date.now() + 5_000);
+    utimesSync(path.join(dir, "config.json"), future, future);
+    assert.deepEqual(reader.readFlags(), { translucency: "off", onboardingCompleted: false });
+
+    assert.equal(
+      formatDesktopBootstrapFlagsArg({
+        translucency: "all",
+        onboardingCompleted: true,
+        osPrefersDark: false,
+      }),
+      "--spirit-bootstrap-flags=translucency=all&onboardingCompleted=1&osPrefersDark=0",
+    );
   });
 });
 

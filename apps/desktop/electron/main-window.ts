@@ -27,9 +27,10 @@ import {
   type CrashSceneDetails,
 } from "./crash-report.js";
 import { registerDesktopAttention } from "./desktop-attention.js";
-import type { DesktopConfigFlagsReader } from "./desktop-config-flags.js";
+import type { DesktopConfigFlags, DesktopConfigFlagsReader } from "./desktop-config-flags.js";
 import {
   clampUiLayoutScaleValue,
+  formatDesktopBootstrapFlagsArg,
   readTrafficLightPositionFromFile,
   readUiLayoutScaleFromFile,
 } from "./desktop-config-flags.js";
@@ -533,18 +534,38 @@ export interface MainWindowDeps {
   devServerUrl: string | undefined;
   rendererDistDir: () => string;
   configFlags: DesktopConfigFlagsReader;
+  /** Pre-parsed config flags from startup `loadConfig()` to avoid re-reading `config.json`. */
+  initialConfigFlags?: DesktopConfigFlags;
   runtimeState: MainRuntimeState;
   workspacePtyManager: WorkspacePtyManager;
   extensionWebViewManager: ExtensionWebViewManager;
 }
 
 export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWindow> {
-  const translucencyOnDisk = isNativeTranslucencyEnabled(deps.configFlags.readTranslucency());
+  const initialFlags: DesktopConfigFlags =
+    deps.initialConfigFlags ??
+    (typeof deps.configFlags.readFlags === "function"
+      ? deps.configFlags.readFlags()
+      : {
+          translucency: deps.configFlags.readTranslucency(),
+          onboardingCompleted:
+            typeof deps.configFlags.readOnboardingCompleted === "function"
+              ? deps.configFlags.readOnboardingCompleted()
+              : false,
+        });
+  const translucencyOnDisk = isNativeTranslucencyEnabled(initialFlags.translucency);
   const initialDark = nativeTheme.shouldUseDarkColors;
+  const initialOsPrefersDark =
+    nativeTheme.themeSource === "system" ? initialDark : deps.runtimeState.osPrefersDark;
   const initialBg = electronRootBackgroundForBackdrop(
     nativeTranslucencyActive(translucencyOnDisk),
     initialDark,
   );
+  const bootstrapFlagsArg = formatDesktopBootstrapFlagsArg({
+    translucency: initialFlags.translucency,
+    onboardingCompleted: initialFlags.onboardingCompleted,
+    osPrefersDark: initialOsPrefersDark,
+  });
   const preloadPath = path.join(deps.electronDir, "preload.cjs");
   if (!existsSync(preloadPath)) {
     console.error(
@@ -603,6 +624,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
         : undefined,
     webPreferences: {
       preload: preloadPath,
+      additionalArguments: [bootstrapFlagsArg],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

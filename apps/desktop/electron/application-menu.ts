@@ -448,8 +448,7 @@ function attachEditMenuWillShow(menu: Electron.Menu): void {
     refreshPasteabilityFromClipboard();
     const target = resolveCurrentEditMenuTarget();
     const effective = resolveEffectiveEditCommandState(target.kind, lastEditCommandState);
-    applyEditCommandStateToMenu(effective);
-    setStartDictationMenuEnabled(effective.canDictate);
+    applyEditCommandStateToMenu(effective, { forceDictationSync: true });
     if (target.kind === "host") {
       requestEditCommandStateRefresh();
     }
@@ -462,6 +461,7 @@ function installApplicationMenu(template: Electron.MenuItemConstructorOptions[])
   const menu = Menu.buildFromTemplate(template);
   attachEditMenuWillShow(menu);
   Menu.setApplicationMenu(menu);
+  editMenuStateApplier.reset();
   syncEditMenuStateForCurrentFocus();
 }
 
@@ -478,6 +478,7 @@ function setLinuxApplicationMenu(): void {
 export function setDesktopApplicationMenu(): void {
   if (process.platform === "win32") {
     Menu.setApplicationMenu(null);
+    editMenuStateApplier.reset();
     return;
   }
   if (process.platform === "darwin") {
@@ -487,26 +488,102 @@ export function setDesktopApplicationMenu(): void {
   setLinuxApplicationMenu();
 }
 
-function applyEditCommandStateToMenu(state: EditCommandState): void {
-  const menu = Menu.getApplicationMenu();
-  if (!menu) {
-    return;
-  }
-  const enabledById: Array<[string, boolean]> = [
-    [EDIT_MENU_ITEM_IDS.undo, state.canUndo],
-    [EDIT_MENU_ITEM_IDS.redo, state.canRedo],
-    [EDIT_MENU_ITEM_IDS.cut, state.canCut],
-    [EDIT_MENU_ITEM_IDS.copy, state.canCopy],
-    [EDIT_MENU_ITEM_IDS.paste, state.canPaste],
-    [EDIT_MENU_ITEM_IDS.selectAll, state.canSelectAll],
-  ];
-  for (const [id, enabled] of enabledById) {
-    const item = menu.getMenuItemById(id);
-    if (item) {
-      item.enabled = enabled;
+export type EditMenuLookupTarget = {
+  getMenuItemById(id: string): { enabled: boolean } | null | undefined;
+};
+
+export interface EditMenuStateApplier {
+  apply(state: EditCommandState, options?: { forceDictationSync?: boolean }): void;
+  reset(): void;
+}
+
+const EDIT_MENU_ITEM_FIELDS: ReadonlyArray<
+  readonly [
+    string,
+    keyof Pick<
+      EditCommandState,
+      "canUndo" | "canRedo" | "canCut" | "canCopy" | "canPaste" | "canSelectAll"
+    >,
+  ]
+> = [
+  [EDIT_MENU_ITEM_IDS.undo, "canUndo"],
+  [EDIT_MENU_ITEM_IDS.redo, "canRedo"],
+  [EDIT_MENU_ITEM_IDS.cut, "canCut"],
+  [EDIT_MENU_ITEM_IDS.copy, "canCopy"],
+  [EDIT_MENU_ITEM_IDS.paste, "canPaste"],
+  [EDIT_MENU_ITEM_IDS.selectAll, "canSelectAll"],
+];
+
+/**
+ * Diffs edit-command state against the last applied snapshot on the active menu instance so
+ * redundant renderer focus/selection updates skip native menu item mutations and AppKit
+ * `NSApp.mainMenu` walks.
+ */
+export function createEditMenuStateApplier(deps: {
+  getApplicationMenu: () => EditMenuLookupTarget | null | undefined;
+  setStartDictationMenuEnabled: (enabled: boolean) => void;
+}): EditMenuStateApplier {
+  let lastMenu: EditMenuLookupTarget | null = null;
+  let lastAppliedState: EditCommandState | null = null;
+  const cachedItems = new Map<string, { enabled: boolean } | null>();
+
+  const reset = (): void => {
+    lastMenu = null;
+    lastAppliedState = null;
+    cachedItems.clear();
+  };
+
+  const apply = (state: EditCommandState, options?: { forceDictationSync?: boolean }): void => {
+    const menu = deps.getApplicationMenu();
+    if (!menu) {
+      reset();
+      return;
     }
-  }
-  setStartDictationMenuEnabled(state.canDictate);
+    if (menu !== lastMenu) {
+      lastMenu = menu;
+      lastAppliedState = null;
+      cachedItems.clear();
+    }
+
+    for (const [id, field] of EDIT_MENU_ITEM_FIELDS) {
+      const nextEnabled = state[field];
+      if (lastAppliedState && lastAppliedState[field] === nextEnabled) {
+        continue;
+      }
+      let item = cachedItems.get(id);
+      if (item === undefined) {
+        item = menu.getMenuItemById(id) ?? null;
+        cachedItems.set(id, item);
+      }
+      if (item) {
+        item.enabled = nextEnabled;
+      }
+    }
+
+    if (
+      options?.forceDictationSync ||
+      !lastAppliedState ||
+      lastAppliedState.canDictate !== state.canDictate
+    ) {
+      deps.setStartDictationMenuEnabled(state.canDictate);
+    }
+
+    lastAppliedState = { ...state };
+  };
+
+  return { apply, reset };
+}
+
+const editMenuStateApplier = createEditMenuStateApplier({
+  getApplicationMenu: () => Menu.getApplicationMenu(),
+  setStartDictationMenuEnabled,
+});
+
+function applyEditCommandStateToMenu(
+  state: EditCommandState,
+  options?: { forceDictationSync?: boolean },
+): void {
+  editMenuStateApplier.apply(state, options);
 }
 
 function syncEditMenuStateForCurrentFocus(): EditCommandState {

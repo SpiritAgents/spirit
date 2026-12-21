@@ -21,6 +21,8 @@ export const sessions = [];
 export const protocols = [];
 export const menuLabels = [];
 let override;
+let webHostEnabled = false;
+let remoteControlGate;
 export function resolveConfiguredSpiritDataDir() {
   return path.join(process.env.SPIRIT_DATA_DIR, "configured");
 }
@@ -36,16 +38,31 @@ export function configFilePath() {
 }
 export async function loadConfig() {
   timeline.push("config");
-  return { uiLocale: "zh-Hans-CN", webHost: { enabled: false, host: "127.0.0.1", port: 18800 } };
+  return {
+    uiLocale: "zh-Hans-CN",
+    translucency: "sidebar",
+    onboardingCompleted: true,
+    trayIcon: true,
+    webHost: { enabled: webHostEnabled, host: "127.0.0.1", port: 18800 },
+  };
 }
 export async function callDesktopRemoteControl() {
-  return {};
+  if (remoteControlGate) {
+    await remoteControlGate.promise;
+  }
+  return { hostAvailable: true };
 }
 export async function subscribeDesktopRemoteControl() {
   return () => {};
 }
 
-export async function launch({ primary = true } = {}) {
+export async function launch({
+  primary = true,
+  enableWebHost = false,
+  blockRemoteControl = false,
+} = {}) {
+  webHostEnabled = enableWebHost;
+  remoteControlGate = blockRemoteControl ? Promise.withResolvers() : undefined;
   app.getPath = () => process.env.SPIRIT_DATA_DIR;
   app.requestSingleInstanceLock = () => {
     timeline.push("lock");

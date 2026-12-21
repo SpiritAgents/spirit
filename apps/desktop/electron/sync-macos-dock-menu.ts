@@ -9,6 +9,11 @@ export type MacOSDockMenuDeps = {
   openSession: (sessionId: string) => void | Promise<void>;
 };
 
+export type SyncMacOSDockMenuOptions = {
+  /** Pre-fetched session list shared with other OS quick menus to avoid duplicate RPCs. */
+  sessions?: readonly SessionListItem[];
+};
+
 let depsStore: MacOSDockMenuDeps | undefined;
 let syncInFlight: Promise<void> | undefined;
 let disposed = false;
@@ -30,6 +35,7 @@ function buildDockMenu(sessions: readonly SessionListItem[], deps: MacOSDockMenu
 async function syncMacOSDockMenuUnlocked(
   deps: MacOSDockMenuDeps,
   generation: number,
+  options?: SyncMacOSDockMenuOptions,
 ): Promise<void> {
   if (isSyncStale(generation)) {
     return;
@@ -38,12 +44,16 @@ async function syncMacOSDockMenuUnlocked(
     return;
   }
 
-  let sessions: SessionListItem[] = [];
-  try {
-    const listed = await deps.listSessions();
-    sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
-  } catch (error) {
-    console.warn("[spirit-desktop] dock menu listSessions failed:", error);
+  let sessions: readonly SessionListItem[] = [];
+  if (options?.sessions !== undefined) {
+    sessions = options.sessions;
+  } else {
+    try {
+      const listed = await deps.listSessions();
+      sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
+    } catch (error) {
+      console.warn("[spirit-desktop] dock menu listSessions failed:", error);
+    }
   }
 
   if (isSyncStale(generation)) {
@@ -60,7 +70,10 @@ export function bindMacOSDockMenuDeps(deps: MacOSDockMenuDeps): void {
   depsStore = deps;
 }
 
-export async function syncMacOSDockMenu(deps?: MacOSDockMenuDeps): Promise<void> {
+export async function syncMacOSDockMenu(
+  deps?: MacOSDockMenuDeps,
+  options?: SyncMacOSDockMenuOptions,
+): Promise<void> {
   if (disposed) {
     return;
   }
@@ -76,7 +89,7 @@ export async function syncMacOSDockMenu(deps?: MacOSDockMenuDeps): Promise<void>
     return;
   }
   const generation = syncGeneration;
-  syncInFlight = syncMacOSDockMenuUnlocked(resolved, generation).finally(() => {
+  syncInFlight = syncMacOSDockMenuUnlocked(resolved, generation, options).finally(() => {
     syncInFlight = undefined;
   });
   await syncInFlight;

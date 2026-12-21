@@ -11,8 +11,9 @@ export type ClipboardProbe = {
 
 export function readClipboardContentKindsFromProbe(probe: ClipboardProbe): ClipboardContentKinds {
   const formats = probe.availableFormats();
+  const hasTextFormat = formats.some((format) => format.startsWith("text/"));
   return {
-    hasText: probe.readText().length > 0,
+    hasText: hasTextFormat && probe.readText().length > 0,
     hasImage: formats.some((format) => format.startsWith("image/")),
     // Chromium normalizes OS file-copy flavors (NSFilenamesPboardType, CF_HDROP, …) to text/uri-list.
     hasFile: formats.includes("text/uri-list"),
@@ -31,7 +32,20 @@ export function refreshEditCommandStatePasteability(
   if (state.pasteTarget === "none") {
     return state.canPaste ? { ...state, canPaste: false } : state;
   }
-  const canPaste = canPasteForTarget(state.pasteTarget, readClipboardContentKindsFromProbe(probe));
+  const formats = probe.availableFormats();
+  const hasImage = formats.some((format) => format.startsWith("image/"));
+  const hasFile = formats.includes("text/uri-list");
+  // For rich targets, an image or file already satisfies pasteability without copying
+  // potentially large text payloads out of the OS pasteboard.
+  const canPaste =
+    state.pasteTarget === "rich" && (hasImage || hasFile)
+      ? true
+      : canPasteForTarget(state.pasteTarget, {
+          hasText:
+            formats.some((format) => format.startsWith("text/")) && probe.readText().length > 0,
+          hasImage,
+          hasFile,
+        });
   if (state.canPaste === canPaste) {
     return state;
   }

@@ -45,8 +45,182 @@ type WebViewRecord = {
   initialUrl: string;
   navigationPolicy: DesktopExtensionWebViewNavigationPolicy;
   state: DesktopExtensionWebViewState;
+  lastPublishedState?: DesktopExtensionWebViewState;
   debuggerSession?: ExtensionWebViewDebuggerSession;
 };
+
+function isSameWebViewState(
+  a: DesktopExtensionWebViewState,
+  b: DesktopExtensionWebViewState,
+): boolean {
+  return (
+    a.viewId === b.viewId &&
+    a.url === b.url &&
+    a.title === b.title &&
+    a.isLoading === b.isLoading &&
+    a.canGoBack === b.canGoBack &&
+    a.canGoForward === b.canGoForward &&
+    a.error === b.error
+  );
+}
+
+const MAX_PURE_JSON_CHECK_DEPTH = 256;
+const MAX_FALLBACK_EXPANDED_JSON_NODES = 1_000_000;
+
+/**
+ * Memoized O(unique objects) expanded-node count bound so shared-reference DAGs with
+ * exponential expansion throw `RangeError` in microseconds instead of stalling `JSON.stringify`.
+ */
+function assertBoundedExpandedJsonSize(
+  value: unknown,
+  ancestors: Set<object>,
+  memo: Map<object, number>,
+): number {
+  if (value === null || typeof value !== "object") {
+    return 1;
+  }
+  if (ancestors.has(value)) {
+    throw new TypeError("Converting circular structure to JSON");
+  }
+  const cached = memo.get(value);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    return 1;
+  }
+  ancestors.add(value);
+  let total = 1;
+  try {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        total += assertBoundedExpandedJsonSize(value[i], ancestors, memo);
+        if (total > MAX_FALLBACK_EXPANDED_JSON_NODES) {
+          throw new RangeError(
+            "Extension web view script result is too large to serialize as JSON.",
+          );
+        }
+      }
+    } else {
+      const record = value as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        total += assertBoundedExpandedJsonSize(record[key], ancestors, memo);
+        if (total > MAX_FALLBACK_EXPANDED_JSON_NODES) {
+          throw new RangeError(
+            "Extension web view script result is too large to serialize as JSON.",
+          );
+        }
+      }
+    }
+  } finally {
+    ancestors.delete(value);
+  }
+  memo.set(value, total);
+  return total;
+}
+
+/**
+ * Single-pass structural check for values that are already pure JSON trees (plain objects,
+ * arrays, strings, finite numbers, booleans, `null`) with no cycles, shared-reference DAGs,
+ * or `toJSON` hooks. Throws immediately on `BigInt` or circular references, matching
+ * `JSON.stringify`, and returns `false` on shared-reference DAGs so the bounded fallback
+ * handles unaliased expansion and `RangeError` protection in linear time.
+ */
+function checkPureJsonTree(
+  value: unknown,
+  ancestors: Set<object>,
+  seen: Set<object>,
+  depth: number,
+  state: { hasSharedRef: boolean },
+): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return true;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+  if (typeof value === "bigint") {
+    throw new TypeError("Do not know how to serialize a BigInt");
+  }
+  if (typeof value !== "object") {
+    return false;
+  }
+  if (depth >= MAX_PURE_JSON_CHECK_DEPTH) {
+    return false;
+  }
+  if (ancestors.has(value)) {
+    throw new TypeError("Converting circular structure to JSON");
+  }
+  if (seen.has(value)) {
+    state.hasSharedRef = true;
+    return false;
+  }
+  const isArray = Array.isArray(value);
+  if (!isArray) {
+    const proto = Object.getPrototypeOf(value) as object | null;
+    if (proto !== Object.prototype && proto !== null) {
+      return false;
+    }
+  }
+  if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    return false;
+  }
+  seen.add(value);
+  ancestors.add(value);
+  try {
+    if (isArray) {
+      for (let i = 0; i < value.length; i += 1) {
+        if (!(i in value) || !checkPureJsonTree(value[i], ancestors, seen, depth + 1, state)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (!checkPureJsonTree(record[key], ancestors, seen, depth + 1, state)) {
+        return false;
+      }
+    }
+    return true;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+/**
+ * Validates and normalizes `executeJavaScript()` return values for JSON-safe IPC/RPC transport
+ * without full-payload `JSON.parse(JSON.stringify(...))` round-tripping on pure JSON trees.
+ */
+export function normalizeJsonScriptResult(result: unknown): unknown {
+  if (result === undefined || result === null) {
+    return null;
+  }
+  if (typeof result === "string" || typeof result === "boolean") {
+    return result;
+  }
+  if (typeof result === "number") {
+    return Number.isFinite(result) ? result : null;
+  }
+  if (typeof result === "bigint") {
+    throw new TypeError("Do not know how to serialize a BigInt");
+  }
+  if (typeof result === "function" || typeof result === "symbol") {
+    throw new Error("Extension web view script result must be JSON-serializable.");
+  }
+  const state = { hasSharedRef: false };
+  if (checkPureJsonTree(result, new Set(), new Set(), 0, state)) {
+    return result;
+  }
+  if (state.hasSharedRef) {
+    assertBoundedExpandedJsonSize(result, new Set(), new Map());
+  }
+  const serialized = JSON.stringify(result);
+  if (serialized === undefined) {
+    throw new Error("Extension web view script result must be JSON-serializable.");
+  }
+  return JSON.parse(serialized) as unknown;
+}
 
 function findOwnedWebviewGuest(host: WebContents, guestWebContentsId: number): WebContents | null {
   const guest = webContents.fromId(guestWebContentsId);
@@ -297,17 +471,24 @@ export class ExtensionWebViewManager {
     return record.debuggerSession.createHandle();
   }
 
-  private listing(record: WebViewRecord): DesktopExtensionWebViewListing {
+  private listing(
+    record: WebViewRecord,
+    stateSnapshot?: DesktopExtensionWebViewState,
+  ): DesktopExtensionWebViewListing {
     return {
       viewId: record.state.viewId,
       contributionId: record.owner.contributionId,
       instanceId: record.owner.instanceId,
       windowId: record.windowId,
-      state: this.getState(record),
+      state: stateSnapshot ? { ...stateSnapshot } : this.getState(record),
     };
   }
 
-  private notifyBackend(record: WebViewRecord, kind: DesktopExtensionWebViewChange["kind"]): void {
+  private notifyBackend(
+    record: WebViewRecord,
+    kind: DesktopExtensionWebViewChange["kind"],
+    stateSnapshot?: DesktopExtensionWebViewState,
+  ): void {
     if (!record.owner.capabilities.has("desktop-webview-control")) {
       return;
     }
@@ -315,7 +496,7 @@ export class ExtensionWebViewManager {
     if (!listeners?.size) {
       return;
     }
-    const change = { kind, view: this.listing(record) };
+    const change = { kind, view: this.listing(record, stateSnapshot) };
     for (const listener of listeners) {
       listener(change);
     }
@@ -489,13 +670,12 @@ export class ExtensionWebViewManager {
     if (record.initialUrl !== "about:blank") {
       // Clear the initial about:blank bootstrap entry unconditionally so Back from the first page returns to New Tab.
       guest.navigationHistory.clear();
-      this.refreshState(record);
       this.publishState(record);
     }
-    this.notifyBackend(record, "attached");
-    return record.owner.capabilities.has("desktop-webview-control")
-      ? this.getState(record)
-      : initialState;
+    const hasControl = record.owner.capabilities.has("desktop-webview-control");
+    const finalState = hasControl ? { ...record.state } : initialState;
+    this.notifyBackend(record, "attached", finalState);
+    return finalState;
   }
 
   private async navigate(
@@ -515,9 +695,8 @@ export class ExtensionWebViewManager {
         record.state.isLoading = false;
       }
     }
-    this.refreshState(record);
     this.publishState(record);
-    return this.getState(record);
+    return { ...record.state };
   }
 
   private goBack(record: WebViewRecord): DesktopExtensionWebViewState {
@@ -525,9 +704,8 @@ export class ExtensionWebViewManager {
     if (guest.navigationHistory.canGoBack()) {
       guest.navigationHistory.goBack();
     }
-    this.refreshState(record);
     this.publishState(record);
-    return this.getState(record);
+    return { ...record.state };
   }
 
   private goForward(record: WebViewRecord): DesktopExtensionWebViewState {
@@ -535,17 +713,15 @@ export class ExtensionWebViewManager {
     if (guest.navigationHistory.canGoForward()) {
       guest.navigationHistory.goForward();
     }
-    this.refreshState(record);
     this.publishState(record);
-    return this.getState(record);
+    return { ...record.state };
   }
 
   private reload(record: WebViewRecord): DesktopExtensionWebViewState {
     const guest = this.requireGuest(record);
     guest.reload();
-    this.refreshState(record);
     this.publishState(record);
-    return this.getState(record);
+    return { ...record.state };
   }
 
   private getState(record: WebViewRecord): DesktopExtensionWebViewState {
@@ -569,14 +745,7 @@ export class ExtensionWebViewManager {
       throw new Error("Extension web view script must be a string.");
     }
     const result: unknown = await this.requireGuest(record).executeJavaScript(code, true);
-    if (result === undefined) {
-      return null;
-    }
-    const serialized = JSON.stringify(result);
-    if (serialized === undefined) {
-      throw new Error("Extension web view script result must be JSON-serializable.");
-    }
-    return JSON.parse(serialized) as unknown;
+    return normalizeJsonScriptResult(result);
   }
 
   private async insertCss(record: WebViewRecord, css: string): Promise<string> {
@@ -634,8 +803,13 @@ export class ExtensionWebViewManager {
       return;
     }
     this.refreshState(record);
+    if (record.lastPublishedState && isSameWebViewState(record.lastPublishedState, record.state)) {
+      return;
+    }
+    const snapshot: DesktopExtensionWebViewState = { ...record.state };
+    record.lastPublishedState = snapshot;
     if (record.guest) {
-      this.notifyBackend(record, "state");
+      this.notifyBackend(record, "state", snapshot);
     }
     this.deps.publish({
       windowId: record.windowId,
@@ -644,7 +818,7 @@ export class ExtensionWebViewManager {
       instanceId: record.owner.instanceId,
       channelId: record.owner.channelId,
       kind: "state",
-      state: { ...record.state },
+      state: { ...snapshot },
     });
   }
 
@@ -744,7 +918,7 @@ export class ExtensionWebViewManager {
     this.records.delete(record.state.viewId);
     record.debuggerSession?.end("target closed");
     if (record.guest) {
-      this.notifyBackend(record, "destroyed");
+      this.notifyBackend(record, "destroyed", { ...record.state });
     }
     this.closeDevTools(record);
     if (record.guest && !record.guest.isDestroyed()) {

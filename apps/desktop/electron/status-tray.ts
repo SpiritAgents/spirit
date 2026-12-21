@@ -22,10 +22,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export type StatusTrayDeps = {
   listSessions: () => Promise<unknown>;
+  readTrayIconEnabled?: () => boolean | Promise<boolean>;
   focusOrCreateMainWindow: () => void | Promise<void>;
   openSession: (sessionId: string) => void | Promise<void>;
   newSession: () => void | Promise<void>;
   openSettings: () => void | Promise<void>;
+};
+
+export type SyncStatusTrayOptions = {
+  /** Pre-fetched session list shared with other OS quick menus to avoid duplicate RPCs. */
+  sessions?: readonly SessionListItem[];
+  /** Known `trayIcon` preference from an already-loaded config snapshot. */
+  trayIconEnabled?: boolean;
 };
 
 let tray: Tray | undefined;
@@ -163,7 +171,11 @@ function isSyncStale(generation: number): boolean {
   return disposed || generation !== syncGeneration;
 }
 
-async function syncStatusTrayUnlocked(deps: StatusTrayDeps, generation: number): Promise<void> {
+async function syncStatusTrayUnlocked(
+  deps: StatusTrayDeps,
+  generation: number,
+  options?: SyncStatusTrayOptions,
+): Promise<void> {
   if (isSyncStale(generation)) {
     return;
   }
@@ -173,11 +185,21 @@ async function syncStatusTrayUnlocked(deps: StatusTrayDeps, generation: number):
   }
 
   let enabled = true;
-  try {
-    const config = await loadConfig();
-    enabled = config.trayIcon !== false;
-  } catch (error) {
-    console.warn("[spirit-desktop] status tray loadConfig failed:", error);
+  if (options?.trayIconEnabled !== undefined) {
+    enabled = options.trayIconEnabled;
+  } else if (deps.readTrayIconEnabled) {
+    try {
+      enabled = (await deps.readTrayIconEnabled()) !== false;
+    } catch (error) {
+      console.warn("[spirit-desktop] status tray readTrayIconEnabled failed:", error);
+    }
+  } else {
+    try {
+      const config = await loadConfig();
+      enabled = config.trayIcon !== false;
+    } catch (error) {
+      console.warn("[spirit-desktop] status tray loadConfig failed:", error);
+    }
   }
 
   if (isSyncStale(generation)) {
@@ -196,12 +218,16 @@ async function syncStatusTrayUnlocked(deps: StatusTrayDeps, generation: number):
     return;
   }
 
-  let sessions: SessionListItem[] = [];
-  try {
-    const listed = await deps.listSessions();
-    sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
-  } catch (error) {
-    console.warn("[spirit-desktop] status tray listSessions failed:", error);
+  let sessions: readonly SessionListItem[] = [];
+  if (options?.sessions !== undefined) {
+    sessions = options.sessions;
+  } else {
+    try {
+      const listed = await deps.listSessions();
+      sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
+    } catch (error) {
+      console.warn("[spirit-desktop] status tray listSessions failed:", error);
+    }
   }
 
   if (isSyncStale(generation)) {
@@ -219,7 +245,10 @@ export function bindStatusTrayDeps(deps: StatusTrayDeps): void {
   depsStore = deps;
 }
 
-export async function syncStatusTray(deps?: StatusTrayDeps): Promise<void> {
+export async function syncStatusTray(
+  deps?: StatusTrayDeps,
+  options?: SyncStatusTrayOptions,
+): Promise<void> {
   if (disposed) {
     return;
   }
@@ -235,7 +264,7 @@ export async function syncStatusTray(deps?: StatusTrayDeps): Promise<void> {
     return;
   }
   const generation = syncGeneration;
-  syncInFlight = syncStatusTrayUnlocked(resolved, generation).finally(() => {
+  syncInFlight = syncStatusTrayUnlocked(resolved, generation, options).finally(() => {
     syncInFlight = undefined;
   });
   await syncInFlight;

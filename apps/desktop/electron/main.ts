@@ -7,7 +7,7 @@ import { BrowserWindow, app, dialog, shell } from "electron";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
 import type { DesktopNotificationTarget } from "@spiritagent/api/desktop-bridge";
-import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 import { webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import { resolveDesktopWebHostFromEnv } from "@spiritagent/http/http-host";
 import i18nHost from "@spiritagent/i18n/host";
@@ -23,6 +23,7 @@ import {
   resolveConfiguredSpiritDataDir,
   setSpiritDataDirOverride,
   spiritDataDir,
+  type DesktopConfigFile,
   type DesktopWebHostConfigFile,
 } from "@spiritagent/sessions/host/storage";
 import { setDesktopWebHostRuntimeStatus } from "@spiritagent/sessions/host/web-host-state";
@@ -33,7 +34,7 @@ import { parseWindowsLaunchArgv } from "../src/lib/windows-launch-argv.js";
 import { setDesktopApplicationMenu } from "./application-menu.js";
 import { installMainStderrCapture } from "./crash-report.js";
 import { refreshDesktopAttention, setDesktopAttentionPending } from "./desktop-attention.js";
-import { createDesktopConfigFlagsReader } from "./desktop-config-flags.js";
+import { createDesktopConfigFlagsReader, type DesktopConfigFlags } from "./desktop-config-flags.js";
 import { createDesktopWebHostSyncController } from "./desktop-web-host-sync.js";
 import {
   registerWindowsToastActivationHandler,
@@ -65,6 +66,7 @@ import {
 } from "./media-preview-assets.js";
 import { configureElectronProductStorage } from "./product-storage.js";
 import {
+  broadcastDesktopBootstrapFlagsUpdate,
   registerDesktopIpcHandlers,
   registerHostEventSubscriptions,
 } from "./register-ipc-handlers.js";
@@ -129,25 +131,93 @@ const runtimeState = createMainRuntimeState();
 const configFlags = createDesktopConfigFlagsReader(spiritDataDir);
 const workspacePtyManager = new WorkspacePtyManager();
 const extensionWebViewManager = new ExtensionWebViewManager({
-  resolveOwner: (request) =>
-    runtimeState.requireDesktopHostService().resolveDesktopExtensionWebViewOwner(request),
-  publish: (event) =>
-    runtimeState.requireDesktopHostService().publishDesktopExtensionWebViewEvent(event),
+  resolveOwner: async (request) =>
+    (await ensureDesktopHostServiceReady()).resolveDesktopExtensionWebViewOwner(request),
+  publish: (event) => {
+    const loaded = runtimeState.getLoadedDesktopHostService();
+    if (loaded) {
+      loaded.publishDesktopExtensionWebViewEvent(event);
+      return;
+    }
+    void ensureDesktopHostServiceReady()
+      .then((service) => {
+        service.publishDesktopExtensionWebViewEvent(event);
+      })
+      .catch((error: unknown) => {
+        console.error("[spirit-desktop] failed to publish extension web view event", error);
+      });
+  },
   downloadsDir: (viewId) => path.join(webViewDownloadsRoot(spiritDataDir()), viewId),
 });
 
-const WINDOWS_JUMP_LIST_REFRESH_COALESCE_MS = 1_000;
-const STATUS_TRAY_REFRESH_COALESCE_MS = 1_000;
-const MACOS_DOCK_MENU_REFRESH_COALESCE_MS = 1_000;
+const QUICK_MENU_REFRESH_COALESCE_MS = 1_000;
+const QUICK_MENU_SESSIONS_BURST_CACHE_MS = 250;
+
+const EXTENSION_MUTATING_HOST_COMMANDS = new Set<HostCommandName>([
+  "importExtension",
+  "installBuiltInExtension",
+  "installMarketplaceExtension",
+  "updateExtension",
+  "deleteExtension",
+  "setExtensionEnabled",
+]);
 
 function rendererDistPath(): string {
   return resolveRendererDistPath(__dirname);
 }
 
 let primaryBootstrapReady = false;
+let isShuttingDown = false;
 let pendingMainWindow: Promise<BrowserWindow> | undefined;
+let hostServiceReadyPromise: Promise<DesktopHostServiceModule> | undefined;
+let invalidateExtensionUiCache: ((extensionId?: string) => void) | undefined;
+let cachedTrayIconEnabled = true;
+let inFlightQuickMenuSessions: Promise<SessionListItem[]> | undefined;
+let cachedQuickMenuSessions: { sessions: SessionListItem[]; fetchedAt: number } | undefined;
+let inFlightWebHostSync: { config: DesktopWebHostConfigFile; promise: Promise<void> } | undefined;
 
-function openMainWindow(): Promise<BrowserWindow> {
+function ensureDesktopHostServiceReady(): Promise<DesktopHostServiceModule> {
+  hostServiceReadyPromise ??= runtimeState
+    .loadDesktopHostService()
+    .then((desktopHostService) => {
+      if (isShuttingDown) {
+        void desktopHostService.shutdownDesktopHostService().catch(() => undefined);
+        return desktopHostService;
+      }
+      desktopHostService.setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
+      desktopHostService.setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
+      desktopHostService.setDesktopNotificationAdapter({
+        isAway: () => Promise.resolve(getAppAwayFromUser()),
+        show: async (payload) => {
+          const shown = await showDesktopNotification(payload);
+          if (shown && payload.kind === "task-complete") {
+            setDesktopAttentionPending({ needsTaskComplete: true });
+            refreshDesktopAttention(getAppAwayFromUser());
+          }
+          return shown;
+        },
+        syncAttention: (flags) => {
+          setDesktopAttentionPending(flags);
+          refreshDesktopAttention(getAppAwayFromUser());
+        },
+      });
+      registerHostEventSubscriptions({
+        desktopHostService,
+        runtimeState,
+        onSessionListUpdated: () => {
+          refreshQuickMenus();
+        },
+      });
+      return desktopHostService;
+    })
+    .catch((error: unknown) => {
+      hostServiceReadyPromise = undefined;
+      throw error;
+    });
+  return hostServiceReadyPromise;
+}
+
+function openMainWindow(initialConfigFlags?: DesktopConfigFlags): Promise<BrowserWindow> {
   if (pendingMainWindow) {
     return pendingMainWindow;
   }
@@ -156,6 +226,7 @@ function openMainWindow(): Promise<BrowserWindow> {
     devServerUrl: DEV_SERVER_URL,
     rendererDistDir: rendererDistPath,
     configFlags,
+    ...(initialConfigFlags ? { initialConfigFlags } : {}),
     runtimeState,
     workspacePtyManager,
     extensionWebViewManager,
@@ -412,24 +483,40 @@ function resolveEffectiveDesktopWebHostConfig(
   return config;
 }
 
-async function syncInitialDesktopWebHost(): Promise<void> {
-  const config = await loadConfig();
+async function syncInitialDesktopWebHost(initialConfig?: DesktopConfigFile): Promise<void> {
+  const config = initialConfig ?? (await loadConfig());
   await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
 }
 
-async function startDesktopRemoteControlSync(): Promise<void> {
-  await syncInitialDesktopWebHost();
+async function startDesktopRemoteControlSync(initialConfig?: DesktopConfigFile): Promise<void> {
+  if (isShuttingDown) {
+    return;
+  }
+  await syncInitialDesktopWebHost(initialConfig);
+  if (isShuttingDown) {
+    return;
+  }
   const refreshRemoteConfig = () => {
     void (async () => {
       const config = await loadConfig();
+      cachedTrayIconEnabled = config.trayIcon !== false;
+      const flags = configFlags.seedFromConfig(config);
+      broadcastDesktopBootstrapFlagsUpdate(flags);
       await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
-      await runtimeState.requireDesktopHostService().refreshDesktopRemoteControlConfig();
-    })();
+      const service = await ensureDesktopHostServiceReady();
+      await service.refreshDesktopRemoteControlConfig();
+    })().catch((error: unknown) => {
+      console.error("[spirit-desktop] remote control config refresh failed", error);
+    });
   };
   const unsubscribe = await subscribeDesktopRemoteControl(spiritDataDir(), {
     onUpdated: refreshRemoteConfig,
     onConfirmationRequested: refreshRemoteConfig,
   });
+  if (isShuttingDown) {
+    unsubscribe();
+    return;
+  }
   runtimeState.registerSubscription(unsubscribe);
 }
 
@@ -546,33 +633,83 @@ async function handleNotificationReply(payload: DesktopNotificationReplyPayload)
   );
 }
 
-function refreshWindowsJumpList(): void {
-  if (process.platform !== "win32") {
+function listSessionsForQuickMenus(options?: {
+  bypassCache?: boolean;
+}): Promise<SessionListItem[]> {
+  if (
+    !options?.bypassCache &&
+    cachedQuickMenuSessions &&
+    Date.now() - cachedQuickMenuSessions.fetchedAt < QUICK_MENU_SESSIONS_BURST_CACHE_MS
+  ) {
+    return Promise.resolve(cachedQuickMenuSessions.sessions);
+  }
+  if (!inFlightQuickMenuSessions) {
+    inFlightQuickMenuSessions = ensureDesktopHostServiceReady()
+      .then((service) => service.invokeDesktopHostCommand("listSessions"))
+      .then((listed) => {
+        const sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
+        cachedQuickMenuSessions = { sessions, fetchedAt: Date.now() };
+        return sessions;
+      })
+      .finally(() => {
+        inFlightQuickMenuSessions = undefined;
+      });
+  }
+  return inFlightQuickMenuSessions;
+}
+
+async function syncAllQuickMenusNow(options?: { bypassCache?: boolean }): Promise<void> {
+  if (isShuttingDown) {
     return;
   }
-  runtimeState.scheduleWindowsJumpListRefresh(WINDOWS_JUMP_LIST_REFRESH_COALESCE_MS, () => {
-    void syncWindowsJumpList(
-      () => runtimeState.requireDesktopHostService().invokeDesktopHostCommand("listSessions"),
-      resolveWindowsJumpListIconPath(__dirname),
+  const needsWindowsJumpList = process.platform === "win32";
+  const needsStatusTray =
+    (process.platform === "darwin" || process.platform === "win32") && cachedTrayIconEnabled;
+  const needsMacOSDockMenu = process.platform === "darwin";
+
+  if (!needsWindowsJumpList && !needsStatusTray && !needsMacOSDockMenu) {
+    if (process.platform === "darwin" || process.platform === "win32") {
+      await syncStatusTray();
+    }
+    return;
+  }
+
+  let sessions: SessionListItem[] = [];
+  try {
+    sessions = await listSessionsForQuickMenus({ bypassCache: options?.bypassCache });
+  } catch (error) {
+    console.warn("[spirit-desktop] quick menu listSessions failed:", error);
+  }
+  if (isShuttingDown) {
+    return;
+  }
+
+  const tasks: Promise<unknown>[] = [];
+  if (needsWindowsJumpList) {
+    tasks.push(
+      syncWindowsJumpList(
+        () => Promise.resolve(sessions),
+        resolveWindowsJumpListIconPath(__dirname),
+      ),
     );
-  });
+  }
+  if (process.platform === "darwin" || process.platform === "win32") {
+    // Let status-tray read the live `readTrayIconEnabled()` inside its serialized critical section
+    // so an in-flight session fetch cannot resurrect a tray disabled concurrently via updateConfig.
+    tasks.push(syncStatusTray(undefined, { sessions }));
+  }
+  if (needsMacOSDockMenu) {
+    tasks.push(syncMacOSDockMenu(undefined, { sessions }));
+  }
+  await Promise.all(tasks);
 }
 
-function refreshStatusTray(): void {
-  if (process.platform !== "darwin" && process.platform !== "win32") {
+function refreshQuickMenus(): void {
+  if (isShuttingDown || (process.platform !== "darwin" && process.platform !== "win32")) {
     return;
   }
-  runtimeState.scheduleStatusTrayRefresh(STATUS_TRAY_REFRESH_COALESCE_MS, () => {
-    void syncStatusTray();
-  });
-}
-
-function refreshMacOSDockMenu(): void {
-  if (process.platform !== "darwin") {
-    return;
-  }
-  runtimeState.scheduleMacOSDockMenuRefresh(MACOS_DOCK_MENU_REFRESH_COALESCE_MS, () => {
-    void syncMacOSDockMenu();
+  runtimeState.scheduleStatusTrayRefresh(QUICK_MENU_REFRESH_COALESCE_MS, () => {
+    void syncAllQuickMenusNow({ bypassCache: true });
   });
 }
 
@@ -580,24 +717,34 @@ async function invokeMainDesktopHostCommand(
   command: HostCommandName,
   payload?: unknown,
 ): Promise<unknown> {
-  const result = await runtimeState
-    .requireDesktopHostService()
-    .invokeDesktopHostCommand(command, payload);
-  const shouldSyncWebHost =
-    (command === "bootstrap" || command === "updateConfig") && isDesktopSnapshot(result);
-  if (shouldSyncWebHost) {
-    const config = await loadConfig();
-    await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
-    // Toggling the tray must take effect immediately; it does not go through trailing-edge coalescing.
-    void syncStatusTray();
+  const desktopHostService = await ensureDesktopHostServiceReady();
+  const result = await desktopHostService.invokeDesktopHostCommand(command, payload);
+  if (EXTENSION_MUTATING_HOST_COMMANDS.has(command)) {
+    invalidateExtensionUiCache?.();
   }
-  if (command === "syncLocale" || (command === "bootstrap" && isDesktopSnapshot(result))) {
+  const isBootstrapSnapshot = command === "bootstrap" && isDesktopSnapshot(result);
+  const isUpdateConfigSnapshot = command === "updateConfig" && isDesktopSnapshot(result);
+  if (isBootstrapSnapshot || isUpdateConfigSnapshot) {
+    const config = await loadConfig();
+    cachedTrayIconEnabled = config.trayIcon !== false;
+    const nextFlags = configFlags.seedFromConfig(config);
+    broadcastDesktopBootstrapFlagsUpdate(nextFlags);
+    const effectiveWebHost = resolveEffectiveDesktopWebHostConfig(config.webHost);
+    if (isUpdateConfigSnapshot) {
+      await syncDesktopWebHostWithConfig(effectiveWebHost);
+      // Toggling the tray must take effect immediately; it does not go through trailing-edge coalescing.
+      void syncStatusTray();
+    } else {
+      void syncDesktopWebHostWithConfig(effectiveWebHost).catch((error: unknown) => {
+        console.error("[spirit-desktop] bootstrap web host sync failed", error);
+      });
+    }
+  }
+  if (command === "syncLocale" || isBootstrapSnapshot) {
     if (process.platform !== "win32") {
       setDesktopApplicationMenu();
     }
-    refreshWindowsJumpList();
-    refreshStatusTray();
-    refreshMacOSDockMenu();
+    refreshQuickMenus();
   }
   return result;
 }
@@ -614,23 +761,43 @@ const desktopWebHostSync = createDesktopWebHostSyncController({
   },
 });
 
+function isSameDesktopWebHostConfig(
+  a: DesktopWebHostConfigFile,
+  b: DesktopWebHostConfigFile,
+): boolean {
+  return a.enabled === b.enabled && a.host === b.host && a.port === b.port;
+}
+
 async function syncDesktopWebHostWithConfig(config: DesktopWebHostConfigFile): Promise<void> {
+  if (isShuttingDown) {
+    return;
+  }
+  if (inFlightWebHostSync && isSameDesktopWebHostConfig(inFlightWebHostSync.config, config)) {
+    await inFlightWebHostSync.promise;
+    return;
+  }
   runtimeState.desktopWebHostConfig = config;
-  await desktopWebHostSync.sync(config);
+  const promise = desktopWebHostSync.sync(config).finally(() => {
+    if (inFlightWebHostSync?.promise === promise) {
+      inFlightWebHostSync = undefined;
+    }
+  });
+  inFlightWebHostSync = { config, promise };
+  await promise;
 }
 
 async function ensureDesktopWorkbenchProcess(
   config: DesktopWebHostConfigFile,
   isSuperseded: () => boolean,
 ): Promise<void> {
-  if (isSuperseded()) {
+  if (isShuttingDown || isSuperseded()) {
     return;
   }
   const available = await callDesktopRemoteControl<{ hostAvailable?: boolean }>(
     spiritDataDir(),
     "remote.getState",
   );
-  if (available.hostAvailable || isSuperseded()) return;
+  if (available.hostAvailable || isShuttingDown || isSuperseded()) return;
 
   if (!runtimeState.desktopWorkbenchProcess.child) {
     const require = createRequire(import.meta.url);
@@ -658,7 +825,7 @@ async function ensureDesktopWorkbenchProcess(
 
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    if (isSuperseded()) {
+    if (isShuttingDown || isSuperseded()) {
       await stopWorkbenchChild(runtimeState.desktopWorkbenchProcess);
       return;
     }
@@ -667,7 +834,7 @@ async function ensureDesktopWorkbenchProcess(
       "remote.getState",
     );
     if (current.hostAvailable) return;
-    if (isSuperseded()) {
+    if (isShuttingDown || isSuperseded()) {
       await stopWorkbenchChild(runtimeState.desktopWorkbenchProcess);
       return;
     }
@@ -677,16 +844,20 @@ async function ensureDesktopWorkbenchProcess(
   throw new Error("Workbench Host startup timed out.");
 }
 
-async function initializeHostLocale(): Promise<void> {
-  let preference: string | undefined;
+async function loadInitialConfig(): Promise<DesktopConfigFile | undefined> {
   try {
-    const config = await loadConfig();
-    if (typeof config.uiLocale === "string" && config.uiLocale.trim()) {
-      preference = config.uiLocale.trim();
-    }
+    return await loadConfig();
   } catch {
-    // Fall back to OS preferred languages when config.json cannot be read yet.
+    // Fall back to OS preferred languages and default config flags when config.json cannot be read yet.
+    return undefined;
   }
+}
+
+async function initializeHostLocale(initialConfig?: DesktopConfigFile): Promise<void> {
+  const preference =
+    typeof initialConfig?.uiLocale === "string" && initialConfig.uiLocale.trim()
+      ? initialConfig.uiLocale.trim()
+      : undefined;
   try {
     await i18nHost.changeLanguage(
       resolveUiLocalePreference(preference, [
@@ -700,25 +871,38 @@ async function initializeHostLocale(): Promise<void> {
 }
 
 async function bootstrapPrimaryInstance(): Promise<void> {
-  const desktopHostService = await runtimeState.loadDesktopHostService();
-  desktopHostService.setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
-  // Load the configured/system UI locale before building native menus, the main window
-  // (including its crash page), the Windows Jump List, tray, and Dock menu.
-  await initializeHostLocale();
+  // Overlap dynamic host-service import with initial config & locale load + BrowserWindow creation.
+  const hostServiceReady = ensureDesktopHostServiceReady();
+  const initialConfig = await loadInitialConfig();
+  if (isShuttingDown) {
+    return;
+  }
+  await initializeHostLocale(initialConfig);
+  if (isShuttingDown) {
+    return;
+  }
+
+  let initialConfigFlags: DesktopConfigFlags | undefined;
+  if (initialConfig) {
+    cachedTrayIconEnabled = initialConfig.trayIcon !== false;
+    initialConfigFlags = configFlags.seedFromConfig(initialConfig);
+  }
+
   setApprovalNotificationHandler(handleApprovalNotificationAction);
   setNotificationReplyHandler(handleNotificationReply);
   registerScreenLockPresence();
   registerWindowsToastActivationHandler();
   installMcpAppSandboxProtocolHandler({ devServerUrl: DEV_SERVER_URL });
-  desktopHostService.setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
-  installSpiritGeneratedAssetProtocolHandler({
+  const generatedAssetProtocol = installSpiritGeneratedAssetProtocolHandler({
     resolveManagedGeneratedAssetPath,
     videoPreviewMimeType,
     imagePreviewMimeType,
-    resolveExtensionUiAsset: desktopHostService.resolveDesktopExtensionUiAsset,
+    resolveExtensionUiAsset: (request) =>
+      hostServiceReady.then((service) => service.resolveDesktopExtensionUiAsset(request)),
     resolveExtensionPageRuntimePath: () =>
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
+  invalidateExtensionUiCache = generatedAssetProtocol.invalidateExtensionUiCache;
   registerDefaultSpiritProtocolClient();
   bindSpiritProtocolActionHandlers({
     focusWindows: focusOrCreateSpiritDesktopWindows,
@@ -726,21 +910,6 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   });
   setDesktopApplicationMenu();
 
-  desktopHostService.setDesktopNotificationAdapter({
-    isAway: () => Promise.resolve(getAppAwayFromUser()),
-    show: async (payload) => {
-      const shown = await showDesktopNotification(payload);
-      if (shown && payload.kind === "task-complete") {
-        setDesktopAttentionPending({ needsTaskComplete: true });
-        refreshDesktopAttention(getAppAwayFromUser());
-      }
-      return shown;
-    },
-    syncAttention: (flags) => {
-      setDesktopAttentionPending(flags);
-      refreshDesktopAttention(getAppAwayFromUser());
-    },
-  });
   setNotificationOpenHandler(async (context) => {
     await focusOrCreateSpiritDesktopWindows();
     const target: DesktopNotificationTarget | undefined = context.sessionId
@@ -759,16 +928,8 @@ async function bootstrapPrimaryInstance(): Promise<void> {
       window.webContents.send("desktop:notification-open", target);
   });
 
-  registerHostEventSubscriptions({
-    desktopHostService,
-    runtimeState,
-    onSessionListUpdated: () => {
-      refreshWindowsJumpList();
-      refreshStatusTray();
-      refreshMacOSDockMenu();
-    },
-  });
-
+  // Register all IPC handlers before creating/loading the main window so early renderer IPC
+  // cannot race handler installation.
   registerDesktopIpcHandlers({
     devServerUrl: DEV_SERVER_URL,
     rendererDistDir: rendererDistPath,
@@ -779,23 +940,31 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     invokeHostCommand: invokeMainDesktopHostCommand,
   });
 
-  await startDesktopRemoteControlSync();
-  await openMainWindow();
+  // Start window creation immediately without waiting on remote-control / Web Host startup
+  // (which can poll up to 15s when webHost.enabled is true).
+  const mainWindowPromise = openMainWindow(initialConfigFlags);
+
+  void startDesktopRemoteControlSync(initialConfig).catch((error: unknown) => {
+    console.error("[spirit-desktop] start desktop remote control sync failed", error);
+  });
+
+  await Promise.all([mainWindowPromise, hostServiceReady]);
+  if (isShuttingDown) {
+    return;
+  }
   primaryBootstrapReady = true;
   if (!hasPendingSpiritProtocolAction()) {
     handleWindowsLaunchArgv(process.argv);
   }
-  refreshWindowsJumpList();
 
   const openSessionFromQuickMenu = async (sessionId: string) => {
     await focusOrCreateSpiritDesktopWindows();
     await handleSpiritOpenSessionFromProtocol(sessionId);
   };
-  const listSessionsForQuickMenu = () =>
-    desktopHostService.invokeDesktopHostCommand("listSessions");
 
   bindStatusTrayDeps({
-    listSessions: listSessionsForQuickMenu,
+    listSessions: () => listSessionsForQuickMenus(),
+    readTrayIconEnabled: () => cachedTrayIconEnabled,
     focusOrCreateMainWindow: focusOrCreateSpiritDesktopWindows,
     openSession: openSessionFromQuickMenu,
     newSession: async () => {
@@ -812,12 +981,11 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     },
   });
   bindMacOSDockMenuDeps({
-    listSessions: listSessionsForQuickMenu,
+    listSessions: () => listSessionsForQuickMenus(),
     openSession: openSessionFromQuickMenu,
   });
 
-  void syncStatusTray();
-  void syncMacOSDockMenu();
+  void syncAllQuickMenusNow();
   void pruneClipboardPasteDir().catch((err) => {
     console.warn("[spirit-desktop] failed to prune clipboard-paste directory", err);
   });
@@ -841,13 +1009,17 @@ app.on("before-quit", (event) => {
   if (!gotSpiritSingleInstanceLock) {
     return;
   }
+  isShuttingDown = true;
   runtimeState.clearRefreshTimers();
   disposeStatusTray();
   disposeMacOSDockMenu();
   runtimeState.disposeSubscriptions();
+  // Always initiate Web Host shutdown even if desktopHostService has not finished importing yet
+  // so an in-flight startup sync cannot spawn a detached workbench child during teardown.
+  const webHostShutdown = desktopWebHostSync.shutdown();
   if (
     runtimeState.beginShutdown(() => app.quit(), {
-      beforeHostShutdown: () => desktopWebHostSync.shutdown(),
+      beforeHostShutdown: () => webHostShutdown,
     })
   ) {
     event.preventDefault();

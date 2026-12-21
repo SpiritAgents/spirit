@@ -12,9 +12,13 @@ import {
 
 function createClipboardProbe({ formats = [], text = "" } = {}) {
   let reads = 0;
+  let readTextCalls = 0;
   return {
     get reads() {
       return reads;
+    },
+    get readTextCalls() {
+      return readTextCalls;
     },
     probe: {
       availableFormats() {
@@ -22,6 +26,7 @@ function createClipboardProbe({ formats = [], text = "" } = {}) {
         return formats;
       },
       readText() {
+        readTextCalls += 1;
         return text;
       },
     },
@@ -151,4 +156,41 @@ test("readClipboardContentKindsFromProbe and parseEditCommandState validate shap
       pasteTarget: "rich",
     },
   );
+});
+
+test("non-text and image/file-satisfied rich clipboards skip clipboard.readText()", () => {
+  const imageOnly = createClipboardProbe({ formats: ["image/png"], text: "ignored" });
+  assert.deepEqual(readClipboardContentKindsFromProbe(imageOnly.probe), {
+    hasText: false,
+    hasImage: true,
+    hasFile: false,
+  });
+  assert.equal(imageOnly.readTextCalls, 0);
+
+  const emptyClip = createClipboardProbe({ formats: [], text: "" });
+  assert.deepEqual(readClipboardContentKindsFromProbe(emptyClip.probe), {
+    hasText: false,
+    hasImage: false,
+    hasFile: false,
+  });
+  assert.equal(emptyClip.readTextCalls, 0);
+
+  const richWithImageAndText = createClipboardProbe({
+    formats: ["image/png", "text/plain"],
+    text: "huge-payload",
+  });
+  const updatedRich = refreshEditCommandStatePasteability(
+    { ...DISABLED_EDIT_COMMAND_STATE, canPaste: false, pasteTarget: "rich" },
+    richWithImageAndText.probe,
+  );
+  assert.equal(updatedRich.canPaste, true);
+  assert.equal(richWithImageAndText.readTextCalls, 0);
+
+  const textWithPlain = createClipboardProbe({ formats: ["text/plain"], text: "hello" });
+  const updatedText = refreshEditCommandStatePasteability(
+    { ...DISABLED_EDIT_COMMAND_STATE, canPaste: false, pasteTarget: "text" },
+    textWithPlain.probe,
+  );
+  assert.equal(updatedText.canPaste, true);
+  assert.equal(textWithPlain.readTextCalls, 1);
 });

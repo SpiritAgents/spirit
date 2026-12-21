@@ -197,6 +197,144 @@ function isEditCommand(value: unknown): value is EditCommand {
   return typeof value === "string" && EDIT_COMMANDS.has(value as EditCommand);
 }
 
+/**
+ * Keep prefix and query-pair format in sync with `DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX` and
+ * `formatDesktopBootstrapFlagsArg` in `apps/desktop/electron/desktop-config-flags.ts`.
+ * Preload is compiled standalone for Electron's sandbox and cannot import local runtime modules.
+ */
+const DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX = "--spirit-bootstrap-flags=";
+const BOOTSTRAP_FLAGS_SESSION_KEY = "__spirit_bootstrap_flags_v1__";
+
+type CachedBootstrapFlags = {
+  translucency?: TranslucencyPreference;
+  onboardingCompleted?: boolean;
+  osPrefersDark?: boolean;
+};
+
+function isTranslucencyPreference(value: unknown): value is TranslucencyPreference {
+  return value === "off" || value === "sidebar" || value === "all";
+}
+
+function parseBootstrapFlagsFromArgv(argv: readonly string[]): CachedBootstrapFlags {
+  const result: CachedBootstrapFlags = {};
+  for (let i = argv.length - 1; i >= 0; i -= 1) {
+    const entry = argv[i];
+    if (typeof entry !== "string" || !entry.startsWith(DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX)) {
+      continue;
+    }
+    const payload = entry.slice(DESKTOP_BOOTSTRAP_FLAGS_ARG_PREFIX.length);
+    for (const pair of payload.split("&")) {
+      const eq = pair.indexOf("=");
+      if (eq <= 0) {
+        continue;
+      }
+      const key = pair.slice(0, eq);
+      const val = pair.slice(eq + 1);
+      if (key === "translucency" && isTranslucencyPreference(val)) {
+        result.translucency = val;
+      } else if (key === "onboardingCompleted" && (val === "0" || val === "1")) {
+        result.onboardingCompleted = val === "1";
+      } else if (key === "osPrefersDark" && (val === "0" || val === "1")) {
+        result.osPrefersDark = val === "1";
+      }
+    }
+    break;
+  }
+  return result;
+}
+
+type PreloadStorageLike = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+type PreloadGlobalLike = {
+  sessionStorage?: PreloadStorageLike;
+  location?: { protocol?: string };
+};
+
+function getPreloadSessionStorage(): PreloadStorageLike | null {
+  try {
+    const g = globalThis as unknown as PreloadGlobalLike;
+    if (!g.sessionStorage || g.location?.protocol === "data:") {
+      return null;
+    }
+    return g.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readBootstrapFlagsFromSessionStorage(): CachedBootstrapFlags {
+  try {
+    const storage = getPreloadSessionStorage();
+    if (!storage) {
+      return {};
+    }
+    const raw = storage.getItem(BOOTSTRAP_FLAGS_SESSION_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") {
+      return {};
+    }
+    const result: CachedBootstrapFlags = {};
+    if (isTranslucencyPreference(parsed.translucency)) {
+      result.translucency = parsed.translucency;
+    }
+    if (typeof parsed.onboardingCompleted === "boolean") {
+      result.onboardingCompleted = parsed.onboardingCompleted;
+    }
+    if (typeof parsed.osPrefersDark === "boolean") {
+      result.osPrefersDark = parsed.osPrefersDark;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeBootstrapFlagsToSessionStorage(flags: CachedBootstrapFlags): void {
+  try {
+    const storage = getPreloadSessionStorage();
+    if (!storage) {
+      return;
+    }
+    storage.setItem(BOOTSTRAP_FLAGS_SESSION_KEY, JSON.stringify(flags));
+  } catch {
+    // Ignore storage quota or opaque-origin errors.
+  }
+}
+
+const cachedBootstrapFlags: CachedBootstrapFlags = {
+  ...parseBootstrapFlagsFromArgv(Array.isArray(process.argv) ? process.argv : []),
+  ...readBootstrapFlagsFromSessionStorage(),
+};
+
+ipcRenderer.on("desktop:bootstrap-flags-updated", (_event, raw: unknown) => {
+  if (!raw || typeof raw !== "object") {
+    return;
+  }
+  const patch = raw as Record<string, unknown>;
+  let changed = false;
+  if (isTranslucencyPreference(patch.translucency)) {
+    cachedBootstrapFlags.translucency = patch.translucency;
+    changed = true;
+  }
+  if (typeof patch.onboardingCompleted === "boolean") {
+    cachedBootstrapFlags.onboardingCompleted = patch.onboardingCompleted;
+    changed = true;
+  }
+  if (typeof patch.osPrefersDark === "boolean") {
+    cachedBootstrapFlags.osPrefersDark = patch.osPrefersDark;
+    changed = true;
+  }
+  if (changed) {
+    writeBootstrapFlagsToSessionStorage(cachedBootstrapFlags);
+  }
+});
+
 const subscribeNewSession = createBufferedSignalChannel("desktop:new-session");
 const subscribeOpenSettings = createBufferedSignalChannel("desktop:open-settings");
 const subscribeNotifyRefresh = createBufferedSignalChannel("desktop:notify-refresh");
@@ -316,13 +454,34 @@ const spiritDesktopApi = {
     ipcRenderer.send("desktop:renderer-error", report);
   },
   readTranslucency() {
-    return ipcRenderer.sendSync("desktop:read-translucency") as TranslucencyPreference;
+    if (cachedBootstrapFlags.translucency !== undefined) {
+      return cachedBootstrapFlags.translucency;
+    }
+    const value = ipcRenderer.sendSync("desktop:read-translucency") as TranslucencyPreference;
+    if (isTranslucencyPreference(value)) {
+      cachedBootstrapFlags.translucency = value;
+    }
+    return value;
   },
   readOnboardingCompleted() {
-    return ipcRenderer.sendSync("desktop:read-onboarding-completed") as boolean;
+    if (cachedBootstrapFlags.onboardingCompleted !== undefined) {
+      return cachedBootstrapFlags.onboardingCompleted;
+    }
+    const value = ipcRenderer.sendSync("desktop:read-onboarding-completed") as boolean;
+    if (typeof value === "boolean") {
+      cachedBootstrapFlags.onboardingCompleted = value;
+    }
+    return value;
   },
   readOsPrefersDark() {
-    return ipcRenderer.sendSync("desktop:read-os-prefers-dark") as boolean;
+    if (cachedBootstrapFlags.osPrefersDark !== undefined) {
+      return cachedBootstrapFlags.osPrefersDark;
+    }
+    const value = ipcRenderer.sendSync("desktop:read-os-prefers-dark") as boolean;
+    if (typeof value === "boolean") {
+      cachedBootstrapFlags.osPrefersDark = value;
+    }
+    return value;
   },
   flushRendererStorage() {
     ipcRenderer.sendSync("desktop:flush-renderer-storage");
@@ -531,8 +690,9 @@ const spiritDesktopApi = {
   },
   readClipboardContentKinds() {
     const formats = clipboard.availableFormats();
+    const hasTextFormat = formats.some((format) => format.startsWith("text/"));
     return {
-      hasText: clipboard.readText().length > 0,
+      hasText: hasTextFormat && clipboard.readText().length > 0,
       hasImage: formats.some((format) => format.startsWith("image/")),
       // Chromium normalizes OS file-copy flavors (NSFilenamesPboardType, CF_HDROP, …) to text/uri-list.
       hasFile: formats.includes("text/uri-list"),
