@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const DEFAULT_WINDOW_WIDTH = 1440;
@@ -128,10 +129,17 @@ export function readWindowStateFromFile(filePath: string): PersistedWindowState 
   }
 }
 
+let nextTempFileSequence = 0;
+
+function createTempWindowStatePath(filePath: string): string {
+  nextTempFileSequence += 1;
+  return `${filePath}.${process.pid}.${Date.now()}.${nextTempFileSequence}.tmp`;
+}
+
 export function writeWindowStateToFile(filePath: string, state: PersistedWindowState): void {
   const dir = path.dirname(filePath);
   mkdirSync(dir, { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tempPath = createTempWindowStatePath(filePath);
   try {
     writeFileSync(tempPath, `${JSON.stringify(state)}\n`, "utf8");
     renameSync(tempPath, filePath);
@@ -143,6 +151,45 @@ export function writeWindowStateToFile(filePath: string, state: PersistedWindowS
     }
     throw error;
   }
+}
+
+async function writeWindowStateAtomicAsync(
+  filePath: string,
+  state: PersistedWindowState,
+  shouldCommit?: () => boolean,
+  onTempPathChange?: (tempPath: string | undefined) => void,
+): Promise<boolean> {
+  if (shouldCommit && !shouldCommit()) {
+    return false;
+  }
+  const dir = path.dirname(filePath);
+  await mkdir(dir, { recursive: true });
+  if (shouldCommit && !shouldCommit()) {
+    return false;
+  }
+  const tempPath = createTempWindowStatePath(filePath);
+  onTempPathChange?.(tempPath);
+  try {
+    await writeFile(tempPath, `${JSON.stringify(state)}\n`, "utf8");
+    if (shouldCommit && !shouldCommit()) {
+      await unlink(tempPath).catch(() => {});
+      return false;
+    }
+    await rename(tempPath, filePath);
+    return true;
+  } catch (error) {
+    await unlink(tempPath).catch(() => {});
+    throw error;
+  } finally {
+    onTempPathChange?.(undefined);
+  }
+}
+
+export async function writeWindowStateToFileAsync(
+  filePath: string,
+  state: PersistedWindowState,
+): Promise<void> {
+  await writeWindowStateAtomicAsync(filePath, state);
 }
 
 export function resolveInitialWindowBounds(
@@ -228,6 +275,7 @@ export interface WindowStatePersistenceOptions {
   initialBounds: ResolvedWindowBounds;
   debounceMs?: number;
   writeState?: (filePath: string, state: PersistedWindowState) => void;
+  writeStateAsync?: (filePath: string, state: PersistedWindowState) => Promise<void>;
 }
 
 export function registerWindowStatePersistence(
@@ -235,7 +283,9 @@ export function registerWindowStatePersistence(
   options: WindowStatePersistenceOptions,
 ): void {
   const debounceMs = options.debounceMs ?? WINDOW_STATE_SAVE_DEBOUNCE_MS;
-  const writeState = options.writeState ?? writeWindowStateToFile;
+  const writeStateSync = options.writeState ?? writeWindowStateToFile;
+  const useAsyncDebouncedWrites =
+    options.writeStateAsync !== undefined || options.writeState === undefined;
 
   let saveTimer: NodeJS.Timeout | undefined;
   let hasBeenShown = window.isVisible();
@@ -251,27 +301,108 @@ export function registerWindowStatePersistence(
         }
       : readNormalWindowRect(window);
 
-  const persistNow = (): void => {
-    if (!normalBounds) {
-      return;
-    }
+  let persistGeneration = 0;
+  let isClosed = false;
+  let pendingAsyncState: PersistedWindowState | undefined;
+  let inFlightWrite: Promise<void> | undefined;
+  let activeAsyncTempPath: string | undefined;
+  let lastCloseSnapshot:
+    | { generation: number; state: PersistedWindowState; succeeded: boolean }
+    | undefined;
+
+  const writeSyncSafe = (state: PersistedWindowState): boolean => {
     try {
-      writeState(options.filePath, {
-        ...normalBounds,
-        maximized,
-      });
+      writeStateSync(options.filePath, state);
+      return true;
     } catch (error) {
       console.error("[spirit-desktop] failed to persist window state", error);
+      return false;
     }
   };
 
+  const drainAsyncWrites = (): void => {
+    if (inFlightWrite !== undefined) {
+      return;
+    }
+    inFlightWrite = (async () => {
+      try {
+        while (pendingAsyncState !== undefined) {
+          if (isClosed) {
+            pendingAsyncState = undefined;
+            break;
+          }
+          const stateToWrite = pendingAsyncState;
+          pendingAsyncState = undefined;
+          const writeGeneration = persistGeneration;
+          let committed = false;
+          try {
+            if (options.writeStateAsync) {
+              await options.writeStateAsync(options.filePath, stateToWrite);
+              committed = true;
+            } else {
+              committed = await writeWindowStateAtomicAsync(
+                options.filePath,
+                stateToWrite,
+                () => !isClosed && persistGeneration === writeGeneration,
+                (tempPath) => {
+                  activeAsyncTempPath = tempPath;
+                },
+              );
+            }
+          } catch (error) {
+            const superseded = isClosed || persistGeneration !== writeGeneration;
+            const code = (error as NodeJS.ErrnoException | undefined)?.code;
+            if (!(superseded && code === "ENOENT")) {
+              console.error("[spirit-desktop] failed to persist window state", error);
+            }
+          }
+
+          if (
+            lastCloseSnapshot !== undefined &&
+            lastCloseSnapshot.generation > writeGeneration &&
+            lastCloseSnapshot.generation === persistGeneration &&
+            (committed || !lastCloseSnapshot.succeeded)
+          ) {
+            // Re-apply the authoritative close state synchronously if an in-flight async
+            // write may have raced past close or caused a transient sync close write failure.
+            lastCloseSnapshot.succeeded = writeSyncSafe(lastCloseSnapshot.state);
+          }
+        }
+      } finally {
+        inFlightWrite = undefined;
+        if (pendingAsyncState !== undefined && !isClosed) {
+          drainAsyncWrites();
+        }
+      }
+    })();
+  };
+
+  const persistDebounced = (): void => {
+    if (!normalBounds || isClosed) {
+      return;
+    }
+    const snapshot: PersistedWindowState = {
+      ...normalBounds,
+      maximized,
+    };
+    if (!useAsyncDebouncedWrites) {
+      writeSyncSafe(snapshot);
+      return;
+    }
+    pendingAsyncState = snapshot;
+    drainAsyncWrites();
+  };
+
   const schedulePersist = (): void => {
+    if (isClosed) {
+      return;
+    }
     if (saveTimer) {
       clearTimeout(saveTimer);
     }
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      persistNow();
+      persistDebounced();
     }, debounceMs);
   };
 
@@ -367,6 +498,19 @@ export function registerWindowStatePersistence(
       clearTimeout(saveTimer);
       saveTimer = undefined;
     }
+    persistGeneration += 1;
+    pendingAsyncState = undefined;
+    if (activeAsyncTempPath !== undefined) {
+      const staleTempPath = activeAsyncTempPath;
+      activeAsyncTempPath = undefined;
+      try {
+        // Directory-entry serialization ensures either this unlink cancels a libuv-queued
+        // rename with ENOENT before it runs, or that rename already finished before our sync rename.
+        unlinkSync(staleTempPath);
+      } catch {
+        // Ignore ENOENT if the temp file was not yet created or already renamed.
+      }
+    }
     if (!window.isDestroyed() && hasBeenShown && !window.isMinimized() && !window.isFullScreen()) {
       maximized = window.isMaximized();
       if (!maximized) {
@@ -376,10 +520,19 @@ export function registerWindowStatePersistence(
         }
       }
     }
-    persistNow();
+    if (normalBounds) {
+      const snapshot: PersistedWindowState = {
+        ...normalBounds,
+        maximized,
+      };
+      const succeeded = writeSyncSafe(snapshot);
+      lastCloseSnapshot = { generation: persistGeneration, state: snapshot, succeeded };
+    }
   });
 
   window.once("closed", () => {
+    isClosed = true;
+    pendingAsyncState = undefined;
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = undefined;
