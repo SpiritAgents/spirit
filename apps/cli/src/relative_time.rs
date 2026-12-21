@@ -7,6 +7,16 @@ use icu_experimental::relativetime::{
     RelativeTimeFormatter, RelativeTimeFormatterOptions, RelativeTimeFormatterPreferences,
 };
 use icu_locale::{Locale, locale};
+use std::cell::RefCell;
+
+thread_local! {
+    static CACHED_ENGINE: RefCell<Option<(String, RelativeTimeEngine)>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    static CACHE_BUILD_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 const TIME_UNITS: [(Unit, i64); 7] = [
     (Unit::Year, 60 * 60 * 24 * 365),
@@ -139,5 +149,55 @@ impl RelativeTimeEngine {
         } else {
             text
         }
+    }
+}
+
+/// Reuses the thread-local locale-scoped ICU4X formatter when the locale is unchanged.
+pub fn with_cached_for_locale<R>(locale: &str, f: impl FnOnce(&RelativeTimeEngine) -> R) -> R {
+    let key = locale.trim();
+    CACHED_ENGINE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let needs_rebuild = match slot.as_ref() {
+            Some((cached_key, _)) => cached_key != key,
+            None => true,
+        };
+        if needs_rebuild {
+            #[cfg(test)]
+            CACHE_BUILD_COUNT.with(|count| count.set(count.get() + 1));
+            *slot = Some((key.to_string(), RelativeTimeEngine::new(key)));
+        }
+        let (_, engine) = slot.as_ref().expect("cached relative time engine");
+        f(engine)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_cached_for_locale_reuses_engine_and_matches_fresh_instances() {
+        CACHED_ENGINE.with(|cell| *cell.borrow_mut() = None);
+        CACHE_BUILD_COUNT.with(|count| count.set(0));
+
+        let now_ms = 1_700_000_000_000u128;
+        let past_hour = now_ms - 3_600_000 * 3;
+        let expected_en = RelativeTimeEngine::new("en-US").format(past_hour, now_ms);
+        let expected_zh = RelativeTimeEngine::new("zh-Hans-CN").format(past_hour, now_ms);
+
+        let first_en = with_cached_for_locale("en-US", |e| e.format(past_hour, now_ms));
+        let second_en = with_cached_for_locale(" en-US ", |e| e.format(past_hour, now_ms));
+        assert_eq!(first_en, expected_en);
+        assert_eq!(second_en, expected_en);
+        assert_eq!(CACHE_BUILD_COUNT.with(|c| c.get()), 1);
+
+        let first_zh = with_cached_for_locale("zh-Hans-CN", |e| e.format(past_hour, now_ms));
+        assert_eq!(first_zh, expected_zh);
+        assert!(first_zh.contains("3 "));
+        assert_eq!(CACHE_BUILD_COUNT.with(|c| c.get()), 2);
+
+        let second_zh = with_cached_for_locale("zh-Hans-CN", |e| e.format(past_hour, now_ms));
+        assert_eq!(second_zh, expected_zh);
+        assert_eq!(CACHE_BUILD_COUNT.with(|c| c.get()), 2);
     }
 }

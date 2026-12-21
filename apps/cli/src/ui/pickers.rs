@@ -951,31 +951,32 @@ pub(in crate::ui) fn build_thread_picker_lines(
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
     let locale = crate::locale::resolve_ui_locale(&app.config);
-    let relative_time = crate::relative_time::RelativeTimeEngine::new(&locale);
-    for (idx, session) in app
-        .thread_picker_sessions
-        .iter()
-        .enumerate()
-        .take(end)
-        .skip(start)
-    {
-        let is_selected = idx == selected;
-        let row_style = inline_picker_text_style(is_selected);
-        let meta_style = inline_picker_meta_style(is_selected);
-        let relative = format!(
-            " {}",
-            relative_time.format(session.modified_at_unix_ms, now_ms)
-        );
-        lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix_for_dir(is_selected, app.direction),
-            &session.display_name,
-            &relative,
-            row_style,
-            meta_style,
-            max_width,
-            app.direction,
-        ));
-    }
+    crate::relative_time::with_cached_for_locale(&locale, |relative_time| {
+        for (idx, session) in app
+            .thread_picker_sessions
+            .iter()
+            .enumerate()
+            .take(end)
+            .skip(start)
+        {
+            let is_selected = idx == selected;
+            let row_style = inline_picker_text_style(is_selected);
+            let meta_style = inline_picker_meta_style(is_selected);
+            let relative = format!(
+                " {}",
+                relative_time.format(session.modified_at_unix_ms, now_ms)
+            );
+            lines.push(build_titled_row_with_suffix(
+                picker_selection_prefix_for_dir(is_selected, app.direction),
+                &session.display_name,
+                &relative,
+                row_style,
+                meta_style,
+                max_width,
+                app.direction,
+            ));
+        }
+    });
 
     lines.push(build_picker_footer_line(
         selected,
