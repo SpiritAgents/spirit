@@ -10,7 +10,10 @@ import {
   registerEditCommandTarget,
 } from "@/lib/edit-command-targets";
 import { configureWorkspaceTerminalLinks } from "@/lib/workspace-terminal-links";
-import { attachWorkspaceTerminalResizeObserver } from "@/lib/workspace-terminal-resize";
+import {
+  attachWorkspaceTerminalCursorBlinkController,
+  attachWorkspaceTerminalResizeObserver,
+} from "@/lib/workspace-terminal-resize";
 import { readTerminalThemeFromDocument, trackTerminalTheme } from "@/lib/workspace-terminal-theme";
 
 /** On Windows, prefer the system Cascadia / Consolas; do not put a webfont at the front of the stack, so installed system monospace fonts are not overridden. */
@@ -20,8 +23,112 @@ export const WORKSPACE_TERMINAL_FONT_FAMILY =
 const WORKSPACE_TERMINAL_FONT_SIZE = 12;
 const WORKSPACE_TERMINAL_LINE_HEIGHT = 1;
 const WORKSPACE_TERMINAL_LETTER_SPACING = 0;
+const MAX_BATCHED_PTY_WRITE_CHARS = 64 * 1024;
 
-/** Loads WebGL after open + fit; falls back to the default renderer on failure or context loss. */
+export type BatchedTerminalWriter = {
+  write: (chunk: string) => void;
+  flush: () => void;
+  dispose: () => void;
+};
+
+/**
+ * Leading-edge + per-frame coalescing writer for xterm.js PTY output: the first chunk after
+ * idle writes immediately (zero interactive keystroke echo latency), while rapid bursts
+ * arriving within the same animation frame coalesce into one `terminal.write(...)` call.
+ */
+export function createBatchedTerminalWriter(terminal: Terminal): BatchedTerminalWriter {
+  const pendingChunks: string[] = [];
+  let pendingChars = 0;
+  let windowActive = false;
+  let rafId: number | null = null;
+  let microtaskScheduled = false;
+  let disposed = false;
+
+  const flushPending = (): void => {
+    if (disposed || pendingChunks.length === 0) {
+      pendingChunks.length = 0;
+      pendingChars = 0;
+      return;
+    }
+    const payload = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
+    pendingChunks.length = 0;
+    pendingChars = 0;
+    terminal.write(payload);
+  };
+
+  const onFlushTick = (): void => {
+    rafId = null;
+    microtaskScheduled = false;
+    if (disposed) {
+      pendingChunks.length = 0;
+      pendingChars = 0;
+      windowActive = false;
+      return;
+    }
+    if (pendingChunks.length > 0) {
+      flushPending();
+      // Keep the coalescing window active for one more frame so continuous multi-frame floods
+      // coalesce into a single write per frame, then return to leading-edge when idle.
+      scheduleFlushTick();
+    } else {
+      windowActive = false;
+    }
+  };
+
+  const scheduleFlushTick = (): void => {
+    if (disposed || rafId !== null || microtaskScheduled) {
+      return;
+    }
+    if (typeof requestAnimationFrame === "function") {
+      rafId = requestAnimationFrame(onFlushTick);
+    } else {
+      microtaskScheduled = true;
+      queueMicrotask(onFlushTick);
+    }
+  };
+
+  const cancelScheduledTick = (): void => {
+    if (rafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    microtaskScheduled = false;
+  };
+
+  return {
+    write(chunk: string): void {
+      if (disposed || chunk.length === 0) {
+        return;
+      }
+      if (!windowActive && pendingChunks.length === 0) {
+        windowActive = true;
+        terminal.write(chunk);
+        scheduleFlushTick();
+        return;
+      }
+      pendingChunks.push(chunk);
+      pendingChars += chunk.length;
+      if (pendingChars >= MAX_BATCHED_PTY_WRITE_CHARS) {
+        flushPending();
+      }
+      scheduleFlushTick();
+    },
+    flush(): void {
+      cancelScheduledTick();
+      flushPending();
+      windowActive = false;
+    },
+    dispose(): void {
+      disposed = true;
+      cancelScheduledTick();
+      pendingChunks.length = 0;
+      pendingChars = 0;
+      windowActive = false;
+    },
+  };
+}
+
+/** Loads WebGL after open; falls back to the default renderer on failure or context loss. */
 export function loadWorkspaceTerminalWebgl(term: Terminal): WebglAddon | null {
   try {
     const webgl = new WebglAddon();
@@ -122,6 +229,7 @@ export function createWorkspaceTerminalSession(
   let termDisposed = false;
   let ptyId: string | undefined;
   let resizeController: ReturnType<typeof attachWorkspaceTerminalResizeObserver> | undefined;
+  let disposeCursorBlink: (() => void) | undefined;
   let resizePtyDisposable: { dispose(): void } | undefined;
   let unsubPty: (() => void) | undefined;
   let sessionAlive = true;
@@ -144,7 +252,7 @@ export function createWorkspaceTerminalSession(
   };
 
   const term = new Terminal({
-    cursorBlink: true,
+    cursorBlink: false,
     fontSize: WORKSPACE_TERMINAL_FONT_SIZE,
     lineHeight: WORKSPACE_TERMINAL_LINE_HEIGHT,
     letterSpacing: WORKSPACE_TERMINAL_LETTER_SPACING,
@@ -163,9 +271,11 @@ export function createWorkspaceTerminalSession(
   const fitAddon = new FitAddon();
   term.loadAddon(fitAddon);
   term.open(container);
-  fitAddon.fit();
   const webglAddon = loadWorkspaceTerminalWebgl(term);
   fitAddon.fit();
+
+  const writer = createBatchedTerminalWriter(term);
+  disposeCursorBlink = attachWorkspaceTerminalCursorBlinkController(container, term);
 
   const selectionDisposable = term.onSelectionChange(() => {
     notifyEditCommandTargetsChanged();
@@ -203,6 +313,7 @@ export function createWorkspaceTerminalSession(
   });
 
   const handleExit = (exitCode: number): void => {
+    writer.flush();
     term.write(`\r\n\x1b[90m[${shellExitedMessage(exitCode)}]\x1b[0m\r\n`);
     activePtyId = null;
     notifyEditCommandTargetsChanged();
@@ -211,7 +322,7 @@ export function createWorkspaceTerminalSession(
   unsubPty = bridge.ptySubscribe({
     onData: (payload) => {
       if (payload.id === activePtyId) {
-        term.write(payload.data);
+        writer.write(payload.data);
       } else if (creating) {
         recordEarlyEvent(payload.id, { kind: "data", data: payload.data });
       }
@@ -249,6 +360,9 @@ export function createWorkspaceTerminalSession(
     sessionAlive = false;
     creating = false;
     pendingEventsById.clear();
+    writer.dispose();
+    disposeCursorBlink?.();
+    disposeCursorBlink = undefined;
     selectionDisposable.dispose();
     unregisterEditCommand();
     unsubPty?.();
@@ -317,7 +431,7 @@ export function createWorkspaceTerminalSession(
 
     for (const event of earlyEvents) {
       if (event.kind === "data") {
-        term.write(event.data);
+        writer.write(event.data);
       } else if (event.kind === "title") {
         onTitleChange?.(event.title);
       } else {
@@ -325,6 +439,7 @@ export function createWorkspaceTerminalSession(
         break;
       }
     }
+    writer.flush();
 
     queueMicrotask(() => {
       if (sessionAlive) {

@@ -6,10 +6,14 @@ import {
   registerEditCommandTarget,
 } from "@/lib/edit-command-targets";
 import { configureWorkspaceTerminalLinks } from "@/lib/workspace-terminal-links";
-import { attachWorkspaceTerminalResizeObserver } from "@/lib/workspace-terminal-resize";
+import {
+  attachWorkspaceTerminalCursorBlinkController,
+  attachWorkspaceTerminalResizeObserver,
+} from "@/lib/workspace-terminal-resize";
 import { readTerminalThemeFromDocument, trackTerminalTheme } from "@/lib/workspace-terminal-theme";
 import {
   copyTerminalSelection,
+  createBatchedTerminalWriter,
   loadWorkspaceTerminalWebgl,
   pasteTerminalClipboard,
   WORKSPACE_TERMINAL_FONT_FAMILY,
@@ -82,7 +86,7 @@ export function createWorkspaceTaskTerminalSession(
   };
 
   const term = new Terminal({
-    cursorBlink: true,
+    cursorBlink: false,
     fontSize: 12,
     lineHeight: 1,
     letterSpacing: 0,
@@ -101,9 +105,11 @@ export function createWorkspaceTaskTerminalSession(
   const fitAddon = new FitAddon();
   term.loadAddon(fitAddon);
   term.open(container);
-  fitAddon.fit();
   const webglAddon = loadWorkspaceTerminalWebgl(term);
   fitAddon.fit();
+
+  const writer = createBatchedTerminalWriter(term);
+  const disposeCursorBlink = attachWorkspaceTerminalCursorBlinkController(container, term);
 
   const selectionDisposable = term.onSelectionChange(() => {
     notifyEditCommandTargetsChanged();
@@ -154,6 +160,7 @@ export function createWorkspaceTaskTerminalSession(
   const handleExit = (exitCode: number): void => {
     activePtyId = null;
     notifyEditCommandTargetsChanged();
+    writer.flush();
     term.write(`\r\n\x1b[90m[${exitedMessage(exitCode)}]\x1b[0m\r\n`);
     const settle = settleExit;
     settleExit = undefined;
@@ -163,7 +170,7 @@ export function createWorkspaceTaskTerminalSession(
   const unsubPty = bridge.ptySubscribe({
     onData: (payload) => {
       if (payload.id === activePtyId) {
-        term.write(payload.data);
+        writer.write(payload.data);
       } else if (starting) {
         recordEarlyEvent(payload.id, { kind: "data", data: payload.data });
       }
@@ -239,16 +246,18 @@ export function createWorkspaceTaskTerminalSession(
       return exitPromise;
     }
     if (opts.echoLine !== undefined) {
+      writer.flush();
       term.write(`${opts.echoLine}\r\n`);
     }
     for (const event of earlyEvents) {
       if (event.kind === "data") {
-        term.write(event.data);
+        writer.write(event.data);
       } else {
         handleExit(event.exitCode);
         break;
       }
     }
+    writer.flush();
     return exitPromise;
   };
 
@@ -258,6 +267,7 @@ export function createWorkspaceTaskTerminalSession(
     }
     sessionAlive = false;
     pendingEventsById.clear();
+    writer.dispose();
     const ptyId = activePtyId;
     activePtyId = null;
     // Settle a pending start() before unsubscribing: disposal is user termination and the
@@ -268,6 +278,7 @@ export function createWorkspaceTaskTerminalSession(
     if (ptyId !== null) {
       void bridge.ptyKill(ptyId);
     }
+    disposeCursorBlink();
     selectionDisposable.dispose();
     unregisterEditCommand();
     unsubPty();
@@ -282,7 +293,10 @@ export function createWorkspaceTaskTerminalSession(
     terminal: term,
     start,
     respawn: start,
-    clear: () => term.clear(),
+    clear: () => {
+      writer.flush();
+      term.clear();
+    },
     focus: () => term.focus(),
     kill: () => {
       // Keep activePtyId: the exit event delivered after the kill clears it and settles
