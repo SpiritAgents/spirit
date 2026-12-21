@@ -1,6 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
-import { create as createQrCode, toString as renderQrCode } from "qrcode";
 import { inferRemoteControlDevicePresentation } from "./presentation.js";
+
+type QrCodeModule = typeof import("qrcode");
+
+let qrcodeModulePromise: Promise<QrCodeModule> | undefined;
+
+function loadQrCode(): Promise<QrCodeModule> {
+  qrcodeModulePromise ??= import("qrcode").catch((error: unknown) => {
+    qrcodeModulePromise = undefined;
+    throw error;
+  });
+  return qrcodeModulePromise;
+}
 
 export function createRemoteControlToken(): string {
   return randomBytes(32).toString("base64url");
@@ -30,14 +41,15 @@ export async function createRemoteControlQrCode(
   url: string,
   output: "svg" | "terminal",
 ): Promise<string> {
+  const qrcode = await loadQrCode();
   return output === "svg"
-    ? renderRoundedQrCodeSvg(url)
-    : renderQrCode(url, { type: "terminal", small: true });
+    ? renderRoundedQrCodeSvg(qrcode.create, url)
+    : qrcode.toString(url, { type: "terminal", small: true });
 }
 
 const qrMargin = 1;
 
-function renderRoundedQrCodeSvg(url: string): string {
+function renderRoundedQrCodeSvg(createQrCode: QrCodeModule["create"], url: string): string {
   const { modules } = createQrCode(url, { errorCorrectionLevel: "M" });
   const size = modules.size;
   const dimension = size + qrMargin * 2;
