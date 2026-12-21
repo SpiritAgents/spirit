@@ -48,10 +48,12 @@ async function refreshHostExtensions(ctx: HostHandlerContext): Promise<void> {
     await ctx.sessions.refreshExtensions();
     if (ctx.sessions.extensionRuntime !== runtime) {
       await runtime.manager.refreshContributionPoints();
+      runtime.notifyStateChanged();
     }
     return;
   }
   await runtime.manager.refreshContributionPoints();
+  runtime.notifyStateChanged();
 }
 
 async function refreshAfterInventoryChange(ctx: HostHandlerContext): Promise<void> {

@@ -42,6 +42,9 @@ export function handleExtensionHostRpc(
         clientId,
         notify: (notificationMethod, notificationParams) =>
           conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
+        notifyEncodedFrame: (frame) => {
+          conn.sendEncodedFrame(frame);
+        },
       };
     }
     const rawCapabilities = Array.isArray(params["capabilities"]) ? params["capabilities"] : [];

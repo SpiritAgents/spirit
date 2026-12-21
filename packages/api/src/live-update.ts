@@ -10,6 +10,17 @@ import type {
   WorkspaceContentInvalidation,
 } from "./types.js";
 
+const TAIL_APPEND_HANDLED_KEYS = new Set([
+  "id",
+  "role",
+  "content",
+  "aux",
+  "tool",
+  "pending",
+  "turnCompletedAt",
+  "canContinue",
+]);
+
 /**
  * Structural equality for plain JSON-shaped snapshot data. A missing key and an explicit
  * `undefined` value are treated as equal (matches how snapshots are built with conditional
@@ -44,7 +55,7 @@ function deepEqualPlain(a: unknown, b: unknown): boolean {
   for (let i = 0; i < aKeys.length; i += 1) {
     const key = aKeys[i]!;
     const av = aObj[key];
-    const bv = bObj[key];
+    const bv = Object.hasOwn(bObj, key) ? bObj[key] : undefined;
     if (av === bv || (av === undefined && bv === undefined)) {
       continue;
     }
@@ -54,7 +65,7 @@ function deepEqualPlain(a: unknown, b: unknown): boolean {
   }
   for (let i = 0; i < bKeys.length; i += 1) {
     const key = bKeys[i]!;
-    if (key in aObj) {
+    if (Object.hasOwn(aObj, key)) {
       continue;
     }
     if (bObj[key] !== undefined) {
@@ -65,12 +76,19 @@ function deepEqualPlain(a: unknown, b: unknown): boolean {
 }
 
 function deepEqualExceptKey(a: object, b: object, skipKey: string): boolean {
-  const bMap = new Map<string, unknown>(Object.entries(b));
-  for (const [key, av] of Object.entries(a)) {
+  if (a === b) {
+    return true;
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const aKeys = Object.keys(aObj);
+  for (let i = 0; i < aKeys.length; i += 1) {
+    const key = aKeys[i]!;
     if (key === skipKey) {
       continue;
     }
-    const bv = bMap.get(key);
+    const av = aObj[key];
+    const bv = Object.hasOwn(bObj, key) ? bObj[key] : undefined;
     if (av === bv || (av === undefined && bv === undefined)) {
       continue;
     }
@@ -78,11 +96,13 @@ function deepEqualExceptKey(a: object, b: object, skipKey: string): boolean {
       return false;
     }
   }
-  for (const [key, bv] of bMap) {
-    if (key === skipKey || Object.hasOwn(a, key)) {
+  const bKeys = Object.keys(bObj);
+  for (let i = 0; i < bKeys.length; i += 1) {
+    const key = bKeys[i]!;
+    if (key === skipKey || Object.hasOwn(aObj, key)) {
       continue;
     }
-    if (bv !== undefined) {
+    if (bObj[key] !== undefined) {
       return false;
     }
   }
@@ -151,26 +171,22 @@ function tryBuildTailAppend(
     return undefined;
   }
 
-  const handledKeys = new Set([
-    "id",
-    "role",
-    "content",
-    "aux",
-    "tool",
-    "pending",
-    "turnCompletedAt",
-    "canContinue",
-  ]);
-  const nextEntries = new Map<string, unknown>(Object.entries(next));
-  for (const [key, prevValue] of Object.entries(prev)) {
-    if (handledKeys.has(key)) continue;
-    if (!deepEqualPlain(prevValue, nextEntries.get(key))) {
+  const prevObj = prev as unknown as Record<string, unknown>;
+  const nextObj = next as unknown as Record<string, unknown>;
+  const prevKeys = Object.keys(prevObj);
+  for (let i = 0; i < prevKeys.length; i += 1) {
+    const key = prevKeys[i]!;
+    if (TAIL_APPEND_HANDLED_KEYS.has(key)) continue;
+    const nextValue = Object.hasOwn(nextObj, key) ? nextObj[key] : undefined;
+    if (!deepEqualPlain(prevObj[key], nextValue)) {
       return undefined;
     }
   }
-  for (const [key, nextValue] of nextEntries) {
-    if (handledKeys.has(key) || Object.hasOwn(prev, key)) continue;
-    if (nextValue !== undefined) {
+  const nextKeys = Object.keys(nextObj);
+  for (let i = 0; i < nextKeys.length; i += 1) {
+    const key = nextKeys[i]!;
+    if (TAIL_APPEND_HANDLED_KEYS.has(key) || Object.hasOwn(prevObj, key)) continue;
+    if (nextObj[key] !== undefined) {
       return undefined;
     }
   }
@@ -203,6 +219,14 @@ function diffConversationMessages(
   prev: ConversationSnapshot,
   next: ConversationSnapshot,
 ): ConversationMessagesDelta {
+  return diffConversationMessagesCore(prev, next, false)!;
+}
+
+function diffConversationMessagesCore(
+  prev: ConversationSnapshot,
+  next: ConversationSnapshot,
+  skipIfUnchanged: boolean,
+): ConversationMessagesDelta | undefined {
   const prevMessages = prev.messages;
   const nextMessages = next.messages;
   const shared = Math.min(prevMessages.length, nextMessages.length);
@@ -213,6 +237,14 @@ function diffConversationMessages(
       deepEqualPlain(prevMessages[fromIndex], nextMessages[fromIndex]))
   ) {
     fromIndex += 1;
+  }
+  if (
+    skipIfUnchanged &&
+    prevMessages.length === nextMessages.length &&
+    fromIndex === nextMessages.length &&
+    deepEqualExceptKey(prev, next, "messages")
+  ) {
+    return undefined;
   }
   const { messages: _messages, revision: _revision, ...conversationHead } = next;
 
@@ -265,31 +297,35 @@ function diffPaneSessions(
   }
   const prevSessionIds = Object.keys(prev);
   const nextSessionIds = Object.keys(next);
-  if (
-    prevSessionIds.length !== nextSessionIds.length ||
-    prevSessionIds.some((sessionId) => !(sessionId in next)) ||
-    nextSessionIds.some((sessionId) => !(sessionId in prev))
-  ) {
+  if (prevSessionIds.length !== nextSessionIds.length) {
     return "full";
   }
+  for (let i = 0; i < prevSessionIds.length; i += 1) {
+    if (!Object.hasOwn(next, prevSessionIds[i]!)) {
+      return "full";
+    }
+  }
   let paneDeltas: Record<string, ConversationMessagesDelta> | undefined;
-  for (const sessionId of nextSessionIds) {
+  for (let i = 0; i < nextSessionIds.length; i += 1) {
+    const sessionId = nextSessionIds[i]!;
     const prevSlice = prev[sessionId]!;
     const nextSlice = next[sessionId]!;
     if (prevSlice === nextSlice) {
       continue;
     }
-    const { conversation: prevConversation, ...prevRest } = prevSlice;
-    const { conversation: nextConversation, ...nextRest } = nextSlice;
-    if (!deepEqualPlain(prevRest, nextRest)) {
+    if (!deepEqualExceptKey(prevSlice, nextSlice, "conversation")) {
       return "full";
     }
-    if (
-      prevConversation !== nextConversation &&
-      !deepEqualPlain(prevConversation, nextConversation)
-    ) {
-      paneDeltas ??= {};
-      paneDeltas[sessionId] = diffConversationMessages(prevConversation, nextConversation);
+    if (prevSlice.conversation !== nextSlice.conversation) {
+      const delta = diffConversationMessagesCore(
+        prevSlice.conversation,
+        nextSlice.conversation,
+        true,
+      );
+      if (delta) {
+        paneDeltas ??= {};
+        paneDeltas[sessionId] = delta;
+      }
     }
   }
   return paneDeltas;
@@ -316,17 +352,17 @@ export function diffLiveSnapshots(
   let nextGit: DesktopGitSnapshot | undefined;
   let nextWorkspaceInvalidation: WorkspaceContentInvalidation | undefined;
 
-  const prevEntries = new Map<string, unknown>(Object.entries(prev));
-  const nextEntries = new Map<string, unknown>(Object.entries(next));
-  const prevKeys = [...prevEntries.keys()];
-  const nextKeys = [...nextEntries.keys()];
+  const prevObj = prev as unknown as Record<string, unknown>;
+  const nextObj = next as unknown as Record<string, unknown>;
+  const prevKeys = Object.keys(prevObj);
+  const nextKeys = Object.keys(nextObj);
 
   const checkKey = (key: string): boolean => {
     if (key === "conversation") {
       return true;
     }
-    const av = prevEntries.get(key);
-    const bv = nextEntries.get(key);
+    const av = Object.hasOwn(prevObj, key) ? prevObj[key] : undefined;
+    const bv = Object.hasOwn(nextObj, key) ? nextObj[key] : undefined;
     if (av === bv || (av === undefined && bv === undefined)) {
       return true;
     }
@@ -373,7 +409,7 @@ export function diffLiveSnapshots(
   }
   for (let i = 0; i < nextKeys.length; i += 1) {
     const key = nextKeys[i]!;
-    if (prevEntries.has(key)) {
+    if (Object.hasOwn(prevObj, key)) {
       continue;
     }
     if (!checkKey(key)) {

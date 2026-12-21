@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getLlmFetch } from "@spiritagent/agent-core";
@@ -139,33 +140,78 @@ export function createHostProviderAssetsAccessor(
     path.join(resolvedDataDir, dirName),
   );
   const allowedHandles = new Map<string, AllowedRequestAssetTarget>();
+  let cachedDataDirReal: string | undefined;
+  const cachedRootReals = new Map<string, string>();
+
+  async function getDataDirReal(): Promise<string | undefined> {
+    if (cachedDataDirReal !== undefined) {
+      return cachedDataDirReal;
+    }
+    const resolved = await resolveExistingRealPath(resolvedDataDir);
+    if (resolved !== undefined) {
+      cachedDataDirReal = resolved;
+    }
+    return resolved;
+  }
+
+  async function getRootReal(root: string): Promise<string | undefined> {
+    const cached = cachedRootReals.get(root);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const resolved = await resolveExistingRealPath(root);
+    if (resolved !== undefined) {
+      cachedRootReals.set(root, resolved);
+    }
+    return resolved;
+  }
 
   async function resolveConfinedPath(
     candidatePath: string,
     roots: readonly string[],
   ): Promise<string> {
     const resolvedCandidate = path.resolve(candidatePath);
-    const dataDirReal = await resolveExistingRealPath(resolvedDataDir);
-    const candidateRoots = [...roots];
-    if (dataDirReal && dataDirReal !== resolvedDataDir) {
-      for (const root of roots) {
+    const dataDirReal = await getDataDirReal();
+    const matchedRoots: string[] = [];
+    for (let i = 0; i < roots.length; i += 1) {
+      const root = roots[i]!;
+      if (isPathInsideDirectory(resolvedCandidate, root)) {
+        matchedRoots.push(root);
+        continue;
+      }
+      if (dataDirReal && dataDirReal !== resolvedDataDir) {
         const rel = path.relative(resolvedDataDir, root);
-        if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
-          candidateRoots.push(path.join(dataDirReal, rel));
+        if (
+          !rel.startsWith("..") &&
+          !path.isAbsolute(rel) &&
+          isPathInsideDirectory(resolvedCandidate, path.join(dataDirReal, rel))
+        ) {
+          matchedRoots.push(root);
         }
       }
     }
-    if (!candidateRoots.some((root) => isPathInsideDirectory(resolvedCandidate, root))) {
+    if (matchedRoots.length === 0) {
       throw new Error(
         `Provider asset ref is outside allowed host asset directories: ${candidatePath}`,
       );
     }
 
+    // Always resolve the candidate path fresh so symlinks created after cache warm-up cannot escape.
     const candidateReal = await realpath(resolvedCandidate);
-    for (const root of roots) {
-      const rootReal = await resolveExistingRealPath(root);
+    for (let i = 0; i < matchedRoots.length; i += 1) {
+      const rootReal = await getRootReal(matchedRoots[i]!);
       if (rootReal && isPathInsideDirectory(candidateReal, rootReal)) {
         return candidateReal;
+      }
+    }
+    if (matchedRoots.length < roots.length) {
+      const remainingRoots = roots.filter((root) => !matchedRoots.includes(root));
+      const remainingReals = await Promise.all(remainingRoots.map((root) => getRootReal(root)));
+      for (let i = 0; i < remainingReals.length; i += 1) {
+        const rootReal = remainingReals[i];
+        if (rootReal && isPathInsideDirectory(candidateReal, rootReal)) {
+          return candidateReal;
+        }
       }
     }
     throw new Error(`Provider asset ref escapes allowed host asset directories: ${candidatePath}`);
@@ -301,6 +347,27 @@ function createProviderLogger(log?: (message: string) => void): ProviderLogger {
 
 const DEFAULT_BACKGROUND_REFRESH_COOLDOWN_MS = 60_000;
 const DEFAULT_PERIODIC_CATALOG_CHECK_INTERVAL_MS = 5 * 60_000;
+const RACY_STAT_WINDOW_MS = 25;
+
+function statSignature(stats: BigIntStats): string {
+  return `${stats.mtimeNs}:${stats.ctimeNs}:${stats.size}:${stats.ino}`;
+}
+
+function isSettledStat(stats: BigIntStats, nowMs = Date.now()): boolean {
+  const mtimeMs = Number(stats.mtimeNs / 1_000_000n);
+  return mtimeMs <= nowMs && nowMs - mtimeMs >= RACY_STAT_WINDOW_MS;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    deepFreeze(child);
+  }
+  return value;
+}
 
 export interface DaemonProviderRuntimeOptions {
   spiritDataDir: string;
@@ -338,6 +405,11 @@ export class DaemonProviderRuntime {
   >();
   private readonly lastBackgroundRefreshAttemptMs = new Map<string, number>();
   private periodicCatalogTimer: ReturnType<typeof setInterval> | undefined;
+  private cachedConfig: ExtensionSpiritConfigFile | undefined;
+  private cachedConfigStatKey: string | undefined;
+  private configCacheGeneration = 0;
+  private revisionCounter = 0;
+  private readonly unsubscribeExtensionState: (() => void) | undefined;
   private disposed = false;
 
   constructor(options: DaemonProviderRuntimeOptions) {
@@ -362,6 +434,7 @@ export class DaemonProviderRuntime {
       ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
       onCatalogChanged: (event) => {
+        this.revisionCounter += 1;
         for (const listener of this.catalogChangedListeners) {
           try {
             listener(event);
@@ -372,6 +445,9 @@ export class DaemonProviderRuntime {
       },
     });
     this.auth = new ProviderAuthorizationOrchestrator(this.registry);
+    this.unsubscribeExtensionState = options.extensionRuntime.onStateChanged?.(() => {
+      this.bumpStateRevision();
+    });
   }
 
   /** Subscribes to effective catalog changes written to `<dataDir>/provider-models/`. */
@@ -382,22 +458,68 @@ export class DaemonProviderRuntime {
     };
   }
 
-  /** Reads `config.json` and classifies it as missing or validated extension-provider format. */
+  /** Monotonic revision bumped on catalog, credential, and extension refreshes. */
+  get stateRevision(): number {
+    return this.revisionCounter;
+  }
+
+  /** Marks derived provider/extension caches stale after extension or secret updates. */
+  bumpStateRevision(): void {
+    this.revisionCounter += 1;
+  }
+
+  /** Reads `config.json` (stat-cached with racy-stat guard) and classifies it as missing or validated extension-provider format. */
   async readConfig(): Promise<SpiritConfigReadResult> {
     const filePath = configFilePath(this.spiritDataDir);
+    const preGeneration = this.configCacheGeneration;
+    let preStat: BigIntStats;
+    try {
+      preStat = await stat(filePath, { bigint: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedConfig = undefined;
+        this.cachedConfigStatKey = undefined;
+        return { kind: "missing" };
+      }
+      throw error;
+    }
+    const preKey = statSignature(preStat);
+    if (
+      this.cachedConfig &&
+      this.cachedConfigStatKey === preKey &&
+      this.configCacheGeneration === preGeneration
+    ) {
+      return { kind: "extension", config: this.cachedConfig };
+    }
     let rawText: string;
     try {
       rawText = await readFile(filePath, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedConfig = undefined;
+        this.cachedConfigStatKey = undefined;
         return { kind: "missing" };
       }
       throw error;
     }
     const raw = JSON.parse(rawText) as unknown;
+    const config = validateExtensionProviderConfigShell(raw);
+    const postStat = await stat(filePath, { bigint: true }).catch(() => undefined);
+    if (
+      postStat &&
+      this.configCacheGeneration === preGeneration &&
+      statSignature(postStat) === preKey &&
+      isSettledStat(postStat)
+    ) {
+      this.cachedConfig = deepFreeze(config);
+      this.cachedConfigStatKey = preKey;
+    } else {
+      this.cachedConfig = undefined;
+      this.cachedConfigStatKey = undefined;
+    }
     return {
       kind: "extension",
-      config: validateExtensionProviderConfigShell(raw),
+      config,
     };
   }
 
@@ -466,6 +588,10 @@ export class DaemonProviderRuntime {
   /** Clears any background refresh cooldown for an instance so updated credentials/config refresh immediately. */
   clearBackgroundRefreshCooldown(instanceId: string): void {
     this.lastBackgroundRefreshAttemptMs.delete(instanceId);
+    this.configCacheGeneration += 1;
+    this.cachedConfig = undefined;
+    this.cachedConfigStatKey = undefined;
+    this.revisionCounter += 1;
   }
 
   /** A Workbench can launch against a daemon that has outlived the previous app process. */
@@ -553,6 +679,7 @@ export class DaemonProviderRuntime {
       clearInterval(this.periodicCatalogTimer);
       this.periodicCatalogTimer = undefined;
     }
+    this.unsubscribeExtensionState?.();
     this.catalogChangedListeners.clear();
     await this.registry.dispose();
   }

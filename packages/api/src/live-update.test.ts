@@ -282,5 +282,39 @@ describe("diffLiveSnapshots", () => {
       },
     });
     expect(diffLiveSnapshots(prev, paneAdded)).toBeUndefined();
+
+    // Structurally identical cloned pane conversation omits paneDeltas completely.
+    const clonedUnchangedPane = makeSnapshot({
+      paneSessions: {
+        "pane-1": {
+          ...prevPane,
+          conversation: makeConversation({
+            revision: 1,
+            messages: [{ ...paneMsg1 }],
+          }),
+        },
+      },
+    });
+    const unchangedDelta = diffLiveSnapshots(prev, clonedUnchangedPane);
+    expect(unchangedDelta).toBeDefined();
+    expect(unchangedDelta?.paneDeltas).toBeUndefined();
+
+    // Head-only change on a pane conversation still produces a pane delta with empty tailMessages.
+    const headOnlyPane = makeSnapshot({
+      paneSessions: {
+        "pane-1": {
+          ...prevPane,
+          conversation: makeConversation({
+            revision: 2,
+            isBusy: true,
+            messages: [{ ...paneMsg1 }],
+          }),
+        },
+      },
+    });
+    const headOnlyDelta = diffLiveSnapshots(prev, headOnlyPane);
+    expect(headOnlyDelta?.paneDeltas?.["pane-1"]?.fromIndex).toBe(1);
+    expect(headOnlyDelta?.paneDeltas?.["pane-1"]?.tailMessages).toEqual([]);
+    expect(headOnlyDelta?.paneDeltas?.["pane-1"]?.conversationHead.isBusy).toBe(true);
   });
 });

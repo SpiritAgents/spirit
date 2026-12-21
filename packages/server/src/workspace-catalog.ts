@@ -1,3 +1,4 @@
+import type { BigIntStats } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -15,6 +16,27 @@ import {
 
 const MAX_RECENT_WORKSPACES = 20;
 const CATALOG_SESSION_KINDS = ["default", "automation", "side-chat"] as const;
+const RACY_STAT_WINDOW_MS = 25;
+
+function statSignature(stats: BigIntStats): string {
+  return `${stats.mtimeNs}:${stats.ctimeNs}:${stats.size}:${stats.ino}`;
+}
+
+function isSettledStat(stats: BigIntStats, nowMs = Date.now()): boolean {
+  const mtimeMs = Number(stats.mtimeNs / 1_000_000n);
+  return mtimeMs <= nowMs && nowMs - mtimeMs >= RACY_STAT_WINDOW_MS;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    deepFreeze(child);
+  }
+  return value;
+}
 
 export interface WorkspaceCatalogEntry {
   path: string;
@@ -157,6 +179,9 @@ export class WorkspaceCatalogService {
   private readonly listeners = new Set<WorkspaceCatalogListener>();
   private lastFingerprint: string | undefined;
   private notifyChain: Promise<void> = Promise.resolve();
+  private cachedRawConfig: Record<string, unknown> | undefined;
+  private cachedRawConfigStatKey: string | undefined;
+  private configCacheGeneration = 0;
 
   constructor(options: WorkspaceCatalogServiceOptions) {
     this.spiritDataDir = options.spiritDataDir;
@@ -195,10 +220,51 @@ export class WorkspaceCatalogService {
     return parsed as Record<string, unknown>;
   }
 
+  private invalidateConfigCache(): void {
+    this.configCacheGeneration += 1;
+    this.cachedRawConfig = undefined;
+    this.cachedRawConfigStatKey = undefined;
+  }
+
   private async readRawConfigRecord(): Promise<Record<string, unknown> | undefined> {
+    const filePath = configFilePath(this.spiritDataDir);
+    const preGeneration = this.configCacheGeneration;
     try {
-      return await this.readRawConfigRecordStrict();
+      const preStat = await stat(filePath, { bigint: true });
+      const preKey = statSignature(preStat);
+      if (
+        this.cachedRawConfig &&
+        this.cachedRawConfigStatKey === preKey &&
+        this.configCacheGeneration === preGeneration
+      ) {
+        return this.cachedRawConfig;
+      }
+      const parsed = await this.readRawConfigRecordStrict();
+      if (!parsed) {
+        this.cachedRawConfig = undefined;
+        this.cachedRawConfigStatKey = undefined;
+        return undefined;
+      }
+      const postStat = await stat(filePath, { bigint: true }).catch(() => undefined);
+      if (
+        postStat &&
+        this.configCacheGeneration === preGeneration &&
+        statSignature(postStat) === preKey &&
+        isSettledStat(postStat)
+      ) {
+        this.cachedRawConfig = deepFreeze(parsed);
+        this.cachedRawConfigStatKey = preKey;
+      } else {
+        this.cachedRawConfig = undefined;
+        this.cachedRawConfigStatKey = undefined;
+      }
+      return parsed;
     } catch (error) {
+      this.cachedRawConfig = undefined;
+      this.cachedRawConfigStatKey = undefined;
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return undefined;
+      }
       this.log?.(
         `[workspace-catalog] failed reading config.json: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -223,20 +289,40 @@ export class WorkspaceCatalogService {
       );
     }
 
+    // Deduplicate raw workspace strings and normalized resolved roots before probing
+    // `resolveWorkspaceGroupingRoot` so repeated sessions in the same workspace probe once.
+    const seenRaw = new Set<string>();
+    const seenResolvedKey = new Set<string>();
     const candidates: string[] = [];
     const seen = new Set<string>();
-    for (const raw of [...recentRoots, ...sessionRoots]) {
-      const grouped = resolveWorkspaceGroupingRoot(path.resolve(raw));
+    const processRawRoot = (raw: string): void => {
+      if (seenRaw.has(raw)) {
+        return;
+      }
+      seenRaw.add(raw);
+      const resolvedRaw = path.resolve(raw);
+      const rawKey = normalizeWorkspaceCatalogKey(resolvedRaw);
+      if (rawKey === homeKey || seenResolvedKey.has(rawKey)) {
+        return;
+      }
+      seenResolvedKey.add(rawKey);
+      const grouped = resolveWorkspaceGroupingRoot(resolvedRaw);
       if (!grouped) {
-        continue;
+        return;
       }
       const resolved = path.resolve(grouped);
       const key = normalizeWorkspaceCatalogKey(resolved);
       if (key === homeKey || seen.has(key)) {
-        continue;
+        return;
       }
       seen.add(key);
       candidates.push(resolved);
+    };
+    for (let i = 0; i < recentRoots.length; i += 1) {
+      processRawRoot(recentRoots[i]!);
+    }
+    for (let i = 0; i < sessionRoots.length; i += 1) {
+      processRawRoot(sessionRoots[i]!);
     }
 
     const existence = await Promise.all(
@@ -350,10 +436,12 @@ export class WorkspaceCatalogService {
       if (unchanged && current["recentWorkspaces"] !== undefined) {
         return;
       }
+      this.invalidateConfigCache();
       await writeJsonAtomic(configFilePath(this.spiritDataDir), {
         ...current,
         recentWorkspaces: nextRecent,
       });
+      this.invalidateConfigCache();
     });
 
     return this.notifyIfChanged();
@@ -387,10 +475,12 @@ export class WorkspaceCatalogService {
       if (nextRecent.length === existing.length) {
         return;
       }
+      this.invalidateConfigCache();
       await writeJsonAtomic(configFilePath(this.spiritDataDir), {
         ...current,
         recentWorkspaces: nextRecent,
       });
+      this.invalidateConfigCache();
     });
 
     return this.notifyIfChanged();

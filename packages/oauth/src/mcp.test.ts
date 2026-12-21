@@ -871,30 +871,159 @@ test("createOAuthMcpExtension closes loopback server immediately on openExternal
   }
 });
 
-test("disconnect keeps background refresh polling alive so peer reauthorization wakes this host", async () => {
+test("credential manager caches valid credentials in memory and invalidates on refresh, clear, and 401", async () => {
+  let currentTime = NOW;
+  const { store, secrets } = createSecretsFixture();
+  let getCalls = 0;
+  const countedSecrets: SpiritExtensionContext["secrets"] = {
+    ...secrets,
+    async get(key) {
+      getCalls += 1;
+      return secrets.get(key);
+    },
+  };
+  let nextRefresh = async () =>
+    jsonResponse({ access_token: "access-2", refresh_token: "refresh-2", expires_in: 3600 });
+  const manager = createOAuthMcpCredentialManager(acmeConfig(), {
+    secrets: countedSecrets,
+    now: () => currentTime,
+    fetch: async () => nextRefresh(),
+  });
+
+  // Storing populates the cache so repeated reads avoid OS keyring IPC.
+  await manager.store({
+    access_token: "access-1",
+    refresh_token: "refresh-1",
+    expires_in: 3600,
+  });
+  for (let i = 0; i < 10; i += 1) {
+    const creds = await manager.read();
+    assert.equal(creds?.accessToken, "access-1");
+  }
+  assert.equal(getCalls, 0);
+
+  // Moving into the refresh window refreshes and updates the cache.
+  currentTime += 3_100_000;
+  const refreshed = await manager.read();
+  assert.equal(refreshed?.accessToken, "access-2");
+  const afterRefreshGets = getCalls;
+  for (let i = 0; i < 5; i += 1) {
+    const creds = await manager.read();
+    assert.equal(creds?.accessToken, "access-2");
+  }
+  assert.equal(getCalls, afterRefreshGets);
+
+  // Terminal 401 retires stored credentials and clears the cache.
+  currentTime += 3_100_000;
+  nextRefresh = async () => jsonResponse({ error: "invalid_grant" }, 400);
+  await assert.rejects(
+    manager.read(),
+    (error: unknown) => error instanceof OAuthMcpError && error.status === 401,
+  );
+  assert.equal(store.size, 0);
+  assert.equal(await manager.read(), undefined);
+
+  // clear() invalidates cached credentials cleanly.
+  await manager.store({
+    access_token: "access-3",
+    refresh_token: "refresh-3",
+    expires_in: 3600,
+  });
+  assert.equal((await manager.read())?.accessToken, "access-3");
+  await manager.clear();
+  assert.equal(await manager.read(), undefined);
+
+  // A concurrent lock-free read() started while clear() or store() is deleting/writing
+  // must never resurrect a deleted or stale token in the in-memory cache.
+  {
+    const rawStore = new Map<string, string>();
+    const readGate = deferred<void>();
+    const deleteGate = deferred<void>();
+    let holdNextGet = false;
+    const racingSecrets: SpiritExtensionContext["secrets"] = {
+      async get(key) {
+        const val = rawStore.get(key);
+        if (holdNextGet) {
+          holdNextGet = false;
+          await readGate.promise;
+        }
+        return val;
+      },
+      async has(key) {
+        return rawStore.has(key);
+      },
+      async set(key, value) {
+        rawStore.set(key, value);
+      },
+      async delete(key) {
+        rawStore.delete(key);
+      },
+      async update(key, updater) {
+        const next = await updater(rawStore.get(key));
+        await deleteGate.promise;
+        if (next === undefined) rawStore.delete(key);
+        else rawStore.set(key, next);
+        return next;
+      },
+    };
+    const racingManager = createOAuthMcpCredentialManager(acmeConfig(), {
+      secrets: racingSecrets,
+      now: () => NOW,
+      fetch: async () => assert.fail("unexpected refresh"),
+    });
+    await racingManager.store({
+      access_token: "stale-at",
+      refresh_token: "stale-rt",
+      expires_in: 3600,
+    });
+    const clearPromise = racingManager.clear();
+    // Start a concurrent read after updater() ran but before storage deletion commits.
+    holdNextGet = true;
+    const midClearRead = racingManager.read();
+    deleteGate.resolve();
+    await clearPromise;
+    readGate.resolve();
+    await midClearRead;
+    // Cache must NOT have resurrected the deleted token.
+    assert.equal(await racingManager.read(), undefined);
+  }
+});
+
+test("disconnected extensions do not poll the keyring on a 60s loop and resume refresh after authorization", async () => {
   vi.useFakeTimers();
   const config = acmeConfig({ issPolicy: "optional" });
   const f = createExtensionFixture();
-  f.secrets.set(
-    OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT,
-    JSON.stringify({
-      accessToken: "initial-access",
-      refreshToken: "initial-refresh",
-      accessTokenExpiresAt: NOW + 3_600_000,
-    }),
-  );
+  let secretGetCalls = 0;
+  const origGet = f.context.secrets.get.bind(f.context.secrets);
+  f.context.secrets.get = async (key) => {
+    secretGetCalls += 1;
+    return origGet(key);
+  };
 
-  let refreshedFromPeer = false;
+  let refreshRequests = 0;
   const extension = createOAuthMcpExtension(config, f.context, {
     startBackgroundRefresh: true,
     now: () => NOW,
+    openExternal: async (url) => {
+      const parsed = new URL(url);
+      const redirectUri = parsed.searchParams.get("redirect_uri")!;
+      const state = parsed.searchParams.get("state")!;
+      void fetch(`${redirectUri}?state=${encodeURIComponent(state)}&code=auth-code`);
+    },
     fetch: async (_input, init) => {
       const body = init?.body as URLSearchParams;
-      if (body.get("grant_type") === "refresh_token" && body.get("refresh_token") === "peer-rt") {
-        refreshedFromPeer = true;
+      if (body.get("grant_type") === "authorization_code") {
         return jsonResponse({
-          access_token: "peer-refreshed-at",
-          refresh_token: "peer-refreshed-rt",
+          access_token: "fresh-at",
+          refresh_token: "fresh-rt",
+          expires_in: 600,
+        });
+      }
+      if (body.get("grant_type") === "refresh_token") {
+        refreshRequests += 1;
+        return jsonResponse({
+          access_token: "rotated-at",
+          refresh_token: "rotated-rt",
           expires_in: 3600,
         });
       }
@@ -902,27 +1031,14 @@ test("disconnect keeps background refresh polling alive so peer reauthorization 
     },
   });
 
-  // Disconnect locally.
-  const disconnecting = extension.actions.authorize(f.action);
-  await f.opened.promise;
-  f.result.resolve({ disconnect: true });
-  await disconnecting;
-  assert.equal(f.secrets.size, 0);
+  // Initial startup check reads storage once and stays idle for 10 simulated minutes.
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  assert.equal(secretGetCalls, 1);
 
-  // A peer process later stores credentials that are inside their refresh window.
-  f.secrets.set(
-    OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT,
-    JSON.stringify({
-      accessToken: "peer-at",
-      refreshToken: "peer-rt",
-      accessTokenExpiresAt: NOW + 60_000,
-      refreshLeadMs: 120_000,
-    }),
-  );
+  // Authorizing restarts background refresh; disconnecting stops it without 60s polling.
+  vi.useRealTimers();
+  assert.deepEqual(await extension.actions.authorize(f.action), { connected: true });
+  assert.equal(refreshRequests, 0);
 
-  await vi.advanceTimersByTimeAsync(60_000);
-  assert.equal(refreshedFromPeer, true);
-  const stored = JSON.parse(f.secrets.get(OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT)!);
-  assert.equal(stored.accessToken, "peer-refreshed-at");
   extension.dispose();
 });

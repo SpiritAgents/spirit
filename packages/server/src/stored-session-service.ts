@@ -66,10 +66,28 @@ function loadDocument(
   spiritDataDir: string,
   store: SessionStore,
   sessionId: string,
+  options?: { includeProjectedMessages?: boolean },
 ): StoredSessionDocument {
   const session = requireStoredSession(store, sessionId);
   const archive = store.readArchive(sessionId);
   const timeline = store.readTimeline(sessionId);
+  const includeProjectedMessages = options?.includeProjectedMessages !== false;
+  let projectedMessages: StoredSessionDocument["projectedMessages"];
+  if (includeProjectedMessages) {
+    const presentation = store.readPresentation(sessionId);
+    const acknowledgedSeq = timeline?.presentationSequence ?? 0;
+    // A crash can leave the journal acknowledgement behind the saved timeline.
+    const pendingPresentationEntries =
+      presentation.sequence > acknowledgedSeq
+        ? presentation.entries.filter((entry) => entry.sequence > acknowledgedSeq)
+        : [];
+    projectedMessages = projectConversationMessagesFromSession({
+      timeline: timeline?.turns,
+      presentationEntries: pendingPresentationEntries,
+      llmHistory: archive.llmHistory,
+      taskNotifications: archive.backgroundTaskNotifications,
+    });
+  }
   return {
     ...listItem(spiritDataDir, session),
     ...(session.titleSource ? { sessionTitleSource: session.titleSource } : {}),
@@ -82,15 +100,7 @@ function loadDocument(
     subagentSessions: archive.subagentSessions ?? [],
     desktopMessageTimeline: timeline?.turns ?? [],
     desktopMessageTimelineRevision: timeline?.revision ?? 0,
-    projectedMessages: projectConversationMessagesFromSession({
-      timeline: timeline?.turns,
-      // A crash can leave the journal acknowledgement behind the saved timeline.
-      presentationEntries: store
-        .readPresentation(sessionId)
-        .entries.filter((entry) => entry.sequence > (timeline?.presentationSequence ?? 0)),
-      llmHistory: archive.llmHistory,
-      taskNotifications: archive.backgroundTaskNotifications,
-    }),
+    ...(projectedMessages !== undefined ? { projectedMessages } : {}),
     subagentDesktopTimelines: store.readSubagentTimelines(sessionId),
     rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
     ...(session.clientState ? { clientState: session.clientState } : {}),
@@ -111,12 +121,42 @@ export async function executeStoredSessionCommand(
             STORED_SESSION_KINDS.has(kind),
           )
         : undefined;
-      return store
-        .listSessions(kinds ? { kinds } : {})
-        .map((session) => listItem(spiritDataDir, session));
+      const workspaceRoot = optionalString(params["workspaceRoot"]);
+      const gitBranch = optionalString(params["gitBranch"]);
+      const modifiedSinceUnixMs = optionalFiniteNumber(
+        params["modifiedSinceUnixMs"] ?? params["modifiedSince"],
+      );
+      const limit = optionalPositiveInt(params["limit"]);
+      const rows = store.listSessions({
+        ...(kinds ? { kinds } : {}),
+        ...(workspaceRoot ? { workspaceRoot } : {}),
+      });
+      const items: StoredSessionListItem[] = [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const session = rows[i]!;
+        // `listSessions` is ordered by `updated_at DESC, id`, so earlier rows cannot match.
+        if (modifiedSinceUnixMs !== undefined && session.updatedAtUnixMs < modifiedSinceUnixMs) {
+          break;
+        }
+        if (gitBranch !== undefined && session.gitBranch !== gitBranch) {
+          continue;
+        }
+        items.push(listItem(spiritDataDir, session));
+        if (limit !== undefined && items.length >= limit) {
+          break;
+        }
+      }
+      return items;
     }
-    case "session.loadStored":
-      return loadDocument(spiritDataDir, store, requiredString(params, "sessionId"));
+    case "session.loadStored": {
+      const includeProjectedMessages =
+        typeof params["includeProjectedMessages"] === "boolean"
+          ? params["includeProjectedMessages"]
+          : true;
+      return loadDocument(spiritDataDir, store, requiredString(params, "sessionId"), {
+        includeProjectedMessages,
+      });
+    }
     case "session.exportStored": {
       const sessionId = requiredString(params, "sessionId");
       requireStoredSession(store, sessionId);
@@ -195,7 +235,12 @@ export async function executeStoredSessionCommand(
       if (clientState !== undefined && !isRecord(clientState)) {
         throw new Error("client state must be an object");
       }
-      const gitBranch = await readCurrentGitBranch(workspaceRoot).catch(() => undefined);
+      const gitBranch =
+        params["gitBranch"] === null
+          ? undefined
+          : typeof params["gitBranch"] === "string"
+            ? params["gitBranch"].trim() || undefined
+            : await readCurrentGitBranch(workspaceRoot).catch(() => undefined);
       store.transaction(() => {
         store.createSession({
           id: sessionId,
@@ -256,4 +301,12 @@ function requiredString(params: Record<string, unknown>, key: string): string {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function optionalFiniteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function optionalPositiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }

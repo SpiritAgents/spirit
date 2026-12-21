@@ -49,11 +49,13 @@ export interface AllowRequestAssetHandle {
   release: () => void;
 }
 
+const NOOP_RELEASE = (): void => {};
+
 export function allowMessageAssets(
   messages: readonly ProviderMessage[],
   allowRequestAsset: (input: AllowRequestAssetInput) => AllowRequestAssetHandle,
 ): { messages: ProviderMessage[]; release: () => void } {
-  const releases: Array<() => void> = [];
+  let releases: Array<() => void> | undefined;
   const allowAssetPart = (part: ProviderUserContentPart): ProviderUserContentPart => {
     if (part.type === "text" || !part.asset) {
       return part;
@@ -68,6 +70,7 @@ export function allowMessageAssets(
       ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
       ...(asset.filename ? { filename: asset.filename } : {}),
     });
+    releases ??= [];
     releases.push(handle.release);
     return {
       ...part,
@@ -78,34 +81,75 @@ export function allowMessageAssets(
     };
   };
 
-  const rewritten = messages.map((message): ProviderMessage => {
+  let rewritten: ProviderMessage[] | undefined;
+  for (let i = 0; i < messages.length; i += 1) {
+    const message = messages[i]!;
+    let nextMessage: ProviderMessage = message;
     if (message.role === "user") {
-      return {
-        ...message,
-        content: message.content.map(allowAssetPart),
-      };
+      let nextContent: ProviderUserContentPart[] | undefined;
+      for (let j = 0; j < message.content.length; j += 1) {
+        const part = message.content[j]!;
+        const updated = allowAssetPart(part);
+        if (updated !== part) {
+          if (!nextContent) {
+            nextContent = message.content.slice();
+          }
+          nextContent[j] = updated;
+        }
+      }
+      if (nextContent) {
+        nextMessage = { ...message, content: nextContent };
+      }
+    } else if (message.role === "tool") {
+      let nextToolContent: typeof message.content | undefined;
+      for (let j = 0; j < message.content.length; j += 1) {
+        const toolResult = message.content[j]!;
+        if (!Array.isArray(toolResult.output)) {
+          continue;
+        }
+        let nextOutput: ProviderUserContentPart[] | undefined;
+        for (let k = 0; k < toolResult.output.length; k += 1) {
+          const part = toolResult.output[k]!;
+          const updated = allowAssetPart(part);
+          if (updated !== part) {
+            if (!nextOutput) {
+              nextOutput = toolResult.output.slice();
+            }
+            nextOutput[k] = updated;
+          }
+        }
+        if (nextOutput) {
+          if (!nextToolContent) {
+            nextToolContent = message.content.slice();
+          }
+          nextToolContent[j] = { ...toolResult, output: nextOutput };
+        }
+      }
+      if (nextToolContent) {
+        nextMessage = { ...message, content: nextToolContent };
+      }
     }
-    if (message.role === "tool") {
-      return {
-        ...message,
-        content: message.content.map((toolResult) =>
-          Array.isArray(toolResult.output)
-            ? {
-                ...toolResult,
-                output: toolResult.output.map(allowAssetPart),
-              }
-            : toolResult,
-        ),
-      };
+    if (nextMessage !== message) {
+      if (!rewritten) {
+        rewritten = messages.slice();
+      }
+      rewritten[i] = nextMessage;
     }
-    return message;
-  });
+  }
 
+  if (!rewritten) {
+    return {
+      messages: messages as ProviderMessage[],
+      release: NOOP_RELEASE,
+    };
+  }
+
+  const activeReleases = releases ?? [];
   return {
     messages: rewritten,
     release: () => {
-      for (const release of releases) {
-        release();
+      for (let i = 0; i < activeReleases.length; i += 1) {
+        activeReleases[i]!();
       }
     },
   };

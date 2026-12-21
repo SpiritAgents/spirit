@@ -39,7 +39,13 @@ class MockSocket extends EventEmitter {
   writableLength = 0;
   destroyed = false;
   ended = false;
+  noDelayCalls: boolean[] = [];
   readonly writes: Buffer[] = [];
+
+  setNoDelay(noDelay = true): this {
+    this.noDelayCalls.push(noDelay);
+    return this;
+  }
 
   write(chunk: Buffer): boolean {
     this.writes.push(chunk);
@@ -186,6 +192,55 @@ describe("WebSocketFrameParser", () => {
       `Expected consumed chunks to compact, got chunks.length=${internal.chunks.length}`,
     );
   });
+
+  it("unmasks payloads accurately across Buffer byteOffset alignments, odd lengths, large frames, and multi-chunk splits", () => {
+    const mask = Buffer.from([0x37, 0xfa, 0x21, 0x3d]);
+    const lengths = [0, 1, 2, 3, 4, 5, 63, 64, 65, 66, 67, 125, 126, 127, 4093, 65_537, 131_075];
+
+    for (const length of lengths) {
+      const expected = Buffer.alloc(length);
+      for (let i = 0; i < length; i += 1) {
+        expected[i] = (i * 73 + 19) & 0xff;
+      }
+      const wire = maskFrame(encodeFrame(OPCODE_BINARY, expected), mask);
+
+      // Test all four mod-4 Buffer byteOffset alignments for single-chunk feed.
+      for (let pad = 0; pad < 4; pad += 1) {
+        const padded = Buffer.alloc(pad + wire.length);
+        wire.copy(padded, pad);
+        const view = padded.subarray(pad);
+        const parser = new WebSocketFrameParser();
+        const frames = parser.feed(view);
+        assert.equal(frames.length, 1);
+        assert.ok(
+          frames[0]!.payload.equals(expected),
+          `single-chunk mismatch for length=${length} pad=${pad}`,
+        );
+      }
+
+      // Test misaligned multi-chunk splits with odd chunk sizes.
+      if (length >= 64) {
+        const parser = new WebSocketFrameParser();
+        const frames = [];
+        const splitSizes = [13, 71, 5, 129, 4099];
+        let pos = 0;
+        let step = 0;
+        while (pos < wire.length) {
+          const size = splitSizes[step % splitSizes.length]!;
+          const end = Math.min(wire.length, pos + size);
+          // Give each chunk a non-zero byteOffset into a larger backing buffer.
+          const pad = (step + 1) & 3;
+          const backing = Buffer.alloc(pad + (end - pos));
+          wire.copy(backing, pad, pos, end);
+          frames.push(...parser.feed(backing.subarray(pad)));
+          pos = end;
+          step += 1;
+        }
+        assert.equal(frames.length, 1);
+        assert.ok(frames[0]!.payload.equals(expected), `multi-chunk mismatch for length=${length}`);
+      }
+    }
+  });
 });
 
 describe("encodeTextFrame", () => {
@@ -199,6 +254,13 @@ describe("encodeTextFrame", () => {
 });
 
 describe("WebSocketConnection", () => {
+  it("disables Nagle's algorithm via socket.setNoDelay(true) on construction", () => {
+    const sock = new MockSocket();
+    const conn = new WebSocketConnection(sock as unknown as Socket);
+    assert.equal(conn.bufferedBytes, 0);
+    assert.deepEqual(sock.noDelayCalls, [true]);
+  });
+
   it("broadcasts a pre-encoded frame buffer directly to multiple connections", () => {
     const sockA = new MockSocket();
     const sockB = new MockSocket();

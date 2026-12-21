@@ -26,10 +26,12 @@ import {
   EXTENSION_HOST_CALL,
   EXTENSION_HOST_CAPABILITIES,
   EXTENSION_HOST_EVENT,
+  notification,
   type ExtensionHostCallParams,
   type ExtensionHostCapability,
   type ExtensionHostReplyParams,
-} from "./protocol/methods.js";
+} from "./protocol/index.js";
+import { encodeTextFrame } from "./ws/websocket-server.js";
 
 export { EXTENSION_HOST_CAPABILITIES, type ExtensionHostCapability };
 
@@ -69,6 +71,8 @@ export interface DaemonExtensionDomainHost {
 export interface ExtensionHostClientChannel {
   readonly clientId: string;
   notify(method: string, params: unknown): void;
+  /** Optional fast path accepting a pre-encoded WebSocket text frame buffer for fan-out broadcasts. */
+  notifyEncodedFrame?(frame: Buffer): void;
 }
 
 export type ExtensionHostClientEvent =
@@ -138,6 +142,13 @@ interface RemoteDebuggerEntry {
   readonly detachListeners: Set<(reason: string) => void>;
 }
 
+interface ClientOwnedEntries {
+  readonly pendingCalls: Set<string>;
+  readonly viewSessions: Set<string>;
+  readonly webViewSubscriptions: Set<string>;
+  readonly debuggerSessions: Set<string>;
+}
+
 /**
  * Route extension calls to clients advertising the requested capability, preferring the initiating
  * client. Calls fail with HostCapabilityUnavailableError if no attached client can serve them.
@@ -148,6 +159,7 @@ export class ExtensionHostBridge {
   private readonly viewSessions = new Map<string, PendingViewSession>();
   private readonly webViewSubscriptions = new Map<string, WebViewSubscriptionEntry>();
   private readonly debuggerSessions = new Map<string, RemoteDebuggerEntry>();
+  private readonly clientOwnedEntries = new Map<string, ClientOwnedEntries>();
   private attachSequence = 0;
   private readonly callTimeoutMs: number;
   private domainHost: DaemonExtensionDomainHost = {};
@@ -244,14 +256,60 @@ export class ExtensionHostBridge {
     this.broadcastUiEvent({ kind: "extensions.changed" }, originClientId);
   }
 
+  private trackClientEntry(
+    clientId: string,
+    bucket: keyof ClientOwnedEntries,
+    entryId: string,
+  ): void {
+    let owned = this.clientOwnedEntries.get(clientId);
+    if (!owned) {
+      owned = {
+        pendingCalls: new Set(),
+        viewSessions: new Set(),
+        webViewSubscriptions: new Set(),
+        debuggerSessions: new Set(),
+      };
+      this.clientOwnedEntries.set(clientId, owned);
+    }
+    owned[bucket].add(entryId);
+  }
+
+  private untrackClientEntry(
+    clientId: string,
+    bucket: keyof ClientOwnedEntries,
+    entryId: string,
+  ): void {
+    const owned = this.clientOwnedEntries.get(clientId);
+    if (!owned) {
+      return;
+    }
+    owned[bucket].delete(entryId);
+    if (
+      owned.pendingCalls.size === 0 &&
+      owned.viewSessions.size === 0 &&
+      owned.webViewSubscriptions.size === 0 &&
+      owned.debuggerSessions.size === 0
+    ) {
+      this.clientOwnedEntries.delete(clientId);
+    }
+  }
+
   private broadcastUiEvent(
     event: { kind: string; [key: string]: unknown },
     originClientId?: string,
   ): void {
+    let encodedFrame: Buffer | undefined;
     for (const [clientId, { channel, capabilities }] of this.clients) {
       if (clientId === originClientId || !capabilities.has("ui")) continue;
       try {
-        channel.notify(EXTENSION_HOST_EVENT, event);
+        if (channel.notifyEncodedFrame) {
+          encodedFrame ??= encodeTextFrame(
+            JSON.stringify(notification(EXTENSION_HOST_EVENT, event)),
+          );
+          channel.notifyEncodedFrame(encodedFrame);
+        } else {
+          channel.notify(EXTENSION_HOST_EVENT, event);
+        }
       } catch (error) {
         this.log(
           `[extension-host-bridge] ${event.kind} failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -274,8 +332,15 @@ export class ExtensionHostBridge {
     }
     this.clients.delete(normalizedId);
 
-    for (const [callId, pending] of this.pendingCalls) {
-      if (pending.clientId !== normalizedId) continue;
+    const owned = this.clientOwnedEntries.get(normalizedId);
+    if (!owned) {
+      return;
+    }
+    this.clientOwnedEntries.delete(normalizedId);
+
+    for (const callId of owned.pendingCalls) {
+      const pending = this.pendingCalls.get(callId);
+      if (!pending || pending.clientId !== normalizedId) continue;
       if (pending.timer) {
         clearTimeout(pending.timer);
       }
@@ -288,8 +353,9 @@ export class ExtensionHostBridge {
       );
     }
 
-    for (const [requestId, session] of this.viewSessions) {
-      if (session.clientId !== normalizedId) continue;
+    for (const requestId of owned.viewSessions) {
+      const session = this.viewSessions.get(requestId);
+      if (!session || session.clientId !== normalizedId) continue;
       this.viewSessions.delete(requestId);
       if (!session.settled) {
         session.settled = true;
@@ -297,14 +363,16 @@ export class ExtensionHostBridge {
       }
     }
 
-    for (const [subscriptionId, entry] of this.webViewSubscriptions) {
-      if (entry.clientId === normalizedId) {
+    for (const subscriptionId of owned.webViewSubscriptions) {
+      const entry = this.webViewSubscriptions.get(subscriptionId);
+      if (entry && entry.clientId === normalizedId) {
         this.webViewSubscriptions.delete(subscriptionId);
       }
     }
 
-    for (const [debuggerId, entry] of this.debuggerSessions) {
-      if (entry.clientId !== normalizedId) continue;
+    for (const debuggerId of owned.debuggerSessions) {
+      const entry = this.debuggerSessions.get(debuggerId);
+      if (!entry || entry.clientId !== normalizedId) continue;
       this.debuggerSessions.delete(debuggerId);
       if (!entry.detached) {
         entry.detached = true;
@@ -347,6 +415,7 @@ export class ExtensionHostBridge {
       clearTimeout(pending.timer);
     }
     this.pendingCalls.delete(reply.callId);
+    this.untrackClientEntry(pending.clientId, "pendingCalls", reply.callId);
     if (reply.ok) {
       pending.onReply?.(reply.result);
       pending.resolve(reply.result);
@@ -383,6 +452,7 @@ export class ExtensionHostBridge {
           return;
         }
         this.viewSessions.delete(event.requestId);
+        this.untrackClientEntry(session.clientId, "viewSessions", event.requestId);
         session.settled = true;
         session.resolve(event.result);
         return;
@@ -433,6 +503,7 @@ export class ExtensionHostBridge {
           return;
         }
         this.debuggerSessions.delete(event.debuggerId);
+        this.untrackClientEntry(dbg.clientId, "debuggerSessions", event.debuggerId);
         dbg.detached = true;
         for (const listener of dbg.detachListeners) {
           try {
@@ -516,6 +587,7 @@ export class ExtensionHostBridge {
                   resolve: resolveResult,
                 };
                 this.viewSessions.set(id, registeredEntry);
+                this.trackClientEntry(target.channel.clientId, "viewSessions", id);
               }
             },
           );
@@ -550,6 +622,7 @@ export class ExtensionHostBridge {
                 return;
               }
               this.viewSessions.delete(requestId);
+              this.untrackClientEntry(entry.clientId, "viewSessions", requestId);
               entry.settled = true;
               entry.resolve(closeResult);
             },
@@ -614,6 +687,7 @@ export class ExtensionHostBridge {
             listener,
           };
           this.webViewSubscriptions.set(subscriptionId, entry);
+          this.trackClientEntry(target.channel.clientId, "webViewSubscriptions", subscriptionId);
           void this.invokeOnClient<void>(
             target,
             extensionId,
@@ -623,6 +697,7 @@ export class ExtensionHostBridge {
             windowId,
           ).catch((error: unknown) => {
             this.webViewSubscriptions.delete(subscriptionId);
+            this.untrackClientEntry(entry.clientId, "webViewSubscriptions", subscriptionId);
             this.log(
               `[extension-host-bridge] webViews.subscribe failed: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -631,6 +706,7 @@ export class ExtensionHostBridge {
             if (!this.webViewSubscriptions.delete(subscriptionId)) {
               return;
             }
+            this.untrackClientEntry(entry.clientId, "webViewSubscriptions", subscriptionId);
             const live = this.clients.get(entry.clientId);
             live?.channel.notify(EXTENSION_HOST_EVENT, {
               kind: "webViews.unsubscribe",
@@ -672,6 +748,7 @@ export class ExtensionHostBridge {
                   detachListeners: new Set(),
                 };
                 this.debuggerSessions.set(id, registeredEntry);
+                this.trackClientEntry(target.channel.clientId, "debuggerSessions", id);
               }
             },
           );
@@ -722,6 +799,7 @@ export class ExtensionHostBridge {
               }
               entry.detached = true;
               this.debuggerSessions.delete(debuggerId);
+              this.untrackClientEntry(entry.clientId, "debuggerSessions", debuggerId);
               entry.eventListeners.clear();
               entry.detachListeners.clear();
               const live = this.clients.get(entry.clientId);
@@ -905,6 +983,7 @@ export class ExtensionHostBridge {
             return;
           }
           this.pendingCalls.delete(callId);
+          this.untrackClientEntry(pending.clientId, "pendingCalls", callId);
           pending.reject(
             new Error(
               `Extension host call "${method}" (${capability}) timed out after ${this.callTimeoutMs}ms.`,
@@ -921,6 +1000,7 @@ export class ExtensionHostBridge {
         ...(onReply ? { onReply } : {}),
         ...(timer ? { timer } : {}),
       });
+      this.trackClientEntry(target.channel.clientId, "pendingCalls", callId);
       const payload: ExtensionHostCallParams = {
         callId,
         extensionId,
@@ -936,6 +1016,7 @@ export class ExtensionHostBridge {
           clearTimeout(timer);
         }
         this.pendingCalls.delete(callId);
+        this.untrackClientEntry(target.channel.clientId, "pendingCalls", callId);
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });

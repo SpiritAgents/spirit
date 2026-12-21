@@ -309,3 +309,89 @@ test("stored-session forks preserve every approval level and reject invalid anch
     /invalid anchorIndex/u,
   );
 });
+
+test("supports includeProjectedMessages=false on loadStored, push-down filters on listStored, and explicit gitBranch on importStored", async () => {
+  const { dataDir, workspaceRoot, call } = await fixture();
+  const otherWorkspace = path.join(path.dirname(workspaceRoot), "other-ws");
+  const archive = { messages: [], assistantAux: [], llmHistory: [] };
+
+  const idA = randomUUID();
+  const idB = randomUUID();
+  const idC = randomUUID();
+  const importedA = await call<StoredSessionListItem>("session.importStored", {
+    sessionId: idA,
+    workspaceRoot,
+    title: "Session A",
+    gitBranch: "feat/a",
+    archive,
+    desktopMessageTimeline: [{ turnId: 1 }],
+  });
+  assert.equal(importedA.gitBranch, "feat/a");
+
+  const importedB = await call<StoredSessionListItem>("session.importStored", {
+    sessionId: idB,
+    workspaceRoot,
+    title: "Session B",
+    gitBranch: null,
+    archive,
+  });
+  assert.equal(importedB.gitBranch, undefined);
+
+  await call<StoredSessionListItem>("session.importStored", {
+    sessionId: idC,
+    workspaceRoot: otherWorkspace,
+    title: "Session C",
+    gitBranch: "feat/a",
+    archive,
+  });
+
+  const store = openSessionStore(dataDir);
+  store.updateSession(idA, { updatedAtUnixMs: 1_000 });
+  store.updateSession(idB, { updatedAtUnixMs: 2_000 });
+  store.updateSession(idC, { updatedAtUnixMs: 3_000 });
+
+  // Filter by workspaceRoot, gitBranch, modifiedSinceUnixMs, and limit.
+  const byWorkspace = await call<StoredSessionListItem[]>("session.listStored", {
+    workspaceRoot,
+  });
+  assert.deepEqual(
+    byWorkspace.map((s) => s.sessionId),
+    [idB, idA],
+  );
+
+  const byBranch = await call<StoredSessionListItem[]>("session.listStored", {
+    workspaceRoot,
+    gitBranch: "feat/a",
+  });
+  assert.deepEqual(
+    byBranch.map((s) => s.sessionId),
+    [idA],
+  );
+
+  const byModifiedSince = await call<StoredSessionListItem[]>("session.listStored", {
+    modifiedSinceUnixMs: 2_000,
+  });
+  assert.deepEqual(
+    byModifiedSince.map((s) => s.sessionId),
+    [idC, idB],
+  );
+
+  const limited = await call<StoredSessionListItem[]>("session.listStored", { limit: 1 });
+  assert.deepEqual(
+    limited.map((s) => s.sessionId),
+    [idC],
+  );
+
+  // includeProjectedMessages: false omits projectedMessages while default keeps it.
+  const withoutProjection = await call<StoredSessionDocument>("session.loadStored", {
+    sessionId: idA,
+    includeProjectedMessages: false,
+  });
+  assert.equal("projectedMessages" in withoutProjection, false);
+  assert.deepEqual(withoutProjection.desktopMessageTimeline, [{ turnId: 1 }]);
+
+  const withDefault = await call<StoredSessionDocument>("session.loadStored", {
+    sessionId: idA,
+  });
+  assert.ok(Array.isArray(withDefault.projectedMessages));
+});
