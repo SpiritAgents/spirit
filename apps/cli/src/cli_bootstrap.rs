@@ -154,6 +154,7 @@ pub fn apply_active_model(
     let workspace_root = std::env::current_dir()?;
     let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
     let listed = runtime.provider_list_instances_warmed(None)?;
+    runtime.return_host_only_client_to_pool();
     apply_active_model_with_instances(trimmed, &listed.instances, config, config_store)
 }
 

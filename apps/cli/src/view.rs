@@ -362,15 +362,15 @@ pub struct SubagentApprovalInputView {
 }
 
 #[derive(Clone, Debug)]
-pub struct RewindPickerView {
+pub struct RewindPickerView<'a> {
     pub selected_message_id: usize,
-    pub selectable_message_ids: Vec<usize>,
+    pub selectable_message_ids: Cow<'a, [usize]>,
 }
 
 #[derive(Clone, Debug)]
-pub struct ForkPickerView {
+pub struct ForkPickerView<'a> {
     pub selected_message_id: usize,
-    pub selectable_message_ids: Vec<usize>,
+    pub selectable_message_ids: Cow<'a, [usize]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -432,14 +432,8 @@ pub struct CliUiHookView {
 }
 
 #[derive(Clone, Debug)]
-pub struct TodoStripItemView {
-    pub title: String,
-    pub status: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct TodoStripView {
-    pub items: Vec<TodoStripItemView>,
+pub struct TodoStripView<'a> {
+    pub items: Cow<'a, [crate::rewind::HostTodoRecord]>,
     pub expanded: bool,
     pub completed_count: usize,
 }
@@ -482,8 +476,8 @@ pub struct TuiViewModel<'a> {
     pub input_suggestion_loading: bool,
     pub slash_suggestions: Cow<'a, [InputSuggestion]>,
     pub selected_suggestion: usize,
-    pub rewind_picker: Option<RewindPickerView>,
-    pub fork_picker: Option<ForkPickerView>,
+    pub rewind_picker: Option<RewindPickerView<'a>>,
+    pub fork_picker: Option<ForkPickerView<'a>>,
     pub model_picker_active: bool,
     pub model_picker_index: usize,
     pub model_picker_items: Cow<'a, [ModelPickerItemView]>,
@@ -506,7 +500,7 @@ pub struct TuiViewModel<'a> {
     pub image_picker_active: bool,
     pub image_picker_index: usize,
     pub image_picker_files: Cow<'a, [String]>,
-    pub marketplace_view: Option<MarketplaceViewModel>,
+    pub marketplace_view: Option<MarketplaceViewModel<'a>>,
     pub bottom_form: Option<Cow<'a, BottomFormView>>,
     pub history_offset_from_bottom: usize,
     pub pending_response_active: bool,
@@ -517,7 +511,7 @@ pub struct TuiViewModel<'a> {
     pub persisted_standalone_pending_aux: Option<Cow<'a, PendingAssistantAux>>,
     pub persisted_standalone_pending_aux_anchor: Option<usize>,
     pub cli_ui_hooks: Cow<'a, [CliUiHookView]>,
-    pub todo_strip: Option<TodoStripView>,
+    pub todo_strip: Option<TodoStripView<'a>>,
     /// Conversation selection: global line number after wrapping + display column (consistent with WordWrapper).
     pub conversation_sel_anchor: Option<(usize, usize)>,
     pub conversation_sel_head: Option<(usize, usize)>,
@@ -575,52 +569,52 @@ pub enum MarketplaceFlowStep {
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceSourceTabView {
-    pub label: String,
+pub struct MarketplaceSourceTabView<'a> {
+    pub label: Cow<'a, str>,
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceDetailView {
-    pub display_name: String,
-    pub description: String,
-    pub author: Option<String>,
-    pub email: Option<String>,
-    pub version: String,
-    pub installed_version: Option<String>,
-    pub supported_hosts: Vec<String>,
-    pub requested_capabilities: Vec<String>,
+pub struct MarketplaceDetailView<'a> {
+    pub display_name: Cow<'a, str>,
+    pub description: Cow<'a, str>,
+    pub author: Option<Cow<'a, str>>,
+    pub email: Option<Cow<'a, str>>,
+    pub version: Cow<'a, str>,
+    pub installed_version: Option<Cow<'a, str>>,
+    pub supported_hosts: Cow<'a, [String]>,
+    pub requested_capabilities: Cow<'a, [String]>,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowItemView {
-    pub label: String,
-    pub summary: String,
-    pub details: Vec<String>,
+pub struct SlashFlowItemView<'a> {
+    pub label: Cow<'a, str>,
+    pub summary: Cow<'a, str>,
+    pub details: Cow<'a, [String]>,
     pub disabled: bool,
     pub muted: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowSearchView {
-    pub value: String,
-    pub placeholder: String,
+pub struct SlashFlowSearchView<'a> {
+    pub value: Cow<'a, str>,
+    pub placeholder: Cow<'a, str>,
 }
 
 #[derive(Clone, Debug)]
-pub struct SlashFlowView {
-    pub search: Option<SlashFlowSearchView>,
-    pub empty_text: String,
+pub struct SlashFlowView<'a> {
+    pub search: Option<SlashFlowSearchView<'a>>,
+    pub empty_text: Cow<'a, str>,
     pub selected_index: usize,
-    pub items: Vec<SlashFlowItemView>,
+    pub items: Vec<SlashFlowItemView<'a>>,
     pub compact_items: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceViewModel {
+pub struct MarketplaceViewModel<'a> {
     pub step: MarketplaceFlowStep,
-    pub error: Option<String>,
-    pub sources: Vec<MarketplaceSourceTabView>,
+    pub error: Option<Cow<'a, str>>,
+    pub sources: Vec<MarketplaceSourceTabView<'a>>,
     pub active_source_index: usize,
-    pub detail: Option<MarketplaceDetailView>,
-    pub slash: SlashFlowView,
+    pub detail: Option<MarketplaceDetailView<'a>>,
+    pub slash: SlashFlowView<'a>,
 }

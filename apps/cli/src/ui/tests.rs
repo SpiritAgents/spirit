@@ -425,7 +425,7 @@ fn draw_ui_renders_wrapped_continuation_lines_without_right_edge_clipping() {
     );
 }
 
-fn test_marketplace_view() -> MarketplaceViewModel {
+fn test_marketplace_view() -> MarketplaceViewModel<'static> {
     MarketplaceViewModel {
         step: crate::view::MarketplaceFlowStep::CatalogPicker,
         error: None,
@@ -434,7 +434,7 @@ fn test_marketplace_view() -> MarketplaceViewModel {
         detail: None,
         slash: crate::view::SlashFlowView {
             search: None,
-            empty_text: "No marketplace entries".to_string(),
+            empty_text: Cow::Borrowed("No marketplace entries"),
             selected_index: 0,
             items: vec![],
             compact_items: false,
@@ -457,7 +457,7 @@ fn fullscreen_fork_picker_suppresses_suggestions_and_shows_fork_footer() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Assistant reply"));
     app.fork_picker = Some(crate::view::ForkPickerView {
         selected_message_id: 1,
-        selectable_message_ids: vec![1],
+        selectable_message_ids: Cow::Borrowed(&[1]),
     });
     app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
     app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/unique-stale-suggestion")]);
@@ -624,7 +624,8 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
     app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/stale-inline")]);
 
     let flags = SurfaceFlags::from_view_model(&app);
-    let layout = measure_inline_chrome(&app, 80, 20, 1, &flags);
+    let mut wrap_cache = InputWrapCache::default();
+    let layout = measure_inline_chrome(&app, 80, 20, 1, &flags, &mut wrap_cache);
     assert_eq!(layout.footer_h, 0, "inline marketplace must hide footer");
     assert!(
         layout.overlay_h > 0,
@@ -769,7 +770,8 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
     }]);
 
     let flags = SurfaceFlags::from_view_model(&app);
-    let layout = measure_inline_chrome(&app, 40, 16, 0, &flags);
+    let mut wrap_cache = InputWrapCache::default();
+    let layout = measure_inline_chrome(&app, 40, 16, 0, &flags, &mut wrap_cache);
     assert!(
         layout.input_height <= 8,
         "inline input height should stay capped on 16-row viewport, got {}",
@@ -784,7 +786,7 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
     let mut runtime = UiRuntimeState::default();
     let needed = inline_needed_viewport_height(&app, 40, 16, &mut runtime);
     assert!(needed <= 16);
-    let redrawn = measure_inline_chrome(&app, 40, needed, 0, &flags);
+    let redrawn = measure_inline_chrome(&app, 40, needed, 0, &flags, &mut runtime.input_wrap_cache);
     assert_eq!(
         redrawn.input_height, layout.input_height,
         "inline layout must be idempotent at needed height"
@@ -925,8 +927,18 @@ fn slice_row_by_display_cols_keeps_trailing_combining_marks_and_matches_zwj_sele
 
 #[test]
 fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_states() {
-    use crate::view::{TodoStripItemView, TodoStripView};
+    use crate::rewind::HostTodoRecord;
+    use crate::view::TodoStripView;
     use ratatui::{Terminal, backend::TestBackend};
+
+    let todo = |title: &str, status: &str| HostTodoRecord {
+        id: title.to_string(),
+        title: title.to_string(),
+        status: status.to_string(),
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
+        completed_at_unix_ms: (status == "completed").then_some(1),
+    };
 
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.input = Cow::Borrowed("typed-here");
@@ -934,7 +946,7 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
 
     for expanded in [false, true] {
         app.todo_strip = Some(TodoStripView {
-            items: Vec::new(),
+            items: Cow::Borrowed(&[]),
             completed_count: 0,
             expanded,
         });
@@ -945,16 +957,10 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     }
 
     app.todo_strip = Some(TodoStripView {
-        items: vec![
-            TodoStripItemView {
-                title: "First finished task".to_string(),
-                status: "completed".to_string(),
-            },
-            TodoStripItemView {
-                title: "Current active task".to_string(),
-                status: "in_progress".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            todo("First finished task", "completed"),
+            todo("Current active task", "in_progress"),
+        ]),
         completed_count: 1,
         expanded: true,
     });
@@ -1000,16 +1006,10 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     assert!(collapsed_lines[0].ends_with("1/2"));
 
     app.todo_strip = Some(TodoStripView {
-        items: vec![
-            TodoStripItemView {
-                title: "Step one".to_string(),
-                status: "completed".to_string(),
-            },
-            TodoStripItemView {
-                title: "Step two".to_string(),
-                status: "completed".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            todo("Step one", "completed"),
+            todo("Step two", "completed"),
+        ]),
         completed_count: 2,
         expanded: false,
     });
@@ -1111,23 +1111,23 @@ fn marketplace_catalog_preserves_search_cursor_when_showing_an_error() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.marketplace_view = Some(MarketplaceViewModel {
         step: MarketplaceFlowStep::CatalogPicker,
-        error: Some("Failed to load catalog".to_string()),
+        error: Some(Cow::Borrowed("Failed to load catalog")),
         sources: vec![MarketplaceSourceTabView {
-            label: "All".to_string(),
+            label: Cow::Borrowed("All"),
         }],
         active_source_index: 0,
         detail: None,
         slash: SlashFlowView {
             search: Some(SlashFlowSearchView {
-                value: "demo".to_string(),
-                placeholder: "Type to filter".to_string(),
+                value: Cow::Borrowed("demo"),
+                placeholder: Cow::Borrowed("Type to filter"),
             }),
-            empty_text: "No extensions".to_string(),
+            empty_text: Cow::Borrowed("No extensions"),
             selected_index: 0,
             items: vec![SlashFlowItemView {
-                label: "demo-ext".to_string(),
-                summary: "Demo extension".to_string(),
-                details: Vec::new(),
+                label: Cow::Borrowed("demo-ext"),
+                summary: Cow::Borrowed("Demo extension"),
+                details: Cow::Borrowed(&[]),
                 disabled: false,
                 muted: false,
             }],
@@ -1945,23 +1945,31 @@ fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow
 
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
     app.direction = crate::locale::TextDirection::Rtl;
+    let make_todo = |title: &str, status: &str| crate::rewind::HostTodoRecord {
+        id: title.to_string(),
+        title: title.to_string(),
+        status: status.to_string(),
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
+        completed_at_unix_ms: (status == "completed").then_some(1),
+    };
     app.todo_strip = Some(crate::view::TodoStripView {
         expanded: true,
         completed_count: 1,
-        items: vec![
-            crate::view::TodoStripItemView {
-                title: "A very long completed task title that overflows width".to_string(),
-                status: "completed".to_string(),
-            },
-            crate::view::TodoStripItemView {
-                title: "A very long active task title that overflows width".to_string(),
-                status: "in_progress".to_string(),
-            },
-            crate::view::TodoStripItemView {
-                title: "A very long pending task title that overflows width".to_string(),
-                status: "pending".to_string(),
-            },
-        ],
+        items: Cow::Owned(vec![
+            make_todo(
+                "A very long completed task title that overflows width",
+                "completed",
+            ),
+            make_todo(
+                "A very long active task title that overflows width",
+                "in_progress",
+            ),
+            make_todo(
+                "A very long pending task title that overflows width",
+                "pending",
+            ),
+        ]),
     });
     let lines = render_text_lines(build_input_lines(&app, 18, false));
     assert!(
@@ -2116,10 +2124,10 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
 
     let mut flow = crate::view::SlashFlowView {
         search: Some(crate::view::SlashFlowSearchView {
-            placeholder: "Filter plugins".to_string(),
-            value: String::new(),
+            placeholder: Cow::Borrowed("Filter plugins"),
+            value: Cow::Borrowed(""),
         }),
-        empty_text: "Empty".to_string(),
+        empty_text: Cow::Borrowed("Empty"),
         selected_index: 0,
         items: Vec::new(),
         compact_items: false,
@@ -2156,7 +2164,7 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
     );
 
     crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
-    flow.search.as_mut().unwrap().value = "أب (hi)".to_string();
+    flow.search.as_mut().unwrap().value = Cow::Borrowed("أب (hi)");
     terminal
         .draw(|frame| {
             draw_slash_flow_body(
@@ -2174,4 +2182,87 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
         visual_row0.ends_with("(hi) بأ Search"),
         "Visual RTL marketplace search bar must reorder query and keep space before Search: {visual_row0:?}"
     );
+}
+
+#[test]
+fn image_render_state_from_terminal_query_fast_paths_non_tty_and_never_probes_in_draw() {
+    let started = std::time::Instant::now();
+    let mut state = ImageRenderState::from_terminal_query();
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(500),
+        "from_terminal_query must stay tightly bounded (took {:?})",
+        started.elapsed()
+    );
+
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, "   ", Rect::new(0, 0, 10, 5));
+            state.render_path_in_area(frame, "/nonexistent.png", Rect::new(0, 0, 0, 5));
+        })
+        .expect("draw empty/zero-area image");
+    assert_eq!(state.cached_len(), 0);
+}
+
+#[test]
+fn image_render_state_enforces_lru_eviction_and_clear_cache() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!("spirit-img-lru-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create test dir");
+
+    let mut paths = Vec::new();
+    for name in ["a.png", "b.png", "c.png", "d.png"] {
+        let p = dir.join(name);
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([120, 180, 220, 255]));
+        img.save(&p).expect("save png fixture");
+        paths.push(p.to_string_lossy().into_owned());
+    }
+
+    let mut state = ImageRenderState::halfblocks().with_max_entries(2);
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(16, 8)).expect("test terminal");
+    let area = Rect::new(0, 0, 8, 4);
+
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[0], area);
+            state.render_path_in_area(frame, &paths[1], area);
+        })
+        .expect("draw a and b");
+    assert_eq!(state.cached_len(), 2);
+    assert!(state.contains_cached_path(&paths[0]));
+    assert!(state.contains_cached_path(&paths[1]));
+
+    // Touch `a` again so `b` becomes least recently used, then insert `c`.
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[0], area);
+            state.render_path_in_area(frame, &paths[2], area);
+        })
+        .expect("touch a and insert c");
+    assert_eq!(state.cached_len(), 2);
+    assert!(state.contains_cached_path(&paths[0]));
+    assert!(
+        !state.contains_cached_path(&paths[1]),
+        "least recently used entry must be evicted"
+    );
+    assert!(state.contains_cached_path(&paths[2]));
+
+    // Insert `d`: `a` is now older than `c`, so `a` is evicted.
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[3], area);
+        })
+        .expect("insert d");
+    assert_eq!(state.cached_len(), 2);
+    assert!(!state.contains_cached_path(&paths[0]));
+    assert!(state.contains_cached_path(&paths[2]));
+    assert!(state.contains_cached_path(&paths[3]));
+
+    state.clear_cache();
+    assert_eq!(state.cached_len(), 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

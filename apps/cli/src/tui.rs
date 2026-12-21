@@ -89,6 +89,9 @@ pub struct TuiShell {
     /// Rewind ids of the stored conversation. Rows of `messages` reach them
     /// through `persisted_rows`, which leaves the session notices out.
     message_ids: MessageIds,
+    /// Monotonic counter bumped on conversation/notice/restore mutations so cached
+    /// rewind and fork picker targets never serve stale entries across same-length changes.
+    conversation_revision: u64,
     assistant_aux_by_message: HashMap<usize, AssistantAuxData>,
     persisted_standalone_pending_aux: Option<PendingAssistantAux>,
     persisted_standalone_pending_aux_anchor: Option<usize>,
@@ -162,6 +165,7 @@ impl TuiShell {
             input: InputState::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
+            conversation_revision: 0,
             assistant_aux_by_message: HashMap::new(),
             persisted_standalone_pending_aux: None,
             persisted_standalone_pending_aux_anchor: None,
@@ -268,6 +272,7 @@ impl TuiShell {
             input: InputState::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
+            conversation_revision: 0,
             assistant_aux_by_message: HashMap::new(),
             persisted_standalone_pending_aux: None,
             persisted_standalone_pending_aux_anchor: None,
@@ -562,33 +567,39 @@ impl TuiShell {
         let idx = self.messages.len();
         self.tool_index.on_push(idx, &message);
         self.messages.push(message);
+        self.bump_conversation_revision();
     }
 
     pub(super) fn pop_message(&mut self) -> Option<ThreadMessage> {
         let popped = self.messages.pop()?;
         let popped_idx = self.messages.len();
         self.tool_index.on_pop(popped_idx, &popped);
+        self.bump_conversation_revision();
         Some(popped)
     }
 
     pub(super) fn remove_message(&mut self, idx: usize) -> ThreadMessage {
         let removed = self.messages.remove(idx);
         self.tool_index.on_remove(idx, &removed);
+        self.bump_conversation_revision();
         removed
     }
 
     pub(super) fn clear_messages(&mut self) {
         self.messages.clear();
         self.tool_index.clear();
+        self.bump_conversation_revision();
     }
 
     pub(super) fn replace_messages(&mut self, messages: Vec<ThreadMessage>) {
         self.messages = messages;
         self.tool_index.rebuild(&self.messages);
+        self.bump_conversation_revision();
     }
 
     pub(super) fn upsert_tool_message(&mut self, message: ThreadMessage, insert: bool) {
         self.tool_index.upsert(&mut self.messages, message, insert);
+        self.bump_conversation_revision();
     }
 
     fn reset_mcp_status_sync_from_runtime(&mut self) {
@@ -668,12 +679,17 @@ impl TuiShell {
         self.apply_runtime_events();
     }
 
+    pub(super) fn bump_conversation_revision(&mut self) {
+        self.conversation_revision = self.conversation_revision.wrapping_add(1);
+    }
+
     pub fn push_agent_message(&mut self, content: impl Into<String>) {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: content.into(),
             tool_block: None,
         });
+        self.bump_conversation_revision();
     }
 
     pub(crate) fn start_new_session_for_slash(&mut self) {
@@ -720,6 +736,7 @@ impl TuiShell {
         self.reset_primary_picker_overlay();
         self.clear_messages();
         self.message_ids = MessageIds::default();
+        self.bump_conversation_revision();
         self.assistant_aux_by_message.clear();
         self.clear_input_history();
         self.session_notices.clear();
@@ -787,6 +804,7 @@ impl TuiShell {
         self.overlay = ActiveOverlay::Rewind {
             index: initial_index,
             aux_details_before_picker: Some(saved_show_aux_details),
+            cached_targets: None,
         };
     }
 
@@ -802,6 +820,7 @@ impl TuiShell {
         }
         self.set_active_overlay(ActiveOverlay::Fork {
             index: initial_index,
+            cached_targets: None,
         });
     }
 
@@ -1147,6 +1166,7 @@ impl TuiShell {
         // Kept for as long as the notice can be on screen: forgetting one
         // would turn its row into a stored message and renumber the rows after it.
         self.session_notices.push(notice);
+        self.bump_conversation_revision();
     }
 
     /// Defer timeline replacement until idle to preserve in-flight message indices and
@@ -1310,6 +1330,7 @@ impl TuiShell {
         self.session_notices.drain(..outdated);
         let notices = self.session_notices.clone();
         self.messages.extend(notices);
+        self.bump_conversation_revision();
         self.assistant_aux_by_message = assistant_aux_by_message;
         self.persisted_standalone_pending_aux = None;
         self.persisted_standalone_pending_aux_anchor = None;
@@ -1361,6 +1382,7 @@ impl TuiShell {
             content: trimmed.to_string(),
             tool_block: None,
         });
+        self.bump_conversation_revision();
         self.input.push_history_entry(trimmed.to_string());
         self.submit_runtime_user_turn(trimmed.to_string(), None)
     }

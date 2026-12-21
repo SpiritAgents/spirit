@@ -10,12 +10,8 @@ use std::{
 use std::sync::Arc;
 
 use crate::{
-    adapters::{DaemonConfigStore, DefaultAppPaths},
-    cli_bootstrap::GlobalCliOptions,
-    daemon::DaemonRuntime,
-    host_runtime::RuntimeEvent,
-    ports::{AppPaths, ConfigStore},
-    view::MessageRole,
+    adapters::DefaultAppPaths, cli_bootstrap::GlobalCliOptions, daemon::DaemonRuntime,
+    host_runtime::RuntimeEvent, ports::AppPaths, view::MessageRole,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -148,7 +144,7 @@ impl HeadlessSignalGuard {
 pub fn run_headless_prompt(
     prompt: &str,
     options: &GlobalCliOptions,
-    _config: crate::model_registry::AppConfig,
+    config: crate::model_registry::AppConfig,
 ) -> Result<()> {
     let trimmed = prompt.trim();
     if trimmed.is_empty() {
@@ -158,7 +154,6 @@ pub fn run_headless_prompt(
     let signal_guard = HeadlessSignalGuard::install()?;
     let app_paths = DefaultAppPaths::new();
     let workspace_root = app_paths.workspace_root();
-    let config = DaemonConfigStore.load()?;
     let mut runtime = DaemonRuntime::new(config, workspace_root)?;
     let result = run_headless_session(&mut runtime, trimmed, options, signal_guard.flag());
     // Also drops the session when the run failed before it submitted a turn.

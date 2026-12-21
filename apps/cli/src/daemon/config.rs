@@ -2,7 +2,10 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -10,7 +13,7 @@ use crate::model_registry::{AppConfig, ModelRef};
 
 use super::{
     client::{DaemonClient, RpcFailure, validate_product_build},
-    resolve::{ensure_daemon, is_loopback_host, resolve_server_data_dir},
+    resolve::{connect_daemon, resolve_server_data_dir},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +28,34 @@ struct PooledConfigClient {
 }
 
 static CONFIG_RPC_POOL: OnceLock<Mutex<Option<PooledConfigClient>>> = OnceLock::new();
+static NEXT_CONFIG_CLIENT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn primary_runtime_client_id() -> String {
+    format!("cli-{}", std::process::id())
+}
+
+pub(super) fn next_config_client_id() -> String {
+    let seq = NEXT_CONFIG_CLIENT_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("cli-config-{}-{seq}", std::process::id())
+}
+
+pub(super) fn initialize_client_id(
+    client: &mut DaemonClient,
+    workspace_root: &Path,
+    client_id: &str,
+) -> Result<()> {
+    client
+        .call(
+            "server.initialize",
+            json!({
+                "clientKind": "cli",
+                "clientId": client_id,
+                "workspaceRoot": workspace_root.to_string_lossy(),
+            }),
+        )
+        .map(|_| ())
+        .map_err(Into::into)
+}
 
 fn config_rpc_pool() -> &'static Mutex<Option<PooledConfigClient>> {
     CONFIG_RPC_POOL.get_or_init(|| Mutex::new(None))
@@ -58,12 +89,13 @@ pub(crate) fn is_idempotent_config_rpc(method: &str) -> bool {
         )
 }
 
-fn connect_config_client(workspace_root: &Path) -> Result<DaemonClient> {
-    let (instance, token) = ensure_daemon(workspace_root)?;
-    if !is_loopback_host(&instance.host) {
-        return Err(anyhow!("daemon host must be loopback: {}", instance.host));
-    }
-    let mut client = DaemonClient::connect(&instance.host, instance.port, &token)?;
+/// Connects directly to the daemon (skipping redundant pre-connect TCP probes)
+/// and completes the `server.connected` + `server.health` + `server.initialize` handshake.
+pub(super) fn connect_initialized_client_with_id(
+    workspace_root: &Path,
+    client_id: &str,
+) -> Result<DaemonClient> {
+    let (instance, mut client) = connect_daemon(workspace_root)?;
     let hello = client
         .next_notification(Duration::from_secs(5))?
         .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
@@ -73,19 +105,77 @@ fn connect_config_client(workspace_root: &Path) -> Result<DaemonClient> {
             "daemon handshake failed: first frame was not server.connected"
         ));
     }
-    validate_product_build(&client.call("server.health", json!({}))?)
+    let health = client
+        .call("server.health", json!({}))
         .inspect_err(|_| client.close())?;
-    client
-        .call(
-            "server.initialize",
-            json!({
-                "clientKind": "cli",
-                "clientId": format!("cli-config-{}", std::process::id()),
-                "workspaceRoot": workspace_root.to_string_lossy(),
-            }),
-        )
-        .inspect_err(|_| client.close())?;
+    validate_product_build(&health).inspect_err(|_| client.close())?;
+    let health_instance_id = health
+        .get("instanceId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if health_instance_id != instance.instance_id {
+        client.close();
+        return Err(anyhow!(
+            "daemon health instanceId does not match registry: expected {}, got {}",
+            instance.instance_id,
+            health_instance_id
+        ));
+    }
+    initialize_client_id(&mut client, workspace_root, client_id).inspect_err(|_| client.close())?;
     Ok(client)
+}
+
+pub(super) fn connect_initialized_client(workspace_root: &Path) -> Result<DaemonClient> {
+    connect_initialized_client_with_id(workspace_root, &primary_runtime_client_id())
+}
+
+/// Transfers ownership of an already-bootstrapped healthy config-RPC client for
+/// `workspace_root` to `DaemonRuntime`, avoiding a duplicate WebSocket connection
+/// and leaked background I/O threads on TUI/headless startup.
+pub(super) fn take_pooled_config_client(workspace_root: &Path) -> Option<DaemonClient> {
+    let key = current_pool_key(workspace_root);
+    let mut guard = config_rpc_pool()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let matches = guard.as_ref().is_some_and(|existing| existing.key == key);
+    if !matches {
+        return None;
+    }
+    let mut pooled = guard.take()?;
+    if pooled.client.is_healthy() {
+        Some(pooled.client)
+    } else {
+        pooled.client.close();
+        None
+    }
+}
+
+/// Returns a healthy host-only client (no attached session) to the config-RPC pool
+/// when the slot is empty so subsequent bootstrap RPCs reuse the same socket.
+pub(super) fn return_pooled_config_client(workspace_root: &Path, mut client: DaemonClient) {
+    if !client.is_healthy() {
+        client.close();
+        return;
+    }
+    let key = current_pool_key(workspace_root);
+    let mut guard = config_rpc_pool()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.is_none() {
+        *guard = Some(PooledConfigClient { key, client });
+    } else {
+        client.close();
+    }
+}
+
+/// Drops any cached config-RPC client after a daemon transport disconnect.
+pub(super) fn discard_pooled_config_client() {
+    let mut guard = config_rpc_pool()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(mut stale) = guard.take() {
+        stale.client.close();
+    }
 }
 
 /// Calls a management RPC without creating a session, reusing a persistent
@@ -99,7 +189,7 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     if let Some(existing) = guard.as_ref()
-        && (existing.key != key || existing.client.is_closed())
+        && (existing.key != key || !existing.client.is_healthy())
         && let Some(mut stale) = guard.take()
     {
         stale.client.close();
@@ -125,7 +215,7 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
         }
     }
 
-    let mut client = connect_config_client(workspace_root)?;
+    let mut client = connect_initialized_client_with_id(workspace_root, &next_config_client_id())?;
     let result = client.call(method, params);
     match result {
         Ok(value) => {
@@ -319,5 +409,56 @@ mod tests {
                 "expected mutating RPC {method} not to be retried blindly"
             );
         }
+    }
+
+    #[test]
+    fn pooled_config_client_hands_off_healthy_socket_and_rejects_closed() {
+        use super::{
+            discard_pooled_config_client, return_pooled_config_client, take_pooled_config_client,
+        };
+        use crate::daemon::{
+            client::DaemonClient,
+            ws::test_support::{accept_ws_handshake, read_client_frame},
+        };
+        use std::{net::TcpListener, path::PathBuf, thread};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let workspace = PathBuf::from(format!("/spirit-pool-test-{}", std::process::id()));
+        discard_pooled_config_client();
+        let client = DaemonClient::connect("127.0.0.1", port, "tok").unwrap();
+        return_pooled_config_client(&workspace, client);
+
+        // Wrong workspace must not steal the pooled client.
+        assert!(take_pooled_config_client(std::path::Path::new("/other-workspace")).is_none());
+
+        // Matching workspace takes ownership of the healthy client (pool becomes empty).
+        let mut taken = take_pooled_config_client(&workspace).expect("healthy pooled client");
+        assert!(take_pooled_config_client(&workspace).is_none());
+
+        // Closed clients must never be returned to the pool.
+        taken.close();
+        return_pooled_config_client(&workspace, taken);
+        assert!(take_pooled_config_client(&workspace).is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn config_client_ids_are_distinct_from_primary_runtime_client_id() {
+        use super::{next_config_client_id, primary_runtime_client_id};
+
+        let primary = primary_runtime_client_id();
+        let c1 = next_config_client_id();
+        let c2 = next_config_client_id();
+        assert_ne!(c1, primary);
+        assert_ne!(c2, primary);
+        assert_ne!(c1, c2);
+        assert!(c1.starts_with("cli-config-"));
     }
 }

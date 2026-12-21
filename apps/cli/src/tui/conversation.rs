@@ -463,7 +463,7 @@ mod tests {
                 selected_suggestion: 0,
                 rewind_picker: Some(RewindPickerView {
                     selected_message_id,
-                    selectable_message_ids: vec![1, 3, 5, 7],
+                    selectable_message_ids: Cow::Borrowed(&[1, 3, 5, 7]),
                 }),
                 fork_picker: None,
                 model_picker_active: false,

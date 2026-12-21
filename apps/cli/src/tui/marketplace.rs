@@ -1,4 +1,8 @@
 use super::*;
+use std::{
+    borrow::Cow,
+    cell::{Ref, RefCell},
+};
 
 /// Reserved id of the UI-level "All" pseudo source: a merged, display-only
 /// catalog over every added source, resolved by the daemon's catalog RPC.
@@ -35,12 +39,62 @@ fn visible_marketplace_sources(
         .collect()
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct MarketplaceFilterCache {
+    catalog_rev: u64,
+    catalog_ptr: usize,
+    catalog_len: usize,
+    haystacks: Vec<String>,
+    haystacks_valid: bool,
+    cached_query_raw: String,
+    filtered_indices: Vec<usize>,
+    filtered_valid: bool,
+    #[cfg(test)]
+    haystack_builds: usize,
+    #[cfg(test)]
+    filter_rebuilds: usize,
+}
+
+fn build_catalog_haystack(item: &CliMarketplaceCatalogEntry) -> String {
+    let mut haystack = String::with_capacity(
+        item.display_name.len() + item.description.len() + item.name.len() + item.id.len() + 32,
+    );
+    haystack.push_str(&item.display_name);
+    haystack.push(' ');
+    haystack.push_str(&item.description);
+    haystack.push(' ');
+    haystack.push_str(&item.name);
+    haystack.push(' ');
+    haystack.push_str(&item.id);
+    if let Some(author) = item.author.as_ref()
+        && !author.name.is_empty()
+    {
+        haystack.push(' ');
+        haystack.push_str(&author.name);
+    }
+    if let Some(category) = item.category.as_deref()
+        && !category.is_empty()
+    {
+        haystack.push(' ');
+        haystack.push_str(category);
+    }
+    if let Some(keywords) = item.keywords.as_deref() {
+        for keyword in keywords {
+            haystack.push(' ');
+            haystack.push_str(keyword);
+        }
+    }
+    haystack.to_lowercase()
+}
+
 /// Source switches keep focus on the list. Entries pin exact extension versions.
 #[derive(Debug, Default)]
 pub(crate) struct MarketplaceState {
     pub(crate) sources: Vec<CliMarketplaceSource>,
     pub(crate) active_source_index: usize,
     pub(crate) catalog: Vec<CliMarketplaceCatalogEntry>,
+    pub(crate) catalog_rev: u64,
+    pub(crate) filter_cache: RefCell<MarketplaceFilterCache>,
     pub(crate) open: bool,
     pub(crate) step_stack: Vec<MarketplaceFlowStep>,
     pub(crate) catalog_filter: String,
@@ -54,6 +108,68 @@ pub(crate) struct MarketplaceState {
 }
 
 impl MarketplaceState {
+    pub(crate) fn set_catalog(&mut self, items: Vec<CliMarketplaceCatalogEntry>) {
+        self.catalog = items;
+        self.catalog_rev = self.catalog_rev.wrapping_add(1);
+        let mut cache = self.filter_cache.borrow_mut();
+        cache.haystacks_valid = false;
+        cache.filtered_valid = false;
+    }
+
+    pub(crate) fn invalidate_filter_cache(&self) {
+        self.filter_cache.borrow_mut().filtered_valid = false;
+    }
+
+    pub(crate) fn filtered_indices(&self) -> Ref<'_, [usize]> {
+        {
+            let mut cache = self.filter_cache.borrow_mut();
+            let ptr = self.catalog.as_ptr() as usize;
+            let len = self.catalog.len();
+            let catalog_changed = !cache.haystacks_valid
+                || cache.catalog_rev != self.catalog_rev
+                || cache.catalog_ptr != ptr
+                || cache.catalog_len != len;
+            if catalog_changed {
+                cache.haystacks = self.catalog.iter().map(build_catalog_haystack).collect();
+                cache.catalog_rev = self.catalog_rev;
+                cache.catalog_ptr = ptr;
+                cache.catalog_len = len;
+                cache.haystacks_valid = true;
+                cache.filtered_valid = false;
+                #[cfg(test)]
+                {
+                    cache.haystack_builds += 1;
+                }
+            }
+
+            let raw_query = self.catalog_filter.trim();
+            if !cache.filtered_valid || cache.cached_query_raw != raw_query {
+                cache.cached_query_raw.clear();
+                cache.cached_query_raw.push_str(raw_query);
+                cache.filtered_indices.clear();
+                if raw_query.is_empty() {
+                    cache.filtered_indices.extend(0..self.catalog.len());
+                } else {
+                    let query = raw_query.to_lowercase();
+                    let cache = &mut *cache;
+                    for (index, haystack) in cache.haystacks.iter().enumerate() {
+                        if haystack.contains(&query) {
+                            cache.filtered_indices.push(index);
+                        }
+                    }
+                }
+                cache.filtered_valid = true;
+                #[cfg(test)]
+                {
+                    cache.filter_rebuilds += 1;
+                }
+            }
+        }
+        Ref::map(self.filter_cache.borrow(), |cache| {
+            cache.filtered_indices.as_slice()
+        })
+    }
+
     pub(crate) fn close(&mut self) {
         self.open = false;
         self.step_stack.clear();
@@ -87,7 +203,7 @@ impl TuiShell {
         }
         self.marketplace.sources = visible;
         if self.marketplace.sources.is_empty() {
-            self.marketplace.catalog = Vec::new();
+            self.marketplace.set_catalog(Vec::new());
         } else {
             if self.marketplace.active_source_index >= self.marketplace.sources.len() {
                 self.marketplace.active_source_index = 0;
@@ -101,9 +217,10 @@ impl TuiShell {
                 if let Some(warning) = merged.warning.as_deref() {
                     self.push_marketplace_warning(warning);
                 }
-                self.marketplace.catalog = merged.items;
+                self.marketplace.set_catalog(merged.items);
             } else {
-                self.marketplace.catalog = self.load_active_source_catalog()?;
+                let items = self.load_active_source_catalog()?;
+                self.marketplace.set_catalog(items);
             }
         }
         logging::log_event(&format!(
@@ -166,11 +283,11 @@ impl TuiShell {
         self.marketplace.current_extension_id = None;
         match self.load_active_source_catalog() {
             Ok(items) => {
-                self.marketplace.catalog = items;
+                self.marketplace.set_catalog(items);
                 self.marketplace.error = None;
             }
             Err(err) => {
-                self.marketplace.catalog = Vec::new();
+                self.marketplace.set_catalog(Vec::new());
                 self.marketplace.error = Some(err.to_string());
             }
         }
@@ -179,7 +296,8 @@ impl TuiShell {
 
     pub fn marketplace_selected_catalog_item(&self) -> Option<&CliMarketplaceCatalogEntry> {
         let index = self
-            .marketplace_filtered_catalog_indices()
+            .marketplace
+            .filtered_indices()
             .get(self.marketplace.catalog_selected_index)
             .copied()?;
         self.marketplace.catalog.get(index)
@@ -222,6 +340,7 @@ impl TuiShell {
 
     pub fn marketplace_clear_filter(&mut self) {
         self.marketplace.catalog_filter.clear();
+        self.marketplace.invalidate_filter_cache();
         self.marketplace_sync_current_step_selection();
     }
 
@@ -230,6 +349,7 @@ impl TuiShell {
             return;
         }
         self.marketplace.catalog_filter.push(ch);
+        self.marketplace.invalidate_filter_cache();
         self.marketplace_sync_current_step_selection();
     }
 
@@ -246,12 +366,14 @@ impl TuiShell {
             changed = true;
         }
         if changed {
+            self.marketplace.invalidate_filter_cache();
             self.marketplace_sync_current_step_selection();
         }
     }
 
     pub fn marketplace_backspace_filter(&mut self) {
         crate::bidi::pop_last_grapheme(&mut self.marketplace.catalog_filter);
+        self.marketplace.invalidate_filter_cache();
         self.marketplace_sync_current_step_selection();
     }
 
@@ -276,9 +398,7 @@ impl TuiShell {
 
     fn marketplace_current_items_len(&self) -> usize {
         match self.marketplace_current_step() {
-            Some(MarketplaceFlowStep::CatalogPicker) => {
-                self.marketplace_filtered_catalog_indices().len()
-            }
+            Some(MarketplaceFlowStep::CatalogPicker) => self.marketplace.filtered_indices().len(),
             Some(MarketplaceFlowStep::DetailActions) => {
                 self.marketplace_detail_action_items().len()
             }
@@ -301,7 +421,7 @@ impl TuiShell {
     fn marketplace_sync_current_step_selection(&mut self) {
         match self.marketplace_current_step() {
             Some(MarketplaceFlowStep::CatalogPicker) => {
-                let len = self.marketplace_filtered_catalog_indices().len();
+                let len = self.marketplace.filtered_indices().len();
                 if len == 0 {
                     self.marketplace.catalog_selected_index = 0;
                 } else if self.marketplace.catalog_selected_index >= len {
@@ -321,7 +441,15 @@ impl TuiShell {
     }
 
     fn marketplace_detail_action_items(&self) -> Vec<String> {
-        let Some(item) = self.marketplace_selected_catalog_item_or_current() else {
+        Self::marketplace_detail_action_items_for_item(
+            self.marketplace_selected_catalog_item_or_current(),
+        )
+    }
+
+    fn marketplace_detail_action_items_for_item(
+        item: Option<&CliMarketplaceCatalogEntry>,
+    ) -> Vec<String> {
+        let Some(item) = item else {
             return Vec::new();
         };
         if !item.installed {
@@ -331,35 +459,6 @@ impl TuiShell {
             return vec![t!("tui.marketplace.update_action").into_owned()];
         }
         Vec::new()
-    }
-
-    fn marketplace_filtered_catalog_indices(&self) -> Vec<usize> {
-        let query = self.marketplace.catalog_filter.trim().to_lowercase();
-        self.marketplace
-            .catalog
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| {
-                if query.is_empty() {
-                    return Some(index);
-                }
-
-                let haystack = format!(
-                    "{} {} {} {} {} {} {}",
-                    item.display_name,
-                    item.description,
-                    item.name,
-                    item.id,
-                    item.author
-                        .as_ref()
-                        .map(|author| author.name.as_str())
-                        .unwrap_or(""),
-                    item.category.as_deref().unwrap_or(""),
-                    item.keywords.as_deref().unwrap_or(&[]).join(" "),
-                );
-                haystack.to_lowercase().contains(&query).then_some(index)
-            })
-            .collect()
     }
 
     fn marketplace_selected_catalog_item_or_current(&self) -> Option<&CliMarketplaceCatalogEntry> {
@@ -483,28 +582,23 @@ impl TuiShell {
         }
     }
 
-    pub(super) fn build_marketplace_view_model(&self) -> Option<MarketplaceViewModel> {
+    pub(super) fn build_marketplace_view_model(&self) -> Option<MarketplaceViewModel<'_>> {
         if !self.marketplace.open {
             return None;
         }
 
-        let filtered_indices = self.marketplace_filtered_catalog_indices();
-        let catalog_items = filtered_indices
-            .iter()
-            .filter_map(|index| self.marketplace.catalog.get(*index))
-            .collect::<Vec<_>>();
+        let filtered_indices = self.marketplace.filtered_indices();
+        let selected_item =
+            self.marketplace_selected_catalog_item_or_current_with_indices(&filtered_indices);
+        let detail = selected_item.map(Self::marketplace_detail_view);
 
-        let detail = self
-            .marketplace_selected_catalog_item_or_current()
-            .map(Self::marketplace_detail_view);
-
-        let slash = self.build_marketplace_slash_view(&catalog_items, detail.is_some());
+        let slash = self.build_marketplace_slash_view(&filtered_indices, selected_item);
 
         Some(MarketplaceViewModel {
             step: self
                 .marketplace_current_step()
                 .unwrap_or(MarketplaceFlowStep::CatalogPicker),
-            error: self.marketplace.error.clone(),
+            error: self.marketplace.error.as_deref().map(Cow::Borrowed),
             sources: self
                 .marketplace
                 .sources
@@ -519,44 +613,73 @@ impl TuiShell {
         })
     }
 
-    fn marketplace_detail_view(item: &CliMarketplaceCatalogEntry) -> MarketplaceDetailView {
+    fn marketplace_selected_catalog_item_or_current_with_indices(
+        &self,
+        filtered_indices: &[usize],
+    ) -> Option<&CliMarketplaceCatalogEntry> {
+        if let Some(current_id) = self.marketplace.current_extension_id.as_deref()
+            && let Some(item) = self
+                .marketplace
+                .catalog
+                .iter()
+                .find(|item| item.id == current_id)
+        {
+            return Some(item);
+        }
+        let index = filtered_indices
+            .get(self.marketplace.catalog_selected_index)
+            .copied()?;
+        self.marketplace.catalog.get(index)
+    }
+
+    fn marketplace_detail_view(item: &CliMarketplaceCatalogEntry) -> MarketplaceDetailView<'_> {
         MarketplaceDetailView {
-            display_name: item.display_name.clone(),
-            description: item.description.clone(),
-            author: item.author.as_ref().map(|author| author.name.clone()),
-            email: item.author.as_ref().and_then(|author| author.email.clone()),
-            version: item.version.clone(),
-            installed_version: item.installed_version.clone(),
-            supported_hosts: item.supported_hosts.clone(),
-            requested_capabilities: item.requested_capabilities.clone().unwrap_or_default(),
+            display_name: Cow::Borrowed(item.display_name.as_str()),
+            description: Cow::Borrowed(item.description.as_str()),
+            author: item
+                .author
+                .as_ref()
+                .map(|author| Cow::Borrowed(author.name.as_str())),
+            email: item
+                .author
+                .as_ref()
+                .and_then(|author| author.email.as_deref())
+                .map(Cow::Borrowed),
+            version: Cow::Borrowed(item.version.as_str()),
+            installed_version: item.installed_version.as_deref().map(Cow::Borrowed),
+            supported_hosts: Cow::Borrowed(item.supported_hosts.as_slice()),
+            requested_capabilities: Cow::Borrowed(
+                item.requested_capabilities.as_deref().unwrap_or(&[]),
+            ),
         }
     }
 
-    fn build_marketplace_slash_view(
-        &self,
-        catalog_items: &[&CliMarketplaceCatalogEntry],
-        has_detail: bool,
-    ) -> SlashFlowView {
+    fn build_marketplace_slash_view<'a>(
+        &'a self,
+        filtered_indices: &[usize],
+        selected_item: Option<&'a CliMarketplaceCatalogEntry>,
+    ) -> SlashFlowView<'a> {
         match self
             .marketplace_current_step()
             .unwrap_or(MarketplaceFlowStep::CatalogPicker)
         {
             MarketplaceFlowStep::CatalogPicker => SlashFlowView {
                 search: Some(crate::view::SlashFlowSearchView {
-                    value: self.marketplace.catalog_filter.clone(),
-                    placeholder: t!("tui.marketplace.search_placeholder").into_owned(),
+                    value: Cow::Borrowed(self.marketplace.catalog_filter.as_str()),
+                    placeholder: t!("tui.marketplace.search_placeholder"),
                 }),
-                empty_text: t!("tui.marketplace.no_matching_extensions").into_owned(),
+                empty_text: t!("tui.marketplace.no_matching_extensions"),
                 selected_index: self
                     .marketplace
                     .catalog_selected_index
-                    .min(catalog_items.len().saturating_sub(1)),
-                items: catalog_items
+                    .min(filtered_indices.len().saturating_sub(1)),
+                items: filtered_indices
                     .iter()
+                    .filter_map(|index| self.marketplace.catalog.get(*index))
                     .map(|item| SlashFlowItemView {
-                        label: item.display_name.clone(),
-                        summary: item.description.clone(),
-                        details: Vec::new(),
+                        label: Cow::Borrowed(item.display_name.as_str()),
+                        summary: Cow::Borrowed(item.description.as_str()),
+                        details: Cow::Borrowed(&[]),
                         disabled: false,
                         muted: false,
                     })
@@ -565,16 +688,15 @@ impl TuiShell {
             },
             MarketplaceFlowStep::DetailActions => SlashFlowView {
                 search: None,
-                empty_text: t!("tui.marketplace.no_matching_actions").into_owned(),
+                empty_text: t!("tui.marketplace.no_matching_actions"),
                 selected_index: self.marketplace.detail_action_selected_index,
-                items: self
-                    .marketplace_detail_action_items()
+                items: Self::marketplace_detail_action_items_for_item(selected_item)
                     .into_iter()
                     .map(|item| SlashFlowItemView {
-                        label: item,
-                        summary: String::new(),
-                        details: Vec::new(),
-                        disabled: !has_detail,
+                        label: Cow::Owned(item),
+                        summary: Cow::Borrowed(""),
+                        details: Cow::Borrowed(&[]),
+                        disabled: selected_item.is_none(),
                         muted: false,
                     })
                     .collect(),
@@ -591,6 +713,7 @@ impl TuiShell {
         self.marketplace.step_stack = vec![MarketplaceFlowStep::CatalogPicker];
         self.marketplace.active_source_index = 0;
         self.marketplace.catalog_filter = query.unwrap_or("").trim().to_string();
+        self.marketplace.invalidate_filter_cache();
         self.marketplace.catalog_selected_index = 0;
         self.marketplace.detail_action_selected_index = 0;
         self.marketplace.current_extension_id = None;
@@ -618,17 +741,17 @@ impl TuiShell {
 }
 
 /// Tab label: internal sources are localized; user registries show their displayName.
-fn marketplace_source_tab_label(source: &CliMarketplaceSource) -> String {
+fn marketplace_source_tab_label(source: &CliMarketplaceSource) -> Cow<'_, str> {
     if source.id == ALL_MARKETPLACE_SOURCE_ID {
-        return t!("tui.marketplace.source_all").into_owned();
+        return t!("tui.marketplace.source_all");
     }
     if source.id == "built-in" {
-        return t!("tui.marketplace.source_built_in").into_owned();
+        return t!("tui.marketplace.source_built_in");
     }
     if source.id == "personal" {
-        return t!("tui.marketplace.source_personal").into_owned();
+        return t!("tui.marketplace.source_personal");
     }
-    source.display_name.clone()
+    Cow::Borrowed(source.display_name.as_str())
 }
 
 #[cfg(test)]
@@ -1042,5 +1165,66 @@ mod tests {
         drop(shell);
         let calls = server.join().unwrap();
         assert_eq!(calls.len(), 2);
+    }
+
+    #[test]
+    fn marketplace_filter_cache_reuses_haystacks_and_filtered_indices() {
+        let mut state = MarketplaceState::default();
+        state.set_catalog(vec![
+            sample_catalog_entry("built-in", "alpha", false, false),
+            sample_catalog_entry("built-in", "beta", true, true),
+            sample_catalog_entry("custom", "gamma", true, false),
+        ]);
+
+        assert_eq!(&*state.filtered_indices(), &[0, 1, 2]);
+        assert_eq!(state.filter_cache.borrow().haystack_builds, 1);
+        assert_eq!(state.filter_cache.borrow().filter_rebuilds, 1);
+
+        // Repeated reads with unchanged query hit the filtered index cache.
+        assert_eq!(&*state.filtered_indices(), &[0, 1, 2]);
+        assert_eq!(state.filter_cache.borrow().haystack_builds, 1);
+        assert_eq!(state.filter_cache.borrow().filter_rebuilds, 1);
+
+        // Updating filter rebuilds filtered indices but reuses precomputed haystacks.
+        state.catalog_filter = "BETA".to_string();
+        state.invalidate_filter_cache();
+        assert_eq!(&*state.filtered_indices(), &[1]);
+        assert_eq!(state.filter_cache.borrow().haystack_builds, 1);
+        assert_eq!(state.filter_cache.borrow().filter_rebuilds, 2);
+
+        // Replacing catalog rebuilds haystacks and filtered indices.
+        state.set_catalog(vec![sample_catalog_entry(
+            "custom", "beta-two", false, false,
+        )]);
+        assert_eq!(&*state.filtered_indices(), &[0]);
+        assert_eq!(state.filter_cache.borrow().haystack_builds, 2);
+        assert_eq!(state.filter_cache.borrow().filter_rebuilds, 3);
+    }
+
+    #[test]
+    fn build_marketplace_view_model_detail_actions_without_current_id_does_not_double_borrow() {
+        let (mut shell, server) = spawn_marketplace_shell(|_, _| json!({}));
+        shell.marketplace.open = true;
+        shell.marketplace.step_stack = vec![
+            MarketplaceFlowStep::CatalogPicker,
+            MarketplaceFlowStep::DetailActions,
+        ];
+        shell.marketplace.set_catalog(vec![sample_catalog_entry(
+            "built-in", "alpha", false, false,
+        )]);
+        shell.marketplace.current_extension_id = None;
+        let vm = shell
+            .build_marketplace_view_model()
+            .expect("marketplace view");
+        assert_eq!(vm.slash.items.len(), 1);
+
+        shell.marketplace.current_extension_id = Some("built-in/removed".to_string());
+        let vm2 = shell
+            .build_marketplace_view_model()
+            .expect("marketplace view with stale id");
+        assert_eq!(vm2.slash.items.len(), 1);
+
+        drop(shell);
+        let _ = server.join().unwrap();
     }
 }

@@ -4,12 +4,58 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_FRAME_PAYLOAD: usize = 64 * 1024 * 1024;
 const MAX_HANDSHAKE_BYTES: usize = 16 * 1024;
 const WS_READ_BUFFER_CAPACITY: usize = 16 * 1024;
+const MAX_RETAINED_FRAME_SCRATCH: usize = 1024 * 1024;
+
+/// Buffered OS-entropy masking key generator for RFC 6455 §5.3 client frames.
+/// Refills 16 random bytes from `Uuid::new_v4()` every 4 frames (4 bytes per frame).
+struct WsMaskRng {
+    buf: [u8; 16],
+    offset: usize,
+}
+
+impl WsMaskRng {
+    fn from_os_entropy() -> Self {
+        Self {
+            buf: [0u8; 16],
+            offset: 16,
+        }
+    }
+
+    #[inline]
+    fn next_mask(&mut self) -> [u8; 4] {
+        if self.offset >= self.buf.len() {
+            self.buf = *uuid::Uuid::new_v4().as_bytes();
+            self.offset = 0;
+        }
+        let mask = [
+            self.buf[self.offset],
+            self.buf[self.offset + 1],
+            self.buf[self.offset + 2],
+            self.buf[self.offset + 3],
+        ];
+        self.offset += 4;
+        mask
+    }
+}
+
+#[inline]
+fn xor_mask_in_place(data: &mut [u8], mask: [u8; 4]) {
+    let mask_word = u32::from_ne_bytes(mask);
+    let (chunks, rem) = data.as_chunks_mut::<4>();
+    for chunk in chunks {
+        *chunk = (u32::from_ne_bytes(*chunk) ^ mask_word).to_ne_bytes();
+    }
+    for (i, byte) in rem.iter_mut().enumerate() {
+        *byte ^= mask[i];
+    }
+}
 
 /// SHA-1 is used only for the RFC 6455 `Sec-WebSocket-Accept` handshake.
 fn sha1_digest(data: &[u8]) -> [u8; 20] {
@@ -110,45 +156,91 @@ fn read_http_handshake_buffered<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
     Ok(raw)
 }
 
-fn write_masked_frame(stream: &mut TcpStream, opcode: u8, payload: &[u8], fin: bool) -> Result<()> {
-    let mask: [u8; 4] = uuid::Uuid::new_v4().as_bytes()[..4]
-        .try_into()
-        .map_err(|_| anyhow!("mask slice"))?;
-    let mut frame = Vec::with_capacity(payload.len() + 14);
-    frame.push(if fin { 0x80 } else { 0x00 } | opcode);
+fn write_masked_frame_with_scratch(
+    stream: &mut TcpStream,
+    scratch: &mut Vec<u8>,
+    mask: [u8; 4],
+    opcode: u8,
+    payload: &[u8],
+    fin: bool,
+) -> Result<()> {
+    scratch.clear();
+    let needed = payload.len() + 14;
+    scratch.reserve(needed);
+    scratch.push(if fin { 0x80 } else { 0x00 } | opcode);
     let len = payload.len();
     if len < 126 {
-        frame.push(0x80 | len as u8);
+        scratch.push(0x80 | len as u8);
     } else if len <= 0xffff {
-        frame.push(0x80 | 126);
-        frame.extend_from_slice(&(len as u16).to_be_bytes());
+        scratch.push(0x80 | 126);
+        scratch.extend_from_slice(&(len as u16).to_be_bytes());
     } else {
-        frame.push(0x80 | 127);
-        frame.extend_from_slice(&(len as u64).to_be_bytes());
+        scratch.push(0x80 | 127);
+        scratch.extend_from_slice(&(len as u64).to_be_bytes());
     }
-    frame.extend_from_slice(&mask);
-    frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
-    stream.write_all(&frame)?;
+    scratch.extend_from_slice(&mask);
+    let payload_start = scratch.len();
+    scratch.extend_from_slice(payload);
+    xor_mask_in_place(&mut scratch[payload_start..], mask);
+    let write_res = stream.write_all(scratch);
+    if scratch.capacity() > MAX_RETAINED_FRAME_SCRATCH {
+        scratch.clear();
+        scratch.shrink_to(MAX_RETAINED_FRAME_SCRATCH);
+    }
+    write_res?;
     Ok(())
 }
 
 pub(crate) struct WsWriter {
     stream: TcpStream,
+    mask_rng: WsMaskRng,
+    scratch: Vec<u8>,
 }
 
 impl WsWriter {
+    fn new(stream: TcpStream) -> Self {
+        Self {
+            stream,
+            mask_rng: WsMaskRng::from_os_entropy(),
+            scratch: Vec::with_capacity(4096),
+        }
+    }
+
     pub(crate) fn send_text(&mut self, text: &str) -> Result<()> {
-        write_masked_frame(&mut self.stream, OPCODE_TEXT, text.as_bytes(), true)
+        let mask = self.mask_rng.next_mask();
+        write_masked_frame_with_scratch(
+            &mut self.stream,
+            &mut self.scratch,
+            mask,
+            OPCODE_TEXT,
+            text.as_bytes(),
+            true,
+        )
     }
 
     pub(crate) fn send_pong(&mut self, payload: &[u8]) -> Result<()> {
-        write_masked_frame(&mut self.stream, OPCODE_PONG, payload, true)
+        let mask = self.mask_rng.next_mask();
+        write_masked_frame_with_scratch(
+            &mut self.stream,
+            &mut self.scratch,
+            mask,
+            OPCODE_PONG,
+            payload,
+            true,
+        )
     }
 
     pub(crate) fn send_close(&mut self) -> Result<()> {
-        let mut payload = Vec::with_capacity(2);
-        payload.extend_from_slice(&1000u16.to_be_bytes());
-        write_masked_frame(&mut self.stream, OPCODE_CLOSE, &payload, true)
+        let mask = self.mask_rng.next_mask();
+        let payload = 1000u16.to_be_bytes();
+        write_masked_frame_with_scratch(
+            &mut self.stream,
+            &mut self.scratch,
+            mask,
+            OPCODE_CLOSE,
+            &payload,
+            true,
+        )
     }
 }
 
@@ -188,9 +280,7 @@ impl WsReader {
         let mut payload = vec![0u8; length as usize];
         reader.read_exact(&mut payload)?;
         if let Some(mask) = mask {
-            for (i, byte) in payload.iter_mut().enumerate() {
-                *byte ^= mask[i % 4];
-            }
+            xor_mask_in_place(&mut payload, mask);
         }
         Ok(WsFrame {
             fin,
@@ -268,20 +358,71 @@ impl WsStream {
             .get_ref()
             .try_clone()
             .context("clone ws socket")?;
-        Ok((WsWriter { stream }, self.reader))
+        Ok((WsWriter::new(stream), self.reader))
     }
 
     /// Performs the HTTP upgrade handshake using buffered reads. `auth_token`, when
     /// set, is sent as `Authorization: Bearer` instead of a query parameter.
+    #[cfg(test)]
     pub(crate) fn connect(
         host: &str,
         port: u16,
         path: &str,
         auth_token: Option<&str>,
     ) -> Result<Self> {
-        let mut stream =
-            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?;
+        Self::connect_inner(host, port, path, auth_token, None)
+    }
+
+    /// Connects with an explicit TCP connect timeout and bounded HTTP upgrade handshake timeout,
+    /// clearing socket timeouts once upgraded so the live session never experiences spurious timeouts.
+    pub(crate) fn connect_with_timeout(
+        host: &str,
+        port: u16,
+        path: &str,
+        auth_token: Option<&str>,
+        connect_timeout: Duration,
+    ) -> Result<Self> {
+        Self::connect_inner(host, port, path, auth_token, Some(connect_timeout))
+    }
+
+    fn connect_inner(
+        host: &str,
+        port: u16,
+        path: &str,
+        auth_token: Option<&str>,
+        connect_timeout: Option<Duration>,
+    ) -> Result<Self> {
+        let mut stream = if let Some(timeout) = connect_timeout {
+            let mut last_err = None;
+            let mut connected = None;
+            for addr in (host, port)
+                .to_socket_addrs()
+                .with_context(|| format!("resolve {host}:{port}"))?
+            {
+                match TcpStream::connect_timeout(&addr, timeout) {
+                    Ok(s) => {
+                        connected = Some(s);
+                        break;
+                    }
+                    Err(err) => last_err = Some(err),
+                }
+            }
+            connected
+                .ok_or_else(|| {
+                    last_err
+                        .map(anyhow::Error::from)
+                        .unwrap_or_else(|| anyhow!("no addresses resolved for {host}:{port}"))
+                })
+                .with_context(|| format!("connect {host}:{port}"))?
+        } else {
+            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?
+        };
         stream.set_nodelay(true).ok();
+        if let Some(timeout) = connect_timeout {
+            let handshake_timeout = timeout.max(Duration::from_secs(2));
+            stream.set_read_timeout(Some(handshake_timeout)).ok();
+            stream.set_write_timeout(Some(handshake_timeout)).ok();
+        }
 
         let sec_key = BASE64.encode(uuid::Uuid::new_v4().as_bytes());
         let auth_header = auth_token
@@ -318,6 +459,11 @@ impl WsStream {
         if accept.as_deref() != Some(expected_accept.as_str()) {
             bail!("ws handshake accept-key mismatch");
         }
+        if connect_timeout.is_some() {
+            let sock = buffered.get_mut();
+            sock.set_read_timeout(None).ok();
+            sock.set_write_timeout(None).ok();
+        }
         Ok(Self {
             reader: WsReader {
                 reader: buffered,
@@ -329,8 +475,12 @@ impl WsStream {
 
     #[cfg(test)]
     pub(crate) fn send_text(&mut self, text: &str) -> Result<()> {
-        write_masked_frame(
+        let mut scratch = Vec::new();
+        let mask = WsMaskRng::from_os_entropy().next_mask();
+        write_masked_frame_with_scratch(
             self.reader.reader.get_mut(),
+            &mut scratch,
+            mask,
             OPCODE_TEXT,
             text.as_bytes(),
             true,
@@ -546,5 +696,35 @@ mod tests {
             client.read_event().unwrap(),
             WsReadEvent::Text("hello".to_string())
         );
+    }
+
+    #[test]
+    fn ws_mask_rng_and_chunked_xor_round_trip_unaligned_lengths() {
+        let mut rng = WsMaskRng::from_os_entropy();
+        let mut masks = std::collections::HashSet::new();
+        for _ in 0..64 {
+            masks.insert(rng.next_mask());
+        }
+        assert!(
+            masks.len() >= 60,
+            "expected unpredictable masking keys across multiple buffered OS-entropy refills"
+        );
+
+        for len in [0usize, 1, 2, 3, 4, 5, 7, 15, 16, 17, 127, 1025] {
+            let mask = rng.next_mask();
+            let original: Vec<u8> = (0..len)
+                .map(|i| (i.wrapping_mul(31) & 0xff) as u8)
+                .collect();
+            let mut buf = original.clone();
+            xor_mask_in_place(&mut buf, mask);
+            let reference: Vec<u8> = original
+                .iter()
+                .enumerate()
+                .map(|(i, b)| b ^ mask[i % 4])
+                .collect();
+            assert_eq!(buf, reference, "mismatch at len={len}");
+            xor_mask_in_place(&mut buf, mask);
+            assert_eq!(buf, original, "round-trip mismatch at len={len}");
+        }
     }
 }

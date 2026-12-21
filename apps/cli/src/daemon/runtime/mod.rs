@@ -30,8 +30,7 @@ use crate::{
     thread_timeline::TimelinePushState,
 };
 
-use super::client::{DaemonClient, RpcFailure, validate_product_build};
-use super::resolve::{ensure_daemon, is_loopback_host};
+use super::client::{DaemonClient, RpcFailure};
 
 const NOTIFICATION_DRAIN_TIMEOUT: Duration = Duration::from_millis(5);
 const INITIAL_RECONNECT_BACKOFF: Duration = Duration::from_millis(250);
@@ -63,6 +62,8 @@ pub(crate) struct DaemonRuntime {
     pub(crate) sync: RuntimeSyncState,
     /// Messages the daemon holds a rewind checkpoint for.
     rewindable_message_ids: HashSet<usize>,
+    /// Monotonic counter bumped whenever `rewindable_message_ids` changes.
+    rewind_checkpoint_revision: u64,
     daemon_failed: bool,
     last_daemon_error: Option<String>,
     last_reconnect_attempt: Option<Instant>,
@@ -116,54 +117,46 @@ impl DaemonRuntime {
         Self::connect(AppConfig::default(), workspace_root)
     }
 
-    fn connect_daemon_client(workspace_root: &Path) -> Result<DaemonClient> {
-        let (instance, token) = ensure_daemon(workspace_root)?;
-        if !is_loopback_host(&instance.host) {
-            return Err(anyhow!("daemon host must be loopback: {}", instance.host));
-        }
-        let mut client = DaemonClient::connect(&instance.host, instance.port, &token)?;
-
-        let hello = client
-            .next_notification(Duration::from_secs(5))?
-            .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
-        if hello.get("method").and_then(Value::as_str) != Some("server.connected") {
-            client.close();
-            return Err(anyhow!(
-                "daemon handshake failed: first frame was not server.connected"
-            ));
-        }
-
-        let health = client.call("server.health", json!({}))?;
-        validate_product_build(&health).inspect_err(|_| client.close())?;
-        let health_instance_id = health
-            .get("instanceId")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if health_instance_id != instance.instance_id {
-            client.close();
-            return Err(anyhow!(
-                "daemon health instanceId does not match registry: expected {}, got {}",
-                instance.instance_id,
-                health_instance_id
-            ));
-        }
-
-        client
-            .call(
-                "server.initialize",
-                json!({
-                    "clientKind": "cli",
-                    "clientId": format!("cli-{}", std::process::id()),
-                    "workspaceRoot": workspace_root.to_string_lossy(),
-                }),
+    /// Returns a healthy host-only client to the shared config-RPC pool so
+    /// subsequent startup/bootstrap RPCs reuse the same WebSocket. Demotes its
+    /// `clientId` back to an auxiliary config-RPC ID so closing the pooled socket
+    /// later never cancels a live runtime's remote-control ownership (`cli-{pid}`).
+    pub(crate) fn return_host_only_client_to_pool(mut self) {
+        if self.session_id.is_none() && !self.daemon_failed {
+            let config_id = super::config::next_config_client_id();
+            if super::config::initialize_client_id(
+                &mut self.client,
+                &self.workspace_root,
+                &config_id,
             )
-            .inspect_err(|_| client.close())?;
+            .is_ok()
+            {
+                super::config::return_pooled_config_client(&self.workspace_root, self.client);
+            } else {
+                self.client.close();
+            }
+        }
+    }
 
-        Ok(client)
+    fn connect_daemon_client(workspace_root: &Path) -> Result<DaemonClient> {
+        super::config::connect_initialized_client(workspace_root)
     }
 
     fn connect(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
-        let client = Self::connect_daemon_client(&workspace_root)?;
+        let client =
+            if let Some(mut pooled) = super::config::take_pooled_config_client(&workspace_root) {
+                let primary_id = super::config::primary_runtime_client_id();
+                if super::config::initialize_client_id(&mut pooled, &workspace_root, &primary_id)
+                    .is_ok()
+                {
+                    pooled
+                } else {
+                    pooled.close();
+                    Self::connect_daemon_client(&workspace_root)?
+                }
+            } else {
+                Self::connect_daemon_client(&workspace_root)?
+            };
 
         let session_workspace_binding = workspace_binding_for_root(&workspace_root);
         Ok(Self {
@@ -176,6 +169,7 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
+            rewind_checkpoint_revision: 0,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,
@@ -364,6 +358,7 @@ impl DaemonRuntime {
     }
 
     fn spawn_background_reconnect(&mut self) {
+        super::config::discard_pooled_config_client();
         let (tx, rx) = mpsc::channel();
         let workspace_root = self.workspace_root.clone();
         match thread::Builder::new()
@@ -477,6 +472,7 @@ impl DaemonRuntime {
             return Err(RpcFailure::Transport(anyhow!("daemon reconnect cooling down")).into());
         }
         self.last_reconnect_attempt = Some(now);
+        super::config::discard_pooled_config_client();
         match Self::connect_daemon_client(&self.workspace_root) {
             Ok(client) => self.finish_reconnect_with_client(client),
             Err(err) => {
@@ -515,10 +511,13 @@ impl DaemonRuntime {
         if self.session_id.as_deref() == Some(session_id.as_str()) {
             return Ok(created);
         }
-        let attached =
+        let mut attached =
             self.call_raw_checked("session.attach", json!({ "sessionId": session_id }))?;
         let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
-            attached.get("snapshot").cloned().unwrap_or(Value::Null),
+            attached
+                .as_object_mut()
+                .and_then(|o| o.remove("snapshot"))
+                .unwrap_or(Value::Null),
         )?;
         if let Some(previous) = self.session_id.clone() {
             self.deny_all_pending_workspace_trust_requests();
@@ -547,6 +546,7 @@ impl DaemonRuntime {
             })
             .unwrap_or_else(|| workspace_binding_for_root(&self.session_workspace_root));
         self.rewindable_message_ids.clear();
+        self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         self.recovered_presentation_sequence = 0;
         self.exported_presentation_sequence = 0;
         self.presentation_sequence = 0;
@@ -620,6 +620,7 @@ impl DaemonRuntime {
             "approvalLevel": self.sync.session.approval_level(),
         }))?;
         self.rewindable_message_ids = rewindable_message_ids.iter().copied().collect();
+        self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         let other_clients = created
             .get("attachmentCount")
             .and_then(Value::as_u64)
@@ -709,6 +710,7 @@ impl DaemonRuntime {
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
             rewindable_message_ids: HashSet::new(),
+            rewind_checkpoint_revision: 0,
             daemon_failed: false,
             last_daemon_error: None,
             last_reconnect_attempt: None,

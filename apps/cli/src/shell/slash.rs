@@ -58,8 +58,48 @@ pub(crate) fn current_query(input: &str) -> Option<&str> {
     Some(trimmed)
 }
 
+/// Zero-allocation case-insensitive prefix match (ASCII fast path with Unicode lowercase fallback).
 fn starts_with_case_insensitive(value: &str, prefix: &str) -> bool {
-    value.to_lowercase().starts_with(&prefix.to_lowercase())
+    if value.is_ascii() && prefix.is_ascii() {
+        return value.len() >= prefix.len()
+            && value.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes());
+    }
+    let mut value_chars = value.chars().flat_map(char::to_lowercase);
+    for prefix_ch in prefix.chars().flat_map(char::to_lowercase) {
+        if value_chars.next() != Some(prefix_ch) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Zero-allocation case-insensitive equality (ASCII fast path with Unicode lowercase fallback).
+fn eq_case_insensitive(left: &str, right: &str) -> bool {
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(right);
+    }
+    left.chars()
+        .flat_map(char::to_lowercase)
+        .eq(right.chars().flat_map(char::to_lowercase))
+}
+
+/// Checks whether `"/{name}"` starts with `query` case-insensitively without allocating `"/{name}"`.
+fn slash_prefixed_starts_with_case_insensitive(name: &str, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let Some(rest) = query.strip_prefix('/') else {
+        return false;
+    };
+    starts_with_case_insensitive(name, rest)
+}
+
+/// Checks whether `"/{name}"` equals `target` case-insensitively without allocating `"/{name}"`.
+fn slash_prefixed_eq_case_insensitive(name: &str, target: &str) -> bool {
+    let Some(rest) = target.strip_prefix('/') else {
+        return false;
+    };
+    eq_case_insensitive(name, rest)
 }
 
 fn matches_contextual_command(query: &str, command: &str) -> bool {
@@ -204,13 +244,12 @@ fn skill_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSugges
     shell
         .enabled_skill_entries()
         .filter_map(|entry| {
-            let alias = skill_slash_alias(&entry.source.name);
-            if !starts_with_case_insensitive(&alias, query)
-                || is_reserved_skill_alias(shell, &alias)
+            if !slash_prefixed_starts_with_case_insensitive(&entry.source.name, query)
+                || is_reserved_skill_name(shell, &entry.source.name)
             {
                 return None;
             }
-
+            let alias = skill_slash_alias(&entry.source.name);
             Some(InputSuggestion {
                 label: alias.clone(),
                 replacement: format!("{} ", alias),
@@ -222,9 +261,12 @@ fn skill_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSugges
 }
 
 fn prompt_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggestion> {
-    let mut commands = shell.prompt_slash_commands().to_vec();
-    commands.retain(|command| starts_with_case_insensitive(&command.alias, query));
-    commands.into_iter().map(prompt_suggestion).collect()
+    shell
+        .prompt_slash_commands()
+        .iter()
+        .filter(|command| starts_with_case_insensitive(&command.alias, query))
+        .map(prompt_suggestion)
+        .collect()
 }
 
 pub(crate) fn strip_command_prefix<'a>(message: &'a str, command: &str) -> &'a str {
@@ -247,19 +289,20 @@ pub(crate) fn resolve_prompt_slash_command(
     shell: &TuiShell,
     command: &str,
 ) -> Option<PromptSlashCommand> {
-    let normalized = command.trim().to_lowercase();
+    let trimmed = command.trim();
     shell
         .prompt_slash_commands()
         .iter()
-        .find(|candidate| candidate.alias.to_lowercase() == normalized)
+        .find(|candidate| eq_case_insensitive(&candidate.alias, trimmed))
         .cloned()
 }
 
 pub(crate) fn resolve_skill_slash_command(shell: &TuiShell, command: &str) -> Option<String> {
-    let normalized = command.trim().to_lowercase();
+    let trimmed = command.trim();
     shell.enabled_skill_entries().find_map(|entry| {
-        let alias = skill_slash_alias(&entry.source.name);
-        if alias.to_lowercase() == normalized && !is_reserved_skill_alias(shell, &alias) {
+        if slash_prefixed_eq_case_insensitive(&entry.source.name, trimmed)
+            && !is_reserved_skill_name(shell, &entry.source.name)
+        {
             Some(entry.source.name.clone())
         } else {
             None
@@ -275,18 +318,17 @@ pub(crate) fn skill_slash_alias(skill_name: &str) -> String {
     format!("/{}", skill_name)
 }
 
-fn is_reserved_skill_alias(shell: &TuiShell, alias: &str) -> bool {
-    let alias_lower = alias.to_lowercase();
+fn is_reserved_skill_name(shell: &TuiShell, skill_name: &str) -> bool {
     BUILTIN_SLASH_COMMANDS
         .iter()
-        .any(|reserved| reserved.to_lowercase() == alias_lower)
+        .any(|reserved| slash_prefixed_eq_case_insensitive(skill_name, reserved))
         || shell
             .prompt_slash_commands()
             .iter()
-            .any(|command| command.alias.to_lowercase() == alias_lower)
+            .any(|command| slash_prefixed_eq_case_insensitive(skill_name, &command.alias))
 }
 
-fn prompt_suggestion(command: PromptSlashCommand) -> InputSuggestion {
+fn prompt_suggestion(command: &PromptSlashCommand) -> InputSuggestion {
     let PromptSlashCommand {
         alias,
         server,
@@ -302,7 +344,7 @@ fn prompt_suggestion(command: PromptSlashCommand) -> InputSuggestion {
         .arguments
         .iter()
         .filter(|argument| argument.required)
-        .map(|argument| argument.name.clone())
+        .map(|argument| argument.name.as_str())
         .collect::<Vec<_>>();
     let summary = prompt
         .description
@@ -340,7 +382,7 @@ fn prompt_suggestion(command: PromptSlashCommand) -> InputSuggestion {
     }
 
     InputSuggestion {
-        label: alias,
+        label: alias.clone(),
         replacement,
         summary,
         details,
@@ -662,5 +704,21 @@ mod tests {
 
         drop(shell);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn zero_alloc_case_insensitive_matchers_handle_ascii_and_unicode() {
+        assert!(starts_with_case_insensitive("/model", "/MOD"));
+        assert!(!starts_with_case_insensitive("/mod", "/model"));
+        assert!(starts_with_case_insensitive(
+            "/Demo_ÜberPrompt",
+            "/demo_über"
+        ));
+        assert!(!starts_with_case_insensitive("/Demo_ÜberPrompt", "/demo_x"));
+        assert!(eq_case_insensitive("/Demo_ÜberPrompt", "/demo_überprompt"));
+        assert!(slash_prefixed_starts_with_case_insensitive("Audit", "/aud"));
+        assert!(slash_prefixed_starts_with_case_insensitive("Audit", ""));
+        assert!(!slash_prefixed_starts_with_case_insensitive("Audit", "aud"));
+        assert!(slash_prefixed_eq_case_insensitive("Audit", "/AUDIT"));
     }
 }

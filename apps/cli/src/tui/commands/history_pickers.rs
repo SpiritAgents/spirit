@@ -51,11 +51,8 @@ impl TuiShell {
             return;
         }
 
-        let targets = self.rewind_targets();
-        let Some(message_id) = targets
-            .get(target_ordinal - 1)
-            .map(|(_, message_id, _)| *message_id)
-        else {
+        let targets = self.rewind_target_message_ids();
+        let Some(&message_id) = targets.get(target_ordinal - 1) else {
             self.push_agent_message(
                 t!("tui.session.rewind.not_found", ordinal = target_ordinal).into_owned(),
             );
@@ -96,7 +93,7 @@ impl TuiShell {
         self.overlay.is_rewind()
     }
 
-    pub(in crate::tui) fn rewind_targets(&self) -> Vec<(usize, usize, String)> {
+    pub(in crate::tui) fn rewind_target_message_ids(&self) -> Vec<usize> {
         let rewindable = crate::tui::rewindable_user_rows(
             &self.messages,
             &self.persisted_rows(),
@@ -104,20 +101,7 @@ impl TuiShell {
         );
         rewindable
             .into_iter()
-            .enumerate()
-            .map(|(ordinal, (view_index, _))| {
-                let content = &self.messages[view_index].content;
-                (
-                    ordinal + 1,
-                    // The picker addresses rows of the view by position.
-                    view_index + 1,
-                    if content.trim().is_empty() {
-                        t!("ui.rewind.empty_message").into_owned()
-                    } else {
-                        truncate_rewind_preview(content)
-                    },
-                )
-            })
+            .map(|(view_index, _)| view_index + 1)
             .collect()
     }
 
@@ -155,32 +139,70 @@ impl TuiShell {
         self.overlay.is_fork()
     }
 
-    pub(in crate::tui) fn fork_targets(&self) -> Vec<(usize, usize, String)> {
-        let mut targets = Vec::new();
-        for (index, message) in self.messages.iter().enumerate() {
-            let message_id = index + 1;
-            if message.role != MessageRole::Agent {
-                continue;
-            }
-            if self.pending_assistant_msg_index == Some(index) {
-                continue;
-            }
-            let preview = if !message.content.trim().is_empty() {
-                truncate_rewind_preview(&message.content)
-            } else if let Some(tool) = message.tool_block.as_ref() {
-                truncate_rewind_preview(&tool.headline)
-            } else {
-                t!("ui.fork.empty_message").into_owned()
-            };
-            targets.push((targets.len() + 1, message_id, preview));
-        }
-        targets
+    pub(in crate::tui) fn fork_target_message_ids(&self) -> Vec<usize> {
+        self.messages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| {
+                if message.role != MessageRole::Agent
+                    || self.pending_assistant_msg_index == Some(index)
+                {
+                    return None;
+                }
+                Some(index + 1)
+            })
+            .collect()
     }
 
-    fn history_picker_targets(&self, kind: HistoryPickerKind) -> Vec<(usize, usize, String)> {
+    pub(in crate::tui) fn rewind_cache_key(&self) -> overlay::RewindCacheKey {
+        overlay::RewindCacheKey {
+            conversation_revision: self.conversation_revision,
+            rewind_checkpoint_revision: self.runtime.rewind_checkpoint_revision(),
+            messages_len: self.messages.len(),
+            session_notices_len: self.session_notices.len(),
+            last_message_role: self.messages.last().map(|message| message.role),
+        }
+    }
+
+    pub(in crate::tui) fn fork_cache_key(&self) -> overlay::ForkCacheKey {
+        overlay::ForkCacheKey {
+            conversation_revision: self.conversation_revision,
+            messages_len: self.messages.len(),
+            pending_assistant_msg_index: self.pending_assistant_msg_index,
+            last_message_role: self.messages.last().map(|message| message.role),
+        }
+    }
+
+    fn history_picker_target_message_ids(&self, kind: HistoryPickerKind) -> Vec<usize> {
         match kind {
-            HistoryPickerKind::Rewind => self.rewind_targets(),
-            HistoryPickerKind::Fork => self.fork_targets(),
+            HistoryPickerKind::Rewind => self.rewind_target_message_ids(),
+            HistoryPickerKind::Fork => self.fork_target_message_ids(),
+        }
+    }
+
+    fn ensure_cached_history_picker_targets(&mut self, kind: HistoryPickerKind) {
+        let has_valid_cache = match kind {
+            HistoryPickerKind::Rewind => self
+                .overlay
+                .cached_rewind_targets(self.rewind_cache_key())
+                .is_some(),
+            HistoryPickerKind::Fork => self
+                .overlay
+                .cached_fork_targets(self.fork_cache_key())
+                .is_some(),
+        };
+        if !has_valid_cache {
+            let ids = self.history_picker_target_message_ids(kind);
+            match kind {
+                HistoryPickerKind::Rewind => {
+                    let key = self.rewind_cache_key();
+                    self.overlay.attach_rewind_targets(ids, key);
+                }
+                HistoryPickerKind::Fork => {
+                    let key = self.fork_cache_key();
+                    self.overlay.attach_fork_targets(ids, key);
+                }
+            }
         }
     }
 
@@ -189,17 +211,25 @@ impl TuiShell {
             self.push_agent_message(t!("tui.busy.pending_reply").into_owned());
             return;
         }
-        let targets = self.history_picker_targets(kind);
-        if targets.is_empty() {
+        let target_ids = self.history_picker_target_message_ids(kind);
+        if target_ids.is_empty() {
             self.push_agent_message(kind.empty_message());
             return;
         }
         self.reset_primary_picker_overlay();
         self.clear_conversation_selection();
-        let initial_index = targets.len().saturating_sub(1);
+        let initial_index = target_ids.len().saturating_sub(1);
         match kind {
-            HistoryPickerKind::Rewind => self.enter_rewind_picker_mode(initial_index),
-            HistoryPickerKind::Fork => self.enter_fork_picker_mode(initial_index),
+            HistoryPickerKind::Rewind => {
+                self.enter_rewind_picker_mode(initial_index);
+                let key = self.rewind_cache_key();
+                self.overlay.attach_rewind_targets(target_ids, key);
+            }
+            HistoryPickerKind::Fork => {
+                self.enter_fork_picker_mode(initial_index);
+                let key = self.fork_cache_key();
+                self.overlay.attach_fork_targets(target_ids, key);
+            }
         }
         self.scroll_history_to_bottom();
     }
@@ -213,16 +243,40 @@ impl TuiShell {
     }
 
     fn step_history_picker(&mut self, kind: HistoryPickerKind, forward: bool) {
-        let targets = self.history_picker_targets(kind);
+        self.ensure_cached_history_picker_targets(kind);
+        let total = match kind {
+            HistoryPickerKind::Rewind => self
+                .overlay
+                .cached_rewind_targets(self.rewind_cache_key())
+                .map_or(0, <[usize]>::len),
+            HistoryPickerKind::Fork => self
+                .overlay
+                .cached_fork_targets(self.fork_cache_key())
+                .map_or(0, <[usize]>::len),
+        };
         let step = match kind {
-            HistoryPickerKind::Rewind => self.overlay.step_rewind(targets.len(), forward),
-            HistoryPickerKind::Fork => self.overlay.step_fork(targets.len(), forward),
+            HistoryPickerKind::Rewind => self.overlay.step_rewind(total, forward),
+            HistoryPickerKind::Fork => self.overlay.step_fork(total, forward),
         };
         let Some((prev, next)) = step else {
             return;
         };
-        let current_message_id = targets[prev].1;
-        let next_message_id = targets[next].1;
+        let (current_message_id, next_message_id) = match kind {
+            HistoryPickerKind::Rewind => {
+                let targets = self
+                    .overlay
+                    .cached_rewind_targets(self.rewind_cache_key())
+                    .expect("cached rewind targets");
+                (targets[prev], targets[next])
+            }
+            HistoryPickerKind::Fork => {
+                let targets = self
+                    .overlay
+                    .cached_fork_targets(self.fork_cache_key())
+                    .expect("cached fork targets");
+                (targets[prev], targets[next])
+            }
+        };
         self.conversation
             .anchor_rewind_message_to_current_row(current_message_id, next_message_id);
     }
@@ -236,11 +290,10 @@ impl TuiShell {
             self.cancel_history_picker(kind);
             return;
         };
-        let Some(message_id) = self
-            .history_picker_targets(kind)
-            .get(selected_index)
-            .map(|(_, message_id, _)| *message_id)
-        else {
+        // Recompute fresh targets once on Enter so confirmation never acts on a
+        // stale rewindability set (zero per-frame overhead).
+        let targets = self.history_picker_target_message_ids(kind);
+        let Some(&message_id) = targets.get(selected_index) else {
             self.cancel_history_picker(kind);
             return;
         };
@@ -265,16 +318,4 @@ impl TuiShell {
             self.pop_message();
         }
     }
-}
-
-pub(super) fn truncate_rewind_preview(input: &str) -> String {
-    let single_line = input.lines().next().unwrap_or("").trim();
-    let chars = single_line.chars().collect::<Vec<_>>();
-    if chars.len() <= 48 {
-        return single_line.to_string();
-    }
-
-    let mut out = chars.into_iter().take(48).collect::<String>();
-    out.push('…');
-    out
 }

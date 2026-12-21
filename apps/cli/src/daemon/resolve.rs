@@ -4,13 +4,13 @@ use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 use std::{
     fs,
-    net::TcpStream,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
+use crate::daemon::client::DaemonClient;
 use crate::daemon::entry::{resolve_node_path, resolve_server_entry};
 use crate::mcp::spirit_data_dir;
 
@@ -119,27 +119,29 @@ fn read_instances(data_dir: &Path) -> Vec<DaemonInstance> {
     instances
 }
 
-/// A registry record counts as live when its TCP port accepts a connection —
-/// stronger than pid liveness (a reused pid would not speak WS anyway).
-fn probe(instance: &DaemonInstance) -> bool {
-    TcpStream::connect_timeout(
-        &std::net::SocketAddr::new(
-            instance
-                .host
-                .parse()
-                .unwrap_or(std::net::IpAddr::from([127, 0, 0, 1])),
-            instance.port,
-        ),
-        CONNECT_PROBE_TIMEOUT,
-    )
-    .is_ok()
+/// Connects directly to a candidate daemon instance over WebSocket without a
+/// separate pre-connect TCP probe+close round-trip. Stale PID-reused entries fail
+/// fast via `CONNECT_PROBE_TIMEOUT` and bounded HTTP upgrade timeouts.
+fn try_connect_instance(instance: &DaemonInstance, token: &str) -> Option<DaemonClient> {
+    if !is_loopback_host(&instance.host) {
+        return None;
+    }
+    DaemonClient::connect_with_timeout(&instance.host, instance.port, token, CONNECT_PROBE_TIMEOUT)
+        .ok()
 }
 
-pub(crate) fn find_live_instance(data_dir: &Path) -> Option<DaemonInstance> {
-    read_instances(data_dir)
-        .into_iter()
-        .filter(|instance| is_loopback_host(&instance.host))
-        .find(probe)
+fn connect_live_instance(data_dir: &Path) -> Option<(DaemonInstance, DaemonClient)> {
+    let instances = read_instances(data_dir);
+    if instances.is_empty() {
+        return None;
+    }
+    let token = read_server_token(data_dir).ok()?;
+    for instance in instances {
+        if let Some(client) = try_connect_instance(&instance, &token) {
+            return Some((instance, client));
+        }
+    }
+    None
 }
 
 pub(crate) fn read_server_token(data_dir: &Path) -> Result<String> {
@@ -199,12 +201,12 @@ pub(crate) fn format_log_tail_suffix(path: &Path) -> String {
     }
 }
 
-/// Attaches to a running daemon or spawns one (`node entry.js serve`,
-/// detached, stderr → `{dataDir}/server/daemon.log`).
-pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, String)> {
+/// Attaches directly to a running daemon over WebSocket or spawns one
+/// (`node entry.js serve`, detached, stderr → `{dataDir}/server/daemon.log`).
+pub(crate) fn connect_daemon(workspace_root: &Path) -> Result<(DaemonInstance, DaemonClient)> {
     let data_dir = resolve_server_data_dir();
-    if let Some(instance) = find_live_instance(&data_dir) {
-        return Ok((instance, read_server_token(&data_dir)?));
+    if let Some(connected) = connect_live_instance(&data_dir) {
+        return Ok(connected);
     }
 
     let entry = resolve_server_entry(workspace_root)?;
@@ -243,14 +245,25 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
     // Hold `child` only during the startup wait so `try_wait()` can detect immediate
     // crashes and reap the exited process; on success, dropping `child` leaves the
     // detached daemon running after the CLI exits.
-    let instance = wait_for_daemon_startup(&mut child, &log_path, SPAWN_TIMEOUT, || {
-        read_instances(&data_dir)
-            .into_iter()
-            .find(|instance| instance.pid == child_pid)
-            .filter(probe)
-            .or_else(|| find_live_instance(&data_dir))
-    })?;
-    Ok((instance, read_server_token(&data_dir)?))
+    wait_for_daemon_startup(&mut child, &log_path, SPAWN_TIMEOUT, || {
+        let token = read_server_token(&data_dir).ok()?;
+        let instances = read_instances(&data_dir);
+        if let Some(pos) = instances.iter().position(|inst| inst.pid == child_pid) {
+            let instance = &instances[pos];
+            if let Some(client) = try_connect_instance(instance, &token) {
+                return Some((instance.clone(), client));
+            }
+        }
+        for instance in instances {
+            if instance.pid == child_pid {
+                continue;
+            }
+            if let Some(client) = try_connect_instance(&instance, &token) {
+                return Some((instance, client));
+            }
+        }
+        None
+    })
 }
 
 fn wait_for_daemon_startup<T, F>(

@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::io::IsTerminal;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use image::ImageReader;
 use ratatui::{
@@ -8,7 +10,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, cap_parser::QueryStdioOptions};
 use ratatui_image::{Resize, StatefulImage, protocol::StatefulProtocol};
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
@@ -85,34 +87,64 @@ pub struct ConversationPanelRenderFeedback {
     pub history_offset_from_bottom: usize,
 }
 
+const DEFAULT_IMAGE_CACHE_MAX_ENTRIES: usize = 16;
+const TERMINAL_IMAGE_QUERY_TIMEOUT: Duration = Duration::from_millis(120);
+
+static CACHED_TERMINAL_PICKER: OnceLock<Picker> = OnceLock::new();
+
 enum CachedRenderedImage {
     Ready(Box<StatefulProtocol>),
     Failed,
 }
 
+struct CachedImageEntry {
+    state: CachedRenderedImage,
+    last_used: u64,
+}
+
 pub struct ImageRenderState {
     picker: Picker,
-    cache: HashMap<String, CachedRenderedImage>,
+    cache: HashMap<String, CachedImageEntry>,
+    access_clock: u64,
+    max_entries: usize,
 }
 
 impl ImageRenderState {
+    /// Probes terminal image capabilities once per process before the event loop and
+    /// mouse capture start, with a short bounded timeout (120ms vs 2s default) and a
+    /// 0ms fast path when stdin/stdout is not a TTY. Subsequent `/tui` mode toggles
+    /// reuse the cached `Picker` without re-querying stdio.
     pub fn from_terminal_query() -> Self {
-        match Picker::from_query_stdio() {
-            Ok(picker) => {
-                logging::log_event(
-                    "[ui:image] initialized ratatui-image picker from terminal query",
-                );
-                Self {
-                    picker,
-                    cache: HashMap::new(),
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            return Self::halfblocks();
+        }
+        let picker = CACHED_TERMINAL_PICKER
+            .get_or_init(|| {
+                let options = QueryStdioOptions {
+                    timeout: TERMINAL_IMAGE_QUERY_TIMEOUT,
+                    ..QueryStdioOptions::default()
+                };
+                match Picker::from_query_stdio_with_options(options) {
+                    Ok(picker) => {
+                        logging::log_event(
+                            "[ui:image] initialized ratatui-image picker from terminal query",
+                        );
+                        picker
+                    }
+                    Err(err) => {
+                        logging::log_event(&format!(
+                            "[ui:image] terminal query failed, falling back to halfblocks: {err:#}"
+                        ));
+                        Picker::halfblocks()
+                    }
                 }
-            }
-            Err(err) => {
-                logging::log_event(&format!(
-                    "[ui:image] terminal query failed, falling back to halfblocks: {err:#}"
-                ));
-                Self::halfblocks()
-            }
+            })
+            .clone();
+        Self {
+            picker,
+            cache: HashMap::new(),
+            access_clock: 0,
+            max_entries: DEFAULT_IMAGE_CACHE_MAX_ENTRIES,
         }
     }
 
@@ -120,6 +152,47 @@ impl ImageRenderState {
         Self {
             picker: Picker::halfblocks(),
             cache: HashMap::new(),
+            access_clock: 0,
+            max_entries: DEFAULT_IMAGE_CACHE_MAX_ENTRIES,
+        }
+    }
+
+    pub fn clear_cache(&mut self) {
+        self.cache.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_max_entries(mut self, max_entries: usize) -> Self {
+        self.max_entries = max_entries.max(1);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_len(&self) -> usize {
+        self.cache.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains_cached_path(&self, path: &str) -> bool {
+        self.cache.contains_key(path)
+    }
+
+    fn next_access_tick(&mut self) -> u64 {
+        self.access_clock = self.access_clock.wrapping_add(1);
+        self.access_clock
+    }
+
+    fn evict_lru_if_full(&mut self) {
+        while self.cache.len() >= self.max_entries {
+            let Some(lru_key) = self
+                .cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.cache.remove(&lru_key);
         }
     }
 
@@ -128,15 +201,27 @@ impl ImageRenderState {
             return;
         }
 
-        if !self.cache.contains_key(path) {
+        let tick = self.next_access_tick();
+        if let Some(entry) = self.cache.get_mut(path) {
+            entry.last_used = tick;
+        } else {
+            self.evict_lru_if_full();
+            let loaded = load_cached_rendered_image(path, &self.picker);
             self.cache.insert(
                 path.to_string(),
-                load_cached_rendered_image(path, &self.picker),
+                CachedImageEntry {
+                    state: loaded,
+                    last_used: tick,
+                },
             );
         }
 
         let mut encoding_error = None;
-        if let Some(CachedRenderedImage::Ready(protocol)) = self.cache.get_mut(path) {
+        if let Some(CachedImageEntry {
+            state: CachedRenderedImage::Ready(protocol),
+            ..
+        }) = self.cache.get_mut(path)
+        {
             frame.render_stateful_widget(
                 StatefulImage::default().resize(Resize::Fit(None)),
                 area,
@@ -153,8 +238,9 @@ impl ImageRenderState {
                 "[ui:image] rendering failed for {}: {}",
                 path, err
             ));
-            self.cache
-                .insert(path.to_string(), CachedRenderedImage::Failed);
+            if let Some(entry) = self.cache.get_mut(path) {
+                entry.state = CachedRenderedImage::Failed;
+            }
         }
     }
 }
@@ -183,6 +269,7 @@ fn load_cached_rendered_image(path: &str, picker: &Picker) -> CachedRenderedImag
 pub struct UiRuntimeState {
     image_render: ImageRenderState,
     conversation_cache: ConversationRenderCache,
+    input_wrap_cache: InputWrapCache,
 }
 
 impl Default for UiRuntimeState {
@@ -190,6 +277,7 @@ impl Default for UiRuntimeState {
         Self {
             image_render: ImageRenderState::halfblocks(),
             conversation_cache: ConversationRenderCache::default(),
+            input_wrap_cache: InputWrapCache::default(),
         }
     }
 }
@@ -199,6 +287,7 @@ impl UiRuntimeState {
         Self {
             image_render: ImageRenderState::from_terminal_query(),
             conversation_cache: ConversationRenderCache::default(),
+            input_wrap_cache: InputWrapCache::default(),
         }
     }
 
@@ -234,7 +323,12 @@ pub fn draw_ui(
     let content_area = root_chunks[0];
     let input_inner_width = content_area.width.saturating_sub(2) as usize;
     feedback.input_inner_width = Some(input_inner_width);
-    let input_height = input_block_height(app, input_inner_width, content_area.height);
+    let input_height = input_block_height_cached(
+        app,
+        input_inner_width,
+        content_area.height,
+        &mut runtime.input_wrap_cache,
+    );
     let bottom_form_height = app
         .bottom_form
         .as_ref()
@@ -328,14 +422,28 @@ pub fn draw_ui(
         history_offset_from_bottom: offset_bottom,
     });
 
-    draw_input_block(frame, app, chunks[1], flags.show_bottom_form);
+    draw_input_block(
+        frame,
+        app,
+        chunks[1],
+        flags.show_bottom_form,
+        &mut runtime.input_wrap_cache,
+    );
 
     let overlay_area = if flags.has_overlay() {
         Some(chunks[2])
     } else {
         None
     };
-    draw_aux_overlay(frame, app, chunks[1], overlay_area, &flags, &mut feedback);
+    draw_aux_overlay(
+        frame,
+        app,
+        chunks[1],
+        overlay_area,
+        &flags,
+        &mut feedback,
+        &mut runtime.input_wrap_cache,
+    );
 
     if flags.show_footer() {
         let footer = Paragraph::new(build_footer_line(app, chunks[2].width as usize));
@@ -508,14 +616,14 @@ fn measure_inline_chrome(
     viewport_h: u16,
     live_count: u16,
     flags: &SurfaceFlags,
+    wrap_cache: &mut InputWrapCache,
 ) -> InlineChromeLayout {
     let input_inner_width = width.saturating_sub(2) as usize;
     let footer_h: u16 = if flags.show_footer() { 1 } else { 0 };
     let usable_h = viewport_h.saturating_sub(footer_h);
-    let desired_input = input_block_desired_height(app, input_inner_width)
-        .min(MAX_INPUT_BLOCK_HEIGHT)
-        .min(usable_h);
-    let capped_input = input_block_height(app, input_inner_width, viewport_h).min(usable_h);
+    let raw_desired_input = input_block_desired_height_cached(app, input_inner_width, wrap_cache);
+    let desired_input = raw_desired_input.min(MAX_INPUT_BLOCK_HEIGHT).min(usable_h);
+    let capped_input = input_block_height_from_desired(raw_desired_input, viewport_h).min(usable_h);
     let bottom_form_height = app
         .bottom_form
         .as_ref()
@@ -587,10 +695,17 @@ pub(crate) fn inline_needed_viewport_height(
     }
     let flags = SurfaceFlags::from_view_model(app);
     let live_count = inline_uncommitted_live_count(app, term_width, runtime);
-    measure_inline_chrome(app, term_width, term_rows, live_count, &flags)
-        .total()
-        .max(1)
-        .min(term_rows.max(1))
+    measure_inline_chrome(
+        app,
+        term_width,
+        term_rows,
+        live_count,
+        &flags,
+        &mut runtime.input_wrap_cache,
+    )
+    .total()
+    .max(1)
+    .min(term_rows.max(1))
 }
 
 fn draw_inline_ui(
@@ -624,6 +739,7 @@ fn draw_inline_ui(
         area.height,
         live_len.min(u16::MAX as usize) as u16,
         &flags,
+        &mut runtime.input_wrap_cache,
     );
     let InlineChromeLayout {
         input_height,
@@ -707,12 +823,26 @@ fn draw_inline_ui(
         None
     };
 
-    draw_input_block(frame, app, input_area, flags.show_bottom_form);
+    draw_input_block(
+        frame,
+        app,
+        input_area,
+        flags.show_bottom_form,
+        &mut runtime.input_wrap_cache,
+    );
     if let Some(footer_area) = footer_area {
         let footer = Paragraph::new(build_footer_line(app, footer_area.width as usize));
         frame.render_widget(footer, footer_area);
     }
-    draw_aux_overlay(frame, app, input_area, overlay_area, &flags, &mut feedback);
+    draw_aux_overlay(
+        frame,
+        app,
+        input_area,
+        overlay_area,
+        &flags,
+        &mut feedback,
+        &mut runtime.input_wrap_cache,
+    );
 
     let mut content_bottom = input_area.bottom();
     if let Some(footer) = footer_area {
@@ -747,31 +877,50 @@ fn draw_input_block(
     app: &TuiViewModel<'_>,
     area: Rect,
     show_bottom_form: bool,
+    wrap_cache: &mut InputWrapCache,
 ) {
     let inner_width = area.width.saturating_sub(2) as usize;
     let inner_height = area.height.saturating_sub(2);
-    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, inner_width);
+    let (input_cursor_row, input_cursor_col) =
+        input_cursor_position_cached(app, inner_width, wrap_cache);
     let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
-    maybe_log_input_cursor_diagnostics(app, inner_width, input_cursor_row, input_cursor_col);
+    maybe_log_input_cursor_diagnostics(
+        app,
+        inner_width,
+        input_cursor_row,
+        input_cursor_col,
+        wrap_cache,
+    );
     let input_border_style = input_block_border_style(app.shell_mode_active, show_bottom_form);
-    let input = Paragraph::new(build_input_lines(app, inner_width, show_bottom_form))
-        .scroll((scroll_y, 0))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(input_border_style),
-        );
+    let input = Paragraph::new(build_input_lines_cached(
+        app,
+        inner_width,
+        show_bottom_form,
+        wrap_cache,
+    ))
+    .scroll((scroll_y, 0))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(input_border_style),
+    );
     frame.render_widget(input, area);
 }
 
-fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel<'_>, input_area: Rect) {
+fn set_main_input_cursor(
+    frame: &mut ratatui::Frame<'_>,
+    app: &TuiViewModel<'_>,
+    input_area: Rect,
+    wrap_cache: &mut InputWrapCache,
+) {
     let inner_width = input_area.width.saturating_sub(2);
     let inner_height = input_area.height.saturating_sub(2);
     if inner_width == 0 || inner_height == 0 {
         return;
     }
-    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, usize::from(inner_width));
+    let (input_cursor_row, input_cursor_col) =
+        input_cursor_position_cached(app, usize::from(inner_width), wrap_cache);
     let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
     let visible_row = input_cursor_row
         .saturating_sub(scroll_y)
@@ -789,6 +938,7 @@ fn draw_aux_overlay(
     overlay: Option<Rect>,
     flags: &SurfaceFlags,
     feedback: &mut UiRenderFeedback,
+    wrap_cache: &mut InputWrapCache,
 ) {
     let dir = app.direction;
     if flags.show_bottom_form {
@@ -810,7 +960,7 @@ fn draw_aux_overlay(
         return;
     }
     if !flags.show_picker {
-        set_main_input_cursor(frame, app, input_area);
+        set_main_input_cursor(frame, app, input_area, wrap_cache);
     }
 
     let Some(overlay) = overlay else {

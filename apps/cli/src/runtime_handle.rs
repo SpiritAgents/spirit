@@ -401,6 +401,10 @@ impl RuntimeHandle {
         self.backend.can_rewind_message(message_id)
     }
 
+    pub fn rewind_checkpoint_revision(&self) -> u64 {
+        self.backend.rewind_checkpoint_revision()
+    }
+
     pub fn rewind_message(&mut self, message_id: usize) -> Result<RewindRestoreOutcome> {
         self.backend.rewind_message(message_id)
     }

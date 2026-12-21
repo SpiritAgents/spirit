@@ -151,6 +151,9 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
     }
 
     let mut changed = had_events;
+    if had_events {
+        shell.bump_conversation_revision();
+    }
     if providers_changed_sync_config {
         shell.pending_provider_config_sync = true;
     }
