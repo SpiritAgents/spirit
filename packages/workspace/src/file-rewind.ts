@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -62,12 +61,38 @@ function toIntegerMs(value: number | undefined): number | undefined {
   return Math.trunc(value);
 }
 
+export function createMissingHostFileSnapshot(): HostFileSnapshot {
+  return { exists: false, file: false };
+}
+
+export function createHostFileSnapshotFromContent(
+  content: string,
+  metadata?: { mtimeMs?: number; size?: number },
+): HostFileSnapshot {
+  const mtimeMs = toIntegerMs(metadata?.mtimeMs);
+  const size = metadata?.size ?? Buffer.byteLength(content, "utf8");
+  return {
+    exists: true,
+    file: true,
+    content,
+    sha256: sha256Text(content),
+    ...(mtimeMs !== undefined ? { mtimeMs } : {}),
+    size,
+  };
+}
+
 export async function readHostFileSnapshot(resolvedPath: string): Promise<HostFileSnapshot> {
-  if (!existsSync(resolvedPath)) {
-    return { exists: false, file: false };
+  let st;
+  try {
+    st = await lstat(resolvedPath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return createMissingHostFileSnapshot();
+    }
+    throw error;
   }
 
-  const st = await lstat(resolvedPath);
   const mtimeMs = toIntegerMs(st.mtimeMs);
   const mtimeField = mtimeMs !== undefined ? { mtimeMs } : {};
   if (!st.isFile()) {
@@ -80,14 +105,7 @@ export async function readHostFileSnapshot(resolvedPath: string): Promise<HostFi
   }
 
   const content = await readFile(resolvedPath, "utf8");
-  return {
-    exists: true,
-    file: true,
-    content,
-    sha256: sha256Text(content),
-    ...mtimeField,
-    size: st.size,
-  };
+  return createHostFileSnapshotFromContent(content, st);
 }
 
 export async function restoreHostFileChanges(

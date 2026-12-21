@@ -4,7 +4,6 @@ import {
   decodeUtf8,
   encodeUtf8,
   sliceUtf8Head,
-  utf8ByteLength,
 } from "@spiritagent/agent-core";
 import {
   WEB_FETCH_MAX_LINKS,
@@ -68,10 +67,11 @@ export function sanitizeWebFetchMetaValue(value: string): string {
 // Header values carry externally supplied text (page title, redirect target, link URLs, …)
 // with no upstream length bound; cap each so metadata alone can never exhaust the budget.
 function capWebFetchMetaValue(value: string): string {
+  if (Buffer.byteLength(value, "utf8") <= WEB_FETCH_META_VALUE_MAX_BYTES) {
+    return value;
+  }
   const bytes = encodeUtf8(value);
-  return bytes.length <= WEB_FETCH_META_VALUE_MAX_BYTES
-    ? value
-    : decodeUtf8(sliceUtf8Head(bytes, WEB_FETCH_META_VALUE_MAX_BYTES));
+  return decodeUtf8(sliceUtf8Head(bytes, WEB_FETCH_META_VALUE_MAX_BYTES));
 }
 
 function cleanMetaValue(value: string): string {
@@ -82,10 +82,10 @@ export function truncateMarkdownAtHeadingBoundary(
   markdown: string,
   maxBytes: number,
 ): TruncateMarkdownResult {
-  const bytes = encodeUtf8(markdown);
-  if (bytes.length <= maxBytes) {
+  if (Buffer.byteLength(markdown, "utf8") <= maxBytes) {
     return { text: markdown, truncated: false };
   }
+  const bytes = encodeUtf8(markdown);
 
   const slice = decodeUtf8(sliceUtf8Head(bytes, maxBytes));
   const headingPattern = /\n#{1,6} /gu;
@@ -105,7 +105,10 @@ export function truncateMarkdownAtHeadingBoundary(
   }
 
   const paragraphBreak = slice.lastIndexOf("\n\n");
-  if (paragraphBreak > 0 && utf8ByteLength(slice.slice(0, paragraphBreak)) > maxBytes * 0.5) {
+  if (
+    paragraphBreak > 0 &&
+    Buffer.byteLength(slice.slice(0, paragraphBreak), "utf8") > maxBytes * 0.5
+  ) {
     return {
       text: slice.slice(0, paragraphBreak).trimEnd(),
       truncated: true,
@@ -160,8 +163,9 @@ function fitContentWithinBudget(
   fullMarkdown: string,
   maxBytes: number,
 ): TruncateMarkdownResult {
-  const emptyBytes = utf8ByteLength(
+  const emptyBytes = Buffer.byteLength(
     formatWebFetchToolOutput({ meta: skeletonMeta, contentMarkdown: "", links: [] }),
+    "utf8",
   );
   const availableBytes = Math.max(maxBytes - emptyBytes, 0);
   if (availableBytes === 0) {
@@ -169,13 +173,14 @@ function fitContentWithinBudget(
   }
 
   // First try heading-aware truncation with the raw byte budget.
-  let candidate = truncateMarkdownAtHeadingBoundary(fullMarkdown, availableBytes);
-  let serializedBytes = utf8ByteLength(
+  const candidate = truncateMarkdownAtHeadingBoundary(fullMarkdown, availableBytes);
+  const serializedBytes = Buffer.byteLength(
     formatWebFetchToolOutput({
       meta: { ...skeletonMeta, truncated: candidate.truncated },
       contentMarkdown: candidate.text,
       links: [],
     }),
+    "utf8",
   );
   if (serializedBytes <= maxBytes) {
     return candidate;
@@ -190,12 +195,13 @@ function fitContentWithinBudget(
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
     const trial = decodeUtf8(sliceUtf8Head(sourceBytes, mid)).trimEnd();
-    const trialBytes = utf8ByteLength(
+    const trialBytes = Buffer.byteLength(
       formatWebFetchToolOutput({
         meta: { ...skeletonMeta, truncated: true },
         contentMarkdown: trial,
         links: [],
       }),
+      "utf8",
     );
     if (trialBytes <= maxBytes) {
       best = trial;
@@ -216,21 +222,41 @@ function fitLinksWithinBudget(
   if (links.length === 0) {
     return { links: [], truncated: false };
   }
-  const capped = links.slice(0, WEB_FETCH_MAX_LINKS);
-  const kept: WebFetchLinkEntry[] = [];
-  for (const link of capped) {
-    const trial = [...kept, link];
-    const hasOmitted = trial.length < links.length;
-    const trialJson = formatWebFetchToolOutput({
-      meta: { ...contentMeta, linksTruncated: hasOmitted },
+
+  const baseBytesTruncated = Buffer.byteLength(
+    formatWebFetchToolOutput({
+      meta: { ...contentMeta, linksTruncated: true },
       contentMarkdown,
-      links: trial,
-    });
-    if (utf8ByteLength(trialJson) > maxBytes) {
+      links: [],
+    }),
+    "utf8",
+  );
+
+  const capCount = Math.min(links.length, WEB_FETCH_MAX_LINKS);
+  const kept: WebFetchLinkEntry[] = [];
+  let linksPayloadBytes = 0;
+
+  for (let index = 0; index < capCount; index += 1) {
+    const link = links[index]!;
+    const sanitized: WebFetchLinkEntry = {
+      text: sanitizeWebFetchMetaValue(link.text),
+      url: sanitizeWebFetchMetaValue(link.url),
+    };
+    const entryBytes = Buffer.byteLength(JSON.stringify(sanitized), "utf8");
+    const commaBytes = kept.length > 0 ? 1 : 0;
+    const hasOmitted = kept.length + 1 < links.length;
+    // `"linksTruncated":false` is 1 UTF-8 byte longer than `"linksTruncated":true`.
+    const linksTruncatedDelta = hasOmitted ? 0 : 1;
+    const nextTotalBytes =
+      baseBytesTruncated + linksPayloadBytes + commaBytes + entryBytes + linksTruncatedDelta;
+
+    if (nextTotalBytes > maxBytes) {
       break;
     }
-    kept.push(link);
+    kept.push(sanitized);
+    linksPayloadBytes += commaBytes + entryBytes;
   }
+
   return { links: kept, truncated: kept.length < links.length };
 }
 
@@ -245,7 +271,7 @@ export function buildWebFetchOutput(input: {
 }): string {
   const maxBytes = input.maxOutputBytes ?? CONTEXT_INJECTION_MAX_BYTES;
   const fullMarkdown = input.extracted.markdown;
-  const contentBytes = utf8ByteLength(fullMarkdown);
+  const contentBytes = Buffer.byteLength(fullMarkdown, "utf8");
 
   const baseMeta = {
     url: input.url,
@@ -273,7 +299,7 @@ export function buildWebFetchOutput(input: {
     contentMarkdown: fullMarkdown,
     links: eagerLinks,
   });
-  if (utf8ByteLength(eager) <= maxBytes) {
+  if (Buffer.byteLength(eager, "utf8") <= maxBytes) {
     return eager;
   }
 

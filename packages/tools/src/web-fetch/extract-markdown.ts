@@ -63,7 +63,13 @@ export interface ExtractedWebContent {
   extraction: WebPageExtraction;
 }
 
-function createTurndownService(baseUrl: string): TurndownService {
+let sharedTurndownService: TurndownService | undefined;
+let activeTurndownBaseUrl = "";
+
+function getSharedTurndownService(): TurndownService {
+  if (sharedTurndownService) {
+    return sharedTurndownService;
+  }
   const turndown = new TurndownService({
     headingStyle: "atx",
     codeBlockStyle: "fenced",
@@ -79,7 +85,7 @@ function createTurndownService(baseUrl: string): TurndownService {
     replacement(content, node) {
       const element = node as HTMLAnchorElement;
       const href = element.getAttribute("href") ?? "";
-      const absolute = resolveAbsoluteUrl(href, baseUrl);
+      const absolute = resolveAbsoluteUrl(href, activeTurndownBaseUrl);
       const label = content.trim() || href.trim();
       if (!absolute) {
         return label;
@@ -104,7 +110,7 @@ function createTurndownService(baseUrl: string): TurndownService {
     replacement(_content, node) {
       const element = node as HTMLImageElement;
       const src = element.getAttribute("src") ?? "";
-      const absolute = resolveAbsoluteUrl(src, baseUrl);
+      const absolute = resolveAbsoluteUrl(src, activeTurndownBaseUrl);
       if (!absolute) {
         return "";
       }
@@ -113,12 +119,18 @@ function createTurndownService(baseUrl: string): TurndownService {
     },
   });
 
+  sharedTurndownService = turndown;
   return turndown;
 }
 
 function htmlToMarkdown(html: string, baseUrl: string): string {
-  const turndown = createTurndownService(baseUrl);
-  return turndown.turndown(html).trim();
+  const previousBaseUrl = activeTurndownBaseUrl;
+  activeTurndownBaseUrl = baseUrl;
+  try {
+    return getSharedTurndownService().turndown(html).trim();
+  } finally {
+    activeTurndownBaseUrl = previousBaseUrl;
+  }
 }
 
 function extractFromHtmlDocument(document: Document, baseUrl: string): ExtractedWebContent {
@@ -168,65 +180,17 @@ export function normalizeMarkdownWhitespace(text: string): string {
   return result.length === 0 ? "(Web page content is empty)" : result;
 }
 
-export function extractWebContent(
-  raw: string,
-  contentType: string,
-  finalUrl: string,
-): ExtractedWebContent {
-  const mime = normalizeMimeType(contentType);
-
-  if (mime.includes("json")) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      const markdown = JSON.stringify(parsed, null, 2);
-      const keys =
-        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-          ? Object.keys(parsed).join(", ")
-          : undefined;
-      return {
-        markdown: normalizeMarkdownWhitespace(markdown),
-        ...(keys ? { jsonKeys: keys } : {}),
-        extraction: "passthrough",
-      };
-    } catch {
-      return {
-        markdown: normalizeMarkdownWhitespace(raw),
-        extraction: "passthrough",
-      };
-    }
-  }
-
-  if (mime.includes("markdown") || mime.endsWith(".md")) {
-    return {
-      markdown: normalizeMarkdownWhitespace(raw),
-      extraction: "passthrough",
-    };
-  }
-
-  if (mime.startsWith("text/plain") && !looksLikeHtml(raw)) {
-    return {
-      markdown: normalizeMarkdownWhitespace(raw),
-      extraction: "passthrough",
-    };
-  }
-
-  if (mime.includes("html") || looksLikeHtml(raw)) {
-    const document = parseHtmlDocument(raw, finalUrl);
-    return extractFromHtmlDocument(document, document.baseURI || finalUrl);
-  }
-
-  return {
-    markdown: normalizeMarkdownWhitespace(raw),
-    extraction: "passthrough",
-  };
+export interface ExtractedWebContentWithLinks {
+  extracted: ExtractedWebContent;
+  /** Extracted directly from the parsed HTML document before Readability mutates the DOM. */
+  htmlLinks?: Array<{ text: string; url: string }>;
 }
 
-export function collectLinksFromHtml(
-  html: string,
-  baseUrl: string,
+function collectLinksFromDocument(
+  document: Document,
+  fallbackBaseUrl: string,
 ): Array<{ text: string; url: string }> {
-  const document = parseHtmlDocument(html, baseUrl);
-  const effectiveBaseUrl = document.baseURI || baseUrl;
+  const effectiveBaseUrl = document.baseURI || fallbackBaseUrl;
   const links: Array<{ text: string; url: string }> = [];
   const seen = new Set<string>();
 
@@ -242,6 +206,102 @@ export function collectLinksFromHtml(
   }
 
   return links;
+}
+
+function extractWebContentCore(
+  raw: string,
+  contentType: string,
+  finalUrl: string,
+  includeHtmlLinks: boolean,
+): ExtractedWebContentWithLinks {
+  const mime = normalizeMimeType(contentType);
+
+  if (mime.includes("json")) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const markdown = JSON.stringify(parsed, null, 2);
+      const keys =
+        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+          ? Object.keys(parsed).join(", ")
+          : undefined;
+      return {
+        extracted: {
+          markdown: normalizeMarkdownWhitespace(markdown),
+          ...(keys ? { jsonKeys: keys } : {}),
+          extraction: "passthrough",
+        },
+      };
+    } catch {
+      return {
+        extracted: {
+          markdown: normalizeMarkdownWhitespace(raw),
+          extraction: "passthrough",
+        },
+      };
+    }
+  }
+
+  if (mime.includes("markdown") || mime.endsWith(".md")) {
+    return {
+      extracted: {
+        markdown: normalizeMarkdownWhitespace(raw),
+        extraction: "passthrough",
+      },
+    };
+  }
+
+  if (mime.startsWith("text/plain") && !looksLikeHtml(raw)) {
+    return {
+      extracted: {
+        markdown: normalizeMarkdownWhitespace(raw),
+        extraction: "passthrough",
+      },
+    };
+  }
+
+  if (mime.includes("html") || looksLikeHtml(raw)) {
+    const document = parseHtmlDocument(raw, finalUrl);
+    const effectiveBaseUrl = document.baseURI || finalUrl;
+    // Collect links before Readability.parse() strips navigation/footer nodes in place.
+    const htmlLinks = includeHtmlLinks
+      ? collectLinksFromDocument(document, effectiveBaseUrl)
+      : undefined;
+    return {
+      extracted: extractFromHtmlDocument(document, effectiveBaseUrl),
+      ...(htmlLinks !== undefined ? { htmlLinks } : {}),
+    };
+  }
+
+  return {
+    extracted: {
+      markdown: normalizeMarkdownWhitespace(raw),
+      extraction: "passthrough",
+    },
+  };
+}
+
+export function extractWebContentWithHtmlLinks(
+  raw: string,
+  contentType: string,
+  finalUrl: string,
+): ExtractedWebContentWithLinks {
+  return extractWebContentCore(raw, contentType, finalUrl, true);
+}
+
+export function extractWebContent(
+  raw: string,
+  contentType: string,
+  finalUrl: string,
+): ExtractedWebContent {
+  return extractWebContentCore(raw, contentType, finalUrl, false).extracted;
+}
+
+export function collectLinksFromHtml(
+  html: string,
+  baseUrl: string,
+): Array<{ text: string; url: string }> {
+  const document = parseHtmlDocument(html, baseUrl);
+  return collectLinksFromDocument(document, baseUrl);
 }
 
 export function collectLinksFromMarkdown(

@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { sessionFilesRoot, webViewDownloadsRoot } from "@spiritagent/config/data-paths";
+import type { HostRecordedFileChange } from "@spiritagent/workspace/file-rewind";
 import { test } from "vitest";
 
 import { isSpiritDataInternalReadPath, sessionApprovalKey } from "./approval-descriptors.js";
 import {
   classifyCanonicalSpiritDataWritePath,
+  executeCreateFile,
+  executeEditFile,
+  executeReadFile,
   replaceSingleMatchAllowingNewlineDifferences,
 } from "./fs-tools.js";
 import { detectGeneratedImageType, detectGeneratedVideoType } from "./media-tools.js";
@@ -172,6 +177,30 @@ test("fs-tools preserves CRLF/CR line endings across multibyte UTF-8 offsets and
   );
   assert.equal(duplicateResult, undefined);
 
+  // Overlapping matches must also be rejected as ambiguous.
+  assert.equal(replaceSingleMatchAllowingNewlineDifferences("a\r\na\r\na", "a\na", "x"), undefined);
+
+  // 4-byte UTF-8 emojis (UTF-16 surrogate pairs), CJK, bare CR, and \r\r\n boundaries map cleanly.
+  const mixedEmojiSource = "头😀\r\r\n中🚀line\r\n尾🎉\r\n";
+  const mixedEmojiResult = replaceSingleMatchAllowingNewlineDifferences(
+    mixedEmojiSource,
+    "\n中🚀line\n",
+    "\n新✨line\n",
+  );
+  assert.deepEqual(mixedEmojiResult, {
+    updated: "头😀\r\r\n新✨line\r\n尾🎉\r\n",
+  });
+
+  // Bare CR files preserve CR line endings in replacements.
+  const crOnlyResult = replaceSingleMatchAllowingNewlineDifferences(
+    "alpha\rbeta 😀\rgamma\r",
+    "beta 😀\ngamma",
+    "BETA 🎯\nGAMMA",
+  );
+  assert.deepEqual(crOnlyResult, {
+    updated: "alpha\rBETA 🎯\rGAMMA\r",
+  });
+
   const dataRoot = path.resolve(tmpdir(), "spirit-data-root");
   assert.equal(
     classifyCanonicalSpiritDataWritePath(path.resolve(tmpdir(), "workspace", "file.ts"), dataRoot),
@@ -200,6 +229,176 @@ test("fs-tools preserves CRLF/CR line endings across multibyte UTF-8 offsets and
     classifyCanonicalSpiritDataWritePath(path.join(dataRoot, "custom.txt"), dataRoot),
     "spirit-data",
   );
+});
+
+test("executeReadFile streams sliced reads across UTF-8/CRLF chunk boundaries and rejects NUL bytes in streamed chunks", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-read-stream-"));
+  const spiritDataDir = path.join(dir, ".spirit-data");
+  await mkdir(spiritDataDir, { recursive: true });
+  const ctx = { workspaceRoot: dir, spiritDataDir, getModelCompatibilityProfile: undefined };
+
+  try {
+    // 1. NUL inside the 8KB sniff window is rejected as binary.
+    const binaryPrefixPath = path.join(dir, "binary-prefix.dat");
+    const binaryPrefix = Buffer.alloc(16 * 1024, 0x61);
+    binaryPrefix[4096] = 0x00;
+    await writeFile(binaryPrefixPath, binaryPrefix);
+    await assert.rejects(
+      () => executeReadFile(ctx, binaryPrefixPath, 1, 5),
+      /Reading binary files as text is not supported/u,
+    );
+
+    // 2. Large (>16 KiB) ASCII file with a trailing NUL byte past the 8 KiB sniff window is rejected as binary.
+    const lateNulPath = path.join(dir, "late-nul.dat");
+    const asciiHeader = Buffer.alloc(20 * 1024, 0x61);
+    const tailWithNul = Buffer.concat([asciiHeader, Buffer.from([0x0a, 0x00])]);
+    await writeFile(lateNulPath, tailWithNul);
+    await assert.rejects(
+      () => executeReadFile(ctx, lateNulPath, 1, 10),
+      /Reading binary files as text is not supported/u,
+    );
+
+    // 3. CRLF and 4-byte UTF-8 emojis straddling the 8KB sniff boundary and 256KB stream chunk boundary.
+    const boundaryPath = path.join(dir, "boundary-utf8-crlf.txt");
+    // Line 1: 8191 'a' bytes + '\r\n' -> '\r' at offset 8191, '\n' at offset 8192 (exact 8KB sniff split).
+    const line1 = "a".repeat(8191);
+    // Line 2: 262141 'b' bytes + '🚀' (4 UTF-8 bytes) + '\r\n' -> emoji & CRLF cross the 8KB + 256KB chunk boundary.
+    const line2 = `${"b".repeat(262_141)}🚀`;
+    const line3 = "中文第三行🎉";
+    await writeFile(boundaryPath, `${line1}\r\n${line2}\r\n${line3}\r\n`, "utf8");
+
+    const fullBoundary = JSON.parse(
+      (await executeReadFile(ctx, boundaryPath, 1, 4)).summaryText,
+    ) as {
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+      content: string;
+    };
+    assert.equal(fullBoundary.startLine, 1);
+    assert.equal(fullBoundary.endLine, 4);
+    assert.equal(fullBoundary.totalLines, 4);
+    assert.equal(fullBoundary.truncated, false);
+    assert.equal(fullBoundary.content, `${line1}\n${line2}\n${line3}\n`);
+
+    // 4. Offset past EOF clamps to the final line cleanly.
+    const clamped = JSON.parse((await executeReadFile(ctx, boundaryPath, 999, 5)).summaryText) as {
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+      content: string;
+    };
+    assert.equal(clamped.startLine, 4);
+    assert.equal(clamped.endLine, 4);
+    assert.equal(clamped.totalLines, 4);
+    assert.equal(clamped.truncated, false);
+    assert.equal(clamped.content, "");
+
+    const noTrailingNewlinePath = path.join(dir, "no-trailing-nl.txt");
+    await writeFile(noTrailingNewlinePath, "first\nfinal-line-😀", "utf8");
+    const clampedTail = JSON.parse(
+      (await executeReadFile(ctx, noTrailingNewlinePath, 50, 5)).summaryText,
+    ) as { startLine: number; endLine: number; totalLines: number; content: string };
+    assert.equal(clampedTail.startLine, 2);
+    assert.equal(clampedTail.endLine, 2);
+    assert.equal(clampedTail.totalLines, 2);
+    assert.equal(clampedTail.content, "final-line-😀");
+
+    // 5. Non-positive or non-integer offset/limit values are rejected cleanly.
+    await assert.rejects(
+      () => executeReadFile(ctx, noTrailingNewlinePath, -1, 2),
+      /offset is 1-based/u,
+    );
+    await assert.rejects(
+      () => executeReadFile(ctx, noTrailingNewlinePath, Number.NaN, 2),
+      /offset is 1-based/u,
+    );
+    await assert.rejects(
+      () => executeReadFile(ctx, noTrailingNewlinePath, 1, Number.NaN),
+      /limit must be >= 1/u,
+    );
+
+    // 6. create_file rejects dangling symlinks instead of writing through and corrupting rewind snapshots.
+    if (process.platform !== "win32") {
+      const danglingLink = path.join(dir, "dangling.txt");
+      await symlink(path.join(dir, "does-not-exist.txt"), danglingLink);
+      await assert.rejects(
+        () =>
+          executeCreateFile(
+            {
+              workspaceRoot: dir,
+              spiritDataDir,
+              fileChangeObserver: undefined,
+              requestMetadataFor: () => undefined,
+            },
+            { name: "create_file", path: danglingLink, content: "nope" },
+          ),
+        /File already exists/u,
+      );
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("executeEditFile builds accurate in-memory rewind snapshots and counts Unicode code points", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-edit-rewind-"));
+  const spiritDataDir = path.join(dir, ".spirit-data");
+  await mkdir(spiritDataDir, { recursive: true });
+
+  try {
+    const filePath = path.join(dir, "emoji.txt");
+    const beforeText = "hello 😀\nworld\n";
+    const afterText = "hello 🚀✨\nworld\n";
+    await writeFile(filePath, beforeText, "utf8");
+
+    const recorded: HostRecordedFileChange[] = [];
+    const summary = JSON.parse(
+      await executeEditFile(
+        {
+          workspaceRoot: dir,
+          spiritDataDir,
+          fileChangeObserver: {
+            recordFileChange: (change) => {
+              recorded.push(change);
+            },
+          },
+          requestMetadataFor: () => undefined,
+        },
+        {
+          name: "edit_file",
+          path: filePath,
+          old_text: "😀",
+          new_text: "🚀✨",
+        },
+      ),
+    ) as { oldChars: number; newChars: number };
+
+    assert.equal(summary.oldChars, 1);
+    assert.equal(summary.newChars, 2);
+    assert.equal(recorded.length, 1);
+    const change = recorded[0]!;
+    assert.equal(change.before.exists, true);
+    assert.equal(change.before.file, true);
+    assert.equal(change.before.content, beforeText);
+    assert.equal(change.before.size, Buffer.byteLength(beforeText, "utf8"));
+    assert.equal(
+      change.before.sha256,
+      createHash("sha256").update(beforeText, "utf8").digest("hex"),
+    );
+    assert.equal(typeof change.before.mtimeMs, "number");
+
+    assert.equal(change.after.exists, true);
+    assert.equal(change.after.file, true);
+    assert.equal(change.after.content, afterText);
+    assert.equal(change.after.size, Buffer.byteLength(afterText, "utf8"));
+    assert.equal(change.after.sha256, createHash("sha256").update(afterText, "utf8").digest("hex"));
+    assert.equal(typeof change.after.mtimeMs, "number");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("media-tools detects generated image and video types from magic bytes with media-type fallback", () => {
