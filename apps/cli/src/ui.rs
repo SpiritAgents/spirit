@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::io::IsTerminal;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use image::ImageReader;
 use ratatui::{
@@ -8,7 +10,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, cap_parser::QueryStdioOptions};
 use ratatui_image::{Resize, StatefulImage, protocol::StatefulProtocol};
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
@@ -85,34 +87,64 @@ pub struct ConversationPanelRenderFeedback {
     pub history_offset_from_bottom: usize,
 }
 
+const DEFAULT_IMAGE_CACHE_MAX_ENTRIES: usize = 16;
+const TERMINAL_IMAGE_QUERY_TIMEOUT: Duration = Duration::from_millis(120);
+
+static CACHED_TERMINAL_PICKER: OnceLock<Picker> = OnceLock::new();
+
 enum CachedRenderedImage {
     Ready(Box<StatefulProtocol>),
     Failed,
 }
 
+struct CachedImageEntry {
+    state: CachedRenderedImage,
+    last_used: u64,
+}
+
 pub struct ImageRenderState {
     picker: Picker,
-    cache: HashMap<String, CachedRenderedImage>,
+    cache: HashMap<String, CachedImageEntry>,
+    access_clock: u64,
+    max_entries: usize,
 }
 
 impl ImageRenderState {
+    /// Probes terminal image capabilities once per process before the event loop and
+    /// mouse capture start, with a short bounded timeout (120ms vs 2s default) and a
+    /// 0ms fast path when stdin/stdout is not a TTY. Subsequent `/tui` mode toggles
+    /// reuse the cached `Picker` without re-querying stdio.
     pub fn from_terminal_query() -> Self {
-        match Picker::from_query_stdio() {
-            Ok(picker) => {
-                logging::log_event(
-                    "[ui:image] initialized ratatui-image picker from terminal query",
-                );
-                Self {
-                    picker,
-                    cache: HashMap::new(),
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            return Self::halfblocks();
+        }
+        let picker = CACHED_TERMINAL_PICKER
+            .get_or_init(|| {
+                let options = QueryStdioOptions {
+                    timeout: TERMINAL_IMAGE_QUERY_TIMEOUT,
+                    ..QueryStdioOptions::default()
+                };
+                match Picker::from_query_stdio_with_options(options) {
+                    Ok(picker) => {
+                        logging::log_event(
+                            "[ui:image] initialized ratatui-image picker from terminal query",
+                        );
+                        picker
+                    }
+                    Err(err) => {
+                        logging::log_event(&format!(
+                            "[ui:image] terminal query failed, falling back to halfblocks: {err:#}"
+                        ));
+                        Picker::halfblocks()
+                    }
                 }
-            }
-            Err(err) => {
-                logging::log_event(&format!(
-                    "[ui:image] terminal query failed, falling back to halfblocks: {err:#}"
-                ));
-                Self::halfblocks()
-            }
+            })
+            .clone();
+        Self {
+            picker,
+            cache: HashMap::new(),
+            access_clock: 0,
+            max_entries: DEFAULT_IMAGE_CACHE_MAX_ENTRIES,
         }
     }
 
@@ -120,6 +152,47 @@ impl ImageRenderState {
         Self {
             picker: Picker::halfblocks(),
             cache: HashMap::new(),
+            access_clock: 0,
+            max_entries: DEFAULT_IMAGE_CACHE_MAX_ENTRIES,
+        }
+    }
+
+    pub fn clear_cache(&mut self) {
+        self.cache.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_max_entries(mut self, max_entries: usize) -> Self {
+        self.max_entries = max_entries.max(1);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_len(&self) -> usize {
+        self.cache.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains_cached_path(&self, path: &str) -> bool {
+        self.cache.contains_key(path)
+    }
+
+    fn next_access_tick(&mut self) -> u64 {
+        self.access_clock = self.access_clock.wrapping_add(1);
+        self.access_clock
+    }
+
+    fn evict_lru_if_full(&mut self) {
+        while self.cache.len() >= self.max_entries {
+            let Some(lru_key) = self
+                .cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.cache.remove(&lru_key);
         }
     }
 
@@ -128,15 +201,27 @@ impl ImageRenderState {
             return;
         }
 
-        if !self.cache.contains_key(path) {
+        let tick = self.next_access_tick();
+        if let Some(entry) = self.cache.get_mut(path) {
+            entry.last_used = tick;
+        } else {
+            self.evict_lru_if_full();
+            let loaded = load_cached_rendered_image(path, &self.picker);
             self.cache.insert(
                 path.to_string(),
-                load_cached_rendered_image(path, &self.picker),
+                CachedImageEntry {
+                    state: loaded,
+                    last_used: tick,
+                },
             );
         }
 
         let mut encoding_error = None;
-        if let Some(CachedRenderedImage::Ready(protocol)) = self.cache.get_mut(path) {
+        if let Some(CachedImageEntry {
+            state: CachedRenderedImage::Ready(protocol),
+            ..
+        }) = self.cache.get_mut(path)
+        {
             frame.render_stateful_widget(
                 StatefulImage::default().resize(Resize::Fit(None)),
                 area,
@@ -153,8 +238,9 @@ impl ImageRenderState {
                 "[ui:image] rendering failed for {}: {}",
                 path, err
             ));
-            self.cache
-                .insert(path.to_string(), CachedRenderedImage::Failed);
+            if let Some(entry) = self.cache.get_mut(path) {
+                entry.state = CachedRenderedImage::Failed;
+            }
         }
     }
 }

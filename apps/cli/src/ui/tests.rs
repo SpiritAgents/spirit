@@ -2177,3 +2177,86 @@ fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mod
         "Visual RTL marketplace search bar must reorder query and keep space before Search: {visual_row0:?}"
     );
 }
+
+#[test]
+fn image_render_state_from_terminal_query_fast_paths_non_tty_and_never_probes_in_draw() {
+    let started = std::time::Instant::now();
+    let mut state = ImageRenderState::from_terminal_query();
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(500),
+        "from_terminal_query must stay tightly bounded (took {:?})",
+        started.elapsed()
+    );
+
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, "   ", Rect::new(0, 0, 10, 5));
+            state.render_path_in_area(frame, "/nonexistent.png", Rect::new(0, 0, 0, 5));
+        })
+        .expect("draw empty/zero-area image");
+    assert_eq!(state.cached_len(), 0);
+}
+
+#[test]
+fn image_render_state_enforces_lru_eviction_and_clear_cache() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!("spirit-img-lru-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create test dir");
+
+    let mut paths = Vec::new();
+    for name in ["a.png", "b.png", "c.png", "d.png"] {
+        let p = dir.join(name);
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([120, 180, 220, 255]));
+        img.save(&p).expect("save png fixture");
+        paths.push(p.to_string_lossy().into_owned());
+    }
+
+    let mut state = ImageRenderState::halfblocks().with_max_entries(2);
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(16, 8)).expect("test terminal");
+    let area = Rect::new(0, 0, 8, 4);
+
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[0], area);
+            state.render_path_in_area(frame, &paths[1], area);
+        })
+        .expect("draw a and b");
+    assert_eq!(state.cached_len(), 2);
+    assert!(state.contains_cached_path(&paths[0]));
+    assert!(state.contains_cached_path(&paths[1]));
+
+    // Touch `a` again so `b` becomes least recently used, then insert `c`.
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[0], area);
+            state.render_path_in_area(frame, &paths[2], area);
+        })
+        .expect("touch a and insert c");
+    assert_eq!(state.cached_len(), 2);
+    assert!(state.contains_cached_path(&paths[0]));
+    assert!(
+        !state.contains_cached_path(&paths[1]),
+        "least recently used entry must be evicted"
+    );
+    assert!(state.contains_cached_path(&paths[2]));
+
+    // Insert `d`: `a` is now older than `c`, so `a` is evicted.
+    terminal
+        .draw(|frame| {
+            state.render_path_in_area(frame, &paths[3], area);
+        })
+        .expect("insert d");
+    assert_eq!(state.cached_len(), 2);
+    assert!(!state.contains_cached_path(&paths[0]));
+    assert!(state.contains_cached_path(&paths[2]));
+    assert!(state.contains_cached_path(&paths[3]));
+
+    state.clear_cache();
+    assert_eq!(state.cached_len(), 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
