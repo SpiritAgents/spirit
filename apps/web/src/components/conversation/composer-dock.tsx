@@ -396,19 +396,21 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     (showPendingQuestionsInComposer && pendingQuestions != null);
   const showTodoCard = hasComposerTodos && !showBlockingCard;
   const showChangesCardEffective = showChangesCard && !showBlockingCard && !showTodoCard;
+  const isolatedSessionId = useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined;
+  const pendingWorkspace = runtime.pendingWorkspaceSwitches?.get(isolatedSessionId);
+  const workspace = pendingWorkspace ?? snapshot;
   const workspaceControlsDisabled =
-    useIsolatedPaneWorkspace && paneSessionId
-      ? runtime.paneWorkspaceBusySessionId === paneSessionId
-      : runtime.busyAction === "bootstrap" || runtime.busyAction === "session";
+    !isolatedSessionId && (runtime.busyAction === "bootstrap" || runtime.busyAction === "session");
   const gitControlsDisabled = workspaceControlsDisabled || commitBusy;
-  const approvalSessionId = useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined;
-  const questionsSessionId = approvalSessionId;
+  const git = pendingWorkspace ? pendingWorkspace.git : snapshot?.git;
+  const waitingForBranches =
+    pendingWorkspace?.workspaceBinding === "project" && !git && snapshot?.git.isRepository;
   const approvalLevelMenu = (
     <ApprovalLevelMenu
       approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
       disabled={activeSessionReadOnly}
       onApprovalLevelChange={(level) => {
-        void runtime.setApprovalLevel(level, approvalSessionId);
+        void runtime.setApprovalLevel(level, isolatedSessionId);
       }}
     />
   );
@@ -477,7 +479,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                         kind: "allow",
                         ...(decision.remember ? { remember: decision.remember } : {}),
                       },
-                      approvalSessionId,
+                      isolatedSessionId,
                       pendingApproval.requestId,
                     );
                     return;
@@ -485,7 +487,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   if (decision.kind === "deny") {
                     void runtime.submitApproval(
                       { kind: "deny" },
-                      approvalSessionId,
+                      isolatedSessionId,
                       pendingApproval.requestId,
                     );
                     return;
@@ -495,7 +497,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                       kind: "guidance",
                       userMessage: decision.userMessage ?? "",
                     },
-                    approvalSessionId,
+                    isolatedSessionId,
                     pendingApproval.requestId,
                   );
                 }}
@@ -514,14 +516,14 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     onSubmitQuestions();
                     return;
                   }
-                  void runtime.submitQuestions(questionsSessionId, pendingQuestions);
+                  void runtime.submitQuestions(isolatedSessionId, pendingQuestions);
                 }}
                 onSkipQuestions={() => {
                   if (onSkipQuestions) {
                     onSkipQuestions();
                     return;
                   }
-                  void runtime.skipQuestions(questionsSessionId, pendingQuestions);
+                  void runtime.skipQuestions(isolatedSessionId, pendingQuestions);
                 }}
               />
             ) : null}
@@ -611,30 +613,30 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               // Keep dark-mode plus-lighter blending local so Chromium can blur this row behind suggestions.
               <div className="isolate flex flex-wrap items-center gap-1 px-1">
                 <EmptyStateWorkspaceSelector
-                  currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
-                  workspaceBinding={snapshot?.workspaceBinding ?? "project"}
+                  currentWorkspaceRoot={workspace?.workspaceRoot ?? ""}
+                  workspaceBinding={workspace?.workspaceBinding ?? "project"}
                   availableWorkspaces={snapshot?.availableWorkspaces ?? []}
                   disabled={workspaceControlsDisabled}
                   onSelectWorkspace={(workspaceRoot) => {
                     if (
-                      snapshot?.workspaceBinding === "project" &&
-                      snapshot.workspaceRoot &&
-                      sameWorkspacePath(snapshot.workspaceRoot, workspaceRoot)
+                      workspace?.workspaceBinding === "project" &&
+                      workspace.workspaceRoot &&
+                      sameWorkspacePath(workspace.workspaceRoot, workspaceRoot)
                     ) {
                       return;
                     }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                    if (isolatedSessionId) {
+                      void runtime.switchPaneWorkspace(isolatedSessionId, workspaceRoot);
                       return;
                     }
                     void runtime.switchWorkspaceRoot(workspaceRoot);
                   }}
                   onSelectNoWorkspace={() => {
-                    if (snapshot?.workspaceBinding === "none") {
+                    if (workspace?.workspaceBinding === "none") {
                       return;
                     }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
+                    if (isolatedSessionId) {
+                      void runtime.switchPaneToNoWorkspaceBinding(isolatedSessionId);
                       return;
                     }
                     void runtime.switchToNoWorkspaceBinding();
@@ -647,8 +649,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                             if (!workspaceRoot) {
                               return;
                             }
-                            if (useIsolatedPaneWorkspace && paneSessionId) {
-                              await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                            if (isolatedSessionId) {
+                              await runtime.switchPaneWorkspace(isolatedSessionId, workspaceRoot);
                               return;
                             }
                             await runtime.switchWorkspaceRoot(workspaceRoot);
@@ -658,27 +660,44 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   }
                 />
                 <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
-                  {snapshot?.git.isRepository === true ? (
+                  {git?.isRepository || waitingForBranches ? (
                     <>
                       <BranchSelectMenu
-                        branches={snapshot.git.branches}
-                        selectedBranch={snapshot.git.selectedBranch}
-                        currentBranch={snapshot.git.branch}
+                        branches={git?.branches ?? []}
+                        loading={waitingForBranches}
+                        selectedBranch={
+                          pendingWorkspace
+                            ? pendingWorkspace.selectedBranch
+                            : snapshot?.git.selectedBranch
+                        }
+                        currentBranch={git?.branch}
                         disabled={gitControlsDisabled}
                         onBranchChange={(branch) => {
-                          if (useIsolatedPaneWorkspace && paneSessionId) {
-                            void runtime.setPanePendingGitBranch(paneSessionId, branch);
+                          if (pendingWorkspace) {
+                            pendingWorkspace.selectGit({ selectedBranch: branch });
+                            return;
+                          }
+                          if (isolatedSessionId) {
+                            void runtime.setPanePendingGitBranch(isolatedSessionId, branch);
                             return;
                           }
                           void runtime.setPendingGitBranch(branch);
                         }}
                       />
                       <WorkLocationMenu
-                        workLocation={snapshot.git.workLocation ?? "local"}
+                        workLocation={
+                          (pendingWorkspace
+                            ? pendingWorkspace.workLocation
+                            : snapshot?.git.workLocation) ?? "local"
+                        }
                         disabled={gitControlsDisabled}
                         onWorkLocationChange={(workLocation) => {
-                          if (useIsolatedPaneWorkspace && paneSessionId) {
-                            void runtime.setPaneWorkLocation(paneSessionId, workLocation);
+                          if (pendingWorkspace) {
+                            pendingWorkspace.selectGit({ workLocation });
+                            return;
+                          }
+                          if (isolatedSessionId) {
+                            void runtime.setPaneWorkLocation(isolatedSessionId, workLocation);
                             return;
                           }
                           void runtime.setWorkLocation(workLocation);

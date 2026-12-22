@@ -233,14 +233,17 @@ export function useConversationViewState({
     toolCardPreviewDemoActive ?? toolCardPreviewDemo.active;
   const models = snapshot?.config.models ?? EMPTY_MODELS;
   const sessionId = snapshot?.activeSession?.sessionId ?? "";
+  const workspace =
+    runtime.pendingWorkspaceSwitches?.get(useIsolatedPane && sessionId ? sessionId : undefined) ??
+    snapshot;
   const workspaceDisplayLabel = useMemo(
     () =>
       resolveWorkspaceDisplayLabel(
-        snapshot?.workspaceRoot ?? "",
-        snapshot?.workspaceBinding ?? "project",
+        workspace?.workspaceRoot ?? "",
+        workspace?.workspaceBinding ?? "project",
         snapshot?.availableWorkspaces ?? [],
       ),
-    [snapshot?.availableWorkspaces, snapshot?.workspaceBinding, snapshot?.workspaceRoot],
+    [snapshot?.availableWorkspaces, workspace?.workspaceBinding, workspace?.workspaceRoot],
   );
   const includeWorkspaceDoodleVariants = workspaceDisplayLabel !== null;
   const doodleText = useMemo(() => {

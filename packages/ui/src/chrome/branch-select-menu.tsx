@@ -28,6 +28,7 @@ export type BranchSelectMenuProps = {
   selectedBranch?: string;
   currentBranch?: string;
   labels: BranchSelectMenuLabels;
+  loadingLabel?: string;
   disabled?: boolean;
   onBranchChange(branch: string): void;
 };
@@ -74,6 +75,7 @@ export function BranchSelectMenu({
   selectedBranch,
   currentBranch,
   labels,
+  loadingLabel,
   disabled = false,
   onBranchChange,
 }: BranchSelectMenuProps) {
@@ -81,8 +83,8 @@ export function BranchSelectMenu({
   const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const activeBranch = selectedBranch ?? currentBranch;
-  const label = activeBranch ?? labels.noBranch;
-  const triggerDisabled = disabled || branches.length === 0;
+  const label = activeBranch ?? (loadingLabel ? labels.selectBranch : labels.noBranch);
+  const triggerDisabled = disabled || (!loadingLabel && branches.length === 0);
   const suppressTooltip = menuOpen || triggerDisabled;
   const { ref: labelRef, isTruncated: isLabelTruncated } =
     useTruncatedElement<HTMLSpanElement>(label);
@@ -94,6 +96,13 @@ export function BranchSelectMenu({
       variant="branch"
       open={menuOpen}
       items={items}
+      empty={
+        loadingLabel && (
+          <p className="px-2 py-4 text-center text-xs text-muted-foreground" role="status">
+            {loadingLabel}
+          </p>
+        )
+      }
       value={activeBranch ?? null}
       onValueChange={onBranchChange}
       onOpenChange={(open) => {

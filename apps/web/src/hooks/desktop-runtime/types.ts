@@ -1,3 +1,8 @@
+import type {
+  beginWorkspaceSwitch,
+  PendingWorkspaceSwitches,
+  WorkspaceSelection,
+} from "./workspace-switch";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type {
   ModelEffortSelection,
@@ -133,7 +138,6 @@ export interface DesktopRuntimeCore {
   refreshSessionsSeqRef: MutableRefObject<number>;
   settingsRef: MutableRefObject<SettingsFormState>;
   busyActionRef: MutableRefObject<BusyAction>;
-  paneWorkspaceBusySessionIdRef: MutableRefObject<string | null>;
   webViewingSessionId: string;
   webViewingSessionIdRef: MutableRefObject<string>;
   sessionNavigationGenerationRef: MutableRefObject<number>;
@@ -141,7 +145,10 @@ export interface DesktopRuntimeCore {
   localeSwitchInFlightRef: MutableRefObject<number>;
   pendingUiLocaleRef: MutableRefObject<string | null>;
   setBusyAction: Dispatch<SetStateAction<BusyAction>>;
-  setPaneWorkspaceBusySessionId: Dispatch<SetStateAction<string | null>>;
+  beginWorkspaceSwitch: (
+    sessionId: string | undefined,
+    target: WorkspaceSelection,
+  ) => ReturnType<typeof beginWorkspaceSwitch>;
   setPaneSendBusySessionId: Dispatch<SetStateAction<string | null>>;
   setRuntimeError: (message: string) => void;
   setWebHostAuthRequired: Dispatch<SetStateAction<boolean>>;
@@ -175,7 +182,7 @@ export interface DesktopRuntime {
   apiReady: boolean;
   hostConnectionError: string;
   busyAction: BusyAction;
-  paneWorkspaceBusySessionId: string | null;
+  pendingWorkspaceSwitches: PendingWorkspaceSwitches;
   paneSendBusySessionId: string | null;
   layoutNavigationPending: boolean;
   setLayoutNavigationPending: (pending: boolean) => void;

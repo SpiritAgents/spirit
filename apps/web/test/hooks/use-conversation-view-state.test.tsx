@@ -62,6 +62,51 @@ function makeSnapshot(
   } as unknown as DesktopSnapshot;
 }
 
+test("the workspace doodle follows the pane selection before the host snapshot changes", () => {
+  const { noopDemo, subagentViewer, runtime } = createHarness();
+  const snapshot = makeSnapshot([]);
+  snapshot.availableWorkspaces = [{ path: "/next", label: "Target" }];
+  runtime.navigationDoodleVariant = "doSomethingIn";
+  const t = ((key: string, options?: { workspace: string }) =>
+    options?.workspace ?? key) as unknown as ReturnType<typeof createHarness>["t"];
+  const { result, rerender } = renderHook(() =>
+    useConversationViewState({
+      runtime,
+      snapshot,
+      useIsolatedPane: true,
+      subagentViewActive: false,
+      subagentViewer: subagentViewer as never,
+      compactionDemo: noopDemo as never,
+      longConversationListDemo: noopDemo as never,
+      approvalPreviewDemo: noopDemo as never,
+      toolCardPreviewDemo: noopDemo as never,
+      t,
+      language: "en-US",
+    }),
+  );
+  expect(result.current.doodleText).toBe("repo");
+  runtime.pendingWorkspaceSwitches = new Map([
+    [
+      "session-1",
+      {
+        workspaceBinding: "project",
+        workspaceRoot: "/next",
+        selectGit: vi.fn(),
+      },
+    ],
+  ]);
+  rerender();
+  expect(result.current.doodleText).toBe("Target");
+  runtime.pendingWorkspaceSwitches = new Map([
+    ["session-1", { workspaceBinding: "none", selectGit: vi.fn() }],
+  ]);
+  rerender();
+  expect(result.current.doodleText).toBe("app.doodle.letsBuild");
+  runtime.pendingWorkspaceSwitches = new Map();
+  rerender();
+  expect(result.current.doodleText).toBe("repo");
+});
+
 test("useConversationViewState renders once per streaming snapshot while preserving structural sharing", () => {
   const { noopDemo, subagentViewer, runtime, t } = createHarness();
   let renderExecutions = 0;

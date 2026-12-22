@@ -67,6 +67,11 @@ import { useProviderRuntime } from "./desktop-runtime/use-provider-runtime";
 import { useRemoteControlRuntime } from "./desktop-runtime/use-remote-control-runtime";
 import { useSessionAttention } from "./desktop-runtime/use-session-attention";
 import { useSessionRuntime } from "./desktop-runtime/use-session-runtime";
+import {
+  beginWorkspaceSwitch as startWorkspaceSwitch,
+  createWorkspacePreviews,
+  type PendingWorkspaceSwitches,
+} from "./desktop-runtime/workspace-switch";
 import { useWorkspaceRuntime } from "./desktop-runtime/use-workspace-runtime";
 
 export type {
@@ -153,9 +158,8 @@ export function useDesktopRuntime(): DesktopRuntime {
   const localeSwitchInFlightRef = useRef(0);
   const pendingUiLocaleRef = useRef<string | null>(null);
   const [busyAction, setBusyActionState] = useState<BusyAction>("");
-  const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionIdState] = useState<string | null>(
-    null,
-  );
+  const [pendingWorkspaceSwitches, setPendingWorkspaceSwitches] =
+    useState<PendingWorkspaceSwitches>(() => new Map());
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
   const [sessions, setSessionsState] = useState<SessionListItem[]>([]);
   const [sessionsLoadError, setSessionsLoadError] = useState(false);
@@ -169,7 +173,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   >([]);
   const sessionNavigationGenerationRef = useRef(0);
   const busyActionRef = useRef<BusyAction>("");
-  const paneWorkspaceBusySessionIdRef = useRef<string | null>(null);
+  const workspaceSwitchesRef = useRef(pendingWorkspaceSwitches);
   const settingsRef = useRef(settings);
   const confirmedSettingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
@@ -214,22 +218,34 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const setBusyAction = useCallback((next: SetStateAction<BusyAction>) => {
     const resolved = typeof next === "function" ? next(busyActionRef.current) : next;
-    if (!isSessionNavigationAction(resolved) && !paneWorkspaceBusySessionIdRef.current) {
+    if (!isSessionNavigationAction(resolved) && workspaceSwitchesRef.current.size === 0) {
       pendingNavigationPushRef.current = null;
     }
     busyActionRef.current = resolved;
     setBusyActionState(resolved);
   }, []);
 
-  const setPaneWorkspaceBusySessionId = useCallback((next: SetStateAction<string | null>) => {
-    const resolved =
-      typeof next === "function" ? next(paneWorkspaceBusySessionIdRef.current) : next;
-    if (!resolved && !isSessionNavigationAction(busyActionRef.current)) {
+  const updateWorkspaceSwitches = useCallback((next: PendingWorkspaceSwitches) => {
+    // Live pushes can arrive before the selector renders its new selection.
+    workspaceSwitchesRef.current = next;
+    setPendingWorkspaceSwitches(next);
+    if (!next.size && !isSessionNavigationAction(busyActionRef.current)) {
       pendingNavigationPushRef.current = null;
     }
-    paneWorkspaceBusySessionIdRef.current = resolved;
-    setPaneWorkspaceBusySessionIdState(resolved);
   }, []);
+
+  const [workspacePreview] = useState(createWorkspacePreviews);
+  const beginWorkspaceSwitch = useCallback<DesktopRuntimeCore["beginWorkspaceSwitch"]>(
+    (sessionId, target) =>
+      startWorkspaceSwitch(
+        sessionId,
+        target,
+        workspacePreview(snapshotRef.current, target),
+        () => workspaceSwitchesRef.current,
+        updateWorkspaceSwitches,
+      ),
+    [updateWorkspaceSwitches, workspacePreview],
+  );
 
   const sessionUiKey = useCallback(
     (sessionKey: string | undefined) => sessionKey?.trim() || "",
@@ -322,8 +338,9 @@ export function useDesktopRuntime(): DesktopRuntime {
   const advanceSessionNavigationGeneration = useCallback(() => {
     const next = sessionNavigationGenerationRef.current + 1;
     sessionNavigationGenerationRef.current = next;
+    if (workspaceSwitchesRef.current.size) updateWorkspaceSwitches(new Map());
     return next;
-  }, []);
+  }, [updateWorkspaceSwitches]);
 
   const syncWebViewingSessionId = useCallback(
     (sessionId: string | undefined, options?: { allowClear?: boolean }) => {
@@ -490,6 +507,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   );
 
   const isDraftPersistBlocked =
+    pendingWorkspaceSwitches.has(undefined) ||
     busyAction === "bootstrap" ||
     isSessionNavigationAction(busyAction) ||
     snapshot?.activeSession?.readOnly === true;
@@ -603,7 +621,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       }
 
       if (
-        (paneWorkspaceBusySessionIdRef.current && !options?.fromPaneWorkspaceSwitch) ||
+        (workspaceSwitchesRef.current.size > 0 && !options?.fromWorkspaceSwitch) ||
         (isSessionNavigationAction(busyActionRef.current) && options?.navGeneration === undefined)
       ) {
         // Extension warmup can finish before the navigation response reaches the
@@ -1016,7 +1034,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       refreshSessionsSeqRef,
       settingsRef,
       busyActionRef,
-      paneWorkspaceBusySessionIdRef,
       webViewingSessionId,
       webViewingSessionIdRef,
       sessionNavigationGenerationRef,
@@ -1024,7 +1041,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       localeSwitchInFlightRef,
       pendingUiLocaleRef,
       setBusyAction,
-      setPaneWorkspaceBusySessionId,
+      beginWorkspaceSwitch,
       setPaneSendBusySessionId,
       setRuntimeError,
       setWebHostAuthRequired,
@@ -1056,7 +1073,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       pruneSessionUiCache,
       restoreSessionUi,
       setBusyAction,
-      setPaneWorkspaceBusySessionId,
+      beginWorkspaceSwitch,
       setQuestionError,
       setRuntimeError,
       setSettings,
@@ -1264,7 +1281,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     apiReady: hostReady,
     hostConnectionError: hostError,
     busyAction,
-    paneWorkspaceBusySessionId,
+    pendingWorkspaceSwitches,
     paneSendBusySessionId,
     layoutNavigationPending: session.layoutNavigationPending,
     setLayoutNavigationPending: session.setLayoutNavigationPending,

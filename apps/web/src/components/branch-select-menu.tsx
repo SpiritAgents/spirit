@@ -6,11 +6,12 @@ export type BranchSelectMenuProps = {
   branches: readonly string[];
   selectedBranch?: string;
   currentBranch?: string;
+  loading?: boolean;
   disabled?: boolean;
   onBranchChange(branch: string): void;
 };
 
-export function BranchSelectMenu(props: BranchSelectMenuProps) {
+export function BranchSelectMenu({ loading, ...props }: BranchSelectMenuProps) {
   const { t } = useTranslation();
   const labels = useMemo(
     () => ({
@@ -20,5 +21,11 @@ export function BranchSelectMenu(props: BranchSelectMenuProps) {
     [t],
   );
 
-  return <SharedBranchSelectMenu {...props} labels={labels} />;
+  return (
+    <SharedBranchSelectMenu
+      {...props}
+      labels={labels}
+      loadingLabel={loading ? t("common.loading") : undefined}
+    />
+  );
 }

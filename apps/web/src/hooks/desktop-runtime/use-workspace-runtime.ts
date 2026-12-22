@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import i18n from "@/lib/i18n";
 import { resolveWorkspaceGroupingRoot } from "@spiritagent/ui/workspace-grouping";
 import type {
+  DesktopSnapshot,
   HostTextFileStatResult,
   ModelRef,
   QueryWorkspaceFileReferenceSuggestionsRequest,
@@ -15,8 +16,15 @@ import type {
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
 } from "@spiritagent/api/types";
-import { describeError, isRemoteWebHostClient, requireApi, withApi } from "./helpers";
+import {
+  describeError,
+  isRemoteWebHostClient,
+  requireApi,
+  webPollRequestForSnapshot,
+  withApi,
+} from "./helpers";
 import type { DesktopRuntimeCore } from "./types";
+import type { WorkspaceSelection } from "./workspace-switch";
 
 export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
   const {
@@ -27,7 +35,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     sessionNavigationGenerationRef,
     pendingSessionNavigationRef,
     setBusyAction,
-    setPaneWorkspaceBusySessionId,
+    beginWorkspaceSwitch,
     setQuestionError,
     setRuntimeError,
     advanceSessionNavigationGeneration,
@@ -41,99 +49,111 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     pruneSessionUiCache,
   } = core;
 
-  const switchWorkspaceRoot = useCallback(
-    async (workspaceRoot: string): Promise<boolean> => {
-      if (!api) {
-        return false;
-      }
-      setBusyAction("bootstrap");
+  const switchWorkspace = useCallback(
+    async (target: WorkspaceSelection, sessionId?: string): Promise<boolean> => {
+      if (!api) return false;
+      const change = beginWorkspaceSwitch(sessionId, target);
+      let switched = false;
+      const applyWorkspace = (next: DesktopSnapshot) => {
+        const previousSessionId = snapshotRef.current?.activeSession?.sessionId;
+        applySnapshot(next, { fromWorkspaceSwitch: true });
+        if (!sessionId) {
+          // Keep edits made while switching if the host reused the same draft.
+          if (previousSessionId !== snapshotRef.current?.activeSession?.sessionId) {
+            restoreSessionUi(snapshotRef.current);
+          }
+          void refreshSessions();
+        }
+      };
       try {
-        stashSessionUi(snapshotRef.current);
-        const locale = i18n.resolvedLanguage ?? i18n.language;
-        const next = await api.bootstrap({ workspaceRoot, workspaceBinding: "project", locale });
-        applySnapshot(next);
-        restoreSessionUi(next);
+        if (!sessionId) stashSessionUi(snapshotRef.current);
+        const next = sessionId
+          ? await api.switchPaneWorkspace({ sessionId, ...target })
+          : await api.bootstrap({ ...target, locale: i18n.resolvedLanguage ?? i18n.language });
+        if (!change.isCurrent()) return false;
+        applyWorkspace(next);
+        switched = true;
         setQuestionError("");
-        setRuntimeError("");
-        void refreshSessions();
+        let gitError = "";
+        while (change.isCurrent()) {
+          const queued = change.takeGitChoice(snapshotRef.current);
+          if (!queued) break;
+          const { choice, git } = queued;
+          try {
+            let updated: DesktopSnapshot;
+            if ("selectedBranch" in choice) {
+              const branch = choice.selectedBranch;
+              if (!git.branches.includes(branch)) {
+                throw new Error(i18n.t("error.branchNotFound", { branch }));
+              }
+              updated = sessionId
+                ? await api.setPanePendingGitBranch({ sessionId, branch })
+                : await api.setPendingGitBranch(branch);
+            } else {
+              const { workLocation } = choice;
+              updated = sessionId
+                ? await api.setPaneWorkLocation({ sessionId, workLocation })
+                : await api.setWorkLocation(workLocation);
+            }
+            if (!change.isCurrent()) return false;
+            applySnapshot(updated, { fromWorkspaceSwitch: true });
+          } catch (error) {
+            // A deleted branch must not discard a separate work location choice.
+            if (!change.isCurrent()) return false;
+            gitError = describeError(error);
+          }
+        }
+        setRuntimeError(gitError);
         return true;
       } catch (error) {
+        if (!change.isCurrent()) return false;
+        if (!switched && change.supersededPrevious) {
+          // The host may have committed the first choice before rejecting the replacement.
+          const request = webPollRequestForSnapshot(
+            api.kind,
+            snapshotRef.current,
+            webViewingSessionIdRef.current,
+          );
+          const current = await api.poll(request).catch(() => null);
+          if (!change.isCurrent()) return false;
+          if (current) applyWorkspace(current);
+        }
         setRuntimeError(describeError(error));
-        return false;
+        return switched;
       } finally {
-        setBusyAction("");
+        change.finish();
       }
     },
     [
       api,
       applySnapshot,
+      beginWorkspaceSwitch,
       refreshSessions,
       restoreSessionUi,
-      setBusyAction,
       setQuestionError,
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
+      webViewingSessionIdRef,
     ],
   );
 
-  const switchToNoWorkspaceBinding = useCallback(async (): Promise<boolean> => {
-    if (!api) {
-      return false;
-    }
-    setBusyAction("bootstrap");
-    try {
-      stashSessionUi(snapshotRef.current);
-      const locale = i18n.resolvedLanguage ?? i18n.language;
-      const next = await api.bootstrap({ workspaceBinding: "none", locale });
-      applySnapshot(next);
-      restoreSessionUi(next);
-      setQuestionError("");
-      setRuntimeError("");
-      void refreshSessions();
-      return true;
-    } catch (error) {
-      setRuntimeError(describeError(error));
-      return false;
-    } finally {
-      setBusyAction("");
-    }
-  }, [
-    api,
-    applySnapshot,
-    refreshSessions,
-    restoreSessionUi,
-    setBusyAction,
-    setQuestionError,
-    setRuntimeError,
-    snapshotRef,
-    stashSessionUi,
-  ]);
-
+  const switchWorkspaceRoot = useCallback(
+    (workspaceRoot: string) => switchWorkspace({ workspaceBinding: "project", workspaceRoot }),
+    [switchWorkspace],
+  );
+  const switchToNoWorkspaceBinding = useCallback(
+    () => switchWorkspace({ workspaceBinding: "none" }),
+    [switchWorkspace],
+  );
   const switchPaneWorkspace = useCallback(
-    async (sessionId: string, workspaceRoot: string): Promise<boolean> => {
-      if (!api) {
-        return false;
-      }
-      setPaneWorkspaceBusySessionId(sessionId);
-      try {
-        const next = await api.switchPaneWorkspace({
-          sessionId,
-          workspaceRoot,
-          workspaceBinding: "project",
-        });
-        applySnapshot(next, { fromPaneWorkspaceSwitch: true });
-        setQuestionError("");
-        setRuntimeError("");
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
-      } finally {
-        setPaneWorkspaceBusySessionId(null);
-      }
-    },
-    [api, applySnapshot, setPaneWorkspaceBusySessionId, setQuestionError, setRuntimeError],
+    (sessionId: string, workspaceRoot: string) =>
+      switchWorkspace({ workspaceBinding: "project", workspaceRoot }, sessionId),
+    [switchWorkspace],
+  );
+  const switchPaneToNoWorkspaceBinding = useCallback(
+    (sessionId: string) => switchWorkspace({ workspaceBinding: "none" }, sessionId),
+    [switchWorkspace],
   );
 
   const switchPaneModel = useCallback(
@@ -189,31 +209,6 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       }
     },
     [api, applySnapshot, setRuntimeError],
-  );
-
-  const switchPaneToNoWorkspaceBinding = useCallback(
-    async (sessionId: string): Promise<boolean> => {
-      if (!api) {
-        return false;
-      }
-      setPaneWorkspaceBusySessionId(sessionId);
-      try {
-        const next = await api.switchPaneWorkspace({
-          sessionId,
-          workspaceBinding: "none",
-        });
-        applySnapshot(next, { fromPaneWorkspaceSwitch: true });
-        setQuestionError("");
-        setRuntimeError("");
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
-      } finally {
-        setPaneWorkspaceBusySessionId(null);
-      }
-    },
-    [api, applySnapshot, setPaneWorkspaceBusySessionId, setQuestionError, setRuntimeError],
   );
 
   const rememberWorkspaceRoot = useCallback(

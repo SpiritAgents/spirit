@@ -87,6 +87,9 @@ export function resolveDoodle(
   variantId: DoodleVariantId,
   workspaceLabel: string | null,
 ): string {
+  if (variantId === DOODLE_WORKSPACE_VARIANT && !workspaceLabel) {
+    return t("app.doodle.letsBuild");
+  }
   return t(`app.doodle.${variantId}`, {
     workspace: workspaceLabel ?? "",
   });

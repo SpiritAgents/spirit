@@ -2,7 +2,7 @@
 
 import "../components/setup";
 
-import { act, render } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -177,6 +177,189 @@ beforeEach(() => {
 });
 
 describe("useDesktopRuntime effect regressions", () => {
+  test("drops unsent Git choices when a different workspace wins", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot());
+    const setWorkLocation = vi.fn();
+    Object.assign(api, { setWorkLocation });
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    const first = Promise.withResolvers<DesktopSnapshot>();
+    const beta = makeSnapshot({ workspaceRoot: "/workspace/b" });
+    beta.git = { ...beta.git, isRepository: true };
+    const gamma = { ...beta, workspaceRoot: "/workspace/c" };
+    api.bootstrap.mockReturnValueOnce(first.promise).mockResolvedValueOnce(gamma);
+    let operation!: Promise<boolean>;
+    act(() => {
+      operation = result.current.switchWorkspaceRoot(beta.workspaceRoot);
+    });
+    const pending = result.current.pendingWorkspaceSwitches.get(undefined)!;
+    act(() => pending.selectGit({ workLocation: "worktree" }));
+    await act(async () => {
+      const latest = result.current.switchWorkspaceRoot(gamma.workspaceRoot);
+      pending.selectGit({ workLocation: "local" });
+      first.resolve(beta);
+      expect(await operation).toBe(false);
+      expect(await latest).toBe(true);
+    });
+    expect(result.current.snapshot?.workspaceRoot).toBe(gamma.workspaceRoot);
+    expect(setWorkLocation).not.toHaveBeenCalled();
+  });
+
+  test("previews the target repository and applies only the latest Git choices after confirmation", async () => {
+    const alpha = makeSnapshot();
+    alpha.git = {
+      ...alpha.git,
+      isRepository: true,
+      branch: "main",
+      branches: ["main", "topic"],
+      workLocation: "local",
+    };
+    const beta = makeSnapshot({ workspaceRoot: "/workspace/b" });
+    const { api } = createMockHostApi("electron", alpha);
+    const setBranch = vi.fn(async () => ({
+      ...alpha,
+      git: { ...alpha.git, selectedBranch: "topic" },
+    }));
+    const setLocation = vi.fn(async () => ({
+      ...alpha,
+      git: { ...alpha.git, selectedBranch: "topic", workLocation: "worktree" },
+    }));
+    Object.assign(api, { setPanePendingGitBranch: setBranch, setPaneWorkLocation: setLocation });
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    const gate = Promise.withResolvers<DesktopSnapshot>();
+    api.switchPaneWorkspace.mockResolvedValueOnce(beta).mockReturnValueOnce(gate.promise);
+    const sessionId = "session-1";
+    await act(async () => {
+      await result.current.switchPaneWorkspace(sessionId, beta.workspaceRoot);
+    });
+    let operation!: Promise<boolean>;
+    act(() => {
+      operation = result.current.switchPaneWorkspace(sessionId, alpha.workspaceRoot);
+    });
+    const pending = () => result.current.pendingWorkspaceSwitches.get(sessionId)!;
+    expect(pending().git?.branch).toBe("main");
+    act(() => {
+      pending().selectGit({ selectedBranch: "main" });
+      pending().selectGit({ selectedBranch: "topic" });
+      pending().selectGit({ workLocation: "worktree" });
+    });
+    expect(pending()).toMatchObject({ selectedBranch: "topic", workLocation: "worktree" });
+    expect(setBranch).not.toHaveBeenCalled();
+    expect(setLocation).not.toHaveBeenCalled();
+    await act(async () => {
+      gate.resolve(alpha);
+      expect(await operation).toBe(true);
+    });
+    expect(setBranch).toHaveBeenCalledExactlyOnceWith({ sessionId, branch: "topic" });
+    expect(setLocation).toHaveBeenCalledExactlyOnceWith({ sessionId, workLocation: "worktree" });
+    expect(result.current.snapshot?.git).toMatchObject({
+      selectedBranch: "topic",
+      workLocation: "worktree",
+    });
+  });
+
+  test.each([undefined, "session-1"])(
+    "only the latest workspace choice in %s can update the snapshot or release the pending selection",
+    async (sessionId) => {
+      const { api } = createMockHostApi("electron", makeSnapshot());
+      mockHostApi = api;
+      mockHostReady = true;
+      const { result } = renderHook(() => useDesktopRuntime());
+      await flushMicrotasks();
+      const first = Promise.withResolvers<DesktopSnapshot>();
+      const second = Promise.withResolvers<DesktopSnapshot>();
+      const last = Promise.withResolvers<DesktopSnapshot>();
+      const switchApi = sessionId ? api.switchPaneWorkspace : api.bootstrap;
+      switchApi
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockReturnValueOnce(last.promise);
+      const select = (root: string) =>
+        sessionId
+          ? result.current.switchPaneWorkspace(sessionId, root)
+          : result.current.switchWorkspaceRoot(root);
+      let firstResult!: Promise<boolean>;
+      let secondResult!: Promise<boolean>;
+      let lastResult!: Promise<boolean>;
+      act(() => {
+        firstResult = select("/workspace/b");
+        secondResult = sessionId
+          ? result.current.switchPaneToNoWorkspaceBinding(sessionId)
+          : result.current.switchToNoWorkspaceBinding();
+        lastResult = select("/workspace/a");
+      });
+      expect(result.current.busyAction).toBe("");
+      await act(async () => {
+        second.reject(new Error("Superseded"));
+        expect(await secondResult).toBe(false);
+      });
+      expect(showDesktopErrorToastMock).not.toHaveBeenCalled();
+      expect(result.current.pendingWorkspaceSwitches.get(sessionId)?.workspaceRoot).toBe(
+        "/workspace/a",
+      );
+      act(() => result.current.setComposerFromPlain("Still typing"));
+      await act(async () => {
+        last.resolve(makeSnapshot({ displayName: "Latest" }));
+        expect(await lastResult).toBe(true);
+        first.resolve(makeSnapshot({ workspaceRoot: "/workspace/b" }));
+        expect(await firstResult).toBe(false);
+      });
+      expect(result.current.snapshot?.activeSession?.displayName).toBe("Latest");
+      expect(result.current.pendingWorkspaceSwitches.size).toBe(0);
+      expect(result.current.composer).toBe("Still typing");
+    },
+  );
+
+  test("switches in different panes keep independent pending selections", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot());
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    const second = Promise.withResolvers<DesktopSnapshot>();
+    const switched = makeSnapshot({ workspaceRoot: "/workspace/b" });
+    api.switchPaneWorkspace.mockResolvedValueOnce(switched).mockReturnValueOnce(second.promise);
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      const first = result.current.switchPaneWorkspace("session-1", "/workspace/b");
+      pending = result.current.switchPaneToNoWorkspaceBinding("session-2");
+      expect(await first).toBe(true);
+    });
+    expect(result.current.snapshot?.workspaceRoot).toBe("/workspace/b");
+    expect(result.current.pendingWorkspaceSwitches.has("session-1")).toBe(false);
+    expect(result.current.pendingWorkspaceSwitches.get("session-2")?.workspaceBinding).toBe("none");
+    await act(async () => {
+      second.resolve(switched);
+      expect(await pending).toBe(true);
+    });
+    expect(result.current.pendingWorkspaceSwitches.size).toBe(0);
+  });
+
+  test("recovers the host workspace if a replacement selection fails", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot());
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    const committed = makeSnapshot({ workspaceRoot: "/workspace/b" });
+    api.bootstrap.mockResolvedValueOnce(committed).mockRejectedValueOnce(new Error("Unavailable"));
+    api.poll.mockResolvedValueOnce(committed);
+    await act(async () => {
+      const first = result.current.switchWorkspaceRoot("/workspace/b");
+      const second = result.current.switchWorkspaceRoot("/workspace/c");
+      expect(await first).toBe(false);
+      expect(await second).toBe(false);
+    });
+    expect(result.current.snapshot?.workspaceRoot).toBe("/workspace/b");
+    expect(result.current.pendingWorkspaceSwitches.size).toBe(0);
+    expect(result.current.runtimeError).toBe("Unavailable");
+  });
+
   test("gates concurrent snapshots synchronously before paint during switchPaneWorkspace and accepts snapshots immediately after release", async () => {
     const initial = makeSnapshot({
       sessionId: "session-1",
@@ -200,7 +383,7 @@ describe("useDesktopRuntime effect regressions", () => {
 
     let switchPromise!: Promise<boolean>;
     // Start switchPaneWorkspace and push a concurrent snapshot inside the same synchronous turn
-    // (before React commits/paints the paneWorkspaceBusySessionId state update).
+    // (before React commits the new workspace selection).
     act(() => {
       switchPromise = latest.switchPaneWorkspace("session-1", "/workspace/b");
       emitDreamSnapshot(

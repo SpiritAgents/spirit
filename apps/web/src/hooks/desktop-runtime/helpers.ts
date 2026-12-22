@@ -76,7 +76,7 @@ export type ApplySnapshotOptions = {
   fromFullPush?: boolean;
   navGeneration?: number;
   focusSessionId?: string;
-  fromPaneWorkspaceSwitch?: boolean;
+  fromWorkspaceSwitch?: boolean;
   fromLocaleCommit?: boolean;
   committedUiLocale?: string;
   skipSessionListRefresh?: boolean;
