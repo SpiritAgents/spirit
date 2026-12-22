@@ -47,7 +47,91 @@ function createCatalog(count: number): {
 }
 
 describe("ModelPickerMenu deferred indexing and filtering", () => {
-  it("defers full catalog title resolution while closed and renders/filters all grouped items when open", async () => {
+  it.each([
+    { action: "scrolling beneath a stationary pointer", deltaY: 600 },
+    { action: "wheeling at the top after keyboard navigation", deltaY: -60 },
+  ])("selects the inspected model after $action", async ({ deltaY }) => {
+    vi.useFakeTimers();
+    const { models, catalogHints } = createCatalog(200);
+    const runtime: ModelPickerRuntime = {
+      resolveModelDisplayTitle: ({ modelId, catalogDisplayName }) => catalogDisplayName ?? modelId,
+    };
+    const onModelSelect = vi.fn();
+    render(
+      <TooltipProvider>
+        <ModelPickerRuntimeProvider value={runtime}>
+          <ModelPickerLabelsProvider value={TEST_LABELS}>
+            <ModelPickerMenu
+              models={models}
+              catalogHints={catalogHints}
+              activeModelRef={models[0]!.ref}
+              onModelSelect={onModelSelect}
+            />
+          </ModelPickerLabelsProvider>
+        </ModelPickerRuntimeProvider>
+      </TooltipProvider>,
+    );
+    const trigger = document.querySelector("button")!;
+    await act(async () => {
+      trigger.focus();
+      trigger.click();
+    });
+    const input = document.querySelector<HTMLInputElement>("input[role=combobox]")!;
+    const viewport = document.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 240 },
+      scrollHeight: { value: 6200 },
+    });
+    const point = { bubbles: true, clientX: 80, clientY: deltaY < 0 ? 100 : 235 };
+    const option = (position: number) =>
+      document.querySelector<HTMLElement>(`[role=option][aria-posinset="${position}"]`)!;
+    const originalHitTest = document.elementFromPoint;
+    let hit = option(3);
+    document.elementFromPoint = (x, y) => (x === point.clientX && y === point.clientY ? hit : null);
+    try {
+      await act(async () => {
+        hit.dispatchEvent(new PointerEvent("pointermove", { ...point, pointerType: "mouse" }));
+        vi.advanceTimersToNextFrame();
+      });
+      expect(input.getAttribute("aria-activedescendant")).toBe(hit.id);
+      if (deltaY < 0) {
+        await act(async () => {
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        });
+        expect(input.getAttribute("aria-activedescendant")).toBe(option(4).id);
+      }
+      await act(async () => {
+        hit.dispatchEvent(new WheelEvent("wheel", { ...point, deltaY }));
+        if (deltaY > 0) {
+          viewport.scrollTop = deltaY;
+          viewport.dispatchEvent(new Event("scroll"));
+        }
+      });
+      if (deltaY > 0) {
+        hit = option(23);
+        // Hovering a partly visible row should not move it under the pointer.
+        viewport.style.overflowY = "auto";
+        viewport.getBoundingClientRect = () => new DOMRect(0, 0, 200, 240);
+        hit.getBoundingClientRect = () => new DOMRect(0, 230, 200, 30);
+        Object.defineProperty(hit, "offsetHeight", { value: 30 });
+      }
+      await act(async () => {
+        vi.advanceTimersToNextFrame();
+      });
+      const inspected = models.find((model) => model.profile?.displayName === hit.textContent)!;
+      expect(document.querySelector("[role=tooltip]")?.textContent).toContain(hit.textContent);
+      expect(input.getAttribute("aria-activedescendant")).toBe(hit.id);
+      expect(viewport.scrollTop).toBe(Math.max(0, deltaY));
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(onModelSelect).toHaveBeenCalledWith(inspected.ref);
+    } finally {
+      document.elementFromPoint = originalHitTest;
+    }
+  });
+
+  it("defers full catalog title resolution while closed and searches beyond the mounted options when open", async () => {
     const { models, catalogHints } = createCatalog(60);
     const resolveModelDisplayTitle = vi.fn(
       ({ modelId, catalogDisplayName }: { modelId: string; catalogDisplayName?: string }) =>
@@ -91,18 +175,11 @@ describe("ModelPickerMenu deferred indexing and filtering", () => {
       </TooltipProvider>,
     );
 
-    const initialMenuItems = document.querySelectorAll('[role="menuitem"]');
-    expect(initialMenuItems).toHaveLength(60);
+    const initialMenuItems = document.querySelectorAll('[role="option"]');
+    expect(initialMenuItems.length).toBeGreaterThan(0);
+    expect(initialMenuItems.length).toBeLessThan(60);
 
-    // ArrowDown from the filter input moves focus into the Radix menu items.
-    const filterInput = document.querySelector<HTMLInputElement>("input")!;
-    act(() => {
-      filterInput.focus();
-      filterInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    });
-    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
-    expect(document.activeElement?.textContent).toBe("Model 000");
-
+    const filterInput = document.querySelector<HTMLInputElement>("input[role=combobox]")!;
     // Filtering narrows the list via precomputed haystacks and selects the matched model.
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -111,7 +188,7 @@ describe("ModelPickerMenu deferred indexing and filtering", () => {
       filterInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    const filteredItems = document.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const filteredItems = document.querySelectorAll<HTMLElement>('[role="option"]');
     expect(filteredItems).toHaveLength(1);
     expect(filteredItems[0]!.textContent).toBe("Model 059");
     act(() => {

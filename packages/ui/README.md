@@ -5,8 +5,22 @@ Shared React primitives for Spirit desktop and the marketing site. Apps supply t
 ## Requirements
 
 - Node.js 26.13.0
-- React 18+
+- React and React DOM 19+
+- Matching versions of `@ui-sdk/core` and `@ui-sdk/react` from the peer dependencies
 - Tailwind CSS v4 (scan `src` with `@source` and import `theme.css`)
+
+Import `@ui-sdk/core/layer.css` first in each host stylesheet so that the
+host's utilities take precedence over the primitives' layout defaults. This
+also applies to independent extension pages.
+
+## Lists and Pickers
+
+Use [SelectField](src/virtual-select.tsx) for a data-backed form field or
+VirtualSelect for a custom trigger, searchable options and grouped rows.
+Give each option a stable value and a text label. The SDK navigates the
+full data set while [useVirtualList](src/hooks/use-virtual-list.ts) keeps
+the visible rows and the active option mounted. Keep the item array stable
+until the results change.
 
 ## Native Interaction Policy
 

@@ -1,22 +1,12 @@
 import { GitBranch } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import {
-  DESKTOP_GHOST_MENU_TRIGGER,
-  DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
-  DESKTOP_OVERLAY_LIST_WIDTH,
-  DESKTOP_OVERLAY_SHORT_LIST_PADDING,
-} from "../chrome.js";
+import { DESKTOP_GHOST_MENU_TRIGGER, DESKTOP_OVERLAY_LIST_ITEM_SELECTED } from "../chrome.js";
 import { cn } from "../cn.js";
 import { useDirection } from "../direction.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../dropdown-menu.js";
+import { VirtualSelect, VirtualSelectItem, VirtualSelectTrigger } from "../virtual-select.js";
 import { useTruncatedElement } from "../hooks/use-truncated-element.js";
-import { ScrollArea } from "../scroll-area.js";
+
 import {
   Tooltip,
   TooltipContent,
@@ -45,18 +35,26 @@ export type BranchSelectMenuProps = {
 function BranchSelectMenuItem({
   branch,
   activeBranch,
-  onSelect,
+  index,
+  keyboardHighlighted,
 }: {
   branch: string;
   activeBranch?: string;
-  onSelect(): void;
+  index: number;
+  keyboardHighlighted: boolean;
 }) {
   const { ref: labelRef, isTruncated } = useTruncatedElement<HTMLSpanElement>(branch);
 
   return (
-    <TooltipItem item={isTruncated ? branch : null}>
-      <DropdownMenuItem
-        onSelect={onSelect}
+    <TooltipItem
+      asChild
+      keyboardHighlighted={keyboardHighlighted}
+      item={isTruncated ? branch : null}
+    >
+      <VirtualSelectItem
+        index={index}
+        value={branch}
+        label={branch}
         className={cn(
           "min-w-0",
           DESKTOP_MENU_TRIGGER_TEXT_CLASS,
@@ -66,7 +64,7 @@ function BranchSelectMenuItem({
         <span ref={labelRef} className="min-w-0 truncate">
           {branch}
         </span>
-      </DropdownMenuItem>
+      </VirtualSelectItem>
     </TooltipItem>
   );
 }
@@ -90,86 +88,74 @@ export function BranchSelectMenu({
     useTruncatedElement<HTMLSpanElement>(label);
   const tooltipText = isLabelTruncated ? label : labels.selectBranch;
 
+  const items = useMemo(() => branches.map((value) => ({ value, label: value })), [branches]);
   return (
-    <DropdownMenu
+    <VirtualSelect
+      variant="branch"
+      open={menuOpen}
+      items={items}
+      value={activeBranch ?? null}
+      onValueChange={onBranchChange}
       onOpenChange={(open) => {
         setMenuOpen(open);
         if (!open) {
           tooltipActions?.dismissIfOpen();
         }
       }}
-    >
-      <Tooltip
-        open={suppressTooltip ? false : undefined}
-        delayDuration={300}
-        disableHoverableContent
-      >
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={labels.selectBranch}
-              disabled={triggerDisabled}
-              className={cn(
-                DESKTOP_GHOST_MENU_TRIGGER,
-                "max-w-[min(12rem,28vw)]",
-                DESKTOP_MENU_TRIGGER_TEXT_CLASS,
-                "text-muted-foreground",
-              )}
-            >
-              <GitBranch
-                className="size-3.5 shrink-0 text-muted-foreground/80"
-                aria-hidden
-                strokeWidth={1.75}
-              />
-              <span ref={labelRef} className="min-w-0 flex-1 truncate">
-                {label}
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="top" sideOffset={4}>
-          {tooltipText}
-        </TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent
-        align="start"
-        side="top"
-        className={cn(DESKTOP_OVERLAY_LIST_WIDTH, "p-0")}
-      >
-        <ScrollArea
-          type="always"
-          className="[&>[data-radix-scroll-area-viewport]]:max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
-          onWheel={(event) => {
-            event.stopPropagation();
-          }}
-          onTouchMove={(event) => {
-            event.stopPropagation();
-          }}
+      trigger={
+        <Tooltip
+          open={suppressTooltip ? false : undefined}
+          delayDuration={300}
+          disableHoverableContent
         >
-          <div className={cn(DESKTOP_OVERLAY_SHORT_LIST_PADDING, "pe-2")}>
-            <Tooltip<string>
-              getItemId={(branch) => branch}
-              delayDuration={300}
-              disableHoverableContent
-            >
-              <Tooltip.Zone>
-                {branches.map((branch) => (
-                  <BranchSelectMenuItem
-                    key={branch}
-                    branch={branch}
-                    activeBranch={activeBranch}
-                    onSelect={() => onBranchChange(branch)}
+          <TooltipTrigger asChild>
+            <VirtualSelectTrigger
+              disabled={triggerDisabled}
+              render={
+                <button
+                  type="button"
+                  aria-label={labels.selectBranch}
+                  disabled={triggerDisabled}
+                  className={cn(
+                    DESKTOP_GHOST_MENU_TRIGGER,
+                    "max-w-[min(12rem,28vw)]",
+                    DESKTOP_MENU_TRIGGER_TEXT_CLASS,
+                    "text-muted-foreground",
+                  )}
+                >
+                  <GitBranch
+                    className="size-3.5 shrink-0 text-muted-foreground/80"
+                    aria-hidden
+                    strokeWidth={1.75}
                   />
-                ))}
-              </Tooltip.Zone>
-              <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
-                {(activeItem) => (typeof activeItem === "string" ? activeItem : null)}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </ScrollArea>
-      </DropdownMenuContent>
-    </DropdownMenu>
+                  <span ref={labelRef} className="min-w-0 flex-1 truncate">
+                    {label}
+                  </span>
+                </button>
+              }
+            />
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={4}>
+            {tooltipText}
+          </TooltipContent>
+        </Tooltip>
+      }
+      renderItem={({ value }, index, keyboardHighlighted) => (
+        <BranchSelectMenuItem
+          branch={value}
+          activeBranch={activeBranch}
+          index={index}
+          keyboardHighlighted={keyboardHighlighted}
+        />
+      )}
+      renderList={(rows) => (
+        <Tooltip<string> getItemId={(branch) => branch} delayDuration={300} disableHoverableContent>
+          <Tooltip.Zone>{rows}</Tooltip.Zone>
+          <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
+            {(activeItem) => (typeof activeItem === "string" ? activeItem : null)}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    />
   );
 }

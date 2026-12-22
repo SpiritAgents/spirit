@@ -1,9 +1,19 @@
+const wheelHovers = new WeakSet<Event>();
+
+export function isListWheelHover(event: Event) {
+  return wheelHovers.has(event);
+}
+
 /**
- * Both cmdk and the composer select on pointermove. Chromium can scroll rows
- * past a stationary pointer without emitting it, even when CSS :hover updates.
+ * Chromium can scroll rows past a stationary pointer without emitting a
+ * pointermove, even when CSS :hover updates.
  * Replay the row's normal handler at most once per frame, including momentum.
  */
-export function observeListWheelHover(list: HTMLElement, itemSelector: string) {
+export function observeListWheelHover(
+  list: HTMLElement,
+  itemSelector: string,
+  isActive: (item: Element) => boolean = (item) => item.getAttribute("aria-selected") === "true",
+) {
   const doc = list.ownerDocument;
   let frame = 0;
   let clientX = 0;
@@ -13,10 +23,15 @@ export function observeListWheelHover(list: HTMLElement, itemSelector: string) {
     frame = 0;
     const hit = doc.elementFromPoint(clientX, clientY);
     const item = hit?.closest(itemSelector);
-    if (!item || !list.contains(item) || item.getAttribute("aria-selected") === "true") return;
-    item.dispatchEvent(
-      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }),
-    );
+    if (!item || !list.contains(item) || isActive(item)) return;
+    const event = new PointerEvent("pointermove", {
+      bubbles: true,
+      pointerType: "mouse",
+      clientX,
+      clientY,
+    });
+    wheelHovers.add(event);
+    item.dispatchEvent(event);
   };
 
   const schedule = () => {

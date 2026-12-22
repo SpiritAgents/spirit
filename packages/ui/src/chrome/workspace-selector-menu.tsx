@@ -3,15 +3,13 @@ import { FolderPlus, MessageCircle } from "lucide-react";
 
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
-  DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
 } from "../chrome.js";
 import { cn } from "../cn.js";
 import { useDirection } from "../direction.js";
-import { DropdownMenuItem } from "../dropdown-menu.js";
-import { FilteredOverlayMenu, FilteredOverlayMenuTrigger } from "../filtered-overlay-menu.js";
+import { VirtualSelect, VirtualSelectItem, VirtualSelectTrigger } from "../virtual-select.js";
 import { useTruncatedElement } from "../hooks/use-truncated-element.js";
 import {
   Tooltip,
@@ -28,6 +26,7 @@ import {
   type WorkspaceDisplayOption,
 } from "./workspace-display-label.js";
 
+const NO_WORKSPACE = "action:no-workspace";
 const DESKTOP_MENU_TRIGGER_TEXT_CLASS = cn("text-xs", FONT_WEIGHT_NORMAL);
 
 export type WorkspaceSelectorLabels = {
@@ -60,11 +59,13 @@ type WorkspaceListTooltipItem = {
 function WorkspaceSelectorMenuItem({
   workspace,
   selected,
-  onSelect,
+  index,
+  keyboardHighlighted,
 }: {
   workspace: WorkspaceDisplayOption;
   selected: boolean;
-  onSelect(): void;
+  index: number;
+  keyboardHighlighted: boolean;
 }) {
   const { ref: labelRef, isTruncated: isLabelTruncated } = useTruncatedElement<HTMLSpanElement>(
     workspace.label,
@@ -77,9 +78,11 @@ function WorkspaceSelectorMenuItem({
     : null;
 
   return (
-    <TooltipItem item={tooltipItem}>
-      <DropdownMenuItem
-        onSelect={onSelect}
+    <TooltipItem asChild item={tooltipItem} keyboardHighlighted={keyboardHighlighted}>
+      <VirtualSelectItem
+        index={index}
+        value={workspace.path}
+        label={workspace.label}
         className={cn(
           "min-w-0",
           DESKTOP_MENU_TRIGGER_TEXT_CLASS,
@@ -93,7 +96,7 @@ function WorkspaceSelectorMenuItem({
         >
           {workspace.label}
         </span>
-      </DropdownMenuItem>
+      </VirtualSelectItem>
     </TooltipItem>
   );
 }
@@ -125,6 +128,15 @@ export function WorkspaceSelectorMenu({
         workspace.path.toLowerCase().includes(query),
     );
   }, [availableWorkspaces, workspaceFilter]);
+  const items = useMemo(
+    () =>
+      filteredWorkspaces.map((workspace) => ({
+        workspace,
+        value: workspace.path,
+        label: workspace.label,
+      })),
+    [filteredWorkspaces],
+  );
   const currentWorkspaceLabel = useMemo(
     () =>
       resolveWorkspaceSelectorLabel(
@@ -147,21 +159,53 @@ export function WorkspaceSelectorMenu({
   const triggerTooltipText = isTriggerLabelTruncated
     ? currentWorkspaceLabel
     : labels.selectWorkspace;
-  const showAddWorkspace = Boolean(onAddWorkspace);
-  const showNoWorkspace = showNoWorkspaceOption && Boolean(onSelectNoWorkspace);
+  const footerItems = useMemo(() => {
+    const actions = [];
+    if (onAddWorkspace) {
+      actions.push({
+        value: "action:add-workspace",
+        label: labels.addWorkspace,
+        icon: <FolderPlus className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />,
+        onSelect: onAddWorkspace,
+      });
+    }
+    if (showNoWorkspaceOption && onSelectNoWorkspace) {
+      actions.push({
+        value: NO_WORKSPACE,
+        label: labels.noWorkspace,
+        icon: <MessageCircle className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />,
+        onSelect: onSelectNoWorkspace,
+      });
+    }
+    return actions;
+  }, [
+    labels.addWorkspace,
+    labels.noWorkspace,
+    onAddWorkspace,
+    onSelectNoWorkspace,
+    showNoWorkspaceOption,
+  ]);
 
   return (
-    <FilteredOverlayMenu
-      variant="workspace-panel"
-      filterValue={workspaceFilter}
-      onFilterChange={setWorkspaceFilter}
-      filterPlaceholder={labels.searchWorkspace}
+    <VirtualSelect
+      variant="workspace"
+      items={items}
+      value={
+        workspaceBinding === "project"
+          ? (items.find((item) => sameWorkspacePath(item.value, currentWorkspaceRoot))?.value ??
+            null)
+          : showNoWorkspaceOption && onSelectNoWorkspace
+            ? NO_WORKSPACE
+            : null
+      }
+      onValueChange={onSelectWorkspace}
+      open={menuOpen}
+      query={workspaceFilter}
+      onQueryChange={setWorkspaceFilter}
+      placeholder={labels.searchWorkspace}
       onOpenChange={(open) => {
         setMenuOpen(open);
-        if (!open) {
-          setWorkspaceFilter("");
-          tooltipActions?.dismissIfOpen();
-        }
+        if (!open) tooltipActions?.dismissIfOpen();
       }}
       trigger={
         <Tooltip
@@ -170,81 +214,54 @@ export function WorkspaceSelectorMenu({
           disableHoverableContent
         >
           <TooltipTrigger asChild>
-            <FilteredOverlayMenuTrigger asChild>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={labels.selectWorkspace}
-                className={cn(
-                  DESKTOP_GHOST_MENU_TRIGGER,
-                  DESKTOP_MENU_TRIGGER_TEXT_CLASS,
-                  "text-muted-foreground",
-                  triggerClassName,
-                )}
-              >
-                <span ref={triggerLabelRef} className="min-w-0 truncate">
-                  {currentWorkspaceLabel}
-                </span>
-              </button>
-            </FilteredOverlayMenuTrigger>
+            <VirtualSelectTrigger
+              disabled={disabled}
+              render={
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={labels.selectWorkspace}
+                  className={cn(
+                    DESKTOP_GHOST_MENU_TRIGGER,
+                    DESKTOP_MENU_TRIGGER_TEXT_CLASS,
+                    "text-muted-foreground",
+                    triggerClassName,
+                  )}
+                >
+                  <span ref={triggerLabelRef} className="min-w-0 truncate">
+                    {currentWorkspaceLabel}
+                  </span>
+                </button>
+              }
+            />
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={4}>
             {triggerTooltipText}
           </TooltipContent>
         </Tooltip>
       }
-      footer={
-        showAddWorkspace || showNoWorkspace ? (
-          <>
-            {onAddWorkspace ? (
-              <DropdownMenuItem
-                onSelect={onAddWorkspace}
-                className={cn("gap-1.5", DESKTOP_OVERLAY_LIST_ACTION_ITEM)}
-              >
-                <FolderPlus className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
-                <span>{labels.addWorkspace}</span>
-              </DropdownMenuItem>
-            ) : null}
-            {showNoWorkspace && onSelectNoWorkspace ? (
-              <DropdownMenuItem
-                onSelect={onSelectNoWorkspace}
-                className={cn(
-                  "gap-1.5",
-                  DESKTOP_OVERLAY_LIST_ACTION_ITEM,
-                  workspaceBinding === "none" && DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
-                )}
-              >
-                <MessageCircle className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
-                <span>{labels.noWorkspace}</span>
-              </DropdownMenuItem>
-            ) : null}
-          </>
-        ) : undefined
-      }
-    >
-      {filteredWorkspaces.length === 0 ? (
+      footerItems={footerItems}
+      empty={
         <p className="px-2 py-4 text-center text-xs text-muted-foreground">{labels.noMatches}</p>
-      ) : (
+      }
+      renderItem={({ workspace }, index, keyboardHighlighted) => (
+        <WorkspaceSelectorMenuItem
+          workspace={workspace}
+          selected={
+            workspaceBinding === "project" &&
+            sameWorkspacePath(workspace.path, currentWorkspaceRoot)
+          }
+          index={index}
+          keyboardHighlighted={keyboardHighlighted}
+        />
+      )}
+      renderList={(rows) => (
         <Tooltip<WorkspaceListTooltipItem>
           getItemId={(item) => item.id}
           delayDuration={300}
           disableHoverableContent
         >
-          <Tooltip.Zone>
-            {filteredWorkspaces.map((workspace) => {
-              const selected =
-                workspaceBinding === "project" &&
-                sameWorkspacePath(workspace.path, currentWorkspaceRoot);
-              return (
-                <WorkspaceSelectorMenuItem
-                  key={workspace.path}
-                  workspace={workspace}
-                  selected={selected}
-                  onSelect={() => onSelectWorkspace(workspace.path)}
-                />
-              );
-            })}
-          </Tooltip.Zone>
+          <Tooltip.Zone>{rows}</Tooltip.Zone>
           <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
             {(activeItem) => {
               if (!activeItem || typeof activeItem !== "object") {
@@ -256,6 +273,6 @@ export function WorkspaceSelectorMenu({
           </TooltipContent>
         </Tooltip>
       )}
-    </FilteredOverlayMenu>
+    />
   );
 }
