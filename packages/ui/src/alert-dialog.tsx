@@ -51,6 +51,7 @@ function shouldSubmitAlertDialogPrimary(
 export type AlertDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   title: ReactNode;
   description?: ReactNode;
   confirmLabel: ReactNode;
@@ -63,6 +64,7 @@ export type AlertDialogProps = {
 export function AlertDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   title,
   description,
   confirmLabel,
@@ -96,6 +98,7 @@ export function AlertDialog({
             dialogContentClassName,
             "text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:max-w-md",
           )}
+          onCloseAutoFocus={onCloseAutoFocus}
           onOpenAutoFocus={(event) => {
             if (variant === "destructive") {
               // Keep Radix's WAI-ARIA Alert Dialog default: focus Cancel first for destructive actions.

@@ -117,6 +117,7 @@ function createMocks() {
     create: vi.fn(async () => webView),
   };
   const page: SpiritDesktopTabPageApi = {
+    requestWindowOverlay: async () => null,
     ready: vi.fn(),
     mounted: vi.fn(),
     fail: vi.fn(),

@@ -6,6 +6,10 @@ import { openExtensionDetails } from "@/lib/extension-navigation";
 import { extensionTabDisplayName } from "@/lib/extension-tab-contributions";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  useExtensionWindowOverlay,
+  windowOverlayFrameStyle,
+} from "@/hooks/useExtensionWindowOverlay";
 import { useExtensionPageContext } from "@/hooks/useExtensionPageContext";
 
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
@@ -87,11 +91,12 @@ export function ExtensionTabHost({
   const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
   const [statusResult, setStatusResult] = useState<{
     key: string;
-    status: "loading" | "ready" | "error";
+    status: "loading" | "ready" | "error" | "replaced";
   }>({ key: tabInstanceKey, status: "loading" });
-  const status = statusResult.key === tabInstanceKey ? statusResult.status : "loading";
+  const loadState = statusResult.key === tabInstanceKey ? statusResult.status : "loading";
+  const status = loadState === "replaced" ? "error" : loadState;
   const setStatus = useCallback(
-    (next: "loading" | "ready" | "error") => {
+    (next: typeof statusResult.status) => {
       setStatusResult({ key: tabInstanceKey, status: next });
     },
     [tabInstanceKey],
@@ -164,6 +169,16 @@ export function ExtensionTabHost({
     active,
   );
 
+  const { expanded, handleOverlayRequest, onFrameLoad } = useExtensionWindowOverlay(
+    iframeRef,
+    identity,
+    {
+      onDocumentReplaced: () => setStatus("replaced"),
+      enabled: active && status === "ready",
+      navigation: tab.navigationRevision,
+    },
+  );
+
   const handleWebViewMessage = useExtensionWebViewBridge({
     tab,
     active,
@@ -205,6 +220,7 @@ export function ExtensionTabHost({
     if (event.data.type === SPIRIT_EXTENSION_TAB_REQUEST) {
       const requestId = String(event.data.requestId ?? "");
       if (!requestId) return;
+      if (handleOverlayRequest(requestId, event.data.method, event.data.params)) return;
       if (event.data.method === "host.composer.attach") {
         try {
           if (!active || !allowComposerAttachments || !onAttachment)
@@ -413,15 +429,17 @@ export function ExtensionTabHost({
           </Button>
         </div>
       ) : null}
-      {frameSrc ? (
+      {frameSrc && loadState !== "replaced" ? (
         <iframe
           ref={handleIframeRef}
-          key={attempt}
+          key={tabGrantKey}
           title={tab.tabTitle ?? extensionTabDisplayName(contribution)}
           sandbox="allow-scripts"
           src={frameSrc}
           className={cn("size-full border-0 bg-transparent", status === "error" && "invisible")}
+          style={expanded ? windowOverlayFrameStyle : undefined}
           data-extension-tab-active={active}
+          onLoad={onFrameLoad}
           onError={() => setStatus("error")}
         />
       ) : null}

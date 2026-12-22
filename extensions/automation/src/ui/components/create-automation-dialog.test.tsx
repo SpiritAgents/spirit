@@ -68,6 +68,35 @@ describe("CreateAutomationDialog", () => {
     expect(screen.getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
   });
 
+  test("completing a revoked submission leaves the next draft open", async () => {
+    const submission = Promise.withResolvers<void>();
+    const props = {
+      editor: makeEditor(validModelRef, pickerModels),
+      onOpenChange: vi.fn(),
+      onSubmit: vi.fn(() => submission.promise),
+    };
+    const { rerender } = render(<CreateAutomationDialog open {...props} />, {
+      wrapper: UiTestProviders,
+    });
+    fireEvent.change(screen.getByLabelText("Automation title"), {
+      target: { value: "Hourly audit" },
+    });
+    fireEvent.change(screen.getByLabelText("Briefly explain what this automation should do"), {
+      target: { value: "Check build status" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(props.onSubmit).toHaveBeenCalledOnce();
+
+    rerender(<CreateAutomationDialog open={false} {...props} />);
+    rerender(<CreateAutomationDialog open {...props} />);
+    fireEvent.change(screen.getByLabelText("Automation title"), {
+      target: { value: "New draft" },
+    });
+    await act(async () => submission.resolve());
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+    screen.getByDisplayValue("New draft");
+  });
+
   test("awaits onSubmit before closing, preserves draft on error, and closes on success", async () => {
     const firstSubmit = Promise.withResolvers<void>();
     const secondSubmit = Promise.withResolvers<void>();

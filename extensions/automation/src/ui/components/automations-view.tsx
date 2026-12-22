@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,7 +41,8 @@ import { cn } from "@spiritagent/ui/cn";
 type AutomationsViewProps = {
   items: AutomationListItem[];
   generating?: boolean;
-  onModalChange(open: boolean): void;
+  openModal(setOpen: (open: boolean) => void): void;
+  releaseModal(): void;
   onCreateAutomation: () => void;
   onGenerateAutomation: () => void;
   onOpenAutomation: (automationId: string) => void;
@@ -52,7 +52,8 @@ type AutomationsViewProps = {
 export function AutomationsView({
   items,
   generating,
-  onModalChange,
+  openModal,
+  releaseModal,
   onCreateAutomation,
   onGenerateAutomation,
   onOpenAutomation,
@@ -102,18 +103,15 @@ export function AutomationsView({
     }
   }, []);
 
-  const handleRequestDelete = useCallback((automation: AutomationListItem) => {
-    contextMenuAutomationRef.current = null;
-    setContextMenuAutomation(null);
-    setDeleteError(null);
-    setDeleteTarget(automation);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!deleteTarget) return;
-    onModalChange(true);
-    return () => onModalChange(false);
-  }, [deleteTarget, onModalChange]);
+  const handleRequestDelete = useCallback(
+    (automation: AutomationListItem) => {
+      contextMenuAutomationRef.current = null;
+      setContextMenuAutomation(null);
+      setDeleteError(null);
+      openModal((open) => setDeleteTarget(open ? automation : null));
+    },
+    [openModal],
+  );
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -205,6 +203,7 @@ export function AutomationsView({
 
       <AlertDialog
         open={deleteTarget !== null}
+        onCloseAutoFocus={releaseModal}
         onOpenChange={(open) => {
           if (!open && !deleting) {
             setDeleteTarget(null);

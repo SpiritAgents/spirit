@@ -14,10 +14,14 @@ const source = stripTypeScriptTypes(
   ),
 );
 
-function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html") {
+function runtime(
+  pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html",
+  schedule = (fn) => fn(),
+) {
   const listeners = new Map();
   const messages = [];
   const shortcuts = [];
+  let resize;
   let shortcutPort;
   const parent = {
     postMessage(message, _origin, ports) {
@@ -58,16 +62,25 @@ function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.ht
       port1 = { postMessage: (action) => shortcuts.push(action), close() {} };
       port2 = { configure: (data) => this.port1.onmessage({ data }) };
     },
+    AbortController,
     URLSearchParams,
     Element: EventTarget,
-    setTimeout: (fn) => fn(),
+    setTimeout: schedule,
     crypto: { randomUUID: () => "rpc-1" },
     location: {
       pathname,
       search: "?channelId=channel-1",
     },
     ResizeObserver: class {
-      observe() {}
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe() {
+        resize = this.callback;
+      }
+      disconnect() {
+        resize = undefined;
+      }
     },
   });
   const identity = {
@@ -82,7 +95,20 @@ function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.ht
       .forEach((listener) => listener({ source: parent, data: { ...identity, ...data } }));
   const fire = (type, event = {}) =>
     listeners.get(type)?.forEach((listener) => listener({ target: window, ...event }));
-  return { messages, page: window.spirit.page, send, document, fire, shortcuts, shortcutPort };
+  const resizeBody = (height) => {
+    document.body.getBoundingClientRect = () => ({ height });
+    resize?.();
+  };
+  return {
+    messages,
+    page: window.spirit.page,
+    send,
+    document,
+    fire,
+    shortcuts,
+    shortcutPort,
+    resizeBody,
+  };
 }
 
 test("a scoped sidebar page retains viewport metrics across locale changes and requests local routes", async () => {
@@ -114,38 +140,162 @@ test("a scoped sidebar page retains viewport metrics across locale changes and r
   send({ ...context, locale: "en-US" });
   assert.equal(document.documentElement.style["--spirit-page-inset"], "40px 210px 0px 0px");
   assert.equal(document.documentElement.style["--spirit-page-window-width"], "1200px");
-  page.setModal(false);
-  assert.equal(messages.at(-1).open, false);
   send({ type: "spirit-extension-page-viewport", width: 1200, height: 800 });
   assert.equal(document.documentElement.style["--spirit-page-inset"], undefined);
 });
 
-test("trusted history shortcuts reach the host and repeated Escape releases modal focus", () => {
-  const { send, fire, messages, shortcuts, shortcutPort, page } = runtime(
-    "/page/personal%2Fdemo/authorize/instance-1/index.html",
-  );
+async function requestOverlay({ page, send, messages }, id) {
+  const pending = page.requestWindowOverlay();
+  const request = messages.at(-1);
+  assert.equal(request.method, "host.requestWindowOverlay");
+  send({
+    type: "spirit-extension-page-result",
+    requestId: request.requestId,
+    ok: true,
+    method: request.method,
+    result: id,
+  });
+  return pending;
+}
+
+for (const surface of ["page", "view", "tab"]) {
+  test(surface + " handles denial, revocation, stale and duplicate releases", async () => {
+    const bridge = runtime("/" + surface + "/personal%2Fdemo/authorize/instance-1/index.html");
+    const { send, messages, page } = bridge;
+    assert.equal(await requestOverlay(bridge, null), null);
+    const first = await requestOverlay(bridge, "first");
+    assert.equal(first.signal.aborted, false);
+    assert.equal(await page.requestWindowOverlay(), null);
+    send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
+    assert.equal(first.signal.aborted, true);
+    const next = await requestOverlay(bridge, "next");
+    const count = messages.length;
+    await first.release();
+    send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
+    assert.equal(next.signal.aborted, false);
+    const release = next.release();
+    const again = next.release();
+    assert.equal(messages.length, count + 1);
+    const request = messages.at(-1);
+    assert.equal(request.method, "host.releaseWindowOverlay");
+    assert.equal(request.params.id, "next");
+    send({ type: "spirit-extension-page-result", requestId: request.requestId, ok: true });
+    await Promise.all([release, again]);
+    assert.equal(next.signal.aborted, true);
+    const last = await requestOverlay(bridge, "last");
+    send({ type: "spirit-extension-page-closed" });
+    assert.equal(last.signal.aborted, true);
+  });
+}
+
+test("a view reports only embedded heights across release and revocation", async () => {
+  const bridge = runtime();
+  const { page, send, messages, resizeBody } = bridge;
+  const heights = () =>
+    messages
+      .filter((message) => message.type === "spirit-extension-page-size")
+      .map((message) => message.height);
+  page.mounted();
+  const grant = await requestOverlay(bridge, "first");
+  resizeBody(800);
+  const release = grant.release();
+  const { requestId } = messages.at(-1);
+  resizeBody(790);
+  assert.deepEqual(heights(), [200]);
+  send({ type: "spirit-extension-page-result", requestId, ok: true });
+  await release;
+  resizeBody(210);
+  await requestOverlay(bridge, "second");
+  resizeBody(800);
+  send({ type: "spirit-extension-window-overlay-revoked", id: "second" });
+  resizeBody(220);
+  assert.deepEqual(heights(), [200, 210, 220]);
+});
+
+for (const trigger of ["Escape", "pagehide"]) {
+  test(trigger + " can release a view while the host closes it", async () => {
+    const bridge = runtime();
+    const { page, send, fire, messages, resizeBody } = bridge;
+    page.mounted();
+    const grant = await requestOverlay(bridge, "first");
+    const count = messages.length;
+    if (trigger === "Escape") fire("keydown", { key: "Escape", isTrusted: true });
+    else fire("pagehide");
+    assert.equal(messages.at(-1).method, "host.releaseWindowOverlay");
+    const release = grant.release();
+    resizeBody(800);
+    send({ type: "spirit-extension-page-closed" });
+    await Promise.all([release, grant.release()]);
+    assert.equal(grant.signal.aborted, true);
+    resizeBody(810);
+    assert.equal(messages.length, count + 1);
+  });
+}
+
+test("a failed automatic release can be retried and a public release surfaces host errors", async () => {
+  const bridge = runtime();
+  const { fire, send, messages } = bridge;
+  const grant = await requestOverlay(bridge, "first");
+  const failRelease = () =>
+    send({
+      type: "spirit-extension-page-result",
+      requestId: messages.at(-1).requestId,
+      ok: false,
+      error: "Release failed",
+    });
+  fire("keydown", { key: "Escape", isTrusted: true });
+  failRelease();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(grant.signal.aborted, false);
+  const count = messages.length;
+  const release = grant.release();
+  assert.equal(messages.length, count + 1);
+  failRelease();
+  await assert.rejects(release, /Release failed/);
+});
+
+test("a sidebar page suppresses shortcuts only while holding the overlay", async () => {
+  const bridge = runtime("/page/personal%2Fdemo/authorize/instance-1/index.html");
+  const { send, fire, shortcuts, shortcutPort, page } = bridge;
   shortcutPort.configure({ useMetaKey: false, nativeMenu: false });
   page.mounted();
-  const back = { key: "[", code: "BracketLeft", ctrlKey: true, preventDefault() {} };
+  const back = {
+    key: "[",
+    code: "BracketLeft",
+    ctrlKey: true,
+    isTrusted: true,
+    preventDefault() {},
+  };
   fire("keydown", back);
-  assert.deepEqual(shortcuts, []);
-  fire("keydown", { ...back, isTrusted: true });
+  await requestOverlay(bridge, "first");
+  fire("keydown", back);
   assert.deepEqual(shortcuts, ["back"]);
-  send({
-    type: "spirit-extension-page-viewport",
-    width: 1200,
-    height: 800,
-    inset: "42px 0px 0px 180px",
-  });
-  const escape = { isTrusted: true, key: "Escape", defaultPrevented: true };
+  send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
+  fire("keydown", back);
+  assert.deepEqual(shortcuts, ["back", "back"]);
+});
+
+test("an Escape from a previous grant cannot revoke a newly granted window", async () => {
+  const pending = [];
+  const bridge = runtime("/tab/personal%2Fdemo/authorize/instance-1/index.html", (fn, ms) =>
+    ms ? pending.push(fn) : fn(),
+  );
+  const { send, fire, messages } = bridge;
+  const escape = { key: "Escape", isTrusted: true, defaultPrevented: true };
+  await requestOverlay(bridge, "first");
+  fire("keydown", { ...escape, timeStamp: 1000 });
+  fire("keydown", { ...escape, timeStamp: 1100 });
+  assert.equal(pending.length, 1);
+  send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
+  await requestOverlay(bridge, "second");
   const initial = messages.length;
-  fire("keydown", { ...back, isTrusted: true });
-  assert.deepEqual(shortcuts, ["back"]);
-  fire("keydown", { ...escape, timeStamp: 2000 });
+  pending.shift()();
+  fire("keydown", { ...escape, timeStamp: 1200 });
+  assert.equal(pending.length, 0);
   assert.equal(messages.length, initial);
-  fire("keydown", { ...escape, timeStamp: 2100 });
-  assert.equal(messages.at(-1).type, "spirit-extension-page-modal");
-  assert.equal(messages.at(-1).open, false);
+  fire("keydown", { ...escape, timeStamp: 1300 });
+  pending.shift()();
+  assert.equal(messages.at(-1).params.id, "second");
 });
 
 test("sidebar keys forward only trusted global actions and leave native accelerators and editors alone", () => {

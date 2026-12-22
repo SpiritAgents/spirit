@@ -27,17 +27,13 @@
 }
 
 html,
-body {
+body,
+#root {
   height: 100%;
   overflow: hidden;
 }
 
-/* The host can expand the frame to center a dialog over the window. Keep
-   the underlying list in its original bounds while the portal uses the viewport. */
 #root {
-  position: absolute;
-  inset: var(--spirit-page-inset, 0px);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }

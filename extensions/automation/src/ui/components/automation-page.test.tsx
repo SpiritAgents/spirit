@@ -65,6 +65,8 @@ async function openPage(request: SpiritDesktopSidebarPageApi["request"]) {
   let changeContext: Parameters<SpiritDesktopSidebarPageApi["onContextChange"]>[0];
   let sendEvent: Parameters<SpiritDesktopSidebarPageApi["onEvent"]>[0];
   const unsubscribe = vi.fn();
+  const controller = new AbortController();
+  const overlay = { signal: controller.signal, release: vi.fn(async () => {}) };
   const page = {
     ready: async () => initial,
     mounted: vi.fn(),
@@ -79,7 +81,9 @@ async function openPage(request: SpiritDesktopSidebarPageApi["request"]) {
     },
     request,
     navigate: vi.fn(async () => {}),
-    setModal: vi.fn(),
+    requestWindowOverlay: vi.fn<SpiritDesktopSidebarPageApi["requestWindowOverlay"]>(
+      async () => overlay,
+    ),
     openSession: vi.fn(async () => {}),
     newThread: vi.fn(async () => {}),
     forgetRoute: vi.fn(async () => {}),
@@ -97,6 +101,8 @@ async function openPage(request: SpiritDesktopSidebarPageApi["request"]) {
 
   return {
     page,
+    overlay,
+    controller,
     unmount,
     unsubscribe,
     change: () => act(() => sendEvent({ event: "change" })),
@@ -134,10 +140,10 @@ test("a language change updates the native controls in a live draft without losi
   const request = vi.fn<SpiritDesktopSidebarPageApi["request"]>(async (method) =>
     method === "snapshot" ? snapshot : undefined,
   );
-  const { page, context } = await openPage(request);
+  const { page, context, overlay } = await openPage(request);
   fireEvent.click(await screen.findByRole("button", { name: "Create Automation" }));
-  expect(page.setModal).toHaveBeenLastCalledWith(true);
-  fireEvent.change(screen.getByLabelText("Automation title"), {
+  expect(page.requestWindowOverlay).toHaveBeenCalledOnce();
+  fireEvent.change(await screen.findByLabelText("Automation title"), {
     target: { value: "  Daily review  " },
   });
 
@@ -149,7 +155,7 @@ test("a language change updates the native controls in a live draft without losi
   fireEvent.change(overview, { target: { value: "Check the report." } });
   fireEvent.click(screen.getByRole("button", { name: shared.ar.translation.common.create }));
 
-  await waitFor(() => expect(page.setModal).toHaveBeenLastCalledWith(false));
+  await waitFor(() => expect(overlay.release).toHaveBeenCalledOnce());
   expect(request).toHaveBeenCalledWith("create", {
     title: "Daily review",
     overview: "Check the report.",
@@ -173,4 +179,58 @@ test("a failed snapshot can be retried without remounting the page", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByRole("button", { name: /Nightly check/ });
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("the modal waits for a grant, retries a denial and cancels an outstanding grant on navigation", async () => {
+  const { page, unmount, overlay } = await openPage(vi.fn(async () => snapshot));
+  const create = await screen.findByRole("button", { name: "Create Automation" });
+  const denied = Promise.withResolvers<typeof overlay | null>();
+  page.requestWindowOverlay.mockReturnValueOnce(denied.promise);
+  fireEvent.click(create);
+  fireEvent.click(create);
+  expect(page.requestWindowOverlay).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => denied.resolve(null));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const pending = Promise.withResolvers<typeof overlay | null>();
+  page.requestWindowOverlay.mockReturnValueOnce(pending.promise);
+  fireEvent.click(create);
+  expect(page.requestWindowOverlay).toHaveBeenCalledTimes(2);
+  unmount();
+  await act(async () => pending.resolve(overlay));
+  expect(overlay.release).toHaveBeenCalledOnce();
+});
+
+test("revoking a grant in the same batch still allows another modal request", async () => {
+  const { page, controller, overlay } = await openPage(vi.fn(async () => snapshot));
+  const create = await screen.findByRole("button", { name: "Create Automation" });
+  const grant = Promise.withResolvers<typeof overlay>();
+  page.requestWindowOverlay.mockReturnValueOnce(grant.promise);
+  fireEvent.click(create);
+  await act(async () => {
+    grant.resolve(overlay);
+    await grant.promise;
+    controller.abort();
+  });
+  // Radix defers close autofocus until the next task after unmount.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  page.requestWindowOverlay.mockResolvedValueOnce({
+    signal: new AbortController().signal,
+    release: async () => {},
+  });
+  fireEvent.click(create);
+  expect(page.requestWindowOverlay).toHaveBeenCalledTimes(2);
+  await screen.findByLabelText("Automation title");
+});
+
+test("revoking the window overlay dismisses the editor without submitting a draft", async () => {
+  const request = vi.fn(async () => snapshot);
+  const { controller, overlay } = await openPage(request);
+  fireEvent.click(await screen.findByRole("button", { name: "Create Automation" }));
+  await screen.findByLabelText("Automation title");
+  act(() => controller.abort());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(overlay.release).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledOnce();
 });

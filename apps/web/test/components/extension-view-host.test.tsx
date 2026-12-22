@@ -5,6 +5,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ExtensionViewHost } from "@/components/extension-view-host";
 import {
   EXTENSION_PAGE_READY,
+  EXTENSION_PAGE_REQUEST,
+  EXTENSION_PAGE_RESULT,
+  EXTENSION_WINDOW_OVERLAY_REVOKED,
   EXTENSION_PAGE_SIZE,
   EXTENSION_PAGE_ERROR,
   EXTENSION_PAGE_CLOSE,
@@ -27,7 +30,11 @@ const identity = {
   instanceId: "request-1",
   channelId: "channel-1",
 };
-function open(chrome?: "default" | "close-only" | "none", height?: number) {
+function open(
+  chrome?: "default" | "close-only" | "none",
+  height?: number,
+  onRequest?: () => Promise<unknown>,
+) {
   let result: Promise<unknown>;
   act(() => {
     result = openExtensionView({
@@ -41,14 +48,19 @@ function open(chrome?: "default" | "close-only" | "none", height?: number) {
       params: { step: 1 },
     });
   });
-  render(<ExtensionViewHost />);
+  render(<ExtensionViewHost onRequest={onRequest} />);
   return { frame: document.querySelector("iframe")!, result: result! };
 }
-function message(frame: HTMLIFrameElement, type: string, extra: Record<string, unknown> = {}) {
+function message(
+  frame: HTMLIFrameElement,
+  type: string,
+  extra: Record<string, unknown> = {},
+  source = frame.contentWindow,
+) {
   act(() => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        source: frame.contentWindow,
+        source,
         data: { ...identity, type, ...extra },
       }),
     );
@@ -157,4 +169,77 @@ test("shows loading status while pending and lets users retry after an error", (
   message(retriedFrame, EXTENSION_PAGE_READY);
   expect(screen.queryByRole("status")).toBeNull();
   expect(retriedFrame.dataset.extensionPageState).toBe("ready");
+});
+
+test("a replacement document cannot revive a View channel before or after retry", () => {
+  const onRequest = vi.fn(async () => null);
+  const { frame } = open(undefined, undefined, onRequest);
+  const previous = frame.contentWindow;
+  const sendLate = () => {
+    message(frame, EXTENSION_PAGE_READY, {}, previous);
+    message(frame, EXTENSION_PAGE_REQUEST, { requestId: "late", method: "list" }, previous);
+  };
+  fireEvent.load(frame);
+  message(frame, EXTENSION_PAGE_READY);
+  fireEvent.load(frame);
+  expect(frame.isConnected).toBe(false);
+  sendLate();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  sendLate();
+  expect(onRequest).not.toHaveBeenCalled();
+  const retried = document.querySelector("iframe")!;
+  expect(retried.dataset.extensionPageState).toBe("loading");
+  message(retried, EXTENSION_PAGE_READY);
+  expect(retried.dataset.extensionPageState).toBe("ready");
+});
+
+test("a window overlay preserves the View's embedded size and closing revokes it before unmount", () => {
+  const { frame } = open("default", 360);
+  const post = vi.spyOn(frame.contentWindow!, "postMessage");
+  const revokedHeights: string[] = [];
+  post.mockImplementation((data) => {
+    if (data.type === EXTENSION_WINDOW_OVERLAY_REVOKED) revokedHeights.push(frame.style.height);
+  });
+  Object.assign(frame, { showPopover: vi.fn(), hidePopover: vi.fn() });
+  Object.defineProperty(navigator, "userActivation", {
+    value: { isActive: true },
+    configurable: true,
+  });
+  try {
+    message(frame, EXTENSION_PAGE_READY);
+    message(frame, EXTENSION_PAGE_SIZE, { height: 280 });
+    frame.focus();
+    const request = () => {
+      message(frame, EXTENSION_PAGE_REQUEST, {
+        requestId: "open",
+        method: "host.requestWindowOverlay",
+      });
+      const reply = post.mock.calls.at(-1)?.[0];
+      expect(reply).toMatchObject({ type: EXTENSION_PAGE_RESULT, result: expect.any(String) });
+      return reply.result;
+    };
+    const id = request();
+    message(frame, EXTENSION_PAGE_SIZE, { height: 800 });
+    message(frame, EXTENSION_PAGE_REQUEST, {
+      requestId: "close",
+      method: "host.releaseWindowOverlay",
+      params: { id },
+    });
+    expect(frame.style.height).toBe("280px");
+    expect(frame.style.maxHeight).toBe("360px");
+    request();
+    fireEvent.blur(frame);
+    expect(revokedHeights).toEqual(["280px", "280px"]);
+    frame.focus();
+    const next = request();
+    message(frame, EXTENSION_PAGE_CLOSE);
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ type: EXTENSION_WINDOW_OVERLAY_REVOKED, id: next }),
+      "*",
+    );
+    expect(frame.isConnected).toBe(true);
+  } finally {
+    Reflect.deleteProperty(navigator, "userActivation");
+  }
 });
