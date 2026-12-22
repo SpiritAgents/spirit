@@ -10,6 +10,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  useExtensionWindowOverlay,
+  windowOverlayFrameStyle,
+} from "@/hooks/useExtensionWindowOverlay";
 import { useExtensionPageContext } from "@/hooks/useExtensionPageContext";
 
 import { Button } from "@spiritagent/ui/button";
@@ -91,7 +95,8 @@ export function ExtensionViewHost({
   }
   const openRequest = liveOpenRequest ?? closingRequest;
 
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [loadState, setStatus] = useState<"loading" | "ready" | "error" | "replaced">("loading");
+  const status = loadState === "replaced" ? "error" : loadState;
   const [attempt, setAttempt] = useState(0);
   const [frameHeight, setFrameHeight] = useState<number>();
   const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
@@ -212,6 +217,14 @@ export function ExtensionViewHost({
     attempt,
     dialogOpen,
   );
+  const { expanded, handleOverlayRequest, onFrameLoad } = useExtensionWindowOverlay(
+    iframeRef,
+    identity,
+    {
+      onDocumentReplaced: () => setStatus("replaced"),
+      enabled: dialogOpen && status === "ready",
+    },
+  );
   const hasIdentity = Boolean(identity);
   const [previousIdentity, setPreviousIdentity] = useState(identity);
   if (previousIdentity !== identity) {
@@ -245,6 +258,7 @@ export function ExtensionViewHost({
         setStatus("error");
         break;
       case EXTENSION_PAGE_SIZE:
+        if (expanded) break;
         if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0)
           setFrameHeight(Math.min(Math.ceil(data.height), window.innerHeight));
         break;
@@ -254,6 +268,7 @@ export function ExtensionViewHost({
       case EXTENSION_PAGE_REQUEST: {
         const requestId = String(data.requestId ?? "");
         if (!requestId) break;
+        if (handleOverlayRequest(requestId, data.method, data.params)) break;
         if (data.method === "host.openExtensionDetails") {
           openExtensionDetails(identity.extensionId);
           frame?.postMessage(
@@ -376,10 +391,14 @@ export function ExtensionViewHost({
     >
       <DialogContent
         className="gap-0 overflow-hidden p-0"
+        overlayClassName={expanded ? "invisible" : undefined}
         forceMount={openRequest !== null || undefined}
-        style={
-          openRequest?.width ? { width: openRequest.width, maxWidth: "calc(100vw - 2rem)" } : {}
-        }
+        style={{
+          ...(openRequest?.width
+            ? { width: openRequest.width, maxWidth: "calc(100vw - 2rem)" }
+            : {}),
+          visibility: expanded ? "hidden" : undefined,
+        }}
         showCloseButton={chrome !== "none" || status === "error"}
         aria-describedby={undefined}
       >
@@ -415,7 +434,7 @@ export function ExtensionViewHost({
             </div>
           </div>
         ) : null}
-        {identity ? (
+        {identity && loadState !== "replaced" ? (
           <div className={status === "error" ? "hidden" : "relative w-full"}>
             {status === "loading" ? (
               <div
@@ -434,7 +453,7 @@ export function ExtensionViewHost({
             ) : null}
             {frameSrc ? (
               <iframe
-                key={`${identity.instanceId}:${attempt}`}
+                key={identityKey}
                 ref={handleIframeRef}
                 title={resolvedTitle}
                 sandbox="allow-scripts"
@@ -444,8 +463,10 @@ export function ExtensionViewHost({
                 style={{
                   height: frameHeight ?? 160,
                   maxHeight: openRequest?.height ?? "calc(100vh - 8rem)",
+                  ...(expanded ? windowOverlayFrameStyle : {}),
                   visibility: status === "ready" ? "visible" : "hidden",
                 }}
+                onLoad={onFrameLoad}
                 onError={() => setStatus("error")}
               />
             ) : (

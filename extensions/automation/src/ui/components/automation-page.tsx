@@ -5,6 +5,7 @@ import {
   resolvePageDirection,
   subscribePageContext,
   type SpiritDesktopSidebarPageApi,
+  type SpiritWindowOverlay,
   type SpiritDesktopSidebarPageContext,
 } from "@spiritagent/extension-sdk";
 import { Button } from "@spiritagent/ui/button";
@@ -170,20 +171,58 @@ function AutomationList({
   const { t } = useTranslation();
   const [creating, setCreating] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const setModal = useCallback((open: boolean) => page.setModal(open), [page]);
-  useLayoutEffect(() => {
-    if (!creating) return;
-    setModal(true);
-    return () => setModal(false);
-  }, [creating, setModal]);
+  // Reserve the window before mounting either dialog. Radix restores focus only
+  // after its exit animation, so the page retains the window through the last frame.
+  const modal = useRef<{ overlay?: SpiritWindowOverlay } | null>(null);
+  const openModal = useCallback(
+    async (setOpen: (open: boolean) => void) => {
+      if (modal.current) return;
+      const attempt: { overlay?: SpiritWindowOverlay } = {};
+      modal.current = attempt;
+      try {
+        const overlay = await page.requestWindowOverlay();
+        if (modal.current !== attempt) {
+          await overlay?.release();
+          return;
+        }
+        if (!overlay || overlay.signal.aborted) {
+          modal.current = null;
+          return;
+        }
+        attempt.overlay = overlay;
+        overlay.signal.addEventListener(
+          "abort",
+          () => {
+            if (modal.current === attempt) setOpen(false);
+          },
+          { once: true },
+        );
+        // Mount before an immediate revocation can batch away Radix's close callback.
+        flushSync(() => setOpen(true));
+      } catch (error) {
+        if (modal.current === attempt) {
+          modal.current = null;
+          reportError(error);
+        }
+      }
+    },
+    [page, reportError],
+  );
+  const releaseModal = useCallback(() => {
+    const overlay = modal.current?.overlay;
+    modal.current = null;
+    if (overlay && !overlay.signal.aborted) void overlay.release().catch(reportError);
+  }, [reportError]);
+  useLayoutEffect(() => releaseModal, [releaseModal]);
 
   return (
     <>
       <AutomationsView
         items={snapshot.automationsList}
         generating={generating}
-        onModalChange={setModal}
-        onCreateAutomation={() => setCreating(true)}
+        openModal={openModal}
+        releaseModal={releaseModal}
+        onCreateAutomation={() => void openModal(setCreating)}
         onGenerateAutomation={() => {
           setGenerating(true);
           void page
@@ -197,6 +236,7 @@ function AutomationList({
       <CreateAutomationDialog
         open={creating}
         onOpenChange={setCreating}
+        onCloseAutoFocus={releaseModal}
         editor={editor}
         onSubmit={onCreate}
       />

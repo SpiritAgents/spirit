@@ -911,7 +911,102 @@ function ensureBackdropDetection(deferSync = false): void {
   }
 }
 
+// Root padding bounds normal flow without moving fixed portals. Keep body
+// backgrounds inside the page instead of propagating them to the window canvas.
+const sidebarPageStyles = `
+  :root {
+    box-sizing: border-box;
+    height: 100%;
+    padding: var(--spirit-page-inset, 0px);
+    background-image: linear-gradient(transparent, transparent);
+  }
+`;
+
 let pageViewport: { width: number; height: number; inset?: string } | undefined;
+
+type WindowOverlayGrant = {
+  id: string;
+  controller: AbortController;
+  previousEscape: number;
+  release(): Promise<void>;
+};
+let activeOverlay: WindowOverlayGrant | undefined;
+let viewSizeObserver: ResizeObserver | undefined;
+let pageHidden = false;
+
+function reportViewSize() {
+  if (closed || pageHidden || activeOverlay) return;
+  post("spirit-extension-page-size", {
+    height: Math.ceil(document.body.getBoundingClientRect().height),
+  });
+}
+
+function syncViewSizeObserver() {
+  if (!viewSizeObserver) return;
+  // A queued height can reach the host after it restores the frame. Re-observing
+  // requests a fresh measurement at layout time, even if the body hasn't changed.
+  if (closed || pageHidden || activeOverlay) viewSizeObserver.disconnect();
+  else viewSizeObserver.observe(document.body);
+}
+
+function revokeWindowOverlay() {
+  const grant = activeOverlay;
+  activeOverlay = undefined;
+  grant?.controller.abort();
+  syncViewSizeObserver();
+}
+
+function acceptWindowOverlay(id: string) {
+  const controller = new AbortController();
+  let releasing: Promise<void> | undefined;
+  const release = () => {
+    if (releasing) return releasing;
+    if (controller.signal.aborted) return Promise.resolve();
+    releasing = page.request("host.releaseWindowOverlay", { id }).then(
+      () => {
+        if (activeOverlay?.id === id) revokeWindowOverlay();
+      },
+      (error) => {
+        releasing = undefined;
+        throw error;
+      },
+    );
+    return releasing;
+  };
+  activeOverlay = { id, controller, previousEscape: -Infinity, release };
+  syncViewSizeObserver();
+  return { signal: controller.signal, release };
+}
+
+// Capture before application listeners. A nested menu may consume one Escape.
+// Bound the grace period for a handled second Escape to the current grant.
+window.addEventListener(
+  "keydown",
+  (event) => {
+    const grant = activeOverlay;
+    if (!grant || event.key !== "Escape" || !event.isTrusted || event.isComposing || event.repeat)
+      return;
+    const repeated = event.timeStamp - grant.previousEscape < 1000;
+    grant.previousEscape = event.timeStamp;
+    const release = () => {
+      if (activeOverlay === grant) void grant.release().catch(() => undefined);
+    };
+    setTimeout(() => {
+      if (!event.defaultPrevented) release();
+      else if (repeated) setTimeout(release, 250);
+    }, 0);
+  },
+  true,
+);
+window.addEventListener("pagehide", () => {
+  pageHidden = true;
+  void activeOverlay?.release().catch(() => undefined);
+  revokeWindowOverlay();
+});
+window.addEventListener("pageshow", () => {
+  pageHidden = false;
+  syncViewSizeObserver();
+});
 
 function applyPageViewport(): void {
   if (!pageViewport) return;
@@ -944,7 +1039,7 @@ function applyContext(context: ExtensionPageContext): void {
     style.id = "spirit-extension-host-theme";
     document.head.appendChild(style);
   }
-  style.textContent = context.theme.cssText;
+  style.textContent = context.theme.cssText + (surface === "page" ? sidebarPageStyles : "");
   resolveReady?.(context);
   for (const listener of contextListeners) {
     listener(context);
@@ -953,6 +1048,7 @@ function applyContext(context: ExtensionPageContext): void {
 }
 
 type PendingRequest = {
+  method: string;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 };
@@ -973,6 +1069,10 @@ window.addEventListener("message", (event) => {
   ) {
     return;
   }
+  if (data.type === "spirit-extension-window-overlay-revoked") {
+    if (activeOverlay && activeOverlay.id === data.id) revokeWindowOverlay();
+    return;
+  }
   if (surface === "page" && data.type === "spirit-extension-page-viewport") {
     if (typeof data.width !== "number" || typeof data.height !== "number") return;
     pageViewport = {
@@ -989,13 +1089,20 @@ window.addEventListener("message", (event) => {
   }
   if (data.type === "spirit-extension-page-result") {
     const requestId = String(data.requestId ?? "");
+    // Track every host grant, even for direct bridge requests, so Escape and
+    // page teardown always operate on the actual owner.
+    const result =
+      !closed &&
+      data.ok === true &&
+      data.method === "host.requestWindowOverlay" &&
+      typeof data.result === "string"
+        ? acceptWindowOverlay(data.result)
+        : data.result;
     const pending = pendingRequests.get(requestId);
-    if (!pending) {
-      return;
-    }
+    if (!pending) return;
     pendingRequests.delete(requestId);
     if (data.ok === true) {
-      pending.resolve(data.result);
+      pending.resolve(result);
     } else {
       pending.reject(new Error(String(data.error ?? "Extension page request failed.")));
     }
@@ -1009,10 +1116,13 @@ window.addEventListener("message", (event) => {
   }
   if (data.type === "spirit-extension-page-closed") {
     closed = true;
+    revokeWindowOverlay();
     stopBackdropDetection();
     const error = new Error("The extension page was closed.");
     for (const pending of pendingRequests.values()) {
-      pending.reject(error);
+      // Closing the page already returns the window to the host.
+      if (pending.method === "host.releaseWindowOverlay") pending.resolve(undefined);
+      else pending.reject(error);
     }
     pendingRequests.clear();
     for (const pending of nativePending.values()) {
@@ -1028,17 +1138,18 @@ window.addEventListener("message", (event) => {
 
 const page = {
   ready,
+  async requestWindowOverlay() {
+    if (closed || activeOverlay) return null;
+    return page.request("host.requestWindowOverlay");
+  },
   mounted(): void {
     if (closed || mounted) return;
     mounted = true;
     post("spirit-extension-page-ready");
     if (surface === "view") {
-      const reportSize = () =>
-        post("spirit-extension-page-size", {
-          height: Math.ceil(document.body.getBoundingClientRect().height),
-        });
-      new ResizeObserver(reportSize).observe(document.body);
-      reportSize();
+      viewSizeObserver = new ResizeObserver(reportViewSize);
+      syncViewSizeObserver();
+      reportViewSize();
     }
     ensureBackdropDetection();
   },
@@ -1064,7 +1175,7 @@ const page = {
         ? crypto.randomUUID()
         : `page-request-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const promise = new Promise<unknown>((resolve, reject) => {
-      pendingRequests.set(requestId, { resolve, reject });
+      pendingRequests.set(requestId, { method, resolve, reject });
     });
     post("spirit-extension-page-request", { requestId, method, params });
     return promise;
@@ -1354,9 +1465,6 @@ const view = {
 };
 const sidebarPage = {
   ...page,
-  setModal(open: boolean): void {
-    if (!closed) post("spirit-extension-page-modal", { open });
-  },
   async navigate(route: string, options?: { replace?: boolean }): Promise<void> {
     await page.request("host.navigate", { route, replace: options?.replace === true });
   },
@@ -1411,33 +1519,12 @@ function connectSidebarPage(): void {
   parent.postMessage({ type: "spirit-extension-page-ready-request", ...identity }, "*", [port2]);
   window.addEventListener("pagehide", () => port1.close(), { once: true });
 
-  // The sandbox owns keyboard focus. Install the escape hatch before application
-  // listeners so nested popovers may consume Escape once, but cannot trap it.
-  let previousEscape = -Infinity;
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (!event.isTrusted || event.isComposing || closed || event.repeat) return;
-      if (event.key === "Escape" && pageViewport?.inset) {
-        const repeated = event.timeStamp - previousEscape < 1000;
-        previousEscape = event.timeStamp;
-        if (repeated) post("spirit-extension-page-modal", { open: false });
-        else
-          setTimeout(() => {
-            if (!event.defaultPrevented && pageViewport?.inset)
-              post("spirit-extension-page-modal", { open: false });
-          }, 0);
-        return;
-      }
-    },
-    true,
-  );
   window.addEventListener("keydown", (event) => {
     if (
       !shortcuts ||
       !mounted ||
       closed ||
-      pageViewport?.inset ||
+      activeOverlay ||
       !event.isTrusted ||
       event.defaultPrevented ||
       event.repeat ||

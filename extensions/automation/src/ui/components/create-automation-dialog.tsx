@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ValidatedAutomationCreateInput } from "@spiritagent/automations";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
@@ -7,6 +7,7 @@ import { AutomationForm, type AutomationEditor } from "./automation-form.js";
 type CreateAutomationDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
+  onCloseAutoFocus?: () => void;
   editor: AutomationEditor;
   onSubmit(request: ValidatedAutomationCreateInput): void | Promise<void>;
 };
@@ -15,6 +16,7 @@ export function CreateAutomationDialog({
   editor,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   onSubmit,
 }: CreateAutomationDialogProps) {
   const { t } = useTranslation();
@@ -26,6 +28,10 @@ export function CreateAutomationDialog({
     });
   }
   const submittingSessionRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    // The host can revoke the overlay while the request is still pending.
+    if (!open) submittingSessionRef.current = null;
+  }, [open]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && submittingSessionRef.current === openSession.id) {
@@ -38,6 +44,7 @@ export function CreateAutomationDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className="flex max-h-[min(90vh,40rem,calc(100dvh-2*var(--spirit-page-chrome-height,0px)))] max-w-2xl flex-col gap-0 p-0 sm:max-w-2xl"
+        onCloseAutoFocus={onCloseAutoFocus}
         showCloseButton
       >
         <DialogHeader className="sr-only">

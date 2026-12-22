@@ -16,7 +16,7 @@ export const EXTENSION_PAGE_EVENT = "spirit-extension-page-event";
 export const EXTENSION_PAGE_CLOSED = "spirit-extension-page-closed";
 export const EXTENSION_PAGE_CLOSE = "spirit-extension-page-close";
 export const EXTENSION_PAGE_SIZE = "spirit-extension-page-size";
-export const EXTENSION_PAGE_MODAL = "spirit-extension-page-modal";
+export const EXTENSION_WINDOW_OVERLAY_REVOKED = "spirit-extension-window-overlay-revoked";
 export const EXTENSION_PAGE_VIEWPORT = "spirit-extension-page-viewport";
 
 export interface ExtensionPageIdentity {

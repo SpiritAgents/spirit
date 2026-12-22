@@ -197,6 +197,24 @@ Desktop と Web Host は、ページ、View、Tab をそれぞれ `sandbox="allo
 
 拡張機能が所有するモーダルビュー（`host.ui.open` または `spirit/ui/open` で開く `contributes.ui.views`）は、標準の **MCP Apps** とは別です: MCP Apps は任意の MCP サーバーが提供する `ui://` HTML リソースであり、拡張機能 UI ビューを宣言することなく、サンドボックス化されたツールカード、PiP ウィンドウ、フルスクリーン、またはワークスペースの **MCP App** タブ内に描画されます。[MCP Apps](../customize/mcp.mdx#mcp-apps) を参照してください。
 
+### ウィンドウ全体のオーバーレイ
+
+Desktop と Web Host の Page、Tab、View では、`mounted()` の後にユーザー操作に応じて `window.spirit.page.requestWindowOverlay()` を呼び出せます。iframe が表示され、フォーカスを持っている必要があります。ウィンドウごとに同時に許可されるのは 1 件だけです。拒否されると `null` が返ります。
+
+許可を待ってから、元のサンドボックス化された iframe 内にコンテンツと背景を描画します。アプリのタイトルバーも覆えます。Page のレイアウトは変わりません。Tab と View はウィンドウの大きさになり、ホストは View のダイアログ枠と背景を一時的に隠します。フォーカスの喪失、表示の切り替え、移動、再読み込み、終了、または Escape の 2 回連打で許可が取り消されます。`overlay.signal` の `abort` イベントで UI を片付けてください。終了アニメーションの後に `release()` を呼び出します。何度呼び出しても今回の許可にしか影響しません。
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 `manifest.contributes.ui.pages` にサイドバーの項目を宣言し、`ui` 権限を要求して `supportedHosts` に `desktop` を含めます。拡張機能を有効にすると、Desktop と Web Host ですぐに項目が表示されます。無効化またはアンインストールすると、項目とその移動履歴が削除されます。CLI と ACP でも拡張機能のバックエンドを利用できます。
@@ -235,7 +253,7 @@ page.mounted();
 
 `page.mounted()` を呼び出した後、ページにフォーカスがあり、ブラウザーの一時的なユーザーアクティベーションが有効なうちに、クリックまたはキー入力のハンドラーから直接 `page.newThread` を呼び出します。入力欄にテキストが入るだけで、送信はされません。下書きに未送信のテキスト、添付ファイル、セグメントがある場合、ホストは下書きをそのまま残し、ユーザーに通知します。
 
-ウィンドウ全体にダイアログを表示するには、フォーカス中のページでユーザーが操作した後に `page.setModal(true)` を、閉じるときに `page.setModal(false)` を呼び出します。通常のコンテンツは `position: absolute; inset: var(--spirit-page-inset, 0px)` で位置を保ちます。ホストがタイトルバーの領域を確保し、フォーカスが外れたときや画面遷移時に表示領域を元に戻します。CSS 変数 `--spirit-page-chrome-height`、`--spirit-page-window-width`、`--spirit-page-window-height` から寸法を取得できます。
+通常のコンテンツは `position: absolute; inset: var(--spirit-page-inset, 0px)` で位置を保ちます。CSS 変数 `--spirit-page-chrome-height`、`--spirit-page-window-width`、`--spirit-page-window-height` から寸法を取得できます。
 
 ### `contributes.cli`
 

@@ -17,7 +17,12 @@ import { useExtensionUiGrant } from "@/contexts/extension-ui-grant-context";
 import type { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useExtensionPageContext } from "@/hooks/useExtensionPageContext";
-import { hasActiveFrameGesture, useExtensionPageModal } from "@/hooks/useExtensionPageModal";
+import { useExtensionPageViewport } from "@/hooks/useExtensionPageViewport";
+import {
+  hasActiveFrameGesture,
+  useExtensionWindowOverlay,
+  windowOverlayFrameStyle,
+} from "@/hooks/useExtensionWindowOverlay";
 import { isNativeMenuShortcutOwnerPlatform } from "@/lib/desktop-keyboard-shortcut-eligibility";
 import { desktopShellPlatform, isMacDesktopPlatform } from "@/lib/desktop-shell";
 import { openExtensionDetails, type ExtensionPageDescriptor } from "@/lib/extension-navigation";
@@ -25,7 +30,6 @@ import {
   EXTENSION_PAGE_CLOSED,
   EXTENSION_PAGE_ERROR,
   EXTENSION_PAGE_EVENT,
-  EXTENSION_PAGE_MODAL,
   EXTENSION_PAGE_READY,
   EXTENSION_PAGE_READY_REQUEST,
   EXTENSION_PAGE_REQUEST,
@@ -98,15 +102,17 @@ export function ExtensionPageHost({
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const shortcutPort = useRef<MessagePort | null>(null);
-  const loadedFrame = useRef<HTMLIFrameElement | null>(null);
   const { pageRoute: route } = navigation;
-  const {
-    containerRef,
-    toggle: toggleModal,
-    close: closeModal,
-    sendViewport,
-    chromeHeight,
-  } = useExtensionPageModal(iframeRef, identity, route);
+  const { containerRef, sendViewport, inset } = useExtensionPageViewport(iframeRef, identity);
+  const { expanded, handleOverlayRequest, onFrameLoad } = useExtensionWindowOverlay(
+    iframeRef,
+    identity,
+    {
+      onDocumentReplaced: () => setStatus("error"),
+      enabled: status === "ready" && Boolean(inset),
+      navigation: route,
+    },
+  );
   const {
     hostKind,
     subscribeExtensionPageEvents,
@@ -226,7 +232,7 @@ export function ExtensionPageHost({
     if (
       port !== shortcutPort.current ||
       status !== "ready" ||
-      chromeHeight ||
+      expanded ||
       !frame ||
       !hasActiveFrameGesture(frame)
     )
@@ -244,7 +250,7 @@ export function ExtensionPageHost({
       !matchesExtensionPageIdentity(event.data, identity)
     )
       return;
-    const { type, requestId, method, params, open } = event.data;
+    const { type, requestId, method, params } = event.data;
     switch (type) {
       case EXTENSION_PAGE_READY_REQUEST: {
         // The injected runtime transfers its private channel before application
@@ -266,15 +272,12 @@ export function ExtensionPageHost({
         setStatus("ready");
         break;
       case EXTENSION_PAGE_ERROR:
-        closeModal();
         setStatus("error");
-        break;
-      case EXTENSION_PAGE_MODAL:
-        if (status === "ready") toggleModal(open === true);
         break;
       case EXTENSION_PAGE_REQUEST: {
         if (!requestId || typeof requestId !== "string" || !method || typeof method !== "string")
           return;
+        if (handleOverlayRequest(requestId, method, params)) return;
         const respond = (result: Record<string, unknown>) => {
           if (iframeRef.current === iframe) {
             frame.postMessage(
@@ -347,7 +350,6 @@ export function ExtensionPageHost({
           shortcutPort.current?.close();
           shortcutPort.current = null;
         }
-        if (loadedFrame.current === node) loadedFrame.current = null;
         node.contentWindow?.postMessage({ type: EXTENSION_PAGE_CLOSED, ...identity }, "*");
       };
     },
@@ -389,37 +391,15 @@ export function ExtensionPageHost({
           referrerPolicy="no-referrer"
           sandbox="allow-scripts"
           src={src}
-          className={
-            chromeHeight
-              ? "fixed inset-0 z-50 h-dvh w-screen border-0 bg-transparent"
-              : "absolute inset-0 size-full border-0 bg-transparent"
-          }
+          className="fixed inset-0 h-dvh w-screen border-0 bg-transparent"
           data-extension-page-state={status}
           style={{
-            visibility: status === "ready" ? "visible" : "hidden",
-            clipPath: chromeHeight ? `inset(${chromeHeight} 0 0)` : undefined,
+            ...(expanded ? windowOverlayFrameStyle : {}),
+            visibility: status === "ready" && inset ? "visible" : "hidden",
+            clipPath: !expanded && inset ? `inset(${inset})` : undefined,
           }}
-          onBlur={closeModal}
-          onLoad={(event) => {
-            // A WindowProxy survives document navigations. Never carry a live
-            // page channel or an expanded viewport into a replacement document.
-            if (loadedFrame.current === event.currentTarget) {
-              closeModal();
-              setStatus("error");
-            }
-            loadedFrame.current = event.currentTarget;
-          }}
-          onError={() => {
-            closeModal();
-            setStatus("error");
-          }}
-        />
-      ) : null}
-      {chromeHeight ? (
-        <div
-          aria-hidden
-          className="pointer-events-none fixed inset-x-0 top-0 z-50 bg-dialog-overlay"
-          style={{ height: chromeHeight }}
+          onLoad={onFrameLoad}
+          onError={() => setStatus("error")}
         />
       ) : null}
     </div>

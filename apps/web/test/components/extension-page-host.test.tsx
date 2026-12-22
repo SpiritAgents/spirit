@@ -15,7 +15,6 @@ import {
   EXTENSION_PAGE_CLOSED,
   EXTENSION_PAGE_CONTEXT,
   EXTENSION_PAGE_EVENT,
-  EXTENSION_PAGE_MODAL,
   EXTENSION_PAGE_READY,
   EXTENSION_PAGE_READY_REQUEST,
   EXTENSION_PAGE_REQUEST,
@@ -73,6 +72,7 @@ function fixture(capabilities: string[] = []) {
 }
 
 function channel(frame: HTMLIFrameElement) {
+  Object.assign(frame, { showPopover: vi.fn(), hidePopover: vi.fn() });
   const url = new URL(frame.src);
   const identity = {
     extensionId: "personal/demo",
@@ -97,7 +97,18 @@ function channel(frame: HTMLIFrameElement) {
     });
   }
   const post = vi.spyOn(frame.contentWindow!, "postMessage");
-  return { identity, post, receive };
+  const requestOverlay = () =>
+    receive(EXTENSION_PAGE_REQUEST, {
+      requestId: "request",
+      method: "host.requestWindowOverlay",
+    });
+  const releaseOverlay = () =>
+    receive(EXTENSION_PAGE_REQUEST, {
+      requestId: "release",
+      method: "host.releaseWindowOverlay",
+      params: { id: post.mock.calls.at(-1)?.[0].result },
+    });
+  return { identity, post, receive, requestOverlay, releaseOverlay };
 }
 
 test("a page receives only declared context and retains its channel across route updates", async () => {
@@ -275,7 +286,7 @@ test("only the ready, focused frame's initial shortcut port can forward an activ
   const { props } = fixture();
   const { unmount } = render(<ExtensionPageHost {...props} />);
   const frame = screen.getByTitle("Notes") as HTMLIFrameElement;
-  const { receive } = channel(frame);
+  const { receive, requestOverlay, releaseOverlay } = channel(frame);
   const port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null } as unknown as MessagePort;
   const forged = { ...port } as MessagePort;
   const shortcut = () => port.onmessage?.(new MessageEvent("message", { data: "toggle-sidebar" }));
@@ -296,10 +307,10 @@ test("only the ready, focused frame's initial shortcut port can forward an activ
     activation.isActive = false;
     shortcut();
     activation.isActive = true;
-    receive(EXTENSION_PAGE_MODAL, { open: true });
+    requestOverlay();
     shortcut();
     expect(props.onShortcut).not.toHaveBeenCalled();
-    receive(EXTENSION_PAGE_MODAL, { open: false });
+    releaseOverlay();
     shortcut();
     expect(props.onShortcut).toHaveBeenCalledExactlyOnceWith("toggle-sidebar");
     unmount();
@@ -311,37 +322,95 @@ test("only the ready, focused frame's initial shortcut port can forward an activ
   }
 });
 
-test("window-wide dialogs require a focused frame gesture and release the viewport on blur", () => {
+test("only a granted overlay may cover the title bar and sidebar without moving the underlying page", () => {
   const { props } = fixture();
   render(<ExtensionPageHost {...props} />);
   const frame = screen.getByTitle("Notes") as HTMLIFrameElement;
-  const { post, receive } = channel(frame);
-  receive(EXTENSION_PAGE_READY);
-  const activation = { isActive: false };
-  Object.defineProperty(navigator, "userActivation", { value: activation, configurable: true });
-  try {
-    frame.focus();
-    receive(EXTENSION_PAGE_MODAL, { open: true });
-    expect(post).not.toHaveBeenCalled();
-    activation.isActive = true;
-    receive(EXTENSION_PAGE_MODAL, { open: true });
-    expect(post).toHaveBeenLastCalledWith(
+  const { post, receive, requestOverlay, releaseOverlay } = channel(frame);
+  vi.spyOn(frame.parentElement!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(200, 37, window.innerWidth - 200, window.innerHeight - 37),
+  );
+  fireEvent.resize(window);
+
+  const checkViewport = (modal: boolean) => {
+    expect(
+      post.mock.calls.filter(([data]) => data.type === EXTENSION_PAGE_VIEWPORT).at(-1)?.[0],
+    ).toEqual(
       expect.objectContaining({
         type: EXTENSION_PAGE_VIEWPORT,
-        inset: expect.any(String),
+        inset: "37px 0px 0px 200px",
       }),
-      "*",
     );
+    expect(frame.style.clipPath).toBe(modal ? "" : "inset(37px 0px 0px 200px)");
+  };
+  Object.defineProperty(navigator, "userActivation", {
+    value: { isActive: true },
+    configurable: true,
+  });
+  try {
+    receive(EXTENSION_PAGE_READY_REQUEST);
+    receive(EXTENSION_PAGE_READY);
+    frame.focus();
+    checkViewport(false);
+    requestOverlay();
+    checkViewport(true);
+    expect(frame.showPopover).toHaveBeenCalledOnce();
+    expect(frame.popover).toBe("manual");
+    expect(screen.getByTitle("Notes")).toBe(frame);
+    releaseOverlay();
+    checkViewport(false);
+    expect(frame.hidePopover).toHaveBeenCalledOnce();
+    expect(frame.hasAttribute("popover")).toBe(false);
+    requestOverlay();
     act(() => {
       window.dispatchEvent(new Event("blur"));
     });
-    expect(post).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        type: EXTENSION_PAGE_VIEWPORT,
-        inset: undefined,
-      }),
-      "*",
+    checkViewport(false);
+  } finally {
+    Reflect.deleteProperty(navigator, "userActivation");
+  }
+});
+
+test("overlay grants follow a focused gesture and are acknowledged after the clip commits", async () => {
+  const { props } = fixture();
+  const { rerender } = render(<ExtensionPageHost {...props} />);
+  const frame = screen.getByTitle("Notes") as HTMLIFrameElement;
+  const { post, receive, requestOverlay } = channel(frame);
+  const replies: Array<[string | null, string]> = [];
+  post.mockImplementation((data) => {
+    if (data.type === EXTENSION_PAGE_RESULT) replies.push([data.result, frame.style.clipPath]);
+  });
+  const clipped = frame.style.clipPath;
+  const activation = { isActive: true };
+  Object.defineProperty(navigator, "userActivation", { value: activation, configurable: true });
+  try {
+    frame.focus();
+    requestOverlay();
+    receive(EXTENSION_PAGE_READY);
+    frame.blur();
+    requestOverlay();
+    frame.focus();
+    activation.isActive = false;
+    requestOverlay();
+    await act(async () => {});
+    expect(replies).toEqual([
+      [null, clipped],
+      [null, clipped],
+      [null, clipped],
+    ]);
+    activation.isActive = true;
+    requestOverlay();
+    await act(async () => {});
+    expect(replies.at(-1)).toEqual([expect.any(String), ""]);
+    rerender(
+      <ExtensionPageHost {...props} navigation={{ ...props.navigation, pageRoute: "detail" }} />,
     );
+    expect(screen.getByTitle("Notes")).toBe(frame);
+    expect(frame.style.clipPath).toBe(clipped);
+    requestOverlay();
+    expect(frame.style.clipPath).toBe("");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(frame.style.clipPath).toBe(clipped);
   } finally {
     Reflect.deleteProperty(navigator, "userActivation");
   }

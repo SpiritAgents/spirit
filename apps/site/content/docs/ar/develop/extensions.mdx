@@ -197,6 +197,24 @@ my-extension/
 
 تختلف العروض المشروطة المملوكة للإضافة (`contributes.ui.views`، التي تُفتَح عبر `host.ui.open` أو `spirit/ui/open`) عن تطبيقات **MCP Apps** القياسية: فتطبيقات MCP Apps هي موارد HTML من نوع `ui://` يقدّمها أي خادم MCP وتُعرَض داخل بطاقات أدوات معزولة أو نوافذ PiP أو بملء الشاشة أو في تبويبات **MCP App** داخل مساحة العمل دون الحاجة إلى الإعلان عن عرض واجهة إضافة. راجع [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
+### طبقة تغطي النافذة بالكامل
+
+في Desktop وWeb Host، يمكن لكل من Page وTab وView استدعاء `window.spirit.page.requestWindowOverlay()` استجابةً لإجراء من المستخدم بعد `mounted()`. يجب أن يكون إطار iframe ظاهرًا وأن يحظى بالتركيز. يُسمح بطبقة واحدة فقط في كل نافذة في الوقت نفسه. تُرجع الدالة `null` عند رفض الطلب.
+
+انتظر الحصول على الإذن قبل رسم المحتوى والخلفية داخل إطار iframe المعزول نفسه. يمكن أن تغطي الطبقة شريط عنوان التطبيق. يحتفظ Page بتخطيطه، بينما يتوسّع Tab وView ليشملا النافذة بأكملها ويخفي المضيف إطار مربّع حوار View وخلفيته. يُسحب الإذن عند فقدان التركيز أو تبديل العرض أو التنقّل أو إعادة التحميل أو الإغلاق أو الضغط على Escape مرتين متتاليتين. أزل الواجهة عند تلقّي حدث `abort` من `overlay.signal`. استدعِ `release()` بعد انتهاء حركة الإغلاق. لا يؤثّر تكرار الاستدعاء إلا في هذا الإذن.
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 أعلن عن عنصر في الشريط الجانبي ضمن `manifest.contributes.ui.pages`، واطلب القدرة `ui` وأدرج `desktop` ضمن `supportedHosts`. يعرض Desktop وWeb Host العنصر فور تفعيل الإضافة. عند تعطيل الإضافة أو إلغاء تثبيتها يُزال العنصر مع سجلّ التنقّل الخاص به. يمكن أيضًا استخدام الواجهة الخلفية للإضافة في CLI وACP.
@@ -235,7 +253,7 @@ page.mounted();
 
 بعد استدعاء `page.mounted()`، استدعِ `page.newThread` مباشرةً من معالج النقر أو الضغط على مفتاح بينما يكون التركيز على الصفحة ولا يزال تنشيط المستخدم المؤقت ساريًا في المتصفح. تملأ الدالة حقل الكتابة من دون إرسال الرسالة. إذا كانت المسوّدة تحتوي على نص أو مرفقات أو مقاطع لم تُرسل بعد، يُبقي المضيف المسوّدة كما هي ويُبلغ المستخدم.
 
-لعرض مربّع حوار على مستوى النافذة، استدعِ `page.setModal(true)` بعد إجراء المستخدم في الصفحة التي تحظى بالتركيز، ثم استدعِ `page.setModal(false)` عند الإغلاق. ثبّت المحتوى العادي في مكانه باستخدام `position: absolute; inset: var(--spirit-page-inset, 0px)`. يحجز المضيف مساحة شريط العنوان ويستعيد مساحة العرض عند فقدان التركيز أو التنقّل. توفّر متغيّرات CSS التالية الأبعاد اللازمة للتخطيط، وهي `--spirit-page-chrome-height` و`--spirit-page-window-width` و`--spirit-page-window-height`.
+ثبّت المحتوى العادي في مكانه باستخدام `position: absolute; inset: var(--spirit-page-inset, 0px)`. توفّر متغيّرات CSS التالية الأبعاد اللازمة للتخطيط، وهي `--spirit-page-chrome-height` و`--spirit-page-window-width` و`--spirit-page-window-height`.
 
 ### `contributes.cli`
 

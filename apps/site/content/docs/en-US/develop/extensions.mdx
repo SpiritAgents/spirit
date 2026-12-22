@@ -198,6 +198,24 @@ Desktop and Web Host run each page, view, or tab in an opaque-origin iframe with
 
 Extension-owned modal views (`contributes.ui.views`, opened through `host.ui.open` or `spirit/ui/open`) are separate from standard **MCP Apps**: MCP Apps are `ui://` HTML resources served by any MCP server and rendered inside sandboxed tool cards, PiP windows, fullscreen, or workspace **MCP App** tabs without declaring an extension UI view. See [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
+### Window overlays
+
+In Desktop and Web Host, a Page, Tab or View can call `window.spirit.page.requestWindowOverlay()` from a user gesture after `mounted()`. The iframe must be visible and focused. Only one overlay is granted per window. A denied request returns `null`.
+
+Await the grant before drawing the content and backdrop in the same sandboxed iframe, including over the app title bar. A Page keeps its layout. Tabs and Views resize to the window, and the host hides the View dialog and backdrop. Handle `overlay.signal` to tear down the UI on abort. Losing focus, switching surfaces, navigating, reloading, closing or pressing Escape twice revokes the grant. Call `release()` after the exit animation. Repeated calls are safe and affect only this grant.
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 Declare a sidebar entry in `manifest.contributes.ui.pages` with the `ui` capability and `desktop` in `supportedHosts`. Desktop and Web Host show it immediately when enabled and remove it along with its navigation history when disabled or uninstalled. CLI and ACP can still use the extension’s backend.
@@ -236,7 +254,7 @@ Additional capabilities expose only the corresponding fields and actions.
 
 After `page.mounted()`, call `page.newThread` directly from a click or key handler while the page has focus and the browser still has transient user activation. It prefills the composer without sending. If the draft already contains unsent text, attachments or segments, the host leaves the draft intact and notifies the user.
 
-For a window-wide dialog, call `page.setModal(true)` after a user gesture in the focused page and `page.setModal(false)` on close. Keep regular content inside `position: absolute; inset: var(--spirit-page-inset, 0px)`. The host reserves the title bar and restores the viewport on blur or navigation. The CSS variables `--spirit-page-chrome-height`, `--spirit-page-window-width` and `--spirit-page-window-height` provide layout dimensions.
+Keep regular content inside `position: absolute; inset: var(--spirit-page-inset, 0px)`. The CSS variables `--spirit-page-chrome-height`, `--spirit-page-window-width` and `--spirit-page-window-height` provide layout dimensions.
 
 ### `contributes.cli`
 

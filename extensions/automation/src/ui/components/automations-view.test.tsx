@@ -2,7 +2,7 @@
 
 import "../../test-fixtures/setup.js";
 
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import { AutomationsView } from "./automations-view.js";
@@ -26,7 +26,7 @@ function makeAutomation(id: string, title: string): AutomationListItem {
 describe("AutomationsView", () => {
   test("catches deletion errors, keeps confirmation dialog open, and closes on retry success", async () => {
     const items = [makeAutomation("auto-1", "Nightly Sync")];
-    const onModalChange = vi.fn();
+    const releaseModal = vi.fn();
     const onDeleteAutomation = vi
       .fn<(id: string) => Promise<void>>()
       .mockRejectedValueOnce(new Error("Permission denied"))
@@ -36,7 +36,8 @@ describe("AutomationsView", () => {
       <UiTestProviders>
         <AutomationsView
           items={items}
-          onModalChange={onModalChange}
+          openModal={(setOpen) => setOpen(true)}
+          releaseModal={releaseModal}
           onCreateAutomation={vi.fn()}
           onGenerateAutomation={vi.fn()}
           onOpenAutomation={vi.fn()}
@@ -48,7 +49,7 @@ describe("AutomationsView", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: /^Nightly Sync/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete automation/i }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(onModalChange).toHaveBeenLastCalledWith(true);
+    expect(releaseModal).not.toHaveBeenCalled();
 
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: /^Delete$/i }));
@@ -71,6 +72,6 @@ describe("AutomationsView", () => {
 
     expect(onDeleteAutomation).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(onModalChange).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(releaseModal).toHaveBeenCalledOnce());
   });
 });

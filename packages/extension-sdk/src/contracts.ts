@@ -241,11 +241,24 @@ export interface SpiritDesktopSidebarPageContext extends Omit<
   session?: { approvalLevel: "default" | "bypass-approval" };
 }
 
+/** Temporary permission to draw across the current Spirit window in the same sandbox. */
+export interface SpiritWindowOverlay {
+  /** Aborted on release or host revocation. Remove any overlay UI on abort. */
+  readonly signal: AbortSignal;
+  /** Release after the exit animation. Repeated calls only affect this grant. */
+  release(): Promise<void>;
+}
+
 /** Common document bridge; bundle application dependencies with the extension page. */
 export interface SpiritDesktopPageApi<TContext = SpiritDesktopTabPageContext> {
   ready(): Promise<TContext>;
   /** Call after the application has committed its first render. */
   mounted(): void;
+  /**
+   * Request exclusive use of the host window from a focused, visible Page, Tab or View
+   * during a user gesture. Await the grant before rendering. Returns null if denied.
+   */
+  requestWindowOverlay(): Promise<SpiritWindowOverlay | null>;
   fail(error: unknown): void;
   openExternal(url: string): Promise<void>;
   openExtensionDetails(): Promise<void>;
@@ -299,8 +312,6 @@ export interface SpiritDesktopViewPageApi extends SpiritDesktopPageApi<SpiritDes
 export interface SpiritDesktopSidebarPageApi extends SpiritDesktopPageApi<SpiritDesktopSidebarPageContext> {
   /** Push a route into host navigation history, or replace the current entry. */
   navigate(route: string, options?: { replace?: boolean }): Promise<void>;
-  /** Center a modal over the whole window. Keep non-modal content inside --spirit-page-inset. */
-  setModal(open: boolean): void;
   /** Remove a deleted route from this page's history, returning to the root if necessary. */
   forgetRoute(route: string): Promise<void>;
   /** Start an unsent draft in a new thread. Requires "sessions". */

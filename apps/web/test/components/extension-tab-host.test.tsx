@@ -431,3 +431,113 @@ test("a fresh tab-object identity does not post a spurious close into the iframe
   unmount();
   expect(posted.filter((type) => type === SPIRIT_EXTENSION_TAB_CLOSED)).toHaveLength(1);
 });
+
+test("a replacement document cannot revive a tab channel before or after retry", () => {
+  const onRequest = vi.fn(async () => null);
+  const { container } = render(
+    <ExtensionTabHost tab={tab} contribution={contribution} active onRequest={onRequest} />,
+  );
+  const frame = container.querySelector("iframe")!;
+  const previous = frame.contentWindow;
+  const sendLate = (type: string) => {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: previous,
+          data: { ...tab, type, requestId: "late", method: "list" },
+        }),
+      );
+    });
+  };
+  fireEvent.load(frame);
+  dispatchFrameMessage(frame, SPIRIT_EXTENSION_TAB_READY);
+  fireEvent.load(frame);
+  expect(frame.isConnected).toBe(false);
+  sendLate(SPIRIT_EXTENSION_TAB_READY);
+  sendLate(SPIRIT_EXTENSION_TAB_REQUEST);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  sendLate(SPIRIT_EXTENSION_TAB_READY);
+  sendLate(SPIRIT_EXTENSION_TAB_REQUEST);
+  expect(onRequest).not.toHaveBeenCalled();
+  expect(screen.getByRole("status")).toBeTruthy();
+  dispatchFrameMessage(container.querySelector("iframe")!, SPIRIT_EXTENSION_TAB_READY);
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("overlay grants are exclusive and bound to a single visible tab and navigation", () => {
+  const tabs = [tab, { ...tab, id: "two", instanceId: "two", channelId: "other" }];
+  const hosts = (active: boolean, navigationRevision = 0) =>
+    tabs.map((item, i) => (
+      <ExtensionTabHost
+        key={item.id}
+        tab={{ ...item, navigationRevision }}
+        contribution={contribution}
+        active={i === 0 || active}
+      />
+    ));
+  const { container, rerender } = render(<>{hosts(false)}</>);
+  const frames = Array.from(container.querySelectorAll("iframe"));
+  const replies = frames.map((frame) => vi.spyOn(frame.contentWindow!, "postMessage"));
+  const send = (i: number, type: string, method?: string, id?: string) => {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frames[i]!.contentWindow,
+          data: { ...tabs[i], type, requestId: "overlay", method, params: { id } },
+        }),
+      );
+    });
+    return replies[i]!.mock.calls.at(-1)?.[0];
+  };
+  const request = (i: number) =>
+    send(i, SPIRIT_EXTENSION_TAB_REQUEST, "host.requestWindowOverlay").result;
+  const release = (i: number, id: string) =>
+    send(i, SPIRIT_EXTENSION_TAB_REQUEST, "host.releaseWindowOverlay", id);
+  let focused = frames[1]!;
+  // Simulate focus changing before the outgoing frame's blur is delivered.
+  const focus = vi.spyOn(document, "activeElement", "get").mockImplementation(() => focused);
+  const windowFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.defineProperty(navigator, "userActivation", {
+    value: { isActive: true },
+    configurable: true,
+  });
+  try {
+    frames.forEach((frame, i) => {
+      Object.assign(frame, { showPopover: vi.fn(), hidePopover: vi.fn() });
+      send(i, SPIRIT_EXTENSION_TAB_READY);
+    });
+    expect(request(1)).toBeNull();
+    rerender(<>{hosts(true)}</>);
+    const first = request(1);
+    expect(first).toEqual(expect.any(String));
+    focused = frames[0]!;
+    expect(request(0)).toBeNull();
+    release(0, first);
+    expect(request(0)).toBeNull();
+    rerender(<>{hosts(false)}</>);
+    const second = request(0);
+    expect(second).toEqual(expect.any(String));
+    release(0, second);
+    const third = request(0);
+    expect(third).not.toEqual(second);
+    release(0, second);
+    expect(request(0)).toBeNull();
+    rerender(<>{hosts(false, 1)}</>);
+    expect(request(0)).toEqual(expect.any(String));
+    fireEvent.load(frames[0]!);
+    expect(request(0)).toBeNull();
+    fireEvent.blur(frames[0]!);
+    windowFocus.mockReturnValue(false);
+    expect(request(0)).toBeNull();
+    windowFocus.mockReturnValue(true);
+    expect(request(0)).toEqual(expect.any(String));
+    fireEvent.load(frames[0]!);
+    expect(frames[0]!.isConnected).toBe(false);
+    expect(screen.getByRole("alert")).toBeTruthy();
+  } finally {
+    focus.mockRestore();
+    windowFocus.mockRestore();
+    Reflect.deleteProperty(navigator, "userActivation");
+  }
+});

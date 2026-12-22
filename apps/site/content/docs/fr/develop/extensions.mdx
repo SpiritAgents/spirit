@@ -198,6 +198,24 @@ Desktop et Web Host chargent chaque page, vue ou onglet dans un iframe d’origi
 
 Les vues modales détenues par une extension (`contributes.ui.views`, ouvertes via `host.ui.open` ou `spirit/ui/open`) sont distinctes des **MCP Apps** standard : les MCP Apps sont des ressources HTML `ui://` servies par n'importe quel serveur MCP et affichées dans des cartes d'outil en bac à sable, des fenêtres PiP, en plein écran ou dans des onglets **MCP App** de l'espace de travail sans déclarer de vue d'interface d'extension. Voir [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
+### Superposition sur toute la fenêtre
+
+Dans Desktop et Web Host, une Page, un Tab ou une View peut appeler `window.spirit.page.requestWindowOverlay()` en réponse à une action de l’utilisateur après `mounted()`. L’iframe doit être visible et avoir le focus. Une seule superposition est autorisée à la fois par fenêtre. En cas de refus, la méthode renvoie `null`.
+
+Attendez l’autorisation avant de dessiner le contenu et le fond dans la même iframe isolée, y compris sur la barre de titre de l’application. La Page conserve sa mise en page. Tab et View prennent la taille de la fenêtre et l’hôte masque le cadre et le fond de la boîte de dialogue de la View. La perte du focus, le changement de vue, la navigation, le rechargement, la fermeture ou deux appuis successifs sur Échap révoquent l’autorisation. Retirez l’interface à la réception de l’événement `abort` de `overlay.signal`. Appelez `release()` après l’animation de fermeture. Les appels répétés ne concernent que cette autorisation.
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 Déclarez une entrée dans `manifest.contributes.ui.pages` avec la capacité `ui` et ajoutez `desktop` à `supportedHosts`. Desktop et Web Host affichent cette entrée dans la barre latérale dès l’activation de l’extension. Sa désactivation ou sa désinstallation supprime l’entrée et son historique de navigation. CLI et ACP peuvent aussi utiliser le backend de l’extension.
@@ -236,7 +254,7 @@ Les capacités supplémentaires donnent accès aux champs et actions corresponda
 
 Après `page.mounted()`, appelez `page.newThread` directement dans le gestionnaire de clic ou de frappe, tant que la page a le focus et que l’activation transitoire de l’utilisateur est encore valide dans le navigateur. La méthode préremplit le champ de saisie sans envoyer le message. Si le brouillon contient déjà du texte, des pièces jointes ou des segments non envoyés, l’hôte le conserve tel quel et en informe l’utilisateur.
 
-Pour afficher une boîte de dialogue à l’échelle de la fenêtre, appelez `page.setModal(true)` après une action de l’utilisateur dans la page active, puis `page.setModal(false)` à la fermeture. Conservez la position du contenu ordinaire avec `position: absolute; inset: var(--spirit-page-inset, 0px)`. L’hôte réserve la barre de titre et rétablit la zone d’affichage en cas de perte de focus ou de navigation. Les variables CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` et `--spirit-page-window-height` fournissent les dimensions.
+Conservez la position du contenu ordinaire avec `position: absolute; inset: var(--spirit-page-inset, 0px)`. Les variables CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` et `--spirit-page-window-height` fournissent les dimensions.
 
 ### `contributes.cli`
 
