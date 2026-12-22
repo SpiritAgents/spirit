@@ -16,6 +16,56 @@ import {
 } from "./tooltip.js";
 
 describe("Tooltip dismissal", () => {
+  it("keeps the focused trigger's pending hint when a keyboard-highlighted option unmounts", () => {
+    vi.useFakeTimers();
+    const view = (highlighted: boolean) => (
+      <TooltipProvider>
+        <Tooltip delayDuration={300}>
+          <TooltipTrigger asChild>
+            <button type="button">Model</button>
+          </TooltipTrigger>
+          <TooltipContent>Select a model</TooltipContent>
+        </Tooltip>
+        {highlighted && (
+          <Tooltip delayDuration={0} getItemId={(item: string) => item}>
+            <Tooltip.Item asChild item="primary" keyboardHighlighted>
+              <div role="option">Primary</div>
+            </Tooltip.Item>
+            <TooltipContent>Model details</TooltipContent>
+          </Tooltip>
+        )}
+      </TooltipProvider>
+    );
+    const trigger = render(view(false)).querySelector("button")!;
+    const press = (key: string) =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      });
+    press("ArrowDown");
+    render(view(true));
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Model details");
+    press("Escape");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    press("Escape");
+    act(() => trigger.focus());
+    // Focus returns before the select's exit animation unmounts the option.
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    render(view(false));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const hint = document.querySelector('[role="tooltip"]');
+    expect(hint?.textContent).toBe("Select a model");
+    expect(trigger.getAttribute("aria-describedby")).toBe(hint?.id);
+  });
+
   it("dismisses a tooltip before its dialog when focus stays in a different field", async () => {
     vi.useFakeTimers();
     const onOpenChange = vi.fn();

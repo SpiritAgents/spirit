@@ -929,7 +929,11 @@ export function useGlobalTooltipSwitch({
       if (entersHoverableOverlay) {
         return;
       }
-      clearHoverOpenTimer();
+      // A highlighted option can blur after focus has returned to the trigger
+      // and started the trigger's own delay during the menu exit animation.
+      if (pendingTargetRef.current?.target.element === element) {
+        clearHoverOpenTimer();
+      }
       const slot =
         registration?.itemId != null
           ? tooltipSwitchSlotKey(registration.registrationId, registration.itemId)
