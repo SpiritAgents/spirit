@@ -201,7 +201,7 @@ Desktop과 Web Host는 각 페이지, 뷰, 탭을 `sandbox="allow-scripts"`가 �
 
 Desktop과 Web Host의 Page, Tab, View에서 `mounted()` 이후 사용자 동작에 응답해 `window.spirit.page.requestWindowOverlay()`를 호출할 수 있습니다. iframe이 화면에 표시되고 포커스를 가지고 있어야 합니다. 창마다 한 번에 하나만 허용되며 요청이 거부되면 `null`이 반환됩니다.
 
-승인을 기다린 다음 기존 샌드박스 iframe에서 앱 제목 표시줄까지 콘텐츠와 배경을 그립니다. Page는 기존 레이아웃을 유지합니다. Tab과 View는 창 크기로 확장되고 호스트는 View의 대화상자 테두리와 배경을 잠시 숨깁니다. 포커스 상실, 화면 전환, 탐색, 새로고침, 닫기 또는 Escape 키를 연속 두 번 누르면 승인이 취소됩니다. `overlay.signal`의 `abort` 이벤트가 발생하면 UI를 정리하세요. 종료 애니메이션이 끝나면 `release()`를 호출하세요. 여러 번 호출해도 이번 승인에만 적용됩니다.
+승인을 기다린 다음 기존 샌드박스 iframe에서 앱 제목 표시줄까지 콘텐츠와 배경을 그립니다. Page는 기존 레이아웃을 유지합니다. Tab과 View는 창 크기로 확장되고 호스트는 View의 대화상자 테두리와 배경을 잠시 숨깁니다. 포커스 상실, 화면 전환, 탐색, 새로고침, 닫기 시 승인이 취소됩니다. `overlay.signal`의 `abort` 이벤트가 발생하면 UI를 정리하세요. 종료 애니메이션이 끝나면 `release()`를 호출하세요. 여러 번 호출해도 이번 승인에만 적용됩니다.
 
 ```ts
 async function openPreview() {

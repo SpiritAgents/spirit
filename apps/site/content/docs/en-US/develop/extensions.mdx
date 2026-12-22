@@ -202,7 +202,7 @@ Extension-owned modal views (`contributes.ui.views`, opened through `host.ui.ope
 
 In Desktop and Web Host, a Page, Tab or View can call `window.spirit.page.requestWindowOverlay()` from a user gesture after `mounted()`. The iframe must be visible and focused. Only one overlay is granted per window. A denied request returns `null`.
 
-Await the grant before drawing the content and backdrop in the same sandboxed iframe, including over the app title bar. A Page keeps its layout. Tabs and Views resize to the window, and the host hides the View dialog and backdrop. Handle `overlay.signal` to tear down the UI on abort. Losing focus, switching surfaces, navigating, reloading, closing or pressing Escape twice revokes the grant. Call `release()` after the exit animation. Repeated calls are safe and affect only this grant.
+Await the grant before drawing the content and backdrop in the same sandboxed iframe, including over the app title bar. A Page keeps its layout. Tabs and Views resize to the window, and the host hides the View dialog and backdrop. Handle `overlay.signal` to tear down the UI on abort. Losing focus, switching surfaces, navigating, reloading or closing revokes the grant. Call `release()` after the exit animation. Repeated calls are safe and affect only this grant.
 
 ```ts
 async function openPreview() {

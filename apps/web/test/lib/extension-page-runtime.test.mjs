@@ -14,10 +14,7 @@ const source = stripTypeScriptTypes(
   ),
 );
 
-function runtime(
-  pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html",
-  schedule = (fn) => fn(),
-) {
+function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html") {
   const listeners = new Map();
   const messages = [];
   const shortcuts = [];
@@ -65,7 +62,7 @@ function runtime(
     AbortController,
     URLSearchParams,
     Element: EventTarget,
-    setTimeout: schedule,
+    setTimeout: (fn) => fn(),
     crypto: { randomUUID: () => "rpc-1" },
     location: {
       pathname,
@@ -273,29 +270,6 @@ test("a sidebar page suppresses shortcuts only while holding the overlay", async
   send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
   fire("keydown", back);
   assert.deepEqual(shortcuts, ["back", "back"]);
-});
-
-test("an Escape from a previous grant cannot revoke a newly granted window", async () => {
-  const pending = [];
-  const bridge = runtime("/tab/personal%2Fdemo/authorize/instance-1/index.html", (fn, ms) =>
-    ms ? pending.push(fn) : fn(),
-  );
-  const { send, fire, messages } = bridge;
-  const escape = { key: "Escape", isTrusted: true, defaultPrevented: true };
-  await requestOverlay(bridge, "first");
-  fire("keydown", { ...escape, timeStamp: 1000 });
-  fire("keydown", { ...escape, timeStamp: 1100 });
-  assert.equal(pending.length, 1);
-  send({ type: "spirit-extension-window-overlay-revoked", id: "first" });
-  await requestOverlay(bridge, "second");
-  const initial = messages.length;
-  pending.shift()();
-  fire("keydown", { ...escape, timeStamp: 1200 });
-  assert.equal(pending.length, 0);
-  assert.equal(messages.length, initial);
-  fire("keydown", { ...escape, timeStamp: 1300 });
-  pending.shift()();
-  assert.equal(messages.at(-1).params.id, "second");
 });
 
 test("sidebar keys forward only trusted global actions and leave native accelerators and editors alone", () => {

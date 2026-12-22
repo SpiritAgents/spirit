@@ -202,7 +202,7 @@ Views modais pertencentes a extensões (`contributes.ui.views`, abertas por meio
 
 No Desktop e no Web Host, Page, Tab e View podem chamar `window.spirit.page.requestWindowOverlay()` em resposta a uma ação do usuário após `mounted()`. O iframe deve estar visível e em foco. Cada janela permite apenas uma sobreposição por vez. Se a solicitação for negada, o retorno será `null`.
 
-Aguarde a autorização para desenhar o conteúdo e o fundo no mesmo iframe isolado, inclusive sobre a barra de título do aplicativo. Page mantém o layout. Tab e View passam a ocupar a janela, e o host oculta a moldura e o fundo do diálogo de View. Perder o foco, trocar de visualização, navegar, recarregar, fechar ou pressionar Escape duas vezes seguidas revoga a autorização. Remova a interface ao receber o evento `abort` de `overlay.signal`. Chame `release()` após a animação de saída. Chamadas repetidas afetam apenas essa autorização.
+Aguarde a autorização para desenhar o conteúdo e o fundo no mesmo iframe isolado, inclusive sobre a barra de título do aplicativo. Page mantém o layout. Tab e View passam a ocupar a janela, e o host oculta a moldura e o fundo do diálogo de View. Perder o foco, trocar de visualização, navegar, recarregar ou fechar revoga a autorização. Remova a interface ao receber o evento `abort` de `overlay.signal`. Chame `release()` após a animação de saída. Chamadas repetidas afetam apenas essa autorização.
 
 ```ts
 async function openPreview() {

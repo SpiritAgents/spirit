@@ -202,7 +202,7 @@ Von Erweiterungen bereitgestellte modale Views (`contributes.ui.views`, geöffne
 
 In Desktop und Web Host können Page, Tab und View nach `mounted()` bei einer Benutzeraktion `window.spirit.page.requestWindowOverlay()` aufrufen. Der iframe muss sichtbar und fokussiert sein. Pro Fenster ist nur ein Overlay gleichzeitig zulässig. Bei Ablehnung wird `null` zurückgegeben.
 
-Warten Sie auf die Freigabe und zeichnen Sie Inhalt und Hintergrund im selben Sandbox-iframe bis über die Titelleiste der App. Das Layout der Page bleibt erhalten. Tab und View nehmen die Fenstergröße an. Der Host blendet den Dialograhmen und Hintergrund der View aus. Fokusverlust, Ansichtswechsel, Navigation, Neuladen, Schließen oder zweimaliges Drücken von Escape entziehen die Freigabe. Entfernen Sie die Oberfläche beim Ereignis `abort` von `overlay.signal`. Rufen Sie nach der Ausblendanimation `release()` auf. Wiederholte Aufrufe betreffen nur diese Freigabe.
+Warten Sie auf die Freigabe und zeichnen Sie Inhalt und Hintergrund im selben Sandbox-iframe bis über die Titelleiste der App. Das Layout der Page bleibt erhalten. Tab und View nehmen die Fenstergröße an. Der Host blendet den Dialograhmen und Hintergrund der View aus. Fokusverlust, Ansichtswechsel, Navigation, Neuladen oder Schließen entziehen die Freigabe. Entfernen Sie die Oberfläche beim Ereignis `abort` von `overlay.signal`. Rufen Sie nach der Ausblendanimation `release()` auf. Wiederholte Aufrufe betreffen nur diese Freigabe.
 
 ```ts
 async function openPreview() {

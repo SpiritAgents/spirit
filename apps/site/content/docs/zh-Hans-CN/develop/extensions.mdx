@@ -201,7 +201,7 @@ Desktop 与 Web Host 都在独立的 `sandbox="allow-scripts"` iframe 中加载�
 
 在 Desktop 和 Web Host 中，Page、Tab 和 View 均可在 `mounted()` 后响应用户操作，调用 `window.spirit.page.requestWindowOverlay()`。iframe 必须可见且拥有焦点。每个窗口同时只允许一个视图持有授权，申请被拒时返回 `null`。
 
-等待授权后，在原沙箱 iframe 中绘制内容和遮罩，范围可覆盖应用标题栏。Page 保持原布局，Tab 和 View 扩展至窗口大小，宿主暂时隐藏 View 的弹窗外框和遮罩。失焦、切换视图、导航、重新加载、关闭或连按两次 Escape 都会收回授权。监听 `overlay.signal` 的 `abort` 事件以清理界面。退出动画结束后调用 `release()`，重复调用只对本次授权生效。
+等待授权后，在原沙箱 iframe 中绘制内容和遮罩，范围可覆盖应用标题栏。Page 保持原布局，Tab 和 View 扩展至窗口大小，宿主暂时隐藏 View 的弹窗外框和遮罩。失焦、切换视图、导航、重新加载或关闭都会收回授权。监听 `overlay.signal` 的 `abort` 事件以清理界面。退出动画结束后调用 `release()`，重复调用只对本次授权生效。
 
 ```ts
 async function openPreview() {

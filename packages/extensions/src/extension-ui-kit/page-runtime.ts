@@ -927,7 +927,6 @@ let pageViewport: { width: number; height: number; inset?: string } | undefined;
 type WindowOverlayGrant = {
   id: string;
   controller: AbortController;
-  previousEscape: number;
   release(): Promise<void>;
 };
 let activeOverlay: WindowOverlayGrant | undefined;
@@ -973,27 +972,22 @@ function acceptWindowOverlay(id: string) {
     );
     return releasing;
   };
-  activeOverlay = { id, controller, previousEscape: -Infinity, release };
+  activeOverlay = { id, controller, release };
   syncViewSizeObserver();
   return { signal: controller.signal, release };
 }
 
-// Capture before application listeners. A nested menu may consume one Escape.
-// Bound the grace period for a handled second Escape to the current grant.
+// Let page controls consume Escape before releasing the current overlay.
 window.addEventListener(
   "keydown",
   (event) => {
     const grant = activeOverlay;
     if (!grant || event.key !== "Escape" || !event.isTrusted || event.isComposing || event.repeat)
       return;
-    const repeated = event.timeStamp - grant.previousEscape < 1000;
-    grant.previousEscape = event.timeStamp;
-    const release = () => {
-      if (activeOverlay === grant) void grant.release().catch(() => undefined);
-    };
     setTimeout(() => {
-      if (!event.defaultPrevented) release();
-      else if (repeated) setTimeout(release, 250);
+      if (!event.defaultPrevented && activeOverlay === grant) {
+        void grant.release().catch(() => undefined);
+      }
     }, 0);
   },
   true,
