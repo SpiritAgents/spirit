@@ -307,7 +307,7 @@ export function ComposerSuggestionMenu({
         className={cn(
           DESKTOP_SUGGESTION_ITEM,
           "absolute inset-x-0 cursor-default rounded-[10px] px-2 text-foreground/80",
-          selected && "bg-foreground/[0.06] dark:bg-foreground/10",
+          "aria-selected:bg-composer-hover",
         )}
         onPointerMove={(event) => {
           if (event.pointerType === "touch" || selected) return;

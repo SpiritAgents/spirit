@@ -188,11 +188,8 @@ export function stopOverlayScrollPropagation(event: { stopPropagation(): void })
   event.stopPropagation();
 }
 
-export const DESKTOP_COMPOSER_GHOST_HOVER = cn(
-  "hover:bg-muted dark:hover:bg-muted/40",
-  "aria-expanded:bg-muted dark:aria-expanded:bg-muted/40",
-  "aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/40",
-);
+export const DESKTOP_COMPOSER_GHOST_HOVER =
+  "hover:bg-composer-hover aria-expanded:bg-composer-hover aria-expanded:hover:bg-composer-hover";
 
 export const DESKTOP_GHOST_MENU_TRIGGER = cn(
   "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2 text-start outline-none",

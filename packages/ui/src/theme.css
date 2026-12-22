@@ -68,6 +68,7 @@
   --outline-fill: color-mix(in oklab, var(--muted) 30%, transparent);
   --composer-edge: color-mix(in oklab, var(--ring) 30%, transparent);
   --composer-edge-hover: color-mix(in oklab, var(--ring) 40%, transparent);
+  --composer-hover: var(--muted);
   --composer-surface: var(--background);
   --content-translucent-fill: color-mix(in oklab, var(--background) 30%, transparent);
   /* Settings cards stay borderless and low-contrast on the pure white / black canvas. */
@@ -132,6 +133,7 @@ html.dark,
      a bigger jump (e.g. 10%) reads like a high-contrast outline on #000000 */
   --composer-edge: color-mix(in oklab, white 6%, transparent);
   --composer-edge-hover: color-mix(in oklab, white 8%, transparent);
+  --composer-hover: color-mix(in oklab, var(--muted) 40%, transparent);
   /* #0c0c0c at 85% alpha over #000000 composites to #0a0a0a (4% white, matching --settings-card-fill) while curbing color bleed-through */
   --composer-surface: #0c0c0c;
   /* Dark already reads well at /10; do not match the light /30 bump */
@@ -210,6 +212,7 @@ html.spirit-desktop-native.spirit-desktop-translucency
   --color-outline-fill: var(--outline-fill);
   --color-composer-edge: var(--composer-edge);
   --color-composer-edge-hover: var(--composer-edge-hover);
+  --color-composer-hover: var(--composer-hover);
   --color-composer-surface: var(--composer-surface);
   --color-content-translucent-fill: var(--content-translucent-fill);
   --color-settings-card-fill: var(--settings-card-fill);
