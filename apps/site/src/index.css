@@ -1,10 +1,10 @@
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "fumadocs-ui/css/shadcn.css";
-@import "fumadocs-ui/css/preset.css";
 @import "@spiritagent/ui/theme.css";
 @import "@spiritagent/ui/rendering/dock-clip.css";
 @import "@spiritagent/ui/chrome/darwin-top-chrome.css";
+@plugin "@fumadocs/tailwind/typography";
 @source "../../../packages/ui/src";
 
 @property --chrome-mask-top-alpha {
@@ -83,32 +83,6 @@ body {
   --font-heading: var(--font-sans);
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --color-site-muted: var(--site-muted);
-  --ease-collapsible-expand: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-collapsible-collapse: cubic-bezier(0.4, 0, 0.2, 1);
-  --animate-spirit-collapsible-down: spirit-collapsible-down 280ms var(--ease-collapsible-expand);
-  --animate-spirit-collapsible-up: spirit-collapsible-up 220ms var(--ease-collapsible-collapse);
-}
-
-@keyframes spirit-collapsible-down {
-  from {
-    height: 0;
-    opacity: 0;
-  }
-  to {
-    height: var(--spirit-collapsible-content-height, var(--radix-collapsible-content-height));
-    opacity: 1;
-  }
-}
-
-@keyframes spirit-collapsible-up {
-  from {
-    height: var(--spirit-collapsible-content-height, var(--radix-collapsible-content-height));
-    opacity: 1;
-  }
-  to {
-    height: 0;
-    opacity: 0;
-  }
 }
 
 @keyframes spirit-connector-logo-out {
@@ -131,10 +105,6 @@ body {
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-[data-slot="animated-collapse-content"][data-state="closed"] {
-  --spirit-collapsible-content-height: 0px;
 }
 
 html.dark,
@@ -470,24 +440,20 @@ html[dir="rtl"]
   --site-frame-width: min(84rem, calc(100% - 2rem));
 }
 
-@media (min-width: 640px) {
+@media (width >= 40rem) {
   :root {
     --site-nav-height: 4rem;
     --site-frame-width: min(84rem, calc(100% - 4rem));
   }
 }
 
-@media (min-width: 1024px) {
+@media (width >= 64rem) {
   :root {
     --site-frame-width: min(84rem, calc(100% - 6rem));
   }
 }
 
 [data-docs-layout] {
-  --fd-banner-height: var(--site-nav-height);
-  --fd-layout-width: var(--site-frame-width);
-  --color-fd-background: var(--background);
-  --color-fd-card: var(--card);
   padding-top: var(--site-nav-height);
   background: var(--background);
 }
@@ -496,57 +462,101 @@ html[dir="rtl"]
   --card: #000000;
 }
 
-[data-docs-layout] {
-  --animate-fd-collapsible-down: spirit-collapsible-down 280ms var(--ease-collapsible-expand);
-  --animate-fd-collapsible-up: spirit-collapsible-up 220ms var(--ease-collapsible-collapse);
+/* The two outer tracks share the nav and footer gutters on wide screens. */
+#nd-docs-layout {
+  --docs-sidebar-width: 0px;
+  --docs-toc-width: 0px;
+  --docs-toc-popover-height: 0px;
+  display: grid;
+  min-height: 100dvh;
+  overflow-x: clip;
+  grid-template-areas:
+    "sidebar sidebar toc-popover toc toc"
+    "sidebar sidebar main toc toc";
+  grid-template-rows: auto 1fr;
+  grid-template-columns:
+    1fr var(--docs-sidebar-width)
+    minmax(0, calc(var(--site-frame-width) - var(--docs-sidebar-width) - var(--docs-toc-width)))
+    var(--docs-toc-width) 1fr;
 }
 
-[data-docs-layout] #nd-docs-layout,
-[data-docs-layout] #nd-page,
-[data-docs-layout] #nd-toc {
-  background: var(--background);
-}
-
-[data-docs-layout] #nd-sidebar,
-[data-docs-layout] #nd-toc {
-  font-family: var(--font-sans);
-}
-
-[data-docs-layout] #nd-toc {
-  font-size: 0.875rem;
-}
-
-[data-docs-layout] #nd-sidebar {
-  background: var(--background);
-  border-inline-end: none;
-  transition: none;
-  font-size: 0.875rem;
-}
-
-/* px-2 hover inset: widen the items-end pane leftward so labels still match the nav. */
-[data-docs-layout] #nd-sidebar > * {
-  width: calc(var(--fd-sidebar-width) + 0.5rem);
-}
-
-[data-docs-layout] #nd-sidebar [data-radix-scroll-area-viewport] {
-  padding-inline: 0;
-}
-
-@layer utilities {
-  /* Override Fumadocs SidebarViewport's forced *:gap-0.5! so docs sidebar rows sit flush
-     (CSS Cascade Layers invert !important precedence, so this lives in @layer utilities). */
-  [data-docs-layout] #nd-sidebar [data-radix-scroll-area-viewport] > div {
-    gap: 0 !important;
+@media (width >= 64rem) {
+  #nd-docs-layout {
+    --docs-sidebar-width: 268px;
   }
 }
 
-[data-docs-layout] #nd-sidebar a,
-[data-docs-layout] #nd-sidebar button {
-  transition: none !important;
+@media (width >= 80rem) {
+  #nd-docs-layout:has(#nd-toc) {
+    --docs-toc-width: 268px;
+  }
 }
 
-[data-docs-layout] #nd-sidebar > .flex.flex-col.gap-3 {
-  display: none;
+@media (width < 80rem) {
+  #nd-docs-layout:has(#nd-toc-popover) {
+    --docs-toc-popover-height: 2.5rem;
+  }
+}
+
+.docs-sidebar-folder {
+  height: var(--collapsible-panel-height);
+  transition:
+    height 280ms var(--ease-collapsible-expand),
+    opacity 280ms var(--ease-collapsible-expand);
+}
+
+.docs-sidebar-folder:is([data-starting-style], [data-ending-style]) {
+  height: 0;
+  opacity: 0;
+}
+
+.docs-sidebar-folder[data-ending-style] {
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-collapsible-collapse);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-sidebar-folder {
+    transition: none;
+  }
+}
+
+/* Bind the Fumadocs typography plugin to the active Spirit theme. */
+.prose {
+  --color-fd-foreground: var(--foreground);
+  --color-fd-muted-foreground: var(--muted-foreground);
+  --color-fd-border: var(--border);
+  --color-fd-primary: var(--primary);
+  --color-fd-card: var(--card);
+  --color-fd-muted: var(--muted);
+}
+
+@utility prose-no-margin {
+  & > :first-child {
+    margin-top: 0;
+  }
+
+  & > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+.prose .shiki .line {
+  padding-inline: 1rem;
+}
+
+.prose .shiki .line:empty {
+  height: 1lh;
+}
+
+.prose .shiki code span {
+  color: var(--shiki-light);
+  font-style: var(--shiki-light-font-style);
+}
+
+.dark .prose .shiki code span {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
 }
 
 [data-docs-layout] .prose,
@@ -565,7 +575,7 @@ html[dir="rtl"]
 [data-docs-layout] #nd-page > h1,
 [data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6, [id]),
 [data-blog-prose].prose :is(h1, h2, h3, h4, h5, h6, [id]) {
-  scroll-margin-top: calc(var(--site-nav-height) + var(--fd-toc-popover-height, 0px) + 2rem);
+  scroll-margin-top: calc(var(--site-nav-height) + var(--docs-toc-popover-height, 0px) + 2rem);
 }
 
 [data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6) :is(a, strong),
@@ -592,38 +602,6 @@ html[dir="rtl"]
 [data-blog-prose].prose :not(pre) > code {
   direction: ltr;
   unicode-bidi: isolate;
-}
-
-[data-docs-layout] [role="tablist"] :is([role="tab"], button) {
-  cursor: pointer;
-  font-weight: 400;
-}
-
-[data-docs-layout] [data-sidebar-panel],
-[data-docs-layout] [aria-label="Collapse Sidebar"] {
-  display: none;
-}
-
-/* Fumadocs shows the page-tree sidebar from `md` (768px). Keep it drawer-only
-   until `lg` so iPad 11 portrait does not split the frame. */
-@media (width < 1024px) {
-  [data-docs-layout] [data-sidebar-placeholder] {
-    display: none !important;
-  }
-
-  [data-docs-layout] #nd-docs-layout {
-    --fd-sidebar-width: 0px !important;
-  }
-
-  /* Nav/Footer already use --site-frame-width gutters; drop article px-4/px-6. */
-  [data-docs-layout] #nd-page {
-    padding-inline: 0;
-  }
-}
-
-[data-docs-layout] #nd-sidebar-mobile,
-[data-docs-layout] :has(+ #nd-sidebar-mobile) {
-  display: none !important;
 }
 
 /* Negative or wide letter-spacing breaks cursive glyph joining in RTL scripts (e.g. Arabic). */

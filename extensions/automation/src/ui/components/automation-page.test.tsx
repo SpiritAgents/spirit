@@ -151,7 +151,7 @@ test("a language change updates the native controls in a live draft without losi
   const labels = resources.ar.translation.automations;
   const overview = await screen.findByLabelText(labels.dialogOverviewPlaceholder);
   expect(document.documentElement.dir).toBe("rtl");
-  screen.getByRole("button", { name: shared.ar.translation.app.selectModel });
+  screen.getByRole("combobox", { name: shared.ar.translation.app.selectModel });
   fireEvent.change(overview, { target: { value: "Check the report." } });
   fireEvent.click(screen.getByRole("button", { name: shared.ar.translation.common.create }));
 
@@ -212,9 +212,7 @@ test("revoking a grant in the same batch still allows another modal request", as
     await grant.promise;
     controller.abort();
   });
-  // Radix defers close autofocus until the next task after unmount.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   page.requestWindowOverlay.mockResolvedValueOnce({
     signal: new AbortController().signal,
     release: async () => {},

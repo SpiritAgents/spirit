@@ -2,13 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@spiritagent/ui/select";
+import { SelectField } from "@spiritagent/ui/virtual-select";
 import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { desktopShellPlatform, isElectronChrome, isStatusTrayPlatform } from "@/lib/desktop-shell";
@@ -43,7 +37,7 @@ export function GeneralSettingsPanel({
         description={t("settings.uiLocaleDescription")}
         htmlFor="settings-locale"
       >
-        <Select
+        <SelectField
           value={isLanguagePreference(settings.uiLocale) ? settings.uiLocale : SYSTEM_LANGUAGE}
           onValueChange={(value) => {
             void changeLanguage(value).then((committed) => {
@@ -52,18 +46,13 @@ export function GeneralSettingsPanel({
               }
             });
           }}
-        >
-          <SelectTrigger id="settings-locale" className={generalSelectTriggerClassName}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {LANGUAGE_PREFERENCE_OPTIONS.map((lang) => (
-              <SelectItem key={lang} value={lang}>
-                {t(LOCALE_LABEL_KEYS[lang])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          id="settings-locale"
+          className={generalSelectTriggerClassName}
+          items={LANGUAGE_PREFERENCE_OPTIONS.map((lang) => ({
+            value: lang,
+            label: t(LOCALE_LABEL_KEYS[lang]),
+          }))}
+        />
       </SettingsRow>
       {electronHost ? (
         <SettingsRow

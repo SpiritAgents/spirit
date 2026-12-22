@@ -356,31 +356,33 @@ function resolveExcludedNames(pkgJson, extraExcludedPackageNames) {
 
 async function buildEntriesFromLockfile({
   workspaceRoot,
-  pkgRoot,
+  packageRoots,
   productionOnly,
   recursive,
   excludedNames,
   excludePlatformSpecificPackages,
 }) {
   const lockfile = await loadLockfile(workspaceRoot);
-  const packages = collectLockfilePackages({
-    lockfile,
-    importerKey: importerKeyFor(pkgRoot, workspaceRoot),
-    pkgRoot,
-    workspaceRoot,
-    productionOnly,
-    recursive,
-    excludePlatformSpecificPackages,
-  });
+  const packages = new Map();
+  for (const pkgRoot of packageRoots) {
+    for (const item of collectLockfilePackages({
+      lockfile,
+      importerKey: importerKeyFor(pkgRoot, workspaceRoot),
+      pkgRoot,
+      workspaceRoot,
+      productionOnly,
+      recursive,
+      excludePlatformSpecificPackages,
+    })) {
+      if (item.dir) packages.set(`${item.name}@${item.version}`, item);
+    }
+  }
   const entries = [];
 
-  for (const item of packages) {
+  for (const item of packages.values()) {
     const name = item.name;
     if (!name || excludedNames.has(name)) continue;
 
-    // Nodes without a dir are not installed on this platform (optional
-    // platform-specific dependencies); they cannot contribute a license file.
-    if (!item.dir) continue;
     const packageDir = item.dir;
 
     const manifest = readJson(path.join(packageDir, "package.json"));
@@ -491,6 +493,7 @@ async function formatNoticeTextWithOxfmt(noticeText, noticePath, workspaceRoot) 
 
 export async function generateNotice({
   pkgRoot,
+  additionalPackageRoots = [],
   extraExcludedPackageNames = [],
   excludePlatformSpecificPackages = false,
   extraNoticePaths = [],
@@ -507,7 +510,7 @@ export async function generateNotice({
   try {
     const entries = await buildEntriesFromLockfile({
       workspaceRoot,
-      pkgRoot,
+      packageRoots: [pkgRoot, ...additionalPackageRoots],
       productionOnly,
       recursive,
       excludedNames,

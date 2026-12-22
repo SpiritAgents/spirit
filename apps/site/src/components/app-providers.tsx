@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 
 import { installMacControlEnterActivationGuard } from "@spiritagent/ui/context-menu";
 import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepalive";
@@ -33,7 +33,7 @@ export function AppProviders({
   const dir = getLocaleDirection(locale);
 
   return (
-    <Direction.DirectionProvider dir={dir}>
+    <DirectionProvider dir={dir}>
       <ThemeProvider>
         <LocaleProvider
           locale={locale}
@@ -43,6 +43,6 @@ export function AppProviders({
           {children}
         </LocaleProvider>
       </ThemeProvider>
-    </Direction.DirectionProvider>
+    </DirectionProvider>
   );
 }

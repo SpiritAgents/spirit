@@ -59,13 +59,13 @@ test("GitCommitGraph windows lane SVG height and paths while preserving cross-vi
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
     get() {
-      return this.hasAttribute("data-radix-scroll-area-viewport") ? 480 : 32;
+      return this.getAttribute("data-slot") === "scroll-area-viewport" ? 480 : 32;
     },
   });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
     configurable: true,
     get() {
-      return this.hasAttribute("data-radix-scroll-area-viewport") ? 480 : 32;
+      return this.getAttribute("data-slot") === "scroll-area-viewport" ? 480 : 32;
     },
   });
 
@@ -86,7 +86,7 @@ test("GitCommitGraph windows lane SVG height and paths while preserving cross-vi
   expect(svg.querySelectorAll("path").length).toBeLessThan(60);
 
   // Scroll deep into the middle of the 1,000-commit history.
-  const viewport = container.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]")!;
+  const viewport = container.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
   viewport.scrollTop = 16000;
   fireEvent.scroll(viewport);
 

@@ -1,3 +1,4 @@
+import { OPEN_OVERLAY_SELECTOR } from "@/lib/open-overlay";
 import {
   useCallback,
   useEffect,
@@ -33,18 +34,6 @@ import {
 import type { ConversationMessageSnapshot, MessageRewindDraftState } from "@spiritagent/api/types";
 
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
-
-const OPEN_NESTED_OVERLAY_SELECTOR = [
-  '[data-slot="popover-content"][data-state="open"]',
-  '[data-slot="dropdown-menu-content"][data-state="open"]',
-  '[data-slot="select-content"][data-state="open"]',
-  '[data-slot="dialog-content"][data-state="open"]',
-  '[data-slot="alert-dialog-content"][data-state="open"]',
-  '[role="dialog"][data-state="open"]',
-  '[role="alertdialog"][data-state="open"]',
-  '[role="menu"][data-state="open"]',
-  '[role="listbox"][data-state="open"]',
-].join(", ");
 
 export type UseMessageRewindOptions = {
   runtime: DesktopRuntime;
@@ -95,7 +84,7 @@ export function useMessageRewind({
     ) {
       return;
     }
-    if (document.querySelector(OPEN_NESTED_OVERLAY_SELECTOR) !== null) {
+    if (document.querySelector(OPEN_OVERLAY_SELECTOR) !== null) {
       return;
     }
     event.preventDefault();

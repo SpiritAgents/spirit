@@ -4,13 +4,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@spiritagent/ui/select";
+import { SelectField } from "@spiritagent/ui/virtual-select";
 import { Switch } from "@spiritagent/ui/switch";
 import type {
   DesktopExtensionListItem,
@@ -189,28 +183,18 @@ export function ExtensionConfigurationPanel({
                   htmlFor={fieldKey}
                 >
                   <div className="flex w-full flex-col gap-1 sm:min-w-[14rem]">
-                    <Select
-                      value={selected}
+                    <SelectField
+                      value={selected || null}
                       onValueChange={(value) => {
                         void persistSetting(fieldKey, setting.key, value || null);
                       }}
                       disabled={isBusy}
-                    >
-                      <SelectTrigger
-                        id={fieldKey}
-                        className="w-full sm:min-w-[14rem]"
-                        aria-describedby={fieldError ? errorId : undefined}
-                      >
-                        <SelectValue placeholder={setting.placeholder ?? setting.title} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {setting.options?.map((option) => (
-                          <SelectItem key={`${fieldKey}:${option.value}`} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      id={fieldKey}
+                      className="w-full sm:min-w-[14rem]"
+                      aria-describedby={fieldError ? errorId : undefined}
+                      placeholder={setting.placeholder ?? setting.title}
+                      items={setting.options ?? []}
+                    />
                     {fieldError ? (
                       <p id={errorId} role="alert" className="text-xs text-muted-foreground">
                         {fieldError}

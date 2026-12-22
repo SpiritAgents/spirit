@@ -142,7 +142,6 @@ export function SessionsSidebarContent({
             deleteSessionBusy={deleteSessionBusy}
             onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
             onContextMenuOpenChange={actions.handleContextMenuOpenChange}
-            onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
             onRequestRename={actions.handleRenameStartFromMenu}
             onRequestTogglePin={actions.handleTogglePin}
             onRequestDelete={actions.handleContextMenuDelete}
@@ -205,7 +204,6 @@ export function SessionsSidebarContent({
             renameSessionBusy={renameSessionBusy}
             deleteSessionBusy={deleteSessionBusy}
             onContextMenuCapture={actions.handleWorkspaceContextMenuCapture}
-            onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
             onRequestRemoveWorkspace={actions.handleWorkspaceContextMenuRemove}
             onRequestRenameSession={actions.handleRenameStartFromMenu}
             onRequestTogglePin={actions.handleTogglePin}
@@ -286,7 +284,6 @@ export function SessionsSidebarContent({
             deleteSessionBusy={deleteSessionBusy}
             onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
             onContextMenuOpenChange={actions.handleContextMenuOpenChange}
-            onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
             onRequestRename={actions.handleRenameStartFromMenu}
             onRequestTogglePin={actions.handleTogglePin}
             onRequestDelete={actions.handleContextMenuDelete}

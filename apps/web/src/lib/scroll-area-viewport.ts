@@ -6,7 +6,7 @@ import { prefersReducedMotion } from "@/lib/reduce-motion";
 export function scrollAreaViewport(
   root: ComponentRef<typeof ScrollArea> | null,
 ): HTMLElement | null {
-  return root?.querySelector("[data-radix-scroll-area-viewport]") ?? null;
+  return root?.querySelector("[data-slot=scroll-area-viewport]") ?? null;
 }
 
 export function scrollAreaToBottom(viewport: HTMLElement, behavior: ScrollBehavior = "auto"): void {

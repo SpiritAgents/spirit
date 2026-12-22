@@ -15,6 +15,8 @@ import {
 } from "./tooltip-item-interaction-store.js";
 import {
   GlobalTooltipSwitchStateModel,
+  TOOLTIP_COMPANION_OVERLAY_SELECTOR,
+  isClientPointWithinTooltipCompanionOverlays,
   isEventTargetWithinTooltipCompanionOverlays,
   isPointerOverTooltipCompanionOverlays,
   tooltipSwitchSlotKey,
@@ -24,7 +26,7 @@ import {
 
 const DEFAULT_ANCHORED_ITEM_SWITCH_OPEN_DELAY_MS = 400;
 const DEFAULT_ANCHORED_ITEM_SWITCH_CLOSE_DELAY_MS = 120;
-/** Keep the anchor row mounted long enough for Radix's close animation to finish. */
+/** Keep the anchor highlighted until the tooltip has had time to exit. */
 const DEFAULT_ANCHORED_ITEM_SWITCH_ANCHOR_LINGER_MS = 220;
 
 type AnchoredItemSwitchTriggerProps = {
@@ -43,36 +45,11 @@ export type UseGlobalTooltipSwitchOptions = {
   onRegistrationOpenChange?: (registrationId: string, open: boolean) => void;
 };
 
-export type TooltipAnchorMeasurable = {
-  getBoundingClientRect(): DOMRect;
-  readonly contextElement?: Element;
+type TooltipAnchor = {
+  registrationId: string;
+  target: HTMLElement | { getBoundingClientRect(): DOMRect };
+  container: HTMLElement | null;
 };
-
-type GuardedTooltipAnchor = TooltipAnchorMeasurable & {
-  freeze(): void;
-};
-
-function createGuardedTooltipAnchor(element: HTMLElement): GuardedTooltipAnchor {
-  let lastRect = element.getBoundingClientRect();
-  let frozen = false;
-  return {
-    get contextElement() {
-      return frozen || !element.isConnected ? undefined : element;
-    },
-    getBoundingClientRect() {
-      if (!frozen && element.isConnected) {
-        lastRect = element.getBoundingClientRect();
-      }
-      return lastRect;
-    },
-    freeze() {
-      if (!frozen && element.isConnected) {
-        lastRect = element.getBoundingClientRect();
-      }
-      frozen = true;
-    },
-  };
-}
 
 export type TooltipTriggerRegistration = {
   registrationId: string;
@@ -125,6 +102,10 @@ function resolveAnchorFocusTarget(anchor: HTMLElement | null): HTMLElement | nul
   if (!anchor || !anchor.isConnected) {
     return null;
   }
+  const input = anchor
+    .closest('[data-slot="select-content"]')
+    ?.querySelector<HTMLInputElement>('input[role="combobox"]');
+  if (input) return input;
   if (anchor.matches(ANCHOR_FOCUSABLE_SELECTOR)) {
     return anchor;
   }
@@ -141,23 +122,6 @@ function resolveEventElement(target: EventTarget | null): Element | null {
   return null;
 }
 
-const COMPANION_OVERLAY_SELECTOR = '[data-slot="tooltip-content"], [data-slot="select-content"]';
-
-function isClientPointWithinTooltipCompanionOverlays(clientX: number, clientY: number): boolean {
-  for (const element of document.querySelectorAll(COMPANION_OVERLAY_SELECTOR)) {
-    const rect = element.getBoundingClientRect();
-    if (
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isRelatedTargetInDifferentCompanionOverlay(
   element: HTMLElement,
   relatedTarget: EventTarget | null,
@@ -165,7 +129,7 @@ function isRelatedTargetInDifferentCompanionOverlay(
   if (!(relatedTarget instanceof Element)) {
     return false;
   }
-  const companionOverlay = relatedTarget.closest(COMPANION_OVERLAY_SELECTOR);
+  const companionOverlay = relatedTarget.closest(TOOLTIP_COMPANION_OVERLAY_SELECTOR);
   return companionOverlay !== null && !companionOverlay.contains(element);
 }
 
@@ -174,9 +138,8 @@ export type UseGlobalTooltipSwitchResult = {
   openKind: TooltipSwitchOpenKind;
   openSessionId: number;
   anchorSlot: TooltipSwitchSlotKey | null;
-  anchorRef: RefObject<TooltipAnchorMeasurable | null>;
+  anchor: TooltipAnchor | null;
   contentActiveItem: unknown | null;
-  activeRegistrationId: string | null;
   contentRef: RefObject<HTMLDivElement | null>;
   registerTriggerZone: (registrationId: string, zone: HTMLDivElement | null) => void;
   unregisterTriggerZone: (registrationId: string) => void;
@@ -234,7 +197,7 @@ export function useGlobalTooltipSwitch({
   const pendingTargetRef = useRef<{ target: PointerTarget; ready: boolean } | null>(null);
   const lingerActiveItemRef = useRef<unknown | null>(null);
   const anchorElementRef = useRef<HTMLElement | null>(null);
-  const anchorRef = useRef<GuardedTooltipAnchor | null>(null);
+  const [anchor, setAnchor] = useState<TooltipAnchor | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerElementsRef = useRef(new Map<HTMLElement, TooltipTriggerRegistration>());
   const triggerZonesRef = useRef(new Map<string, HTMLDivElement>());
@@ -337,7 +300,14 @@ export function useGlobalTooltipSwitch({
       return;
     }
     const closingItem = activeItemRef.current;
-    anchorRef.current?.freeze();
+    // Exit in place even when a virtualized list scrolls the row away.
+    const element = anchorElementRef.current;
+    if (element?.isConnected) {
+      const rect = element.getBoundingClientRect();
+      setAnchor(
+        (current) => current && { ...current, target: { getBoundingClientRect: () => rect } },
+      );
+    }
     activeSlotRef.current = null;
     activeItemRef.current = null;
     lingerActiveItemRef.current = closingItem;
@@ -354,7 +324,6 @@ export function useGlobalTooltipSwitch({
     lingerClearTimerRef.current = setTimeout(() => {
       lingerClearTimerRef.current = undefined;
       anchorElementRef.current = null;
-      anchorRef.current = null;
       setLingerAnchorSlot(null);
       interactionStore.setAnchorSlot(null);
     }, anchorLingerMs);
@@ -375,6 +344,7 @@ export function useGlobalTooltipSwitch({
       ?.getAnimations?.()
       .find((animation) => "animationName" in animation && animation.animationName === "exit");
     const clearContent = () => {
+      setAnchor(null);
       lingerActiveItemRef.current = null;
       setLingerActiveItem(null);
     };
@@ -414,7 +384,13 @@ export function useGlobalTooltipSwitch({
         setOpenSessionId((id) => id + 1);
       }
       anchorElementRef.current = target.element;
-      anchorRef.current = createGuardedTooltipAnchor(target.element);
+      // A global tooltip has no SDK trigger. Mount it in its owning top-layer popup so
+      // its controls remain inside the parent's focus and outside-press boundaries.
+      setAnchor({
+        registrationId: target.registrationId,
+        target: target.element,
+        container: target.element.closest("[popover]"),
+      });
       activeSlotRef.current = slot;
       activeItemRef.current = item;
       setActiveSlot(slot);
@@ -760,35 +736,6 @@ export function useGlobalTooltipSwitch({
     [schedulePointerReconcile],
   );
 
-  const setRegistrationTiming = useCallback(
-    (registrationId: string, timing: RegistrationTiming) => {
-      timingRef.current.set(registrationId, timing);
-      if (timing.disabled) {
-        if (pendingTargetRef.current?.target.registrationId === registrationId) {
-          clearHoverOpenTimer();
-        }
-        if (activeSlotRef.current?.registrationId === registrationId) {
-          commitClose();
-          return;
-        }
-      }
-      const zone = triggerZonesRef.current.get(registrationId);
-      const latestTarget = latestPointerTargetRef.current;
-      const pointerInZone =
-        zone !== undefined &&
-        (pointerZoneRef.current === zone || (latestTarget !== null && zone.contains(latestTarget)));
-      const affectsTracked =
-        activeSlotRef.current?.registrationId === registrationId ||
-        pendingTargetRef.current?.target.registrationId === registrationId ||
-        pointerSlotRef.current?.registrationId === registrationId ||
-        pointerInZone;
-      if (affectsTracked) {
-        schedulePointerReconcile(true);
-      }
-    },
-    [clearHoverOpenTimer, commitClose, schedulePointerReconcile],
-  );
-
   const getTriggerProps = useCallback(
     <TItem>(
       registrationId: string,
@@ -899,10 +846,14 @@ export function useGlobalTooltipSwitch({
       pendingTargetRef.current = nextPending;
       hoverOpenTimerRef.current = setTimeout(() => {
         hoverOpenTimerRef.current = undefined;
-        const focusedElement = target.element.ownerDocument.activeElement;
+        const owner = target.element.ownerDocument;
+        const focusedElement = owner.activeElement;
+        const activeDescendant = focusedElement?.getAttribute("aria-activedescendant");
         if (
           !keyboardInputRef.current ||
-          !target.element.contains(focusedElement) ||
+          (!target.element.contains(focusedElement) &&
+            (!activeDescendant ||
+              !target.element.contains(owner.getElementById(activeDescendant)))) ||
           timingRef.current.get(target.registrationId)?.disabled
         ) {
           if (pendingTargetRef.current === nextPending) {
@@ -921,6 +872,46 @@ export function useGlobalTooltipSwitch({
       defaultOpenDelayMs,
       interactionStore,
     ],
+  );
+
+  const setRegistrationTiming = useCallback(
+    (registrationId: string, timing: RegistrationTiming) => {
+      const wasDisabled = timingRef.current.get(registrationId)?.disabled;
+      timingRef.current.set(registrationId, timing);
+      if (timing.disabled) {
+        if (pendingTargetRef.current?.target.registrationId === registrationId) {
+          clearHoverOpenTimer();
+        }
+        if (activeSlotRef.current?.registrationId === registrationId) {
+          commitClose();
+          return;
+        }
+      } else if (wasDisabled) {
+        // Menu can return focus before React commits the close. Replay that focus
+        // only if this trigger still owns it when its hint becomes available.
+        const focused = document.activeElement;
+        if (
+          focused instanceof HTMLElement &&
+          triggerElementsRef.current.get(focused)?.registrationId === registrationId
+        ) {
+          onTriggerFocus(focused);
+        }
+      }
+      const zone = triggerZonesRef.current.get(registrationId);
+      const latestTarget = latestPointerTargetRef.current;
+      const pointerInZone =
+        zone !== undefined &&
+        (pointerZoneRef.current === zone || (latestTarget !== null && zone.contains(latestTarget)));
+      const affectsTracked =
+        activeSlotRef.current?.registrationId === registrationId ||
+        pendingTargetRef.current?.target.registrationId === registrationId ||
+        pointerSlotRef.current?.registrationId === registrationId ||
+        pointerInZone;
+      if (affectsTracked) {
+        schedulePointerReconcile(true);
+      }
+    },
+    [clearHoverOpenTimer, commitClose, onTriggerFocus, schedulePointerReconcile],
   );
 
   const onTriggerBlur = useCallback(
@@ -1071,7 +1062,8 @@ export function useGlobalTooltipSwitch({
         return true;
       }
       const zone = triggerZonesRef.current.get(active.registrationId);
-      const menuRoot = (anchor ?? zone)?.closest("[data-radix-menu-content]") ?? null;
+      const menuRoot =
+        (anchor ?? zone)?.closest('[role="menu"], [data-slot="select-content"]') ?? null;
       const isInsideAnchorOrMenu =
         target instanceof Node &&
         ((anchor?.contains(target) ?? false) || (menuRoot?.contains(target) ?? false));
@@ -1095,6 +1087,11 @@ export function useGlobalTooltipSwitch({
       pointerSlotRef.current = null;
       interactionStore.setPointerHighlightSlot(null);
       if (event.key === "Escape") {
+        // The nested picker owns Escape. Its own hint may close, but keep the
+        // model detail mounted so focus can return to the nested trigger.
+        const target = resolveEventElement(event.target) ?? document.activeElement;
+        const picker = target?.closest("[data-tooltip-companion]");
+        if (picker && !picker.contains(anchorElementRef.current)) return;
         commitClose();
         return;
       }
@@ -1183,9 +1180,8 @@ export function useGlobalTooltipSwitch({
     openKind,
     openSessionId,
     anchorSlot: model.anchorSlot,
-    anchorRef,
+    anchor,
     contentActiveItem: model.contentActiveItem,
-    activeRegistrationId: activeSlot?.registrationId ?? null,
     contentRef,
     registerTriggerZone,
     unregisterTriggerZone,

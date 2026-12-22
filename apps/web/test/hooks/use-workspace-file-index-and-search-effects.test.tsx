@@ -165,7 +165,7 @@ describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () 
       </UiTestProviders>,
     );
 
-    expect(vi.getTimerCount()).toBe(0);
+    expect(searchWorkspaceContent).not.toHaveBeenCalled();
     expect(sessionA).not.toHaveBeenCalled();
 
     const input = screen.getByRole("textbox");
@@ -197,6 +197,10 @@ describe("WorkspaceFilesSearchPanel merged debounce and callback stability", () 
 
     fireEvent.change(input, { target: { value: "" } });
     expect(sessionB).toHaveBeenCalledWith(null);
-    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    expect(searchWorkspaceContent).toHaveBeenCalledTimes(1);
+    expect(sessionB).toHaveBeenCalledOnce();
   });
 });

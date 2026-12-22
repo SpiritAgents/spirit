@@ -57,7 +57,7 @@ test("AutomationSettingsPanel preserves saved effort when editing the title", as
     { wrapper: UiTestProviders },
   );
 
-  const modelTrigger = screen.getByRole("button", { name: "Select Model" });
+  const modelTrigger = screen.getByRole("combobox", { name: "Select Model" });
   expect(modelTrigger.textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
@@ -84,19 +84,18 @@ test("AutomationSettingsPanel shows automation effort in the model inspector and
     { wrapper: UiTestProviders },
   );
 
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
-  const modelRow = await screen.findByRole("menuitem", { name: "Model Alpha" });
-  const tooltipTrigger = modelRow.closest<HTMLElement>('[data-slot="tooltip-trigger"]');
-  expect(tooltipTrigger).not.toBeNull();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Select Model" }), { key: "ArrowDown" });
+  const modelRow = await screen.findByRole("option", { name: "Model Alpha" });
   const originalElementFromPoint = document.elementFromPoint;
   document.elementFromPoint = () => modelRow;
   try {
-    fireEvent.pointerEnter(tooltipTrigger!, { clientX: 10, clientY: 10 });
+    fireEvent.pointerEnter(modelRow, { clientX: 9, clientY: 10, pointerType: "mouse" });
+    fireEvent.pointerMove(modelRow, { clientX: 10, clientY: 10, pointerType: "mouse" });
 
-    const effortSelect = await screen.findByRole("combobox", { hidden: true });
+    const effortSelect = await screen.findByRole("combobox", { name: "Effort" });
     expect(effortSelect.textContent).toContain("High");
 
-    fireEvent.click(effortSelect);
+    fireEvent.keyDown(effortSelect, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "Default", hidden: true }));
     fireEvent.keyDown(document.body, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Save", hidden: true }));
@@ -171,17 +170,17 @@ test("AutomationSettingsPanel preserves saved effort when re-selecting the saved
     { wrapper: UiTestProviders },
   );
 
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Model Alpha" }));
-  expect(screen.getByRole("button", { name: "Select Model" }).textContent).toContain("High");
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Select Model" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Model Alpha" }));
+  expect(screen.getByRole("combobox", { name: "Select Model" }).textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Model Beta" }));
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Select Model" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Model Beta" }));
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
 
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Select Model" }), { button: 0 });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Model Alpha" }));
-  expect(screen.getByRole("button", { name: "Select Model" }).textContent).toContain("High");
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Select Model" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Model Alpha" }));
+  expect(screen.getByRole("combobox", { name: "Select Model" }).textContent).toContain("High");
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 });

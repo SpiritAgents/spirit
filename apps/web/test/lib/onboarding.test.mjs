@@ -93,7 +93,7 @@ test("trackpad swipe ignores non-pixel wheels, modifiers, open overlays, and hor
 
   const openDialogDoc = {
     querySelector: (selector) =>
-      selector.includes('[data-slot="dialog-content"][data-state="open"]') ? {} : null,
+      selector.includes('[data-slot="dialog-content"][data-open]') ? {} : null,
   };
   assert.equal(
     tracker.handleWheel(wheelEvent({ deltaX: 100 }), { now: 48, doc: openDialogDoc }),

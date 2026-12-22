@@ -46,9 +46,9 @@ const EXIT_UNMOUNT_MS = 320;
 const NOOP_SUBSCRIBE = () => () => {};
 const RETURN_NULL = () => null;
 
-/** Open Radix/ARIA triggers inside the floating Composer that own portaled interactive overlays. */
+/** Open ARIA triggers inside the floating Composer that own portaled interactive overlays. */
 const OWNED_OVERLAY_TRIGGER_SELECTOR =
-  '[aria-controls][aria-expanded="true"], [aria-controls][data-state="open"]';
+  '[aria-controls][aria-expanded="true"], [aria-controls][data-open]';
 
 /**
  * Resolves portaled interactive overlays (dropdowns, popovers, nested submenus, dialogs) that are
@@ -75,12 +75,16 @@ function getOwnedFloatingOverlays(root: HTMLElement | null): HTMLElement[] {
         if (!id) {
           continue;
         }
-        const controlled = document.getElementById(id);
+        // Select triggers control a listbox inside the popup. Its search field and actions
+        // belong to the same focus scope as the options.
+        const target = document.getElementById(id);
+        const controlled = target?.closest<HTMLElement>('[data-slot="select-content"]') ?? target;
         if (
           !controlled ||
           visited.has(controlled) ||
           controlled.matches('[role="tooltip"], [data-slot="tooltip-content"]') ||
-          controlled.getAttribute("data-state") === "closed"
+          controlled.hidden ||
+          controlled.hasAttribute("data-closed")
         ) {
           continue;
         }
@@ -574,7 +578,7 @@ function WorkspaceToolsFloatingComposerActive({
         collapseComposer();
         return;
       }
-      // relatedTarget === null can happen for one frame during Radix overlay close or card unmount;
+      // relatedTarget === null can happen for one frame during overlay close or card unmount;
       // defer one frame and collapse only if still visible and focus settled outside our scope.
       if (deferredBlurRafRef.current !== 0) {
         window.cancelAnimationFrame(deferredBlurRafRef.current);

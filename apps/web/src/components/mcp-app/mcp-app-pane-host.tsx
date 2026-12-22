@@ -40,7 +40,7 @@ import {
   type PaneComposerBridge,
 } from "@/contexts/mcp-app-contexts";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import {
   atomicMoveNode,
   clampMcpAppInlineHeight,
@@ -194,12 +194,12 @@ export function McpAppGlobalHostProvider({
     setDraftConflictOpen(true);
   }, []);
 
-  // Keep bound dialog payload mounted through the Radix exit animation;
+  // Keep bound dialog payload mounted through the exit animation;
   // clearing it on openChange(false) flashes empty app/message content on the closing frames.
   const dismissDraftConflict = useCallback(() => {
     draftConflictOpenRef.current = false;
     setDraftConflictOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       if (!draftConflictOpenRef.current) {
         setDraftConflict(null);
       }
@@ -865,7 +865,7 @@ export function McpAppGlobalHostProvider({
         setExternalLinkConfirmOpen(true);
       } else {
         setExternalLinkConfirmOpen(false);
-        runAfterRadixOverlayClose(() => {
+        runAfterOverlayClose(() => {
           if (externalLinkConfirmQueueRef.current.length === 0) {
             setExternalLinkConfirm(null);
           }
@@ -929,7 +929,7 @@ export function McpAppGlobalHostProvider({
       setToolCallApprovalOpen(true);
     } else {
       setToolCallApprovalOpen(false);
-      runAfterRadixOverlayClose(() => {
+      runAfterOverlayClose(() => {
         if (toolCallApprovalQueueRef.current.length === 0) {
           setDisplayedToolCallApproval(null);
         }

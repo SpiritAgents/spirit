@@ -32,7 +32,7 @@ export function WorkspaceToolTabChip({
   return (
     <div
       data-slot="workspace-tool-tab-chip"
-      data-state={selected ? "on" : "off"}
+      data-pressed={selected || undefined}
       className={cn(
         toggleVariants({ variant: "default", size: "sm" }),
         "group/tab relative max-w-[9rem] shrink-0 items-stretch rounded-lg p-0 text-xs text-muted-foreground",

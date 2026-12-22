@@ -108,7 +108,7 @@ function DirectionAwareStreamdownBlock(props: BlockProps) {
   // Strip `dir` before handing off to Streamdown's Block so it does not wrap each block in a
   // `<div dir="..." style="display: contents">` shell, which collapses inter-block margins by
   // making every block its own `:first-child` and `:last-child`. Instead, forward the resolved
-  // direction directly to Radix primitives and markdown block elements via context.
+  // direction directly to primitives and markdown block elements via context.
   const { dir: blockDir, ...blockProps } = props;
   return (
     <DirectionProvider dir={blockDir ?? inheritedDir}>

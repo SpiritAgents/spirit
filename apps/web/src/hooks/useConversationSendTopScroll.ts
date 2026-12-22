@@ -466,7 +466,7 @@ export function useConversationSendTopScroll({
 
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Node && !viewport.contains(event.target)) {
-        // Radix scrollbar drag / track click.
+        // Scrollbar drag / track click.
         interruptAnimation();
         return;
       }

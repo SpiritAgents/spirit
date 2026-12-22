@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { Toggle as TogglePrimitive } from "radix-ui";
+import { Toggle as TogglePrimitive } from "@ui-sdk/react/toggle";
 import type { ComponentProps } from "react";
 
 import {
@@ -24,7 +24,7 @@ export const toggleVariants = cva(
         default: cn(
           "bg-transparent",
           "hover:bg-canvas-hover hover:text-chrome-emphasis",
-          "data-[state=on]:bg-canvas-hover data-[state=on]:text-chrome-emphasis",
+          "data-pressed:bg-canvas-hover data-pressed:text-chrome-emphasis",
           instantHoverMotionClass,
         ),
         outline: cn(
@@ -33,7 +33,7 @@ export const toggleVariants = cva(
           DESKTOP_OUTLINE_BORDER,
           DESKTOP_OUTLINE_BUTTON_HOVER,
           DESKTOP_OUTLINE_BUTTON_FOCUSED,
-          "data-[state=on]:border-outline-border-hover data-[state=on]:bg-outline-fill data-[state=on]:text-chrome-emphasis",
+          "data-pressed:border-outline-border-hover data-pressed:bg-outline-fill data-pressed:text-chrome-emphasis",
         ),
       },
       size: {
@@ -54,9 +54,11 @@ export function Toggle({
   variant = "default",
   size = "default",
   ...props
-}: ComponentProps<typeof TogglePrimitive.Root> & VariantProps<typeof toggleVariants>) {
+}: Omit<ComponentProps<typeof TogglePrimitive>, "className"> & {
+  className?: string;
+} & VariantProps<typeof toggleVariants>) {
   return (
-    <TogglePrimitive.Root
+    <TogglePrimitive
       data-slot="toggle"
       className={cn(toggleVariants({ variant, size }), className)}
       {...props}

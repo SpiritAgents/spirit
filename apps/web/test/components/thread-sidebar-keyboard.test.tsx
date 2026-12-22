@@ -325,8 +325,11 @@ test("right-clicking session rows toggles pin across sections without rename or 
     ["Workspace Thread 1", "ws-1", true],
     ["Unbound Alpha", "unbound-1", true],
   ] as const) {
-    fireEvent.contextMenu(screen.getByRole("button", { name }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: pinned ? "Pin" : "Unpin" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 });
+    const item = await screen.findByRole("menuitem", { name: pinned ? "Pin" : "Unpin" });
+    await act(async () => {
+      fireEvent.click(item);
+    });
     expect(onTogglePinSession).toHaveBeenLastCalledWith(sessionId, pinned);
   }
 });
@@ -412,8 +415,11 @@ test("inline double-click rename, session drag, and git tooltip title suppressio
   fireEvent.doubleClick(ws1Button);
   const renameInput = screen.getByRole("textbox", { name: /rename/i });
   fireEvent.change(renameInput, { target: { value: "Renamed Thread 1" } });
-  fireEvent.keyDown(renameInput, { key: "Enter" });
+  await act(async () => {
+    fireEvent.keyDown(renameInput, { key: "Enter" });
+  });
   expect(onRenameSession).toHaveBeenCalledWith("ws-1", "Renamed Thread 1");
+  expect(renameInput.isConnected).toBe(false);
 });
 
 test("partitionSessionsForSidebar and buildWorkspaceGroups normalize case and trailing separators consistently", () => {

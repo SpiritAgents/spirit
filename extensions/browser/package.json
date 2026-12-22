@@ -23,6 +23,8 @@
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/ui": "workspace:*",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
     "i18next": "26.7.2",
     "lucide-react": "1.28.0",
     "react": "19.2.8",

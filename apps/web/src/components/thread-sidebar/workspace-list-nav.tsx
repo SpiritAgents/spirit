@@ -31,7 +31,6 @@ type WorkspaceListNavProps = {
   renameSessionBusy?: boolean;
   deleteSessionBusy?: boolean;
   onContextMenuCapture(event: MouseEvent<HTMLElement>, canRevealInExplorer: boolean): void;
-  onContextMenuCloseAutoFocus(event: Event): void;
   onRequestRemoveWorkspace(group: SessionWorkspaceGroup): void;
   onRequestRenameSession(session: SessionListItem): void;
   onRequestTogglePin(session: SessionListItem): void;
@@ -52,7 +51,6 @@ export function WorkspaceListNav({
   renameSessionBusy,
   deleteSessionBusy,
   onContextMenuCapture,
-  onContextMenuCloseAutoFocus,
   onRequestRemoveWorkspace,
   onRequestRenameSession,
   onRequestTogglePin,
@@ -94,7 +92,7 @@ export function WorkspaceListNav({
     isWorkspaceTarget && canRevealInExplorer && Boolean(workspaceTarget?.rootPath);
   const showRemoveWorkspace = isWorkspaceTarget && canRemoveWorkspace;
 
-  // Do not clear target in onOpenChange(false): the Content is still mounted while the Radix exit
+  // Do not clear target in onOpenChange(false): the Content is still mounted while the exit
   // animation (duration-100) runs, and clearing it immediately would flip isWorkspaceTarget to
   // false, making the final exit frames flash into "delete session". Updating on capture / delete
   // confirmation is enough.
@@ -105,7 +103,6 @@ export function WorkspaceListNav({
         aria-label={
           isWorkspaceTarget ? t("threadSidebar.workspaceActions") : t("threadSidebar.threadActions")
         }
-        onCloseAutoFocus={onContextMenuCloseAutoFocus}
       >
         {showRevealInExplorer ? (
           <ContextMenuItem

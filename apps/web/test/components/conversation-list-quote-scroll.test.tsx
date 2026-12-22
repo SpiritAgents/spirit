@@ -130,7 +130,7 @@ describe("ConversationList quote scroll effect", () => {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
-      return this.hasAttribute("data-radix-scroll-area-viewport") ? 400 : 120;
+      return this.getAttribute("data-slot") === "scroll-area-viewport" ? 400 : 120;
     });
     scrollToSpy = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {

@@ -46,7 +46,7 @@ import {
   updateOpenExtensionView,
   type ExtensionViewOpenRequest,
 } from "@/lib/extension-view-runtime";
-import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
+import { OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import type {
   DesktopExtensionListItem,
   DesktopExtensionPageRequest,
@@ -108,7 +108,7 @@ export function ExtensionViewHost({
     if (liveOpenRequest || !closingRequest) {
       return;
     }
-    const timer = setTimeout(() => setClosingRequest(null), RADIX_OVERLAY_CLOSE_MS);
+    const timer = setTimeout(() => setClosingRequest(null), OVERLAY_CLOSE_MS);
     return () => clearTimeout(timer);
   }, [liveOpenRequest, closingRequest]);
 
@@ -392,7 +392,7 @@ export function ExtensionViewHost({
       <DialogContent
         className="gap-0 overflow-hidden p-0"
         overlayClassName={expanded ? "invisible" : undefined}
-        forceMount={openRequest !== null || undefined}
+        keepMounted={openRequest !== null}
         style={{
           ...(openRequest?.width
             ? { width: openRequest.width, maxWidth: "calc(100vw - 2rem)" }

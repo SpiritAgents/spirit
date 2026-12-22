@@ -1,6 +1,6 @@
 import { Paperclip } from "@spiritagent/icons/paperclip";
 import { Plus } from "@spiritagent/icons/plus";
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 
 import { AtSign, Slash } from "lucide-react";
 
@@ -28,7 +28,11 @@ type ComposerAddContextMenuProps = {
   onInsertAction(): void;
 };
 
-type PendingAddContextAction = "files" | "mentions" | "actions";
+// The modal menu keeps the editor inert until selection finishes. Run the action
+// once focus can move, before the menu decides whether to return it to its trigger.
+function afterSelection(action: () => void) {
+  return () => queueMicrotask(action);
+}
 
 const menuItemClassName = "gap-2 py-[5px] text-start";
 
@@ -41,40 +45,10 @@ export function ComposerAddContextMenu({
 }: ComposerAddContextMenuProps) {
   const labels = useComposerLabels();
   const [menuOpen, setMenuOpen] = useState(false);
-  const pendingActionRef = useRef<PendingAddContextAction | null>(null);
-  const skipCloseAutoFocusRef = useRef(false);
   const suppressTooltip = menuOpen || disabled;
 
-  const handleMenuOpenChange = useCallback(
-    (open: boolean) => {
-      setMenuOpen(open);
-      if (open) {
-        skipCloseAutoFocusRef.current = false;
-        return;
-      }
-      const action = pendingActionRef.current;
-      if (!action) {
-        return;
-      }
-      pendingActionRef.current = null;
-      skipCloseAutoFocusRef.current = true;
-      switch (action) {
-        case "files":
-          void onPickLocalFile();
-          break;
-        case "mentions":
-          onInsertMention();
-          break;
-        case "actions":
-          onInsertAction();
-          break;
-      }
-    },
-    [onInsertAction, onInsertMention, onPickLocalFile],
-  );
-
   return (
-    <DropdownMenu modal onOpenChange={handleMenuOpenChange}>
+    <DropdownMenu modal onOpenChange={setMenuOpen}>
       <Tooltip
         open={suppressTooltip ? false : undefined}
         delayDuration={300}
@@ -107,12 +81,6 @@ export function ComposerAddContextMenu({
         align="start"
         side="top"
         sideOffset={10}
-        onCloseAutoFocus={(event) => {
-          if (skipCloseAutoFocusRef.current) {
-            skipCloseAutoFocusRef.current = false;
-            event.preventDefault();
-          }
-        }}
         className={cn(
           "flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
           DESKTOP_OVERLAY_LIST_LIST_PADDING,
@@ -121,28 +89,16 @@ export function ComposerAddContextMenu({
         <DropdownMenuItem
           disabled={!canPickLocalFile}
           className={menuItemClassName}
-          onSelect={() => {
-            pendingActionRef.current = "files";
-          }}
+          onSelect={afterSelection(onPickLocalFile)}
         >
           <Paperclip className="size-3.5" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.files}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className={menuItemClassName}
-          onSelect={() => {
-            pendingActionRef.current = "mentions";
-          }}
-        >
+        <DropdownMenuItem className={menuItemClassName} onSelect={afterSelection(onInsertMention)}>
           <AtSign className="size-3.5" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.mentions}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className={menuItemClassName}
-          onSelect={() => {
-            pendingActionRef.current = "actions";
-          }}
-        >
+        <DropdownMenuItem className={menuItemClassName} onSelect={afterSelection(onInsertAction)}>
           <Slash className="size-3.5 scale-75 -rotate-[25deg]" aria-hidden strokeWidth={1.75} />
           <span className="min-w-0 flex-1 truncate">{labels.actions}</span>
         </DropdownMenuItem>

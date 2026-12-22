@@ -6,7 +6,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useRef, useSyncExternalStore, type KeyboardEvent } from "react";
-import { Direction } from "radix-ui";
+import { useDirection } from "@spiritagent/ui/direction";
 
 import {
   getLocaleLabel,
@@ -43,7 +43,7 @@ export function SiteThemeSwitcher() {
   const { messages } = useI18n();
   const fm = messages.footer;
   const { theme, setTheme } = useTheme();
-  const dir = Direction.useDirection();
+  const dir = useDirection();
   const isRtl = dir === "rtl";
   const hydrated = useHydrated();
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);

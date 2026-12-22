@@ -318,6 +318,8 @@ export type Messages = {
     search: string;
     searchPlaceholder: string;
     searchNoResults: string;
+    searchFailed: string;
+    retrySearch: string;
     onThisPage: string;
     noHeadings: string;
     openMenu: string;

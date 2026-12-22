@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type * as DocsTocHelpers from "../src/lib/docs-toc-helpers";
-import type { MinimalMutationObserver } from "../src/lib/docs-toc-helpers";
 
 const {
   computeReadingOffsetPx,
-  observeUntilElement,
   parseCssLengthPx,
   resolveActiveHeadingId,
 } = (await import(
@@ -42,74 +40,4 @@ test("resolveActiveHeadingId selects the last heading above offset plus slack", 
   assert.equal(resolveActiveHeadingId(headings, 60, "intro"), "intro");
   assert.equal(resolveActiveHeadingId([], 96, "intro"), "intro");
   assert.equal(resolveActiveHeadingId([], 96), null);
-});
-
-test("observeUntilElement skips MutationObserver when element already exists", () => {
-  let constructed = 0;
-  class FakeObserver implements MinimalMutationObserver {
-    constructor(_callback: () => void) {
-      constructed += 1;
-    }
-    observe() {}
-    disconnect() {}
-  }
-
-  let foundCount = 0;
-  const unsubscribe = observeUntilElement(
-    {} as Node,
-    () => ({}) as Element,
-    () => {
-      foundCount += 1;
-    },
-    FakeObserver,
-  );
-  unsubscribe();
-
-  assert.equal(constructed, 0);
-  assert.equal(foundCount, 0);
-});
-
-test("observeUntilElement disconnects as soon as the target element appears", () => {
-  const callbackBox: { current: (() => void) | null } = { current: null };
-  let observed = 0;
-  let disconnected = 0;
-
-  class FakeObserver implements MinimalMutationObserver {
-    constructor(callback: () => void) {
-      callbackBox.current = callback;
-    }
-    observe() {
-      observed += 1;
-    }
-    disconnect() {
-      disconnected += 1;
-    }
-  }
-
-  let element: Element | null = null;
-  let foundCount = 0;
-  const unsubscribe = observeUntilElement(
-    {} as Node,
-    () => element,
-    () => {
-      foundCount += 1;
-    },
-    FakeObserver,
-  );
-
-  assert.equal(observed, 1);
-  assert.equal(disconnected, 0);
-
-  // Unrelated mutation before element mounts: stays connected and does not fire callback.
-  callbackBox.current?.();
-  assert.equal(disconnected, 0);
-  assert.equal(foundCount, 0);
-
-  // Target element mounts: disconnects immediately and notifies once.
-  element = {} as Element;
-  callbackBox.current?.();
-  assert.equal(disconnected, 1);
-  assert.equal(foundCount, 1);
-
-  unsubscribe();
 });

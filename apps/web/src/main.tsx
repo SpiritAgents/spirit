@@ -3,7 +3,7 @@
 import "./lib/renderer-error-reporting";
 import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 
 import { ensureInitialLocaleLoaded, getLocaleDirection, getStoredLanguage } from "./lib/i18n";
 import { FALLBACK_LANGUAGE } from "@spiritagent/i18n/ui-locale";
@@ -68,7 +68,7 @@ function WorkbenchRoot() {
 
   return (
     <StrictMode>
-      <Direction.DirectionProvider dir={direction}>
+      <DirectionProvider dir={direction}>
         <AppearanceProvider>
           <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
             <ModelPickerLabelsProvider value={modelPickerLabels}>
@@ -91,7 +91,7 @@ function WorkbenchRoot() {
             </ModelPickerLabelsProvider>
           </ModelPickerRuntimeProvider>
         </AppearanceProvider>
-      </Direction.DirectionProvider>
+      </DirectionProvider>
     </StrictMode>
   );
 }

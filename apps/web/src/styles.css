@@ -1,3 +1,4 @@
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@spiritagent/ui/theme.css";
@@ -715,7 +716,7 @@ html.spirit-appearance-switching *::after {
 
 /*
  * Shared native-interactions.css makes chrome unselectable on every host.
- * user-select inherits, so Radix portals in #spirit-ui-scale-root are covered.
+ * user-select inherits, so portals in #spirit-ui-scale-root are covered.
  * Existing select-none utilities (Button, menu items, diff gutter, chips must stay off
  * select-none) still win on the element that sets them.
  * Composer chrome (model picker, add context, send) must inherit none: restoring the whole

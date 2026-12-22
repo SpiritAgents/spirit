@@ -108,7 +108,6 @@ type SessionListNavProps = SessionContextMenuItemsProps & {
   ariaLabel: string;
   onSessionContextMenuCapture(event: MouseEvent<HTMLElement>): void;
   onContextMenuOpenChange(open: boolean): void;
-  onContextMenuCloseAutoFocus(event: Event): void;
   children: ReactNode;
 };
 
@@ -123,7 +122,6 @@ export function SessionListNav({
   deleteSessionBusy,
   onSessionContextMenuCapture,
   onContextMenuOpenChange,
-  onContextMenuCloseAutoFocus,
   onRequestRename,
   onRequestTogglePin,
   onRequestDelete,
@@ -151,10 +149,7 @@ export function SessionListNav({
   return (
     <ContextMenu onOpenChange={onContextMenuOpenChange}>
       <ContextMenuTrigger asChild>{nav}</ContextMenuTrigger>
-      <ContextMenuContent
-        aria-label={t("threadSidebar.threadActions")}
-        onCloseAutoFocus={onContextMenuCloseAutoFocus}
-      >
+      <ContextMenuContent aria-label={t("threadSidebar.threadActions")}>
         <SessionContextMenuItems
           canTogglePinSession={canTogglePinSession}
           canRenameSession={canRenameSession}

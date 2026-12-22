@@ -1,3 +1,4 @@
+import { OPEN_OVERLAY_SELECTOR } from "./open-overlay";
 import { isDocumentRtl } from "./direction";
 
 export type OnboardingVisibilityInput = {
@@ -87,21 +88,6 @@ const ONBOARDING_INTERACTIVE_TARGET_SELECTOR = [
   '[role="gridcell"]',
 ].join(", ");
 
-const ONBOARDING_OPEN_OVERLAY_SELECTOR = [
-  '[data-slot="dialog-content"][data-state="open"]',
-  '[data-slot="dialog-content"][data-open]:not([data-open="false"])',
-  '[data-slot="select-content"][data-state="open"]',
-  '[data-slot="select-content"][data-open]:not([data-open="false"])',
-  '[data-slot="popover-content"][data-state="open"]',
-  '[data-slot="popover-content"][data-open]:not([data-open="false"])',
-  '[data-slot="dropdown-menu-content"][data-state="open"]',
-  '[data-slot="dropdown-menu-content"][data-open]:not([data-open="false"])',
-  '[role="dialog"][data-state="open"]',
-  '[role="dialog"][data-open]:not([data-open="false"])',
-  '[role="alertdialog"][data-state="open"]',
-  '[role="alertdialog"][data-open]:not([data-open="false"])',
-].join(", ");
-
 type ElementLike = {
   closest?: (selector: string) => unknown;
   isContentEditable?: boolean;
@@ -127,7 +113,7 @@ function hasOpenOnboardingOverlay(
   if (!doc || typeof doc.querySelector !== "function") {
     return false;
   }
-  return doc.querySelector(ONBOARDING_OPEN_OVERLAY_SELECTOR) !== null;
+  return doc.querySelector(OPEN_OVERLAY_SELECTOR) !== null;
 }
 
 export type OnboardingEnterKeyEventLike = Pick<

@@ -5,7 +5,7 @@ import type { ScrollArea } from "../scroll-area.js";
 export function scrollAreaViewport(
   root: ComponentRef<typeof ScrollArea> | null,
 ): HTMLElement | null {
-  return root?.querySelector("[data-radix-scroll-area-viewport]") ?? null;
+  return root?.querySelector("[data-slot=scroll-area-viewport]") ?? null;
 }
 
 /**

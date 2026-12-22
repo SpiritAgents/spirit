@@ -294,6 +294,8 @@
     "search": "검색",
     "searchPlaceholder": "문서 검색",
     "searchNoResults": "결과 없음",
+    "searchFailed": "검색 결과를 불러오지 못했습니다.",
+    "retrySearch": "재시도",
     "onThisPage": "이 페이지에서",
     "openMenu": "문서 메뉴 열기",
     "closeMenu": "문서 메뉴 닫기",

@@ -14,14 +14,18 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
-  type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
   type RefObject,
 } from "react";
-import { Popover as PopoverPrimitive, Slot, Tooltip as TooltipPrimitive } from "radix-ui";
+import {
+  Tooltip as TooltipPrimitive,
+  TooltipContent as TooltipSurface,
+  type TooltipContentProps as TooltipSurfaceProps,
+} from "@ui-sdk/react/tooltip";
+import { Slot } from "./slot.js";
 
 import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW_LG } from "./chrome.js";
 import { cn } from "./cn.js";
@@ -42,20 +46,20 @@ type TooltipSwitchItem = { id: string };
 type TooltipContentAppearance = "compact" | "detail";
 
 type TooltipContentRegistration = {
-  side?: ComponentProps<typeof TooltipPrimitive.Content>["side"];
+  side?: TooltipSurfaceProps["side"];
   sideOffset?: number;
-  align?: ComponentProps<typeof TooltipPrimitive.Content>["align"];
-  collisionPadding?: ComponentProps<typeof TooltipPrimitive.Content>["collisionPadding"];
+  align?: TooltipSurfaceProps["align"];
+  collisionPadding?: TooltipSurfaceProps["collisionPadding"];
   appearance?: TooltipContentAppearance;
   className?: string;
   resolveClassName?: (activeItem: unknown) => string | undefined;
-  onEscapeKeyDown?: ComponentProps<typeof TooltipPrimitive.Content>["onEscapeKeyDown"];
-  onAnimationEnd?: ComponentProps<typeof TooltipPrimitive.Content>["onAnimationEnd"];
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onAnimationEnd?: ComponentProps<"div">["onAnimationEnd"];
   render: (activeItem: unknown) => ReactNode;
 };
 
 const TOOLTIP_CONTENT_MOTION =
-  "origin-(--radix-tooltip-content-transform-origin) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
+  "origin-(--transform-origin) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
 const TOOLTIP_CONTENT_COMPACT_CLASS = cn(
   "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-full bg-popover px-3 py-1.5 text-xs text-popover-foreground backdrop-blur-sm",
@@ -144,15 +148,6 @@ function useTooltipInteractionStore(): TooltipInteractionStore {
 
 export function useOptionalTooltipItemMenuHighlight() {
   return useContext(TooltipItemMenuHighlightContext);
-}
-
-export function useTooltipKeyboardInput(): boolean {
-  const store = useOptionalTooltipInteractionStore();
-  return useSyncExternalStore(
-    store ? store.subscribe : NOOP_SUBSCRIBE,
-    () => (store ? store.isKeyboardInput() : false),
-    () => false,
-  );
 }
 
 function useTooltipGlobalContext(): TooltipGlobalContextValue {
@@ -292,17 +287,6 @@ export function useOptionalTooltipContext<TItem = TooltipSwitchItem>(): {
   };
 }
 
-function tooltipContentStateAttribute(
-  openKind: ReturnType<typeof useGlobalTooltipSwitch>["openKind"],
-  hasContent: boolean,
-  open: boolean,
-): "closed" | "delayed-open" | "instant-open" {
-  if (!hasContent || !open) {
-    return "closed";
-  }
-  return openKind === "delayed" ? "delayed-open" : "instant-open";
-}
-
 function composeElementRef<T>(forwardedRef: Ref<T> | undefined, node: T | null) {
   if (typeof forwardedRef === "function") {
     return forwardedRef(node);
@@ -331,8 +315,29 @@ function mergeAriaDescribedBy(...values: Array<string | undefined>): string | un
   return tokens.size > 0 ? Array.from(tokens).join(" ") : undefined;
 }
 
+function describeTrigger(
+  asChild: boolean,
+  children: ReactNode,
+  tooltipId: string | undefined,
+  describedBy?: string,
+) {
+  const child =
+    asChild && isValidElement<{ "aria-describedby"?: string }>(children) ? children : null;
+  const own = child?.props["aria-describedby"];
+  const description = mergeAriaDescribedBy(own, describedBy, tooltipId);
+  // SDK render elements own their attributes, including the composed description.
+  return {
+    "aria-describedby": description,
+    children:
+      child && own !== description
+        ? cloneElement(child, { "aria-describedby": description })
+        : children,
+  };
+}
+
 function GlobalTooltipContentHost() {
   const global = useTooltipGlobalContext();
+  const { contentRef, onContentPointerEnter } = global;
   const store = useTooltipInteractionStore();
   const portalContainer = useUiPortalContainer();
   useSyncExternalStore(
@@ -340,36 +345,14 @@ function GlobalTooltipContentHost() {
     store.getContentHostRevision,
     store.getContentHostRevision,
   );
-  const [lastRegistrationId, setLastRegistrationId] = useState<string | null>(null);
+  if (!global.anchor || global.contentActiveItem === null) return null;
+  const { registrationId, target, container } = global.anchor;
+  const contentRegistration = global.getContentRegistration(registrationId);
+  if (!contentRegistration) return null;
 
-  if (global.activeRegistrationId) {
-    if (lastRegistrationId !== global.activeRegistrationId) {
-      setLastRegistrationId(global.activeRegistrationId);
-    }
-  }
-
-  const registrationId = global.activeRegistrationId ?? lastRegistrationId;
-  const contentRegistration = registrationId
-    ? global.getContentRegistration(registrationId)
-    : undefined;
-  const hasContent = global.contentActiveItem !== null && contentRegistration !== undefined;
-  const isNonHoverableContent =
-    registrationId !== null && !global.isRegistrationHoverableContent(registrationId);
-  const dataState = tooltipContentStateAttribute(global.openKind, hasContent, global.open);
-  const handleContentRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      composeElementRef(global.contentRef, node);
-    },
-    [global],
-  );
-  const handleContentPointerEnter = useCallback(() => {
-    global.onContentPointerEnter();
-  }, [global]);
-
-  if (!hasContent || !contentRegistration) {
-    return null;
-  }
-
+  const disablePointerEvents =
+    !global.open || !global.isRegistrationHoverableContent(registrationId);
+  const dataState = global.openKind === "closed" ? "closed" : `${global.openKind}-open`;
   const renderedChildren = contentRegistration.render(global.contentActiveItem);
   const appearance = contentRegistration.appearance ?? "compact";
   const resolvedClassName = contentRegistration.resolveClassName?.(global.contentActiveItem);
@@ -377,19 +360,36 @@ function GlobalTooltipContentHost() {
     appearance === "detail" ? TOOLTIP_CONTENT_DETAIL_CLASS : TOOLTIP_CONTENT_COMPACT_CLASS,
     contentRegistration.className,
     resolvedClassName,
-    (isNonHoverableContent || !global.open) && "pointer-events-none",
+    disablePointerEvents && "pointer-events-none",
   );
 
-  // Keep the active PopoverPrimitive.Content mounted during exit linger (with a frozen virtual
-  // anchor) instead of swapping to a separate portaled node, which would append after later
-  // z-50 overlays such as DropdownMenu and jump the exiting tooltip in front of them.
   return (
-    <PopoverPrimitive.Portal key={global.openSessionId} container={portalContainer}>
-      <PopoverPrimitive.Content
-        ref={handleContentRef}
-        id={registrationId ? tooltipContentId(registrationId) : undefined}
-        role="tooltip"
-        data-slot="tooltip-content"
+    <TooltipPrimitive
+      key={global.openSessionId}
+      open={global.open}
+      container={container ?? portalContainer}
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen || !global.open) return;
+        if (
+          details.reason === "focus-out" ||
+          details.reason === "trigger-hover" ||
+          (details.reason === "outside-press" &&
+            isEventTargetWithinTooltipCompanionOverlays(details.event?.target ?? null))
+        ) {
+          // The switch owns the grace period between the trigger, its detail and nested controls.
+          details.cancel();
+          return;
+        }
+        if (details.reason === "escape-key" && details.event) {
+          contentRegistration.onEscapeKeyDown?.(details.event);
+        }
+        global.dismissActiveItem();
+      }}
+    >
+      <TooltipSurface
+        anchor={target}
+        ref={contentRef}
+        id={tooltipContentId(registrationId)}
         data-state={dataState}
         side={contentRegistration.side ?? "top"}
         {...(contentRegistration.align === undefined ? {} : { align: contentRegistration.align })}
@@ -398,48 +398,24 @@ function GlobalTooltipContentHost() {
           ? {}
           : { collisionPadding: contentRegistration.collisionPadding })}
         className={contentClassName}
-        style={
-          {
-            "--radix-tooltip-content-transform-origin":
-              "var(--radix-popover-content-transform-origin)",
-            ...(isNonHoverableContent || !global.open ? { pointerEvents: "none" as const } : {}),
-          } as CSSProperties
-        }
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onFocusOutside={(event) => event.preventDefault()}
-        onPointerDownOutside={(event) => {
-          if (!global.open || isEventTargetWithinTooltipCompanionOverlays(event.target)) {
-            event.preventDefault();
-          }
-        }}
-        onEscapeKeyDown={(event) => {
-          contentRegistration.onEscapeKeyDown?.(event);
-          if (global.open) {
-            global.dismissActiveItem();
-          }
-        }}
-        {...(contentRegistration.onAnimationEnd === undefined
-          ? {}
-          : { onAnimationEnd: contentRegistration.onAnimationEnd })}
-        onPointerEnter={handleContentPointerEnter}
+        style={disablePointerEvents ? { pointerEvents: "none" } : undefined}
+        onAnimationEnd={contentRegistration.onAnimationEnd}
+        onPointerEnter={onContentPointerEnter}
       >
         {renderedChildren}
-      </PopoverPrimitive.Content>
-    </PopoverPrimitive.Portal>
+      </TooltipSurface>
+    </TooltipPrimitive>
   );
 }
 
 export function TooltipProvider({
   delayDuration = 300,
-  skipDelayDuration = 300,
-  disableHoverableContent = false,
   getPortalContainer,
   children,
-  ...props
-}: ComponentProps<typeof TooltipPrimitive.Provider> & {
+}: {
   delayDuration?: number;
   getPortalContainer?: UiPortalContainerGetter;
+  children?: ReactNode;
 }) {
   const inheritedToLocalPoint = useUiPortalLocalPoint();
   const [interactionStore] = useState(createTooltipInteractionStore);
@@ -506,8 +482,6 @@ export function TooltipProvider({
     onOpenChangeByRegistrationRef.current.delete(registrationId);
   }, []);
 
-  const effectiveOpen = globalSwitch.open || globalSwitch.contentActiveItem !== null;
-
   const globalContextValue = useMemo(
     (): TooltipGlobalContextValue => ({
       ...globalSwitch,
@@ -559,35 +533,16 @@ export function TooltipProvider({
   );
 
   const tree = (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={0}
-      skipDelayDuration={skipDelayDuration}
-      disableHoverableContent={disableHoverableContent}
-      {...props}
-    >
-      <TooltipInteractionStoreContext.Provider value={interactionStore}>
-        <TooltipGlobalContext.Provider value={globalContextValue}>
-          <TooltipStableActionsContext.Provider value={stableActionsValue}>
-            <TooltipStableRegistrationContext.Provider value={stableRegistrationValue}>
-              <PopoverPrimitive.Root
-                data-slot="tooltip-root-global"
-                open={effectiveOpen}
-                onOpenChange={(nextOpen) => {
-                  if (!nextOpen) {
-                    globalSwitch.dismissActiveItem();
-                  }
-                }}
-              >
-                {children}
-                <PopoverPrimitive.Anchor virtualRef={globalSwitch.anchorRef} />
-                <GlobalTooltipContentHost />
-              </PopoverPrimitive.Root>
-            </TooltipStableRegistrationContext.Provider>
-          </TooltipStableActionsContext.Provider>
-        </TooltipGlobalContext.Provider>
-      </TooltipInteractionStoreContext.Provider>
-    </TooltipPrimitive.Provider>
+    <TooltipInteractionStoreContext.Provider value={interactionStore}>
+      <TooltipGlobalContext.Provider value={globalContextValue}>
+        <TooltipStableActionsContext.Provider value={stableActionsValue}>
+          <TooltipStableRegistrationContext.Provider value={stableRegistrationValue}>
+            {children}
+            <GlobalTooltipContentHost />
+          </TooltipStableRegistrationContext.Provider>
+        </TooltipStableActionsContext.Provider>
+      </TooltipGlobalContext.Provider>
+    </TooltipInteractionStoreContext.Provider>
   );
 
   if (!getPortalContainer) {
@@ -601,10 +556,8 @@ export function TooltipProvider({
   );
 }
 
-type TooltipProps<TItem> = Omit<
-  ComponentProps<typeof TooltipPrimitive.Root>,
-  "open" | "onOpenChange" | "delayDuration"
-> & {
+type TooltipProps<TItem> = {
+  children?: ReactNode;
   getItemId?: (item: TItem) => string;
   delayDuration?: number;
   closeDelayMs?: number;
@@ -702,7 +655,7 @@ const TooltipZone = memo(function TooltipZone({
 }: ComponentProps<"div"> & { asChild?: boolean }) {
   const stableRegistration = useTooltipStableRegistration();
   const { registrationId } = useTooltipRegistrationContext();
-  const Component = asChild ? Slot.Root : "div";
+  const Component = asChild ? Slot : "div";
 
   return (
     <Component
@@ -728,6 +681,8 @@ TooltipZone.displayName = "TooltipZone";
 
 type TooltipItemProps<TItem> = {
   item: TItem | null;
+  asChild?: boolean;
+  keyboardHighlighted?: boolean;
   children: ReactNode;
   className?: string;
 };
@@ -737,7 +692,9 @@ function useTooltipElementRegistration<TItem>(
   registration: TooltipRegistrationContextValue<TItem> | null,
   actions: TooltipStableActionsValue | null,
   store: TooltipInteractionStore | null,
+  keyboardHighlighted?: boolean,
 ) {
+  const elementRef = useRef<HTMLElement | null>(null);
   const itemRef = useRef(item);
   useLayoutEffect(() => {
     itemRef.current = item;
@@ -751,15 +708,31 @@ function useTooltipElementRegistration<TItem>(
       if (!element || !actions || registrationId === undefined) {
         return;
       }
-      return actions.registerTriggerElement(element, {
+      elementRef.current = element;
+      const unregister = actions.registerTriggerElement(element, {
         registrationId,
         itemId,
         getItem: () => itemRef.current,
         openDelayMs,
       });
+      return () => {
+        elementRef.current = null;
+        unregister();
+      };
     },
     [actions, itemId, openDelayMs, registrationId],
   );
+  // A searchable Select keeps DOM focus in the field as its active descendant moves.
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (!keyboardHighlighted || itemId === null || !element || !actions) return;
+    actions.onTriggerFocus(element);
+    return () => {
+      if (store?.isKeyboardInput()) {
+        actions.onTriggerBlur(element, element.ownerDocument.activeElement);
+      }
+    };
+  }, [actions, keyboardHighlighted, itemId, store]);
   const isAnchor = useSyncExternalStore(
     store ? store.subscribe : NOOP_SUBSCRIBE,
     () =>
@@ -771,7 +744,13 @@ function useTooltipElementRegistration<TItem>(
   return { registerElement, isAnchor, registrationId, itemId };
 }
 
-function TooltipItem<TItem>({ item, children, className }: TooltipItemProps<TItem>) {
+function TooltipItem<TItem>({
+  item,
+  asChild = false,
+  keyboardHighlighted,
+  children,
+  className,
+}: TooltipItemProps<TItem>) {
   const actions = useOptionalTooltipStableActions();
   const registration = useOptionalTooltipRegistrationContext<TItem>();
   const store = useOptionalTooltipInteractionStore();
@@ -780,6 +759,7 @@ function TooltipItem<TItem>({ item, children, className }: TooltipItemProps<TIte
     registration,
     actions,
     store,
+    keyboardHighlighted,
   );
   const isHighlighted = useSyncExternalStore(
     store ? store.subscribe : NOOP_SUBSCRIBE,
@@ -815,13 +795,18 @@ function TooltipItem<TItem>({ item, children, className }: TooltipItemProps<TIte
         )
       : null;
 
+  const Trigger = asChild ? Slot : "div";
   return (
     <TooltipItemMenuHighlightContext.Provider value={item !== null ? menuHighlight : null}>
-      <div
+      <Trigger
         ref={registerElement}
-        data-slot="tooltip-trigger"
-        aria-describedby={isAnchor ? tooltipContentId(registration.registrationId) : undefined}
-        className={cn("flex w-full min-w-0", className)}
+        data-slot={asChild ? undefined : "tooltip-trigger"}
+        {...describeTrigger(
+          asChild,
+          children,
+          isAnchor ? tooltipContentId(registration.registrationId) : undefined,
+        )}
+        className={cn(!asChild && "flex w-full min-w-0", className)}
         {...(triggerProps === null ? {} : { onPointerEnter: triggerProps.onPointerEnter })}
         onFocus={(event) => {
           actions.onTriggerFocus(event.currentTarget);
@@ -834,9 +819,7 @@ function TooltipItem<TItem>({ item, children, className }: TooltipItemProps<TIte
             actions.onTriggerPointerDown(registration.registrationId, itemId);
           }
         }}
-      >
-        {children}
-      </div>
+      />
     </TooltipItemMenuHighlightContext.Provider>
   );
 }
@@ -844,6 +827,7 @@ TooltipItem.displayName = "TooltipItem";
 
 function TooltipTrigger({
   item: itemProp,
+  keyboardHighlighted,
   asChild = false,
   children,
   ref,
@@ -854,7 +838,9 @@ function TooltipTrigger({
   onFocus: onFocusProp,
   onBlur: onBlurProp,
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Trigger> & {
+}: ComponentProps<"button"> & {
+  asChild?: boolean;
+  keyboardHighlighted?: boolean;
   item?: TooltipSwitchItem;
 }) {
   const actions = useOptionalTooltipStableActions();
@@ -870,6 +856,7 @@ function TooltipTrigger({
     registration,
     actions,
     store,
+    keyboardHighlighted,
   );
   const isPointerHover = useSyncExternalStore(
     store ? store.subscribe : NOOP_SUBSCRIBE,
@@ -896,21 +883,19 @@ function TooltipTrigger({
   );
 
   if (!actions || !registration) {
+    const Trigger = asChild ? Slot : "button";
     return (
-      <TooltipPrimitive.Trigger
+      <Trigger
         ref={ref}
         data-slot="tooltip-trigger"
-        asChild={asChild}
         className={className}
-        aria-describedby={ariaDescribedByProp}
+        {...describeTrigger(asChild, children, undefined, ariaDescribedByProp)}
         {...(onPointerEnterProp === undefined ? {} : { onPointerEnter: onPointerEnterProp })}
         {...(onPointerDownProp === undefined ? {} : { onPointerDown: onPointerDownProp })}
         {...(onFocusProp === undefined ? {} : { onFocus: onFocusProp })}
         {...(onBlurProp === undefined ? {} : { onBlur: onBlurProp })}
         {...props}
-      >
-        {children}
-      </TooltipPrimitive.Trigger>
+      />
     );
   }
 
@@ -920,31 +905,19 @@ function TooltipTrigger({
     registration.getItemId,
     registration.openDelayMs,
   );
-  const childAriaDescribedBy =
-    asChild && isValidElement<{ "aria-describedby"?: string }>(children)
-      ? children.props["aria-describedby"]
-      : undefined;
-  const mergedAriaDescribedBy = mergeAriaDescribedBy(
-    childAriaDescribedBy,
-    ariaDescribedByProp,
-    isAnchor ? tooltipContentId(registration.registrationId) : undefined,
-  );
-  // Radix Slot lets child props override slot props for non-event attributes, so
-  // pass the composed aria-describedby directly onto the cloned child when it differs.
-  const triggerChildren =
-    asChild &&
-    isValidElement<{ "aria-describedby"?: string }>(children) &&
-    mergedAriaDescribedBy !== childAriaDescribedBy
-      ? cloneElement(children, { "aria-describedby": mergedAriaDescribedBy })
-      : children;
-  const Component = asChild ? Slot.Root : "span";
+  const Component = asChild ? Slot : "span";
   return (
     <Component
       {...props}
       ref={composedRef}
       data-slot="tooltip-trigger"
       data-pointer-hover={isPointerHover ? "" : undefined}
-      aria-describedby={mergedAriaDescribedBy}
+      {...describeTrigger(
+        asChild,
+        children,
+        isAnchor ? tooltipContentId(registration.registrationId) : undefined,
+        ariaDescribedByProp,
+      )}
       className={cn(!asChild && "inline-flex min-w-0", className)}
       onPointerEnter={(event: ReactPointerEvent<HTMLElement>) => {
         onPointerEnter(event);
@@ -964,9 +937,7 @@ function TooltipTrigger({
         actions.onTriggerBlur(event.currentTarget, event.relatedTarget);
         onBlurProp?.(event as ReactFocusEvent<HTMLButtonElement>);
       }}
-    >
-      {triggerChildren}
-    </Component>
+    />
   );
 }
 
@@ -981,9 +952,7 @@ function TooltipContent({
   children,
   onEscapeKeyDown,
   onAnimationEnd,
-}: Omit<ComponentProps<typeof TooltipPrimitive.Content>, "children"> & {
-  appearance?: TooltipContentAppearance;
-  resolveClassName?: (activeItem: unknown) => string | undefined;
+}: Omit<TooltipContentRegistration, "render"> & {
   children: ReactNode | ((activeItem: unknown) => ReactNode);
 }) {
   const stableRegistration = useTooltipStableRegistration();

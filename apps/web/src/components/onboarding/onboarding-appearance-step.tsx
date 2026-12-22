@@ -3,13 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { SettingsFormState } from "@/components/settings/types";
 import { AppearancePreviewPicker } from "@/components/appearance-preview-picker";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@spiritagent/ui/select";
+import { SelectField } from "@spiritagent/ui/virtual-select";
 import { isNativeTranslucencySupported } from "@/lib/desktop-shell";
 import { DESKTOP_SETTINGS_LABEL_CLASS } from "@/lib/desktop-typography";
 import {
@@ -60,7 +54,7 @@ export function OnboardingAppearanceControls({
         <label htmlFor="onboarding-locale" className={DESKTOP_SETTINGS_LABEL_CLASS}>
           {t("settings.uiLocale")}
         </label>
-        <Select
+        <SelectField
           value={isLanguagePreference(settings.uiLocale) ? settings.uiLocale : SYSTEM_LANGUAGE}
           onValueChange={(value) => {
             void changeLanguage(value).then((committed) => {
@@ -69,18 +63,13 @@ export function OnboardingAppearanceControls({
               }
             });
           }}
-        >
-          <SelectTrigger id="onboarding-locale" className="w-44">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {LANGUAGE_PREFERENCE_OPTIONS.map((lang) => (
-              <SelectItem key={lang} value={lang}>
-                {t(LOCALE_LABEL_KEYS[lang])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          id="onboarding-locale"
+          className="w-44"
+          items={LANGUAGE_PREFERENCE_OPTIONS.map((lang) => ({
+            value: lang,
+            label: t(LOCALE_LABEL_KEYS[lang]),
+          }))}
+        />
       </div>
     </div>
   );

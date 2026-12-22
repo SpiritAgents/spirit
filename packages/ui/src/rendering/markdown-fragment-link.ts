@@ -45,7 +45,7 @@ export function scrollMarkdownFragmentIntoView(fragmentHref: string, anchor: HTM
     return false;
   }
   const markdownRoot = anchor.closest("[data-spirit-markdown-root]");
-  const scrollViewport = anchor.closest("[data-radix-scroll-area-viewport]");
+  const scrollViewport = anchor.closest("[data-slot=scroll-area-viewport]");
   const target =
     (markdownRoot ? resolveMarkdownFragmentTarget(fragmentHref, markdownRoot) : null) ??
     (scrollViewport ? resolveMarkdownFragmentTarget(fragmentHref, scrollViewport) : null) ??

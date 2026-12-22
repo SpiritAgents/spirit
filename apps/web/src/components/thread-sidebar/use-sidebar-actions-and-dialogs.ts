@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type MouseEvent } from "react";
 
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import type { SessionListItem } from "@spiritagent/api/types";
 
 import type { SessionWorkspaceGroup, SidebarSectionBulkTarget } from "./types";
@@ -39,25 +39,24 @@ export function useSidebarActionsAndDialogs({
   const [contextMenuWorkspaceGroup, setContextMenuWorkspaceGroup] =
     useState<SessionWorkspaceGroup | null>(null);
   const contextMenuWorkspaceGroupRef = useRef<SessionWorkspaceGroup | null>(null);
-  const pendingRenameFocusPathRef = useRef<string | null>(null);
 
   const dismissDeleteSessionDialog = useCallback(() => {
     setDeleteSessionDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setDeleteTarget(null);
     });
   }, []);
 
   const dismissRemoveWorkspaceDialog = useCallback(() => {
     setRemoveWorkspaceDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setRemoveWorkspaceTarget(null);
     });
   }, []);
 
   const dismissSectionBulkDialog = useCallback(() => {
     setSectionBulkDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setSectionBulkTarget(null);
     });
   }, []);
@@ -117,7 +116,7 @@ export function useSidebarActionsAndDialogs({
   const handleWorkspaceContextMenuRemove = useCallback((group: SessionWorkspaceGroup) => {
     setRemoveWorkspaceTarget(group);
     setRemoveWorkspaceDialogOpen(true);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       contextMenuWorkspaceGroupRef.current = null;
       setContextMenuWorkspaceGroup(null);
     });
@@ -156,7 +155,6 @@ export function useSidebarActionsAndDialogs({
 
   const handleRenameStartFromMenu = useCallback(
     (session: SessionListItem) => {
-      pendingRenameFocusPathRef.current = session.sessionId;
       onStartRename(session);
       contextMenuSessionRef.current = null;
       setContextMenuSession(null);
@@ -172,19 +170,6 @@ export function useSidebarActionsAndDialogs({
       void onTogglePinSession(session.sessionId, typeof session.pinnedAtUnixMs !== "number");
     },
     [onTogglePinSession],
-  );
-
-  const handleContextMenuCloseAutoFocus = useCallback(
-    (event: Event) => {
-      const dialogOwnsFocus =
-        deleteSessionDialogOpen || removeWorkspaceDialogOpen || sectionBulkDialogOpen;
-      if (!pendingRenameFocusPathRef.current && !dialogOwnsFocus) {
-        return;
-      }
-      event.preventDefault();
-      pendingRenameFocusPathRef.current = null;
-    },
-    [deleteSessionDialogOpen, removeWorkspaceDialogOpen, sectionBulkDialogOpen],
   );
 
   return {
@@ -212,7 +197,6 @@ export function useSidebarActionsAndDialogs({
     handleContextMenuDelete,
     handleRenameStartFromMenu,
     handleTogglePin,
-    handleContextMenuCloseAutoFocus,
   };
 }
 

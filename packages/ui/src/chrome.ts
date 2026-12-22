@@ -69,7 +69,7 @@ export const DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE = cn(
 );
 
 export const DESKTOP_OVERLAY_LIST_WIDTH =
-  "w-max min-w-[max(11rem,var(--radix-dropdown-menu-trigger-width))] max-w-[min(14rem,calc(100vw-1.25rem))]";
+  "w-max min-w-[max(11rem,var(--anchor-width))] max-w-[min(14rem,calc(100vw-1.25rem))]";
 
 export const DESKTOP_OVERLAY_LIST_CONTENT = "max-h-none overflow-hidden p-0 text-xs";
 
@@ -103,10 +103,10 @@ export const DESKTOP_FORM_TEXTAREA_INNER =
   "min-h-9 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-sm shadow-none dark:bg-transparent";
 
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
-  "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
+  "max-h-[min(17rem,var(--overlay-height,100dvh))] [&>[data-slot=scroll-area-viewport]]:max-h-[min(17rem,var(--overlay-height,100dvh))] [&>[data-slot=scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
-  "flex min-h-0 flex-auto flex-col [&>[data-radix-scroll-area-viewport]]:h-auto [&>[data-radix-scroll-area-viewport]]:min-h-0 [&>[data-radix-scroll-area-viewport]]:flex-auto [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
+export const DESKTOP_OVERLAY_LIST_FLEX_SCROLL_AREA =
+  "flex min-h-0 flex-auto flex-col [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-auto [&>[data-slot=scroll-area-viewport]]:overscroll-contain";
 
 export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "py-[3px] ps-1 pe-1.5";
 
@@ -151,11 +151,11 @@ export const DESKTOP_SELECT_ITEM = cn(
 
 export const DESKTOP_SELECT_CONTENT = cn(
   DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
-  "relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] overflow-hidden",
+  "relative z-50 max-h-[min(24rem,var(--overlay-height,100dvh))] overflow-hidden",
 );
 
 export const DESKTOP_SELECT_SCROLL_AREA =
-  "max-h-[min(24rem,var(--radix-select-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(24rem,var(--radix-select-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
+  "max-h-[min(24rem,var(--overlay-height,100dvh))] [&>[data-slot=scroll-area-viewport]]:max-h-[min(24rem,var(--overlay-height,100dvh))] [&>[data-slot=scroll-area-viewport]]:overscroll-contain";
 
 export const DESKTOP_SELECT_TRIGGER = cn(
   "flex h-8 min-h-8 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md bg-background px-2.5 py-1 text-sm outline-none",
@@ -178,7 +178,7 @@ export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-mu
 export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-[7px] pe-2 text-xs";
 
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
-  "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
+  "flex max-h-[min(24rem,var(--overlay-height,100dvh))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
 export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "px-1 py-[3px]";
 

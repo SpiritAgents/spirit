@@ -310,7 +310,7 @@ export function ModelPickerInspectorPanel({
           >
             <SelectValue>{displayedServiceTierLabel}</SelectValue>
           </SelectTrigger>
-          <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
+          <SelectContent data-tooltip-companion="" className={INSPECTOR_SELECT_CONTENT_CLASS}>
             {hasDescribedSelectTier ? (
               <Tooltip<ModelServiceTierProfile>
                 getItemId={(tier) => tier.id}
@@ -409,7 +409,7 @@ export function ModelPickerInspectorPanel({
                     : labels.serviceTierValue("default")}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
+            <SelectContent data-tooltip-companion="" className={INSPECTOR_SELECT_CONTENT_CLASS}>
               <SelectItem value="__clear__">{labels.serviceTierValue("default")}</SelectItem>
             </SelectContent>
           </Select>
@@ -443,7 +443,7 @@ export function ModelPickerInspectorPanel({
                   modelEffortOptionLabel(displayedEffort, labels.effortValue)}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
+            <SelectContent data-tooltip-companion="" className={INSPECTOR_SELECT_CONTENT_CLASS}>
               {effortOptions.length > 0 ? (
                 effortOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
@@ -481,7 +481,7 @@ export function ModelPickerInspectorPanel({
             >
               <SelectValue>{labels.modeValue(displayedMode)}</SelectValue>
             </SelectTrigger>
-            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
+            <SelectContent data-tooltip-companion="" className={INSPECTOR_SELECT_CONTENT_CLASS}>
               {modeOptions.length > 0 ? (
                 modeOptions.map((mode) => (
                   <SelectItem key={mode} value={mode}>

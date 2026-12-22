@@ -1,3 +1,4 @@
+import { OPEN_OVERLAY_SELECTOR } from "@/lib/open-overlay";
 import { useCallback, useEffect, type ReactNode, type TransitionEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ThreadSidebarShell as SharedThreadSidebarShell } from "@spiritagent/ui/chrome/thread-sidebar-shell";
@@ -12,19 +13,6 @@ import { prefersReducedMotion } from "@/lib/reduce-motion";
 
 /** Slightly longer than SharedThreadSidebarShell's 300ms width collapse transition. */
 const DOCKED_AUTO_COLLAPSE_SETTLE_FALLBACK_MS = 360;
-
-const HIGHER_LAYER_OVERLAY_SELECTOR = [
-  '[data-slot="dialog-content"][data-state="open"]',
-  '[data-slot="alert-dialog-content"][data-state="open"]',
-  '[data-slot="dropdown-menu-content"][data-state="open"]',
-  '[data-slot="context-menu-content"][data-state="open"]',
-  '[data-slot="popover-content"][data-state="open"]',
-  '[data-slot="select-content"][data-state="open"]',
-  '[role="dialog"][data-state="open"]',
-  '[role="alertdialog"][data-state="open"]',
-  '[role="menu"][data-state="open"]',
-  '[role="listbox"][data-state="open"]',
-].join(", ");
 
 export type ThreadSidebarShellProps = {
   minWidthPx?: number;
@@ -106,7 +94,7 @@ export function ThreadSidebarShell({
       }
       // Let higher-layer overlays (Dialog, AlertDialog, DropdownMenu, Popover, Select)
       // dismiss before closing the compact sidebar drawer.
-      if (document.querySelector(HIGHER_LAYER_OVERLAY_SELECTOR) !== null) {
+      if (document.querySelector(OPEN_OVERLAY_SELECTOR) !== null) {
         return;
       }
       // Intercept at document bubble phase (after in-drawer inputs/controls, before window-level

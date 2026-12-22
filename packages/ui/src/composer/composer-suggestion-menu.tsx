@@ -5,6 +5,7 @@ import {
   createElement,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -13,8 +14,8 @@ import {
 
 import { DESKTOP_SUGGESTION_ITEM, DESKTOP_SUGGESTION_ITEM_PRIMARY } from "../chrome.js";
 import { cn } from "../cn.js";
+import { useVirtualList } from "../hooks/use-virtual-list.js";
 import { observeListWheelHover } from "../rendering/list-wheel-hover.js";
-import { scrollAreaViewport } from "../rendering/use-sticky-header-pinned.js";
 import {
   StickyScrollArea,
   STICKY_HEADER_HEIGHT,
@@ -34,9 +35,8 @@ import { useWorkspaceFileIcon } from "./workspace-file-icon-context.js";
 const MAX_HEIGHT = 320;
 
 // The containing block tracks the surface's width and position, even in a scaled demo.
-// Only the choice of side and the scroll viewport's height need layout measurements.
 function useMenuPlacement(rootRef: RefObject<HTMLDivElement | null>) {
-  const [placement, setPlacement] = useState({ above: false, maxHeight: MAX_HEIGHT });
+  const [placement, setPlacement] = useState({ above: false, maxHeight: MAX_HEIGHT, rem: 16 });
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -52,8 +52,11 @@ function useMenuPlacement(rootRef: RefObject<HTMLDivElement | null>) {
       // Keep a centered new-thread composer opening down even with a slightly taller top half.
       const above = bottom < 160 && top > bottom;
       const maxHeight = Math.max(0, Math.min(MAX_HEIGHT, (above ? top : bottom) - 12));
+      const rem = parseFloat(getComputedStyle(root.ownerDocument.documentElement).fontSize) || 16;
       setPlacement((prev) =>
-        prev.above === above && prev.maxHeight === maxHeight ? prev : { above, maxHeight },
+        prev.above === above && prev.maxHeight === maxHeight && prev.rem === rem
+          ? prev
+          : { above, maxHeight, rem },
       );
     };
     measure();
@@ -92,6 +95,26 @@ function groupLabel(item: Item, labels: ComposerLabels) {
     default:
       return labels.commandGroup;
   }
+}
+
+function indexSuggestions(items: readonly Item[], grouped: boolean, labels: ComposerLabels) {
+  const sections: { label: string; start: number; count: number }[] = [];
+  const entries = items.map((item, index) => {
+    const label = grouped ? groupLabel(item, labels) : "";
+    let section = sections.at(-1);
+    if (!section || section.label !== label) {
+      section = { label, start: index, count: 0 };
+      sections.push(section);
+    }
+    section.count++;
+    const key = "id" in item ? item.id : "path" in item ? item.path : "";
+    return {
+      value: `${item.kind}:${key}`,
+      group: sections.length - 1,
+      heading: grouped && section.start === index,
+    };
+  });
+  return { sections, entries };
 }
 
 function SuggestionContent({ item }: { item: Item }) {
@@ -176,14 +199,25 @@ export function ComposerSuggestionMenu({
   const labels = useComposerLabels();
   const { query, items, selectedIndex, onSelectedIndexChange, onSelect, onDismiss, onBack } = menu;
   const grouped = query.length === 1 && !onBack;
-  const { above, maxHeight } = useMenuPlacement(rootRef);
-  const scrollRoot = useRef<HTMLDivElement>(null);
-  const getViewport = useCallback(() => scrollAreaViewport(scrollRoot.current), []);
+  const { above, maxHeight, rem } = useMenuPlacement(rootRef);
+  const rowHeight = 1.75 * rem;
+  const inset = 0.375 * rem;
+  // Keep the full section boxes for sticky headers. Only the options inside
+  // them are windowed, and the editor continues to own focus and selection.
+  const { sections, entries } = useMemo(
+    () => indexSuggestions(items, grouped, labels),
+    [items, grouped, labels],
+  );
+  const estimate = useCallback(
+    (entry: { heading: boolean }) => rowHeight + (entry.heading ? STICKY_HEADER_HEIGHT : 0),
+    [rowHeight],
+  );
+  const { viewportRef, rows, setActive } = useVirtualList(entries, estimate, inset);
   const pointerIndex = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const viewport = getViewport();
+    const viewport = viewportRef.current;
     if (viewport) return observeListWheelHover(viewport, '[role="option"]');
-  }, [getViewport]);
+  }, [viewportRef]);
 
   useLayoutEffect(() => {
     const outside = (event: Event) => {
@@ -217,54 +251,62 @@ export function ComposerSuggestionMenu({
     };
   }, [onDismiss, rootRef]);
 
+  const selectedGroup = entries[selectedIndex]?.group;
+  const selectedValue = entries[selectedIndex]?.value;
   useLayoutEffect(() => {
-    const viewport = getViewport();
-    const item = viewport?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!viewport || !item || maxHeight <= 2) return;
+    const viewport = viewportRef.current;
     const pointer = pointerIndex.current;
     pointerIndex.current = null;
+    if (!viewport || maxHeight <= 2 || selectedGroup === undefined || selectedValue === undefined)
+      return;
+    setActive({ index: selectedIndex, value: selectedValue }, pointer !== selectedIndex);
     if (pointer === selectedIndex) return;
     if (selectedIndex === 0) {
       viewport.scrollTop = 0;
       return;
     }
-    const bounds = viewport.getBoundingClientRect();
-    const scale = bounds.height / viewport.clientHeight || 1;
-    const row = item.getBoundingClientRect();
+    const headers = grouped ? (selectedGroup + 1) * STICKY_HEADER_HEIGHT : 0;
+    const rowTop = inset + headers + selectedIndex * rowHeight;
     const padding = Math.min(
       SCROLL_EDGE_FADE,
-      Math.max(
-        0,
-        (viewport.clientHeight - (grouped ? STICKY_HEADER_HEIGHT : 0) - item.offsetHeight) / 2,
-      ),
+      Math.max(0, (viewport.clientHeight - (grouped ? STICKY_HEADER_HEIGHT : 0) - rowHeight) / 2),
     );
     const topInset = grouped
       ? Math.min(STICKY_HEADER_FADE, STICKY_HEADER_HEIGHT + padding)
       : padding;
-    const top = (row.top - bounds.top) / scale - topInset;
-    const bottom = (row.bottom - bounds.bottom) / scale + padding;
-    if (top < 0) viewport.scrollTop += top;
-    else if (bottom > 0) viewport.scrollTop += bottom;
-  }, [getViewport, grouped, selectedIndex, maxHeight]);
+    const top = rowTop - topInset;
+    const bottom = rowTop + rowHeight + padding - viewport.clientHeight;
+    if (top < viewport.scrollTop) viewport.scrollTop = top;
+    else if (bottom > viewport.scrollTop) viewport.scrollTop = bottom;
+  }, [
+    viewportRef,
+    grouped,
+    selectedIndex,
+    selectedGroup,
+    selectedValue,
+    setActive,
+    rowHeight,
+    inset,
+    maxHeight,
+  ]);
 
-  const groups: { label: string; rows: ReactNode[] }[] = [];
-  items.forEach((item, index) => {
-    const label = grouped ? groupLabel(item, labels) : "";
-    let group = groups.at(-1);
-    if (!group || group.label !== label) {
-      group = { label, rows: [] };
-      groups.push(group);
-    }
+  const visible: ReactNode[][] = sections.map(() => []);
+  for (const { index, key } of rows) {
+    const item = items[index];
+    const { group } = entries[index];
     const selected = index === selectedIndex;
-    group.rows.push(
+    visible[group].push(
       <div
         role="option"
-        key={"id" in item ? item.id : "path" in item ? item.path : item.kind}
+        key={key}
         id={`${id}-${index}`}
         aria-selected={selected}
+        aria-posinset={index + 1}
+        aria-setsize={items.length}
+        style={{ top: (index - sections[group].start) * rowHeight, height: rowHeight }}
         className={cn(
           DESKTOP_SUGGESTION_ITEM,
-          "h-7 cursor-default rounded-[10px] px-2 text-foreground/80",
+          "absolute inset-x-0 cursor-default rounded-[10px] px-2 text-foreground/80",
           selected && "bg-foreground/[0.06] dark:bg-foreground/10",
         )}
         onPointerMove={(event) => {
@@ -277,7 +319,15 @@ export function ComposerSuggestionMenu({
         <SuggestionContent item={item} />
       </div>,
     );
-  });
+  }
+  const groups = sections.map(({ label, count }, index) => ({
+    label,
+    rows: (
+      <div className="relative" style={{ height: count * rowHeight }}>
+        {visible[index]}
+      </div>
+    ),
+  }));
 
   return (
     <div
@@ -297,7 +347,7 @@ export function ComposerSuggestionMenu({
       onTouchMove={(event) => event.stopPropagation()}
     >
       <StickyScrollArea
-        ref={scrollRoot}
+        viewportRef={viewportRef}
         sections={grouped ? groups : []}
         fadeEdges
         overscroll="contain"
@@ -305,7 +355,7 @@ export function ComposerSuggestionMenu({
         viewportStyle={{ maxHeight: Math.max(0, maxHeight - 2) }}
       >
         {(sections) => (
-          <div className="p-1.5">
+          <div style={{ padding: inset }}>
             {grouped ? sections : groups[0]?.rows}
             {!items.length && (
               <div className="px-2 py-2 text-muted-foreground">{labels.noMatches}</div>

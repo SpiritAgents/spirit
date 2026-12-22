@@ -72,7 +72,7 @@ import {
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { buildNeutralPickerModels, contributionSelectionKey } from "@/lib/provider-model-profiles";
 import { cn } from "@spiritagent/ui/cn";
 import type {
@@ -509,7 +509,7 @@ export function ModelsSettingsPanel({
   const dismissModelDefaultsDialog = useCallback(() => {
     modelDefaultsDialogOpenRef.current = false;
     setModelDefaultsDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       if (!modelDefaultsDialogOpenRef.current) {
         setModelDefaultsDialogTarget(null);
         setModelDefaultAssignments({

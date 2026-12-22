@@ -1,5 +1,4 @@
-import { Direction as DirectionPrimitive } from "radix-ui";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 export type TextDirection = "ltr" | "rtl";
 
@@ -8,14 +7,13 @@ export type DirectionProviderProps = {
   children?: ReactNode;
 };
 
+const DirectionContext = createContext<TextDirection>("ltr");
+
 export function DirectionProvider({ dir, children }: DirectionProviderProps) {
-  return (
-    <DirectionPrimitive.DirectionProvider dir={dir}>
-      {children}
-    </DirectionPrimitive.DirectionProvider>
-  );
+  return <DirectionContext.Provider value={dir}>{children}</DirectionContext.Provider>;
 }
 
 export function useDirection(localDir?: TextDirection): TextDirection {
-  return DirectionPrimitive.useDirection(localDir);
+  const inherited = useContext(DirectionContext);
+  return localDir ?? inherited;
 }

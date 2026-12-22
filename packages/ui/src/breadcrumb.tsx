@@ -1,6 +1,6 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 
-import { Slot } from "radix-ui";
+import { Slot } from "./slot.js";
 import type { ComponentProps } from "react";
 
 import { cn } from "./cn.js";
@@ -35,7 +35,7 @@ export function BreadcrumbLink({
   className,
   ...props
 }: ComponentProps<"a"> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : "a";
+  const Comp = asChild ? Slot : "a";
   return (
     <Comp
       data-slot="breadcrumb-link"

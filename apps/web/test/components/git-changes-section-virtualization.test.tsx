@@ -46,13 +46,13 @@ test("GitChangesSection renders small change lists directly and virtualizes larg
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.hasAttribute("data-radix-scroll-area-viewport") ? 320 : 26;
+      return this.getAttribute("data-slot") === "scroll-area-viewport" ? 320 : 26;
     },
   });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.hasAttribute("data-radix-scroll-area-viewport") ? 320 : 300;
+      return this.getAttribute("data-slot") === "scroll-area-viewport" ? 320 : 300;
     },
   });
 

@@ -12,7 +12,7 @@ import {
   CommandItem,
   CommandList,
 } from "@spiritagent/ui/command";
-import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
+import { useCommandDialogCycle, useCommandList } from "@/hooks/use-command-list";
 import { useAppearance } from "@/hooks/useAppearance";
 import {
   ACTION_PALETTE_GROUP_LABEL_KEYS,
@@ -58,14 +58,9 @@ type ActionPickerContentProps = ActionPickerDialogProps & {
   subviewBackRef: { current: (() => boolean) | null };
 };
 
-/**
- * Freeze rendered items while `open` transitions `true -> false` so Radix's exit animation
- * plays cleanly without recomputing palette items or flashing empty; Radix unmounts the
- * content once the exit transition ends, and a new `openCycle` key resets state on reopen.
- */
+// Keep the current view intact through the exit animation. Each open cycle gets fresh state.
 const ActionPickerContent = memo(
   function ActionPickerContent({
-    open,
     onOpenChange,
     onSelect,
     onSavePatch,
@@ -79,12 +74,10 @@ const ActionPickerContent = memo(
     const { appearance, setAppearance } = useAppearance();
     const [query, setQuery] = useState("");
     const [view, setView] = useState<ActionPaletteView>("root");
-    const [commandValue, setCommandValue] = useState("");
     const localePreference = useSyncExternalStore(
       subscribeLocalePreference,
       getStoredLanguagePreference,
     );
-    const commandListWheelHoverRef = useCommandListWheelHover();
 
     useLayoutEffect(() => {
       subviewBackRef.current = () => {
@@ -113,36 +106,36 @@ const ActionPickerContent = memo(
       [items, view],
     );
 
-    // cmdk keeps a stale value after view switches (old item id no longer in list),
-    // and skips its internal select-first path while value is truthy. Re-bind to first item.
-    if (open) {
-      const visibleIds = new Set(items.map((item) => actionPaletteItemValue(item)));
-      const first = items[0];
-      const nextCommandValue = visibleIds.has(commandValue)
-        ? commandValue
-        : first
-          ? actionPaletteItemValue(first)
-          : "";
-      if (nextCommandValue !== commandValue) {
-        setCommandValue(nextCommandValue);
-      }
-    }
+    const tasks = useMemo(
+      () =>
+        view === "tasks"
+          ? items.flatMap((item) =>
+              item.kind === "task-option"
+                ? [
+                    {
+                      value: item.id,
+                      label: item.label,
+                      detail: item.detail,
+                      disabled: isItemDisabled?.(item),
+                      item,
+                    },
+                  ]
+                : [],
+            )
+          : undefined,
+      [items, view, isItemDisabled],
+    );
+    const { commandProps, listRef, renderRows } = useCommandList(tasks);
 
     const goBackToRoot = () => {
       setView("root");
       setQuery("");
     };
 
-    const closeAndSelect = (item: ActionPaletteItem) => {
-      if (isItemDisabled?.(item)) {
-        return;
-      }
-      onOpenChange(false);
-      onSelect(item);
-    };
-
-    const handleSelect = (item: ActionPaletteItem) => {
-      if (isItemDisabled?.(item)) {
+    // Virtual task rows may be unmounted when the keyboard runs a command.
+    const handleAction = (value: string) => {
+      const item = items.find((entry) => actionPaletteItemValue(entry) === value);
+      if (!item || isItemDisabled?.(item)) {
         return;
       }
       if (item.kind === "appearance-menu") {
@@ -178,7 +171,8 @@ const ActionPickerContent = memo(
         });
         return;
       }
-      closeAndSelect(item);
+      onOpenChange(false);
+      onSelect(item);
     };
 
     const appearanceCurrentLabel = t(
@@ -192,7 +186,7 @@ const ActionPickerContent = memo(
       ? t(LOCALE_LABEL_KEYS[localePreference])
       : localePreference;
 
-    const renderItem = (item: ActionPaletteItem) => {
+    const renderItem = (item: ActionPaletteItem, index?: number) => {
       const disabled = isItemDisabled?.(item) ?? false;
       const selected =
         (isAppearanceOptionAction(item) && item.value === appearance) ||
@@ -203,9 +197,9 @@ const ActionPickerContent = memo(
         <CommandItem
           key={actionPaletteItemValue(item)}
           value={actionPaletteItemValue(item)}
+          index={index}
           disabled={disabled}
           data-checked={selected ? true : undefined}
-          onSelect={() => handleSelect(item)}
         >
           <ActionPickerRow
             item={item}
@@ -230,14 +224,14 @@ const ActionPickerContent = memo(
 
     return (
       <Command
-        shouldFilter={false}
+        {...commandProps}
+        filter={false}
         aria-label={t("actionPalette.title")}
-        value={commandValue}
-        onValueChange={setCommandValue}
+        query={query}
+        onQueryChange={setQuery}
+        onAction={handleAction}
       >
         <CommandInput
-          value={query}
-          onValueChange={setQuery}
           placeholder={t("actionPalette.placeholder")}
           showBack={view !== "root"}
           onBack={goBackToRoot}
@@ -256,14 +250,16 @@ const ActionPickerContent = memo(
             goBackToRoot();
           }}
         />
-        <CommandList ref={commandListWheelHoverRef}>
+        <CommandList ref={listRef}>
           {view === "root"
             ? groupedRootItems.map(({ group, items: groupItems }) => (
                 <CommandGroup key={group} heading={t(ACTION_PALETTE_GROUP_LABEL_KEYS[group])}>
                   {groupItems.map((item) => renderItem(item))}
                 </CommandGroup>
               ))
-            : items.map((item) => renderItem(item))}
+            : tasks
+              ? renderRows(({ item }, index) => renderItem(item, index))
+              : items.map((item) => renderItem(item))}
           {items.length === 0 ? <CommandEmpty>{t("actionPalette.empty")}</CommandEmpty> : null}
         </CommandList>
       </Command>
@@ -276,26 +272,20 @@ export const ActionPickerDialog = memo(
   function ActionPickerDialog(props: ActionPickerDialogProps) {
     const { t } = useTranslation();
     const subviewBackRef = useRef<(() => boolean) | null>(null);
-    const [openCycle, setOpenCycle] = useState(props.open ? 1 : 0);
-    const [previousOpen, setPreviousOpen] = useState(props.open);
-    if (previousOpen !== props.open) {
-      setPreviousOpen(props.open);
-      if (props.open) {
-        setOpenCycle((cycle) => cycle + 1);
-      }
-    }
+    const openCycle = useCommandDialogCycle(props.open);
 
     return (
       <CommandDialog
         open={props.open}
-        onOpenChange={props.onOpenChange}
+        onOpenChange={(next, details) => {
+          if (details.reason === "escape-key" && subviewBackRef.current?.()) {
+            details.cancel();
+            return;
+          }
+          props.onOpenChange(next);
+        }}
         title={t("actionPalette.title")}
         description={t("actionPalette.description")}
-        onEscapeKeyDown={(event) => {
-          if (subviewBackRef.current?.()) {
-            event.preventDefault();
-          }
-        }}
       >
         {openCycle > 0 ? (
           <ActionPickerContent key={openCycle} {...props} subviewBackRef={subviewBackRef} />

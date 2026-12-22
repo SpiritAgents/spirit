@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import {
   createPageI18n,
@@ -47,7 +47,7 @@ async function start() {
     );
     useEffect(() => view.mounted(), []);
     return (
-      <Direction.DirectionProvider dir={dir}>
+      <DirectionProvider dir={dir}>
         <I18nextProvider i18n={i18n}>
           <GitHubAuthorizationView
             state={state}
@@ -55,7 +55,7 @@ async function start() {
             openExternal={view.openExternal}
           />
         </I18nextProvider>
-      </Direction.DirectionProvider>
+      </DirectionProvider>
     );
   }
   createRoot(document.getElementById("root")!, {

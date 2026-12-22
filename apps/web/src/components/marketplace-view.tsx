@@ -62,7 +62,7 @@ import { groupMarketplaceEntriesByCategory } from "@/lib/marketplace-category-se
 import { filterVisibleMarketplaceSources } from "@/lib/marketplace-source-visibility";
 import { topScrollFadeMaskStyle } from "@/lib/mask-styles";
 import { atomicMoveNode } from "@/lib/mcp-apps/pane-state";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { useScrollTopBandOcclusion } from "@spiritagent/ui/rendering/scroll-top-band-occlusion";
 import { cn } from "@spiritagent/ui/cn";
 import type {
@@ -510,7 +510,7 @@ export function MarketplaceView({
   const dismissRemoveSourceDialog = useCallback(() => {
     removeSourceDialogOpenRef.current = false;
     setRemoveSourceDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       if (!removeSourceDialogOpenRef.current) {
         setRemoveSourceTarget(null);
       }
@@ -522,7 +522,7 @@ export function MarketplaceView({
   const dismissUninstallDialog = useCallback(() => {
     uninstallDialogOpenRef.current = false;
     setUninstallDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       if (!uninstallDialogOpenRef.current) {
         setUninstallTarget(null);
       }

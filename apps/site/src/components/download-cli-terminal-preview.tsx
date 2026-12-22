@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Direction } from "radix-ui";
+import { useDirection } from "@spiritagent/ui/direction";
 import { product } from "@spiritagent/product";
 
 import { useI18n } from "@/i18n/provider";
@@ -36,7 +36,7 @@ type DownloadCliTerminalPreviewProps = {
 
 export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPreviewProps) {
   const { messages } = useI18n();
-  const dir = Direction.useDirection();
+  const dir = useDirection();
   const copy = messages.download;
 
   const inputRowRef = useRef<HTMLDivElement>(null);

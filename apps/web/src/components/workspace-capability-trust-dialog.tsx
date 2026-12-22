@@ -50,19 +50,11 @@ export function WorkspaceCapabilityTrustDialog({
   }
 
   return (
-    <Dialog open={open}>
+    <Dialog open={open} dismissible={false}>
       <DialogContent
         className="outline-none sm:max-w-lg"
         showCloseButton={false}
-        onPointerDownOutside={(event) => event.preventDefault()}
-        onEscapeKeyDown={(event) => event.preventDefault()}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          const content = event.currentTarget;
-          if (content instanceof HTMLElement) {
-            content.focus({ preventScroll: true });
-          }
-        }}
+        initialFocus="content"
       >
         {displayed !== undefined ? (
           <WorkspaceCapabilityTrustDialogBody pending={displayed} busy={busy} onReply={onReply} />
@@ -142,7 +134,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {pending.hooks.map((hook) => {
@@ -193,7 +185,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {tasks.items.map((item) => {
@@ -244,7 +236,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {mcp.items.map((item) => {

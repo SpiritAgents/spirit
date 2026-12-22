@@ -35,7 +35,7 @@ export default defineConfig({
           groups: [
             {
               name: "vendor-ui",
-              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|radix-ui|@radix-ui|@floating-ui|cmdk)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|@ui-sdk)[\\/]/,
             },
           ],
         },

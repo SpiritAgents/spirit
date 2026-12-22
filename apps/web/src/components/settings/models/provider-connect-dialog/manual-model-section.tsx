@@ -110,8 +110,9 @@ export function ManualModelSection({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label>{t("settings.modelCapabilities")}</Label>
+            <Label htmlFor="connect-manual-capabilities">{t("settings.modelCapabilities")}</Label>
             <ModelCapabilitiesCombobox
+              id="connect-manual-capabilities"
               value={manualCapabilities}
               disabled={isBusy}
               onChange={setManualCapabilities}

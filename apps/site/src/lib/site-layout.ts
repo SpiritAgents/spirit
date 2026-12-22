@@ -3,42 +3,14 @@ export const MAIN_CONTENT_ID = "main-content";
 
 export const SITE_FRAME_CLASS = "w-full max-w-(--site-frame-width)";
 
-export const DOCS_FRAME_CLASS = `${SITE_FRAME_CLASS} mx-auto`;
-
-/** Below md, the compact menu takes over the navigation links. */
-export const SITE_NAV_COMPACT_QUERY = "(width < 768px)";
-export const SITE_NAV_COMPACT_COLLAPSE_QUERY = "(min-width: 768px)";
-
-/** The docs tree needs a drawer even on tablets that can fit the full navigation bar. */
-export const DOCS_SIDEBAR_DRAWER_QUERY = "(width < 1024px)";
-export const DOCS_SIDEBAR_DRAWER_COLLAPSE_QUERY = "(min-width: 1024px)";
-
-/** Portal target in SiteNav for the compact mega panel (docs tree + Explore, or Explore only). */
-export const DOCS_MOBILE_MEGA_ROOT_ID = "docs-mobile-mega-root";
-
-/** Nav docs-menu button toggles the compact mega (listener lives under DocsLayout). */
-export const DOCS_MOBILE_MEGA_TOGGLE_EVENT = "spirit-docs-mobile-mega-toggle";
-
-let docsMegaTogglePending = false;
-
-export function requestDocsMegaToggle() {
-  docsMegaTogglePending = true;
-  window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_TOGGLE_EVENT));
-}
-
-export function consumeDocsMegaToggleIfPending() {
-  if (!docsMegaTogglePending) return false;
-  docsMegaTogglePending = false;
-  return true;
-}
+/** Match Tailwind's md, lg and xl breakpoints at any browser default font size. */
+export const SITE_NAV_COMPACT_QUERY = "(width < 48rem)";
+export const DOCS_SIDEBAR_DRAWER_QUERY = "(width < 64rem)";
+export const DOCS_TOC_WIDE_QUERY = "(width >= 80rem)";
 
 /** Shared by SiteNav mega menus and the docs mobile mega panel. */
 export const SITE_MEGA_PANEL_DURATION_MS = 400;
 export const SITE_MEGA_PANEL_HEIGHT_TRANSITION = `height ${SITE_MEGA_PANEL_DURATION_MS}ms cubic-bezier(0.32,0.72,0.24,1)`;
-
-export const SITE_NAV_MENU_OPEN_EVENT = "spirit-site-nav-menu-open";
-export const DOCS_MOBILE_MEGA_OPEN_EVENT = "spirit-docs-mobile-mega-open";
-export const DOCS_MOBILE_MEGA_CLOSE_EVENT = "spirit-docs-mobile-mega-close";
 
 export const LANDING_FEATURE_FRAME_CLASS = SITE_FRAME_CLASS;
 

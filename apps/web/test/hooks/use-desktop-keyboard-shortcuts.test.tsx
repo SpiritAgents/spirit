@@ -152,7 +152,7 @@ describe("useDesktopKeyboardShortcuts", () => {
     expect(props.onSelectSession).toHaveBeenCalledOnce();
     const dialog = document.createElement("div");
     dialog.setAttribute("role", "dialog");
-    dialog.dataset.state = "open";
+    dialog.dataset.open = "";
     document.body.append(dialog);
     forward("new-session");
     dialog.remove();

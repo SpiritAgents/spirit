@@ -165,7 +165,7 @@ export function PendingApprovalCard({
               <CardDescription className="text-xs leading-relaxed text-foreground">
                 <ScrollArea
                   type="always"
-                  className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+                  className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-24 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
                 >
                   <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
                 </ScrollArea>
@@ -234,7 +234,7 @@ export function PendingApprovalCard({
           <CardDescription className="text-xs leading-normal">
             <ScrollArea
               type="always"
-              className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+              className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-24 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
             >
               <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
             </ScrollArea>

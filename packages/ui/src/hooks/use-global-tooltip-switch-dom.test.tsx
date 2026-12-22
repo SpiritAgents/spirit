@@ -240,7 +240,7 @@ describe("useGlobalTooltipSwitch hit-test gating", () => {
         toJSON: () => ({}),
       });
 
-      // Simulate Radix Select making tooltip pointer-events:none while an underlying
+      // Simulate a nested popup making the tooltip pointer-events:none while an underlying
       // pointer-events:auto element receives pointermove at coordinates inside tooltip rect.
       efpSpy.mockClear();
       act(() => {

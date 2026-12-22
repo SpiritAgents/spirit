@@ -25,7 +25,7 @@ export function useInfiniteScrollSentinel({
     if (!enabled || itemCount === 0) {
       return;
     }
-    const root = scrollAreaRef.current?.querySelector("[data-radix-scroll-area-viewport]");
+    const root = scrollAreaRef.current?.querySelector("[data-slot=scroll-area-viewport]");
     const sentinel = sentinelRef.current;
     if (!root || !sentinel) {
       return;

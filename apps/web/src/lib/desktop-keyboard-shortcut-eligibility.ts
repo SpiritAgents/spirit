@@ -1,3 +1,4 @@
+import { OPEN_DIALOG_SELECTOR } from "./open-overlay";
 import type { DesktopPlatform } from "@spiritagent/api/desktop-bridge";
 
 export type ConversationAbortShortcutContext = {
@@ -78,18 +79,10 @@ export function isEditableShortcutTarget(target: HTMLElement | null): boolean {
   );
 }
 
-const OPEN_DIALOG_SELECTOR = [
-  '[data-slot="dialog-content"][data-state="open"]',
-  '[data-slot="alert-dialog-content"][data-state="open"]',
-  '[role="dialog"][data-state="open"]',
-  '[role="alertdialog"][data-state="open"]',
-].join(", ");
-
 export function hasOpenDialogInDocument(): boolean {
   if (typeof document === "undefined") {
     return false;
   }
-  // Radix Dialog and AlertDialog emit data-state="open" on open content nodes.
   return document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
 }
 

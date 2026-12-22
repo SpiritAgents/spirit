@@ -1,13 +1,8 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { TOCProvider, TOCScrollArea, useTOCItems } from "fumadocs-ui/components/toc";
-import type {
-  TOCPopoverProps,
-  TOCProps,
-  TOCProviderProps,
-} from "fumadocs-ui/layouts/docs/page/slots/toc";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { TableOfContents } from "fumadocs-core/toc";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { useI18n } from "@/i18n/provider";
 import {
@@ -18,10 +13,14 @@ import {
   resolveActiveHeadingId,
   type HeadingPosition,
 } from "@/lib/docs-toc-helpers";
+import { DOCS_TOC_WIDE_QUERY } from "@/lib/site-layout";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
 
-const DocsActiveHeadingContext = createContext<string | null>(null);
+type DocsTOCProps = {
+  items: TableOfContents;
+  activeId: string | null;
+};
 
 function tocItemId(url: string) {
   return url.startsWith("#") ? url.slice(1) : url;
@@ -66,8 +65,13 @@ interface CachedHeadingEntry {
   height: number;
 }
 
-function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
-  const items = useTOCItems();
+export function DocsPageWithTOC({
+  children,
+  items,
+}: {
+  children: React.ReactNode;
+  items: TableOfContents;
+}) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -176,33 +180,28 @@ function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
     };
   }, [items]);
 
-  return (
-    <DocsActiveHeadingContext.Provider value={items.length === 0 ? null : activeId}>
-      {children}
-    </DocsActiveHeadingContext.Provider>
-  );
-}
+  if (!items.length) return children;
 
-export function DocsTOCProvider({ children, ...props }: TOCProviderProps) {
   return (
-    <TOCProvider {...props}>
-      <DocsActiveHeadingSync>{children}</DocsActiveHeadingSync>
-    </TOCProvider>
+    <>
+      <DocsTOCPopover items={items} activeId={activeId} />
+      {children}
+      <DocsTOC items={items} activeId={activeId} />
+    </>
   );
 }
 
 function DocsTOCList({
+  items,
+  activeId,
   ariaLabel,
   labelledBy,
   onSelect,
-}: {
+}: DocsTOCProps & {
   ariaLabel?: string;
   labelledBy?: string;
   onSelect?: () => void;
 }) {
-  const items = useTOCItems();
-  const activeId = useContext(DocsActiveHeadingContext);
-
   return (
     <nav
       aria-label={labelledBy ? undefined : ariaLabel}
@@ -234,38 +233,26 @@ function DocsTOCList({
   );
 }
 
-export function DocsTOC({ container }: TOCProps) {
+function DocsTOC({ items, activeId }: DocsTOCProps) {
   const { messages } = useI18n();
-  const items = useTOCItems();
   const headingId = useId();
-
-  if (items.length === 0) {
-    return null;
-  }
-
   return (
     <div
       id="nd-toc"
-      {...container}
-      className={cn(
-        "sticky top-(--fd-docs-row-1) flex h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] w-(--fd-toc-width) flex-col pt-12 pb-2 [grid-area:toc] max-xl:hidden xl:layout:[--fd-toc-width:268px]",
-        container?.className,
-      )}
+      className="sticky top-(--site-nav-height) hidden h-[calc(100dvh-var(--site-nav-height))] w-(--docs-toc-width) flex-col pt-12 pb-2 text-sm [grid-area:toc] xl:flex"
     >
       <p id={headingId} className={`text-sm text-site-muted ${FONT_WEIGHT_NORMAL}`}>
         {messages.docs.onThisPage}
       </p>
-      <TOCScrollArea>
-        <DocsTOCList labelledBy={headingId} />
-      </TOCScrollArea>
+      <div className="relative ms-px min-h-0 overflow-auto overscroll-contain py-3 [scrollbar-width:none] mask-[linear-gradient(to_bottom,transparent,white_16px,white_calc(100%-16px),transparent)]">
+        <DocsTOCList items={items} activeId={activeId} labelledBy={headingId} />
+      </div>
     </div>
   );
 }
 
-/** Collapsible section TOC bar for viewports narrower than `xl` (1280px). */
-export function DocsTOCPopover({ container }: TOCPopoverProps) {
-  const items = useTOCItems();
-  const activeId = useContext(DocsActiveHeadingContext);
+/** Collapsible section TOC bar for viewports narrower than `xl`. */
+function DocsTOCPopover({ items, activeId }: DocsTOCProps) {
   const { messages } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -303,7 +290,7 @@ export function DocsTOCPopover({ container }: TOCPopoverProps) {
   }, [open]);
 
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 1280px)");
+    const media = window.matchMedia(DOCS_TOC_WIDE_QUERY);
     const onChange = () => {
       if (media.matches) {
         setOpen(false);
@@ -313,22 +300,14 @@ export function DocsTOCPopover({ container }: TOCPopoverProps) {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
-  if (items.length === 0) {
-    return null;
-  }
-
   const activeItem = items.find((item) => tocItemId(item.url) === activeId);
 
   return (
     <div
       id="nd-toc-popover"
       data-toc-popover=""
-      {...container}
       ref={rootRef}
-      className={cn(
-        "sticky top-(--fd-docs-row-2) z-10 [grid-area:toc-popover] h-(--fd-toc-popover-height) xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(10)]",
-        container?.className,
-      )}
+      className="sticky top-(--site-nav-height) z-10 h-(--docs-toc-popover-height) [grid-area:toc-popover] xl:hidden"
     >
       <div className="bg-background">
         <button
@@ -362,7 +341,12 @@ export function DocsTOCPopover({ container }: TOCPopoverProps) {
             id={panelId}
             className="max-h-[50vh] overflow-y-auto overscroll-contain border-t border-border/40 px-0 py-2 lg:px-6"
           >
-            <DocsTOCList ariaLabel={messages.docs.onThisPage} onSelect={() => setOpen(false)} />
+            <DocsTOCList
+              items={items}
+              activeId={activeId}
+              ariaLabel={messages.docs.onThisPage}
+              onSelect={() => setOpen(false)}
+            />
           </div>
         ) : null}
       </div>

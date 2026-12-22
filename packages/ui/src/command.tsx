@@ -1,6 +1,6 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
 
-import { Command as CommandPrimitive } from "cmdk";
+import * as Primitive from "@ui-sdk/react/command";
 import type { ComponentProps } from "react";
 
 import { Button } from "./button.js";
@@ -13,9 +13,12 @@ import {
 import { cn } from "./cn.js";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog.js";
 
-export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
+export function Command({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Primitive.Command>, "className"> & { className?: string }) {
   return (
-    <CommandPrimitive
+    <Primitive.Command
       data-slot="command"
       className={cn(
         "flex h-full w-full flex-col overflow-hidden px-1 pb-1.5 text-popover-foreground",
@@ -31,20 +34,18 @@ export function CommandDialog({
   description,
   className,
   children,
-  onEscapeKeyDown,
+
   ...props
 }: ComponentProps<typeof Dialog> & {
   title?: string;
   description?: string;
   className?: string;
-  onEscapeKeyDown?: ComponentProps<typeof DialogContent>["onEscapeKeyDown"];
 }) {
   return (
     <Dialog {...props}>
       <DialogContent
         className={cn("overflow-hidden p-0 sm:max-w-[min(41rem,calc(100%-2rem))]", className)}
         showCloseButton={false}
-        {...(onEscapeKeyDown === undefined ? {} : { onEscapeKeyDown })}
       >
         {title || description ? (
           <DialogHeader className="sr-only">
@@ -64,7 +65,7 @@ export function CommandInput({
   onBack,
   backLabel = "Back",
   ...props
-}: ComponentProps<typeof CommandPrimitive.Input> & {
+}: Omit<ComponentProps<typeof Primitive.CommandInput>, "className"> & { className?: string } & {
   showBack?: boolean;
   onBack?: () => void;
   backLabel?: string;
@@ -86,7 +87,8 @@ export function CommandInput({
           <ChevronLeft className="size-4 rtl:scale-x-[-1]" strokeWidth={1.75} />
         </Button>
       ) : null}
-      <CommandPrimitive.Input
+      <Primitive.CommandInput
+        aria-label={props.placeholder}
         data-slot="command-input"
         className={cn(
           "h-full w-full cursor-text bg-transparent text-base outline-hidden placeholder:text-foreground-subtle disabled:cursor-default disabled:opacity-50",
@@ -98,12 +100,17 @@ export function CommandInput({
   );
 }
 
-export function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimitive.List>) {
+export function CommandList({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Primitive.CommandList>, "className"> & { className?: string }) {
   return (
-    <CommandPrimitive.List
+    <Primitive.CommandList
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-[min(28rem,calc(100dvh-6rem))] scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-1 outline-none",
+        // The SDK also reveals hovered rows. Scroll padding would move the
+        // next row under a stationary pointer at the edge of the list.
+        "no-scrollbar max-h-[min(28rem,calc(100dvh-6rem))] overflow-x-hidden overflow-y-auto overscroll-y-contain pt-1 outline-none",
         className,
       )}
       {...props}
@@ -114,9 +121,9 @@ export function CommandList({ className, ...props }: ComponentProps<typeof Comma
 export function CommandEmpty({
   className,
   ...props
-}: ComponentProps<typeof CommandPrimitive.Empty>) {
+}: Omit<ComponentProps<typeof Primitive.CommandEmpty>, "className"> & { className?: string }) {
   return (
-    <CommandPrimitive.Empty
+    <Primitive.CommandEmpty
       data-slot="command-empty"
       className={cn("py-6 text-center text-sm", className)}
       {...props}
@@ -125,24 +132,32 @@ export function CommandEmpty({
 }
 
 export function CommandGroup({
+  heading,
   className,
+  children,
   ...props
-}: ComponentProps<typeof CommandPrimitive.Group>) {
+}: ComponentProps<"div"> & { heading?: React.ReactNode }) {
   return (
-    <CommandPrimitive.Group
-      data-slot="command-group"
-      className={cn(
-        "overflow-hidden py-[3px] text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-normal **:[[cmdk-group-heading]]:text-muted-foreground",
-        className,
-      )}
+    <Primitive.CommandGroup
+      className={cn("overflow-hidden py-[3px] text-foreground", className)}
       {...props}
-    />
+    >
+      {heading && (
+        <Primitive.CommandGroupLabel className="px-2 py-1.5 text-xs font-normal text-muted-foreground">
+          {heading}
+        </Primitive.CommandGroupLabel>
+      )}
+      {children}
+    </Primitive.CommandGroup>
   );
 }
 
-export function CommandItem({ className, ...props }: ComponentProps<typeof CommandPrimitive.Item>) {
+export function CommandItem({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Primitive.CommandItem>, "className"> & { className?: string }) {
   return (
-    <CommandPrimitive.Item
+    <Primitive.CommandItem
       data-slot="command-item"
       className={cn(
         DESKTOP_INSET_SURFACE,
@@ -150,8 +165,8 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof Comma
         instantHoverMotionClass,
         DESKTOP_SUGGESTION_ITEM,
         "relative min-h-[35px] min-w-0 cursor-pointer rounded-lg px-3 py-1.5 text-sm outline-hidden select-none",
-        "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
-        "data-selected:before:bg-overlay-hover data-selected:text-foreground",
+        "data-disabled:pointer-events-none data-disabled:opacity-50",
+        "data-highlighted:before:bg-overlay-hover data-highlighted:text-foreground",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}

@@ -294,6 +294,8 @@
     "search": "بحث",
     "searchPlaceholder": "البحث في المستندات",
     "searchNoResults": "لا توجد نتائج",
+    "searchFailed": "تعذّر تحميل نتائج البحث.",
+    "retrySearch": "إعادة المحاولة",
     "onThisPage": "في هذه الصفحة",
     "openMenu": "فتح قائمة المستندات",
     "closeMenu": "إغلاق قائمة المستندات",

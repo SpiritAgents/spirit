@@ -297,6 +297,8 @@
     "search": "Search",
     "searchPlaceholder": "Search docs",
     "searchNoResults": "No results",
+    "searchFailed": "Couldn’t load search results.",
+    "retrySearch": "Retry",
     "onThisPage": "On This Page",
     "openMenu": "Open Docs Menu",
     "closeMenu": "Close Docs Menu",

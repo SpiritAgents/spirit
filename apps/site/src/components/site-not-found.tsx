@@ -15,7 +15,7 @@ export function SiteNotFound() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <SiteNav docsChrome={false} />
+      <SiteNav />
       <main className="relative z-10 flex flex-1 items-center justify-center pb-16 pt-28 sm:pt-36">
         <div className={`${SITE_FRAME_CLASS} flex flex-col items-start gap-6`}>
           <p className="font-mono text-sm tracking-wide text-site-muted">404</p>

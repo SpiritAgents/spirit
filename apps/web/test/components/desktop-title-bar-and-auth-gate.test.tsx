@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { applyWebHostPairingToken } from "@/adapters/web";
@@ -72,7 +72,16 @@ describe("DesktopTitleBar", () => {
     expect(onNewThread).toHaveBeenCalledTimes(1);
   });
 
-  test("Help -> Documentation routes through shell bridge when available and falls back to window.open on web", () => {
+  test("Help → Documentation routes through shell bridge when available and falls back to window.open on web", async () => {
+    async function openDocumentation() {
+      const trigger = screen.getByRole("menuitem", { name: i18n.t("titleBar.help") });
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+      fireEvent.click(trigger);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("menuitem", { name: i18n.t("titleBar.documentation") }));
+      });
+    }
+
     const openUrl = vi.fn().mockResolvedValue(undefined);
     setDesktopBridge({
       platform: "win32",
@@ -87,11 +96,7 @@ describe("DesktopTitleBar", () => {
 
     const { unmount } = renderTitleBar(vi.fn());
 
-    const helpTrigger = screen.getByRole("menuitem", { name: i18n.t("titleBar.help") });
-    fireEvent.pointerDown(helpTrigger, { button: 0, ctrlKey: false });
-    fireEvent.click(helpTrigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: i18n.t("titleBar.documentation") }));
-
+    await openDocumentation();
     expect(openUrl).toHaveBeenCalledTimes(1);
     unmount();
 
@@ -99,11 +104,7 @@ describe("DesktopTitleBar", () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     renderTitleBar(vi.fn());
 
-    const webHelpTrigger = screen.getByRole("menuitem", { name: i18n.t("titleBar.help") });
-    fireEvent.pointerDown(webHelpTrigger, { button: 0, ctrlKey: false });
-    fireEvent.click(webHelpTrigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: i18n.t("titleBar.documentation") }));
-
+    await openDocumentation();
     expect(openSpy).toHaveBeenCalledTimes(1);
   });
 });

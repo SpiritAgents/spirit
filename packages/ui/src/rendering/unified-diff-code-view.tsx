@@ -50,9 +50,9 @@ function findVerticalScrollContainer(element: HTMLElement | null): HTMLElement |
   if (!element) {
     return null;
   }
-  const radixViewport = element.closest("[data-radix-scroll-area-viewport]");
-  if (radixViewport instanceof HTMLElement) {
-    return radixViewport;
+  const viewport = element.closest("[data-slot=scroll-area-viewport]");
+  if (viewport instanceof HTMLElement) {
+    return viewport;
   }
   let current = element.parentElement;
   while (current && current !== document.body && current !== document.documentElement) {

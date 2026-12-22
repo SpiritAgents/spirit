@@ -7,4 +7,6 @@ const pkgRoot = path.resolve(__dirname, "..");
 
 await generateNotice({
   pkgRoot,
+  // Desktop ships the compiled Web renderer, including its bundled UI dependencies.
+  additionalPackageRoots: [path.resolve(pkgRoot, "../web")],
 });

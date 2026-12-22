@@ -2,7 +2,7 @@
 
 import i18next from "i18next";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createPageI18n } from "@spiritagent/extension-sdk";
@@ -98,7 +98,7 @@ test("WorkspacePrChangesView reverses tree drag-resize delta in RTL", async () =
   const i18n = await createTestI18n();
   const save = vi.fn(async () => undefined);
   const rendered = render(
-    <Direction.DirectionProvider dir="rtl">
+    <DirectionProvider dir="rtl">
       <I18nextProvider i18n={i18n}>
         <GitHubLayoutProvider initial={{ "pr-files-width": 208 }} save={save} onError={vi.fn()}>
           <WorkspacePrChangesView
@@ -115,7 +115,7 @@ test("WorkspacePrChangesView reverses tree drag-resize delta in RTL", async () =
           />
         </GitHubLayoutProvider>
       </I18nextProvider>
-    </Direction.DirectionProvider>,
+    </DirectionProvider>,
   );
 
   const aside = rendered.container.querySelector("aside") as HTMLElement;

@@ -1,26 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, type SVGProps } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { DocsSearch } from "@/components/docs-search";
+import type { Node } from "fumadocs-core/page-tree";
+import { DocsMobileMegaNodes } from "@/components/docs-mobile-mega-nodes";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { SiteCompactMega } from "@/components/site-compact-mega";
 import { SpiritDownloadButton } from "@/components/spirit-download-button";
 import { NoTranslate, protectBrandTokens } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
 import {
-  DOCS_FRAME_CLASS,
-  DOCS_MOBILE_MEGA_ROOT_ID,
-  DOCS_MOBILE_MEGA_OPEN_EVENT,
-  DOCS_MOBILE_MEGA_CLOSE_EVENT,
+  DOCS_SIDEBAR_DRAWER_QUERY,
   MAIN_CONTENT_ID,
-  requestDocsMegaToggle,
+  SITE_NAV_COMPACT_QUERY,
   SITE_FRAME_CLASS,
   SITE_MEGA_PANEL_DURATION_MS,
   SITE_MEGA_PANEL_HEIGHT_TRANSITION,
-  SITE_NAV_MENU_OPEN_EVENT,
 } from "@/lib/site-layout";
 import { getSiteNavMenus, SITE_NAV_MENU_KEYS, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { shouldCloseOnBlurOut } from "@/lib/focus-management";
@@ -29,6 +28,7 @@ import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
 import { cn } from "@spiritagent/ui/cn";
 
 const GITHUB_REPO_URL = SPIRIT_GITHUB_REPO_URL;
+const DocsSearch = dynamic(() => import("./docs-search").then((module) => module.DocsSearch));
 
 function CompactMenuIcon({ open }: { open: boolean }) {
   return (
@@ -60,16 +60,19 @@ function GitHubMark(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
+export function SiteNav({ docs }: { docs?: Node[] }) {
   const { messages, localizedPath } = useI18n();
   const pathname = usePathname();
-  const isDocs = docsChrome ?? /\/docs(?:\/|$)/.test(pathname);
+  const isDocs = docs != null;
+  const compactNav = useMediaQuery(SITE_NAV_COMPACT_QUERY);
+  const showDocsDrawer = useMediaQuery(DOCS_SIDEBAR_DRAWER_QUERY);
+  const showCompactToggle = isDocs ? showDocsDrawer : compactNav;
   const nav = messages.hero.nav;
-  const frameClass = isDocs ? DOCS_FRAME_CLASS : `${SITE_FRAME_CLASS} mx-auto`;
+  const compactLabels = isDocs ? messages.docs : nav;
+  const frameClass = `${SITE_FRAME_CLASS} mx-auto`;
 
   const [openMenu, setOpenMenu] = useState<SiteNavMenuKey | null>(null);
   const [compactOpen, setCompactOpen] = useState(false);
-  const [docsMegaOpen, setDocsMegaOpen] = useState(false);
   // Retain the closing panel until the bar has finished clipping its contents.
   const [visibleMenu, setVisibleMenu] = useState<SiteNavMenuKey | null>(null);
   const [hoveredMenu, setHoveredMenu] = useState<SiteNavMenuKey | null>(null);
@@ -88,6 +91,15 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
   });
 
   const menus = getSiteNavMenus(nav, localizedPath);
+
+  // Hiding a trigger on resize doesn't necessarily fire pointerleave or blur.
+  if (compactNav && (openMenu !== null || hoveredMenu !== null)) {
+    setOpenMenu(null);
+    setHoveredMenu(null);
+  }
+  if (!showCompactToggle && compactOpen) {
+    setCompactOpen(false);
+  }
 
   // Measure each panel's natural height once and on layout changes, so the bar can
   // animate its height straight from one menu to the next without collapsing first.
@@ -116,9 +128,7 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
   }, []);
 
   const openNavMenu = (next: SiteNavMenuKey) => {
-    if (openMenu === null) {
-      window.dispatchEvent(new Event(SITE_NAV_MENU_OPEN_EVENT));
-    }
+    setCompactOpen(false);
     setOpenMenu(next);
   };
 
@@ -144,29 +154,6 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openMenu]);
-
-  useEffect(() => {
-    const onOpen = () => {
-      setOpenMenu(null);
-      setDocsMegaOpen(true);
-    };
-    const onClose = () => setDocsMegaOpen(false);
-    window.addEventListener(DOCS_MOBILE_MEGA_OPEN_EVENT, onOpen);
-    window.addEventListener(DOCS_MOBILE_MEGA_CLOSE_EVENT, onClose);
-    return () => {
-      window.removeEventListener(DOCS_MOBILE_MEGA_OPEN_EVENT, onOpen);
-      window.removeEventListener(DOCS_MOBILE_MEGA_CLOSE_EVENT, onClose);
-    };
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 768px)");
-    const onChange = () => {
-      if (!media.matches) setOpenMenu(null);
-    };
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
 
   return (
     <>
@@ -245,7 +232,14 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
               </nav>
             </div>
             <div className="flex shrink-0 items-center gap-2 min-[400px]:gap-3.5 sm:gap-5">
-              {isDocs ? <DocsSearch /> : null}
+              {isDocs && (
+                <DocsSearch
+                  onOpen={() => {
+                    setOpenMenu(null);
+                    setCompactOpen(false);
+                  }}
+                />
+              )}
               <a
                 href={GITHUB_REPO_URL}
                 target="_blank"
@@ -266,56 +260,44 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
                   {messages.common.download}
                 </span>
               </SpiritDownloadButton>
-              {isDocs ? (
-                <button
-                  type="button"
-                  aria-expanded={docsMegaOpen}
-                  aria-controls="site-compact-mega"
-                  aria-label={docsMegaOpen ? messages.docs.closeMenu : messages.docs.openMenu}
-                  onClick={() => {
-                    setOpenMenu(null);
-                    requestDocsMegaToggle();
-                  }}
-                  className={cn(
-                    "group hidden size-8 cursor-pointer items-center justify-center rounded-md text-foreground outline-none max-lg:inline-flex",
-                    "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                  )}
-                >
-                  <CompactMenuIcon open={docsMegaOpen} />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  aria-expanded={compactOpen}
-                  aria-controls="site-compact-mega"
-                  aria-label={compactOpen ? nav.closeMenu : nav.openMenu}
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setCompactOpen((current) => !current);
-                  }}
-                  className={cn(
-                    "group hidden size-8 cursor-pointer items-center justify-center rounded-md text-foreground outline-none max-md:inline-flex",
-                    "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                  )}
-                >
-                  <CompactMenuIcon open={compactOpen} />
-                </button>
-              )}
+              <button
+                type="button"
+                aria-expanded={compactOpen}
+                aria-controls="site-compact-mega"
+                aria-label={compactOpen ? compactLabels.closeMenu : compactLabels.openMenu}
+                onClick={() => {
+                  setOpenMenu(null);
+                  setCompactOpen((current) => !current);
+                }}
+                className={cn(
+                  "group hidden size-8 cursor-pointer items-center justify-center rounded-md text-foreground outline-none",
+                  isDocs ? "max-lg:inline-flex" : "max-md:inline-flex",
+                  "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                )}
+              >
+                <CompactMenuIcon open={compactOpen} />
+              </button>
             </div>
           </div>
         </div>
-        <div id={DOCS_MOBILE_MEGA_ROOT_ID}>
-          {isDocs ? null : (
-            <SiteCompactMega
-              open={compactOpen}
-              onClose={() => setCompactOpen(false)}
-              menus={menus}
-              exploreLabel={nav.explore}
-              backLabel={nav.back}
-              frameClass={frameClass}
-            />
-          )}
-        </div>
+        <SiteCompactMega
+          open={compactOpen}
+          onClose={() => setCompactOpen(false)}
+          menus={isDocs && !compactNav ? [] : menus}
+          exploreLabel={nav.explore}
+          backLabel={nav.back}
+          frameClass={frameClass}
+          rootExtra={
+            docs &&
+            showDocsDrawer && (
+              <DocsMobileMegaNodes
+                nodes={docs}
+                pathname={pathname}
+                onNavigate={() => setCompactOpen(false)}
+              />
+            )
+          }
+        />
         <div
           className="overflow-hidden max-md:hidden"
           style={{
@@ -392,7 +374,7 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
         aria-hidden="true"
         onClick={() => setOpenMenu(null)}
         className={cn(
-          "fixed inset-0 z-30 bg-black/50 backdrop-blur-md transition-opacity duration-300",
+          "fixed inset-0 z-30 bg-black/50 backdrop-blur-md transition-opacity duration-300 max-md:hidden",
           openMenu ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       />
