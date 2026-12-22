@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Clock } from "@spiritagent/icons/clock";
 import { TEXT_LINK_POPOVER_CLASS } from "@spiritagent/ui/link";
@@ -291,7 +299,9 @@ function AutomationTriggerMenuPage({
   const sessionIdRef = useRef("");
   const generationRef = useRef(0);
   const nextPageRef = useRef(1);
+  const searchRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const pathKey = JSON.stringify(path);
   const queryKey = `${contribution.kind}\u0000${pathKey}\u0000${debouncedQuery}`;
   const [pageState, setPageState] = useState<TriggerMenuPageState>({
@@ -309,6 +319,20 @@ function AutomationTriggerMenuPage({
   const loading = isCurrentKey ? pageState.loading : true;
   const loadingMore = isCurrentKey ? pageState.loadingMore : false;
   const error = isCurrentKey ? pageState.error : false;
+
+  useLayoutEffect(() => {
+    if (loading) return;
+    // Only move focus from the opening trigger or the menu holding focus
+    // during a retry. The user may have moved elsewhere while waiting.
+    const menu = listRef.current?.closest<HTMLElement>('[role="menu"][data-open]');
+    if (menu?.dataset.modality !== "keyboard") return;
+    const active = menu.ownerDocument.activeElement;
+    if (active !== menu && active?.getAttribute("aria-controls") !== menu.id) return;
+    const target =
+      searchRef.current ??
+      menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
+    target?.focus({ preventScroll: true });
+  }, [loading]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), query.trim() ? 300 : 0);
@@ -381,6 +405,8 @@ function AutomationTriggerMenuPage({
   });
 
   const handleRetry = () => {
+    const target = searchRef.current ?? listRef.current?.closest<HTMLElement>('[role="menu"]');
+    target?.focus({ preventScroll: true });
     const generation = ++generationRef.current;
     const requestKey = queryKey;
     nextPageRef.current = 1;
@@ -451,16 +477,30 @@ function AutomationTriggerMenuPage({
       {searchPlaceholder ? (
         <div className={DESKTOP_OVERLAY_LIST_FILTER_HEADER}>
           <Input
+            ref={searchRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={searchPlaceholder}
             className={DESKTOP_OVERLAY_LIST_FILTER_INPUT_GHOST}
-            onKeyDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              const { key } = event;
+              const canEnterResults =
+                (key === "ArrowDown" || key === "ArrowUp") &&
+                !loading &&
+                query.trim() === debouncedQuery;
+              if (
+                !event.nativeEvent.isComposing &&
+                (canEnterResults || key === "Escape" || key === "Tab")
+              )
+                return;
+              event.stopPropagation();
+            }}
             autoComplete="off"
           />
         </div>
       ) : null}
       <ScrollArea
+        ref={listRef}
         type="always"
         className={DESKTOP_OVERLAY_LIST_SCROLL_AREA}
         onWheel={stopOverlayScrollPropagation}
@@ -472,9 +512,13 @@ function AutomationTriggerMenuPage({
           ) : error ? (
             <div className="flex items-center justify-between gap-2 px-2 py-3 text-xs">
               <span className="text-destructive">{t("automations.trigger.triggerLoadFailed")}</span>
-              <button type="button" className="text-link" onClick={handleRetry}>
+              <DropdownMenuItem
+                className="w-auto p-0 text-link focus:text-link"
+                closeOnSelect={false}
+                onSelect={handleRetry}
+              >
                 {t("common.retry")}
-              </button>
+              </DropdownMenuItem>
             </div>
           ) : items.length === 0 ? (
             <p className="px-2 py-3 text-xs text-muted-foreground">

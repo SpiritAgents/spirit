@@ -6,6 +6,13 @@ import { createAutomationI18n } from "../ui/lib/i18n.js";
 
 setI18n(await createAutomationI18n("en-US"));
 
+if (!HTMLElement.prototype.showPopover) {
+  // jsdom hides popovers in its UA stylesheet but cannot open them.
+  const style = document.createElement("style");
+  style.textContent = "[popover][data-open]:not([hidden]) { display: block !important; }";
+  document.head.append(style);
+}
+
 // jsdom has no layout engine. Tests that drive layout changes supply their own observers.
 class LayoutObserver {
   observe() {}

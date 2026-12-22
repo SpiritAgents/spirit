@@ -106,8 +106,8 @@ describe("AutomationTriggerMenu pagination and session lifecycle", () => {
     fireEvent.pointerDown(getByRole("button", { name: /Hourly/ }), { button: 0 });
     fireEvent.click(await findByText("Project Events"));
 
-    const retryButton = await findByRole("button", { name: "Retry" });
-    expect(retryButton).toBeTruthy();
+    const retryItem = await findByRole("menuitem", { name: "Retry" });
+    expect(retryItem).toBeTruthy();
 
     await act(async () => {
       await Promise.resolve();
@@ -129,7 +129,7 @@ describe("AutomationTriggerMenu pagination and session lifecycle", () => {
       hasMore: false,
     });
 
-    fireEvent.click(retryButton);
+    fireEvent.click(retryItem);
     expect(await findByText("Event Recovered")).toBeTruthy();
   });
 

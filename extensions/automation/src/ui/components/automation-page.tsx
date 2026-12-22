@@ -171,8 +171,7 @@ function AutomationList({
   const { t } = useTranslation();
   const [creating, setCreating] = useState(false);
   const [generating, setGenerating] = useState(false);
-  // Reserve the window before mounting either dialog. Radix restores focus only
-  // after its exit animation, so the page retains the window through the last frame.
+  // Reserve the window before mounting either dialog and retain it through the exit animation.
   const modal = useRef<{ overlay?: SpiritWindowOverlay } | null>(null);
   const openModal = useCallback(
     async (setOpen: (open: boolean) => void) => {
@@ -197,7 +196,7 @@ function AutomationList({
           },
           { once: true },
         );
-        // Mount before an immediate revocation can batch away Radix's close callback.
+        // Mount before an immediate revocation can batch away the close callback.
         flushSync(() => setOpen(true));
       } catch (error) {
         if (modal.current === attempt) {
@@ -236,7 +235,7 @@ function AutomationList({
       <CreateAutomationDialog
         open={creating}
         onOpenChange={setCreating}
-        onCloseAutoFocus={releaseModal}
+        onCloseComplete={releaseModal}
         editor={editor}
         onSubmit={onCreate}
       />

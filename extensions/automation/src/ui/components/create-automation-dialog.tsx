@@ -7,7 +7,7 @@ import { AutomationForm, type AutomationEditor } from "./automation-form.js";
 type CreateAutomationDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
-  onCloseAutoFocus?: () => void;
+  onCloseComplete?: () => void;
   editor: AutomationEditor;
   onSubmit(request: ValidatedAutomationCreateInput): void | Promise<void>;
 };
@@ -16,7 +16,7 @@ export function CreateAutomationDialog({
   editor,
   open,
   onOpenChange,
-  onCloseAutoFocus,
+  onCloseComplete,
   onSubmit,
 }: CreateAutomationDialogProps) {
   const { t } = useTranslation();
@@ -41,10 +41,15 @@ export function CreateAutomationDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) onCloseComplete?.();
+      }}
+    >
       <DialogContent
         className="flex max-h-[min(90vh,40rem,calc(100dvh-2*var(--spirit-page-chrome-height,0px)))] max-w-2xl flex-col gap-0 p-0 sm:max-w-2xl"
-        onCloseAutoFocus={onCloseAutoFocus}
         showCloseButton
       >
         <DialogHeader className="sr-only">

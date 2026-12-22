@@ -203,7 +203,7 @@ export function AutomationsView({
 
       <AlertDialog
         open={deleteTarget !== null}
-        onCloseAutoFocus={releaseModal}
+        onCloseComplete={releaseModal}
         onOpenChange={(open) => {
           if (!open && !deleting) {
             setDeleteTarget(null);

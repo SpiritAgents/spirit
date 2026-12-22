@@ -14,7 +14,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Direction } from "radix-ui";
+import { useDirection } from "@spiritagent/ui/direction";
 
 import { ReviewCommentHunkView } from "@spiritagent/ui/rendering/review-comment-hunk-view";
 import {
@@ -365,7 +365,7 @@ export function WorkspacePrChangesView({
 }: WorkspacePrChangesViewProps) {
   const { readPrChangesTreeWidthPx, writePrChangesTreeWidthPx } = useGitHubLayoutPreferences();
   const { t } = useTranslation();
-  const dir = Direction.useDirection();
+  const dir = useDirection();
   const treeResizeGrowDirection = dir === "rtl" ? "left" : "right";
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const treeAsideRef = useRef<HTMLElement>(null);

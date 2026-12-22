@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { WorkspaceMarkdownLinkProvider } from "@spiritagent/ui/rendering";
@@ -105,7 +105,7 @@ async function start() {
     }, [openLink]);
     const dir = resolvePageDirection(context.locale, context.dir);
     return (
-      <Direction.DirectionProvider dir={dir}>
+      <DirectionProvider dir={dir}>
         <I18nextProvider i18n={i18n}>
           <GitHubPageProvider context={context}>
             <GitHubLayoutProvider initial={initialLayout} save={saveLayout} onError={reportError}>
@@ -152,7 +152,7 @@ async function start() {
             </GitHubLayoutProvider>
           </GitHubPageProvider>
         </I18nextProvider>
-      </Direction.DirectionProvider>
+      </DirectionProvider>
     );
   }
   createRoot(document.getElementById("root")!, {
