@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { createRelativeLink } from "fumadocs-ui/mdx";
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 
 import { getMDXComponents } from "@/components/mdx";
 import { DocsPageContainer } from "@/components/docs-page-container";
-import { DocsTOC, DocsTOCPopover, DocsTOCProvider } from "@/components/docs-toc";
+import { DocsPageWithTOC } from "@/components/docs-toc";
 import { getSiteOrigin } from "@/content/site-document";
 import { DEFAULT_LOCALE, getOgLocale, isSupportedLocale, SUPPORTED_LOCALES } from "@/i18n/config";
 import { messagesByLocale } from "@/i18n/messages";
@@ -26,29 +24,26 @@ export default async function DocsPageRoute({ params }: PageProps) {
 
   const { body: MDX, toc } = await page.data.load();
 
+  const linkPage = toRelativeLinkPage(page);
+  const docs = messagesByLocale[isSupportedLocale(locale) ? locale : DEFAULT_LOCALE].docs;
+
   return (
-    <DocsPage
-      toc={toc}
-      className="max-w-none"
-      slots={{
-        container: DocsPageContainer,
-        toc: {
-          provider: DocsTOCProvider,
-          main: DocsTOC,
-          popover: DocsTOCPopover,
-        },
-      }}
-    >
-      <DocsTitle className={`${FONT_WEIGHT_MEDIUM} tracking-tight`}>{page.data.title}</DocsTitle>
-      <DocsDescription className={FONT_WEIGHT_NORMAL}>{page.data.description}</DocsDescription>
-      <DocsBody>
-        <MDX
-          components={getMDXComponents({
-            a: createRelativeLink(source, toRelativeLinkPage(page)),
-          })}
-        />
-      </DocsBody>
-    </DocsPage>
+    <DocsPageWithTOC items={toc}>
+      <DocsPageContainer
+        tree={source.getPageTree(locale)}
+        url={page.url}
+        previousLabel={docs.previousPage}
+        nextLabel={docs.nextPage}
+      >
+        <h1 className={`text-[1.75em] ${FONT_WEIGHT_MEDIUM} tracking-tight`}>{page.data.title}</h1>
+        <p className={`mb-8 text-lg text-muted-foreground ${FONT_WEIGHT_NORMAL}`}>
+          {page.data.description}
+        </p>
+        <div className="prose flex-1">
+          <MDX components={getMDXComponents((href) => source.resolveHref(href, linkPage))} />
+        </div>
+      </DocsPageContainer>
+    </DocsPageWithTOC>
   );
 }
 

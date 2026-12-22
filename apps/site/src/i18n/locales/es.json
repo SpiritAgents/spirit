@@ -297,6 +297,8 @@
     "search": "Buscar",
     "searchPlaceholder": "Buscar en la documentación",
     "searchNoResults": "Sin resultados",
+    "searchFailed": "No se pudieron cargar los resultados de búsqueda.",
+    "retrySearch": "Reintentar",
     "onThisPage": "En esta página",
     "openMenu": "Abrir menú de documentación",
     "closeMenu": "Cerrar menú de documentación",

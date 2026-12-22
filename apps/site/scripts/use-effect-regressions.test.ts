@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import React, { StrictMode, act, createElement, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import { createServer, type Plugin, type ViteDevServer } from "vite";
 
 import type { DesignModeDemoState } from "../src/lib/design-mode-demo-state";
@@ -46,6 +45,7 @@ function createTestVitePlugin(): Plugin {
   const virtualFitAddonId = "\0site-test:xterm-fit";
   const virtualCssId = "\0site-test:empty-css";
   const virtualNextLinkId = "\0site-test:next-link";
+  const virtualNextNavigationId = "\0site-test:next-navigation";
   const virtualNextDynamicId = "\0site-test:next-dynamic";
   const virtualMarkdownId = "\0site-test:markdown";
   const virtualComposerId = "\0site-test:composer";
@@ -65,6 +65,9 @@ function createTestVitePlugin(): Plugin {
       }
       if (source === "next/link" || source.endsWith("/next/link.js")) {
         return virtualNextLinkId;
+      }
+      if (source === "next/navigation" || source.endsWith("/next/navigation.js")) {
+        return virtualNextNavigationId;
       }
       if (source === "next/dynamic" || source.endsWith("/next/dynamic.js")) {
         return virtualNextDynamicId;
@@ -95,6 +98,12 @@ function createTestVitePlugin(): Plugin {
           export default function MockNextLink({ href, children, ...props }) {
             return createElement("a", { href, ...props }, children);
           }
+        `;
+      }
+      if (id === virtualNextNavigationId) {
+        return `
+          export const usePathname = () => window.location.pathname;
+          export const useRouter = () => ({ push: (url) => window.history.pushState(null, "", url) });
         `;
       }
       if (id === virtualNextDynamicId) {
@@ -324,6 +333,7 @@ type DomEnv = {
   window: Window & typeof globalThis;
   document: Document;
   clock: ControlledClock;
+  setMediaQuery: (query: string, matches: boolean) => void;
   setReducedMotion: (matches: boolean) => void;
   triggerAllInView: (isIntersecting: boolean) => void;
   cleanup: () => void;
@@ -336,7 +346,8 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
   const win = dom.window;
   const clock = new ControlledClock();
 
-  let reducedMotion = options?.reducedMotion ?? false;
+  const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
+  const mediaMatches = new Map([[reducedMotionQuery, options?.reducedMotion ?? false]]);
   const mediaListeners = new Map<string, Set<() => void>>();
 
   const matchMedia = (query: string) => {
@@ -345,10 +356,7 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
     const mql = {
       media: query,
       get matches() {
-        if (query === "(prefers-reduced-motion: reduce)") {
-          return reducedMotion;
-        }
-        return false;
+        return mediaMatches.get(query) ?? false;
       },
       onchange: null,
       addEventListener: (_type: string, listener: () => void) => {
@@ -448,11 +456,15 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
   assignGlobal("Image", win.Image);
   assignGlobal("HTMLElement", win.HTMLElement);
   assignGlobal("HTMLDivElement", win.HTMLDivElement);
+  assignGlobal("HTMLFieldSetElement", win.HTMLFieldSetElement);
   assignGlobal("HTMLButtonElement", win.HTMLButtonElement);
+  assignGlobal("HTMLInputElement", win.HTMLInputElement);
+  assignGlobal("ShadowRoot", win.ShadowRoot);
   assignGlobal("Element", win.Element);
   assignGlobal("Node", win.Node);
   assignGlobal("NodeFilter", win.NodeFilter);
   assignGlobal("Event", win.Event);
+  assignGlobal("InputEvent", win.InputEvent);
   assignGlobal("CustomEvent", win.CustomEvent);
   assignGlobal("KeyboardEvent", win.KeyboardEvent);
   assignGlobal("MouseEvent", win.MouseEvent);
@@ -464,14 +476,9 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
   assignGlobal("cancelAnimationFrame", clock.cancelAnimationFrame);
   assignGlobal("matchMedia", matchMedia);
 
-  const setReducedMotion = (next: boolean) => {
-    reducedMotion = next;
-    const listeners = mediaListeners.get("(prefers-reduced-motion: reduce)");
-    if (listeners) {
-      for (const listener of listeners) {
-        listener();
-      }
-    }
+  const setMediaQuery = (query: string, matches: boolean) => {
+    mediaMatches.set(query, matches);
+    for (const listener of mediaListeners.get(query) ?? []) listener();
   };
 
   const triggerAllInView = (isIntersecting: boolean) => {
@@ -505,7 +512,8 @@ function installDomEnv(options?: { reducedMotion?: boolean }): DomEnv {
     window: win,
     document: win.document,
     clock,
-    setReducedMotion,
+    setMediaQuery,
+    setReducedMotion: (matches) => setMediaQuery(reducedMotionQuery, matches),
     triggerAllInView,
     cleanup,
   };
@@ -528,8 +536,6 @@ let LandingMultiModelReviewDemo: React.ComponentType;
 let SiteCompactMega: React.ComponentType<Record<string, unknown>>;
 let WorkspaceFilesPanel: React.ComponentType<Record<string, unknown>>;
 let WorkspaceTerminalTab: React.ComponentType<Record<string, unknown>>;
-let DOCS_MOBILE_MEGA_OPEN_EVENT: string;
-let DOCS_MOBILE_MEGA_CLOSE_EVENT: string;
 
 test.before(async () => {
   viteServer = await createServer({
@@ -544,7 +550,7 @@ test.before(async () => {
       },
     },
     ssr: {
-      noExternal: [/^@spiritagent\//, "@xterm/xterm", "@xterm/addon-fit", /^next\//],
+      noExternal: [/^@spiritagent\//, "@xterm/xterm", "@xterm/addon-fit", "next"],
     },
     plugins: [createTestVitePlugin()],
   });
@@ -558,7 +564,6 @@ test.before(async () => {
     modelsMod,
     reviewDemoMod,
     compactMegaMod,
-    layoutMod,
     filesPanelMod,
     terminalTabMod,
   ] = await Promise.all([
@@ -570,7 +575,6 @@ test.before(async () => {
     viteServer.ssrLoadModule("/src/components/desktop-models-preview.tsx"),
     viteServer.ssrLoadModule("/src/components/landing-multi-model-review-demo.tsx"),
     viteServer.ssrLoadModule("/src/components/site-compact-mega.tsx"),
-    viteServer.ssrLoadModule("/src/lib/site-layout.ts"),
     viteServer.ssrLoadModule("/src/components/workspace-files-panel.tsx"),
     viteServer.ssrLoadModule("/src/components/workspace-terminal-tab.tsx"),
   ]);
@@ -583,8 +587,6 @@ test.before(async () => {
   DesktopModelsPreview = modelsMod.DesktopModelsPreview;
   LandingMultiModelReviewDemo = reviewDemoMod.LandingMultiModelReviewDemo;
   SiteCompactMega = compactMegaMod.SiteCompactMega;
-  DOCS_MOBILE_MEGA_OPEN_EVENT = layoutMod.DOCS_MOBILE_MEGA_OPEN_EVENT;
-  DOCS_MOBILE_MEGA_CLOSE_EVENT = layoutMod.DOCS_MOBILE_MEGA_CLOSE_EVENT;
   WorkspaceFilesPanel = filesPanelMod.WorkspaceFilesPanel;
   WorkspaceTerminalTab = terminalTabMod.WorkspaceTerminalTab;
 });
@@ -598,6 +600,8 @@ function mountWithLocale(
   element: ReactNode,
   options?: { strict?: boolean; locale?: string },
 ): { rerender: (next: ReactNode, nextLocale?: string) => void; unmount: () => void } {
+  // React detects input event support when its client renderer first loads.
+  const { createRoot } = require("react-dom/client") as typeof import("react-dom/client");
   const root = createRoot(container);
   const wrap = (node: ReactNode, locale = options?.locale ?? "en-US") => {
     const localized = createElement(
@@ -745,7 +749,7 @@ test("disabling model playback closes demo dialogs but preserves a user's connec
         demoPlaybackActive,
       });
     const dialog = () =>
-      dialogHost.querySelector('[data-slot="window-dialog-content"][data-state="open"]');
+      dialogHost.querySelector('[role="dialog"][data-open]');
     const waitForDialog = () => {
       for (let step = 0; step < 10 && !dialog(); step += 1) {
         act(() => {
@@ -807,17 +811,252 @@ test("reduced motion stops the active review demo and reveals the resolution imm
   }
 });
 
-test("SiteCompactMega dispatches close event on open unmount, skips initial closed broadcast, and restores drilldown trigger focus under StrictMode", () => {
+async function mountDocsSearch(t: TestContext) {
+  const { DocsSearch } = await viteServer.ssrLoadModule("/src/components/docs-search.tsx");
+  const env = installDomEnv();
+  const requests: { url: URL; respond: (response: Response) => void }[] = [];
+  t.mock.method(globalThis, "fetch", (url: URL) => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    requests.push({ url, respond: resolve });
+    return promise;
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const container = env.document.body.appendChild(env.document.createElement("div"));
+  const search = createElement(DocsSearch, { onOpen() {} });
+  const mounted = mountWithLocale(container, search, { strict: true });
+  t.after(async () => {
+    mounted.unmount();
+    await Promise.resolve();
+    env.cleanup();
+  });
+  await act(async () => container.querySelector("button")!.click());
+  const input = env.document.querySelector("input");
+  assert.ok(input);
+  return {
+    ...env,
+    input,
+    setLocale: (locale: string) => mounted.rerender(search, locale),
+    type: (text: string) => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+        input.dispatchEvent(new env.window.InputEvent("input", { bubbles: true }));
+      });
+    },
+    enter: () => {
+      act(() => {
+        input.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+    },
+    async nextRequest(text: string, locale = "en-US") {
+      await act(async () => t.mock.timers.tick(100));
+      const request = requests.shift();
+      assert.ok(request);
+      assert.equal(request.url.searchParams.get("query"), text);
+      assert.equal(request.url.searchParams.get("locale"), locale);
+      return {
+        async succeed(...ids: string[]) {
+          const results = ids.map((id) => ({ id, type: "page", content: id, url: `/docs/${id}` }));
+          await act(async () => request.respond(Response.json(results)));
+        },
+        async fail() {
+          await act(async () => request.respond(new Response(null, { status: 503 })));
+        },
+      };
+    },
+  };
+}
+
+test("docs search disables stale actions and selects the new first result after reordering", async (t) => {
+  const search = await mountDocsSearch(t);
+  search.type("p");
+  const stale = await search.nextRequest("p");
+  search.type("pr");
+  const first = await search.nextRequest("pr");
+  await first.succeed("desktop", "providers");
+  assert.equal(search.document.querySelector('[role="option"]')?.textContent, "desktop");
+  search.type("pro");
+  search.enter();
+  const second = await search.nextRequest("pro");
+  search.enter();
+  assert.equal(search.window.location.pathname, "/");
+  await second.succeed("providers", "desktop");
+  await stale.fail();
+  search.enter();
+  assert.equal(search.window.location.pathname, "/docs/providers");
+});
+
+test("docs search keeps the next query's active result accessible when scrolled out of view", async (t) => {
+  const search = await mountDocsSearch(t);
+  search.type("ref");
+  const first = await search.nextRequest("ref");
+  await first.succeed("reference");
+  search.type("refs");
+  const second = await search.nextRequest("refs");
+  const ids = Array.from({ length: 80 }, (_, index) => `page-${index}`);
+  await second.succeed(...ids);
+
+  const list = search.document.querySelector('[role="listbox"]');
+  assert.ok(list);
+  const viewport = list.parentElement;
+  assert.ok(viewport);
+  const options = () => Array.from(list.querySelectorAll('[role="option"]'));
+  const firstPage = new Set(options().map((item) => item.id));
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 200 },
+    scrollHeight: { value: 3000 },
+  });
+  await act(async () => {
+    viewport.scrollTop = 1500;
+    viewport.dispatchEvent(new search.window.Event("scroll"));
+  });
+  assert.ok(options().some((item) => !firstPage.has(item.id)));
+  const active = search.input.getAttribute("aria-activedescendant");
+  assert.ok(active);
+  assert.equal(search.document.getElementById(active)?.textContent, ids[0]);
+  search.enter();
+  assert.equal(search.window.location.pathname, `/docs/${ids[0]}`);
+});
+
+test("docs search recovers after failure and ignores late responses from another locale", async (t) => {
+  const search = await mountDocsSearch(t);
+  search.type("to");
+  const first = await search.nextRequest("to");
+  await first.succeed("tools");
+  search.type("too");
+  const failure = await search.nextRequest("too");
+  await failure.fail();
+  assert.ok(search.document.querySelector('[role="alert"]')?.textContent);
+
+  search.type("to");
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(search.document.querySelector('[role="option"]')?.textContent, "tools");
+  search.type("too");
+  const repeated = await search.nextRequest("too");
+  await repeated.fail();
+  const retry = search.document.querySelector<HTMLButtonElement>('[role="alert"] + button');
+  assert.ok(retry);
+  act(() => retry.click());
+  assert.equal(search.document.activeElement, search.input);
+  const pending = await search.nextRequest("too");
+  search.setLocale("de");
+  const localized = await search.nextRequest("too", "de");
+  await localized.succeed("werkzeuge");
+  await pending.succeed("tools");
+  search.enter();
+  assert.equal(search.window.location.pathname, "/docs/werkzeuge");
+});
+
+test("docs search keeps inline highlights and Markdown without embedding interactive content", async () => {
+  const { default: SearchExcerpt } = await viteServer.ssrLoadModule(
+    "/src/components/docs-search-excerpt.tsx",
+  );
+  const env = installDomEnv();
+  try {
+    const container = env.document.createElement("div");
+    const mounted = mountWithLocale(
+      container,
+      createElement(SearchExcerpt, {
+        content:
+          "**Set up** [<mark>tool</mark>s](/docs/tools) with `config` and ![files](/files.png). <button>Read</button>",
+      }),
+    );
+    assert.equal(container.querySelector("mark")?.textContent, "tool");
+    assert.equal(container.querySelector("strong")?.textContent, "Set up");
+    assert.equal(container.querySelector("code")?.textContent, "config");
+    assert.equal(container.textContent, "Set up tools with config and files. Read");
+    assert.equal(container.querySelector("a, img, button"), null);
+    mounted.unmount();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("keyboard selection in nested docs tabs keeps the outer panel active", async () => {
+  const { MdxTabs, MdxTab } = await viteServer.ssrLoadModule("/src/components/mdx-controls.tsx");
   const env = installDomEnv();
   try {
     const container = env.document.createElement("div");
     env.document.body.appendChild(container);
+    const nested = createElement(
+      MdxTabs,
+      { items: ["Local", "Shared"] },
+      createElement(MdxTab, { value: "Local" }, "Local settings"),
+      createElement(MdxTab, { value: "Shared" }, "Shared settings"),
+    );
+    const mounted = mountWithLocale(
+      container,
+      createElement(
+        MdxTabs,
+        { items: ["Settings", "Manual"] },
+        createElement(MdxTab, { value: "Settings" }, nested),
+        createElement(MdxTab, { value: "Manual" }, "Manual setup"),
+      ),
+      { strict: true },
+    );
+    const [outer, inner] = container.querySelectorAll('[role="tablist"]');
+    assert.ok(outer && inner);
+    const [first, second] = inner.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    assert.ok(first && second);
+    act(() => {
+      first.focus();
+      first.dispatchEvent(
+        new env.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    assert.equal(env.document.activeElement, second);
+    assert.equal(outer.querySelector('[aria-selected="true"]')?.textContent, "Settings");
+    assert.equal(second.getAttribute("aria-selected"), "true");
+    const panel = env.document.getElementById(second.getAttribute("aria-controls") ?? "");
+    assert.equal(panel?.textContent, "Shared settings");
+    mounted.unmount();
+  } finally {
+    env.cleanup();
+  }
+});
 
-    const events: string[] = [];
-    const onOpen = () => events.push("open");
-    const onClose = () => events.push("close");
-    env.window.addEventListener(DOCS_MOBILE_MEGA_OPEN_EVENT, onOpen);
-    env.window.addEventListener(DOCS_MOBILE_MEGA_CLOSE_EVENT, onClose);
+test("SiteNav closes hidden menus and releases the docs scroll lock on resize", async () => {
+  const { SiteNav } = await viteServer.ssrLoadModule("/src/components/site-nav.tsx");
+  const { SITE_NAV_COMPACT_QUERY, DOCS_SIDEBAR_DRAWER_QUERY } =
+    await viteServer.ssrLoadModule("/src/lib/site-layout.ts");
+  const env = installDomEnv();
+  try {
+    env.setMediaQuery(DOCS_SIDEBAR_DRAWER_QUERY, true);
+    const container = env.document.body.appendChild(env.document.createElement("div"));
+    const mounted = mountWithLocale(
+      container,
+      createElement(SiteNav, { docs: [{ type: "page", name: "Setup", url: "/docs/setup" }] }),
+    );
+    const trigger = container.querySelector("nav button");
+    assert.ok(trigger);
+    await act(async () => {
+      trigger.dispatchEvent(
+        new env.window.PointerEvent("pointerover", { pointerType: "mouse", bubbles: true }),
+      );
+    });
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    act(() => env.setMediaQuery(SITE_NAV_COMPACT_QUERY, true));
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+
+    const drawer = container.querySelector<HTMLButtonElement>('[aria-controls="site-compact-mega"]');
+    assert.ok(drawer);
+    act(() => drawer.click());
+    act(() => env.setMediaQuery(SITE_NAV_COMPACT_QUERY, false));
+    assert.ok(container.querySelector('[role="dialog"] a[href="/docs/setup"]'));
+    assert.equal(env.document.body.style.overflow, "hidden");
+    act(() => env.setMediaQuery(DOCS_SIDEBAR_DRAWER_QUERY, false));
+    assert.equal(drawer.getAttribute("aria-expanded"), "false");
+    assert.equal(env.document.body.style.overflow, "");
+    mounted.unmount();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("SiteCompactMega restores drilldown trigger focus under StrictMode", () => {
+  const env = installDomEnv();
+  try {
+    const container = env.document.createElement("div");
+    env.document.body.appendChild(container);
 
     const menus = [
       {
@@ -844,7 +1083,6 @@ test("SiteCompactMega dispatches close event on open unmount, skips initial clos
         frameClass: "",
       });
     const mounted = mountWithLocale(container, menu(false), { strict: true });
-    assert.deepEqual(events, [], "mounting closed must not broadcast a close event");
     mounted.rerender(menu(true));
     act(() => {
       env.clock.flushAnimationFrames();
@@ -884,16 +1122,7 @@ test("SiteCompactMega dispatches close event on open unmount, skips initial clos
       "returning to root panel under StrictMode must focus the triggering button, not focusables[0]",
     );
 
-    events.length = 0;
     mounted.unmount();
-    assert.deepEqual(
-      events,
-      ["close"],
-      "unmounting SiteCompactMega while open must dispatch close event",
-    );
-
-    env.window.removeEventListener(DOCS_MOBILE_MEGA_OPEN_EVENT, onOpen);
-    env.window.removeEventListener(DOCS_MOBILE_MEGA_CLOSE_EVENT, onClose);
   } finally {
     env.cleanup();
   }

@@ -43,7 +43,7 @@ type RelativeLinkPage = {
  * but `page.path` is still `en-US/index.mdx`. `resolveHref` looks up
  * `en-US.en-US/quickstart.mdx` via `dirname(page.path)`, so every relative link
  * misses and the href lands as-is on `/en-US/quickstart.mdx`. Here the path is
- * reduced to the storage key before handing it to createRelativeLink.
+ * reduced to the storage key before handing it to resolveHref.
  */
 export function toRelativeLinkPage<T extends RelativeLinkPage>(page: T): T {
   const locale = page.locale;

@@ -49,28 +49,3 @@ export function resolveActiveHeadingId(
   }
   return current;
 }
-
-export interface MinimalMutationObserver {
-  observe(target: Node, options?: MutationObserverInit): void;
-  disconnect(): void;
-}
-
-export type MinimalMutationObserverCtor = new (callback: () => void) => MinimalMutationObserver;
-
-export function observeUntilElement(
-  root: Node,
-  findElement: () => Element | null,
-  onFound: () => void,
-  ObserverCtor: MinimalMutationObserverCtor = MutationObserver,
-): () => void {
-  if (findElement()) {
-    return () => {};
-  }
-  const observer = new ObserverCtor(() => {
-    if (!findElement()) return;
-    observer.disconnect();
-    onFound();
-  });
-  observer.observe(root, { childList: true, subtree: true });
-  return () => observer.disconnect();
-}

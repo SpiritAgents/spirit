@@ -1,6 +1,6 @@
 import { X } from "@spiritagent/icons/x";
 import { dialogContentClassName, dialogOverlayClassName } from "@spiritagent/ui/dialog";
-import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
+import { OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import * as React from "react";
 import { createPortal } from "react-dom";
 
@@ -12,7 +12,6 @@ import { Button } from "@spiritagent/ui/button";
 type WindowDialogContextValue = {
   open: boolean;
   present: boolean;
-  state: "open" | "closed";
   titleId: string;
   descriptionId: string;
   onOpenChange(open: boolean): void;
@@ -28,6 +27,8 @@ function useWindowDialogContext() {
   return context;
 }
 
+// The landing demo opens dialogs on its own. Keep them inside the simulated window
+// so playback never moves page focus or makes the rest of the site inert.
 function WindowDialog({
   open,
   onOpenChange,
@@ -38,7 +39,6 @@ function WindowDialog({
   children: React.ReactNode;
 }) {
   const [present, setPresent] = React.useState(open);
-  const state: "open" | "closed" = open ? "open" : "closed";
   const titleId = React.useId();
   const descriptionId = React.useId();
 
@@ -53,7 +53,7 @@ function WindowDialog({
 
     const timeoutId = window.setTimeout(() => {
       setPresent(false);
-    }, RADIX_OVERLAY_CLOSE_MS);
+    }, OVERLAY_CLOSE_MS);
 
     return () => window.clearTimeout(timeoutId);
   }, [open, present]);
@@ -62,12 +62,11 @@ function WindowDialog({
     () => ({
       open,
       present,
-      state,
       titleId,
       descriptionId,
       onOpenChange,
     }),
-    [descriptionId, onOpenChange, open, present, state, titleId],
+    [descriptionId, onOpenChange, open, present, titleId],
   );
 
   return <WindowDialogContext.Provider value={value}>{children}</WindowDialogContext.Provider>;
@@ -89,17 +88,18 @@ function WindowDialogContent({
   closeLabel?: string;
 }) {
   const { messages } = useI18n();
-  const { present, state, titleId, descriptionId, onOpenChange } = useWindowDialogContext();
+  const { present, open, titleId, descriptionId, onOpenChange } = useWindowDialogContext();
   const resolvedCloseLabel = closeLabel ?? messages.desktop.files.closeAria;
 
   if (!present || !container) {
     return null;
   }
 
+  const motionState = open ? { "data-open": "" } : { "data-closed": "" };
   return createPortal(
     <>
       <div
-        data-state={state}
+        {...motionState}
         data-slot="window-dialog-overlay"
         aria-hidden="true"
         className={cn(dialogOverlayClassName, "absolute isolate z-40")}
@@ -117,7 +117,7 @@ function WindowDialogContent({
         aria-labelledby={titleId}
         aria-describedby={hasDescription ? descriptionId : undefined}
         tabIndex={-1}
-        data-state={state}
+        {...motionState}
         data-slot="window-dialog-content"
         className={cn(
           dialogContentClassName,

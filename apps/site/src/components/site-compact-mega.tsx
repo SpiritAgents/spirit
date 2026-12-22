@@ -15,13 +15,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { protectBrandTokens } from "@/components/no-translate";
 import { getFocusableElements, getNextTrappedFocusTarget } from "@/lib/focus-management";
-import {
-  DOCS_MOBILE_MEGA_CLOSE_EVENT,
-  DOCS_MOBILE_MEGA_OPEN_EVENT,
-  SITE_MEGA_PANEL_DURATION_MS,
-  SITE_MEGA_PANEL_HEIGHT_TRANSITION,
-  SITE_NAV_COMPACT_COLLAPSE_QUERY,
-} from "@/lib/site-layout";
+import { SITE_MEGA_PANEL_DURATION_MS, SITE_MEGA_PANEL_HEIGHT_TRANSITION } from "@/lib/site-layout";
 import { isInternalNextRouteHref } from "@/lib/site-link";
 import { SITE_NAV_MENU_KEYS, type SiteNavMenu, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
@@ -47,7 +41,6 @@ export function SiteCompactMega({
   backLabel,
   frameClass,
   rootExtra,
-  collapseQuery = SITE_NAV_COMPACT_COLLAPSE_QUERY,
 }: {
   open: boolean;
   onClose: () => void;
@@ -56,7 +49,6 @@ export function SiteCompactMega({
   backLabel: string;
   frameClass: string;
   rootExtra?: ReactNode;
-  collapseQuery?: string;
 }) {
   const [panel, setPanel] = useState<CompactPanelKey>("root");
   const [visiblePanel, setVisiblePanel] = useState<CompactPanelKey>("root");
@@ -138,14 +130,6 @@ export function SiteCompactMega({
     }
     return () => observer.disconnect();
   }, [panelKeys]);
-
-  useEffect(() => {
-    if (!open) return;
-    window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_OPEN_EVENT));
-    return () => {
-      window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_CLOSE_EVENT));
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -248,19 +232,6 @@ export function SiteCompactMega({
     window.addEventListener("keydown", handleOpenKeyDown);
     return () => window.removeEventListener("keydown", handleOpenKeyDown);
   }, [open]);
-
-  const handleCollapseChange = useEffectEvent((matches: boolean) => {
-    if (matches && open) {
-      onClose();
-    }
-  });
-
-  useEffect(() => {
-    const media = window.matchMedia(collapseQuery);
-    const onChange = () => handleCollapseChange(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, [collapseQuery]);
 
   return (
     <>

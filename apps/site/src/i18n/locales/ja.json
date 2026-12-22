@@ -297,6 +297,8 @@
     "search": "検索",
     "searchPlaceholder": "ドキュメントを検索",
     "searchNoResults": "結果なし",
+    "searchFailed": "検索結果を読み込めませんでした。",
+    "retrySearch": "再試行",
     "onThisPage": "このページ内",
     "openMenu": "ドキュメントメニューを開く",
     "closeMenu": "ドキュメントメニューを閉じる",

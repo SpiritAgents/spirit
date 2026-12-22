@@ -294,6 +294,8 @@
     "search": "搜索",
     "searchPlaceholder": "搜索文档",
     "searchNoResults": "没有结果",
+    "searchFailed": "无法加载搜索结果。",
+    "retrySearch": "重试",
     "onThisPage": "本页目录",
     "openMenu": "打开文档菜单",
     "closeMenu": "关闭文档菜单",

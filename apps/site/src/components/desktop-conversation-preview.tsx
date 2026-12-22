@@ -234,7 +234,7 @@ export function DesktopConversationPreview({
   const nestedPreview = isNestedDesktopPreview(previewDensity);
   const conversationCopy = i18nMessages.desktop.conversation;
   const designDemoCopy = conversationCopy.designDemo;
-  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const composerRichInputRef = useRef<ComposerRichInputHandle | null>(null);
   const nextMessageIdRef = useRef(1);
   const demoTimersRef = useRef<number[]>([]);
@@ -483,8 +483,8 @@ export function DesktopConversationPreview({
   };
 
   useEffect(() => {
-    const viewport = scrollAreaRef.current?.querySelector("[data-radix-scroll-area-viewport]");
-    if (!(viewport instanceof HTMLDivElement)) {
+    const viewport = viewportRef.current;
+    if (!viewport) {
       return;
     }
     if (displayedMessages.length === 0) {
@@ -1111,7 +1111,7 @@ export function DesktopConversationPreview({
     >
       {!isEmptySession ? (
         <ScrollArea
-          ref={scrollAreaRef}
+          viewportRef={viewportRef}
           data-spirit-surface="conversation-scroll"
           className={cn("min-h-0 flex-1", baseToneClassName ?? "bg-background")}
           type="hover"

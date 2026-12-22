@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Direction } from "radix-ui";
+import { useDirection } from "@spiritagent/ui/direction";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { FileText, GitBranch, Terminal } from "lucide-react";
@@ -161,7 +161,7 @@ export function WorkspaceToolsDock({
     setHasOpened(true);
   }
   const [isResizing, setIsResizing] = useState(false);
-  const isRtl = Direction.useDirection() === "rtl";
+  const isRtl = useDirection() === "rtl";
   const resizeEdge = isRtl ? "right" : "left";
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const dragCursor = useDragResizeCursor();
