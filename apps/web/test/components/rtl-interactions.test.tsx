@@ -4,7 +4,7 @@ import "./setup";
 
 import { useRef } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@spiritagent/ui/direction";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -65,9 +65,9 @@ function FileTreeResizeHarness() {
 describe("RTL DOM interactions", () => {
   test("useFileTreeResize inverts pointer drag delta and ArrowLeft/ArrowRight in RTL", () => {
     const { rerender } = render(
-      <Direction.DirectionProvider dir="ltr">
+      <DirectionProvider dir="ltr">
         <FileTreeResizeHarness />
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     const separator = screen.getByRole("separator", { name: "Resize file tree" });
@@ -81,9 +81,9 @@ describe("RTL DOM interactions", () => {
     expect(Number(screen.getByTestId("file-tree-width").textContent)).toBe(startWidth + 40);
 
     rerender(
-      <Direction.DirectionProvider dir="rtl">
+      <DirectionProvider dir="rtl">
         <FileTreeResizeHarness />
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     const rtlStartWidth = Number(screen.getByTestId("file-tree-width").textContent);
@@ -150,7 +150,7 @@ describe("RTL DOM interactions", () => {
 
   test("WorkspaceCapabilityTrustDialog isolates shell commands as LTR", () => {
     render(
-      <Direction.DirectionProvider dir="rtl">
+      <DirectionProvider dir="rtl">
         <WorkspaceCapabilityTrustDialog
           pending={{
             workspaceRoot: "/repo",
@@ -173,7 +173,7 @@ describe("RTL DOM interactions", () => {
           }}
           onReply={() => {}}
         />
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     expect(screen.getByText("node ./scripts/check.mjs").getAttribute("dir")).toBe("ltr");
@@ -182,7 +182,7 @@ describe("RTL DOM interactions", () => {
 
   test("RemoteControlPairingDialogs shares a single dir=ltr container for URL and copy button", () => {
     render(
-      <Direction.DirectionProvider dir="rtl">
+      <DirectionProvider dir="rtl">
         <div dir="rtl">
           <RemoteControlPairingDialogs
             stage="qr"
@@ -201,7 +201,7 @@ describe("RTL DOM interactions", () => {
             onReject={() => {}}
           />
         </div>
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     const urlEl = screen.getByText("https://example.invalid/pair/token-123");
@@ -274,9 +274,9 @@ describe("RTL DOM interactions", () => {
     }
 
     const { container, rerender } = render(
-      <Direction.DirectionProvider dir="ltr">
+      <DirectionProvider dir="ltr">
         <DividerHarness ratio={0.3} />
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     const divider = () =>
@@ -286,9 +286,9 @@ describe("RTL DOM interactions", () => {
     // Simulate live LTR -> RTL switch with unchanged ratio and no ResizeObserver event.
     currentAnchorRect = rect(696, 4);
     rerender(
-      <Direction.DirectionProvider dir="rtl">
+      <DirectionProvider dir="rtl">
         <DividerHarness ratio={0.3} />
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     expect(divider()?.style.left).toBe("699px");
@@ -296,7 +296,7 @@ describe("RTL DOM interactions", () => {
 
   test("technical code, tool output, stack trace, and file path surfaces isolate as LTR", () => {
     const { container } = render(
-      <Direction.DirectionProvider dir="rtl">
+      <DirectionProvider dir="rtl">
         <TooltipProvider>
           <div dir="rtl">
             <ShellToolCommandHighlight command="git status --short" />
@@ -349,7 +349,7 @@ describe("RTL DOM interactions", () => {
             />
           </div>
         </TooltipProvider>
-      </Direction.DirectionProvider>,
+      </DirectionProvider>,
     );
 
     const pres = Array.from(container.querySelectorAll("pre"));

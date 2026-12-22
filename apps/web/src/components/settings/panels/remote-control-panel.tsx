@@ -8,7 +8,7 @@ import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import { Button } from "@spiritagent/ui/button";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { Switch } from "@spiritagent/ui/switch";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
@@ -81,7 +81,7 @@ export function RemoteControlPanel({
   const dismissRevokeDialog = useCallback(() => {
     revokeDialogOpenRef.current = false;
     setRevokeDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       if (!revokeDialogOpenRef.current) {
         setRevokeTarget(null);
       }

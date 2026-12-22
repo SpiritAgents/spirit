@@ -111,12 +111,12 @@ describe("ComposerDock workspace controls", () => {
   test("shows branch and work-location controls only in Git workspaces", () => {
     const { rerender } = render(<DockHarness workspaceBinding="none" />);
 
-    expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Select Branch" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
 
     rerender(<DockHarness />);
 
-    expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Select Branch" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
 
     rerender(
@@ -131,7 +131,7 @@ describe("ComposerDock workspace controls", () => {
       />,
     );
 
-    const branchTrigger = screen.getByRole("button", { name: "Select Branch" });
+    const branchTrigger = screen.getByRole("combobox", { name: "Select Branch" });
     screen.getByRole("button", { name: "Select Work Location" });
     expect(branchTrigger.textContent).toContain("main");
   });

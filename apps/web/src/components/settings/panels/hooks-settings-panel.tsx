@@ -20,13 +20,7 @@ import {
 } from "@spiritagent/ui/dialog";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import { Label } from "@spiritagent/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@spiritagent/ui/select";
+import { SelectField } from "@spiritagent/ui/virtual-select";
 import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
@@ -295,22 +289,13 @@ export function HooksSettingsPanel({
 
             <div className="grid gap-2">
               <Label htmlFor="hook-event">{t("settings.hooksEvent")}</Label>
-              <Select
+              <SelectField
                 value={event}
                 onValueChange={(value) => setEvent(value as DesktopHookEventName)}
                 disabled={hooksBusy}
-              >
-                <SelectTrigger id="hook-event">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {HOOK_EVENTS.map((hookEvent) => (
-                    <SelectItem key={hookEvent} value={hookEvent}>
-                      {hookEvent}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                id="hook-event"
+                items={HOOK_EVENTS.map((name) => ({ value: name, label: name }))}
+              />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="hook-command">{t("settings.hooksCommand")}</Label>

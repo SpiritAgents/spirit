@@ -101,7 +101,7 @@ export function OnboardingConnectControls({
     if (freezeBottomFade) {
       return;
     }
-    const viewport = scrollRoot?.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+    const viewport = scrollRoot?.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]");
     if (!viewport) {
       return;
     }

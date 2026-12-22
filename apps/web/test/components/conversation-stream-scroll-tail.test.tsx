@@ -67,13 +67,13 @@ function Harness({
     <div
       ref={(node) => {
         scrollAreaRef.current = node as ComponentRef<typeof ScrollArea> | null;
-        const viewport = node?.querySelector<HTMLDivElement>("[data-radix-scroll-area-viewport]");
+        const viewport = node?.querySelector<HTMLDivElement>("[data-slot=scroll-area-viewport]");
         if (viewport) {
           onReady(api, viewport);
         }
       }}
     >
-      <div data-radix-scroll-area-viewport="">
+      <div data-slot="scroll-area-viewport">
         <div data-testid="content" />
       </div>
     </div>

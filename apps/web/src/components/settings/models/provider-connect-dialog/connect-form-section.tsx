@@ -6,13 +6,7 @@ import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import { DialogFooter, DialogFooterActions } from "@spiritagent/ui/dialog";
 import { Label } from "@spiritagent/ui/label";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@spiritagent/ui/select";
+import { SelectField } from "@spiritagent/ui/virtual-select";
 import { Switch } from "@spiritagent/ui/switch";
 import { Textarea } from "@spiritagent/ui/textarea";
 import {
@@ -62,29 +56,21 @@ function ConnectFormField({ providerId, field, value, disabled, onChange }: Conn
   if (field.kind === "select") {
     const options = field.options ?? [];
     const stringValue = typeof value === "string" ? value : (options[0]?.value ?? "");
-    const selectedOption = options.find((opt) => opt.value === stringValue);
     return (
       <div className="grid gap-1.5">
         {header}
         <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
-          <Select
+          <SelectField
             value={stringValue}
             disabled={disabled}
             onValueChange={(next) => onChange(field.key, next)}
-          >
-            <SelectTrigger id={fieldId} className={DESKTOP_FORM_FIELD_TRIGGER_INNER}>
-              <SelectValue>
-                {selectedOption ? resolveConnectFormText(selectedOption.label) : stringValue}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {resolveConnectFormText(option.label) || option.value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            id={fieldId}
+            className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
+            items={options.map((option) => ({
+              value: option.value,
+              label: resolveConnectFormText(option.label) || option.value,
+            }))}
+          />
         </div>
       </div>
     );

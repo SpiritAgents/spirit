@@ -65,7 +65,7 @@ function RewindHarness({
       <UiTestProviders>
         <div data-spirit-surface="conversation-scroll">
           {popoverOpen ? (
-            <div data-slot="popover-content" data-state="open">
+            <div data-slot="popover-content" data-open="">
               <button type="button" onClick={() => setPopoverOpen(false)}>
                 Close Popover
               </button>

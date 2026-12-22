@@ -277,7 +277,7 @@ function Harness({
 
   useLayoutEffect(() => {
     const viewport = scrollAreaRef.current?.querySelector<HTMLDivElement>(
-      "[data-radix-scroll-area-viewport]",
+      "[data-slot=scroll-area-viewport]",
     );
     if (viewport && spacerRef.current) {
       onRefs({ sendTop, streamTail, viewport, spacer: spacerRef.current });
@@ -290,7 +290,7 @@ function Harness({
         scrollAreaRef.current = node as ComponentRef<typeof ScrollArea> | null;
       }}
     >
-      <div data-radix-scroll-area-viewport="">
+      <div data-slot="scroll-area-viewport">
         <div>
           <div data-testid="list" />
           <div ref={spacerRef} data-spirit-surface="conversation-send-spacer" />

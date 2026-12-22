@@ -97,7 +97,7 @@ function getScaleRoot(): HTMLElement | null {
   return document.getElementById(UI_LAYOUT_SCALE_ROOT_ID);
 }
 
-/** Radix overlays are portaled into the scale root so they share the app shell's stacking and clipping context. */
+/** Overlays are portaled into the scale root so they share the app shell's stacking and clipping context. */
 export function getUiLayoutPortalContainer(): HTMLElement | undefined {
   return getScaleRoot() ?? undefined;
 }

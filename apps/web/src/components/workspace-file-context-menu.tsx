@@ -47,7 +47,6 @@ export type WorkspaceFileContextMenuContentProps = {
   onRename?: (target: WorkspaceExplorerContextTarget) => void;
   onDelete?: (target: WorkspaceExplorerContextTarget) => void;
   onAddToThread?: (target: WorkspaceExplorerContextTarget) => void;
-  onCloseAutoFocus?: (event: Event) => void;
 };
 
 export function WorkspaceFileContextMenuContent({
@@ -59,7 +58,6 @@ export function WorkspaceFileContextMenuContent({
   onRename,
   onDelete,
   onAddToThread,
-  onCloseAutoFocus,
 }: WorkspaceFileContextMenuContentProps) {
   const { t } = useTranslation();
   const revealLabel = useRevealInExplorerLabel();
@@ -192,7 +190,7 @@ export function WorkspaceFileContextMenuContent({
   }
 
   return (
-    <ContextMenuContent aria-label={t("workspace.fileActions")} onCloseAutoFocus={onCloseAutoFocus}>
+    <ContextMenuContent aria-label={t("workspace.fileActions")}>
       <ContextMenuSectionItems items={menuItems} />
     </ContextMenuContent>
   );

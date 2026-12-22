@@ -1,4 +1,4 @@
-import { Direction } from "radix-ui";
+import { useDirection } from "@spiritagent/ui/direction";
 
 /**
  * Reads the resolved document writing direction from `<html dir>`.
@@ -54,5 +54,5 @@ export function isElementRtl(element: Element | null | undefined): boolean {
 }
 
 export function useIsRtl(): boolean {
-  return Direction.useDirection() === "rtl";
+  return useDirection() === "rtl";
 }

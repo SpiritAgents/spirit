@@ -79,7 +79,7 @@ test("wheel and momentum follow the row under the pointer until keyboard navigat
   const editor = view.getByRole("textbox");
   editor.focus();
   const rows = view.getAllByRole("option");
-  const viewport = rows[0]!.closest("[data-radix-scroll-area-viewport]")!;
+  const viewport = rows[0]!.closest("[data-slot=scroll-area-viewport]")!;
   const original = document.elementFromPoint;
   let hovered = rows[1]!;
   document.elementFromPoint = (x, y) => (x === 60 && y === 80 ? hovered.firstElementChild : null);

@@ -2,7 +2,7 @@ import { useCallback, useState, type DragEvent } from "react";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
 import type { HostApi } from "@/host-api";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 
 import {
   WORKSPACE_ENTRY_DRAG_MIME,
@@ -37,7 +37,7 @@ export function useExplorerDragMove({
 
   const dismissMoveDialog = useCallback(() => {
     setMoveDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setMoveTarget(null);
       setMoveError("");
     });

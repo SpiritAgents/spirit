@@ -132,7 +132,7 @@ export const MoveToBackgroundButton = memo(function MoveToBackgroundButton({
 const summaryClass = "text-[13px] leading-relaxed text-muted-foreground";
 
 const toolCallDetailScrollAreaClass =
-  "w-full rounded-md border border-border/20 bg-muted/15 pe-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
+  "w-full rounded-md border border-border/20 bg-muted/15 pe-2 [&>[data-slot=scroll-area-viewport]]:max-h-96 [&>[data-slot=scroll-area-viewport]]:overscroll-contain";
 
 const toolCallDetailPreClass =
   "whitespace-pre-wrap break-words p-2 font-mono text-xs leading-relaxed text-muted-foreground";
@@ -690,18 +690,20 @@ export const ExecuteToolExpandedBody = memo(function ExecuteToolExpandedBody({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let consecutiveErrors = 0;
+    let lastText: string | undefined;
     const read = async () => {
       let delayMs = 1_000;
       try {
         const result = await readHostTextFile(outputPath);
         if (cancelled) return;
+        // Skip scheduling a React update for identical reads, including while
+        // the scroll viewport has pending layout updates of its own.
+        if (lastText !== result.text || consecutiveErrors > 0) {
+          lastText = result.text;
+          setSavedOutput({ path: outputPath, text: result.text });
+          setOutputError(undefined);
+        }
         consecutiveErrors = 0;
-        setSavedOutput((prev) =>
-          prev?.path === outputPath && prev.text === result.text
-            ? prev
-            : { path: outputPath, text: result.text },
-        );
-        setOutputError((prev) => (prev === undefined ? prev : undefined));
       } catch (error) {
         if (cancelled) return;
         consecutiveErrors += 1;
@@ -759,7 +761,7 @@ export const ExecuteToolExpandedBody = memo(function ExecuteToolExpandedBody({
                 dir="ltr"
                 type="hover"
                 scrollHideDelay={450}
-                className="pe-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+                className="pe-2 [&>[data-slot=scroll-area-viewport]]:max-h-96 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
                 onWheel={(event) => {
                   event.stopPropagation();
                 }}

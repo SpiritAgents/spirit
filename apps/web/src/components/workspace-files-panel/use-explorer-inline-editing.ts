@@ -33,7 +33,6 @@ export function useExplorerInlineEditing({
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState("");
   const [creatingEntry, setCreatingEntry] = useState<CreatingEntryState | null>(null);
-  const pendingRenameFocusPathRef = useRef<string | null>(null);
   const renameCommitInFlightRef = useRef(false);
   const createCommitInFlightRef = useRef(false);
   const creatingEntryRef = useRef(creatingEntry);
@@ -78,25 +77,6 @@ export function useExplorerInlineEditing({
     },
     [clearFocusedDirectory, isElectron],
   );
-
-  const handleRenameStartFromMenu = useCallback(
-    (target: WorkspaceExplorerContextTarget) => {
-      if (!isElectron) {
-        return;
-      }
-      pendingRenameFocusPathRef.current = target.relativePath;
-      handleRenameStart(target);
-    },
-    [handleRenameStart, isElectron],
-  );
-
-  const handleFileContextMenuCloseAutoFocus = useCallback((event: Event) => {
-    if (!pendingRenameFocusPathRef.current) {
-      return;
-    }
-    event.preventDefault();
-    pendingRenameFocusPathRef.current = null;
-  }, []);
 
   const handleCreateStart = useCallback(
     (kind: CreatingEntryState["kind"]) => {
@@ -196,10 +176,9 @@ export function useExplorerInlineEditing({
     setRenameValue: handleRenameValueChange,
     renameError,
     creatingEntry,
-    handleRenameStartFromMenu,
+    handleRenameStart,
     handleRenameCancel,
     handleRenameCommit,
-    handleFileContextMenuCloseAutoFocus,
     handleCreateStart,
     handleCreateValueChange,
     handleCreateCancel,

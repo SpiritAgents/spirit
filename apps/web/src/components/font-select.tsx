@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 
 import { getElectronShellBridge } from "@/adapters/electron";
 
-import { DropdownMenuItem } from "@spiritagent/ui/dropdown-menu";
 import {
-  FilteredOverlayMenu,
-  FilteredOverlayMenuTrigger,
-} from "@spiritagent/ui/filtered-overlay-menu";
+  VirtualSelect,
+  VirtualSelectItem,
+  VirtualSelectTrigger,
+} from "@spiritagent/ui/virtual-select";
 import {
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
@@ -22,8 +22,6 @@ import {
   type FontPreference,
 } from "@/lib/font";
 import { cn } from "@spiritagent/ui/cn";
-
-const fontSelectTriggerClassName = DESKTOP_SELECT_TRIGGER;
 
 type BrowserFontData = {
   family?: string;
@@ -40,7 +38,7 @@ type FontSelectProps = {
 };
 
 type FontOption = {
-  id: FontPreference;
+  value: FontPreference;
   label: string;
   fontFamily?: string;
 };
@@ -115,12 +113,12 @@ export function FontSelect({
   const allOptions = useMemo<FontOption[]>(
     () => [
       {
-        id: SYSTEM_FONT_ID,
+        value: SYSTEM_FONT_ID,
         label: t("settings.fontSystem"),
         fontFamily: getSystemFontStack(i18n.language),
       },
       ...fontOptions.map((font) => ({
-        id: font,
+        value: font,
         label: font,
         fontFamily: toFontPreferenceStack(font, i18n.language),
       })),
@@ -138,90 +136,75 @@ export function FontSelect({
 
   const currentLabel = value === SYSTEM_FONT_ID ? t("settings.fontSystem") : value;
 
-  const selectValue = (next: FontPreference) => {
-    onValueChange(next);
-    setFilter("");
-    setOpen(false);
-  };
-
   return (
-    <div className="w-full space-y-1.5 sm:w-auto">
-      <FilteredOverlayMenu
+    <div className="flex w-full flex-col gap-1.5 sm:w-auto">
+      <VirtualSelect
+        items={filteredOptions}
+        value={value}
+        onValueChange={onValueChange}
         open={open}
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
-          if (!nextOpen) {
-            setFilter("");
-          }
-        }}
+        onOpenChange={setOpen}
         align="end"
-        filterValue={filter}
-        onFilterChange={setFilter}
-        filterPlaceholder={t("settings.searchFont")}
+        query={filter}
+        onQueryChange={setFilter}
+        placeholder={t("settings.searchFont")}
         trigger={
-          <FilteredOverlayMenuTrigger asChild>
-            <button
-              id={id}
-              type="button"
-              role="combobox"
-              data-slot="select-trigger"
-              aria-expanded={open}
-              disabled={disabled || effectiveLoading}
-              className={cn(fontSelectTriggerClassName, triggerClassName)}
-            >
-              <span
-                className="min-w-0 truncate text-start"
-                style={
-                  value === SYSTEM_FONT_ID
-                    ? undefined
-                    : { fontFamily: toFontPreferenceStack(value, i18n.language) }
-                }
+          <VirtualSelectTrigger
+            disabled={disabled || effectiveLoading}
+            render={
+              <button
+                id={id}
+                type="button"
+                disabled={disabled || effectiveLoading}
+                className={cn(DESKTOP_SELECT_TRIGGER, triggerClassName)}
               >
-                {currentLabel}
-              </span>
-              {effectiveLoading ? (
-                <LoaderCircle
-                  className="size-4 shrink-0 animate-spin opacity-60"
-                  aria-hidden
-                  strokeWidth={1.75}
-                />
-              ) : (
-                <ChevronDown
-                  className="size-4 shrink-0 opacity-60"
-                  aria-hidden
-                  strokeWidth={1.75}
-                />
-              )}
-            </button>
-          </FilteredOverlayMenuTrigger>
-        }
-      >
-        {effectiveLoading ? (
-          <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-            {t("settings.loadingFonts")}
-          </p>
-        ) : filteredOptions.length === 0 ? (
-          <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-            {t("settings.noMatchingFonts")}
-          </p>
-        ) : (
-          filteredOptions.map((option) => {
-            const selected = option.id === value;
-            return (
-              <DropdownMenuItem
-                key={option.id}
-                className={cn(selected && DESKTOP_OVERLAY_LIST_ITEM_SELECTED)}
-                style={option.fontFamily ? { fontFamily: option.fontFamily } : undefined}
-                onSelect={() => selectValue(option.id)}
-              >
-                <span className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "min-w-0 truncate")}>
-                  {option.label}
+                <span
+                  className="min-w-0 truncate text-start"
+                  style={
+                    value === SYSTEM_FONT_ID
+                      ? undefined
+                      : { fontFamily: toFontPreferenceStack(value, i18n.language) }
+                  }
+                >
+                  {currentLabel}
                 </span>
-              </DropdownMenuItem>
-            );
-          })
+                {effectiveLoading ? (
+                  <LoaderCircle
+                    className="size-4 shrink-0 animate-spin opacity-60"
+                    aria-hidden
+                    strokeWidth={1.75}
+                  />
+                ) : (
+                  <ChevronDown
+                    className="size-4 shrink-0 opacity-60"
+                    aria-hidden
+                    strokeWidth={1.75}
+                  />
+                )}
+              </button>
+            }
+          />
+        }
+
+        empty={
+          <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+            {effectiveLoading ? t("settings.loadingFonts") : t("settings.noMatchingFonts")}
+          </p>
+        }
+        renderItem={(option, index) => (
+          <VirtualSelectItem
+            index={index}
+            value={option.value}
+            label={option.label}
+            className={cn(option.value === value && DESKTOP_OVERLAY_LIST_ITEM_SELECTED)}
+            style={option.fontFamily ? { fontFamily: option.fontFamily } : undefined}
+          >
+            <span className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "min-w-0 truncate")}>
+              {option.label}
+            </span>
+          </VirtualSelectItem>
         )}
-      </FilteredOverlayMenu>
+      />
       {loadFailed ? (
         <p className="text-xs text-muted-foreground">{t("settings.fontEnumerationFailed")}</p>
       ) : null}

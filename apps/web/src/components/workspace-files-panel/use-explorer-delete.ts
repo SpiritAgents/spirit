@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
 import type { HostApi } from "@/host-api";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 
 import { describeError, parentWorkspaceRelativePath } from "./helpers";
 
@@ -32,14 +32,14 @@ export function useExplorerDelete({
 
   const dismissDeleteDialog = useCallback(() => {
     setDeleteDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setDeleteTarget(null);
     });
   }, []);
 
   const dismissForceDeleteDialog = useCallback(() => {
     setForceDeleteDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       setForceDeleteTarget(null);
       setForceDeleteReason("");
     });
@@ -86,7 +86,7 @@ export function useExplorerDelete({
       dismissDeleteDialog();
     } catch (error) {
       setDeleteDialogOpen(false);
-      runAfterRadixOverlayClose(() => {
+      runAfterOverlayClose(() => {
         setDeleteTarget(null);
       });
       setForceDeleteTarget(target);

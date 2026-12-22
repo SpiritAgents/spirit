@@ -330,7 +330,7 @@ export function OnboardingWizard({
       aria-labelledby={headingId}
       aria-hidden={exiting}
       className={cn(
-        // z-40: below Radix overlays (Dialog/Select etc. at z-50) so dialogs inside the wizard can
+        // z-40: below overlays (Dialog/Select etc. at z-50) so dialogs inside the wizard can
         // stay on top; still above the main UI so it covers the already-revealed app-body during
         // the fade-out.
         "fixed inset-0 z-40 flex flex-col overscroll-x-none",

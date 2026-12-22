@@ -16,7 +16,7 @@ const STREAMING_LARGE_HIGHLIGHT_IDLE_MS = 400;
 const EMPTY_DIFF_LINES: DiffDisplayLine[] = [];
 
 function scrollAreaViewport(root: ComponentRef<typeof ScrollArea> | null): HTMLElement | null {
-  return root?.querySelector("[data-radix-scroll-area-viewport]") ?? null;
+  return root?.querySelector("[data-slot=scroll-area-viewport]") ?? null;
 }
 
 export type DiffCodeScrollViewProps = {
@@ -143,7 +143,7 @@ export const DiffCodeScrollView = memo(function DiffCodeScrollView({
       type="always"
       scrollbars="both"
       overscroll="contain-x"
-      className="[--diff-background-color:transparent] [&>[data-radix-scroll-area-viewport]]:max-h-[min(420px,50vh)]"
+      className="[--diff-background-color:transparent] [&>[data-slot=scroll-area-viewport]]:max-h-[min(420px,50vh)]"
       {...(relativePath !== undefined ? { "data-tool-diff-path": relativePath } : {})}
     >
       <UnifiedDiffCodeView

@@ -134,26 +134,14 @@ export function ExtensionMessageBoxHost({
   return (
     <Dialog
       open={open}
+      dismissible={!isSubmitting}
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !isSubmitting) {
           replyWithIndex(cancelId);
         }
       }}
     >
-      <DialogContent
-        className="sm:max-w-md"
-        showCloseButton={!isSubmitting}
-        onEscapeKeyDown={(event) => {
-          if (isSubmitting) {
-            event.preventDefault();
-          }
-        }}
-        onPointerDownOutside={(event) => {
-          if (isSubmitting) {
-            event.preventDefault();
-          }
-        }}
-      >
+      <DialogContent className="sm:max-w-md" showCloseButton={!isSubmitting}>
         {box ? (
           <>
             <DialogHeader>

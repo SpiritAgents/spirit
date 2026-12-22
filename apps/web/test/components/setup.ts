@@ -3,6 +3,13 @@ import { afterEach } from "vitest";
 
 import "@/lib/i18n";
 
+if (!HTMLElement.prototype.showPopover) {
+  // jsdom hides popovers in its UA stylesheet but cannot open them.
+  const style = document.createElement("style");
+  style.textContent = "[popover][data-open]:not([hidden]) { display: block !important; }";
+  document.head.append(style);
+}
+
 // jsdom has no layout engine. Tests that drive layout changes supply their own observers.
 class LayoutObserver {
   observe() {}

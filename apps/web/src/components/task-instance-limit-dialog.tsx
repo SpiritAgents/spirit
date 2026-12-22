@@ -52,16 +52,7 @@ export function TaskInstanceLimitDialog() {
         }
       }}
     >
-      <DialogContent
-        className="outline-none"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          const content = event.currentTarget;
-          if (content instanceof HTMLElement) {
-            content.focus({ preventScroll: true });
-          }
-        }}
-      >
+      <DialogContent className="outline-none" initialFocus="content">
         <TaskInstanceLimitDialogBody
           label={prompt?.task.label ?? ""}
           instances={prompt?.activeInstances ?? []}

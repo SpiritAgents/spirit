@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.hasAttribute("data-radix-scroll-area-viewport") ? 2000 : 80;
+    return this.getAttribute("data-slot") === "scroll-area-viewport" ? 2000 : 80;
   });
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,
@@ -279,9 +279,9 @@ test("virtual row ref stays stable across streaming deltas and scrollMargin obse
     );
 
     // scrollMargin ResizeObserver must observe the scroll viewport, never the growing list container.
-    expect(observedTargets.some((el) => el.hasAttribute("data-radix-scroll-area-viewport"))).toBe(
-      true,
-    );
+    expect(
+      observedTargets.some((el) => el.getAttribute("data-slot") === "scroll-area-viewport"),
+    ).toBe(true);
     expect(
       observedTargets.some((el) => el.getAttribute("data-spirit-surface") === "conversation-list"),
     ).toBe(false);

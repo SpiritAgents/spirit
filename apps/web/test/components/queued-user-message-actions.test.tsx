@@ -33,7 +33,7 @@ test("renders a keyboard-focusable menu trigger and opens actions via keyboard",
   trigger.focus();
   expect(document.activeElement).toBe(trigger);
 
-  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const menu = await findByRole("menu", { name: "Queued Message Actions" });
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(getByRole("menuitem", { name: "Move Up" })).toBeTruthy();

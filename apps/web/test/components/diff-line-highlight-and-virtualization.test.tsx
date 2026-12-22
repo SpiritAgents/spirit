@@ -146,7 +146,7 @@ test("UnifiedDiffCodeView renders small diffs (<=100 lines) directly and virtual
   const largeRender = render(
     <div
       data-testid="scroll-viewport"
-      data-radix-scroll-area-viewport=""
+      data-slot="scroll-area-viewport"
       style={{ overflowY: "auto", height: "360px" }}
     >
       <UnifiedDiffCodeView lines={largeLines} highlightedLines={largeTokens} gutter="unified" />

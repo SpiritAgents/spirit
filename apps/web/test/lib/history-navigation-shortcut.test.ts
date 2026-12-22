@@ -161,7 +161,7 @@ describe("resolveModBracketHistoryShortcutAction", () => {
 
     const dialog = document.createElement("div");
     dialog.setAttribute("data-slot", "dialog-content");
-    dialog.setAttribute("data-state", "closed");
+    dialog.setAttribute("data-closed", "");
     document.body.appendChild(dialog);
     expect(
       resolveModBracketHistoryShortcutAction({
@@ -174,7 +174,7 @@ describe("resolveModBracketHistoryShortcutAction", () => {
       }),
     ).toBe("back");
 
-    dialog.setAttribute("data-state", "open");
+    dialog.setAttribute("data-open", "");
     expect(
       resolveModBracketHistoryShortcutAction({
         defaultPrevented: false,
@@ -189,7 +189,7 @@ describe("resolveModBracketHistoryShortcutAction", () => {
 
     const alertDialog = document.createElement("div");
     alertDialog.setAttribute("data-slot", "alert-dialog-content");
-    alertDialog.setAttribute("data-state", "closed");
+    alertDialog.setAttribute("data-closed", "");
     document.body.appendChild(alertDialog);
     expect(
       resolveModBracketHistoryShortcutAction({
@@ -202,7 +202,7 @@ describe("resolveModBracketHistoryShortcutAction", () => {
       }),
     ).toBe("forward");
 
-    alertDialog.setAttribute("data-state", "open");
+    alertDialog.setAttribute("data-open", "");
     expect(
       resolveModBracketHistoryShortcutAction({
         defaultPrevented: false,

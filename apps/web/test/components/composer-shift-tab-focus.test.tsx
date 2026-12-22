@@ -180,7 +180,8 @@ test("Add Context opens Actions with separate command and skill groups and retur
   await flush();
   const editor = screen.getByRole("textbox");
   const trigger = screen.getByRole("button", { name: i18n.t("composer.addContext") });
-  fireEvent.keyDown(trigger, { key: "Enter" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const name = i18n.t("composer.actions");
   fireEvent.click(await screen.findByRole("menuitem", { name }));
   const list = await screen.findByRole("listbox", { name });

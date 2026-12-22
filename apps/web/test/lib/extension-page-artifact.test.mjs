@@ -7,7 +7,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { test } from "vitest";
 
-test("native React/Radix/Spirit UI pages build as independent local assets", async () => {
+test("native React/UI SDK/Spirit UI pages build as independent local assets", async () => {
   const outDir = await mkdtemp(path.join(tmpdir(), "spirit-page-artifact-"));
   try {
     await build({
@@ -31,7 +31,7 @@ test("native React/Radix/Spirit UI pages build as independent local assets", asy
       ),
       "utf8",
     );
-    assert.doesNotMatch(js, /from\s*["'](?:react|react-dom|radix-ui|@spiritagent\/)/);
+    assert.doesNotMatch(js, /from\s*["'](?:react|react-dom|@ui-sdk\/|@spiritagent\/)/);
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }

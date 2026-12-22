@@ -126,7 +126,7 @@ export function ExplorerDirBody({
       return;
     }
     const viewport =
-      node.closest<HTMLElement>("[data-radix-scroll-area-viewport]") ?? node.parentElement;
+      node.closest<HTMLElement>("[data-slot=scroll-area-viewport]") ?? node.parentElement;
     if (viewport !== scrollElement) {
       setScrollElement(viewport);
     }

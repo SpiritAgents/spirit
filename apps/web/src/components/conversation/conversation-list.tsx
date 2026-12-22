@@ -594,7 +594,7 @@ export function ConversationList({
   // before paint instead of showing an empty message area while waiting for another frame.
   useLayoutEffect(() => {
     setScrollElement(
-      sizingRef.current?.closest<HTMLElement>("[data-radix-scroll-area-viewport]") ?? null,
+      sizingRef.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]") ?? null,
     );
   }, []);
 

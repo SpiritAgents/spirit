@@ -96,7 +96,7 @@ test("model rows follow visible titles and select the original model reference",
   );
   await flushUi();
 
-  const rows = screen.getAllByRole("menuitem");
+  const rows = screen.getAllByRole("option");
   expect(rows.map((row) => row.textContent)).toEqual(["Alpha", "Series 3.8", "Series 4"]);
   fireEvent.click(rows[0]!);
   expect(onModelSelect).toHaveBeenCalledWith(ref);
@@ -112,20 +112,19 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   fireEvent.keyDown(filterInput, { key: "ArrowDown" });
   await flushUi();
 
-  const alphaItem = screen.getByRole("menuitem", { name: "Model Alpha" });
-  const betaItem = screen.getByRole("menuitem", { name: "Model Beta" });
-  const gammaItem = screen.getByRole("menuitem", { name: "Model Gamma" });
-  expect(document.activeElement).toBe(alphaItem);
+  const betaItem = screen.getByRole("option", { name: "Model Beta" });
+  const gammaItem = screen.getByRole("option", { name: "Model Gamma" });
+  expect(document.activeElement).toBe(filterInput);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  fireEvent.keyDown(alphaItem, { key: "ArrowDown" });
+  fireEvent.keyDown(filterInput, { key: "ArrowDown" });
   await flushUi();
-  expect(document.activeElement).toBe(betaItem);
+  expect(filterInput.getAttribute("aria-activedescendant")).toBe(betaItem.id);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Beta");
 
   document.elementFromPoint = () => gammaItem;
   fireEvent.pointerMove(gammaItem, { pointerType: "mouse", clientX: 40, clientY: 90 });
-  fireEvent.pointerEnter(gammaItem.parentElement!, {
+  fireEvent.pointerEnter(gammaItem, {
     pointerType: "mouse",
     clientX: 40,
     clientY: 90,
@@ -133,13 +132,13 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   await flushUi();
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Gamma");
 
-  fireEvent.keyDown(alphaItem, { key: "ArrowUp" });
+  fireEvent.input(filterInput, { target: { value: "other" } });
   await flushUi(300);
   expect(document.activeElement).toBe(filterInput);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
-test("Tab enters model detail controls from either a menu item or the filter input and cycles back", async () => {
+test("Tab enters the highlighted model’s controls and cycles back to the search field", async () => {
   renderModelPickerMenu();
   await flushUi();
 
@@ -148,11 +147,10 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   fireEvent.keyDown(filterInput, { key: "ArrowDown" });
   await flushUi();
 
-  const alphaItem = screen.getByRole("menuitem", { name: "Model Alpha" });
-  expect(document.activeElement).toBe(alphaItem);
+  expect(document.activeElement).toBe(filterInput);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  fireEvent.keyDown(alphaItem, { key: "Tab" });
+  fireEvent.keyDown(filterInput, { key: "Tab" });
   await flushUi();
 
   const detail = screen.getByRole("tooltip");
@@ -168,15 +166,15 @@ test("Tab enters model detail controls from either a menu item or the filter inp
 
   fireEvent.keyDown(fastSwitch!, { key: "Tab" });
   await flushUi();
-  expect(document.activeElement).toBe(alphaItem);
+  expect(document.activeElement).toBe(filterInput);
   expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Alpha");
 
-  fireEvent.keyDown(alphaItem, { key: "Tab" });
+  fireEvent.keyDown(filterInput, { key: "Tab" });
   await flushUi();
   expect(document.activeElement).toBe(effortTrigger);
   fireEvent.keyDown(effortTrigger!, { key: "Tab", shiftKey: true });
   await flushUi();
-  expect(document.activeElement).toBe(alphaItem);
+  expect(document.activeElement).toBe(filterInput);
 
   act(() => filterInput.focus());
   await flushUi(20);
@@ -200,10 +198,10 @@ test("an unavailable active model remains identifiable while only available alte
   );
   await flushUi();
 
-  const trigger = screen.getByRole("button", { name: "Select Model", hidden: true });
+  const trigger = screen.getByRole("combobox", { name: "Select Model", hidden: true });
   expect(trigger.title).toBeTruthy();
   expect(trigger.textContent).toContain("retired-model");
 
-  expect(screen.queryByRole("menuitem", { name: "retired-model" })).toBeNull();
-  screen.getByRole("menuitem", { name: "Model Alpha" });
+  expect(screen.queryByRole("option", { name: "retired-model" })).toBeNull();
+  screen.getByRole("option", { name: "Model Alpha" });
 });

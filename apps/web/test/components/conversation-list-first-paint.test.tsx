@@ -94,7 +94,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.hasAttribute("data-radix-scroll-area-viewport") ? 600 : 80;
+    return this.getAttribute("data-slot") === "scroll-area-viewport" ? 600 : 80;
   });
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,

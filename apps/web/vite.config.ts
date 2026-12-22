@@ -136,8 +136,8 @@ export const webCodeSplittingGroups = [
     priority: 30,
   },
   {
-    name: "vendor-radix",
-    test: /[\\/]node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|cmdk)[\\/]/,
+    name: "vendor-ui-sdk",
+    test: /[\\/]node_modules[\\/]@ui-sdk[\\/]/,
     priority: 26,
   },
   {

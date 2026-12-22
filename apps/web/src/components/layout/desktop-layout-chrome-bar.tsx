@@ -17,7 +17,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@spiritagent/ui/dropdown-menu";
-import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 
 import { AppHistoryNavigationButtons } from "@/components/layout/app-history-navigation-buttons";
 import {
@@ -151,7 +151,6 @@ export function DesktopLayoutChromeBar({
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameCommitInFlightRef = useRef(false);
-  const pendingRenameFocusRef = useRef(false);
   const trimmedDeleteSessionId = deleteSessionId?.trim() ?? "";
   const trimmedDeleteSessionDisplayName = deleteSessionDisplayName?.trim() ?? "";
   const trimmedRenameSessionId = renameSessionId?.trim() ?? "";
@@ -226,7 +225,7 @@ export function DesktopLayoutChromeBar({
 
   const dismissDeleteSessionDialog = useCallback((afterClose?: () => void) => {
     setDeleteSessionDialogOpen(false);
-    runAfterRadixOverlayClose(() => {
+    runAfterOverlayClose(() => {
       afterClose?.();
     });
   }, []);
@@ -287,17 +286,7 @@ export function DesktopLayoutChromeBar({
           <Ellipsis className="size-3.5 text-muted-foreground" aria-hidden strokeWidth={1.75} />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="min-w-40 p-0"
-        onCloseAutoFocus={(event) => {
-          if (!pendingRenameFocusRef.current) {
-            return;
-          }
-          event.preventDefault();
-          pendingRenameFocusRef.current = false;
-        }}
-      >
+      <DropdownMenuContent align="end" className="min-w-40 p-0">
         <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
           {showSideChat ? (
             <DropdownMenuItem className="gap-2" onSelect={() => onSideChat?.()}>
@@ -345,10 +334,7 @@ export function DesktopLayoutChromeBar({
                 className="gap-2"
                 disabled={renameSessionBusy || conversationBusy}
                 title={conversationBusy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
-                onSelect={() => {
-                  pendingRenameFocusRef.current = true;
-                  handleRenameStart();
-                }}
+                onSelect={handleRenameStart}
               >
                 <Pencil className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
                 <span>{t("threadSidebar.renameThread")}</span>

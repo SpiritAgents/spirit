@@ -88,10 +88,47 @@ test("WorkspaceSelectorMenu hides Add Workspace when onAddWorkspace is undefined
     </TooltipProvider>,
   );
 
-  const trigger = screen.getByRole("button", { name: "Select Workspace" });
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
-  fireEvent.click(trigger);
+  const trigger = screen.getByRole("combobox", { name: "Select Workspace" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
 
-  await screen.findByRole("menuitem", { name: "No Workspace" });
-  expect(screen.queryByRole("menuitem", { name: "Add Workspace" })).toBeNull();
+  const input = await screen.findByRole("combobox", { name: i18n.t("app.searchWorkspace") });
+  expect(screen.queryByRole("option", { name: "Add Workspace" })).toBeNull();
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  const none = screen.getByRole("option", { name: "No Workspace" });
+  expect(input.getAttribute("aria-activedescendant")).toBe(none.id);
+});
+
+test("WorkspaceSelectorMenu keeps footer actions reachable when no workspace matches", async () => {
+  const onSelectWorkspace = vi.fn();
+  const onAddWorkspace = vi.fn();
+  const onSelectNoWorkspace = vi.fn();
+  render(
+    <TooltipProvider>
+      <WorkspaceSelectorMenu
+        currentWorkspaceRoot="/repo"
+        workspaceBinding="project"
+        availableWorkspaces={[{ path: "/repo", label: "repo" }]}
+        onSelectWorkspace={onSelectWorkspace}
+        onSelectNoWorkspace={onSelectNoWorkspace}
+        onAddWorkspace={onAddWorkspace}
+      />
+    </TooltipProvider>,
+  );
+  const trigger = screen.getByRole("combobox", { name: "Select Workspace" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const input = await screen.findByRole("combobox", { name: i18n.t("app.searchWorkspace") });
+  const active = () => document.getElementById(input.getAttribute("aria-activedescendant")!);
+  fireEvent.input(input, { target: { value: "elsewhere" } });
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  const add = screen.getByRole("option", { name: "Add Workspace" });
+  const none = screen.getByRole("option", { name: "No Workspace" });
+  fireEvent.pointerMove(none, { pointerType: "mouse", clientY: 50 });
+  expect(active()).toBe(none);
+  fireEvent.pointerMove(add, { pointerType: "mouse", clientY: 20 });
+  expect(active()).toBe(add);
+  fireEvent.click(add);
+  expect(onAddWorkspace).toHaveBeenCalledOnce();
+  expect(onSelectWorkspace).not.toHaveBeenCalled();
+  expect(onSelectNoWorkspace).not.toHaveBeenCalled();
+  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
 });

@@ -264,10 +264,9 @@ export function WorkspaceFilesPanel({
             workspaceRoot={workspaceRoot}
             isElectron={isElectron}
             onReveal={contextMenu.handleReveal}
-            onRename={inlineEditing.handleRenameStartFromMenu}
+            onRename={inlineEditing.handleRenameStart}
             onDelete={deleteState.handleDeleteRequest}
             onAddToThread={onWorkspaceFileAddToThread ? contextMenu.handleAddToThread : undefined}
-            onCloseAutoFocus={inlineEditing.handleFileContextMenuCloseAutoFocus}
           />
         </ContextMenu>
       </div>

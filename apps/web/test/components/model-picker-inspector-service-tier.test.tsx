@@ -59,8 +59,9 @@ function renderInspector(
 function hover(target: HTMLElement, delayMs = 350) {
   document.elementFromPoint = () => target;
   act(() => {
+    // A stationary pointer over a keyboard-scrolled row should not steal the highlight.
+    fireEvent.pointerEnter(target, { clientX: 19, clientY: 20, pointerType: "mouse" });
     fireEvent.pointerMove(target, { clientX: 20, clientY: 20, pointerType: "mouse" });
-    fireEvent.pointerEnter(target, { clientX: 20, clientY: 20, pointerType: "mouse" });
     vi.advanceTimersByTime(32);
     vi.advanceTimersByTime(delayMs);
     vi.advanceTimersByTime(32);
@@ -82,18 +83,17 @@ function openMenuInspector(entry: ModelPickerModelProfile) {
       </TooltipProvider>
     </UiTestProviders>,
   );
-  hover(screen.getByRole("menuitem", { name: "Model Alpha" }), 50);
+  hover(screen.getByRole("option", { name: "Model Alpha" }), 50);
 }
 
 function openOptions() {
-  fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Service Tier" }), { key: "ArrowDown" });
 }
 
 function selectOption(name: string) {
   openOptions();
   const option = screen.getByRole("option", { name });
-  act(() => option.focus());
-  fireEvent.keyDown(option, { key: "Enter" });
+  fireEvent.click(option);
 }
 
 test("a single non-default tier toggles between its declared id and the default", () => {
@@ -169,7 +169,7 @@ test("a stored tier on a tierless model remains resettable after an unsuccessful
 
 test("a nested switch tooltip keeps the model inspector open", () => {
   openMenuInspector(model([fast], fast.id));
-  const picker = screen.getByRole("button", { name: "Select Model", hidden: true });
+  const picker = screen.getByRole("combobox", { name: "Select Model", hidden: true });
   expect(picker.textContent).toContain(fast.displayName);
   const toggle = screen.getByRole("switch", { name: fast.displayName, checked: true });
   hover(toggle);
@@ -180,7 +180,7 @@ test("a nested switch tooltip keeps the model inspector open", () => {
 test("hovering between tiers changes the description without dismissing the inspector", () => {
   const second = { ...ultrafast, description: "4x speed, Pro tier" };
   openMenuInspector(model([fast, second]));
-  const trigger = screen.getByRole("combobox");
+  const trigger = screen.getByRole("combobox", { name: "Service Tier" });
   openOptions();
   for (const tier of [fast, second]) {
     hover(screen.getByRole("option", { name: tier.displayName }));
@@ -208,6 +208,24 @@ test("keyboard navigation to an undescribed tier dismisses the previous tooltip"
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
+test("Escape returns focus to the tier control without closing the model inspector", async () => {
+  openMenuInspector(model([fast, ultrafast]));
+  const trigger = screen.getByRole("combobox", { name: "Service Tier" });
+  act(() => trigger.focus());
+  openOptions();
+  const option = screen.getByRole("option", { name: "Fast" });
+  act(() => {
+    option.focus();
+    vi.advanceTimersByTime(350);
+  });
+  screen.getByRole("tooltip", { name: fast.description });
+  fireEvent.keyDown(option, { key: "Escape" });
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(screen.queryByRole("option", { name: "Fast" })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Service Tier" })).toBe(trigger);
+  expect(document.activeElement).toBe(trigger);
+});
+
 test("moving keyboard focus out of a nested switch closes only its tooltip", () => {
   const entry = model([fast]);
   openMenuInspector({
@@ -219,7 +237,7 @@ test("moving keyboard focus out of a nested switch closes only its tooltip", () 
     },
   });
   const toggle = screen.getByRole("switch", { name: "Fast" });
-  const effort = screen.getByRole("combobox");
+  const effort = screen.getByRole("combobox", { name: "Effort" });
   act(() => {
     fireEvent.keyDown(document, { key: "Tab" });
     toggle.focus();

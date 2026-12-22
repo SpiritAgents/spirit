@@ -97,7 +97,7 @@ export function useConversationSessionScrollTail({
       };
     }
 
-    // The Radix viewport may mount one frame later than the contentKey change; do not mark the key as handled, poll until available.
+    // The viewport may mount one frame later than the contentKey change; do not mark the key as handled, poll until available.
     setSettling(true);
     const waitForViewport = () => {
       if (canceled) {

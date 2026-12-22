@@ -216,7 +216,7 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
           side="bottom"
           align="start"
           collisionPadding={16}
-          className="nodrag nopan flex h-[min(36rem,var(--radix-popover-content-available-height))] w-[22rem] flex-col overflow-hidden p-0"
+          className="nodrag nopan flex h-[min(36rem,var(--available-height))] w-[22rem] flex-col overflow-hidden p-0"
         >
           <div className="border-b border-border/60 px-4 py-3">
             <p className="line-clamp-2 text-sm font-normal text-foreground">{dream.title}</p>
@@ -239,7 +239,7 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
                   </Badge>
                 ))}
                 {overflowTags.length > 0 ? (
-                  <HoverCard openDelay={150} closeDelay={100}>
+                  <HoverCard delay={150} closeDelay={100}>
                     <HoverCardTrigger asChild>
                       <Badge
                         variant="outline"
@@ -273,7 +273,7 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]]:h-full"
+            className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:h-full"
           >
             <div className="space-y-3 px-4 py-3 text-xs">
               <section className="space-y-1.5">

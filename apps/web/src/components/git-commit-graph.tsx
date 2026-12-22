@@ -673,7 +673,7 @@ export function GitCommitGraph({
       if (!sentinel || !hasMore || loadingMore || !onLoadMore || rows.length === 0) {
         return;
       }
-      const root = sentinel.closest("[data-radix-scroll-area-viewport]");
+      const root = sentinel.closest("[data-slot=scroll-area-viewport]");
       if (!root) {
         return;
       }

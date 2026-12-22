@@ -1,13 +1,10 @@
+import { useId, useRef } from "react";
 import { X } from "@spiritagent/icons/x";
 import { useTranslation } from "react-i18next";
 import { ChevronsUpDown } from "lucide-react";
 
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@spiritagent/ui/dropdown-menu";
+import { Select, SelectTrigger } from "@ui-sdk/react/select";
+import { SelectContent, SelectItem } from "@spiritagent/ui/select";
 import {
   DESKTOP_FORM_FIELD_TRIGGER_INNER,
   DESKTOP_FORM_FIELD_TRIGGER_SHELL,
@@ -20,103 +17,91 @@ import {
 } from "./model-defaults";
 
 export function ModelCapabilitiesCombobox({
+  id,
   value,
   disabled,
   onChange,
 }: {
+  id: string;
   value: ManualModelCapability[];
   disabled?: boolean;
   onChange: (value: ManualModelCapability[]) => void;
 }) {
   const { t } = useTranslation();
+  const summaryId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const selected = normalizeModelCapabilitySelection(value);
-  const selectedOptions = modelCapabilityOptions.filter((option) =>
-    selected.includes(option.value),
-  );
-  const selectedSet = new Set(selected);
-
-  const toggleCapability = (capability: ManualModelCapability, checked: boolean) => {
-    const next = checked
-      ? [...selected, capability]
-      : selected.filter((item) => item !== capability);
+  const options = modelCapabilityOptions.map((option) => ({
+    ...option,
+    label: t(option.labelKey, { defaultValue: option.label }),
+  }));
+  const selectedOptions = options.filter((option) => selected.includes(option.value));
+  const commit = (next: ManualModelCapability[]) =>
     onChange(normalizeModelCapabilitySelection(next));
-  };
 
   return (
-    <DropdownMenu>
-      <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
-        <DropdownMenuTrigger asChild disabled={disabled}>
-          <button
-            type="button"
-            disabled={disabled}
-            className={cn(
-              DESKTOP_FORM_FIELD_TRIGGER_INNER,
-              "flex min-w-0 items-center justify-between gap-2 py-1 pe-2 ps-1.5 text-sm transition-colors outline-none",
-              "disabled:cursor-default disabled:opacity-50",
-            )}
-          >
-            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-              {selectedOptions.length > 0 ? (
-                selectedOptions.map((option) => {
-                  const label = t(option.labelKey, { defaultValue: option.label });
-                  return (
-                    <span
-                      key={option.value}
-                      className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-xs text-foreground"
-                    >
-                      <span className="truncate">{label}</span>
-                      <span
-                        role="button"
-                        tabIndex={-1}
-                        aria-label={t("settings.removeCapability", { label })}
-                        className="rounded-sm text-muted-foreground hover:text-chrome-emphasis"
-                        onPointerDown={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                        }}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleCapability(option.value, false);
-                        }}
-                      >
-                        <X className="size-3" aria-hidden strokeWidth={1.75} />
-                      </span>
-                    </span>
-                  );
-                })
-              ) : (
-                <span className="px-1 text-muted-foreground">{t("settings.selectCapability")}</span>
-              )}
+    <Select<ManualModelCapability, true>
+      multiple
+      disabled={disabled}
+      value={selected}
+      onValueChange={commit}
+    >
+      <div className={cn(DESKTOP_FORM_FIELD_TRIGGER_SHELL, "relative", disabled && "opacity-50")}>
+        <SelectTrigger
+          ref={triggerRef}
+          id={id}
+          aria-describedby={summaryId}
+          className={cn(
+            DESKTOP_FORM_FIELD_TRIGGER_INNER,
+            "absolute inset-0 flex h-full items-center justify-end pe-2 outline-none disabled:cursor-default",
+          )}
+        >
+          <span className="sr-only" id={summaryId}>
+            {selectedOptions.map((option) => option.label).join(", ")}
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
+        </SelectTrigger>
+        {/* Keep chip buttons outside the combobox. The rest of the field opens the list. */}
+        <div className="pointer-events-none relative flex min-h-8 min-w-0 flex-wrap items-center gap-1 py-1 pe-8 ps-1.5 text-sm">
+          {selectedOptions.map((option) => (
+            <span
+              key={option.value}
+              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-xs text-foreground"
+            >
+              <span className="truncate">{option.label}</span>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={t("settings.removeCapability", { label: option.label })}
+                className="pointer-events-auto rounded-sm text-muted-foreground hover:text-chrome-emphasis"
+                onClick={() => {
+                  triggerRef.current?.focus({ preventScroll: true });
+                  commit(selected.filter((item) => item !== option.value));
+                }}
+              >
+                <X className="size-3" aria-hidden strokeWidth={1.75} />
+              </button>
             </span>
-            <ChevronsUpDown className="size-4 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
-          </button>
-        </DropdownMenuTrigger>
+          ))}
+        </div>
       </div>
-      <DropdownMenuContent
-        align="start"
-        sideOffset={6}
-        className="w-[var(--radix-dropdown-menu-trigger-width)]"
-      >
-        {modelCapabilityOptions.map((option) => (
-          <DropdownMenuCheckboxItem
+      <SelectContent align="start" sideOffset={6} className="w-[var(--anchor-width)]">
+        {options.map((option) => (
+          <SelectItem
             key={option.value}
-            checked={selectedSet.has(option.value)}
-            onCheckedChange={(checked) => toggleCapability(option.value, checked)}
-            onSelect={(event) => event.preventDefault()}
-            className="items-start gap-2 py-[9px]"
+            label={option.label}
+            value={option.value}
+            className="items-start gap-2 py-[9px] [&>span:not(.absolute)]:block [&>span:not(.absolute)]:min-w-0"
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-sm">
-                {t(option.labelKey, { defaultValue: option.label })}
-              </span>
+              <span className="block text-sm">{option.label}</span>
               <span className="block truncate text-xs text-muted-foreground">
                 {t(option.summaryKey)}
               </span>
             </span>
-          </DropdownMenuCheckboxItem>
+          </SelectItem>
         ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </SelectContent>
+    </Select>
   );
 }
