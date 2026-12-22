@@ -36,6 +36,7 @@ const MODELS: readonly ModelPickerModelProfile[] = [
 function renderModelPickerMenu() {
   const onModelSelect = vi.fn();
   const onOpenChange = vi.fn();
+  const onModelServiceTierSelect = vi.fn();
   render(
     <UiTestProviders>
       <TooltipProvider>
@@ -46,12 +47,12 @@ function renderModelPickerMenu() {
           onOpenChange={onOpenChange}
           onModelSelect={onModelSelect}
           onModelEffortSelect={vi.fn()}
-          onModelServiceTierSelect={vi.fn()}
+          onModelServiceTierSelect={onModelServiceTierSelect}
         />
       </TooltipProvider>
     </UiTestProviders>,
   );
-  return { onModelSelect, onOpenChange };
+  return { onModelSelect, onOpenChange, onModelServiceTierSelect };
 }
 
 beforeEach(() => {
@@ -172,6 +173,28 @@ test.each(["Enter", " "])(
     expect(screen.getByRole("tooltip").contains(effort)).toBe(true);
   },
 );
+
+test("Enter toggles the focused service tier once per press and keeps the model picker open", async () => {
+  const { effort, onModelServiceTierSelect, onModelSelect, onOpenChange } =
+    await focusInspectedModelControls();
+  fireEvent.keyDown(effort, { key: "Tab" });
+  const toggle = screen.getByRole("switch", { name: "Fast" });
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.keyDown(toggle, { key: "Enter" });
+  fireEvent.keyDown(toggle, { key: "Enter", repeat: true });
+  await flushUi();
+  expect(onModelServiceTierSelect).toHaveBeenCalledExactlyOnceWith(MODELS[1]!.ref, "fast");
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.keyUp(toggle, { key: "Enter" });
+  fireEvent.keyDown(toggle, { key: "Enter" });
+  await flushUi();
+  expect(onModelServiceTierSelect).toHaveBeenCalledTimes(2);
+  expect(onModelServiceTierSelect).toHaveBeenLastCalledWith(MODELS[1]!.ref, undefined);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+  expect(onModelSelect).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+});
 
 test("Tab enters the highlighted model’s controls and cycles back to the search field", async () => {
   renderModelPickerMenu();

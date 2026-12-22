@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 
 import { ModelCatalogDetailPanel } from "./model-catalog-detail-panel.js";
 import { modelCatalogHasDetailBody } from "./model-catalog-detail.js";
@@ -108,6 +108,14 @@ type ModelPickerInspectorPanelProps = {
     tier: ModelServiceTier | undefined,
   ) => void | Promise<boolean>;
 };
+
+function handleSwitchKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  // The SDK reserves Enter for form submission. Inspector switches commit
+  // immediately, so use the same activation path as a pointer press.
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.click();
+}
 
 export function ModelPickerInspectorPanel({
   model,
@@ -347,6 +355,7 @@ export function ModelPickerInspectorPanel({
         </Label>
         <Switch
           id={`model-tier-switch-${modelKey}`}
+          onKeyDown={handleSwitchKeyDown}
           checked={displayedServiceTier === switchTier.id}
           disabled={!serviceTierAvailable(switchTier.id)}
           onCheckedChange={(checked) => {
@@ -375,6 +384,7 @@ export function ModelPickerInspectorPanel({
           </Label>
           <Switch
             id={`model-thinking-${modelKey}`}
+            onKeyDown={handleSwitchKeyDown}
             checked={thinkingEnabled}
             disabled={thinkingForcedOn}
             onCheckedChange={(checked) => {
