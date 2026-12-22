@@ -34,20 +34,24 @@ const MODELS: readonly ModelPickerModelProfile[] = [
 ];
 
 function renderModelPickerMenu() {
-  return render(
+  const onModelSelect = vi.fn();
+  const onOpenChange = vi.fn();
+  render(
     <UiTestProviders>
       <TooltipProvider>
         <ModelPickerMenu
           open
           models={MODELS}
           activeModelRef={MODELS[0]!.ref}
-          onModelSelect={vi.fn()}
+          onOpenChange={onOpenChange}
+          onModelSelect={onModelSelect}
           onModelEffortSelect={vi.fn()}
           onModelServiceTierSelect={vi.fn()}
         />
       </TooltipProvider>
     </UiTestProviders>,
   );
+  return { onModelSelect, onOpenChange };
 }
 
 beforeEach(() => {
@@ -137,6 +141,37 @@ test("keyboard navigation opens and switches model details, and mouse hover stil
   expect(document.activeElement).toBe(filterInput);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
+
+async function focusInspectedModelControls() {
+  const callbacks = renderModelPickerMenu();
+  await flushUi();
+  const input = screen.getByPlaceholderText("Search models");
+  act(() => input.focus());
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await flushUi();
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await flushUi();
+  expect(screen.getByRole("tooltip").textContent).toContain("Description for Model Beta");
+  fireEvent.keyDown(input, { key: "Tab" });
+  await flushUi();
+  const effort = screen.getByRole("combobox", { name: "Effort" });
+  expect(document.activeElement).toBe(effort);
+  return { ...callbacks, effort };
+}
+
+test.each(["Enter", " "])(
+  "the effort trigger owns %j without selecting the inspected model",
+  async (key) => {
+    const { effort, onModelSelect, onOpenChange } = await focusInspectedModelControls();
+    // jsdom does not synthesize the native button click for an uncanceled key.
+    if (fireEvent.keyDown(effort, { key })) fireEvent.click(effort);
+    await flushUi();
+    expect(onModelSelect).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(effort.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("tooltip").contains(effort)).toBe(true);
+  },
+);
 
 test("Tab enters the highlighted model’s controls and cycles back to the search field", async () => {
   renderModelPickerMenu();

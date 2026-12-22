@@ -357,7 +357,14 @@ export function ModelPickerInspectorPanel({
     ) : null;
 
   const modelControls = hasControls ? (
-    <div className="space-y-2">
+    <div
+      className="space-y-2"
+      onKeyDown={(event) => {
+        // The detail portal lives inside the model listbox. Let the focused
+        // button activate without the outer Select choosing a model first.
+        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+      }}
+    >
       {showThinkingSwitch ? (
         <div className="flex items-center justify-between gap-2">
           <Label
