@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { logoSvg, markSvg, SPIRIT_MARK_PATH } from "@spiritagent/brand/src/mark.js";
+import { markSvg, SPIRIT_MARK_PATH } from "@spiritagent/brand/src/mark.js";
 import { imagesToIco } from "png-to-ico";
 import { readPNG } from "png-to-ico/lib/png.js";
 import sharp from "sharp";
@@ -21,10 +21,15 @@ const buildDir = path.join(desktopRoot, "build");
 const brandRoot = path.join(desktopRoot, "..", "..", "packages", "brand");
 const brandAssetsDir = path.join(brandRoot, "assets");
 const appleIcon = path.join(brandAssetsDir, "Spirit.icon");
+const appIcons = {
+  light: path.join(brandAssetsDir, "app-icon-light.png"),
+  dark: path.join(brandAssetsDir, "app-icon-dark.png"),
+};
 const dmgBackgroundSvg = path.join(brandAssetsDir, "dmg-background.svg");
 const STAMP_FILE = path.join(buildDir, ".brand-assets-stamp.json");
 
 const BRAND_INPUT_FILES = [
+  ...Object.values(appIcons),
   dmgBackgroundSvg,
   path.join(appleIcon, "icon.json"),
   path.join(appleIcon, "Assets", "Arrow.svg"),
@@ -37,6 +42,7 @@ export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = proc
   const outTrayDir = path.join(outBuildDir, "tray");
   const outputs = [
     path.join(outBuildDir, "icon.png"),
+    path.join(outBuildDir, "icon-light.png"),
     path.join(outBuildDir, "icon.ico"),
     path.join(outTrayDir, "iconTemplate.png"),
     path.join(outTrayDir, "iconTemplate@2x.png"),
@@ -89,42 +95,25 @@ const ICO_SIZES = [16, 32, 48, 256];
 /** DMG background bottom white band: content area 380pt + 28pt = window 408pt */
 const BG_BOTTOM_PAD = 28;
 
-/**
- * Create a per-run memoized rasterizer so shared icon sizes are rendered once
- * and reused directly across icon.png and icon.ico.
- */
-export function createAppIconRenderer() {
-  /** @type {Map<number, Promise<Buffer>>} */
-  const cache = new Map();
-  return (size) => {
-    let pending = cache.get(size);
-    if (!pending) {
-      pending = sharp(Buffer.from(logoSvg({ size, theme: "dark" })))
-        .png()
-        .toBuffer();
-      cache.set(size, pending);
-    }
-    return pending;
-  };
+export function renderAppIcon(theme, size) {
+  const icon = sharp(appIcons[theme]).resize(size);
+  // The 32-unit outline covers only half a pixel at the smallest ICO size.
+  if (size === 16) icon.sharpen();
+  return icon.png().toBuffer();
 }
 
-async function genPackagerIcons({ rootDir, outBuildDir, renderAppIconPng }) {
-  const iconPngPath = path.join(outBuildDir, "icon.png");
-  const iconIcoPath = path.join(outBuildDir, "icon.ico");
-
+async function genPackagerIcons(outBuildDir) {
+  // Launchers use the dark artwork. Running windows can select either appearance.
+  const [dark, light, images] = await Promise.all([
+    renderAppIcon("dark", 512),
+    renderAppIcon("light", 512),
+    Promise.all(ICO_SIZES.map(async (size) => readPNG(await renderAppIcon("dark", size)))),
+  ]);
+  const ico = await imagesToIco(images);
   await Promise.all([
-    (async () => {
-      await writeFile(iconPngPath, await renderAppIconPng(512));
-      console.log(`Wrote ${path.relative(rootDir, iconPngPath)} (512x512)`);
-    })(),
-    (async () => {
-      const images = await Promise.all(
-        ICO_SIZES.map(async (size) => readPNG(await renderAppIconPng(size))),
-      );
-      const ico = await imagesToIco(images);
-      await writeFile(iconIcoPath, ico);
-      console.log(`Wrote ${path.relative(rootDir, iconIcoPath)} (${ICO_SIZES.join("/")})`);
-    })(),
+    writeFile(path.join(outBuildDir, "icon.png"), dark),
+    writeFile(path.join(outBuildDir, "icon-light.png"), light),
+    writeFile(path.join(outBuildDir, "icon.ico"), ico),
   ]);
 }
 
@@ -260,9 +249,8 @@ export async function generateBrandAssets({
   }
 
   await mkdir(outBuildDir, { recursive: true });
-  const renderAppIconPng = createAppIconRenderer();
   await Promise.all([
-    genPackagerIcons({ rootDir, outBuildDir, renderAppIconPng }),
+    genPackagerIcons(outBuildDir),
     genMacIcon({ rootDir, outBuildDir, platform }),
     genTrayIcons({ rootDir, outTrayDir }),
     genDmgBackground({ rootDir, outBuildDir }),

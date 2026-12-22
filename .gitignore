@@ -9,8 +9,9 @@
 **/*.tsbuildinfo
 /apps/desktop/release/
 /apps/.desktop-pack-node-modules/
-# Generated at build time from packages/brand SVGs (apps/desktop/scripts/gen-brand-assets.mjs); not checked in
+# Generated from packages/brand artwork by apps/desktop/scripts/gen-brand-assets.mjs
 /apps/desktop/build/icon.png
+/apps/desktop/build/icon-light.png
 /apps/desktop/build/icon.ico
 /apps/desktop/build/Spirit.icns
 /apps/desktop/build/Assets.car

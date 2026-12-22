@@ -169,17 +169,15 @@ function readDisplayWorkAreas(): {
   }
 }
 
-/** Window/taskbar icon: `build/icon.png` (generated from the brand SVG at build time). */
-export function resolveWindowIconPath(electronDir: string): string | undefined {
-  const fromBuild = path.join(electronDir, "..", "..", "build", "icon.png");
-  if (existsSync(fromBuild)) {
-    return fromBuild;
-  }
-  const fromCwd = path.join(process.cwd(), "build", "icon.png");
-  if (existsSync(fromCwd)) {
-    return fromCwd;
-  }
-  return undefined;
+function windowIconPath(dark: boolean): string | undefined {
+  // macOS selects the appearance from the compiled asset catalog.
+  if (process.platform !== "win32" && process.platform !== "linux") return undefined;
+  const icon = path.resolve(
+    import.meta.dirname,
+    "../../build",
+    dark ? "icon.png" : "icon-light.png",
+  );
+  return existsSync(icon) ? icon : undefined;
 }
 
 /**
@@ -254,7 +252,17 @@ export function applyNativeWindowBackdrop(
   configFlags: DesktopConfigFlagsReader,
   translucencyOverride?: boolean,
 ): void {
-  windowDarkContent.set(window, darkContent);
+  if (windowDarkContent.get(window) !== darkContent) {
+    windowDarkContent.set(window, darkContent);
+    const icon = windowIconPath(darkContent);
+    if (icon) {
+      try {
+        window.setIcon(icon);
+      } catch (err) {
+        console.error("[spirit-desktop] setIcon failed", err);
+      }
+    }
+  }
   const translucencyEnabled =
     translucencyOverride ?? isNativeTranslucencyEnabled(configFlags.readTranslucency());
 
@@ -574,7 +582,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     );
   }
 
-  const windowIcon = resolveWindowIconPath(deps.electronDir);
+  const windowIcon = windowIconPath(initialDark);
   const storedTrafficLightPosition =
     process.platform === "darwin"
       ? readTrafficLightPositionFromFile(trafficLightPositionCachePath())
@@ -634,6 +642,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     },
   });
 
+  windowDarkContent.set(window, initialDark);
   registerWindowStatePersistence(window, {
     filePath: windowStatePath,
     initialBounds,

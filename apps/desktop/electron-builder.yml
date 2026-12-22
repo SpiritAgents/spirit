@@ -8,6 +8,7 @@ files:
   - package.json
   - dist-electron/**/*
   - build/icon.png
+  - build/icon-light.png
   - build/icon.ico
   - build/tray/**/*
   - "!**/target/**/*"
