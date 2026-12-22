@@ -95,3 +95,36 @@ describe("closed latched picker dialogs", () => {
     expect(searchSpy).toHaveBeenCalled();
   });
 });
+
+test("task results support keyboard selection, Escape returns to the root and keeps the palette open", async () => {
+  const onOpenChange = vi.fn();
+  const onRunTask = vi.fn();
+  const taskItems = Array.from({ length: 120 }, (_, index) => ({
+    key: `key-${index}`,
+    label: `Task ${index}`,
+  }));
+  render(
+    <AppearanceProvider>
+      <ActionPickerDialog
+        open
+        onOpenChange={onOpenChange}
+        onSelect={vi.fn()}
+        onSavePatch={vi.fn()}
+        taskItems={taskItems}
+        onRunTask={onRunTask}
+      />
+    </AppearanceProvider>,
+  );
+  const input = screen.getByRole("combobox");
+  fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
+  await screen.findByText("Task 0");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
+  expect(screen.queryByText("Task 119")).toBeNull();
+  fireEvent.change(input, { target: { value: "119" } });
+  await screen.findByText("Task 119");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-119");
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+});

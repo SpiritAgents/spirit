@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
+import { act } from "react";
 import { expect, it } from "vitest";
 
 import { Command, CommandDialog, CommandInput } from "./command.js";
 import { render } from "./test/render.js";
 
-it("links the command dialog to its title and description until it closes", () => {
+it("links the command dialog to its title and description until it closes", async () => {
   const show = (open: boolean) =>
     render(
       <CommandDialog open={open} title="Command Palette" description="Search commands">
@@ -24,7 +25,9 @@ it("links the command dialog to its title and description until it closes", () =
   expect(dialog.contains(description)).toBe(true);
   expect(description.textContent).toBe("Search commands");
 
-  show(false);
+  await act(async () => {
+    show(false);
+  });
   expect(title.isConnected).toBe(false);
   expect(description.isConnected).toBe(false);
 });

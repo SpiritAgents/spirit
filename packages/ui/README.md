@@ -16,11 +16,16 @@ also applies to independent extension pages.
 ## Lists and Pickers
 
 Use [SelectField](src/virtual-select.tsx) for a data-backed form field or
-VirtualSelect for a custom trigger, searchable options and grouped rows.
+`VirtualSelect` for a custom trigger, searchable options and grouped rows.
 Give each option a stable value and a text label. The SDK navigates the
 full data set while [useVirtualList](src/hooks/use-virtual-list.ts) keeps
 the visible rows and the active option mounted. Keep the item array stable
 until the results change.
+
+For a command palette with prefiltered results, pass the same items to
+`Command` and [useVirtualCommandList](src/hooks/use-virtual-list.ts). Connect
+the returned `controller` and `onValueChange` to `Command` so async results,
+keyboard navigation and the visible rows stay in sync.
 
 ## Native Interaction Policy
 

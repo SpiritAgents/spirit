@@ -17,7 +17,7 @@ import {
   normalizeAbsolutePathInput,
   toWorkspaceFileReferenceQueryInput,
 } from "@spiritagent/ui/rendering/file-picker-path";
-import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
+import { useCommandDialogCycle, useCommandList } from "@/hooks/use-command-list";
 import { DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND } from "@/lib/desktop-chrome";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { cn } from "@spiritagent/ui/cn";
@@ -57,7 +57,6 @@ const WorkspaceFilePickerContent = memo(
       path: string | null;
       exists: boolean | null;
     }>({ path: null, exists: null });
-    const commandListWheelHoverRef = useCommandListWheelHover();
 
     const validateRecentFiles = useEffectEvent(() => {
       onValidateRecentFiles?.();
@@ -125,59 +124,63 @@ const WorkspaceFilePickerContent = memo(
       };
     }, [absolutePathCandidate, open]);
 
-    const closeAndOpenWorkspaceFile = (relativePath: string) => {
-      onOpenChange(false);
-      onOpenWorkspaceFile(relativePath);
-    };
-
-    const closeAndOpenExternalFile = (absolutePath: string) => {
-      onOpenChange(false);
-      onOpenExternalFile(absolutePath);
-    };
-
-    // Pool entries may display as absolute paths (out-of-workspace files); route them
-    // to the external-open path, everything else stays a workspace-relative open.
-    const closeAndOpenSuggestion = (path: string) => {
-      if (looksLikeAbsolutePath(path)) {
-        closeAndOpenExternalFile(path);
-        return;
+    const showAbsolute = absolutePathExists !== false;
+    const commands = useMemo(() => {
+      const results = suggestions.map((path) => ({
+        value: path,
+        label: path,
+        path,
+        absolute: false,
+      }));
+      if (showAbsolute && absolutePathCandidate) {
+        results.unshift({
+          value: `absolute:${absolutePathCandidate}`,
+          label: t("workspace.filePickerOpenAbsolutePath", { path: absolutePathCandidate }),
+          path: absolutePathCandidate,
+          absolute: true,
+        });
       }
-      closeAndOpenWorkspaceFile(path);
-    };
-
-    const showEmpty =
-      suggestions.length === 0 && (!absolutePathCandidate || absolutePathExists === false);
-    const showAbsolutePathIcon = Boolean(absolutePathCandidate && absolutePathExists !== false);
+      return results;
+    }, [absolutePathCandidate, showAbsolute, suggestions, t]);
+    const { commandProps, listRef, renderRows } = useCommandList(commands);
 
     return (
-      <Command shouldFilter={false} aria-label={t("workspace.filePickerTitle")}>
-        <CommandInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={t("workspace.filePickerPlaceholder")}
-        />
-        <CommandList ref={commandListWheelHoverRef}>
-          {absolutePathCandidate && absolutePathExists !== false && showAbsolutePathIcon ? (
-            <CommandItem
-              key={`absolute:${absolutePathCandidate}`}
-              value={`absolute:${absolutePathCandidate}`}
-              onSelect={() => closeAndOpenExternalFile(absolutePathCandidate)}
-            >
-              <WorkspaceFileIcon
-                path={absolutePathCandidate}
-                className={DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND}
-              />
-              <span className={cn("min-w-0 truncate", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND)}>
-                {t("workspace.filePickerOpenAbsolutePath", { path: absolutePathCandidate })}
-              </span>
-            </CommandItem>
-          ) : null}
-          {suggestions.map((path) => (
-            <CommandItem key={path} value={path} onSelect={() => closeAndOpenSuggestion(path)}>
-              <WorkspaceFilePickerRow path={path} />
+      <Command
+        {...commandProps}
+        filter={false}
+        query={query}
+        onQueryChange={setQuery}
+        aria-label={t("workspace.filePickerTitle")}
+        onAction={(value) => {
+          const command = commands.find((entry) => entry.value === value);
+          if (!command) return;
+          onOpenChange(false);
+          // Recent files may refer to paths outside the workspace.
+          if (command.absolute || looksLikeAbsolutePath(command.path))
+            onOpenExternalFile(command.path);
+          else onOpenWorkspaceFile(command.path);
+        }}
+      >
+        <CommandInput placeholder={t("workspace.filePickerPlaceholder")} />
+        <CommandList ref={listRef}>
+          {renderRows(({ value, label, path, absolute }, index) => (
+            <CommandItem value={value} label={label} index={index}>
+              {absolute ? (
+                <>
+                  <WorkspaceFileIcon
+                    path={path}
+                    className={DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND}
+                  />
+                  <span className={cn("min-w-0 truncate", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND)}>
+                    {label}
+                  </span>
+                </>
+              ) : (
+                <WorkspaceFilePickerRow path={path} />
+              )}
             </CommandItem>
           ))}
-          {showEmpty ? (
+          {commands.length === 0 ? (
             <CommandEmpty>
               {workspaceSearchEnabled && !indexReady
                 ? t("workspace.filePickerIndexing")
@@ -196,14 +199,7 @@ const WorkspaceFilePickerContent = memo(
 export const WorkspaceFilePickerDialog = memo(
   function WorkspaceFilePickerDialog(props: WorkspaceFilePickerDialogProps) {
     const { t } = useTranslation();
-    const [openCycle, setOpenCycle] = useState(props.open ? 1 : 0);
-    const [previousOpen, setPreviousOpen] = useState(props.open);
-    if (previousOpen !== props.open) {
-      setPreviousOpen(props.open);
-      if (props.open) {
-        setOpenCycle((cycle) => cycle + 1);
-      }
-    }
+    const openCycle = useCommandDialogCycle(props.open);
 
     return (
       <CommandDialog
