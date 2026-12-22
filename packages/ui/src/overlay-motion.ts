@@ -37,8 +37,12 @@ export function anchoredOverlayMotion(kind: AnchoredOverlayKind): string {
   );
 }
 
+// The SDK keeps both surfaces mounted until descendant animations finish.
+// Hold the transparent exit frame even when a child outlasts the modal.
 export const modalOverlayMotion =
-  "duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0";
+  "duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards";
 
-export const modalContentMotion =
-  "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95";
+export const modalContentMotion = cn(
+  modalOverlayMotion,
+  "data-open:zoom-in-95 data-closed:zoom-out-95",
+);
