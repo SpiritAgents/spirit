@@ -12,7 +12,7 @@ export const DESKTOP_PAGE_TITLE_CLASS = cn(
 
 /** An embedded page shares the host's window width even when its frame excludes the sidebar. */
 export const DESKTOP_PAGE_MAX_WIDTH =
-  "max-w-[min(calc(var(--spirit-page-window-width,100vw)*0.9),48rem)]";
+  "max-w-[min(calc(var(--spirit-page-window-width,100vw)*0.9),48.5rem)]";
 export const DESKTOP_PAGE_GUTTER_X = "px-4 sm:px-5";
 
 export const DESKTOP_SIDEBAR_TEXT_CLASS = cn("text-xs", FONT_WEIGHT_NORMAL);
