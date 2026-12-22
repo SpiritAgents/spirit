@@ -244,6 +244,7 @@ html.spirit-desktop-native.spirit-desktop-translucency
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-dialog-panel-border: var(--dialog-panel-border);
+  --color-dialog-overlay: rgb(0 0 0 / 13%);
   --color-ring: var(--ring);
   --color-outline-border: var(--outline-border);
   --color-outline-border-hover: var(--outline-border-hover);

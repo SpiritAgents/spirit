@@ -418,7 +418,7 @@ export function ExtensionPageHost({
       {chromeHeight ? (
         <div
           aria-hidden
-          className="pointer-events-none fixed inset-x-0 top-0 z-50 bg-black/20"
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 bg-dialog-overlay"
           style={{ height: chromeHeight }}
         />
       ) : null}

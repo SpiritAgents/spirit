@@ -301,7 +301,7 @@ export function AutomationForm(props: AutomationFormProps) {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={cn("flex min-h-0 flex-1 flex-col", !definition && "rounded-b-[inherit]")}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 pt-6 pb-4">{fields}</div>
       <DialogFooter layout="split" inset>
         {controls}

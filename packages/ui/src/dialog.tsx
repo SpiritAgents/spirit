@@ -33,10 +33,13 @@ export function useDialogLabels(): DialogLabels {
   return useContext(DialogLabelsContext);
 }
 
-export const dialogOverlayClassName = cn("fixed inset-0 z-50 bg-black/20", modalOverlayMotion);
+export const dialogOverlayClassName = cn(
+  "fixed inset-0 z-50 bg-dialog-overlay",
+  modalOverlayMotion,
+);
 
 export const dialogContentClassName = cn(
-  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-popover-foreground sm:max-w-sm",
+  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-4 text-popover-foreground sm:max-w-sm",
   DESKTOP_OVERLAY_EDGE,
   DESKTOP_OVERLAY_SHADOW_LG,
   modalContentMotion,
@@ -148,7 +151,7 @@ export function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex rounded-b-xl border-t border-outline-border bg-muted/50",
+        "flex rounded-b-[inherit] border-t border-outline-border bg-muted/50",
         inset ? "mx-0 mb-0 gap-3 px-6 py-4" : "-mx-4 -mb-4 gap-2 p-4",
         layout === "split"
           ? "flex-col sm:flex-row sm:items-center sm:justify-between"
@@ -180,11 +183,15 @@ export function DialogFooterActions({ className, ...props }: ComponentProps<"div
   );
 }
 
+export const dialogTitleClassName = "font-heading text-base font-normal leading-none";
+export const dialogDescriptionClassName =
+  "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-2 *:[a]:hover:text-chrome-emphasis/80";
+
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-heading text-base font-normal leading-none", className)}
+      className={cn(dialogTitleClassName, className)}
       {...props}
     />
   );
@@ -197,10 +204,7 @@ export function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn(
-        "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-2 *:[a]:hover:text-chrome-emphasis/80",
-        className,
-      )}
+      className={cn(dialogDescriptionClassName, className)}
       {...props}
     />
   );
