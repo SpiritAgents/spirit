@@ -1,12 +1,15 @@
-import { Search } from "@spiritagent/icons/search";
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
-import { Check } from "@spiritagent/icons/check";
 
 import { Command as CommandPrimitive } from "cmdk";
 import type { ComponentProps } from "react";
 
 import { Button } from "./button.js";
-import { DESKTOP_INSET_SURFACE } from "./chrome.js";
+import {
+  DESKTOP_INSET_SURFACE,
+  DESKTOP_INSET_SURFACE_FLUSH,
+  DESKTOP_SUGGESTION_ITEM,
+  instantHoverMotionClass,
+} from "./chrome.js";
 import { cn } from "./cn.js";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog.js";
 
@@ -15,7 +18,7 @@ export function Command({ className, ...props }: ComponentProps<typeof CommandPr
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover px-1 py-[3px] text-popover-foreground",
+        "flex h-full w-full flex-col overflow-hidden px-1 pb-1.5 text-popover-foreground",
         className,
       )}
       {...props}
@@ -39,7 +42,7 @@ export function CommandDialog({
   return (
     <Dialog {...props}>
       <DialogContent
-        className={cn("overflow-hidden rounded-xl p-0", className)}
+        className={cn("overflow-hidden p-0 sm:max-w-[min(41rem,calc(100%-2rem))]", className)}
         showCloseButton={false}
         {...(onEscapeKeyDown === undefined ? {} : { onEscapeKeyDown })}
       >
@@ -69,7 +72,7 @@ export function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="-mx-1 -mt-[3px] flex h-11 items-center gap-2 border-b border-border/60 px-3"
+      className="-mx-1 flex h-[50px] shrink-0 items-center gap-2 border-b border-border/60 px-4"
     >
       {showBack ? (
         <Button
@@ -82,13 +85,11 @@ export function CommandInput({
         >
           <ChevronLeft className="size-4 rtl:scale-x-[-1]" strokeWidth={1.75} />
         </Button>
-      ) : (
-        <Search className="size-4 shrink-0 opacity-50" aria-hidden strokeWidth={1.75} />
-      )}
+      ) : null}
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "h-11 w-full cursor-text bg-transparent text-sm outline-hidden placeholder:text-foreground-subtle disabled:cursor-default disabled:opacity-50",
+          "h-full w-full cursor-text bg-transparent text-base outline-hidden placeholder:text-foreground-subtle disabled:cursor-default disabled:opacity-50",
           className,
         )}
         {...props}
@@ -102,7 +103,7 @@ export function CommandList({ className, ...props }: ComponentProps<typeof Comma
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-[3px] outline-none",
+        "no-scrollbar max-h-[min(28rem,calc(100dvh-6rem))] scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-1 outline-none",
         className,
       )}
       {...props}
@@ -139,26 +140,22 @@ export function CommandGroup({
   );
 }
 
-export function CommandItem({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof CommandPrimitive.Item>) {
+export function CommandItem({ className, ...props }: ComponentProps<typeof CommandPrimitive.Item>) {
   return (
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
         DESKTOP_INSET_SURFACE,
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-[7px] text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:before:bg-overlay-hover data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-popover-foreground",
+        DESKTOP_INSET_SURFACE_FLUSH,
+        instantHoverMotionClass,
+        DESKTOP_SUGGESTION_ITEM,
+        "relative min-h-[35px] min-w-0 cursor-pointer rounded-lg px-3 py-1.5 text-sm outline-hidden select-none",
+        "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
+        "data-selected:before:bg-overlay-hover data-selected:text-foreground",
+        "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
-    >
-      {children}
-      <Check
-        className="ms-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100"
-        strokeWidth={1.75}
-      />
-    </CommandPrimitive.Item>
+    />
   );
 }

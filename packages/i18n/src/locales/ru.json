@@ -785,7 +785,7 @@
     "exitFullScreen": "Выйти из полноэкранного режима",
     "filePickerTitle": "Открыть файл",
     "filePickerDescription": "Поиск файлов в рабочем пространстве или укажите абсолютный путь для открытия любого файла.",
-    "filePickerPlaceholder": "Поиск по имени файла или пути",
+    "filePickerPlaceholder": "Поиск файлов",
     "filePickerEmpty": "Нет подходящих файлов",
     "filePickerIndexing": "Индексация файлов рабочего пространства…",
     "filePickerOpenAbsolutePath": "Открыть путь: {{path}}",

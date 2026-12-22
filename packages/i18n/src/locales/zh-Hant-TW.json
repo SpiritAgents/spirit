@@ -775,7 +775,7 @@
     "exitFullScreen": "退出全螢幕",
     "filePickerTitle": "開啟檔案",
     "filePickerDescription": "搜尋工作區檔案或輸入絕對路徑以開啟任何檔案。",
-    "filePickerPlaceholder": "依檔案名稱或路徑搜尋",
+    "filePickerPlaceholder": "搜尋檔案",
     "filePickerEmpty": "沒有相符的檔案",
     "filePickerIndexing": "正在索引工作區檔案…",
     "filePickerOpenAbsolutePath": "開啟路徑：{{path}}",

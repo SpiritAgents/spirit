@@ -775,7 +775,7 @@
     "exitFullScreen": "Salir de Pantalla Completa",
     "filePickerTitle": "Abrir archivo",
     "filePickerDescription": "Busca archivos del espacio de trabajo o ingresa una ruta absoluta para abrir cualquier archivo.",
-    "filePickerPlaceholder": "Buscar por nombre o ruta",
+    "filePickerPlaceholder": "Buscar archivos",
     "filePickerEmpty": "No se encontraron archivos",
     "filePickerIndexing": "Indexando archivos del espacio de trabajo…",
     "filePickerOpenAbsolutePath": "Abrir ruta: {{path}}",

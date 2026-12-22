@@ -775,7 +775,7 @@
     "exitFullScreen": "フルスクリーンを解除",
     "filePickerTitle": "ファイルを開く",
     "filePickerDescription": "ワークスペースのファイルを検索するか、絶対パスを入力してファイルを開きます。",
-    "filePickerPlaceholder": "ファイル名またはパスで検索",
+    "filePickerPlaceholder": "ファイルを検索",
     "filePickerEmpty": "一致するファイルがありません",
     "filePickerIndexing": "ワークスペースファイルをインデックス中…",
     "filePickerOpenAbsolutePath": "パスを開く: {{path}}",

@@ -794,7 +794,7 @@
     "exitFullScreen": "الخروج من ملء الشاشة",
     "filePickerTitle": "فتح ملف",
     "filePickerDescription": "ابحث في ملفات مساحة العمل أو أدخل مسارًا مطلقًا لفتح أي ملف.",
-    "filePickerPlaceholder": "ابحث باسم الملف أو المسار",
+    "filePickerPlaceholder": "ابحث عن ملفات",
     "filePickerEmpty": "لا توجد ملفات مطابقة",
     "filePickerIndexing": "جارٍ فهرسة ملفات مساحة العمل…",
     "filePickerOpenAbsolutePath": "فتح المسار: {{path}}",

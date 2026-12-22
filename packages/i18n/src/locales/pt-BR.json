@@ -775,7 +775,7 @@
     "exitFullScreen": "Sair da Tela Cheia",
     "filePickerTitle": "Abrir arquivo",
     "filePickerDescription": "Pesquise arquivos do workspace ou insira um caminho absoluto para abrir qualquer arquivo.",
-    "filePickerPlaceholder": "Pesquisar por nome ou caminho",
+    "filePickerPlaceholder": "Pesquisar arquivos",
     "filePickerEmpty": "Nenhum arquivo correspondente",
     "filePickerIndexing": "Indexando arquivos do workspace…",
     "filePickerOpenAbsolutePath": "Abrir caminho: {{path}}",

@@ -775,7 +775,7 @@
     "exitFullScreen": "Vollbildmodus beenden",
     "filePickerTitle": "Datei öffnen",
     "filePickerDescription": "Durchsuchen Sie Workspace-Dateien oder geben Sie einen absoluten Pfad ein, um eine beliebige Datei zu öffnen.",
-    "filePickerPlaceholder": "Nach Dateiname oder Pfad suchen",
+    "filePickerPlaceholder": "Dateien suchen",
     "filePickerEmpty": "Keine übereinstimmenden Dateien",
     "filePickerIndexing": "Indiziere Workspace-Dateien…",
     "filePickerOpenAbsolutePath": "Pfad öffnen: {{path}}",

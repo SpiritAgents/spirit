@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "@spiritagent/icons/check";
 
 import { ActionPickerRow } from "@/components/action-picker-row";
 import {
@@ -30,7 +31,6 @@ import {
   LOCALE_LABEL_KEYS,
   subscribeLanguagePreference,
 } from "@/lib/i18n";
-import { DESKTOP_COMMAND_PALETTE_ITEM_CLASS } from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
 
 type ActionPickerDialogProps = {
@@ -205,12 +205,6 @@ const ActionPickerContent = memo(
           value={actionPaletteItemValue(item)}
           disabled={disabled}
           data-checked={selected ? true : undefined}
-          className={cn(
-            DESKTOP_COMMAND_PALETTE_ITEM_CLASS,
-            disabled && "pointer-events-none opacity-50",
-            showCheck && "[&>svg:last-child]:block",
-            showCheck && !selected && "[&>svg:last-child]:opacity-0",
-          )}
           onSelect={() => handleSelect(item)}
         >
           <ActionPickerRow
@@ -223,6 +217,13 @@ const ActionPickerContent = memo(
                   : undefined
             }
           />
+          {showCheck ? (
+            <Check
+              className={cn("ms-auto size-4 text-popover-foreground", !selected && "opacity-0")}
+              aria-hidden
+              strokeWidth={1.75}
+            />
+          ) : null}
         </CommandItem>
       );
     };
@@ -255,10 +256,7 @@ const ActionPickerContent = memo(
             goBackToRoot();
           }}
         />
-        <CommandList
-          ref={commandListWheelHoverRef}
-          className="max-h-[min(28rem,calc(100dvh-6rem))]"
-        >
+        <CommandList ref={commandListWheelHoverRef}>
           {view === "root"
             ? groupedRootItems.map(({ group, items: groupItems }) => (
                 <CommandGroup key={group} heading={t(ACTION_PALETTE_GROUP_LABEL_KEYS[group])}>
@@ -293,7 +291,6 @@ export const ActionPickerDialog = memo(
         onOpenChange={props.onOpenChange}
         title={t("actionPalette.title")}
         description={t("actionPalette.description")}
-        className="sm:max-w-xl"
         onEscapeKeyDown={(event) => {
           if (subviewBackRef.current?.()) {
             event.preventDefault();

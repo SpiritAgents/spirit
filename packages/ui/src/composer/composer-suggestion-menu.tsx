@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 
+import { DESKTOP_SUGGESTION_ITEM, DESKTOP_SUGGESTION_ITEM_PRIMARY } from "../chrome.js";
 import { cn } from "../cn.js";
 import { observeListWheelHover } from "../rendering/list-wheel-hover.js";
 import { scrollAreaViewport } from "../rendering/use-sticky-header-pinned.js";
@@ -133,10 +134,21 @@ function SuggestionContent({ item }: { item: Item }) {
   }
   return (
     <>
-      <span aria-hidden className="size-3.5 shrink-0 [&>svg]:size-full">
+      <span
+        aria-hidden
+        className={cn("size-3.5 shrink-0 [&>svg]:size-full", DESKTOP_SUGGESTION_ITEM_PRIMARY)}
+      >
         {icon}
       </span>
-      <span className={cn("min-w-0 truncate", detail && "max-w-[65%] shrink-0")}>{title}</span>
+      <span
+        className={cn(
+          "min-w-0 truncate",
+          DESKTOP_SUGGESTION_ITEM_PRIMARY,
+          detail && "max-w-[65%] shrink-0",
+        )}
+      >
+        {title}
+      </span>
       {detail && <span className="min-w-0 truncate text-foreground-subtle">{detail}</span>}
       {item.kind === "sessions-entry" && (
         <ChevronRight
@@ -251,8 +263,9 @@ export function ComposerSuggestionMenu({
         id={`${id}-${index}`}
         aria-selected={selected}
         className={cn(
-          "flex h-7 cursor-default items-center gap-2 rounded-[10px] px-2 text-foreground/80",
-          selected && "bg-foreground/[0.06] text-foreground dark:bg-foreground/10",
+          DESKTOP_SUGGESTION_ITEM,
+          "h-7 cursor-default rounded-[10px] px-2 text-foreground/80",
+          selected && "bg-foreground/[0.06] dark:bg-foreground/10",
         )}
         onPointerMove={(event) => {
           if (event.pointerType === "touch" || selected) return;

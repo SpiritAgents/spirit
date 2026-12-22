@@ -18,10 +18,7 @@ import {
   toWorkspaceFileReferenceQueryInput,
 } from "@spiritagent/ui/rendering/file-picker-path";
 import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
-import {
-  DESKTOP_COMMAND_PALETTE_ITEM_CLASS,
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-} from "@/lib/desktop-chrome";
+import { DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND } from "@/lib/desktop-chrome";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -159,38 +156,24 @@ const WorkspaceFilePickerContent = memo(
           onValueChange={setQuery}
           placeholder={t("workspace.filePickerPlaceholder")}
         />
-        <CommandList
-          ref={commandListWheelHoverRef}
-          className="max-h-[min(28rem,calc(100dvh-6rem))]"
-        >
+        <CommandList ref={commandListWheelHoverRef}>
           {absolutePathCandidate && absolutePathExists !== false && showAbsolutePathIcon ? (
             <CommandItem
               key={`absolute:${absolutePathCandidate}`}
               value={`absolute:${absolutePathCandidate}`}
-              className={DESKTOP_COMMAND_PALETTE_ITEM_CLASS}
               onSelect={() => closeAndOpenExternalFile(absolutePathCandidate)}
             >
               <WorkspaceFileIcon
                 path={absolutePathCandidate}
-                className={cn("text-popover-foreground", DESKTOP_COMMAND_PALETTE_ITEM_TONE)}
+                className={DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND}
               />
-              <span
-                className={cn(
-                  "min-w-0 truncate text-sm text-popover-foreground",
-                  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-                )}
-              >
+              <span className={cn("min-w-0 truncate", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND)}>
                 {t("workspace.filePickerOpenAbsolutePath", { path: absolutePathCandidate })}
               </span>
             </CommandItem>
           ) : null}
           {suggestions.map((path) => (
-            <CommandItem
-              key={path}
-              value={path}
-              className={DESKTOP_COMMAND_PALETTE_ITEM_CLASS}
-              onSelect={() => closeAndOpenSuggestion(path)}
-            >
+            <CommandItem key={path} value={path} onSelect={() => closeAndOpenSuggestion(path)}>
               <WorkspaceFilePickerRow path={path} />
             </CommandItem>
           ))}
@@ -228,7 +211,6 @@ export const WorkspaceFilePickerDialog = memo(
         onOpenChange={props.onOpenChange}
         title={t("workspace.filePickerTitle")}
         description={t("workspace.filePickerDescription")}
-        className="sm:max-w-xl"
       >
         {openCycle > 0 ? <WorkspaceFilePickerContent key={openCycle} {...props} /> : null}
       </CommandDialog>

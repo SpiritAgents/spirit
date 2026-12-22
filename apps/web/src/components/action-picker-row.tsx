@@ -3,9 +3,11 @@ import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Languages, Palette, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { DESKTOP_COMMAND_PALETTE_ITEM_TONE } from "@/lib/desktop-chrome";
-import { DESKTOP_OVERLAY_LIST_ITEM_SECONDARY } from "@/lib/desktop-chrome";
-import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
+import {
+  DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND,
+  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+  DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
+} from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
 import {
   isAppearanceMenuAction,
@@ -25,38 +27,23 @@ type ActionPickerRowProps = {
   currentValueLabel?: string;
 };
 
+const actionPickerIconClass = cn("size-3.5 shrink-0", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND);
+const actionPickerPrimaryTitleClass = cn(
+  "min-w-0 truncate",
+  DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND,
+);
+
 function SlashActionIcon({ kind }: { kind: SlashActionKind }) {
   const Icon = SLASH_ACTION_ICONS[kind];
-  return (
-    <Icon
-      className={cn("size-3.5 shrink-0 text-popover-foreground", DESKTOP_COMMAND_PALETTE_ITEM_TONE)}
-      aria-hidden
-      strokeWidth={1.75}
-    />
-  );
+  return <Icon className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />;
 }
-
-const actionPickerPrimaryTitleClass = cn(
-  "shrink-0 whitespace-nowrap leading-6",
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-  DESKTOP_LIST_ITEM_PRIMARY_CLASS,
-  "text-popover-foreground",
-);
-
-const actionPickerMetaClass = cn(
-  "ms-auto min-w-0 truncate text-xs text-muted-foreground",
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-);
-
-const taskOptionIconClass = cn(
-  "mt-0.5 size-3.5 shrink-0 text-popover-foreground",
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-);
 
 function TaskOptionIcon({ resolution }: { resolution: TaskIconResolution }) {
   if (resolution.kind === "lucide" || resolution.kind === "spirit") {
     const Icon = resolution.component;
-    return <Icon className={taskOptionIconClass} aria-hidden strokeWidth={1.75} />;
+    return (
+      <Icon className={cn("mt-[3px]", actionPickerIconClass)} aria-hidden strokeWidth={1.75} />
+    );
   }
   return null;
 }
@@ -67,14 +54,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
   if (isNewThreadAction(item)) {
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <Compose
-          className={cn(
-            "size-3.5 shrink-0 text-popover-foreground",
-            DESKTOP_COMMAND_PALETTE_ITEM_TONE,
-          )}
-          aria-hidden
-          strokeWidth={1.75}
-        />
+        <Compose className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />
         <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
       </div>
     );
@@ -89,16 +69,16 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
           : Terminal;
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <Icon
+        <Icon className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />
+        <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
+        <span
           className={cn(
-            "size-3.5 shrink-0 text-popover-foreground",
+            "ms-auto min-w-0 truncate text-xs text-muted-foreground",
             DESKTOP_COMMAND_PALETTE_ITEM_TONE,
           )}
-          aria-hidden
-          strokeWidth={1.75}
-        />
-        <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
-        <span className={actionPickerMetaClass}>{currentValueLabel}</span>
+        >
+          {currentValueLabel}
+        </span>
         <ChevronRight
           className={cn(
             "size-3.5 shrink-0 text-popover-foreground rtl:scale-x-[-1]",

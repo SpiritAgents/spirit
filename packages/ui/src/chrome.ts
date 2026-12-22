@@ -6,6 +6,11 @@ export const DESKTOP_INSET_SURFACE = "spirit-inset-surface";
 
 export const DESKTOP_INSET_SURFACE_FLUSH = "[--spirit-inset-surface-y:0px]";
 
+export const DESKTOP_SUGGESTION_ITEM = "group/suggestion flex items-center gap-2";
+
+export const DESKTOP_SUGGESTION_ITEM_PRIMARY =
+  "group-aria-selected/suggestion:text-foreground group-aria-selected/suggestion:opacity-100 dark:group-aria-selected/suggestion:opacity-100";
+
 export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
 
 export const DESKTOP_OUTLINE_BORDER = "border border-outline-border transition-none";

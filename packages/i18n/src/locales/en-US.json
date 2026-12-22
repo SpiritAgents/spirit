@@ -775,7 +775,7 @@
     "exitFullScreen": "Exit Full Screen",
     "filePickerTitle": "Open File",
     "filePickerDescription": "Search workspace files or enter an absolute path to open any file.",
-    "filePickerPlaceholder": "Search by file name or path",
+    "filePickerPlaceholder": "Search files",
     "filePickerEmpty": "No matching files",
     "filePickerIndexing": "Indexing workspace files…",
     "filePickerOpenAbsolutePath": "Open path: {{path}}",

@@ -775,7 +775,7 @@
     "exitFullScreen": "Quitter le Plein Écran",
     "filePickerTitle": "Ouvrir un fichier",
     "filePickerDescription": "Rechercher des fichiers de l'espace de travail ou entrer un chemin absolu pour ouvrir un fichier.",
-    "filePickerPlaceholder": "Rechercher par nom de fichier ou chemin",
+    "filePickerPlaceholder": "Rechercher des fichiers",
     "filePickerEmpty": "Aucun fichier correspondant",
     "filePickerIndexing": "Indexation des fichiers de l'espace de travail…",
     "filePickerOpenAbsolutePath": "Ouvrir le chemin : {{path}}",

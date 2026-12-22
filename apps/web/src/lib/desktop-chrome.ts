@@ -1,6 +1,7 @@
 import {
   DESKTOP_CONTENT_TRANSLUCENT_FILL,
   DESKTOP_FORM_INPUT_SHELL,
+  DESKTOP_SUGGESTION_ITEM_PRIMARY,
   instantHoverMotionClass,
 } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
@@ -87,10 +88,10 @@ export const DESKTOP_FILES_EXPLORER_TOOLBAR_ICON_BTN = cn(
 
 export const DESKTOP_COMMAND_PALETTE_ITEM_TONE = "opacity-70 dark:opacity-90";
 
-/** Ctrl+P / Ctrl+Shift+P command palette list row: 36px visual min-height and 8px visual vertical padding inside the 1px inset surface */
-export const DESKTOP_COMMAND_PALETTE_ITEM_CLASS = cn(
-  "min-h-[38px] min-w-0 cursor-pointer py-[9px] [&>svg:last-child]:hidden",
-  instantHoverMotionClass,
+export const DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND = cn(
+  "text-popover-foreground",
+  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+  DESKTOP_SUGGESTION_ITEM_PRIMARY,
 );
 
 export const DESKTOP_CANVAS_CARD_SURFACE = cn(
