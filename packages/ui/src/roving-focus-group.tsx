@@ -1,5 +1,5 @@
-import { Direction, Slot } from "radix-ui";
-import type { RovingFocus as RovingFocusPrimitive } from "radix-ui/internal";
+import { Slot } from "./slot.js";
+import { useDirection } from "./direction.js";
 import {
   createContext,
   forwardRef,
@@ -288,8 +288,27 @@ function createRovingFocusStore(
  */
 const RovingFocusStoreContext = createContext<RovingFocusStore | null>(null);
 
-export type RovingFocusGroupProps = ComponentProps<typeof RovingFocusPrimitive.Root>;
-export type RovingFocusItemProps = ComponentProps<typeof RovingFocusPrimitive.Item>;
+export type RovingFocusGroupProps = ComponentProps<"div"> & {
+  asChild?: boolean;
+  orientation?: Orientation;
+  dir?: Dir;
+  loop?: boolean;
+  currentTabStopId?: string | null;
+  defaultCurrentTabStopId?: string | null;
+  onCurrentTabStopIdChange?: (tabStopId: string | null) => void;
+  onEntryFocus?: (event: Event) => void;
+  preventScrollOnEntryFocus?: boolean;
+};
+
+export type RovingFocusItemProps = Omit<ComponentProps<"span">, "children"> & {
+  children?:
+    | React.ReactNode
+    | ((state: { isCurrentTabStop: boolean; hasTabStop: boolean }) => React.ReactNode);
+  asChild?: boolean;
+  tabStopId?: string;
+  focusable?: boolean;
+  active?: boolean;
+};
 
 export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps>(
   function RovingFocusGroup(
@@ -311,7 +330,7 @@ export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps
     },
     forwardedRef,
   ) {
-    const direction = Direction.useDirection(dir);
+    const direction = useDirection(dir);
     const isControlled = currentTabStopIdProp !== undefined;
     const [store] = useState(() =>
       createRovingFocusStore(
@@ -437,7 +456,7 @@ export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps
       [onBlur],
     );
 
-    const Component = asChild ? Slot.Root : "div";
+    const Component = asChild ? Slot : "div";
 
     return (
       <RovingFocusStoreContext.Provider value={store}>
@@ -537,7 +556,7 @@ export const RovingFocusItem = forwardRef<HTMLSpanElement, RovingFocusItemProps>
     );
 
     if (!store) {
-      const Component = asChild ? Slot.Root : "span";
+      const Component = asChild ? Slot : "span";
       const renderedChildren =
         typeof children === "function"
           ? children({ hasTabStop: false, isCurrentTabStop: false })
@@ -555,7 +574,7 @@ export const RovingFocusItem = forwardRef<HTMLSpanElement, RovingFocusItemProps>
       );
     }
 
-    const Component = asChild ? Slot.Root : "span";
+    const Component = asChild ? Slot : "span";
     const renderedChildren =
       typeof children === "function" ? children({ isCurrentTabStop, hasTabStop }) : children;
 
@@ -626,7 +645,7 @@ export const RovingFocusItem = forwardRef<HTMLSpanElement, RovingFocusItemProps>
   },
 );
 
-type RovingFocusActionProps = ComponentProps<typeof Slot.Root> & {
+type RovingFocusActionProps = ComponentProps<typeof Slot> & {
   /** Matches the RovingFocusItem that owns this row action. */
   tabStopId?: string;
   children: ReactElement;
@@ -646,7 +665,7 @@ export const RovingFocusAction = forwardRef<HTMLElement, RovingFocusActionProps>
     );
 
     return (
-      <Slot.Root
+      <Slot
         {...props}
         ref={ref}
         tabIndex={store && tabStopId !== undefined ? (isCurrentTabStop ? 0 : -1) : tabIndexProp}
@@ -658,7 +677,7 @@ export const RovingFocusAction = forwardRef<HTMLElement, RovingFocusActionProps>
         }}
       >
         {children}
-      </Slot.Root>
+      </Slot>
     );
   },
 );

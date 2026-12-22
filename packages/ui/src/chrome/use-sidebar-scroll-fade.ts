@@ -26,7 +26,7 @@ export function useSidebarScrollFade(suppressScrollFade: boolean, layoutKey: str
       return;
     }
 
-    const viewport = region.querySelector("[data-radix-scroll-area-viewport]");
+    const viewport = region.querySelector("[data-slot=scroll-area-viewport]");
     if (!(viewport instanceof HTMLElement)) {
       return;
     }

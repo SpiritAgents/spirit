@@ -93,7 +93,7 @@ describe("scrollMarkdownFragmentIntoView", () => {
   it("resolves fragment targets inside the current markdown root before the outer scroll viewport", () => {
     const container = document.createElement("div");
     container.innerHTML = `
-      <div data-radix-scroll-area-viewport>
+      <div data-slot="scroll-area-viewport">
         <div data-spirit-markdown-root id="msg-1">
           <h2 id="overview">Message 1 Overview</h2>
         </div>

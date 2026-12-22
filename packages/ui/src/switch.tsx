@@ -1,4 +1,4 @@
-import { Switch as SwitchPrimitive } from "radix-ui";
+import { Switch as SwitchPrimitive, SwitchThumb } from "@ui-sdk/react/switch";
 import type { ComponentProps } from "react";
 
 import { cn } from "./cn.js";
@@ -7,9 +7,11 @@ export function Switch({
   className,
   size = "default",
   ...props
-}: ComponentProps<typeof SwitchPrimitive.Root> & { size?: "sm" | "default" }) {
+}: Omit<ComponentProps<typeof SwitchPrimitive>, "className"> & { className?: string } & {
+  size?: "sm" | "default";
+}) {
   return (
-    <SwitchPrimitive.Root
+    <SwitchPrimitive
       data-slot="switch"
       data-size={size}
       className={cn(
@@ -23,7 +25,7 @@ export function Switch({
       {...props}
     >
       {/* Thumb fills the 2px inset (1px border + 1px padding). Checked travel is track width minus track height. */}
-      <SwitchPrimitive.Thumb
+      <SwitchThumb
         data-slot="switch-thumb"
         className={cn(
           "pointer-events-none block rounded-full bg-background shadow-sm transition-[translate,transform,background-color] duration-150",
@@ -34,6 +36,6 @@ export function Switch({
           "dark:data-unchecked:bg-primary",
         )}
       />
-    </SwitchPrimitive.Root>
+    </SwitchPrimitive>
   );
 }

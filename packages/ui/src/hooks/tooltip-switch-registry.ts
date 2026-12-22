@@ -111,17 +111,13 @@ export class GlobalTooltipSwitchStateModel {
   }
 }
 
-const TOOLTIP_COMPANION_OVERLAY_SELECTORS = [
-  '[data-slot="tooltip-content"]',
-  '[data-slot="select-content"]',
-] as const;
+// A picker contains the anchor. Only the detail and controls opened from it
+// count as companions when deciding whether to keep a tooltip open.
+export const TOOLTIP_COMPANION_OVERLAY_SELECTOR =
+  '[data-slot="tooltip-content"], [data-tooltip-companion]';
 
-/** Detail tooltip / nested Select portals sit outside DropdownMenuContent but belong to the picker. */
 export function isEventTargetWithinTooltipCompanionOverlays(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) {
-    return false;
-  }
-  return TOOLTIP_COMPANION_OVERLAY_SELECTORS.some((selector) => target.closest(selector) !== null);
+  return target instanceof Element && target.closest(TOOLTIP_COMPANION_OVERLAY_SELECTOR) !== null;
 }
 
 function isClientPointWithinElement(element: Element, clientX: number, clientY: number): boolean {
@@ -143,15 +139,16 @@ export function isPointerOverTooltipCompanionOverlays(clientX: number, clientY: 
       return true;
     }
   }
-  // Radix Select DismissableLayer sets body (and the detail tooltip) to pointer-events:none
-  // while open. elementsFromPoint then only returns <html>, so hover-close would fire as
-  // soon as the pointer leaves select-content even when it is still over the tooltip.
-  for (const selector of TOOLTIP_COMPANION_OVERLAY_SELECTORS) {
-    for (const element of document.querySelectorAll(selector)) {
-      if (isClientPointWithinElement(element, clientX, clientY)) {
-        return true;
-      }
-    }
+  // A nested popup can temporarily intercept hits over the tooltip.
+  return isClientPointWithinTooltipCompanionOverlays(clientX, clientY);
+}
+
+export function isClientPointWithinTooltipCompanionOverlays(
+  clientX: number,
+  clientY: number,
+): boolean {
+  for (const element of document.querySelectorAll(TOOLTIP_COMPANION_OVERLAY_SELECTOR)) {
+    if (isClientPointWithinElement(element, clientX, clientY)) return true;
   }
   return false;
 }

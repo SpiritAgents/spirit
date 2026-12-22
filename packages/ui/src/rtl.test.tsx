@@ -34,8 +34,8 @@ afterEach(() => {
   }
 });
 
-describe("DirectionProvider & Radix RTL integration", () => {
-  it("propagates dir to useDirection and Radix ScrollArea", () => {
+describe("DirectionProvider and RTL controls", () => {
+  it("propagates dir to useDirection and ScrollArea", () => {
     let observed = "";
     function Probe() {
       observed = useDirection();

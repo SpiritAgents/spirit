@@ -1,8 +1,14 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { Check } from "@spiritagent/icons/check";
-
-import { Select as SelectPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
+import { ChevronDown } from "@spiritagent/icons/chevron-down";
+import {
+  Select as SelectRoot,
+  SelectContent as Popup,
+  SelectItem as Option,
+  SelectItemIndicator,
+  SelectTrigger as Trigger,
+  type SelectProps,
+} from "@ui-sdk/react/select";
+import type { ComponentProps, ReactNode } from "react";
 
 import {
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
@@ -13,77 +19,72 @@ import {
   stopOverlayScrollPropagation,
 } from "./chrome.js";
 import { cn } from "./cn.js";
-import { radixAnchoredOverlayMotion } from "./overlay-motion.js";
+import { anchoredOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
 import { ScrollArea } from "./scroll-area.js";
 
-export function Select(props: ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+export { SelectValue } from "@ui-sdk/react/select";
+
+export function Select({
+  onValueChange,
+  ...props
+}: Omit<Extract<SelectProps<string>, { multiple?: false }>, "onValueChange"> & {
+  onValueChange?(value: string): void;
+}) {
+  return (
+    <SelectRoot<string>
+      {...props}
+      onValueChange={(value) => {
+        if (value !== null) onValueChange?.(value);
+      }}
+    />
+  );
 }
 
-export function SelectValue(props: ComponentProps<typeof SelectPrimitive.Value>) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />;
-}
+type WithChildren<T> = Omit<T, "className" | "children"> & {
+  className?: string;
+  children?: ReactNode;
+};
 
 export function SelectTrigger({
   className,
   children,
   ...props
-}: ComponentProps<typeof SelectPrimitive.Trigger>) {
+}: WithChildren<ComponentProps<typeof Trigger>>) {
   return (
-    <SelectPrimitive.Trigger
-      data-slot="select-trigger"
-      className={cn(DESKTOP_SELECT_TRIGGER, className)}
-      {...props}
-    >
+    <Trigger className={cn(DESKTOP_SELECT_TRIGGER, className)} {...props}>
       {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDown className="size-4 opacity-60" strokeWidth={1.75} />
-      </SelectPrimitive.Icon>
-    </SelectPrimitive.Trigger>
+      <ChevronDown aria-hidden className="size-4 opacity-60" strokeWidth={1.75} />
+    </Trigger>
   );
 }
 
 export function SelectContent({
   className,
   children,
-  position = "popper",
   ...props
-}: ComponentProps<typeof SelectPrimitive.Content>) {
-  const portalContainer = useUiPortalContainer();
+}: WithChildren<ComponentProps<typeof Popup>>) {
+  const container = useUiPortalContainer();
   return (
-    <SelectPrimitive.Portal container={portalContainer}>
-      <SelectPrimitive.Content
-        data-slot="select-content"
-        position={position}
-        className={cn(
-          DESKTOP_SELECT_CONTENT,
-          "z-50",
-          radixAnchoredOverlayMotion("select"),
-          position === "popper" &&
-            "min-w-[var(--radix-select-trigger-width)] data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
-          className,
-        )}
-        {...props}
+    <Popup
+      container={container}
+      className={cn(
+        DESKTOP_SELECT_CONTENT,
+        "min-w-(--anchor-width)",
+        anchoredOverlayMotion("select"),
+        className,
+      )}
+      {...props}
+    >
+      <ScrollArea
+        type="always"
+        className={DESKTOP_SELECT_SCROLL_AREA}
+        onWheel={stopOverlayScrollPropagation}
+        onTouchMove={stopOverlayScrollPropagation}
       >
-        <ScrollArea
-          type="always"
-          className={DESKTOP_SELECT_SCROLL_AREA}
-          onWheel={stopOverlayScrollPropagation}
-          onTouchMove={stopOverlayScrollPropagation}
-        >
-          <SelectPrimitive.Viewport
-            className={cn(
-              DESKTOP_OVERLAY_LIST_LIST_PADDING,
-              "overflow-visible",
-              position === "popper" && "w-full min-w-[var(--radix-select-trigger-width)]",
-            )}
-          >
-            {children}
-          </SelectPrimitive.Viewport>
-        </ScrollArea>
-      </SelectPrimitive.Content>
-    </SelectPrimitive.Portal>
+        <div className={DESKTOP_OVERLAY_LIST_LIST_PADDING}>{children}</div>
+      </ScrollArea>
+    </Popup>
   );
 }
 
@@ -91,19 +92,22 @@ export function SelectItem({
   className,
   children,
   ...props
-}: ComponentProps<typeof SelectPrimitive.Item>) {
+}: WithChildren<ComponentProps<typeof Option<string>>>) {
   return (
-    <SelectPrimitive.Item
-      data-slot="select-item"
-      className={cn(DESKTOP_SELECT_ITEM, className)}
+    <Option
+      className={cn(
+        DESKTOP_SELECT_ITEM,
+        "data-highlighted:before:bg-overlay-hover data-highlighted:text-accent-foreground",
+        className,
+      )}
       {...props}
     >
       <span className="absolute end-2 flex size-3.5 items-center justify-center">
-        <SelectPrimitive.ItemIndicator>
+        <SelectItemIndicator>
           <Check className="size-3.5" strokeWidth={1.75} />
-        </SelectPrimitive.ItemIndicator>
+        </SelectItemIndicator>
       </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    </SelectPrimitive.Item>
+      <span>{children}</span>
+    </Option>
   );
 }

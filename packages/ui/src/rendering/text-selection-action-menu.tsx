@@ -1,14 +1,8 @@
 import type { ReactNode } from "react";
 
 import { DESKTOP_INSET_SURFACE_FLUSH } from "../chrome.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../dropdown-menu.js";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "../dropdown-menu.js";
 import type { SelectionAnchorRect } from "./use-text-selection-action-menu.js";
-import { scaleRootFixedAnchorStyle } from "./scale-root-fixed-anchor-style.js";
 import { cn } from "../cn.js";
 
 type TextSelectionActionMenuProps = {
@@ -28,27 +22,26 @@ export function TextSelectionActionMenu({
     return null;
   }
 
-  const triggerStyle = scaleRootFixedAnchorStyle({
-    left: anchor.x,
-    top: anchor.y,
-    width: anchor.width,
-    height: anchor.height,
-  });
-
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
-      <DropdownMenuTrigger asChild>
-        <span aria-hidden tabIndex={-1} style={triggerStyle} />
-      </DropdownMenuTrigger>
+    <DropdownMenu
+      open={open}
+      modal={false}
+      onOpenChange={(next, details) => {
+        // The selection owner dismisses the menu when the range collapses.
+        if (details.reason === "outside-press" || details.reason === "focus-out") {
+          details.cancel();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
       <DropdownMenuContent
+        anchor={{ getBoundingClientRect: () => anchor }}
+        finalFocus="none"
         align="center"
         side="top"
         sideOffset={8}
         className={cn("p-0", DESKTOP_INSET_SURFACE_FLUSH)}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onPointerDownOutside={(event) => event.preventDefault()}
-        onFocusOutside={(event) => event.preventDefault()}
-        onInteractOutside={(event) => event.preventDefault()}
       >
         {children}
       </DropdownMenuContent>

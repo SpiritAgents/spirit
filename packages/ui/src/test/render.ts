@@ -2,6 +2,13 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
+if (!HTMLElement.prototype.showPopover) {
+  // jsdom hides popovers in its UA stylesheet but cannot open them.
+  const style = document.createElement("style");
+  style.textContent = "[popover][data-open]:not([hidden]) { display: block !important; }";
+  document.head.append(style);
+}
+
 const hadScrollIntoView = "scrollIntoView" in HTMLElement.prototype;
 let mounted: { container: HTMLDivElement; root: Root } | undefined;
 

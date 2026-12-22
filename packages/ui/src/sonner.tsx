@@ -14,9 +14,9 @@ export function Toaster({
   toastOptions,
   ...props
 }: ToasterProps) {
-  const radixDir = useDirection();
-  const resolvedDir = dir ?? radixDir;
-  const effectiveDirection = resolvedDir === "auto" ? radixDir : resolvedDir;
+  const inheritedDir = useDirection();
+  const resolvedDir = dir ?? inheritedDir;
+  const effectiveDirection = resolvedDir === "auto" ? inheritedDir : resolvedDir;
   const resolvedPosition =
     position ?? (effectiveDirection === "rtl" ? "bottom-left" : "bottom-right");
 

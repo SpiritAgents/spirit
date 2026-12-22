@@ -15,7 +15,7 @@ function Harness({ enabled, id }: { enabled: boolean; id: string }) {
   return (
     <div data-pinned={pinned}>
       <div key={id} ref={setScrollRoot}>
-        <div data-radix-scroll-area-viewport="" id={id}>
+        <div data-slot="scroll-area-viewport" id={id}>
           <div ref={sentinelRef} />
         </div>
       </div>

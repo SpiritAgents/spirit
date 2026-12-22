@@ -1,4 +1,11 @@
-import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
+import {
+  AlertDialog as AlertDialogRoot,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "./button.js";
@@ -51,7 +58,7 @@ function shouldSubmitAlertDialogPrimary(
 export type AlertDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCloseAutoFocus?: (event: Event) => void;
+  onCloseComplete?: () => void;
   title: ReactNode;
   description?: ReactNode;
   confirmLabel: ReactNode;
@@ -64,7 +71,7 @@ export type AlertDialogProps = {
 export function AlertDialog({
   open,
   onOpenChange,
-  onCloseAutoFocus,
+  onCloseComplete,
   title,
   description,
   confirmLabel,
@@ -74,87 +81,68 @@ export function AlertDialog({
   onConfirm,
 }: AlertDialogProps) {
   const portalContainer = useUiPortalContainer();
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const actionButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <AlertDialogPrimitive.Root
-      data-slot="alert-dialog"
+    <AlertDialogRoot
+      container={portalContainer}
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && busy) {
-          return;
-        }
-        onOpenChange(nextOpen);
+      dismissible={!busy}
+      onOpenChange={(nextOpen) => onOpenChange(nextOpen)}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) onCloseComplete?.();
       }}
     >
-      <AlertDialogPrimitive.Portal container={portalContainer}>
-        <AlertDialogPrimitive.Overlay
-          data-slot="alert-dialog-overlay"
-          className={dialogOverlayClassName}
-        />
-        <AlertDialogPrimitive.Content
-          data-slot="alert-dialog-content"
-          className={cn(
-            dialogContentClassName,
-            "text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:max-w-md",
+      <AlertDialogBackdrop className={dialogOverlayClassName} />
+      <AlertDialogContent
+        className={cn(
+          dialogContentClassName,
+          "text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:max-w-md",
+        )}
+        initialFocus={() => (variant === "destructive" ? cancelButtonRef : actionButtonRef).current}
+        onKeyDown={(event) => {
+          if (!shouldSubmitAlertDialogPrimary(event.currentTarget, event, variant, busy)) {
+            return;
+          }
+          event.preventDefault();
+          void onConfirm();
+        }}
+      >
+        <DialogHeader data-slot="alert-dialog-header">
+          <AlertDialogTitle className={dialogTitleClassName}>{title}</AlertDialogTitle>
+          {description ? (
+            <AlertDialogDescription className={dialogDescriptionClassName}>
+              {description}
+            </AlertDialogDescription>
+          ) : (
+            <AlertDialogDescription className="sr-only">{title}</AlertDialogDescription>
           )}
-          onCloseAutoFocus={onCloseAutoFocus}
-          onOpenAutoFocus={(event) => {
-            if (variant === "destructive") {
-              // Keep Radix's WAI-ARIA Alert Dialog default: focus Cancel first for destructive actions.
-              return;
-            }
-            const actionButton = actionButtonRef.current;
-            if (actionButton && !actionButton.disabled) {
-              event.preventDefault();
-              actionButton.focus({ preventScroll: true });
-            }
-          }}
-          onKeyDown={(event) => {
-            if (!shouldSubmitAlertDialogPrimary(event.currentTarget, event, variant, busy)) {
-              return;
-            }
-            event.preventDefault();
-            void onConfirm();
-          }}
-        >
-          <DialogHeader data-slot="alert-dialog-header">
-            <AlertDialogPrimitive.Title className={dialogTitleClassName}>
-              {title}
-            </AlertDialogPrimitive.Title>
-            {description ? (
-              <AlertDialogPrimitive.Description className={dialogDescriptionClassName}>
-                {description}
-              </AlertDialogPrimitive.Description>
-            ) : (
-              <AlertDialogPrimitive.Description className="sr-only">
-                {title}
-              </AlertDialogPrimitive.Description>
-            )}
-          </DialogHeader>
-          <DialogFooter>
-            <AlertDialogPrimitive.Cancel asChild>
-              <Button type="button" variant="outline" size="sm" disabled={busy}>
-                {cancelLabel}
-              </Button>
-            </AlertDialogPrimitive.Cancel>
-            <Button
-              ref={actionButtonRef}
-              type="button"
-              data-slot="alert-dialog-action"
-              size="sm"
-              variant={variant === "destructive" ? "destructive" : "default"}
-              disabled={busy}
-              onClick={() => {
-                void onConfirm();
-              }}
-            >
-              {busy ? <Spinner /> : null}
-              {confirmLabel}
-            </Button>
-          </DialogFooter>
-        </AlertDialogPrimitive.Content>
-      </AlertDialogPrimitive.Portal>
-    </AlertDialogPrimitive.Root>
+        </DialogHeader>
+        <DialogFooter>
+          <AlertDialogClose
+            ref={cancelButtonRef}
+            disabled={busy}
+            render={<Button type="button" variant="outline" size="sm" />}
+          >
+            {cancelLabel}
+          </AlertDialogClose>
+          <Button
+            ref={actionButtonRef}
+            type="button"
+            data-slot="alert-dialog-action"
+            size="sm"
+            variant={variant === "destructive" ? "destructive" : "default"}
+            disabled={busy}
+            onClick={() => {
+              void onConfirm();
+            }}
+          >
+            {busy ? <Spinner /> : null}
+            {confirmLabel}
+          </Button>
+        </DialogFooter>
+      </AlertDialogContent>
+    </AlertDialogRoot>
   );
 }

@@ -1,4 +1,4 @@
-import { Separator as SeparatorPrimitive } from "radix-ui";
+import { Separator as SeparatorPrimitive } from "@ui-sdk/react/separator";
 import type { ComponentProps } from "react";
 
 import { cn } from "./cn.js";
@@ -8,9 +8,9 @@ export function Separator({
   orientation = "horizontal",
   decorative = true,
   ...props
-}: ComponentProps<typeof SeparatorPrimitive.Root>) {
+}: Omit<ComponentProps<typeof SeparatorPrimitive>, "className"> & { className?: string }) {
   return (
-    <SeparatorPrimitive.Root
+    <SeparatorPrimitive
       data-slot="separator"
       decorative={decorative}
       orientation={orientation}

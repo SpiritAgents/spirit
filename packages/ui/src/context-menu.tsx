@@ -1,18 +1,10 @@
-import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
+import { Menu, MenuContextTrigger, type MenuProps } from "@ui-sdk/react/menu";
 import { Fragment, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 
-import {
-  DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
-  DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
-  DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE,
-  DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS,
-  DESKTOP_OVERLAY_MENU_SEPARATOR,
-  DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-} from "./chrome.js";
 import { cn } from "./cn.js";
-import { radixAnchoredOverlayMotion } from "./overlay-motion.js";
+import { MenuDivider, MenuSurface, type MenuSurfaceProps } from "./menu-parts.js";
 import { isMacNavigatorPlatform } from "./platform.js";
-import { useUiPortalContainer } from "./portal.js";
+import { asChildProps } from "./slot.js";
 
 type ContextMenuKeyboardEventLike = {
   defaultPrevented: boolean;
@@ -150,18 +142,24 @@ export function installMacControlEnterActivationGuard(
   };
 }
 
-export function ContextMenu(props: ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
+export function ContextMenu(props: MenuProps) {
+  return <Menu modal {...props} />;
 }
 
 export function ContextMenuTrigger({
+  asChild,
+  children,
   className,
   disabled,
   onKeyDown,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    onKeyDown?.(event as never);
+}: Omit<ComponentProps<typeof MenuContextTrigger>, "className" | "children"> & {
+  asChild?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown?.(event);
     if (disabled || !isKeyboardContextMenuShortcut(event)) {
       return;
     }
@@ -181,8 +179,11 @@ export function ContextMenuTrigger({
     const inset = Math.min(rect.width / 2, 24);
     const clientX = Math.round(isRtl ? rect.right - inset : rect.left + inset);
     const clientY = Math.round(rect.bottom);
+    // Dispatch on the focused row so delegated context handlers can pick the target.
+    // A secondary press anchors the popup at the supplied point inside that row.
     target.dispatchEvent(
       new MouseEvent("contextmenu", {
+        button: 2,
         bubbles: true,
         cancelable: true,
         clientX,
@@ -192,77 +193,24 @@ export function ContextMenuTrigger({
   };
 
   return (
-    <ContextMenuPrimitive.Trigger
-      data-slot="context-menu-trigger"
+    <MenuContextTrigger
       disabled={disabled}
       onKeyDown={handleKeyDown}
       className={cn("select-none", className)}
       {...props}
+      {...asChildProps(asChild, children)}
     />
   );
 }
 
-export function ContextMenuContent({
-  className,
-  ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Content>) {
-  const portalContainer = useUiPortalContainer();
-  return (
-    <ContextMenuPrimitive.Portal container={portalContainer}>
-      <ContextMenuPrimitive.Content
-        data-slot="context-menu-content"
-        className={cn(
-          DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
-          DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          "z-50 max-h-[var(--radix-context-menu-content-available-height)] overflow-x-hidden overflow-y-auto px-1 py-[3px]",
-          radixAnchoredOverlayMotion("context-menu"),
-          className,
-        )}
-        {...props}
-      />
-    </ContextMenuPrimitive.Portal>
-  );
+export function ContextMenuContent(props: MenuSurfaceProps) {
+  return <MenuSurface kind="context-menu" side="right" sideOffset={2} {...props} />;
 }
 
-export function ContextMenuItem({
-  className,
-  inset,
-  variant = "default",
-  ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Item> & {
-  inset?: boolean;
-  variant?: "default" | "destructive";
-}) {
-  return (
-    <ContextMenuPrimitive.Item
-      data-slot="context-menu-item"
-      data-inset={inset}
-      data-variant={variant}
-      className={cn(
-        DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
-        "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        inset && "ps-8",
-        variant === "destructive" &&
-          cn(DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE, DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS),
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function ContextMenuSeparator({
-  className,
-  ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Separator>) {
-  return (
-    <ContextMenuPrimitive.Separator
-      data-slot="context-menu-separator"
-      className={cn(DESKTOP_OVERLAY_MENU_SEPARATOR, className)}
-      {...props}
-    />
-  );
-}
+export {
+  MenuAction as ContextMenuItem,
+  MenuDivider as ContextMenuSeparator,
+} from "./menu-parts.js";
 
 export type ContextMenuSectionItem = {
   section: string;
@@ -276,7 +224,7 @@ export function ContextMenuSectionItems({ items }: { items: ContextMenuSectionIt
     previousSection = entry.section;
     return (
       <Fragment key={`${entry.section}-${index}`}>
-        {showSeparator ? <ContextMenuSeparator /> : null}
+        {showSeparator ? <MenuDivider /> : null}
         {entry.item}
       </Fragment>
     );

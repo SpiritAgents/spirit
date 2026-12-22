@@ -14,6 +14,48 @@ import {
 } from "./tooltip.js";
 
 describe("Tooltip aria-describedby composition and host revision gating", () => {
+  it("describes a highlighted option after the delay while focus stays in the search field", () => {
+    vi.useFakeTimers();
+    const view = (highlighted: boolean) => (
+      <TooltipProvider>
+        <input
+          role="combobox"
+          aria-controls="choices"
+          aria-expanded="true"
+          aria-activedescendant={highlighted ? "choice" : undefined}
+        />
+        <div id="choices" role="listbox">
+          <Tooltip delayDuration={200} getItemId={(item: string) => item}>
+            <Tooltip.Item item="primary" asChild keyboardHighlighted={highlighted}>
+              <div role="option" id="choice" aria-describedby="hint">
+                Primary
+              </div>
+            </Tooltip.Item>
+            <TooltipContent>Primary workspace</TooltipContent>
+          </Tooltip>
+        </div>
+        <span id="hint">Available</span>
+      </TooltipProvider>
+    );
+    const container = render(view(false));
+    const input = container.querySelector("input")!;
+    act(() => {
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    render(view(true));
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(220);
+    });
+    const tooltip = document.querySelector('[role="tooltip"]')!;
+    expect(tooltip.textContent).toBe("Primary workspace");
+    expect(document.activeElement).toBe(input);
+    expect(container.querySelector('[role="option"]')?.getAttribute("aria-describedby")).toBe(
+      `hint ${tooltip.id}`,
+    );
+  });
+
   it("preserves aria-describedby tokens and updates open tooltip content", async () => {
     const view = (label: string) => (
       <TooltipProvider delayDuration={0}>

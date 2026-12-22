@@ -23,13 +23,13 @@ describe("Checkbox", () => {
     act(() => {
       checkbox.click();
     });
-    expect(onCheckedChange).toHaveBeenLastCalledWith(true);
+    expect(onCheckedChange).toHaveBeenLastCalledWith(true, expect.anything());
     expect(checkbox.getAttribute("aria-checked")).toBe("true");
 
     act(() => {
       checkbox.click();
     });
-    expect(onCheckedChange).toHaveBeenLastCalledWith(false);
+    expect(onCheckedChange).toHaveBeenLastCalledWith(false, expect.anything());
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
   });
 });

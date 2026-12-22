@@ -1,4 +1,13 @@
-import { ScrollArea as ScrollAreaPrimitive } from "radix-ui";
+import {
+  ScrollArea as ScrollAreaPrimitive,
+  ScrollAreaContent,
+  ScrollAreaViewport,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaCorner,
+  type ScrollAreaType,
+} from "@ui-sdk/react/scroll-area";
+import { useDirection } from "./direction.js";
 import { forwardRef, type ComponentProps, type CSSProperties } from "react";
 
 import { cn } from "./cn.js";
@@ -30,10 +39,13 @@ function resolveScrollAreaOverscrollClass(
 
 export const ScrollArea = forwardRef<
   HTMLDivElement,
-  ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+  ComponentProps<"div"> & {
+    type?: ScrollAreaType;
+    scrollHideDelay?: number;
+    viewportRef?: React.Ref<HTMLDivElement>;
     scrollbars?: ScrollAreaScrollbarMode;
     /**
-     * Controls `overscroll-behavior` on the Radix viewport. Top-level panes and horizontal
+     * Controls `overscroll-behavior` on the scroll viewport. Top-level panes and horizontal
      * strips opt into `"contain"` so Chromium latches repeated macOS elastic rubber-band
      * gestures at scroll boundaries instead of chaining to the `overflow: hidden` root;
      * nested vertical scrollers keep `"auto"` so scroll chaining to their parent pane works.
@@ -51,6 +63,7 @@ export const ScrollArea = forwardRef<
     scrollHideDelay = 500,
     scrollbars = "vertical",
     overscroll = "auto",
+    viewportRef,
     viewportClassName,
     viewportStyle,
     viewportTabIndex,
@@ -58,6 +71,7 @@ export const ScrollArea = forwardRef<
   },
   ref,
 ) {
+  const direction = useDirection();
   const viewportChildClass =
     scrollbars === "horizontal"
       ? "[&>div]:!block [&>div]:!min-h-0 [&>div]:min-w-0 [&>div]:!w-max"
@@ -67,55 +81,58 @@ export const ScrollArea = forwardRef<
   const overscrollClass = resolveScrollAreaOverscrollClass(overscroll, scrollbars);
 
   return (
-    <ScrollAreaPrimitive.Root
+    <ScrollAreaPrimitive
       ref={ref}
       data-slot="scroll-area"
+      dir={direction}
       type={type}
       scrollHideDelay={scrollHideDelay}
       className={cn("relative min-w-0 overflow-hidden", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport
-        data-radix-scroll-area-viewport
+      <ScrollAreaViewport
+        ref={viewportRef}
         data-slot="scroll-area-viewport"
         tabIndex={viewportTabIndex}
         className={cn(
           "size-full min-h-0 min-w-0 rounded-[inherit] [display:block] outline-none",
+          scrollbars === "vertical" && "overflow-x-hidden!",
+          scrollbars === "horizontal" && "overflow-y-hidden!",
           viewportChildClass,
           overscrollClass,
           viewportClassName,
         )}
         style={viewportStyle}
       >
-        {children}
-      </ScrollAreaPrimitive.Viewport>
+        <ScrollAreaContent>{children}</ScrollAreaContent>
+      </ScrollAreaViewport>
       {scrollbars === "vertical" || scrollbars === "both" ? <ScrollBar /> : null}
       {scrollbars === "horizontal" || scrollbars === "both" ? (
         <ScrollBar orientation="horizontal" />
       ) : null}
-      <ScrollAreaPrimitive.Corner className="bg-transparent" />
-    </ScrollAreaPrimitive.Root>
+      <ScrollAreaCorner className="bg-transparent" />
+    </ScrollAreaPrimitive>
   );
 });
 
 export const ScrollBar = forwardRef<
   HTMLDivElement,
-  ComponentProps<typeof ScrollAreaPrimitive.Scrollbar>
+  ComponentProps<"div"> & { orientation?: "vertical" | "horizontal" }
 >(function ScrollBar({ className, orientation = "vertical", ...props }, ref) {
   return (
-    <ScrollAreaPrimitive.Scrollbar
+    <ScrollAreaScrollbar
       ref={ref}
       data-slot="scroll-area-scrollbar"
       orientation={orientation}
       className={cn(
-        "flex touch-none select-none p-px transition-[opacity,color,background-color,border-color] duration-150",
+        "opacity-0 data-visible:opacity-100 touch-none select-none p-px transition-[opacity,color,background-color,border-color] duration-150",
         orientation === "vertical" && "h-full w-1.5 border-s border-s-transparent",
-        orientation === "horizontal" && "h-1.5 flex-col border-t border-t-transparent",
+        orientation === "horizontal" && "h-1.5 border-t border-t-transparent",
         className,
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-foreground/12 dark:bg-foreground/10" />
-    </ScrollAreaPrimitive.Scrollbar>
+      <ScrollAreaThumb className="relative rounded-full bg-foreground/12 data-[orientation=horizontal]:h-full dark:bg-foreground/10" />
+    </ScrollAreaScrollbar>
   );
 });

@@ -1,6 +1,15 @@
 import { X } from "@spiritagent/icons/x";
 
-import { Dialog as DialogPrimitive } from "radix-ui";
+import {
+  Dialog as DialogRoot,
+  DialogBackdrop,
+  DialogClose as Close,
+  DialogContent as Content,
+  DialogDescription as Description,
+  DialogTitle as Title,
+  type DialogContentProps,
+  type DialogProps,
+} from "@ui-sdk/react/dialog";
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "./button.js";
@@ -8,6 +17,7 @@ import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW_LG } from "./chrome.js";
 import { cn } from "./cn.js";
 import { modalContentMotion, modalOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
+import { asChildProps } from "./slot.js";
 
 export type DialogLabels = {
   close: string;
@@ -45,39 +55,20 @@ export const dialogContentClassName = cn(
   modalContentMotion,
 );
 
-export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+export function Dialog(props: DialogProps) {
+  return <DialogRoot container={useUiPortalContainer()} {...props} />;
 }
 
-export function DialogPortal({
-  container,
+export function DialogClose({
+  asChild,
+  children,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Portal>) {
-  const portalContainer = useUiPortalContainer();
-  return (
-    <DialogPrimitive.Portal
-      data-slot="dialog-portal"
-      container={container ?? portalContainer}
-      {...props}
-    />
-  );
+}: Omit<ComponentProps<typeof Close>, "children"> & { asChild?: boolean; children?: ReactNode }) {
+  return <Close {...props} {...asChildProps(asChild, children)} />;
 }
 
-export function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
-}
-
-export function DialogOverlay({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Overlay>) {
-  return (
-    <DialogPrimitive.Overlay
-      data-slot="dialog-overlay"
-      className={cn(dialogOverlayClassName, className)}
-      {...props}
-    />
-  );
+export function DialogOverlay({ className, ...props }: ComponentProps<"div">) {
+  return <DialogBackdrop className={cn(dialogOverlayClassName, className)} {...props} />;
 }
 
 export function DialogContent({
@@ -86,25 +77,20 @@ export function DialogContent({
   showCloseButton = true,
   closeLabel,
   overlayClassName,
-  forceMount,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & {
-  showCloseButton?: boolean;
-  closeLabel?: string;
-  overlayClassName?: string;
-}) {
+}: ComponentProps<"div"> &
+  DialogContentProps & {
+    showCloseButton?: boolean;
+    closeLabel?: string;
+    overlayClassName?: string;
+  }) {
   const { close: defaultCloseLabel } = useDialogLabels();
   const resolvedCloseLabel = closeLabel ?? defaultCloseLabel;
 
   return (
-    <DialogPortal {...(forceMount === undefined ? {} : { forceMount })}>
+    <>
       <DialogOverlay className={overlayClassName} />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        {...(forceMount === undefined ? {} : { forceMount })}
-        className={cn(dialogContentClassName, className)}
-        {...props}
-      >
+      <Content className={cn(dialogContentClassName, className)} {...props}>
         {children}
         {showCloseButton ? (
           <DialogClose asChild>
@@ -119,8 +105,8 @@ export function DialogContent({
             </Button>
           </DialogClose>
         ) : null}
-      </DialogPrimitive.Content>
-    </DialogPortal>
+      </Content>
+    </>
   );
 }
 
@@ -162,9 +148,9 @@ export function DialogFooter({
     >
       {children}
       {showCloseButton ? (
-        <DialogPrimitive.Close asChild>
+        <DialogClose asChild>
           <Button variant="outline">{resolvedCloseLabel}</Button>
-        </DialogPrimitive.Close>
+        </DialogClose>
       ) : null}
     </div>
   );
@@ -187,25 +173,10 @@ export const dialogTitleClassName = "font-heading text-base font-normal leading-
 export const dialogDescriptionClassName =
   "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-2 *:[a]:hover:text-chrome-emphasis/80";
 
-export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title
-      data-slot="dialog-title"
-      className={cn(dialogTitleClassName, className)}
-      {...props}
-    />
-  );
+export function DialogTitle({ className, ...props }: ComponentProps<"h2">) {
+  return <Title className={cn(dialogTitleClassName, className)} {...props} />;
 }
 
-export function DialogDescription({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
-    <DialogPrimitive.Description
-      data-slot="dialog-description"
-      className={cn(dialogDescriptionClassName, className)}
-      {...props}
-    />
-  );
+export function DialogDescription({ className, ...props }: ComponentProps<"p">) {
+  return <Description className={cn(dialogDescriptionClassName, className)} {...props} />;
 }

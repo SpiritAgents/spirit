@@ -26,7 +26,8 @@ describe("Composer keyboard behavior", () => {
 
     try {
       const onInsertMention = vi.fn(() => {
-        focusTarget.focus();
+        // jsdom allows focus inside an inert subtree. Browsers ignore it.
+        if (!focusTarget.closest("[inert]")) focusTarget.focus();
       });
       const container = render(
         <TooltipProvider>
@@ -46,12 +47,10 @@ describe("Composer keyboard behavior", () => {
       )!;
       act(() => {
         trigger.focus();
-        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       });
 
-      const menuContent = document.body.querySelector<HTMLElement>(
-        '[data-slot="dropdown-menu-content"]',
-      );
+      const menuContent = document.body.querySelector<HTMLElement>('[role="menu"]');
       expect(menuContent).not.toBeNull();
 
       act(() => {
@@ -63,7 +62,7 @@ describe("Composer keyboard behavior", () => {
       expect(document.activeElement).toBe(trigger);
 
       act(() => {
-        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       });
       const items = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'));
       const mentionsItem = items.find((item) => item.textContent === TEST_COMPOSER_LABELS.mentions);
