@@ -3,9 +3,5 @@ export const LOGO_TRANSFORM: string;
 export const MARK_STROKE: number;
 export const MARK_VIEW_BOX: string;
 export function markSvg(color: string): string;
-export function logoSvg(options?: {
-  size?: number;
-  theme?: "light" | "dark";
-  rounded?: boolean;
-}): string;
-export function logoPathSvg(color: string, stroke?: number): string;
+export function logoSvg(options?: { theme?: "light" | "dark" }): string;
+export function logoPathSvg(color: string): string;

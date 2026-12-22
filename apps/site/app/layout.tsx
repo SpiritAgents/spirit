@@ -7,15 +7,15 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: "/favicon.svg",
-        type: "image/svg+xml",
-        sizes: "any",
+        url: "/app-icon-light.png",
+        type: "image/png",
+        sizes: "64x64",
         media: "(prefers-color-scheme: light)",
       },
       {
-        url: "/favicon-dark.svg",
-        type: "image/svg+xml",
-        sizes: "any",
+        url: "/app-icon-dark.png",
+        type: "image/png",
+        sizes: "64x64",
         media: "(prefers-color-scheme: dark)",
       },
     ],

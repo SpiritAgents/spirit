@@ -6,7 +6,6 @@ import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context
 import { editCommandDisabled, type EditCommand } from "@/lib/edit-command-state";
 import { useAppearance } from "@/hooks/useAppearance";
 import { useThreadSidebarShellRightInsetPx } from "@/hooks/useThreadSidebarShellRightInsetPx";
-import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import { siteDocsUrl } from "@/lib/docs-links";
 import { threadSidebarShellWidth } from "@/lib/desktop-chrome";
 import { desktopTranslucencyTitleBarTintClass } from "@/lib/desktop-translucency-surface";
@@ -125,12 +124,12 @@ function TitleBarAppIcon() {
   const { resolvedDark } = useAppearance();
   return (
     <img
-      src={spiritAgentBrandIconSrc(resolvedDark)}
+      src={`${import.meta.env.BASE_URL}app-icon-${resolvedDark ? "dark" : "light"}.png`}
       alt=""
       width={24}
       height={24}
       draggable={false}
-      className="electron-no-drag ms-1 shrink-0 rounded-sm select-none"
+      className="electron-no-drag ms-1 shrink-0 select-none"
     />
   );
 }
@@ -269,7 +268,7 @@ function TitleBarMenuCluster({
 }
 
 /**
- * Windows: custom-drawn title bar (LOGO + menu text); window controls are still drawn by
+ * Windows: custom-drawn title bar (app icon + menu text); window controls are still drawn by
  * `titleBarOverlay`.
  */
 export function DesktopTitleBar({

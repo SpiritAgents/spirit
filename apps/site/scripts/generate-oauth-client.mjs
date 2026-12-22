@@ -1,7 +1,7 @@
 /**
  * Publishes Spirit's OAuth Client ID Metadata Document (CIMD) and the logo it references:
  * - public/oauth/client-metadata.json — checked in for review; its URL is Spirit's OAuth client_id
- * - public/oauth/logo.png (512) — not checked in; rendered from logo-dark.svg like the desktop packaging icon
+ * - public/oauth/logo.png (512) — not checked in; rendered from the standard logo-dark.svg
  *
  * The client_id URL is a permanent identity: authorization servers treat a changed URL as a new client,
  * so every grant would need fresh user consent. Contents are pinned to the stable product and never
