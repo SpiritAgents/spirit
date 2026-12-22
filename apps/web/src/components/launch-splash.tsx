@@ -76,12 +76,14 @@ export function LaunchSplash({
           exiting ? "scale-[0.97] opacity-0 motion-reduce:scale-100" : "scale-100 opacity-100",
         )}
       >
-        <SpiritLogo width={112} className="block opacity-35" />
-        {/* Keep the white sweep independent of the faint base outline. */}
-        <div className="spirit-logo-highlight pointer-events-none absolute inset-0" aria-hidden>
-          <div className="absolute inset-0" style={spiritLogoMaskStyle()}>
-            <div className="spirit-logo-sweep" />
-          </div>
+        <SpiritLogo width={112} className="block opacity-30 dark:opacity-80" />
+        {/* Mask the blurred sweep so the outline stays sharp. */}
+        <div
+          className="spirit-logo-highlight pointer-events-none absolute inset-0"
+          style={spiritLogoMaskStyle()}
+          aria-hidden
+        >
+          <div className="spirit-logo-sweep" />
         </div>
       </div>
     </div>

@@ -913,28 +913,28 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
   @keyframes spirit-logo-sweep {
     from {
       transform: translateX(-73%);
+      opacity: 0;
+    }
+    14%,
+    48% {
+      opacity: 1;
     }
     72%,
     to {
       transform: translateX(79%);
+      opacity: 0;
     }
   }
 
-  html.dark .spirit-logo-highlight {
-    filter: drop-shadow(0 0 3px rgb(255 255 255 / 80%));
+  .spirit-logo-highlight {
+    opacity: 0.72;
   }
 
   .spirit-logo-sweep {
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      110deg,
-      transparent 24%,
-      rgb(255 255 255 / 40%) 38%,
-      white 48% 52%,
-      rgb(255 255 255 / 40%) 62%,
-      transparent 76%
-    );
+    background: linear-gradient(110deg, transparent 20%, white, transparent 80%);
+    filter: blur(12px);
     animation: spirit-logo-sweep 1.8s cubic-bezier(0.28, 0, 0.58, 1) infinite;
   }
 
