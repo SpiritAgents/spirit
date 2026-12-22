@@ -17,10 +17,12 @@ const skills = [{ id: "review", name: "review", enabled: true, description: "Rev
 
 function Harness({
   query = "/",
+  availableSkills = skills,
   select,
   dismiss,
 }: {
   query?: string;
+  availableSkills?: typeof skills;
   select(index: number): void;
   dismiss(): void;
 }) {
@@ -28,7 +30,7 @@ function Harness({
   const [index, setIndex] = useState(0);
   const menu: ComposerSuggestionMenuState = {
     query,
-    items: buildSlashActions(query, skills),
+    items: buildSlashActions(query, availableSkills),
     selectedIndex: index,
     onSelectedIndexChange: setIndex,
     onSelect: select,
@@ -57,6 +59,42 @@ test("search flattens groups while preserving selectable results", () => {
   fireEvent.click(result);
   expect(select).toHaveBeenCalledWith(0);
   expect(dismiss).not.toHaveBeenCalled();
+});
+
+test("wraps across unmounted skill suggestions and accepts with Tab while editing", () => {
+  const catalog = Array.from({ length: 500 }, (_, index) => ({
+    ...skills[0]!,
+    id: `review-${index}`,
+    name: `review-${index}`,
+  }));
+  const select = vi.fn();
+  const view = render(<Harness availableSkills={catalog} select={select} dismiss={vi.fn()} />);
+  const editor = view.getByRole("textbox");
+  const count = buildSlashActions("/", catalog).length;
+  const first = view.getByRole("option", { selected: true });
+  const viewport = first.closest<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 280 },
+    scrollHeight: { value: 28 * count + 64 },
+    scrollTo: {
+      value: ({ top }: ScrollToOptions) => {
+        viewport.scrollTop = top ?? 0;
+      },
+    },
+  });
+  expect(view.getAllByRole("option").length).toBeLessThan(30);
+  editor.focus();
+  fireEvent.keyDown(editor, { key: "ArrowUp" });
+  const last = view.getByRole("option", { selected: true });
+  expect(last.getAttribute("aria-posinset")).toBe(String(count));
+  expect(last.getAttribute("aria-setsize")).toBe(String(count));
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+  expect(document.activeElement).toBe(editor);
+  expect(fireEvent.keyDown(editor, { key: "Tab" })).toBe(false);
+  expect(select).toHaveBeenCalledWith(count - 1);
+  fireEvent.keyDown(editor, { key: "ArrowDown" });
+  expect(view.getByRole("option", { selected: true }).getAttribute("aria-posinset")).toBe("1");
+  expect(viewport.scrollTop).toBe(0);
 });
 
 test("hover changes the Enter target without moving focus away from the editor", () => {
