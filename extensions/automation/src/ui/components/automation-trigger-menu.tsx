@@ -1,4 +1,3 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Clock } from "@spiritagent/icons/clock";
@@ -119,11 +118,6 @@ export function AutomationTriggerMenu({
             )}
           >
             <span className="min-w-0 truncate">{label}</span>
-            <ChevronDown
-              className="size-3 shrink-0 text-muted-foreground/80"
-              aria-hidden
-              strokeWidth={1.75}
-            />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
