@@ -1087,12 +1087,9 @@ export function useGlobalTooltipSwitch({
       pointerSlotRef.current = null;
       interactionStore.setPointerHighlightSlot(null);
       if (event.key === "Escape") {
-        // The nested picker owns Escape. Its own hint may close, but keep the
-        // model detail mounted so focus can return to the nested trigger.
-        const target = resolveEventElement(event.target) ?? document.activeElement;
-        const picker = target?.closest("[data-tooltip-companion]");
-        if (picker && !picker.contains(anchorElementRef.current)) return;
-        commitClose();
+        // Closing in capture can remove the tooltip before the SDK routes
+        // this same key to the topmost layer, dismissing its parent too.
+        clearHoverOpenTimer();
         return;
       }
       if (handleCompanionTabKey(event)) {

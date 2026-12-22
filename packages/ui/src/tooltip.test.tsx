@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
 import { act, memo, StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 
+import { Dialog, DialogContent, DialogTitle } from "./dialog.js";
 import { render } from "./test/render.js";
 import { createTooltipInteractionStore } from "./hooks/tooltip-item-interaction-store.js";
 import {
@@ -12,6 +14,65 @@ import {
   TooltipTrigger,
   useHasTooltipRegistration,
 } from "./tooltip.js";
+
+describe("Tooltip dismissal", () => {
+  it("dismisses a tooltip before its dialog when focus stays in a different field", async () => {
+    vi.useFakeTimers();
+    const onOpenChange = vi.fn();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent>
+            <DialogTitle>Schedule</DialogTitle>
+            <input aria-label="Title" />
+            <Tooltip delayDuration={0}>
+              <TooltipTrigger asChild>
+                <button type="button">Workspace</button>
+              </TooltipTrigger>
+              <TooltipContent>Choose a workspace</TooltipContent>
+            </Tooltip>
+          </DialogContent>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
+    const input = document.querySelector("input")!;
+    const button = document.querySelector<HTMLButtonElement>('[role="dialog"] button')!;
+    const escape = () =>
+      act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+    await act(async () => {
+      input.focus();
+      button.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: 5,
+          clientY: 10,
+        }),
+      );
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    // Browsers can flush React updates between capture and bubble for a trusted key.
+    document.addEventListener("keydown", () => flushSync(() => {}), { capture: true, once: true });
+    await escape();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.activeElement).toBe(input);
+    await escape();
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
+      false,
+      expect.objectContaining({ reason: "escape-key" }),
+    );
+  });
+});
 
 describe("Tooltip aria-describedby composition and host revision gating", () => {
   it("describes a highlighted option after the delay while focus stays in the search field", () => {
