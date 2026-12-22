@@ -197,6 +197,24 @@ Desktop 與 Web Host 都在獨立的 `sandbox="allow-scripts"` iframe 中載入�
 
 擴充功能擁有的強制回應檢視（`contributes.ui.views`，透過 `host.ui.open` 或 `spirit/ui/open` 開啟）與標準的 **MCP Apps** 分開運作：MCP Apps 是由任何 MCP 伺服器提供的 `ui://` HTML 資源，會在沙箱化的工具卡片、子母畫面（PiP）視窗、全螢幕或工作區 **MCP App** 分頁中算繪，無需宣告擴充功能 UI 檢視。請參閱 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
+### 覆蓋整個視窗
+
+在 Desktop 和 Web Host 中，Page、Tab 和 View 都可在 `mounted()` 後回應使用者操作，呼叫 `window.spirit.page.requestWindowOverlay()`。iframe 必須可見且具有焦點。每個視窗同時只允許一個檢視取得授權，遭拒時會傳回 `null`。
+
+取得授權後，在原本的沙箱 iframe 中繪製內容和遮罩，範圍可涵蓋應用程式標題列。Page 保留原有版面，Tab 和 View 會擴展至視窗大小，主機暫時隱藏 View 的對話框外框和遮罩。失去焦點、切換檢視、導覽、重新載入、關閉或連按兩次 Escape 都會撤銷授權。請監聽 `overlay.signal` 的 `abort` 事件來清理介面。結束動畫播放完畢後呼叫 `release()`，重複呼叫只會影響這次授權。
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 在 `manifest.contributes.ui.pages` 中宣告側邊欄項目，同時要求 `ui` 能力並在 `supportedHosts` 中加入 `desktop`。啟用擴充功能時，Desktop 與 Web Host 會立即顯示項目。停用或解除安裝時，項目和對應的導覽記錄會一併移除。CLI 與 ACP 也能使用擴充功能的後端。
@@ -235,7 +253,7 @@ page.mounted();
 
 呼叫 `page.mounted()` 後，請在頁面取得焦點且瀏覽器的暫時性使用者啟用狀態仍有效時，直接在點擊或按鍵事件處理函式中呼叫 `page.newThread`。此方法只會預填輸入框，不會送出訊息。如果草稿中已有尚未送出的文字、附件或片段，主機會保留原稿並提示使用者，略過預填。
 
-若要相對於整個視窗顯示對話方塊，請在頁面取得焦點且使用者操作後呼叫 `page.setModal(true)`，關閉時呼叫 `page.setModal(false)`。一般內容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。主機會保留標題列區域，並在失焦或導覽時還原檢視區。可透過 CSS 變數 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 取得版面尺寸。
+一般內容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。可透過 CSS 變數 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 取得版面尺寸。
 
 ### `contributes.cli`
 

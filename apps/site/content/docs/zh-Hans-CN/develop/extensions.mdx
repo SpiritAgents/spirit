@@ -197,6 +197,24 @@ Desktop 与 Web Host 都在独立的 `sandbox="allow-scripts"` iframe 中加载�
 
 扩展自有的模态视图（`contributes.ui.views`，通过 `host.ui.open` 或 `spirit/ui/open` 打开）与标准的 **MCP Apps** 相互独立：MCP Apps 是由任意 MCP 服务器提供的 `ui://` HTML 资源，无需声明扩展 UI 视图即可渲染在沙箱工具卡片、画中画窗口、全屏或工作区 **MCP App** 标签页中。见 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
+### 全窗口覆盖
+
+在 Desktop 和 Web Host 中，Page、Tab 和 View 均可在 `mounted()` 后响应用户操作，调用 `window.spirit.page.requestWindowOverlay()`。iframe 必须可见且拥有焦点。每个窗口同时只允许一个视图持有授权，申请被拒时返回 `null`。
+
+等待授权后，在原沙箱 iframe 中绘制内容和遮罩，范围可覆盖应用标题栏。Page 保持原布局，Tab 和 View 扩展至窗口大小，宿主暂时隐藏 View 的弹窗外框和遮罩。失焦、切换视图、导航、重新加载、关闭或连按两次 Escape 都会收回授权。监听 `overlay.signal` 的 `abort` 事件以清理界面。退出动画结束后调用 `release()`，重复调用只对本次授权生效。
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 在 `manifest.contributes.ui.pages` 中声明侧栏入口，同时申请 `ui` 能力并在 `supportedHosts` 中包含 `desktop`。启用扩展时，Desktop 与 Web Host 立即显示入口。禁用或卸载时，入口及对应的导航历史一并移除。CLI 和 ACP 也能使用扩展的后台功能。
@@ -235,7 +253,7 @@ page.mounted();
 
 调用 `page.mounted()` 后，在页面已获焦且浏览器的瞬时用户激活状态仍有效时，直接在点击或按键回调中调用 `page.newThread`。它只预填输入框，不会发送消息。如果草稿中已有未发送的文本、附件或片段，宿主会保留原草稿并提示用户，跳过预填。
 
-若要相对整个窗口显示对话框，请在页面获得焦点且用户操作后调用 `page.setModal(true)`，关闭时调用 `page.setModal(false)`。普通内容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。宿主会保留标题栏区域，并在失焦或导航时恢复视口。可通过 CSS 变量 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 获取布局尺寸。
+普通内容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。可通过 CSS 变量 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 获取布局尺寸。
 
 ### `contributes.cli`
 

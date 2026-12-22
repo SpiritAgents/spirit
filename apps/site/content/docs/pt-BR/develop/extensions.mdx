@@ -198,6 +198,24 @@ Desktop e Web Host carregam cada página, visualização ou aba em um iframe de 
 
 Views modais pertencentes a extensões (`contributes.ui.views`, abertas por meio de `host.ui.open` ou `spirit/ui/open`) são separadas dos **MCP Apps** padrão: MCP Apps são recursos HTML `ui://` servidos por qualquer servidor MCP e renderizados dentro de cartões de ferramentas em sandbox, janelas PiP, tela cheia ou abas **MCP App** do workspace sem declarar uma view de UI de extensão. Consulte [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
+### Sobreposições de janela
+
+No Desktop e no Web Host, Page, Tab e View podem chamar `window.spirit.page.requestWindowOverlay()` em resposta a uma ação do usuário após `mounted()`. O iframe deve estar visível e em foco. Cada janela permite apenas uma sobreposição por vez. Se a solicitação for negada, o retorno será `null`.
+
+Aguarde a autorização para desenhar o conteúdo e o fundo no mesmo iframe isolado, inclusive sobre a barra de título do aplicativo. Page mantém o layout. Tab e View passam a ocupar a janela, e o host oculta a moldura e o fundo do diálogo de View. Perder o foco, trocar de visualização, navegar, recarregar, fechar ou pressionar Escape duas vezes seguidas revoga a autorização. Remova a interface ao receber o evento `abort` de `overlay.signal`. Chame `release()` após a animação de saída. Chamadas repetidas afetam apenas essa autorização.
+
+```ts
+async function openPreview() {
+  const overlay = await window.spirit.page.requestWindowOverlay();
+  if (!overlay) return;
+  try {
+    await showPreview({ signal: overlay.signal });
+  } finally {
+    await overlay.release();
+  }
+}
+```
+
 ### `contributes.ui.pages`
 
 Declare uma entrada em `manifest.contributes.ui.pages` com a capacidade `ui` e inclua `desktop` em `supportedHosts`. Desktop e Web Host mostram a entrada na barra lateral assim que a extensão é ativada. Ao desativar ou desinstalar a extensão, a entrada e seu histórico de navegação são removidos. CLI e ACP também podem usar o backend da extensão.
@@ -236,7 +254,7 @@ As capacidades adicionais liberam os campos e ações correspondentes.
 
 Após `page.mounted()`, chame `page.newThread` diretamente no manipulador de clique ou de pressionamento de tecla, enquanto a página estiver em foco e a ativação transitória do usuário no navegador ainda estiver válida. O método preenche o campo de texto sem enviar a mensagem. Se o rascunho já contiver texto, anexos ou segmentos não enviados, o host preserva o conteúdo e avisa o usuário.
 
-Para exibir uma caixa de diálogo em toda a janela, chame `page.setModal(true)` após uma ação do usuário na página em foco e `page.setModal(false)` ao fechar. Mantenha o conteúdo normal no lugar com `position: absolute; inset: var(--spirit-page-inset, 0px)`. O host reserva a barra de título e restaura a área visível ao perder o foco ou navegar. As variáveis CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` e `--spirit-page-window-height` fornecem as dimensões.
+Mantenha o conteúdo normal no lugar com `position: absolute; inset: var(--spirit-page-inset, 0px)`. As variáveis CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` e `--spirit-page-window-height` fornecem as dimensões.
 
 ### `contributes.cli`
 
