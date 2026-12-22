@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useLayoutEffect, type ComponentProps, type ReactNode } from "react";
 import type { Command } from "@spiritagent/ui/command";
 import { useVirtualCommandList } from "@spiritagent/ui/hooks/use-virtual-list";
 import { observeListWheelHover } from "@spiritagent/ui/rendering/list-wheel-hover";
@@ -7,17 +7,6 @@ type Entry = { value: string; label: string; disabled?: boolean; detail?: string
 const EMPTY: never[] = [];
 function estimateCommand(item: Entry) {
   return item.detail?.trim() ? 48 : 35;
-}
-
-/** Preserve the outgoing page and give each opening a fresh query and measurement cycle. */
-export function useCommandDialogCycle(open: boolean) {
-  const [openCycle, setOpenCycle] = useState(open ? 1 : 0);
-  const [previousOpen, setPreviousOpen] = useState(open);
-  if (previousOpen !== open) {
-    setPreviousOpen(open);
-    if (open) setOpenCycle((cycle) => cycle + 1);
-  }
-  return openCycle;
 }
 
 /** File and task results can be long. Keep short, grouped command pages composed. */
@@ -30,20 +19,6 @@ export function useCommandList<T extends Entry>(items: T[] | undefined) {
     onValueChange: updateHighlight,
     measureRow,
   } = useVirtualCommandList(items ?? EMPTY, estimateCommand, 4);
-  const [settled, setSettled] = useState(false);
-  // Read animations after the parent has shown the popover. An initially open
-  // dialog has no open-change event, and its scale distorts getBoundingClientRect.
-  useEffect(() => {
-    const dialog = viewportRef.current?.closest('[role="dialog"]');
-    const animations = dialog?.getAnimations?.();
-    if (!animations?.length) {
-      setSettled(true);
-      return;
-    }
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (viewportRef.current && dialog?.hasAttribute("data-open")) setSettled(true);
-    });
-  }, [viewportRef]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -76,7 +51,7 @@ export function useCommandList<T extends Entry>(items: T[] | undefined) {
               key={key}
               className="absolute inset-x-0"
               style={{ top: start }}
-              ref={settled ? measureRow(index) : undefined}
+              ref={measureRow(index)}
             >
               {render(items[index], index)}
             </div>

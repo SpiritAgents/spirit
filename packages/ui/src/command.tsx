@@ -34,7 +34,6 @@ export function CommandDialog({
   description,
   className,
   children,
-
   ...props
 }: ComponentProps<typeof Dialog> & {
   title?: string;
@@ -44,6 +43,7 @@ export function CommandDialog({
   return (
     <Dialog {...props}>
       <DialogContent
+        animated={false}
         className={cn("overflow-hidden p-0 sm:max-w-[min(41rem,calc(100%-2rem))]", className)}
         showCloseButton={false}
       >

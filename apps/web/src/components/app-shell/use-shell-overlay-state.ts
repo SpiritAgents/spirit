@@ -14,7 +14,7 @@ import {
 } from "@/lib/onboarding";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
-/** Mounts a lazy dialog on its first open and keeps it mounted so exit animations play cleanly. */
+/** Defer loading until first use, then let the dialog handle closing and focus restoration. */
 export function useLatchedOpen(open: boolean): boolean {
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) {

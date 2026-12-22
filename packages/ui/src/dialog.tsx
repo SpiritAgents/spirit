@@ -43,17 +43,15 @@ export function useDialogLabels(): DialogLabels {
   return useContext(DialogLabelsContext);
 }
 
-export const dialogOverlayClassName = cn(
-  "fixed inset-0 z-50 bg-dialog-overlay",
-  modalOverlayMotion,
-);
+const overlayBase = "fixed inset-0 z-50 bg-dialog-overlay";
+export const dialogOverlayClassName = cn(overlayBase, modalOverlayMotion);
 
-export const dialogContentClassName = cn(
+const contentBase = cn(
   "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-4 text-popover-foreground sm:max-w-sm",
   DESKTOP_OVERLAY_EDGE,
   DESKTOP_OVERLAY_SHADOW_LG,
-  modalContentMotion,
 );
+export const dialogContentClassName = cn(contentBase, modalContentMotion);
 
 export function Dialog(props: DialogProps) {
   return <DialogRoot container={useUiPortalContainer()} {...props} />;
@@ -67,19 +65,30 @@ export function DialogClose({
   return <Close {...props} {...asChildProps(asChild, children)} />;
 }
 
-export function DialogOverlay({ className, ...props }: ComponentProps<"div">) {
-  return <DialogBackdrop className={cn(dialogOverlayClassName, className)} {...props} />;
+export function DialogOverlay({
+  className,
+  animated = true,
+  ...props
+}: ComponentProps<"div"> & { animated?: boolean }) {
+  return (
+    <DialogBackdrop
+      className={cn(animated ? dialogOverlayClassName : overlayBase, className)}
+      {...props}
+    />
+  );
 }
 
 export function DialogContent({
   className,
   children,
+  animated = true,
   showCloseButton = true,
   closeLabel,
   overlayClassName,
   ...props
 }: ComponentProps<"div"> &
   DialogContentProps & {
+    animated?: boolean;
     showCloseButton?: boolean;
     closeLabel?: string;
     overlayClassName?: string;
@@ -89,8 +98,11 @@ export function DialogContent({
 
   return (
     <>
-      <DialogOverlay className={overlayClassName} />
-      <Content className={cn(dialogContentClassName, className)} {...props}>
+      <DialogOverlay animated={animated} className={overlayClassName} />
+      <Content
+        className={cn(animated ? dialogContentClassName : contentBase, className)}
+        {...props}
+      >
         {children}
         {showCloseButton ? (
           <DialogClose asChild>
