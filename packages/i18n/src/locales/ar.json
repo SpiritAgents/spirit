@@ -12,6 +12,7 @@
     "back": "رجوع",
     "new": "جديد",
     "actions": "الإجراءات",
+    "threads": "المحادثات",
     "search": "بحث",
     "copy": "نسخ",
     "copied": "تم النسخ",
@@ -869,7 +870,6 @@
     "changesAria": "فتح تغييرات Git",
     "scrollToBottomAria": "التمرير إلى الأسفل",
     "atReference": {
-      "threads": "المحادثات",
       "back": "رجوع",
       "candidates": "مرشحو مراجع السياق",
       "threadCandidates": "مرشحو مراجع المحادثات"

@@ -12,6 +12,7 @@
     "back": "Back",
     "new": "New",
     "actions": "Actions",
+    "threads": "Threads",
     "search": "Search",
     "copy": "Copy",
     "copied": "Copied",
@@ -850,7 +851,6 @@
     "changesAria": "Open Git changes",
     "scrollToBottomAria": "Scroll to the bottom",
     "atReference": {
-      "threads": "Threads",
       "back": "Back",
       "candidates": "Context reference candidates",
       "threadCandidates": "Thread reference candidates"

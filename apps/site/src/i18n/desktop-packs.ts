@@ -61,7 +61,7 @@ const DESKTOP_PREVIEW_EXACT_KEYS = [
   "composer.mentions",
   "composer.commandGroup",
   "settings.skills",
-  "composer.atReference.threads",
+  "common.threads",
   "composer.atReference.back",
   "slash.exportSession",
   "slash.compact",

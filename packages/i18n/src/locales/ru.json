@@ -12,6 +12,7 @@
     "back": "Назад",
     "new": "Новый",
     "actions": "Действия",
+    "threads": "Треды",
     "search": "Поиск",
     "copy": "Копировать",
     "copied": "Скопировано",
@@ -860,7 +861,6 @@
     "changesAria": "Открыть изменения Git",
     "scrollToBottomAria": "Прокрутить вниз",
     "atReference": {
-      "threads": "Треды",
       "back": "Назад",
       "candidates": "Кандидаты ссылок на контекст",
       "threadCandidates": "Кандидаты ссылок на треды"

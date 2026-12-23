@@ -12,6 +12,7 @@
     "back": "返回",
     "new": "新建",
     "actions": "動作",
+    "threads": "執行緒",
     "search": "搜尋",
     "copy": "複製",
     "copied": "已複製",
@@ -850,7 +851,6 @@
     "changesAria": "開啟 Git 變更",
     "scrollToBottomAria": "捲動到對話底部",
     "atReference": {
-      "threads": "執行緒",
       "back": "返回",
       "candidates": "上下文參照候選",
       "threadCandidates": "執行緒參照候選"

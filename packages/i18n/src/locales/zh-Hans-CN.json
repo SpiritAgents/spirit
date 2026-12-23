@@ -12,6 +12,7 @@
     "back": "返回",
     "new": "新建",
     "actions": "动作",
+    "threads": "线程",
     "search": "搜索",
     "copy": "复制",
     "copied": "已复制",
@@ -850,7 +851,6 @@
     "changesAria": "打开 Git 变更",
     "scrollToBottomAria": "滚动到对话底部",
     "atReference": {
-      "threads": "线程",
       "back": "返回",
       "candidates": "上下文引用候选",
       "threadCandidates": "线程引用候选"

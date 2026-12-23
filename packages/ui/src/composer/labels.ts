@@ -58,7 +58,7 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     actions: t("common.actions"),
     commandGroup: t("composer.commandGroup"),
     skills: t("settings.skills"),
-    threads: t("composer.atReference.threads"),
+    threads: t("common.threads"),
     back: t("composer.atReference.back"),
     noMatches: t("app.noMatches"),
     actionDescription: (key) => t(key),

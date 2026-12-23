@@ -12,6 +12,7 @@
     "back": "Retour",
     "new": "Nouveau",
     "actions": "Actions",
+    "threads": "Fils",
     "search": "Rechercher",
     "copy": "Copier",
     "copied": "Copié",
@@ -850,7 +851,6 @@
     "changesAria": "Ouvrir les modifications Git",
     "scrollToBottomAria": "Faire défiler jusqu'en bas de la conversation",
     "atReference": {
-      "threads": "Fils",
       "back": "Retour",
       "candidates": "Candidats de référence de contexte",
       "threadCandidates": "Candidats de référence de fil"

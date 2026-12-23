@@ -12,6 +12,7 @@
     "back": "戻る",
     "new": "新規",
     "actions": "アクション",
+    "threads": "スレッド",
     "search": "検索",
     "copy": "コピー",
     "copied": "コピーしました",
@@ -850,7 +851,6 @@
     "changesAria": "Git の変更を開く",
     "scrollToBottomAria": "一番下までスクロール",
     "atReference": {
-      "threads": "スレッド",
       "back": "戻る",
       "candidates": "コンテキスト参照候補",
       "threadCandidates": "スレッド参照候補"

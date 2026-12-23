@@ -12,6 +12,7 @@
     "back": "뒤로",
     "new": "새로 만들기",
     "actions": "작업",
+    "threads": "스레드",
     "search": "검색",
     "copy": "복사",
     "copied": "복사됨",
@@ -850,7 +851,6 @@
     "changesAria": "Git 변경사항 열기",
     "scrollToBottomAria": "맨 아래로 스크롤",
     "atReference": {
-      "threads": "스레드",
       "back": "뒤로",
       "candidates": "컨텍스트 참조 후보",
       "threadCandidates": "스레드 참조 후보"
