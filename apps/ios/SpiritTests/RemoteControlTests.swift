@@ -716,6 +716,10 @@ func remoteHostControllerPairingApprovalAndHealth() async throws {
     #expect(controller.pairingState == .idle)
     #expect(controller.latestSnapshot?.activeSession?.sessionId == "sess-paired")
 
+    // The mock event stream ends at once and marks the device offline; probe only after that lands.
+    for _ in 0..<80 where store.selectedDevice?.status != .offline {
+        try await Task.sleep(for: .milliseconds(20))
+    }
     await controller.probeAllDevicesHealth()
     #expect(store.selectedDevice?.status == .online)
 }
@@ -1135,7 +1139,10 @@ func remoteHostControllerScenePhaseResumePreservesSession() async throws {
     controller.handleScenePhaseChange(.background)
     controller.handleScenePhaseChange(.active)
 
-    for _ in 0..<80 where box.snapshot().events <= beforeResume.events || box.snapshot().poll <= beforeResume.poll {
+    for _ in 0..<80 where box.snapshot().events <= beforeResume.events
+        || box.snapshot().poll <= beforeResume.poll
+        || box.snapshot().sessions <= beforeResume.sessions
+    {
         try await Task.sleep(for: .milliseconds(20))
     }
 
