@@ -1,4 +1,4 @@
-import { GitPullRequest } from "lucide-react";
+import { PullRequest } from "@spiritagent/icons/pull-request";
 import { Search } from "@spiritagent/icons/search";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import {
@@ -532,7 +532,7 @@ export function WorkspacePrListView({
     ) : !loading && items.length === 0 ? (
       <EmptyCard
         className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
-        icon={<GitPullRequest strokeWidth={1.75} />}
+        icon={<PullRequest strokeWidth={1.75} />}
         title={t("workspace.prListEmpty")}
         description={t("workspace.prListEmptyDescription", {
           state: t(activeTab === "open" ? "workspace.prStateOpen" : "workspace.prStateClosed"),

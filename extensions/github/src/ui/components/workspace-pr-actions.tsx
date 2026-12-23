@@ -1,7 +1,7 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useTranslation } from "react-i18next";
-import { GitMerge } from "lucide-react";
+import { GitMerge } from "@spiritagent/icons/git-merge";
 
 import { Button } from "@spiritagent/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "@spiritagent/ui/button-group";

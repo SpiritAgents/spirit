@@ -1,6 +1,9 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
+import { GitMerge } from "@spiritagent/icons/git-merge";
+import { PullRequest } from "@spiritagent/icons/pull-request";
+import { PullRequestClosed } from "@spiritagent/icons/pull-request-closed";
+import { PullRequestDraft } from "@spiritagent/icons/pull-request-draft";
 
 import { PrTestPlanProgress } from "./pr-test-plan-progress.js";
 import { formatRelativeTime } from "@spiritagent/ui/rendering/format-relative-time";
@@ -33,15 +36,15 @@ function PullRequestListIcon({ item }: { item: GitHubPullRequestListItem }) {
   const iconClass = cn("size-4 shrink-0", resolvePullRequestIconClass(item));
 
   if (item.merged) {
-    return <GitPullRequest className={iconClass} aria-hidden strokeWidth={1.75} />;
+    return <GitMerge className={iconClass} aria-hidden strokeWidth={1.75} />;
   }
   if (item.draft) {
-    return <GitPullRequestDraft className={iconClass} aria-hidden strokeWidth={1.75} />;
+    return <PullRequestDraft className={iconClass} aria-hidden strokeWidth={1.75} />;
   }
   if (item.state === "open") {
-    return <GitPullRequest className={iconClass} aria-hidden strokeWidth={1.75} />;
+    return <PullRequest className={iconClass} aria-hidden strokeWidth={1.75} />;
   }
-  return <GitPullRequestClosed className={iconClass} aria-hidden strokeWidth={1.75} />;
+  return <PullRequestClosed className={iconClass} aria-hidden strokeWidth={1.75} />;
 }
 
 export const WorkspacePrListRow = memo(function WorkspacePrListRow({

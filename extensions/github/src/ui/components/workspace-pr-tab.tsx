@@ -1,7 +1,7 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitPullRequest } from "lucide-react";
+import { PullRequest } from "@spiritagent/icons/pull-request";
 
 import { Button } from "@spiritagent/ui/button";
 import { EmptyCard } from "@spiritagent/ui/empty";
@@ -249,7 +249,7 @@ export function WorkspacePrTab({
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <EmptyCard
             className="w-full"
-            icon={<GitPullRequest strokeWidth={1.75} />}
+            icon={<PullRequest strokeWidth={1.75} />}
             title={t("workspace.prUnauthorized")}
             description={t("workspace.prAuthorizationDescription")}
             action={{ label: t("workspace.prAuthorize"), onClick: () => onAuthorize?.() }}

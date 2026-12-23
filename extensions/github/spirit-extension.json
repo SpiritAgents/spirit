@@ -99,11 +99,7 @@
             "id": "pull-requests",
             "name": { "message": "tabs.pullRequests.name" },
             "path": "ui/pull-requests.html",
-            "icon": {
-              "type": "file",
-              "path": "icons/pull-request.svg",
-              "monochrome": true
-            },
+            "icon": { "type": "spirit", "name": "pull-request" },
             "defaultScope": "window-shared",
             "authorization": "oauth"
           }

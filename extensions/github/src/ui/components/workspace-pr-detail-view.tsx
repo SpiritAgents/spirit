@@ -2,12 +2,11 @@ import { useGitHubLayoutPreferences } from "../lib/layout-prefs.js";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
-import {
-  ArrowRight,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-} from "lucide-react";
+import { GitMerge } from "@spiritagent/icons/git-merge";
+import { PullRequest } from "@spiritagent/icons/pull-request";
+import { PullRequestClosed } from "@spiritagent/icons/pull-request-closed";
+import { PullRequestDraft } from "@spiritagent/icons/pull-request-draft";
+import { ArrowRight } from "lucide-react";
 
 import { Badge } from "@spiritagent/ui/badge";
 import { DetailPageTabs } from "@spiritagent/ui/rendering/detail-page-tabs";
@@ -95,7 +94,7 @@ function PullRequestStatusBadge({ detail }: { detail: GitHubPullRequestDetail })
   if (detail.draft) {
     return (
       <Badge className={GITHUB_PR_DRAFT_BADGE_CLASS}>
-        <GitPullRequestDraft className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+        <PullRequestDraft className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
         {t("workspace.prDraft")}
       </Badge>
     );
@@ -104,7 +103,7 @@ function PullRequestStatusBadge({ detail }: { detail: GitHubPullRequestDetail })
   if (detail.state === "open") {
     return (
       <Badge className={GITHUB_PR_OPEN_BADGE_CLASS}>
-        <GitPullRequest className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+        <PullRequest className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
         {t("workspace.prOpen")}
       </Badge>
     );
@@ -112,7 +111,7 @@ function PullRequestStatusBadge({ detail }: { detail: GitHubPullRequestDetail })
 
   return (
     <Badge variant="secondary" className="gap-1">
-      <GitPullRequestClosed className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+      <PullRequestClosed className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
       {t("workspace.prClosed")}
     </Badge>
   );
@@ -340,7 +339,7 @@ export function WorkspacePrDetailView({
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 {detail.merged ? (
                   <Badge className={GITHUB_PR_MERGED_BADGE_CLASS}>
-                    <GitPullRequest className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+                    <GitMerge className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
                     {t("workspace.prMerged")}
                   </Badge>
                 ) : (
