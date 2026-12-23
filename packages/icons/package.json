@@ -98,6 +98,10 @@
       "types": "./dist/icons/pull-request.d.ts",
       "default": "./dist/icons/pull-request.js"
     },
+    "./pull-request-closed": {
+      "types": "./dist/icons/pull-request-closed.d.ts",
+      "default": "./dist/icons/pull-request-closed.js"
+    },
     "./search": {
       "types": "./dist/icons/search.d.ts",
       "default": "./dist/icons/search.js"
