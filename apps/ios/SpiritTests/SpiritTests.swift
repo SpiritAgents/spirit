@@ -387,18 +387,18 @@ func conversationProcessGrouperWebParity() throws {
         .thought(ThoughtItem(text: "Now patching", isLive: false)),
         makeTool("execute", callID: exec2ID, phase: .running, body: .execute(output: nil)),
         makeTool("edit_file", parentID: exec2ID, phase: .running),
-        .thought(ThoughtItem(text: "Streaming next thought...", isLive: true)), // trailing live thought stays outside
+        .thought(ThoughtItem(text: "Streaming next thought...", isLive: true)), // trailing live thought joins the live group
     ]
 
     let liveRender = ConversationProcessGrouper.buildRenderItems(from: liveItems, scopeKey: "live")
-    #expect(liveRender.count == 3) // userMessage, live processGroup, trailing live thought
+    #expect(liveRender.count == 2) // userMessage, live processGroup
     if case .processGroup(let group) = liveRender[1] {
         #expect(group.sealed == false)
         #expect(group.isRunning == true)
         #expect(group.toolCounts[.explore] == 2) // read_file + grep
         #expect(group.toolCounts[.edit] == 1)    // edit_file
         #expect(group.elidedItemIndices == Set([3, 7])) // both foreground execute shells elided
-        #expect(group.renderableIndices == [1, 2, 4, 6, 8]) // flat chronological order, todo_write skipped
+        #expect(group.renderableIndices == [1, 2, 4, 6, 8, 9]) // flat chronological order, todo_write skipped
 
         let enSummary = ProcessSummaryFormatter.formatGroupSummary(group: group, items: liveItems, bundle: enBundle)
         #expect(enSummary == "2 Explored, 1 Edited")
@@ -457,6 +457,30 @@ func conversationProcessGrouperWebParity() throws {
     } else {
         Issue.record("Expected lone thought to remain an individual item")
     }
+
+    // Regular tools group before any body text arrives, and the tail group bridges the wait for the model.
+    var settledItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Look around")),
+        .thought(ThoughtItem(text: "Where to start", isLive: false)),
+        makeTool("read_file"),
+    ]
+    func processGroups(_ items: [ConversationItem], isBusy: Bool) -> [ConversationProcessGroup] {
+        ConversationProcessGrouper.buildRenderItems(from: items, scopeKey: "tail", isBusy: isBusy).compactMap {
+            if case .processGroup(let group) = $0 { return group }
+            return nil
+        }
+    }
+    let busyGroup = try #require(processGroups(settledItems, isBusy: true).first)
+    #expect(busyGroup.itemIndices == [1, 2])
+    #expect(busyGroup.isRunning == false)
+    #expect(busyGroup.awaitingModel == true)
+    #expect(processGroups(settledItems, isBusy: false).map(\.awaitingModel) == [false])
+    settledItems.append(.thought(ThoughtItem(text: "", isLive: true)))
+    #expect(processGroups(settledItems, isBusy: true).map(\.itemIndices) == [[1, 2, 3]])
+    settledItems[3] = .assistantMessage(AssistantMessageItem(markdown: "Found it."))
+    let sealedGroup = try #require(processGroups(settledItems, isBusy: true).first)
+    #expect(sealedGroup.id == busyGroup.id)
+    #expect(sealedGroup.awaitingModel == false)
 
     // 4. Concurrently running foreground executes stay standalone; subagent splits surrounding groups
     let par1ID = "par-1"

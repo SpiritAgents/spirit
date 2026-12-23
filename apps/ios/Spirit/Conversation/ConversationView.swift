@@ -54,7 +54,11 @@ struct ConversationView: View {
     }
 
     private var renderItems: [ConversationRenderItem] {
-        ConversationProcessGrouper.buildRenderItems(from: currentItems, scopeKey: currentScopeKey)
+        ConversationProcessGrouper.buildRenderItems(
+            from: currentItems,
+            scopeKey: currentScopeKey,
+            isBusy: isCurrentThreadStreaming
+        )
     }
 
     private var isCurrentThreadStreaming: Bool {

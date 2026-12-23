@@ -94,8 +94,16 @@ struct ProcessGroupCardView: View {
 
     @ViewBuilder
     private var headerLabel: some View {
-        if group.isRunning {
-            ShimmerText(text: summary, active: true)
+        if group.isRunning || group.awaitingModel {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                ShimmerText(text: summary, active: true)
+
+                if group.isFailed {
+                    Text("tool.failed")
+                        .font(.subheadline)
+                        .foregroundStyle(.tertiary)
+                }
+            }
         } else {
             Text(composedHeaderAttributedString)
                 .font(.subheadline)
@@ -106,7 +114,7 @@ struct ProcessGroupCardView: View {
         var combined = AttributedString(summary)
         combined.foregroundColor = Color.secondary
 
-        if group.isFailed && !group.isRunning {
+        if group.isFailed {
             let failedLabel = String(localized: "tool.failed")
             var suffix = AttributedString(" \(failedLabel)")
             suffix.foregroundColor = Color(.tertiaryLabel)

@@ -287,6 +287,8 @@ struct ConversationProcessGroup: Identifiable, Equatable, Sendable {
     let awaitsUser: Bool
     let isFailed: Bool
     let hasNonElidedExecute: Bool
+    /// The tool batch settled, but the model is still working in this group.
+    var awaitingModel = false
 
     var renderableIndices: [Int] {
         if elidedItemIndices.isEmpty {
@@ -314,7 +316,8 @@ enum ConversationRenderItem: Identifiable, Equatable, Sendable {
 }
 
 /// Groups adjacent foreground Code Mode `execute` runs, interleaved thoughts, and regular tools
-/// into unified collapsed-by-default process groups matching Spirit Web's timeline semantics.
+/// into collapsed-by-default process groups, matching
+/// `apps/web/src/lib/conversation-process-groups.ts`.
 enum ConversationProcessGrouper {
     static let executeToolName = "execute"
 
@@ -377,7 +380,8 @@ enum ConversationProcessGrouper {
 
     static func buildRenderItems(
         from items: [ConversationItem],
-        scopeKey: String
+        scopeKey: String,
+        isBusy: Bool = false
     ) -> [ConversationRenderItem] {
         let standaloneChildrenByID = collectStandaloneExecuteChildTools(from: items)
 
@@ -448,7 +452,8 @@ enum ConversationProcessGrouper {
             case .userMessage, .assistantMessage:
                 return false
             case .thought(let thought):
-                return !thought.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                // Before the first reasoning chunk the host reports a live thought without text.
+                return thought.isLive || !thought.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case .toolCall(let tool):
                 if tool.isTaskNotification || tool.isMcpApp {
                     return false
@@ -461,13 +466,6 @@ enum ConversationProcessGrouper {
                 }
                 return !ProcessToolCategory.excludedFromProcessGroupToolNames.contains(tool.toolName)
             }
-        }
-
-        func isPendingAuxThinking(_ item: ConversationItem) -> Bool {
-            if case .thought(let thought) = item {
-                return thought.isLive && !thought.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-            return false
         }
 
         func lastUserIndexBefore(_ idx: Int) -> Int {
@@ -546,17 +544,6 @@ enum ConversationProcessGrouper {
                 return tool
             }
             return ProcessToolCounts.aggregate(tools)
-        }
-
-        func runHasCodeModeActivity(_ indices: [Int]) -> Bool {
-            indices.contains { idx in
-                guard case .toolCall(let tool) = items[idx] else { return false }
-                if isForegroundExecute(tool) { return true }
-                if let parentID = tool.parentToolCallID, unwrappedForegroundExecuteIDs.contains(parentID) {
-                    return true
-                }
-                return false
-            }
         }
 
         func runHasNonElidedExecute(_ indices: [Int]) -> Bool {
@@ -666,38 +653,15 @@ enum ConversationProcessGrouper {
 
             let sealed = hasAssistantBodyLaterInTurn(runStart)
 
-            if !sealed {
-                if !runHasCodeModeActivity(runIndices) {
-                    pendingAuxIndices = []
-                    for idx in runIndices {
+            if !runHasToolActivity(runIndices) {
+                let visibleAux = runIndices.filter { !isElidedForegroundExecute(items[$0]) }
+                if !sealed {
+                    // Until the first visible tool arrives, reasoning keeps its standalone presentation.
+                    for idx in visibleAux {
                         draftEntries.append(.topLevel(makeTopLevelRenderItem(at: idx)))
                     }
                     continue
                 }
-
-                var trailingPendingThinking: [Int] = []
-                while let last = runIndices.last, isPendingAuxThinking(items[last]) {
-                    trailingPendingThinking.insert(runIndices.removeLast(), at: 0)
-                }
-
-                let combined = pendingAuxIndices + runIndices
-                pendingAuxIndices = []
-                if !combined.isEmpty, runHasToolActivity(combined) {
-                    pushDraftGroup(combined, runStart: combined[0], sealed: false)
-                } else {
-                    for idx in combined where !isElidedForegroundExecute(items[idx]) {
-                        draftEntries.append(.topLevel(makeTopLevelRenderItem(at: idx)))
-                    }
-                }
-                for idx in trailingPendingThinking {
-                    draftEntries.append(.topLevel(makeTopLevelRenderItem(at: idx)))
-                }
-                continue
-            }
-
-            let auxOnly = !runHasToolActivity(runIndices)
-            if auxOnly {
-                let visibleAux = runIndices.filter { !isElidedForegroundExecute(items[$0]) }
                 if visibleAux.isEmpty {
                     continue
                 }
@@ -713,7 +677,7 @@ enum ConversationProcessGrouper {
 
             let combined = pendingAuxIndices + runIndices
             pendingAuxIndices = []
-            pushDraftGroup(combined, runStart: runStart, sealed: true)
+            pushDraftGroup(combined, runStart: runStart, sealed: sealed)
         }
 
         if pendingAuxIndices.count == 1,
@@ -795,6 +759,16 @@ enum ConversationProcessGrouper {
                     )
                 )
             }
+        }
+
+        // Only the last group can bridge the gap between a tool result and the next model event.
+        if case .processGroup(var tail) = finalized.last, !tail.isRunning, !tail.sealed {
+            var endsWithLiveThought = false
+            if let lastIndex = tail.itemIndices.last, case .thought(let thought) = items[lastIndex] {
+                endsWithLiveThought = thought.isLive
+            }
+            tail.awaitingModel = isBusy || endsWithLiveThought
+            finalized[finalized.count - 1] = .processGroup(tail)
         }
 
         return finalized
