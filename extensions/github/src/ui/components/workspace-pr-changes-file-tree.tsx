@@ -1,8 +1,8 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
+import { Folder } from "@spiritagent/icons/folder";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Folder } from "lucide-react";
 
 import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";

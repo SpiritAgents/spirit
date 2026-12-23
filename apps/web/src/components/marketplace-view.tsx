@@ -1,3 +1,4 @@
+import { Folder } from "@spiritagent/icons/folder";
 import { Globe } from "@spiritagent/icons/globe";
 import { Search } from "@spiritagent/icons/search";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
@@ -14,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { Blocks, Folder, Sparkles, Store } from "lucide-react";
+import { Blocks, Sparkles, Store } from "lucide-react";
 
 import { MarketplaceAddSourceDialog } from "@/components/marketplace-add-source-dialog";
 import { MarketplaceCatalogSection } from "@/components/marketplace-catalog-section";

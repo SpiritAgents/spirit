@@ -5,6 +5,7 @@ import { resolveTaskIcon } from "@/lib/task-icon";
 test("resolveTaskIcon resolves Spirit icons, curated Lucide icons, aliases, and returns none for unknown ids", () => {
   const spirit = resolveTaskIcon("compose");
   expect(spirit.kind).toBe("spirit");
+  expect(resolveTaskIcon("folder-open")).toEqual(resolveTaskIcon("folder-expanded"));
 
   const lucide = resolveTaskIcon("terminal");
   expect(lucide.kind).toBe("lucide");

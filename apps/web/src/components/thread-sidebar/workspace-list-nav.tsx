@@ -1,5 +1,5 @@
+import { FolderExpanded } from "@spiritagent/icons/folder-expanded";
 import { X } from "@spiritagent/icons/x";
-import { FolderOpen } from "lucide-react";
 import type { MouseEvent, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -114,7 +114,7 @@ export function WorkspaceListNav({
               }
             }}
           >
-            <FolderOpen aria-hidden strokeWidth={1.75} />
+            <FolderExpanded aria-hidden strokeWidth={1.75} />
             {revealInExplorerLabel}
           </ContextMenuItem>
         ) : null}

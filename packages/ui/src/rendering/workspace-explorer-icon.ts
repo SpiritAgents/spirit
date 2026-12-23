@@ -1,3 +1,5 @@
+import type { SpiritIconComponent } from "@spiritagent/icons";
+import { Folder } from "@spiritagent/icons/folder";
 import {
   Brackets,
   Database,
@@ -5,7 +7,6 @@ import {
   FileCode,
   FileJson,
   FileText,
-  Folder,
   Image as ImageIcon,
   Settings2,
   Terminal,
@@ -15,9 +16,13 @@ import {
 import { workspaceFileBasename } from "./file-picker-path.js";
 
 type WorkspaceExplorerEntryKind = "file" | "dir";
+type WorkspaceExplorerIcon = LucideIcon | SpiritIconComponent;
 
 /** Picks an icon by extension / common file name (name-based heuristics, not a theme engine mapping). */
-export function workspaceExplorerIcon(name: string, kind: WorkspaceExplorerEntryKind): LucideIcon {
+export function workspaceExplorerIcon(
+  name: string,
+  kind: WorkspaceExplorerEntryKind,
+): WorkspaceExplorerIcon {
   if (kind === "dir") {
     return Folder;
   }
@@ -90,7 +95,9 @@ export function workspaceExplorerIcon(name: string, kind: WorkspaceExplorerEntry
 }
 
 /** Resolves the icon when the files tool tab has a tabTitle; returns undefined when there is no title. */
-export function resolveWorkspaceFilesTabIcon(tabTitle: string | undefined): LucideIcon | undefined {
+export function resolveWorkspaceFilesTabIcon(
+  tabTitle: string | undefined,
+): WorkspaceExplorerIcon | undefined {
   const title = tabTitle?.trim();
   if (!title) {
     return undefined;
@@ -101,6 +108,6 @@ export function resolveWorkspaceFilesTabIcon(tabTitle: string | undefined): Luci
 export function workspaceExplorerIconForPath(
   path: string,
   kind: WorkspaceExplorerEntryKind = "file",
-): LucideIcon {
+): WorkspaceExplorerIcon {
   return workspaceExplorerIcon(workspaceFileBasename(path), kind);
 }

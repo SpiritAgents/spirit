@@ -1,6 +1,7 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
+import { Folder } from "@spiritagent/icons/folder";
+import { FolderExpanded } from "@spiritagent/icons/folder-expanded";
 import { Plus } from "@spiritagent/icons/plus";
-import { FolderClosed, FolderOpen } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -207,7 +208,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
             >
               <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
                 {expanded ? (
-                  <FolderOpen
+                  <FolderExpanded
                     className={cn(
                       "size-3.5",
                       showWorkspaceRowHoverChrome
@@ -218,7 +219,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     strokeWidth={1.75}
                   />
                 ) : (
-                  <FolderClosed
+                  <Folder
                     className={cn(
                       "size-3.5",
                       showWorkspaceRowHoverChrome

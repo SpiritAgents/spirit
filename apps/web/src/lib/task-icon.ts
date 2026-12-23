@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import * as spiritIcons from "@spiritagent/icons";
+import { FolderExpanded } from "@spiritagent/icons/folder-expanded";
 import { GitCommit } from "@spiritagent/icons/git-commit";
 import { PullRequest } from "@spiritagent/icons/pull-request";
 import {
@@ -36,8 +37,6 @@ import {
   Filter,
   Flame,
   FlaskConical,
-  Folder,
-  FolderOpen,
   Gauge,
   Globe,
   Hammer,
@@ -100,6 +99,7 @@ export type TaskIconComponent = ComponentType<{
 
 /** Common names from other icon sets for icons Spirit draws under its own name. */
 const SPIRIT_ICON_ALIASES: Readonly<Record<string, TaskIconComponent>> = {
+  "folder-open": FolderExpanded,
   "git-commit-horizontal": GitCommit,
   "git-pull-request": PullRequest,
 };
@@ -144,8 +144,6 @@ const TASK_LUCIDE_ICONS: Readonly<Record<string, TaskIconComponent>> = {
   filter: Filter,
   flame: Flame,
   "flask-conical": FlaskConical,
-  folder: Folder,
-  "folder-open": FolderOpen,
   gauge: Gauge,
   globe: Globe,
   hammer: Hammer,

@@ -1,4 +1,4 @@
-import { FolderOpen } from "lucide-react";
+import { FolderExpanded } from "@spiritagent/icons/folder-expanded";
 import { useCallback, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -180,7 +180,7 @@ export function WorkspaceFilesPanel({
         <EmptyCard
           className="w-full"
           role="status"
-          icon={<FolderOpen strokeWidth={1.75} />}
+          icon={<FolderExpanded strokeWidth={1.75} />}
           title={t("workspace.noWorkspaceTitle")}
           description={t("workspace.connectToShowFiles")}
         />

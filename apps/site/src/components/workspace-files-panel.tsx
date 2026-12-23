@@ -1,9 +1,8 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
+import { Folder } from "@spiritagent/icons/folder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-
-import { Folder } from "lucide-react";
 
 import { useI18n } from "@/i18n/provider";
 import { DESKTOP_INSET_SURFACE } from "@spiritagent/ui/chrome";

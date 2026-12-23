@@ -1,6 +1,7 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { File, Folder, MessageCircle } from "lucide-react";
+import { Folder } from "@spiritagent/icons/folder";
+import { File, MessageCircle } from "lucide-react";
 import {
   createElement,
   useCallback,
