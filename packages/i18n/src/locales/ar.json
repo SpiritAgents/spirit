@@ -826,6 +826,11 @@
   "quickPicker": {
     "all": "الكل"
   },
+  "threadPicker": {
+    "description": "ابحث في محادثات جميع مساحات العمل وافتحها.",
+    "placeholder": "ابحث في المحادثات",
+    "empty": "لا توجد محادثات مطابقة"
+  },
   "actionPicker": {
     "description": "ابحث عن إجراءات مساحة العمل وشغّلها.",
     "placeholder": "ابحث في الإجراءات",

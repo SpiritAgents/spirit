@@ -807,6 +807,11 @@
   "quickPicker": {
     "all": "All"
   },
+  "threadPicker": {
+    "description": "Search and open threads from every workspace.",
+    "placeholder": "Search threads",
+    "empty": "No matching threads"
+  },
   "actionPicker": {
     "description": "Search and run workspace actions.",
     "placeholder": "Search actions",

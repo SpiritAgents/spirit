@@ -807,6 +807,11 @@
   "quickPicker": {
     "all": "すべて"
   },
+  "threadPicker": {
+    "description": "すべてのワークスペースのスレッドを検索して開きます。",
+    "placeholder": "スレッドを検索",
+    "empty": "一致するスレッドがありません"
+  },
   "actionPicker": {
     "description": "ワークスペースのアクションを検索して実行します。",
     "placeholder": "アクションを検索",

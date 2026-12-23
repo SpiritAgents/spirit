@@ -807,6 +807,11 @@
   "quickPicker": {
     "all": "Todos"
   },
+  "threadPicker": {
+    "description": "Busca y abre hilos de todos los espacios de trabajo.",
+    "placeholder": "Buscar hilos",
+    "empty": "No hay hilos que coincidan"
+  },
   "actionPicker": {
     "description": "Busca y ejecuta acciones del espacio de trabajo.",
     "placeholder": "Buscar acciones",

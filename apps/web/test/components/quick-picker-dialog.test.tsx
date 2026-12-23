@@ -14,6 +14,18 @@ function Picker({ tab: initial = "all", ...props }: Partial<PickerProps>) {
 }
 
 const recentFiles = ["a.ts", "b.ts", "c.ts", "d.ts"];
+const sessions = [
+  ["Newest", "/repos/alpha"],
+  ["Loose", "/home/user"],
+  ["Isolated", "/repos/beta.worktrees/quick-fix"],
+  ["Oldest", "/repos/alpha/"],
+].map(([displayName, workspaceRoot], index) => ({
+  sessionId: `session-${index}`,
+  displayName,
+  workspaceRoot,
+  modifiedAtUnixMs: 100 - index,
+  transcriptPath: "",
+}));
 function select(name: string) {
   fireEvent.click(screen.getByRole("tab", { name }));
 }
@@ -34,7 +46,7 @@ test("switching from a recent file to All starts at the first action", () => {
   );
   const input = screen.getByRole("combobox");
   fireEvent.keyDown(input, { key: "ArrowDown" });
-  fireEvent.keyDown(input, { key: "Tab" });
+  select("All");
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "new-thread" }));
   expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
@@ -65,8 +77,8 @@ test("All shows only New Thread and up to three recent files without querying th
 });
 
 test("Tab and Shift+Tab cycle through scopes while retaining the focused query and root grouping", () => {
-  render(<Picker tab="files" searchWorkspaceFiles={() => ["appearance.ts"]} />);
-  const input = screen.getByRole("combobox", { name: "Search files" }) as HTMLInputElement;
+  render(<Picker tab="threads" searchWorkspaceFiles={() => ["appearance.ts"]} />);
+  const input = screen.getByRole("combobox", { name: "Search threads" }) as HTMLInputElement;
   fireEvent.change(input, { target: { value: "appearance" } });
   const cycle = (shiftKey = false) => fireEvent.keyDown(input, { key: "Tab", shiftKey });
   cycle();
@@ -77,9 +89,12 @@ test("Tab and Shift+Tab cycle through scopes while retaining the focused query a
   cycle();
   expect(input.placeholder).toBe("Search actions");
   expect(screen.queryByText("appearance.ts")).toBeNull();
-  cycle(true);
-  cycle(true);
+  cycle();
   expect(input.placeholder).toBe("Search files");
+  cycle(true);
+  cycle(true);
+  cycle(true);
+  expect(input.placeholder).toBe("Search threads");
   expect(input.value).toBe("appearance");
   expect(document.activeElement).toBe(input);
   select("Actions");
@@ -126,15 +141,38 @@ test("a submenu entered from All returns to the combined results without losing 
   expect(group("Files").getByText("Appearance.ts")).toBeTruthy();
 });
 
+test("Threads lists every workspace by recent activity and opens the chosen thread", () => {
+  const onOpenThread = vi.fn();
+  render(<Picker tab="threads" sessions={sessions} onOpenThread={onOpenThread} />);
+  const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+  expect(rows()).toEqual(["Newestalpha", "Loose", "Isolatedbeta", "Oldestalpha"]);
+  const input = screen.getByRole("combobox");
+  fireEvent.change(input, { target: { value: " OLD" } });
+  expect(rows()).toEqual(["Oldestalpha"]);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpenThread).toHaveBeenCalledExactlyOnceWith("session-3");
+});
+
+test("All previews the three latest threads and searches the rest", () => {
+  render(<Picker sessions={sessions} />);
+  const titles = () =>
+    group("Threads")
+      .getAllByRole("option")
+      .map((row) => row.textContent);
+  expect(titles()).toEqual(["Newestalpha", "Loose", "Isolatedbeta"]);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "oldest" } });
+  expect(titles()).toEqual(["Oldestalpha"]);
+});
+
 test.each([
-  { language: "en-US", order: ["Actions", "Files"] },
-  { language: "ko", order: ["작업", "파일"] },
+  { language: "en-US", order: ["Actions", "Files", "Threads"] },
+  { language: "ko", order: ["스레드", "작업", "파일"] },
   // Stroke order, the default for Traditional Chinese, would put 動作 first.
-  { language: "zh-Hant-TW", order: ["檔案", "動作"] },
+  { language: "zh-Hant-TW", order: ["檔案", "動作", "執行緒"] },
 ] as const)("sources sort by their $language labels", async ({ language, order }) => {
   await act(() => changeLanguage(language));
   try {
-    render(<Picker recentFiles={recentFiles} />);
+    render(<Picker sessions={sessions} recentFiles={recentFiles} />);
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
     expect(tabs).toEqual([i18n.t("quickPicker.all"), ...order]);
     const groups = screen.getAllByRole("group").map((entry) => entry.getAttribute("aria-label"));

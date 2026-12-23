@@ -516,6 +516,7 @@ export default function App() {
                           composer={composer}
                           workspaceTools={workspaceTools}
                           shellUnderlayHidden={overlays.shellUnderlayHidden}
+                          onSelectSession={handleSelectSession}
                         />
                       </div>
                     </div>

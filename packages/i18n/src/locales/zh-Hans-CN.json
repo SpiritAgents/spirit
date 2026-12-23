@@ -807,6 +807,11 @@
   "quickPicker": {
     "all": "全部"
   },
+  "threadPicker": {
+    "description": "搜索并打开所有工作区的线程。",
+    "placeholder": "搜索线程",
+    "empty": "无匹配线程"
+  },
   "actionPicker": {
     "description": "搜索并运行工作区动作。",
     "placeholder": "搜索动作",

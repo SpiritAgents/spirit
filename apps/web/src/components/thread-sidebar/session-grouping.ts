@@ -123,6 +123,16 @@ export function isNoWorkspaceSession(session: SessionListItem, homeDirectory: st
   return samePath(root, homeDirectory);
 }
 
+/** Name of the sidebar group a session belongs to; null when it has no workspace. */
+export function sessionWorkspaceLabel(
+  session: SessionListItem,
+  homeDirectory: string | null,
+): string | null {
+  return isNoWorkspaceSession(session, homeDirectory?.trim() ?? "")
+    ? null
+    : deriveWorkspaceLabel(resolveWorkspaceGroupingRoot(session.workspaceRoot));
+}
+
 export function partitionSessionsForSidebar(
   sessions: SessionListItem[],
   homeDirectory: string | null | undefined,

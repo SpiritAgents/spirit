@@ -20,6 +20,9 @@ export function QuickPickerFixture(props: Partial<PickerProps>) {
         recentFiles={[]}
         onOpenWorkspaceFile={vi.fn()}
         onOpenExternalFile={vi.fn()}
+        sessions={[]}
+        userHomeDirectory="/home/user"
+        onOpenThread={vi.fn()}
         statHostTextFile={async () => ({ exists: false, isFile: false })}
         {...props}
       />

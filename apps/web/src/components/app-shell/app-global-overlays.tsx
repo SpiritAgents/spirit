@@ -31,6 +31,7 @@ export interface AppGlobalOverlaysProps {
   composer: ReturnType<typeof useComposerController>;
   workspaceTools: ReturnType<typeof useWorkspaceToolsController>;
   shellUnderlayHidden: boolean;
+  onSelectSession(sessionId: string): void;
 }
 
 export function AppGlobalOverlays({
@@ -41,6 +42,7 @@ export function AppGlobalOverlays({
   shellUnderlayHidden,
   pickerTab,
   setPickerTab,
+  onSelectSession,
 }: AppGlobalOverlaysProps) {
   const tab = shellUnderlayHidden ? null : pickerTab;
   const pickerMounted = useLatchedOpen(tab !== null);
@@ -96,6 +98,9 @@ export function AppGlobalOverlays({
             statHostTextFile={runtime.statHostTextFile}
             indexReady={composer.workspaceFileIndex.ready}
             searchWorkspaceFiles={composer.workspaceFileIndex.searchFilesOnly}
+            sessions={runtime.sessions}
+            userHomeDirectory={snapshot?.userHomeDirectory ?? null}
+            onOpenThread={onSelectSession}
           />
         ) : null}
       </Suspense>

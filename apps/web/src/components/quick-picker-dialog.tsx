@@ -15,7 +15,9 @@ import { toggleVariants } from "@spiritagent/ui/toggle";
 import { looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import { WorkspaceFilePickerRow } from "@/components/workspace-file-picker-row";
 import { usePickerFiles, type PickerFileSource } from "@/hooks/use-picker-files";
+import { usePickerThreads, type PickerThreadSource } from "@/hooks/use-picker-threads";
 import { ActionPickerRow } from "@/components/action-picker-row";
+import { ThreadPickerRow } from "@/components/thread-picker-row";
 import {
   Command,
   CommandDialog,
@@ -62,23 +64,32 @@ const SOURCES = {
     placeholder: "workspace.filePickerPlaceholder",
     empty: "workspace.filePickerEmpty",
   },
+  threads: {
+    label: "common.threads",
+    title: "common.threads",
+    description: "threadPicker.description",
+    placeholder: "threadPicker.placeholder",
+    empty: "threadPicker.empty",
+  },
 } as const;
 type QuickPickerSource = keyof typeof SOURCES;
 const SOURCE_IDS = Object.keys(SOURCES) as QuickPickerSource[];
 export type QuickPickerTab = "all" | QuickPickerSource;
 
-type QuickPickerDialogProps = PickerFileSource & {
-  tab: QuickPickerTab | null;
-  onTabChange(tab: QuickPickerTab | null): void;
-  onOpenWorkspaceFile(relativePath: string): void;
-  onOpenExternalFile(absolutePath: string): void;
-  onSelect(item: ActionPickerItem): void;
-  onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
-  taskItems?: readonly ActionPickerTaskItem[];
-  onRunTask?(taskKey: string): void;
-  isItemDisabled?(item: ActionPickerItem): boolean;
-  shouldIncludeItem?(item: ActionPickerItem): boolean;
-};
+type QuickPickerDialogProps = PickerFileSource &
+  PickerThreadSource & {
+    tab: QuickPickerTab | null;
+    onTabChange(tab: QuickPickerTab | null): void;
+    onOpenThread(sessionId: string): void;
+    onOpenWorkspaceFile(relativePath: string): void;
+    onOpenExternalFile(absolutePath: string): void;
+    onSelect(item: ActionPickerItem): void;
+    onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
+    taskItems?: readonly ActionPickerTaskItem[];
+    onRunTask?(taskKey: string): void;
+    isItemDisabled?(item: ActionPickerItem): boolean;
+    shouldIncludeItem?(item: ActionPickerItem): boolean;
+  };
 
 const EMPTY_TASK_ITEMS: readonly ActionPickerTaskItem[] = [];
 
@@ -123,6 +134,7 @@ function PickerContent(props: PickerContentProps) {
   const modeOf = (id: QuickPickerSource) =>
     source && source !== id ? "off" : preview ? "recent" : "search";
   const { files, emptyMessage } = usePickerFiles(props, modeOf("files"), query);
+  const threads = usePickerThreads(props, modeOf("threads"), query);
   const localePreference = useSyncExternalStore(
     subscribeLocalePreference,
     getStoredLanguagePreference,
@@ -175,7 +187,7 @@ function PickerContent(props: PickerContentProps) {
       detail: item.kind === "task-option" ? item.detail : undefined,
       item,
     }));
-    const results = { actions, files };
+    const results = { actions, files, threads };
     type Entry = (typeof results)[QuickPickerSource][number] & {
       disabled?: boolean;
       heading?: string;
@@ -184,7 +196,7 @@ function PickerContent(props: PickerContentProps) {
     return sources.flatMap(({ id, label }) =>
       results[id].map((entry, index): Entry => (index ? entry : { ...entry, heading: label })),
     );
-  }, [source, sources, items, files, isItemDisabled, t]);
+  }, [source, sources, items, files, threads, isItemDisabled, t]);
   // Root actions are few and grouped, so they render without a virtual window.
   const virtual = source !== "actions" || view === "tasks";
   const { commandProps, listRef, renderRows } = useCommandList(virtual ? entries : undefined);
@@ -206,6 +218,12 @@ function PickerContent(props: PickerContentProps) {
       onTabChange(null);
       if (file.absolute || looksLikeAbsolutePath(file.path)) props.onOpenExternalFile(file.path);
       else props.onOpenWorkspaceFile(file.path);
+      return;
+    }
+    const thread = threads.find((entry) => entry.value === value);
+    if (thread) {
+      onTabChange(null);
+      props.onOpenThread(thread.sessionId);
       return;
     }
     const item = items.find((entry) => entry.id === value);
@@ -349,10 +367,14 @@ function PickerContent(props: PickerContentProps) {
                     renderItem(entry.item, index)
                   ) : (
                     <CommandItem value={entry.value} label={entry.label} index={index}>
-                      <WorkspaceFilePickerRow
-                        path={entry.path}
-                        openPathLabel={entry.absolute ? entry.label : undefined}
-                      />
+                      {"sessionId" in entry ? (
+                        <ThreadPickerRow title={entry.label} workspace={entry.workspace} />
+                      ) : (
+                        <WorkspaceFilePickerRow
+                          path={entry.path}
+                          openPathLabel={entry.absolute ? entry.label : undefined}
+                        />
+                      )}
                     </CommandItem>
                   ),
                 )
