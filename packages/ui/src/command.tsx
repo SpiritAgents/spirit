@@ -125,7 +125,7 @@ export function CommandEmpty({
   return (
     <Primitive.CommandEmpty
       data-slot="command-empty"
-      className={cn("py-6 text-center text-sm", className)}
+      className={cn("flex h-full items-center justify-center px-3 text-center text-sm", className)}
       {...props}
     />
   );
