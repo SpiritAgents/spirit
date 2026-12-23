@@ -1,7 +1,7 @@
 import { ChevronLeft } from "@spiritagent/icons/chevron-left";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitPullRequest } from "lucide-react";
+import { PullRequest } from "@spiritagent/icons/pull-request";
 
 import { Button } from "@spiritagent/ui/button";
 import { EmptyCard } from "@spiritagent/ui/empty";
@@ -249,7 +249,7 @@ export function WorkspacePrTab({
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <EmptyCard
             className="w-full"
-            icon={<GitPullRequest strokeWidth={1.75} />}
+            icon={<PullRequest strokeWidth={1.75} />}
             title={t("workspace.prUnauthorized")}
             description={t("workspace.prAuthorizationDescription")}
             action={{ label: t("workspace.prAuthorize"), onClick: () => onAuthorize?.() }}
@@ -264,12 +264,6 @@ export function WorkspacePrTab({
               className="min-h-0 flex-1"
               loadingLabel={t("workspace.prLoading")}
             />
-          ) : !gitSnapshot?.isRepository ? (
-            <p className="px-3 pt-3 text-muted-foreground">{t("workspace.prNoRepo")}</p>
-          ) : workspace.repositoryLoadError && workspace.branchResult == null ? (
-            <p className="px-3 pt-3 text-destructive">{workspace.repositoryLoadError}</p>
-          ) : workspace.branchResult?.repository == null ? (
-            <p className="px-3 pt-3 text-muted-foreground">{t("workspace.prNoGitHubOrigin")}</p>
           ) : viewMode === "detail" && detail ? (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               <div className="flex shrink-0 items-center px-3 pt-3">
@@ -320,6 +314,12 @@ export function WorkspacePrTab({
             </div>
           ) : viewMode === "detail" ? (
             <p className="px-3 pt-3 text-muted-foreground">{t("workspace.prDetailUnavailable")}</p>
+          ) : !gitSnapshot?.isRepository ? (
+            <p className="px-3 pt-3 text-muted-foreground">{t("workspace.prNoRepo")}</p>
+          ) : workspace.repositoryLoadError && workspace.branchResult == null ? (
+            <p className="px-3 pt-3 text-destructive">{workspace.repositoryLoadError}</p>
+          ) : workspace.branchResult?.repository == null ? (
+            <p className="px-3 pt-3 text-muted-foreground">{t("workspace.prNoGitHubOrigin")}</p>
           ) : null}
 
           {workspace.branchResult?.repository &&

@@ -13,7 +13,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 
-import { GitCommit } from "lucide-react";
+import { GitCommit } from "@spiritagent/icons/git-commit";
 
 import { Button } from "@spiritagent/ui/button";
 import { useIsRtl } from "@/lib/direction";

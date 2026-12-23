@@ -440,6 +440,7 @@ export interface DesktopMarketplaceCatalogEntry {
   desktopPages?: DesktopExtensionDesktopPage[];
   desktopTabs?: DesktopExtensionDesktopTab[];
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
+  desktopSearch?: DesktopExtensionSearch[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
   instructionContributions?: DesktopExtensionInstructionContributionSummary;
   registeredContributionPoints?: DesktopExtensionRegisteredContributionPoint[];
@@ -553,6 +554,67 @@ export interface DesktopExtensionDesktopPage {
   name: string;
   path: string;
   icon: DesktopExtensionDesktopTabIcon;
+}
+
+/** Built-in quick picker tabs that extensions can add results to. */
+export type DesktopExtensionSearchTab = "actions" | "files" | "threads";
+
+export interface DesktopExtensionSearchItem {
+  id: string;
+  title: string;
+  label?: string;
+  description?: string;
+  value?: string;
+  icon?: DesktopExtensionDesktopTabRuntimeIcon;
+  checked?: boolean;
+  disabled?: boolean;
+  submenu?: { placeholder?: string };
+}
+
+export interface DesktopExtensionSearchGroup {
+  name?: string;
+  items: DesktopExtensionSearchItem[];
+}
+
+export interface DesktopExtensionSearchResult {
+  groups: DesktopExtensionSearchGroup[];
+  cursor?: string;
+}
+
+export interface DesktopExtensionSearch {
+  id: string;
+  name: string;
+  description?: string;
+  placeholder?: string;
+  emptyMessage?: string;
+  icon?: DesktopExtensionDesktopTabIcon;
+  /** Adds results to a built-in tab. Without it, the contribution has its own tab. */
+  tab?: DesktopExtensionSearchTab;
+  authorization?: string;
+  /** Matched by the client. Without them, the extension answers every query. */
+  items?: (DesktopExtensionSearchItem & {
+    searchText: string;
+    /** Also shown in All before the user types. */
+    suggested?: boolean;
+  })[];
+}
+
+export interface DesktopExtensionSearchQueryRequest {
+  extensionId: string;
+  contributionId: string;
+  /** Identifies one opened picker. A new query for the same contribution replaces its last one. */
+  pickerId: string;
+  query: string;
+  scope: "all" | "tab";
+  path: string[];
+  cursor?: string;
+}
+
+export interface DesktopExtensionSearchRunRequest {
+  extensionId: string;
+  contributionId: string;
+  id: string;
+  path: string[];
 }
 
 export interface DesktopExtensionDesktopTab extends DesktopExtensionDesktopPage {
@@ -824,6 +886,7 @@ export interface DesktopExtensionListItem {
   desktopPages?: DesktopExtensionDesktopPage[];
   desktopTabs?: DesktopExtensionDesktopTab[];
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
+  desktopSearch?: DesktopExtensionSearch[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
   instructionContributions?: DesktopExtensionInstructionContributionSummary;
   registeredContributionPoints?: DesktopExtensionRegisteredContributionPoint[];

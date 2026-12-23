@@ -255,6 +255,58 @@ page.mounted();
 
 通常のコンテンツは `position: absolute; inset: var(--spirit-page-inset, 0px)` で位置を保ちます。CSS 変数 `--spirit-page-chrome-height`、`--spirit-page-window-width`、`--spirit-page-window-height` から寸法を取得できます。
 
+### `contributes.ui.search`
+
+`ui` が必要です。Desktop と Web Host のクイックピッカーに結果を追加します。各項目は専用のタブを持つか、`tab` で組み込みのタブに加わります。結果は**すべて**にも表示され、そこではすべてのグループが名前順に並びます。
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| フィールド      | 説明                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`            | 必須。kebab-case。拡張機能内で一意                                                                                                   |
+| `name`          | 必須。タブの名前。名前のないグループの名前にも使われます                                                                             |
+| `description`   | 任意。スクリーンリーダー向けのタブの説明                                                                                             |
+| `placeholder`   | 任意。専用タブの検索欄のプレースホルダー                                                                                             |
+| `emptyMessage`  | 任意。専用タブで一致する結果がないときのテキスト                                                                                     |
+| `icon`          | 任意。結果の既定のアイコン。`{ type: "spirit", name }` または `{ type: "file", path, monochrome? }`                                  |
+| `tab`           | 任意。加わる組み込みタブ：`actions`、`files`、`threads`                                                                              |
+| `authorization` | 任意。`contributes.authorizations` の認証 ID。ユーザーが接続するまで、専用タブには接続の項目だけが表示され、問い合わせは行われません |
+| `items`         | 任意。固定の結果：`id`、`title` と、任意の `description`、`keywords`、`icon`、`submenu`、`suggested`                                 |
+
+`items` は {{product.name|mdx}} が UI の言語と英語で照合し、拡張機能は呼び出されません。**すべて**ではユーザーが入力すると表示され、`suggested: true` なら最初から表示されます。`items` がない場合は `search[id].query` がすべての問い合わせに答え、結果は返されたとおりに表示されます。どちらの場合も、選択された結果は `search[id].run` が処理します。
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+ピッカーが拡張機能を待つことはありません。前回の結果をすぐに表示し、開くたびに問い合わせ直して、応答が届くと置き換えます。新しい問い合わせに置き換わると `signal` が中止され、20 秒を超えた問い合わせは失敗します。`scope` が `"all"` のときは最初のページしか表示されないため、結果の数は拡張機能側で制限してください。タブでは、返した `cursor` を使って、末尾までスクロールしたときに次のページを読み込みます。
+
+結果には、タイトルの後の `label`、下の `description`、行末の `value` を指定できます。`submenu` があると、選択時に別のリストが開き、その結果の id を `path` に加えて問い合わせます。`checked` を持つ結果は選択肢です。選択してもピッカーは開いたままで、リストを問い合わせ直します。実行時に使う `file` アイコンもマニフェストでの宣言が必要です。
+
 ### `contributes.cli`
 
 `cli-ui` が必要です。`hooks` はインライン配列ではなく、`path` を持つオブジェクトです:

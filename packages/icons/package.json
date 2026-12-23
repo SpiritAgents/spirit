@@ -66,6 +66,22 @@
       "types": "./dist/icons/gear.d.ts",
       "default": "./dist/icons/gear.js"
     },
+    "./git-branch": {
+      "types": "./dist/icons/git-branch.d.ts",
+      "default": "./dist/icons/git-branch.js"
+    },
+    "./git-commit": {
+      "types": "./dist/icons/git-commit.d.ts",
+      "default": "./dist/icons/git-commit.js"
+    },
+    "./git-fork": {
+      "types": "./dist/icons/git-fork.d.ts",
+      "default": "./dist/icons/git-fork.js"
+    },
+    "./git-merge": {
+      "types": "./dist/icons/git-merge.d.ts",
+      "default": "./dist/icons/git-merge.js"
+    },
     "./globe": {
       "types": "./dist/icons/globe.d.ts",
       "default": "./dist/icons/globe.js"
@@ -93,6 +109,18 @@
     "./plus": {
       "types": "./dist/icons/plus.d.ts",
       "default": "./dist/icons/plus.js"
+    },
+    "./pull-request": {
+      "types": "./dist/icons/pull-request.d.ts",
+      "default": "./dist/icons/pull-request.js"
+    },
+    "./pull-request-closed": {
+      "types": "./dist/icons/pull-request-closed.d.ts",
+      "default": "./dist/icons/pull-request-closed.js"
+    },
+    "./pull-request-draft": {
+      "types": "./dist/icons/pull-request-draft.d.ts",
+      "default": "./dist/icons/pull-request-draft.js"
     },
     "./search": {
       "types": "./dist/icons/search.d.ts",

@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -9,24 +10,33 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Check } from "@spiritagent/icons/check";
 import { MessageCircle } from "lucide-react";
 
+import type {
+  DesktopExtensionSearchItem,
+  DesktopExtensionSearchQueryRequest,
+  DesktopExtensionSearchResult,
+  DesktopExtensionSearchRunRequest,
+  InvokeExtensionActionRequest,
+} from "@spiritagent/api/types";
+import { Spinner } from "@spiritagent/ui/spinner";
 import { toggleVariants } from "@spiritagent/ui/toggle";
 import { looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import { WorkspaceFilePickerRow } from "@/components/workspace-file-picker-row";
+import { usePickerActions, type PickerActionSource } from "@/hooks/use-picker-actions";
+import { usePickerExtensions } from "@/hooks/use-picker-extensions";
 import { usePickerFiles, type PickerFileSource } from "@/hooks/use-picker-files";
 import { usePickerSettings } from "@/hooks/use-picker-settings";
 import { usePickerThreads, type PickerThreadSource } from "@/hooks/use-picker-threads";
 import { ActionPickerRow } from "@/components/action-picker-row";
-import { QuickPickerRow } from "@/components/quick-picker-row";
+import { ExtensionTabIcon } from "@/components/extension-tab-icon";
+import { QUICK_PICKER_ICON_CLASS, QuickPickerRow } from "@/components/quick-picker-row";
 import type { SettingsItemSource } from "@/components/settings/settings-items";
 import type { SettingsSearchTarget } from "@/components/settings/settings-search";
 import {
   Command,
   CommandDialog,
   CommandEmpty,
-  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -34,15 +44,13 @@ import {
 import { useCommandList } from "@/hooks/use-command-list";
 import { useAppearance } from "@/hooks/useAppearance";
 import {
-  ACTION_PICKER_GROUP_LABEL_KEYS,
-  buildActionPickerItems,
-  groupActionPickerRootItems,
   isLocaleOptionAction,
   isAppearanceOptionAction,
   type ActionPickerItem,
-  type ActionPickerTaskItem,
   type ActionPickerView,
 } from "@/lib/action-picker";
+import { listExtensionSearchSources, type ExtensionSearchSource } from "@/lib/extension-search";
+import { flattenPickerSections, sortPickerSections, type PickerEntry } from "@/lib/picker-entries";
 import {
   changeLanguage,
   getStoredLanguagePreference,
@@ -83,11 +91,17 @@ const SOURCES = {
     empty: "threadPicker.empty",
   },
 } as const;
-type QuickPickerSource = keyof typeof SOURCES;
-const SOURCE_IDS = Object.keys(SOURCES) as QuickPickerSource[];
+type BuiltInSource = keyof typeof SOURCES;
+const SOURCE_IDS = Object.keys(SOURCES) as BuiltInSource[];
+type QuickPickerSource = BuiltInSource | ExtensionSearchSource["id"];
 export type QuickPickerTab = "all" | QuickPickerSource;
 
-type QuickPickerDialogProps = PickerFileSource &
+function isBuiltInSource(source: string): source is BuiltInSource {
+  return Object.hasOwn(SOURCES, source);
+}
+
+type QuickPickerDialogProps = PickerActionSource &
+  PickerFileSource &
   PickerThreadSource &
   SettingsItemSource & {
     tab: QuickPickerTab | null;
@@ -98,173 +112,148 @@ type QuickPickerDialogProps = PickerFileSource &
     onOpenExternalFile(absolutePath: string): void;
     onSelect(item: ActionPickerItem): void;
     onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
-    taskItems?: readonly ActionPickerTaskItem[];
     onRunTask?(taskKey: string): void;
-    isItemDisabled?(item: ActionPickerItem): boolean;
-    shouldIncludeItem?(item: ActionPickerItem): boolean;
+    onQueryExtension(
+      request: DesktopExtensionSearchQueryRequest,
+    ): Promise<DesktopExtensionSearchResult | null>;
+    onRunExtensionItem(request: DesktopExtensionSearchRunRequest): Promise<void>;
+    onInvokeExtensionAction(request: InvokeExtensionActionRequest): Promise<unknown>;
   };
 
-const EMPTY_TASK_ITEMS: readonly ActionPickerTaskItem[] = [];
+const EMPTY_PATH: string[] = [];
 
 function subscribeLocalePreference(onStoreChange: () => void): () => void {
   return subscribeLanguagePreference(() => onStoreChange());
 }
 
+/** A submenu of a built-in source or an extension. */
+type PickerMenu = {
+  tab: QuickPickerTab;
+  source: QuickPickerSource;
+  path: string[];
+  placeholder?: string;
+  query: string;
+};
+
 type PickerContentProps = QuickPickerDialogProps & {
   tab: QuickPickerTab;
-  subviewBackRef: { current: (() => boolean) | null };
+  extensions: readonly ExtensionSearchSource[];
+  menuBackRef: { current: (() => boolean) | null };
 };
 
 function PickerContent(props: PickerContentProps) {
-  const {
-    tab,
-    onTabChange,
-    onSelect,
-    onSavePatch,
-    taskItems = EMPTY_TASK_ITEMS,
-    onRunTask,
-    isItemDisabled,
-    shouldIncludeItem,
-    subviewBackRef,
-  } = props;
+  const { tab, onTabChange, onSelect, onSavePatch, onRunTask, extensions, menuBackRef } = props;
   const { t, i18n } = useTranslation();
   const { appearance, setAppearance } = useAppearance();
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [rootQuery, setRootQuery] = useState("");
-  const [subview, setSubview] = useState<{
-    tab: QuickPickerTab;
-    view: Exclude<ActionPickerView, "root">;
-    query: string;
-  } | null>(null);
+  const [menus, setMenus] = useState<PickerMenu[]>([]);
   // Switching tabs keeps the main search, never the filter inside a submenu.
-  if (subview && subview.tab !== tab) setSubview(null);
-  const view = subview?.view ?? "root";
-  const query = subview?.query ?? rootQuery;
-  // Submenus belong to Actions. Without a single source, All combines every one of them.
-  const source = subview ? "actions" : tab === "all" ? null : tab;
+  if (menus.length && menus[0]!.tab !== tab) setMenus([]);
+  const menu = menus.at(-1);
+  const query = menu?.query ?? rootQuery;
+  // A submenu belongs to one source. Without a single source, All combines every one of them.
+  const source = menu ? menu.source : tab === "all" ? null : tab;
   const preview = !source && !query.trim();
-  const modeOf = (id: QuickPickerSource) =>
+  const modeOf = (id: BuiltInSource) =>
     source && source !== id ? "off" : preview ? "preview" : "search";
   const { files, emptyMessage } = usePickerFiles(props, modeOf("files"), query);
   const threads = usePickerThreads(props, modeOf("threads"), query);
   const settings = usePickerSettings(props, modeOf("settings"), query);
+  const actions = usePickerActions(
+    props,
+    modeOf("actions"),
+    query,
+    source === "actions" && menu ? (menu.path[0] as ActionPickerView) : "root",
+    source ? undefined : t(SOURCES.actions.label),
+  );
+  const contributions = usePickerExtensions({
+    extensions,
+    source,
+    path: menu?.path ?? EMPTY_PATH,
+    query,
+    workspaceRoot: props.workspaceRoot,
+    onQuery: props.onQueryExtension,
+  });
+  const { owner, loadMore, sections: contributed } = contributions;
   const localePreference = useSyncExternalStore(
     subscribeLocalePreference,
     getStoredLanguagePreference,
   );
 
-  const goBackToRoot = useCallback(() => {
-    setSubview(null);
+  const goBack = useCallback(() => {
+    setMenus((current) => current.slice(0, -1));
     inputRef.current?.focus();
   }, []);
+  const openMenu = (next: Pick<PickerMenu, "source" | "path" | "placeholder">) =>
+    setMenus((current) => [...current, { ...next, tab, query: "" }]);
   useLayoutEffect(() => {
-    subviewBackRef.current = () => {
-      if (view === "root") return false;
-      goBackToRoot();
+    menuBackRef.current = () => {
+      if (!menu) return false;
+      goBack();
       return true;
     };
     return () => {
-      subviewBackRef.current = null;
+      menuBackRef.current = null;
     };
-  }, [subviewBackRef, view, goBackToRoot]);
+  }, [menuBackRef, menu, goBack]);
 
-  const items = useMemo(() => {
-    if (source && source !== "actions") return [];
-    return buildActionPickerItems(query, t, view, taskItems).filter(
-      (item) => (!preview || item.kind === "new-thread") && (shouldIncludeItem?.(item) ?? true),
-    );
-  }, [source, preview, query, shouldIncludeItem, t, taskItems, view]);
-
-  const sources = useMemo(() => {
-    // Chinese labels sort by pinyin. Languages without that collation keep their own order.
-    const { compare } = new Intl.Collator(i18n.language, { collation: "pinyin" });
-    return SOURCE_IDS.map((id) => ({ id, label: t(SOURCES[id].label) })).toSorted((left, right) =>
-      compare(left.label, right.label),
-    );
-  }, [i18n.language, t]);
   const tabs: { id: QuickPickerTab; label: string }[] = [
     { id: "all", label: t("quickPicker.all") },
-    ...sources,
+    ...sortPickerSections(
+      [
+        ...SOURCE_IDS.map((id) => ({ id, label: t(SOURCES[id].label) })),
+        ...extensions
+          .filter(({ search }) => !search.tab)
+          .map(({ id, search }) => ({ id, label: search.name })),
+      ],
+      i18n.language,
+    ),
   ];
 
   const entries = useMemo(() => {
-    const actions = items.map((item) => ({
-      value: item.id,
-      label:
-        item.kind === "task-option"
-          ? item.label
-          : "labelKey" in item
-            ? t(item.labelKey)
-            : item.name,
-      disabled: isItemDisabled?.(item),
-      detail: item.kind === "task-option" ? item.detail : undefined,
-      item,
-    }));
-    const results = { actions, files, settings, threads };
-    type Entry = (typeof results)[QuickPickerSource][number] & {
-      disabled?: boolean;
-      heading?: string;
-    };
-    if (source) return results[source] as Entry[];
-    return sources.flatMap(({ id, label }) =>
-      results[id].map((entry, index): Entry => (index ? entry : { ...entry, heading: label })),
+    if (source) {
+      return flattenPickerSections([
+        ...actions,
+        { entries: [...files, ...settings, ...threads] },
+        // An extension decides the order of its own tab.
+        ...(isBuiltInSource(source) ? sortPickerSections(contributed, i18n.language) : contributed),
+      ]);
+    }
+    return flattenPickerSections(
+      sortPickerSections(
+        [
+          ...actions,
+          { label: t(SOURCES.files.label), entries: files },
+          { label: t(SOURCES.settings.label), entries: settings },
+          { label: t(SOURCES.threads.label), entries: threads },
+          ...contributed,
+        ],
+        i18n.language,
+      ),
     );
-  }, [source, sources, items, files, settings, threads, isItemDisabled, t]);
-  // Root actions are few and grouped, so they render without a virtual window.
-  const virtual = source !== "actions" || view === "tasks";
-  const { commandProps, listRef, renderRows } = useCommandList(virtual ? entries : undefined);
+  }, [source, actions, files, settings, threads, contributed, i18n.language, t]);
+  const { commandProps, listRef, renderRows, atEnd } = useCommandList(entries);
 
-  const previousTab = useRef(tab);
+  useEffect(() => {
+    if (atEnd) loadMore?.();
+  });
+
+  const place = JSON.stringify([tab, menu?.source, menu?.path]);
+  const previousPlace = useRef(place);
   useLayoutEffect(() => {
-    if (previousTab.current === tab) return;
-    previousTab.current = tab;
+    if (previousPlace.current === place) return;
+    previousPlace.current = place;
     // A result can belong to both tabs. Don't carry a deep highlight into a new scope.
     commandProps.controller.setValue(entries.find((entry) => !entry.disabled)?.value ?? null);
     inputRef.current?.focus({ preventScroll: true });
     if (listRef.current) listRef.current.scrollTop = 0;
-  }, [tab, listRef, commandProps.controller, entries]);
+  }, [place, listRef, commandProps.controller, entries]);
 
-  // Keyboard navigation can activate a result outside the mounted window.
-  const handleAction = (value: string) => {
-    const file = files.find((entry) => entry.value === value);
-    if (file) {
-      onTabChange(null);
-      if (file.absolute || looksLikeAbsolutePath(file.path)) props.onOpenExternalFile(file.path);
-      else props.onOpenWorkspaceFile(file.path);
-      return;
-    }
-    const thread = threads.find((entry) => entry.value === value);
-    if (thread) {
-      onTabChange(null);
-      props.onOpenThread(thread.sessionId);
-      return;
-    }
-    const setting = settings.find((entry) => entry.value === value);
-    if (setting) {
-      onTabChange(null);
-      props.onOpenSetting({ page: setting.page, anchor: setting.anchor });
-      return;
-    }
-    const item = items.find((entry) => entry.id === value);
-    if (!item || isItemDisabled?.(item)) {
-      return;
-    }
-    if (item.kind === "appearance-menu") {
-      setSubview({ tab, view: "appearance", query: "" });
-      return;
-    }
-    if (item.kind === "locale-menu") {
-      setSubview({ tab, view: "locale", query: "" });
-      return;
-    }
-    if (item.kind === "task-menu") {
-      setSubview({ tab, view: "tasks", query: "" });
-      return;
-    }
-    if (item.kind === "task-option") {
-      onTabChange(null);
-      onRunTask?.(item.taskKey);
+  const runAction = (item: ActionPickerItem) => {
+    if ("view" in item) {
+      openMenu({ source: "actions", path: [item.view] });
       return;
     }
     if (isAppearanceOptionAction(item)) {
@@ -281,53 +270,184 @@ function PickerContent(props: PickerContentProps) {
       return;
     }
     onTabChange(null);
-    onSelect(item);
+    if (item.kind === "task-option") onRunTask?.(item.taskKey);
+    else onSelect(item);
   };
 
-  const appearanceCurrentLabel = t(
-    appearance === "system"
-      ? "settings.appearanceSystem"
-      : appearance === "light"
-        ? "settings.appearanceLight"
-        : "settings.appearanceDark",
-  );
-  const localeCurrentLabel = isLanguagePreference(localePreference)
-    ? t(LOCALE_LABEL_KEYS[localePreference])
-    : localePreference;
+  const runExtensionItem = (
+    contributor: ExtensionSearchSource,
+    item: DesktopExtensionSearchItem,
+  ) => {
+    const path = menu?.path ?? [];
+    if (item.submenu) {
+      openMenu({ source: contributor.id, path: [...path, item.id], ...item.submenu });
+      return;
+    }
+    const run = () =>
+      props.onRunExtensionItem({
+        extensionId: contributor.extension.id,
+        contributionId: contributor.search.id,
+        id: item.id,
+        path,
+      });
+    if (item.checked === undefined) {
+      onTabChange(null);
+      void run();
+      return;
+    }
+    void run().then(() => contributions.reload(contributor));
+  };
 
-  const renderItem = (item: ActionPickerItem, index?: number) => {
-    const disabled = isItemDisabled?.(item) ?? false;
-    const selected =
-      (isAppearanceOptionAction(item) && item.value === appearance) ||
-      (isLocaleOptionAction(item) && item.value === localePreference);
-    const showCheck = isAppearanceOptionAction(item) || isLocaleOptionAction(item);
+  // Keyboard navigation can activate a result outside the mounted window.
+  const handleAction = (value: string) => {
+    const entry = entries.find((candidate) => candidate.value === value);
+    if (!entry || entry.disabled) return;
+    switch (entry.kind) {
+      case "action":
+        runAction(entry.item);
+        return;
+      case "extension":
+        runExtensionItem(entry.contributor, entry.item);
+        return;
+      case "file":
+        onTabChange(null);
+        if (entry.absolute || looksLikeAbsolutePath(entry.path)) {
+          props.onOpenExternalFile(entry.path);
+        } else props.onOpenWorkspaceFile(entry.path);
+        return;
+      case "setting":
+        onTabChange(null);
+        props.onOpenSetting({ page: entry.page, anchor: entry.anchor });
+        return;
+      case "thread":
+        onTabChange(null);
+        props.onOpenThread(entry.sessionId);
+        return;
+      case "authorization": {
+        const { extension, search } = entry.contributor;
+        const authorization = extension.authorizations?.find(
+          ({ id }) => id === search.authorization,
+        );
+        if (!authorization) return;
+        onTabChange(null);
+        // The runtime reports the failure.
+        props
+          .onInvokeExtensionAction({
+            id: extension.id,
+            actionId: authorization.action,
+            params: { authorizationId: authorization.id },
+          })
+          .catch(() => {});
+      }
+    }
+  };
 
-    return (
-      <CommandItem
-        key={item.id}
-        value={item.id}
-        index={index}
-        disabled={disabled}
-        data-checked={selected ? true : undefined}
-      >
-        <ActionPickerRow
-          item={item}
-          currentValueLabel={
-            item.kind === "appearance-menu"
-              ? appearanceCurrentLabel
-              : item.kind === "locale-menu"
-                ? localeCurrentLabel
-                : undefined
-          }
-        />
-        {showCheck ? (
-          <Check
-            className={cn("ms-auto size-4 text-popover-foreground", !selected && "opacity-0")}
-            aria-hidden
-            strokeWidth={1.75}
+  const currentOf = (item: ActionPickerItem) => {
+    switch (item.kind) {
+      case "appearance-menu":
+        return t(
+          appearance === "system"
+            ? "settings.appearanceSystem"
+            : appearance === "light"
+              ? "settings.appearanceLight"
+              : "settings.appearanceDark",
+        );
+      case "locale-menu":
+        return isLanguagePreference(localePreference)
+          ? t(LOCALE_LABEL_KEYS[localePreference])
+          : localePreference;
+      case "appearance-option":
+        return item.value === appearance;
+      case "locale-option":
+        return item.value === localePreference;
+      default:
+        return undefined;
+    }
+  };
+
+  const renderEntry = (entry: PickerEntry) => {
+    switch (entry.kind) {
+      case "action":
+        return <ActionPickerRow item={entry.item} current={currentOf(entry.item)} />;
+      case "file":
+        return (
+          <WorkspaceFilePickerRow
+            path={entry.path}
+            openPathLabel={entry.absolute ? entry.label : undefined}
           />
-        ) : null}
-      </CommandItem>
+        );
+      case "setting": {
+        const { icon: Icon, pageTitle } = entry;
+        return (
+          <QuickPickerRow
+            icon={<Icon className={QUICK_PICKER_ICON_CLASS} aria-hidden strokeWidth={1.75} />}
+            title={entry.label}
+            parent={pageTitle}
+          />
+        );
+      }
+      case "thread":
+        return (
+          <QuickPickerRow
+            icon={
+              <MessageCircle className={QUICK_PICKER_ICON_CLASS} aria-hidden strokeWidth={1.75} />
+            }
+            title={entry.label}
+            parent={entry.workspace}
+          />
+        );
+      default: {
+        const { extension, search } = entry.contributor;
+        const item = entry.kind === "extension" ? entry.item : undefined;
+        const icon = item?.icon ?? search.icon;
+        return (
+          <QuickPickerRow
+            icon={
+              icon && (
+                <ExtensionTabIcon
+                  extensionId={extension.id}
+                  icon={icon}
+                  className={QUICK_PICKER_ICON_CLASS}
+                />
+              )
+            }
+            title={entry.label}
+            parent={item?.label}
+            detail={item?.description}
+            value={item?.value}
+            submenu={!!item?.submenu}
+            checked={item?.checked}
+          />
+        );
+      }
+    }
+  };
+
+  const placeholder =
+    menu?.placeholder ??
+    (source && isBuiltInSource(source)
+      ? t(SOURCES[source].placeholder)
+      : (!menu && owner?.search.placeholder) || t("common.search"));
+  const renderEmpty = () => {
+    if (owner) {
+      if (contributions.loading || loadMore) {
+        return <CommandEmpty className="text-muted-foreground">{t("common.loading")}</CommandEmpty>;
+      }
+      return (
+        <CommandEmpty>
+          {contributions.failed
+            ? t("quickPicker.loadFailed")
+            : (!menu && owner.search.emptyMessage) || t("app.noMatches")}
+        </CommandEmpty>
+      );
+    }
+    // Extensions can still add results. They appear without a hint that they are loading.
+    if ((contributions.loading || loadMore) && !emptyMessage) return null;
+    return (
+      <CommandEmpty>
+        {emptyMessage ??
+          t(source && isBuiltInSource(source) ? SOURCES[source].empty : "app.noMatches")}
+      </CommandEmpty>
     );
   };
 
@@ -357,69 +477,47 @@ function PickerContent(props: PickerContentProps) {
           aria-label={tabs.find(({ id }) => id === tab)?.label}
           query={query}
           onQueryChange={(next) =>
-            subview ? setSubview({ ...subview, query: next }) : setRootQuery(next)
+            menu
+              ? setMenus((current) => [...current.slice(0, -1), { ...menu, query: next }])
+              : setRootQuery(next)
           }
           onAction={handleAction}
           className="pb-1"
         >
           <CommandInput
             ref={inputRef}
-            placeholder={t(source ? SOURCES[source].placeholder : "common.search")}
-            showBack={!!subview}
-            onBack={goBackToRoot}
+            placeholder={placeholder}
+            showBack={!!menu}
+            onBack={goBack}
             backLabel={t("actionPicker.back")}
             onKeyDown={(event) => {
-              if (
-                subview &&
-                event.key === "Backspace" &&
-                !query &&
-                !event.nativeEvent.isComposing
-              ) {
+              if (menu && event.key === "Backspace" && !query && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                goBackToRoot();
+                goBack();
               }
             }}
           />
           <CommandList ref={listRef} className="min-h-0 flex-1">
-            {virtual
-              ? renderRows((entry, index) =>
-                  "item" in entry ? (
-                    renderItem(entry.item, index)
-                  ) : (
-                    <CommandItem value={entry.value} label={entry.label} index={index}>
-                      {"sessionId" in entry ? (
-                        <QuickPickerRow
-                          icon={MessageCircle}
-                          title={entry.label}
-                          parent={entry.workspace}
-                        />
-                      ) : "anchor" in entry ? (
-                        <QuickPickerRow
-                          icon={entry.icon}
-                          title={entry.label}
-                          parent={entry.pageTitle}
-                        />
-                      ) : (
-                        <WorkspaceFilePickerRow
-                          path={entry.path}
-                          openPathLabel={entry.absolute ? entry.label : undefined}
-                        />
-                      )}
-                    </CommandItem>
-                  ),
-                )
-              : view === "root"
-                ? groupActionPickerRootItems(items).map(({ group, items: groupItems }) => (
-                    <CommandGroup key={group} heading={t(ACTION_PICKER_GROUP_LABEL_KEYS[group])}>
-                      {groupItems.map((item) => renderItem(item))}
-                    </CommandGroup>
-                  ))
-                : items.map((item) => renderItem(item))}
-            {!entries.length ? (
-              <CommandEmpty>
-                {emptyMessage ?? t(source ? SOURCES[source].empty : "app.noMatches")}
-              </CommandEmpty>
+            {renderRows((entry, index) => (
+              <CommandItem
+                value={entry.value}
+                label={entry.label}
+                index={index}
+                disabled={entry.disabled}
+              >
+                {renderEntry(entry)}
+              </CommandItem>
+            ))}
+            {entries.length && atEnd && loadMore ? (
+              <div className="flex h-9 items-center justify-center text-muted-foreground">
+                <Spinner />
+              </div>
+            ) : entries.length && owner && contributions.failed ? (
+              <div className="flex h-9 items-center justify-center text-sm text-muted-foreground">
+                {t("quickPicker.loadFailed")}
+              </div>
             ) : null}
+            {entries.length ? null : renderEmpty()}
           </CommandList>
         </Command>
       </div>
@@ -459,24 +557,33 @@ function PickerContent(props: PickerContentProps) {
 export const QuickPickerDialog = memo(
   function QuickPickerDialog(props: QuickPickerDialogProps) {
     const { t } = useTranslation();
-    const subviewBackRef = useRef<(() => boolean) | null>(null);
-    const { tab } = props;
-    const source = tab === "all" ? null : tab;
+    const menuBackRef = useRef<(() => boolean) | null>(null);
+    const { extensionsList } = props.snapshot ?? {};
+    const extensions = useMemo(() => listExtensionSearchSources(extensionsList), [extensionsList]);
+    const contribution = extensions.find(({ id }) => id === props.tab)?.search;
+    // The extension behind an open tab can be removed or turned off.
+    const tab =
+      props.tab && (props.tab === "all" || isBuiltInSource(props.tab) || contribution)
+        ? props.tab
+        : props.tab && "all";
+    const source = tab && isBuiltInSource(tab) ? SOURCES[tab] : null;
     return (
       <CommandDialog
         className="h-[min(32rem,calc(100dvh-2rem))] sm:max-w-[min(48rem,calc(100%-2rem))]"
         open={tab !== null}
         onOpenChange={(next, details) => {
-          if (details.reason === "escape-key" && subviewBackRef.current?.()) {
+          if (details.reason === "escape-key" && menuBackRef.current?.()) {
             details.cancel();
             return;
           }
           if (!next) props.onTabChange(null);
         }}
-        title={t(source ? SOURCES[source].title : "common.search")}
-        description={source ? t(SOURCES[source].description) : undefined}
+        title={contribution?.name ?? t(source?.title ?? "common.search")}
+        description={contribution?.description ?? (source ? t(source.description) : undefined)}
       >
-        {tab ? <PickerContent {...props} tab={tab} subviewBackRef={subviewBackRef} /> : null}
+        {tab ? (
+          <PickerContent {...props} tab={tab} extensions={extensions} menuBackRef={menuBackRef} />
+        ) : null}
       </CommandDialog>
     );
   },

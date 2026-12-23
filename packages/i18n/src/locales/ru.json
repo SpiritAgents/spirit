@@ -474,6 +474,7 @@
     "contributionGroupContributionPoints": "Точки расширения",
     "contributionStyleTitle": "Стиль",
     "contributionViewsTitle": "Представления",
+    "contributionSearchTitle": "Результаты поиска",
     "declaredContribution": "Объявлено в индексе маркетплейса",
     "generateExtension": "Создать расширение",
     "importExtension": "Импортировать расширение",
@@ -815,7 +816,8 @@
     "terminateConfirmAction": "Завершить"
   },
   "quickPicker": {
-    "all": "Все"
+    "all": "Все",
+    "loadFailed": "Не удалось загрузить результаты"
   },
   "threadPicker": {
     "description": "Поиск и открытие тредов из всех рабочих пространств.",

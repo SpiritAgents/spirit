@@ -99,12 +99,18 @@
             "id": "pull-requests",
             "name": { "message": "tabs.pullRequests.name" },
             "path": "ui/pull-requests.html",
-            "icon": {
-              "type": "file",
-              "path": "icons/pull-request.svg",
-              "monochrome": true
-            },
+            "icon": { "type": "spirit", "name": "pull-request" },
             "defaultScope": "window-shared",
+            "authorization": "oauth"
+          }
+        ],
+        "search": [
+          {
+            "id": "pull-requests",
+            "name": { "message": "tabs.pullRequests.name" },
+            "placeholder": { "message": "workspace.prListSearchPlaceholder" },
+            "emptyMessage": { "message": "workspace.prListEmpty" },
+            "icon": { "type": "spirit", "name": "pull-request" },
             "authorization": "oauth"
           }
         ],

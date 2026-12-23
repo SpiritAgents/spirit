@@ -648,6 +648,75 @@ export interface SpiritDesktopPageRequestContext extends SpiritExtensionContext 
   context: { workspaceRoot: string; sessionKey: string; branch: string };
 }
 
+/** One row of the quick picker. */
+export interface SpiritSearchItem {
+  /** Identifies the item when it is selected. Unique within a result. */
+  id: string;
+  title: string;
+  /** Gray text after the title, such as where the item lives. */
+  label?: string;
+  /** Second line under the title. */
+  description?: string;
+  /** Current value, shown at the end of the row. */
+  value?: string;
+  /** Defaults to the icon of the contribution. */
+  icon?: SpiritDesktopTabIcon;
+  /**
+   * Marks an option the user can choose. Selecting it keeps the quick picker open and queries
+   * the list again, so the check mark can move.
+   */
+  checked?: boolean;
+  disabled?: boolean;
+  /** Selecting the item opens another list, queried with this item's id added to `path`. */
+  submenu?: { placeholder?: string };
+}
+
+export interface SpiritSearchGroup {
+  /** Without a name, results in All use the name of the contribution. */
+  name?: string;
+  items: SpiritSearchItem[];
+}
+
+export interface SpiritSearchResult {
+  /** Shown in this order, except in All, where every group is sorted by name. */
+  groups: SpiritSearchGroup[];
+  /**
+   * Requests the next page when the user scrolls to the end. Groups with a name that is already
+   * listed continue it. All only shows the first page.
+   */
+  cursor?: string;
+}
+
+export interface SpiritSearchContext extends SpiritExtensionContext {
+  /** Ids of the submenus that lead to this list. Empty at the top level. */
+  path: readonly string[];
+  /** Workspace the user is looking at, or an empty string. */
+  workspaceRoot: string;
+}
+
+export interface SpiritSearchQueryContext extends SpiritSearchContext {
+  /** What the user typed, trimmed. Empty before they type. */
+  query: string;
+  /** Whether the results appear among other sources in All, or in a tab. */
+  scope: "all" | "tab";
+  cursor?: string;
+}
+
+export interface SpiritSearchRunContext extends SpiritSearchContext {
+  id: string;
+}
+
+/** Exported from `activate` as `search[id]` for each `contributes.ui.search` entry. */
+export interface SpiritSearchProvider {
+  /**
+   * Answers a query. Spirit does not filter or sort the results. `signal` aborts when a newer
+   * query replaces this one.
+   */
+  query?(context: SpiritSearchQueryContext): Promise<SpiritSearchResult> | SpiritSearchResult;
+  /** Called when the user selects an item without a submenu. */
+  run(context: SpiritSearchRunContext): Promise<void> | void;
+}
+
 export interface SpiritDesktopOpenLinkContext extends SpiritExtensionContext {
   actionId: string;
   url: string;

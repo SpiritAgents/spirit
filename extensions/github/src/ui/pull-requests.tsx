@@ -1,11 +1,9 @@
 import i18next from "i18next";
-import { createElement, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { DirectionProvider } from "@spiritagent/ui/direction";
-import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { WorkspaceMarkdownLinkProvider } from "@spiritagent/ui/rendering";
 import type { PullRequestChipStatus } from "@spiritagent/ui/composer";
@@ -24,22 +22,12 @@ import { GitHubLayoutProvider } from "./lib/layout-prefs.js";
 import { GitHubPageProvider } from "./page-context.js";
 import "./style.css";
 
-function statusIcon(status?: PullRequestChipStatus) {
-  const Icon =
-    status === "draft"
-      ? GitPullRequestDraft
-      : status === "closed"
-        ? GitPullRequestClosed
-        : GitPullRequest;
-  const svg = renderToStaticMarkup(
-    createElement(Icon, { strokeWidth: 1.75, stroke: "black", width: 24, height: 24 }),
-  );
-  return {
-    type: "image" as const,
-    monochrome: true,
-    dataUrl: `data:image/svg+xml;base64,${btoa(svg)}`,
-  };
-}
+const STATUS_ICONS: Record<PullRequestChipStatus, string> = {
+  open: "pull-request",
+  draft: "pull-request-draft",
+  closed: "pull-request-closed",
+  merged: "git-merge",
+};
 
 async function start() {
   const { tab: page } = getSpiritTabBridge();
@@ -144,7 +132,11 @@ async function start() {
                     onTitleChange={(title) =>
                       page.setChrome({ title: title ?? i18n.t("workspace.prTab") })
                     }
-                    onPrStatusChange={(status) => page.setChrome({ icon: statusIcon(status) })}
+                    onPrStatusChange={(status) =>
+                      page.setChrome({
+                        icon: { type: "spirit", name: STATUS_ICONS[status ?? "open"] },
+                      })
+                    }
                     className="min-h-0 flex-1"
                   />
                 </div>

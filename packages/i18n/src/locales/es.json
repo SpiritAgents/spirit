@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "Puntos de extensión",
     "contributionStyleTitle": "Estilo",
     "contributionViewsTitle": "Vistas",
+    "contributionSearchTitle": "Resultados de búsqueda",
     "declaredContribution": "Declarado en el índice del mercado",
     "generateExtension": "Generar extensión",
     "importExtension": "Importar extensión",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "Terminar"
   },
   "quickPicker": {
-    "all": "Todos"
+    "all": "Todos",
+    "loadFailed": "No se pudieron cargar los resultados"
   },
   "threadPicker": {
     "description": "Busca y abre hilos de todos los espacios de trabajo.",

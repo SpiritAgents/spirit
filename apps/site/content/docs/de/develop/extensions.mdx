@@ -256,6 +256,58 @@ Rufen Sie `page.newThread` nach `page.mounted()` direkt im Handler für einen Kl
 
 Reguläre Inhalte behalten mit `position: absolute; inset: var(--spirit-page-inset, 0px)` ihre Position. Die CSS-Variablen `--spirit-page-chrome-height`, `--spirit-page-window-width` und `--spirit-page-window-height` liefern die Abmessungen.
 
+### `contributes.ui.search`
+
+Erfordert `ui`. Fügt der Schnellauswahl in Desktop und Web Host Ergebnisse hinzu. Ein Eintrag erhält einen eigenen Tab oder erscheint über `tab` in einem integrierten. Seine Ergebnisse stehen auch unter **Alle**, wo alle Gruppen nach Namen sortiert sind.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| Feld            | Beschreibung                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                             |
+| `name`          | Erforderlich. Name des Tabs und der Ergebnisse ohne Gruppennamen                                                                                          |
+| `description`   | Optional. Beschreibung des Tabs für Screenreader                                                                                                          |
+| `placeholder`   | Optional. Platzhalter des Suchfelds im eigenen Tab                                                                                                        |
+| `emptyMessage`  | Optional. Text im eigenen Tab, wenn nichts passt                                                                                                          |
+| `icon`          | Optional. Standardsymbol der Ergebnisse. `{ type: "spirit", name }` oder `{ type: "file", path, monochrome? }`                                            |
+| `tab`           | Optional. Integrierter Tab: `actions`, `files` oder `threads`                                                                                             |
+| `authorization` | Optional. Autorisierungs-ID aus `contributes.authorizations`. Bis zur Verbindung bietet der eigene Tab nur das Verbinden an, und es wird nichts abgefragt |
+| `items`         | Optional. Feste Ergebnisse: `id`, `title` und optional `description`, `keywords`, `icon`, `submenu` und `suggested`                                       |
+
+{{product.name|mdx}} durchsucht `items` selbst, in der Sprache der Oberfläche und auf Englisch, ohne die Erweiterung aufzurufen. Unter **Alle** erscheinen sie, sobald der Nutzer tippt, mit `suggested: true` sofort. Ohne `items` beantwortet `search[id].query` jede Abfrage, und die Ergebnisse werden unverändert angezeigt. In beiden Fällen verarbeitet `search[id].run` das ausgewählte Ergebnis.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+Die Schnellauswahl wartet nie auf eine Erweiterung. Sie zeigt sofort die letzten Ergebnisse, fragt bei jedem Öffnen erneut ab und ersetzt sie, sobald die Antwort eintrifft. `signal` bricht ab, wenn eine neuere Abfrage diese ersetzt, und nach 20 Sekunden schlägt eine Abfrage fehl. Begrenzen Sie die Ergebnisse selbst, wenn `scope` den Wert `"all"` hat, denn dort erscheint nur die erste Seite. In einem Tab lädt ein zurückgegebener `cursor` die nächste Seite, sobald der Nutzer ans Ende scrollt.
+
+Ein Ergebnis kann ein `label` hinter dem Titel, eine `description` darunter und einen `value` am Zeilenende haben. Mit `submenu` öffnet die Auswahl eine weitere Liste, bei deren Abfrage die ID des Ergebnisses zu `path` hinzukommt. Ergebnisse mit `checked` sind Optionen: Nach der Auswahl bleibt die Schnellauswahl geöffnet und fragt die Liste erneut ab. Auch zur Laufzeit verwendete Symbole vom Typ `file` müssen im Manifest deklariert sein.
+
 ### `contributes.cli`
 
 Erfordert `cli-ui`. `hooks` ist ein Objekt mit `path`, kein Inline-Array:

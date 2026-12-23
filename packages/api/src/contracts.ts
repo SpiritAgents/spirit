@@ -78,6 +78,8 @@ export type HostCommandName =
   | "syncWorkspaceToolTabs"
   | "invokeExtensionPageRequest"
   | "openExtensionLink"
+  | "queryExtensionSearch"
+  | "runExtensionSearchItem"
   | "setExtensionTabChrome"
   | "resetSession"
   | "listSessions"

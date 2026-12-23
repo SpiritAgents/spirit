@@ -1031,6 +1031,26 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
           );
         }
       });
+      forEachRecord(ui.search, `${fieldName}.contributes.ui.search`, (entry, field) => {
+        parseLocalizableText(entry.name, `${field}.name`);
+        for (const key of ["description", "placeholder", "emptyMessage"]) {
+          if (entry[key] !== undefined) parseLocalizableText(entry[key], `${field}.${key}`);
+        }
+        forEachRecord(entry.items, `${field}.items`, (item, itemField) => {
+          parseLocalizableText(item.title, `${itemField}.title`);
+          if (item.description !== undefined) {
+            parseLocalizableText(item.description, `${itemField}.description`);
+          }
+          if (Array.isArray(item.keywords)) {
+            item.keywords.forEach((keyword, index) => {
+              parseLocalizableText(keyword, `${itemField}.keywords[${index}]`);
+            });
+          }
+          if (isRecord(item.submenu) && item.submenu.placeholder !== undefined) {
+            parseLocalizableText(item.submenu.placeholder, `${itemField}.submenu.placeholder`);
+          }
+        });
+      });
       if (isRecord(ui.settingsPage) && ui.settingsPage.title !== undefined) {
         parseLocalizableText(
           ui.settingsPage.title,

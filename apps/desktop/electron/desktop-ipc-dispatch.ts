@@ -11,6 +11,8 @@ const WINDOW_SCOPED_COMMAND_LIST = [
   "syncWorkspaceToolTabs",
   "invokeExtensionPageRequest",
   "openExtensionLink",
+  "queryExtensionSearch",
+  "runExtensionSearchItem",
   "setExtensionTabChrome",
 ] as const satisfies readonly WindowScopedDesktopCommand[];
 
@@ -95,6 +97,8 @@ const DESKTOP_INVOKE_COMMAND_MODES: Record<HostCommandName, "standard" | "window
   syncWorkspaceToolTabs: "window-scoped",
   invokeExtensionPageRequest: "window-scoped",
   openExtensionLink: "window-scoped",
+  queryExtensionSearch: "window-scoped",
+  runExtensionSearchItem: "window-scoped",
   setExtensionTabChrome: "window-scoped",
   resetSession: "standard",
   listSessions: "standard",
@@ -193,7 +197,7 @@ export function createDesktopInvokeDispatcher(deps: DesktopInvokeDispatcherDeps)
         windowId: resolveWindowId(),
       };
       // Only the Web adapter supplies a viewing session. Desktop follows the foreground.
-      if (command === "invokeExtensionPageRequest") delete scoped.viewingSessionId;
+      delete scoped.viewingSessionId;
       return deps.invokeHostCommand(command, scoped);
     }
     return deps.invokeHostCommand(command, payload);

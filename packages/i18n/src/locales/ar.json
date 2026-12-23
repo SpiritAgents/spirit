@@ -483,6 +483,7 @@
     "contributionGroupContributionPoints": "نقاط الامتداد",
     "contributionStyleTitle": "النمط",
     "contributionViewsTitle": "العروض",
+    "contributionSearchTitle": "نتائج البحث",
     "declaredContribution": "مُعلن في فهرس المتجر",
     "generateExtension": "توليد إضافة",
     "importExtension": "استيراد إضافة",
@@ -824,7 +825,8 @@
     "terminateConfirmAction": "إنهاء"
   },
   "quickPicker": {
-    "all": "الكل"
+    "all": "الكل",
+    "loadFailed": "تعذّر تحميل النتائج"
   },
   "threadPicker": {
     "description": "ابحث في محادثات جميع مساحات العمل وافتحها.",

@@ -40,6 +40,9 @@ import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionPageEvent,
   DesktopExtensionPageRequest,
+  DesktopExtensionSearchQueryRequest,
+  DesktopExtensionSearchResult,
+  DesktopExtensionSearchRunRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopMarketplaceInstallResult,
@@ -396,6 +399,11 @@ export interface DesktopRuntime {
   ) => () => void;
   invokeExtensionPageRequest: (request: DesktopExtensionPageRequest) => Promise<unknown>;
   openExtensionLink: (request: DesktopExtensionOpenLinkRequest) => Promise<boolean>;
+  queryExtensionSearch: (
+    request: DesktopExtensionSearchQueryRequest,
+  ) => Promise<DesktopExtensionSearchResult | null>;
+  /** Reports a failure as a runtime error instead of rejecting. */
+  runExtensionSearchItem: (request: DesktopExtensionSearchRunRequest) => Promise<void>;
   setExtensionTabChrome: (request: {
     extensionId: string;
     instanceId: string;

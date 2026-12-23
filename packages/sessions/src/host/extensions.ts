@@ -328,6 +328,9 @@ export async function buildDesktopExtensionListItems(
         ...(item.manifest.contributes?.ui?.linkHandlers?.length
           ? { desktopLinkHandlers: item.manifest.contributes.ui.linkHandlers }
           : {}),
+        ...(item.manifest.contributes?.ui?.search?.length
+          ? { desktopSearch: item.manifest.contributes.ui.search }
+          : {}),
         ...(item.manifest.contributes?.ui?.pages?.length
           ? { desktopPages: item.manifest.contributes.ui.pages }
           : {}),
@@ -557,6 +560,9 @@ export async function buildDesktopMarketplaceCatalogEntries(
           : {}),
         ...(manifest.contributes?.ui?.linkHandlers?.length
           ? { desktopLinkHandlers: manifest.contributes.ui.linkHandlers }
+          : {}),
+        ...(manifest.contributes?.ui?.search?.length
+          ? { desktopSearch: manifest.contributes.ui.search }
           : {}),
         ...(manifest.contributes?.ui?.pages?.length
           ? { desktopPages: manifest.contributes.ui.pages }

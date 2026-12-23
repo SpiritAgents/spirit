@@ -18,7 +18,12 @@ export function usePickerSettings(source: SettingsItemSource, mode: PickerMode, 
       { snapshot, providerInstances, providerCatalog },
       t,
       i18n.language,
-    ).map((result) => ({ ...result, value: `setting:${result.id}`, label: result.title }));
+    ).map((result) => ({
+      ...result,
+      kind: "setting" as const,
+      value: `setting:${result.id}`,
+      label: result.title,
+    }));
     return mode === "preview" ? results.slice(0, PICKER_PREVIEW_LIMIT) : results;
   }, [mode, snapshot, providerInstances, providerCatalog, t, i18n.language]);
 

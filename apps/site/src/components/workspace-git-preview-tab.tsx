@@ -1,4 +1,4 @@
-import { GitCommitHorizontal } from "lucide-react";
+import { GitCommit } from "@spiritagent/icons/git-commit";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
@@ -136,7 +136,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
               {PREVIEW_COMMITS.map((commit) => (
                 <li key={commit.hash} className="min-w-0">
                   <div className="flex w-full min-w-0 items-start gap-2 px-2 py-1.5 text-start text-xs">
-                    <GitCommitHorizontal
+                    <GitCommit
                       className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
                       aria-hidden
                       strokeWidth={1.75}

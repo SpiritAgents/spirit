@@ -1,4 +1,4 @@
-import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
+import type { SpiritDesktopActionHost, SpiritSearchResult } from "@spiritagent/extension-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -41,14 +41,19 @@ import {
   type HostExtensionMcpServer,
   type HostExtensionProductInfo,
   type HostExtensionRuntimeInfo,
+  type HostExtensionSearchContext,
+  type HostExtensionSearchProvider,
   type HostExtensionSecretsAccessor,
   type HostExtensionSettingsAccessor,
   type HostExtensionSystemPromptContribution,
   type HostInstalledExtension,
   type InvokeExtensionActionRequest,
   type InvokeExtensionPageRequest,
+  type QueryExtensionSearchRequest,
   type RunExtensionRequest,
+  type RunExtensionSearchItemRequest,
 } from "./manifest/types.js";
+import { parseExtensionSearchResult } from "./search-result.js";
 import { createSecretsAccessor, createSettingsAccessor } from "./settings-secrets.js";
 import type { ExtensionManagementContext, ExtensionStateStore } from "./storage.js";
 
@@ -366,6 +371,119 @@ export async function invokeExtensionPageRequest<THostApi>(
   });
   signal.throwIfAborted();
   return result;
+}
+
+async function prepareExtensionSearch<THostApi>(
+  context: ExtensionManagementContext,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
+  request: QueryExtensionSearchRequest<THostApi> | RunExtensionSearchItemRequest<THostApi>,
+): Promise<{
+  provider: HostExtensionSearchProvider<unknown>;
+  search: HostExtensionSearchContext<THostApi>;
+}> {
+  const target = await requireEnabledExtension(context, request.extensionId);
+  const { contributionId } = request;
+  if (!target.manifest.contributes?.ui?.search?.some((entry) => entry.id === contributionId)) {
+    throw new Error(`The extension does not declare the search: ${contributionId}`);
+  }
+  const log = (message: string) => request.logger?.log(`[extension:${target.id}] ${message}`);
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
+    host: request.host,
+    contributionPoints,
+    locale: context.locale,
+    ...(request.logger ? { logger: request.logger } : {}),
+    log,
+  });
+  const provider = entry.activatedExtension?.search?.[contributionId];
+  if (!provider) {
+    throw new Error(`The extension does not export search.${contributionId}: ${target.id}`);
+  }
+  const signal =
+    "signal" in request
+      ? AbortSignal.any([request.signal, entry.lifecycle.signal])
+      : entry.lifecycle.signal;
+  signal.throwIfAborted();
+  return {
+    provider,
+    search: {
+      signal,
+      extension: entry.runtimeInfo,
+      product: EXTENSION_PRODUCT_INFO,
+      get locale() {
+        return resolveRuntimeLocale(context.locale);
+      },
+      host: bindHostForExtension(request.host, target, entry),
+      contributionPoints: createScopedContributionPointsRegistry(
+        contributionPoints,
+        entry.lifecycle.signal,
+      ),
+      apis: entry.apiBindings.accessor,
+      settings: createSettingsAccessor(target, stateStore),
+      secrets: createSecretsAccessor(target, stateStore, signal),
+      log,
+      path: request.path,
+      workspaceRoot: request.workspaceRoot,
+    },
+  };
+}
+
+export async function queryExtensionSearch<THostApi>(
+  context: ExtensionManagementContext,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
+  request: QueryExtensionSearchRequest<THostApi>,
+): Promise<SpiritSearchResult> {
+  // Activation is shared with other callers, and a provider can ignore its signal. An aborted query
+  // waits for neither.
+  const { provider, search } = await untilAborted(
+    request.signal,
+    prepareExtensionSearch(context, activatedExtensions, stateStore, contributionPoints, request),
+  );
+  if (!provider.query) {
+    throw new Error(`The extension does not answer search queries: ${request.extensionId}`);
+  }
+  const result = provider.query(
+    Object.assign(search, {
+      query: request.query,
+      scope: request.scope,
+      ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+    }),
+  );
+  return parseExtensionSearchResult(await untilAborted(search.signal, result));
+}
+
+async function untilAborted<T>(signal: AbortSignal, result: Promise<T> | T): Promise<T> {
+  let abort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+  });
+  if (signal.aborted) abort();
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    return await Promise.race([result, aborted]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+export async function runExtensionSearchItem<THostApi>(
+  context: ExtensionManagementContext,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
+  request: RunExtensionSearchItemRequest<THostApi>,
+): Promise<void> {
+  const { provider, search } = await prepareExtensionSearch(
+    context,
+    activatedExtensions,
+    stateStore,
+    contributionPoints,
+    request,
+  );
+  await provider.run(Object.assign(search, { id: request.id }));
 }
 
 export async function dispatchExtensionEvent<THostApi>(
@@ -1575,7 +1693,9 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   const mcpServers = resolveActivatedMcpServers(value.mcpServers);
   const providers = resolveActivatedProviders(value.providers);
   const exportsMap = resolveActivatedExports(value.exports);
+  const search = resolveActivatedSearch(value.search);
   if (
+    !search &&
     !mcpServers &&
     !providers &&
     !exportsMap &&
@@ -1614,6 +1734,7 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
     mcpServers ? { mcpServers } : {},
     providers ? { providers } : {},
     exportsMap ? { exports: exportsMap } : {},
+    search ? { search } : {},
   ) as HostActivatedExtension;
 }
 
@@ -1623,6 +1744,18 @@ function resolveActivatedExports(value: unknown): HostActivatedExtension["export
   }
   const entries = Object.entries(value).filter(([, exportedApi]) => exportedApi !== undefined);
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function resolveActivatedSearch(value: unknown): HostActivatedExtension["search"] {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(
+    ([, provider]) => isRecord(provider) && typeof provider.run === "function",
+  );
+  return entries.length > 0
+    ? (Object.fromEntries(entries) as HostActivatedExtension["search"])
+    : undefined;
 }
 
 function resolveActivatedProviders(value: unknown): HostActivatedExtension["providers"] {

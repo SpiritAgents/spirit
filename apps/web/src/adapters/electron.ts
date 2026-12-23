@@ -91,6 +91,8 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "subscribeWorkspaceToolTabsUpdates",
   "invokeExtensionPageRequest",
   "openExtensionLink",
+  "queryExtensionSearch",
+  "runExtensionSearchItem",
   "setExtensionTabChrome",
   "subscribeExtensionPageEvents",
   "invokeExtensionWebView",

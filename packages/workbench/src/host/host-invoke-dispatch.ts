@@ -119,6 +119,8 @@ export interface HostCommandDelegate {
     request: CommandPayloads["invokeExtensionPageRequest"],
   ): Promise<unknown>;
   openExtensionLink(request: CommandPayloads["openExtensionLink"]): Promise<boolean>;
+  queryExtensionSearch(request: CommandPayloads["queryExtensionSearch"]): Promise<unknown>;
+  runExtensionSearchItem(request: CommandPayloads["runExtensionSearchItem"]): Promise<void>;
   updateExtensionTab(request: CommandPayloads["setExtensionTabChrome"]): Promise<unknown>;
   resetSession(payload?: CommandPayloads["resetSession"]): Promise<unknown>;
   listSessions(): Promise<unknown>;
@@ -294,6 +296,8 @@ const hostCommandDispatch = {
   syncWorkspaceToolTabs: (host, payload) => host.syncWorkspaceToolTabs(payload),
   invokeExtensionPageRequest: (host, payload) => host.invokeExtensionPageRequest(payload),
   openExtensionLink: (host, payload) => host.openExtensionLink(payload),
+  queryExtensionSearch: (host, payload) => host.queryExtensionSearch(payload),
+  runExtensionSearchItem: (host, payload) => host.runExtensionSearchItem(payload),
   setExtensionTabChrome: (host, payload) => host.updateExtensionTab(payload),
   resetSession: (host, payload) =>
     host.resetSession(

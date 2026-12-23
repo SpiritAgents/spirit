@@ -256,6 +256,58 @@ Après `page.mounted()`, appelez `page.newThread` directement dans le gestionnai
 
 Conservez la position du contenu ordinaire avec `position: absolute; inset: var(--spirit-page-inset, 0px)`. Les variables CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` et `--spirit-page-window-height` fournissent les dimensions.
 
+### `contributes.ui.search`
+
+Nécessite `ui`. Ajoute des résultats au sélecteur rapide de Desktop et de Web Host. Une entrée possède son propre onglet ou rejoint un onglet intégré avec `tab`. Ses résultats apparaissent aussi dans **Tous**, où tous les groupes sont triés par nom.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| Champ           | Description                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Obligatoire. Identifiant en kebab-case, unique dans l'extension                                                                                                                                |
+| `name`          | Obligatoire. Nom de l'onglet et des résultats sans nom de groupe                                                                                                                               |
+| `description`   | Facultatif. Description de l'onglet pour les lecteurs d'écran                                                                                                                                  |
+| `placeholder`   | Facultatif. Texte indicatif du champ de recherche dans son propre onglet                                                                                                                       |
+| `emptyMessage`  | Facultatif. Texte affiché dans son propre onglet en l'absence de résultat                                                                                                                      |
+| `icon`          | Facultatif. Icône par défaut des résultats. `{ type: "spirit", name }` ou `{ type: "file", path, monochrome? }`                                                                                |
+| `tab`           | Facultatif. Onglet intégré à rejoindre : `actions`, `files` ou `threads`                                                                                                                       |
+| `authorization` | Facultatif. Identifiant d'autorisation issu de `contributes.authorizations`. Tant que l'utilisateur n'est pas connecté, son propre onglet propose la connexion et aucune requête n'est envoyée |
+| `items`         | Facultatif. Résultats fixes : `id`, `title`, et éventuellement `description`, `keywords`, `icon`, `submenu` et `suggested`                                                                     |
+
+{{product.name|mdx}} recherche lui-même dans `items`, dans la langue de l'interface et en anglais, sans appeler l'extension. Dans **Tous**, ils apparaissent dès que l'utilisateur saisit du texte, ou immédiatement avec `suggested: true`. Sans `items`, `search[id].query` répond à chaque requête et ses résultats sont affichés tels quels. Dans les deux cas, `search[id].run` traite le résultat sélectionné.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+Le sélecteur n'attend jamais une extension. Il affiche aussitôt les derniers résultats, relance la requête à chaque ouverture et les remplace à l'arrivée de la réponse. `signal` est interrompu lorsqu'une requête plus récente remplace celle-ci, et une requête échoue après 20 secondes. Limitez vous-même les résultats lorsque `scope` vaut `"all"`, qui n'affiche que la première page. Dans un onglet, un `cursor` renvoyé charge la page suivante quand l'utilisateur atteint la fin de la liste.
+
+Un résultat peut avoir un `label` après son titre, une `description` en dessous et une `value` en fin de ligne. Avec `submenu`, sa sélection ouvre une autre liste, dont la requête ajoute l'identifiant du résultat à `path`. Les résultats avec `checked` sont des options : leur sélection laisse le sélecteur ouvert et relance la requête de la liste. Les icônes de type `file` utilisées à l'exécution doivent aussi être déclarées dans le manifeste.
+
 ### `contributes.cli`
 
 Requiert `cli-ui`. `hooks` est un objet avec `path`, pas un tableau en ligne :

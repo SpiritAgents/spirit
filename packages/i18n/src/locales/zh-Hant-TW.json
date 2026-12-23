@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "擴充點",
     "contributionStyleTitle": "樣式",
     "contributionViewsTitle": "視圖",
+    "contributionSearchTitle": "搜尋結果",
     "declaredContribution": "已在市場索引中宣告",
     "generateExtension": "產生擴充功能",
     "importExtension": "匯入擴充功能",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "終止"
   },
   "quickPicker": {
-    "all": "全部"
+    "all": "全部",
+    "loadFailed": "無法載入結果"
   },
   "threadPicker": {
     "description": "搜尋並開啟所有工作區的執行緒。",

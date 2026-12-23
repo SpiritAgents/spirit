@@ -1,11 +1,11 @@
 import { createElement, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { GitCommit } from "@spiritagent/icons/git-commit";
+import { GitMerge } from "@spiritagent/icons/git-merge";
+import { PullRequest } from "@spiritagent/icons/pull-request";
+import { PullRequestClosed } from "@spiritagent/icons/pull-request-closed";
+import { PullRequestDraft } from "@spiritagent/icons/pull-request-draft";
 import {
-  GitCommit,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   MessageCircle,
   MessageCircleMore,
   PenTool,
@@ -171,14 +171,14 @@ function SessionReferenceCard({ path, title }: { path: string; title: string }) 
 function prDiffStatusIcon(status: PullRequestChipStatus) {
   switch (status) {
     case "closed":
-      return GitPullRequestClosed;
+      return PullRequestClosed;
     case "draft":
-      return GitPullRequestDraft;
+      return PullRequestDraft;
     case "merged":
       return GitMerge;
     case "open":
     default:
-      return GitPullRequest;
+      return PullRequest;
   }
 }
 

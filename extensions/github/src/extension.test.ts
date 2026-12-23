@@ -330,6 +330,21 @@ test("PR link parsing remains in the extension and passes navigation to the host
   );
 });
 
+test("selecting a searched pull request opens it like a link", async () => {
+  const f = fixture();
+  const { search } = createGitHubExtension(f.context);
+  const context = { ...f.context, path: [], workspaceRoot: "/workspace" };
+  await search["pull-requests"].run({ ...context, id: "example/project#42" });
+  assert.deepEqual(f.links, [
+    {
+      contributionId: "pull-requests",
+      reuse: "context",
+      initialParams: { owner: "example", repo: "project", number: 42 },
+    },
+  ]);
+  await assert.rejects(async () => search["pull-requests"].run({ ...context, id: "example" }));
+});
+
 test("401 clears authorization while 403 preserves it", async () => {
   for (const status of [401, 403]) {
     const f = fixture();

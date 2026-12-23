@@ -9,6 +9,7 @@ import {
   optionalString,
   requireObject,
   requireString,
+  requireStringArray,
 } from "../payload-decoders.js";
 import type { StaticApiRoute } from "./router.js";
 
@@ -65,6 +66,16 @@ function parseExtensionUiGrantRequest(
     };
   }
   return null;
+}
+
+function decodeExtensionSearch(obj: Record<string, unknown>) {
+  return {
+    windowId: decodeWebWindowId(obj.windowId),
+    viewingSessionId: requireString(obj, "viewingSessionId", { nonEmpty: true, trim: true }),
+    extensionId: requireString(obj, "extensionId", { nonEmpty: true }),
+    contributionId: requireString(obj, "contributionId", { nonEmpty: true }),
+    path: requireStringArray(obj, "path"),
+  };
 }
 
 export const extensionUiRoutes: readonly StaticApiRoute[] = [
@@ -148,6 +159,36 @@ export const extensionUiRoutes: readonly StaticApiRoute[] = [
         windowId,
         url,
         ...(sourceTabId !== undefined ? { sourceTabId } : {}),
+      });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/extensions/search",
+    handler: ({ body, runHostCommand }) => {
+      const obj = requireObject(body);
+      const scope = obj.scope;
+      if (scope !== "all" && scope !== "tab") {
+        throw new BadRequestError("Invalid search scope.");
+      }
+      const cursor = optionalString(obj, "cursor");
+      return runHostCommand("queryExtensionSearch", {
+        ...decodeExtensionSearch(obj),
+        pickerId: requireString(obj, "pickerId", { nonEmpty: true }),
+        query: requireString(obj, "query"),
+        scope,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/extensions/search-run",
+    handler: ({ body, runHostCommand }) => {
+      const obj = requireObject(body);
+      return runHostCommand("runExtensionSearchItem", {
+        ...decodeExtensionSearch(obj),
+        id: requireString(obj, "id", { nonEmpty: true }),
       });
     },
   },

@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "拡張ポイント",
     "contributionStyleTitle": "スタイル",
     "contributionViewsTitle": "ビュー",
+    "contributionSearchTitle": "検索結果",
     "declaredContribution": "マーケットプレイスインデックスで宣言済み",
     "generateExtension": "拡張機能を生成",
     "importExtension": "拡張機能をインポート",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "終了"
   },
   "quickPicker": {
-    "all": "すべて"
+    "all": "すべて",
+    "loadFailed": "結果を読み込めませんでした"
   },
   "threadPicker": {
     "description": "すべてのワークスペースのスレッドを検索して開きます。",

@@ -48,6 +48,7 @@ import {
   SUPPORTED_HOST_EXTENSION_DESKTOP_TAB_SCOPES,
   SUPPORTED_HOST_EXTENSION_DESKTOP_VIEW_CHROMES,
   SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES,
+  SUPPORTED_HOST_EXTENSION_SEARCH_TABS,
   SUPPORTED_HOST_EXTENSION_SETTING_TYPES,
   type HostExtensionActivationEventName,
   type HostExtensionAuthorizationDefinition,
@@ -71,6 +72,8 @@ import {
   type HostExtensionManifest,
   type HostExtensionProviderContribution,
   type HostExtensionRequestedCapability,
+  type HostExtensionSearchDefinition,
+  type HostExtensionSearchItemDefinition,
   type HostExtensionSettingDefaultValue,
   type HostExtensionSettingDefinition,
   type HostExtensionSettingOption,
@@ -461,7 +464,19 @@ async function optionalContributionSetField(
     `${fieldPrefix}.authorizations`,
     text,
   );
-  const ui = optionalDesktopContributionSetField(value.ui, `${fieldPrefix}.ui`, text);
+  const ui = optionalDesktopContributionSetField(
+    value.ui,
+    `${fieldPrefix}.ui`,
+    text,
+    allLocaleTexts,
+  );
+  for (const search of ui?.search ?? []) {
+    if (search.authorization && !authorizations.some((item) => item.id === search.authorization)) {
+      throw new Error(
+        `Extension field ${fieldPrefix}.ui.search references an undeclared authorization: ${search.authorization}`,
+      );
+    }
+  }
   const cli = await optionalCliContributionSetField(value.cli, options, `${fieldPrefix}.cli`);
   const providers = optionalProvidersField(
     value.providers,
@@ -1266,6 +1281,7 @@ function optionalDesktopContributionSetField(
   value: unknown,
   fieldPrefix: string,
   text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
 ): HostExtensionDesktopContributionSet | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -1306,13 +1322,20 @@ function optionalDesktopContributionSetField(
     : [];
   if (new Set(linkHandlers.map((item) => item.id)).size !== linkHandlers.length)
     throw new Error("Duplicate link handler id.");
+  const search = parseSearchDefinitions(
+    value.search,
+    `${fieldPrefix}.search`,
+    text,
+    allLocaleTexts,
+  );
   if (
     css.length === 0 &&
     !settingsPage &&
     views.length === 0 &&
     pages.length === 0 &&
     tabs.length === 0 &&
-    linkHandlers.length === 0
+    linkHandlers.length === 0 &&
+    search.length === 0
   ) {
     return undefined;
   }
@@ -1324,7 +1347,116 @@ function optionalDesktopContributionSetField(
     ...(pages.length > 0 ? { pages } : {}),
     ...(tabs.length > 0 ? { tabs } : {}),
     ...(linkHandlers.length > 0 ? { linkHandlers } : {}),
+    ...(search.length > 0 ? { search } : {}),
   };
+}
+
+function parseSearchDefinitions(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
+): HostExtensionSearchDefinition[] {
+  return parseIdentifiedRecords(value, fieldPrefix, (entry, field, id) => {
+    const optionalText = (key: string) =>
+      entry[key] === undefined ? {} : { [key]: text(entry[key], `${field}.${key}`) };
+    const tab = optionalEnumField(entry.tab, `${field}.tab`, SUPPORTED_HOST_EXTENSION_SEARCH_TABS);
+    const authorization = optionalStringField(entry.authorization);
+    return {
+      id,
+      name: text(entry.name, `${field}.name`),
+      ...optionalText("description"),
+      ...optionalText("placeholder"),
+      ...optionalText("emptyMessage"),
+      ...(entry.icon === undefined
+        ? {}
+        : { icon: parseDesktopTabIcon(entry.icon, `${field}.icon`) }),
+      ...(tab ? { tab } : {}),
+      ...(authorization ? { authorization } : {}),
+      ...(entry.items === undefined
+        ? {}
+        : { items: parseSearchItems(entry.items, `${field}.items`, text, allLocaleTexts) }),
+    };
+  });
+}
+
+function parseSearchItems(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
+): HostExtensionSearchItemDefinition[] {
+  return parseIdentifiedRecords(value, fieldPrefix, (entry, field, id) => {
+    if (entry.keywords !== undefined && !Array.isArray(entry.keywords)) {
+      throw new Error(`Extension field ${field}.keywords must be an array.`);
+    }
+    if (entry.submenu !== undefined && !isRecord(entry.submenu)) {
+      throw new Error(`Extension field ${field}.submenu must be an object.`);
+    }
+    const searchable: [unknown, string][] = [
+      [entry.title, `${field}.title`],
+      ...(entry.description === undefined
+        ? []
+        : [[entry.description, `${field}.description`] as [unknown, string]]),
+      ...(entry.keywords ?? []).map((keyword, index): [unknown, string] => [
+        keyword,
+        `${field}.keywords[${index}]`,
+      ]),
+    ];
+    const searchText = new Set(
+      searchable.flatMap(([source, name]) => [
+        text(source, name),
+        allLocaleTexts(source, name)["en-US"],
+      ]),
+    );
+    return {
+      id,
+      title: text(entry.title, `${field}.title`),
+      ...(entry.description === undefined
+        ? {}
+        : { description: text(entry.description, `${field}.description`) }),
+      ...(entry.icon === undefined
+        ? {}
+        : { icon: parseDesktopTabIcon(entry.icon, `${field}.icon`) }),
+      ...(entry.submenu
+        ? {
+            submenu:
+              entry.submenu.placeholder === undefined
+                ? {}
+                : { placeholder: text(entry.submenu.placeholder, `${field}.submenu.placeholder`) },
+          }
+        : {}),
+      ...(entry.suggested === true ? { suggested: true } : {}),
+      searchText: [...searchText].filter(Boolean).join(" "),
+    };
+  });
+}
+
+function parseIdentifiedRecords<T>(
+  value: unknown,
+  fieldPrefix: string,
+  parse: (entry: Record<string, unknown>, field: string, id: string) => T,
+): T[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const seen = new Set<string>();
+  return value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const id = stringField(entry.id, `${field}.id`);
+    if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+      throw new Error(`Extension field ${field}.id is invalid: ${id}`);
+    }
+    if (seen.has(id)) {
+      throw new Error(`Extension field ${fieldPrefix} has a duplicate id: ${id}`);
+    }
+    seen.add(id);
+    return parse(entry, field, id);
+  });
 }
 
 function optionalDesktopCssDefinitionsField(

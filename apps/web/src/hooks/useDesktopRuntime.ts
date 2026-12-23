@@ -1450,6 +1450,8 @@ export function useDesktopRuntime(): DesktopRuntime {
     subscribeWorkspaceToolTabsUpdates: extensions.subscribeWorkspaceToolTabsUpdates,
     invokeExtensionPageRequest: extensions.invokeExtensionPageRequest,
     openExtensionLink: extensions.openExtensionLink,
+    queryExtensionSearch: extensions.queryExtensionSearch,
+    runExtensionSearchItem: extensions.runExtensionSearchItem,
     setExtensionTabChrome: extensions.setExtensionTabChrome,
     subscribeExtensionPageEvents: extensions.subscribeExtensionPageEvents,
     invokeExtensionWebView: extensions.invokeExtensionWebView,

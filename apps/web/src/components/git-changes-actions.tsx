@@ -3,7 +3,8 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { GitMerge, Upload } from "lucide-react";
+import { GitMerge } from "@spiritagent/icons/git-merge";
+import { Upload } from "lucide-react";
 
 import { Button } from "@spiritagent/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "@spiritagent/ui/button-group";

@@ -255,6 +255,58 @@ page.mounted();
 
 普通内容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。可通过 CSS 变量 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 获取布局尺寸。
 
+### `contributes.ui.search`
+
+需要 `ui`。向 Desktop 与 Web Host 的快速选择器添加结果。每个条目有自己的标签页，也可以通过 `tab` 加入内置标签页。结果还会出现在**全部**中，其中所有分组按名称排序。
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| 字段            | 说明                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| `id`            | 必填。kebab-case，同一扩展内唯一                                                                      |
+| `name`          | 必填。标签页的名称，也用作未命名分组的名称                                                            |
+| `description`   | 可选。供屏幕阅读器使用的标签页说明                                                                    |
+| `placeholder`   | 可选。自有标签页中搜索框的占位文本                                                                    |
+| `emptyMessage`  | 可选。自有标签页中没有匹配结果时显示的文本                                                            |
+| `icon`          | 可选。结果的默认图标。`{ type: "spirit", name }` 或 `{ type: "file", path, monochrome? }`             |
+| `tab`           | 可选。要加入的内置标签页：`actions`、`files` 或 `threads`                                             |
+| `authorization` | 可选。`contributes.authorizations` 中的授权 id。用户连接之前，自有标签页只提供连接入口，不会发起查询  |
+| `items`         | 可选。固定结果：`id`、`title`，以及可选的 `description`、`keywords`、`icon`、`submenu` 和 `suggested` |
+
+{{product.name|mdx}} 自行匹配 `items`，支持界面语言和英文，不会调用扩展。在**全部**中，它们在用户输入后出现，设置 `suggested: true` 则一开始就会显示。没有 `items` 时，每次查询都由 `search[id].query` 回答，结果按返回的内容原样显示。两种情况下，选中的结果都由 `search[id].run` 处理。
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+选择器从不等待扩展。它会立即显示上次的结果，每次打开时重新查询，收到新结果后再替换。新查询取代当前查询时，`signal` 会中止。查询超过 20 秒即失败。`scope` 为 `"all"` 时只显示第一页，请自行限制结果数量。在标签页中，返回 `cursor` 后，用户滚动到末尾时会加载下一页。
+
+结果可以在标题后显示 `label`，在标题下方显示 `description`，在行尾显示 `value`。带有 `submenu` 时，选中会打开另一个列表，查询时 `path` 会加上该结果的 id。带有 `checked` 的结果是选项：选中后选择器保持打开，并重新查询列表。运行时使用的 `file` 图标也必须在清单中声明。
+
 ### `contributes.cli`
 
 需要 `cli-ui`。`hooks` 是带 `path` 的对象，不是内联数组：

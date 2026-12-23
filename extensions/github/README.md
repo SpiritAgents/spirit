@@ -29,6 +29,9 @@ Website: **spirit.dev**. Contact: **hi@spirit.dev**.
   page API; source dependencies are bundled only when building the artifact.
 - PR URL recognition, repository discovery, request cancellation, pagination,
   merge permissions, and Automation checkpoints belong to this package.
+- Quick picker search asks GitHub for pull requests in the current repository and
+  the ones the account created or took part in, in one GraphQL request. Without a
+  query it lists open pull requests; a query covers every state.
 - Repository activity is an optional `automation.triggers` contribution. The
   extension watches the v1 API and registers a provider whenever it becomes
   available. Turning off Automation cancels trigger requests while pull requests

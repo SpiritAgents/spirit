@@ -256,6 +256,58 @@ After `page.mounted()`, call `page.newThread` directly from a click or key handl
 
 Keep regular content inside `position: absolute; inset: var(--spirit-page-inset, 0px)`. The CSS variables `--spirit-page-chrome-height`, `--spirit-page-window-width` and `--spirit-page-window-height` provide layout dimensions.
 
+### `contributes.ui.search`
+
+Requires `ui`. Adds results to the quick picker in Desktop and Web Host. An entry gets its own tab, or joins a built-in one through `tab`. Its results also appear in **All**, where every group is sorted by name.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| Field           | Description                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Required. Kebab-case id, unique within the extension                                                                                        |
+| `name`          | Required. Name of the tab, and of results without a group name                                                                              |
+| `description`   | Optional. Description of the tab for screen readers                                                                                         |
+| `placeholder`   | Optional. Placeholder of the search field in its own tab                                                                                    |
+| `emptyMessage`  | Optional. Text shown in its own tab when nothing matches                                                                                    |
+| `icon`          | Optional. Default icon of the results. `{ type: "spirit", name }` or `{ type: "file", path, monochrome? }`                                  |
+| `tab`           | Optional. Built-in tab to join: `actions`, `files` or `threads`                                                                             |
+| `authorization` | Optional. Authorization id from `contributes.authorizations`. Until the user connects, its own tab offers to connect and nothing is queried |
+| `items`         | Optional. Fixed results: `id`, `title`, and optionally `description`, `keywords`, `icon`, `submenu` and `suggested`                         |
+
+{{product.name|mdx}} matches `items` itself, in the UI language and in English, without calling the extension. In **All** they appear once the user types, or right away with `suggested: true`. Without `items`, `search[id].query` answers every query, and its results are shown as returned. `search[id].run` handles the selected item in both cases.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+The picker never waits for an extension. It shows the last results at once, queries again each time it opens, and replaces them when the answer arrives. `signal` aborts when a newer query replaces this one, and a query fails after 20 seconds. Limit the results yourself when `scope` is `"all"`, which only shows the first page. In a tab, a returned `cursor` loads the next page once the user scrolls to the end.
+
+An item can have a `label` after its title, a `description` under it, and a `value` at the end of the row. With `submenu`, selecting it opens another list, queried with the item’s id added to `path`. Items with `checked` are options: selecting one keeps the picker open and queries the list again. Runtime icons of type `file` must also be declared in the manifest.
+
 ### `contributes.cli`
 
 Requires `cli-ui`. `hooks` is an object with `path`, not an inline array:

@@ -256,6 +256,58 @@ Após `page.mounted()`, chame `page.newThread` diretamente no manipulador de cli
 
 Mantenha o conteúdo normal no lugar com `position: absolute; inset: var(--spirit-page-inset, 0px)`. As variáveis CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` e `--spirit-page-window-height` fornecem as dimensões.
 
+### `contributes.ui.search`
+
+Requer `ui`. Adiciona resultados ao seletor rápido do Desktop e do Web Host. Uma entrada tem a própria aba ou entra em uma aba integrada por meio de `tab`. Os resultados também aparecem em **Todos**, onde todos os grupos são ordenados por nome.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| Campo           | Descrição                                                                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Obrigatório. kebab-case, exclusivo na extensão                                                                                                 |
+| `name`          | Obrigatório. Nome da aba e dos resultados sem nome de grupo                                                                                    |
+| `description`   | Opcional. Descrição da aba para leitores de tela                                                                                               |
+| `placeholder`   | Opcional. Texto de exemplo do campo de busca na própria aba                                                                                    |
+| `emptyMessage`  | Opcional. Texto exibido na própria aba quando nada corresponde                                                                                 |
+| `icon`          | Opcional. Ícone padrão dos resultados. `{ type: "spirit", name }` ou `{ type: "file", path, monochrome? }`                                     |
+| `tab`           | Opcional. Aba integrada em que a entrada aparece: `actions`, `files` ou `threads`                                                              |
+| `authorization` | Opcional. ID de autorização de `contributes.authorizations`. Até o usuário se conectar, a própria aba só oferece a conexão e nada é consultado |
+| `items`         | Opcional. Resultados fixos: `id`, `title` e, opcionalmente, `description`, `keywords`, `icon`, `submenu` e `suggested`                         |
+
+O {{product.name|mdx}} pesquisa em `items` por conta própria, no idioma da interface e em inglês, sem chamar a extensão. Em **Todos**, eles aparecem quando o usuário digita, ou desde o início com `suggested: true`. Sem `items`, `search[id].query` responde a cada consulta, e os resultados são exibidos como retornados. Nos dois casos, `search[id].run` trata o resultado selecionado.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+O seletor nunca espera por uma extensão. Ele mostra os últimos resultados na hora, consulta de novo sempre que é aberto e os substitui quando a resposta chega. `signal` é abortado quando uma consulta mais recente substitui esta, e uma consulta falha após 20 segundos. Limite você mesmo os resultados quando `scope` for `"all"`, que mostra apenas a primeira página. Em uma aba, um `cursor` retornado carrega a próxima página quando o usuário rola até o fim.
+
+Um resultado pode ter um `label` após o título, uma `description` abaixo dele e um `value` no fim da linha. Com `submenu`, a seleção abre outra lista, consultada com o ID do resultado adicionado a `path`. Resultados com `checked` são opções: ao selecionar um deles, o seletor continua aberto e consulta a lista de novo. Ícones do tipo `file` usados em tempo de execução também precisam ser declarados no manifesto.
+
 ### `contributes.cli`
 
 Requer `cli-ui`. `hooks` é um objeto com `path`, não um array inline:

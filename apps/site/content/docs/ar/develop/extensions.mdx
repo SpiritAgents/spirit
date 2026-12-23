@@ -255,6 +255,58 @@ page.mounted();
 
 ثبّت المحتوى العادي في مكانه باستخدام `position: absolute; inset: var(--spirit-page-inset, 0px)`. توفّر متغيّرات CSS التالية الأبعاد اللازمة للتخطيط، وهي `--spirit-page-chrome-height` و`--spirit-page-window-width` و`--spirit-page-window-height`.
 
+### `contributes.ui.search`
+
+يتطلب `ui`. يضيف نتائج إلى أداة الاختيار السريع في Desktop وWeb Host. يحصل كل عنصر على تبويب خاص به، أو ينضم إلى تبويب مدمج عبر `tab`. تظهر نتائجه أيضًا في **الكل**، حيث تُرتَّب جميع المجموعات حسب الاسم.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| الحقل           | الوصف                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                      |
+| `name`          | إلزامي. اسم التبويب، واسم النتائج التي لا تحمل اسم مجموعة                                                                             |
+| `description`   | اختياري. وصف التبويب لقارئات الشاشة                                                                                                   |
+| `placeholder`   | اختياري. النص النائب لحقل البحث في التبويب الخاص                                                                                      |
+| `emptyMessage`  | اختياري. النص المعروض في التبويب الخاص عند عدم وجود نتائج مطابقة                                                                      |
+| `icon`          | اختياري. الأيقونة الافتراضية للنتائج. `{ type: "spirit", name }` أو `{ type: "file", path, monochrome? }`                             |
+| `tab`           | اختياري. التبويب المدمج المطلوب الانضمام إليه: `actions` أو `files` أو `threads`                                                      |
+| `authorization` | اختياري. معرّف تفويض من `contributes.authorizations`. إلى أن يتصل المستخدم، يعرض التبويب الخاص خيار الاتصال فقط ولا يُرسَل أي استعلام |
+| `items`         | اختياري. نتائج ثابتة: `id` و`title`، واختياريًا `description` و`keywords` و`icon` و`submenu` و`suggested`                             |
+
+يبحث {{product.name|mdx}} في `items` بنفسه، بلغة الواجهة وبالإنجليزية، دون استدعاء الإضافة. في **الكل** تظهر هذه النتائج عندما يكتب المستخدم، أو منذ البداية مع `suggested: true`. من دون `items`، تجيب `search[id].query` عن كل استعلام وتُعرض نتائجها كما أُعيدت. في الحالتين تعالج `search[id].run` النتيجة المحددة.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+لا تنتظر أداة الاختيار أي إضافة أبدًا. فهي تعرض آخر النتائج فورًا، وتستعلم من جديد في كل مرة تُفتح فيها، ثم تستبدلها عند وصول الرد. يُلغى `signal` عندما يحل استعلام أحدث محل الحالي، ويفشل الاستعلام بعد 20 ثانية. حدِّد عدد النتائج بنفسك عندما تكون قيمة `scope` هي `"all"`، إذ تُعرض الصفحة الأولى فقط. في التبويب، تؤدي إعادة `cursor` إلى تحميل الصفحة التالية عندما يصل المستخدم إلى نهاية القائمة.
+
+يمكن أن تحمل النتيجة `label` بعد العنوان، و`description` تحته، و`value` في نهاية الصف. مع `submenu`، يفتح تحديد النتيجة قائمة أخرى يُستعلم عنها بإضافة معرّف النتيجة إلى `path`. النتائج التي تحمل `checked` هي خيارات: يُبقي تحديدها أداة الاختيار مفتوحة ويعيد الاستعلام عن القائمة. يجب أيضًا التصريح في البيان عن أيقونات `file` المستخدمة أثناء التشغيل.
+
 ### `contributes.cli`
 
 تتطلب القدرة `cli-ui`. يكون `hooks` كائنًا يحوي `path` وليس مصفوفة مضمّنة:

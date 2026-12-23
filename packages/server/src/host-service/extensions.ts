@@ -31,16 +31,40 @@ import {
   decodeExtensionPageContext,
   optionalLocale,
   optionalNonEmptyString,
+  optionalString,
   optionalStringArray,
   requireBoolean,
   requireEnum,
   requireNonEmptyString,
+  requireRawNonEmptyString,
   requireRecord,
 } from "./params.js";
 import type { HostHandlerContext, HostRpcHandlerMap } from "./types.js";
 
 const EXTENSION_PAGE_KINDS = ["page", "view", "tab"] as const;
 const EXTENSION_UI_ASSET_KINDS = [...EXTENSION_PAGE_KINDS, "icon"] as const;
+
+const EXTENSION_SEARCH_SCOPES = ["all", "tab"] as const;
+const EXTENSION_SEARCH_TIMEOUT_MS = 20_000;
+const activeSearchQueries = new Map<string, AbortController>();
+
+function decodeExtensionSearch(params: Record<string, unknown>, ctx: HostHandlerContext) {
+  const extensionId = requireNonEmptyString(params, "extensionId");
+  return {
+    extensionId,
+    contributionId: requireNonEmptyString(params, "contributionId"),
+    path: optionalStringArray(params, "path") ?? [],
+    workspaceRoot: optionalString(params, "workspaceRoot") ?? "",
+    host: ctx
+      .getExtensionHostBridge()
+      .createHostProxy(
+        extensionId,
+        ctx.caller?.clientId,
+        optionalNonEmptyString(params, "windowId"),
+      ),
+    logger: console,
+  };
+}
 
 async function refreshHostExtensions(ctx: HostHandlerContext): Promise<void> {
   const runtime = ctx.getExtensionRuntime();
@@ -317,6 +341,46 @@ export const extensionHandlers: HostRpcHandlerMap = {
     return false;
   },
 
+  "host.queryExtensionSearch": async (params, ctx) => {
+    const request = decodeExtensionSearch(params, ctx);
+    const query = (optionalString(params, "query") ?? "").trim();
+    const scope = requireEnum(params, "scope", EXTENSION_SEARCH_SCOPES, "invalid search scope");
+    const cursor = optionalString(params, "cursor");
+    const key = JSON.stringify([
+      requireNonEmptyString(params, "pickerId"),
+      request.extensionId,
+      request.contributionId,
+    ]);
+    const controller = new AbortController();
+    activeSearchQueries.get(key)?.abort();
+    activeSearchQueries.set(key, controller);
+    try {
+      return await ctx.getExtensionRuntime().manager.querySearch({
+        ...request,
+        query,
+        scope,
+        ...(cursor ? { cursor } : {}),
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(EXTENSION_SEARCH_TIMEOUT_MS),
+        ]),
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      throw error;
+    } finally {
+      if (activeSearchQueries.get(key) === controller) activeSearchQueries.delete(key);
+    }
+  },
+
+  "host.runExtensionSearchItem": async (params, ctx) => {
+    await ctx.getExtensionRuntime().manager.runSearchItem({
+      ...decodeExtensionSearch(params, ctx),
+      id: requireRawNonEmptyString(params, "id"),
+    });
+    return { ok: true };
+  },
+
   "host.updateExtensionSettings": async (params, ctx) => {
     const id = optionalNonEmptyString(params, "id") ?? requireNonEmptyString(params, "extensionId");
     const rawValues = requireRecord(params, "values", "missing values");
@@ -366,10 +430,14 @@ export const extensionHandlers: HostRpcHandlerMap = {
       const icons = [
         ...(item.manifest.contributes?.ui?.pages ?? []).map((page) => page.icon),
         ...(item.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
+        ...(item.manifest.contributes?.ui?.search ?? []).flatMap((search) => [
+          search.icon,
+          ...(search.items ?? []).map((entry) => entry.icon),
+        ]),
         ...(item.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
         ...collectManifestContributionPointFileIcons(item.manifest),
       ];
-      if (icons.some((icon) => icon.type === "file" && icon.path === iconPath)) {
+      if (icons.some((icon) => icon?.type === "file" && icon.path === iconPath)) {
         relativePath = iconPath;
       }
     }

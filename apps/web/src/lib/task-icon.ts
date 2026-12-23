@@ -1,6 +1,8 @@
 import type { ComponentType } from "react";
 
 import * as spiritIcons from "@spiritagent/icons";
+import { GitCommit } from "@spiritagent/icons/git-commit";
+import { PullRequest } from "@spiritagent/icons/pull-request";
 import {
   Activity,
   Archive,
@@ -37,9 +39,6 @@ import {
   Folder,
   FolderOpen,
   Gauge,
-  GitBranch,
-  GitCommitHorizontal,
-  GitPullRequest,
   Globe,
   Hammer,
   HardDrive,
@@ -96,8 +95,14 @@ import {
 
 export type TaskIconComponent = ComponentType<{
   className?: string;
-  strokeWidth?: number | string;
+  strokeWidth: number | string;
 }>;
+
+/** Common names from other icon sets for icons Spirit draws under its own name. */
+const SPIRIT_ICON_ALIASES: Readonly<Record<string, TaskIconComponent>> = {
+  "git-commit-horizontal": GitCommit,
+  "git-pull-request": PullRequest,
+};
 
 /**
  * Curated static registry of Lucide task icons (by kebab-case id + common aliases).
@@ -142,10 +147,6 @@ const TASK_LUCIDE_ICONS: Readonly<Record<string, TaskIconComponent>> = {
   folder: Folder,
   "folder-open": FolderOpen,
   gauge: Gauge,
-  "git-branch": GitBranch,
-  "git-commit": GitCommitHorizontal,
-  "git-commit-horizontal": GitCommitHorizontal,
-  "git-pull-request": GitPullRequest,
   globe: Globe,
   hammer: Hammer,
   "hard-drive": HardDrive,
@@ -208,7 +209,7 @@ const TASK_LUCIDE_ICONS: Readonly<Record<string, TaskIconComponent>> = {
  * Pure icon resolution (no rendering): Spirit Icons first, then the curated Lucide registry by
  * kebab name. Tasks that declare no `icon.id` (or an unresolvable one) get no icon at all.
  */
-export type TaskIconResolution =
+type TaskIconResolution =
   | { kind: "spirit"; component: TaskIconComponent }
   | { kind: "lucide"; name: string; component: TaskIconComponent }
   | { kind: "none" };
@@ -243,6 +244,9 @@ export function resolveTaskIcon(iconId?: string): TaskIconResolution {
       return { kind: "spirit", component: spirit };
     }
     const kebab = toKebabCase(trimmed);
+    if (Object.hasOwn(SPIRIT_ICON_ALIASES, kebab)) {
+      return { kind: "spirit", component: SPIRIT_ICON_ALIASES[kebab] };
+    }
     const lucideComponent = Object.hasOwn(TASK_LUCIDE_ICONS, kebab)
       ? TASK_LUCIDE_ICONS[kebab]
       : undefined;

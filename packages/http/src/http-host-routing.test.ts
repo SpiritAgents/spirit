@@ -240,6 +240,17 @@ describe("HTTP route dispatch and payload validation", () => {
     ).toBe(200);
     expect((await post("extensions/tab-chrome", chrome)).status).toBe(200);
     expect((await post("extensions/open-link", link)).status).toBe(200);
+    const searched = {
+      viewingSessionId: "session-b",
+      extensionId: "personal/demo",
+      contributionId: "notes",
+      path: ["folder"],
+    };
+    const query = { ...searched, pickerId: "picker", query: "", scope: "tab" };
+    expect((await post("extensions/search", { ...query, scope: "files" })).status).toBe(400);
+    expect((await post("extensions/search", { ...query, path: "folder" })).status).toBe(400);
+    expect((await post("extensions/search", query)).status).toBe(200);
+    expect((await post("extensions/search-run", { ...searched, id: "a" })).status).toBe(200);
     expect((await fetch(`${baseUrl}/api/workspace/tool-tabs`, { headers })).status).toBe(200);
     expect((await post("workspace/tool-tabs", tabs)).status).toBe(200);
     expect((await post("extensions/host-reply", reply)).status).toBe(200);
@@ -250,6 +261,8 @@ describe("HTTP route dispatch and payload validation", () => {
       { command: "invokeExtensionPageRequest", payload: { windowId: "web", ...tab } },
       { command: "setExtensionTabChrome", payload: { windowId: "web", ...chrome } },
       { command: "openExtensionLink", payload: { windowId: "web", ...link } },
+      { command: "queryExtensionSearch", payload: { windowId: "web", ...query } },
+      { command: "runExtensionSearchItem", payload: { windowId: "web", ...searched, id: "a" } },
       { command: "getWorkspaceToolTabs", payload: { windowId: "web" } },
       { command: "syncWorkspaceToolTabs", payload: { windowId: "web", ...tabs } },
       { command: "replyExtensionHostRequest", payload: { request: reply } },

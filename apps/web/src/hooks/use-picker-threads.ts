@@ -25,6 +25,7 @@ export function usePickerThreads(
     return listed.map((session) => {
       const label = session.displayName.trim() || session.sessionId;
       return {
+        kind: "thread" as const,
         value: `thread:${session.sessionId}`,
         label,
         sessionId: session.sessionId,

@@ -7,7 +7,9 @@ import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import { CircleX, Eye, GitCommit, GitPullRequest, MessageSquare } from "lucide-react";
+import { GitCommit } from "@spiritagent/icons/git-commit";
+import { GitMerge } from "@spiritagent/icons/git-merge";
+import { CircleX, Eye, MessageSquare } from "lucide-react";
 
 import { ReviewCommentHunkView } from "@spiritagent/ui/rendering/review-comment-hunk-view";
 import { WorkspacePrMarkdown } from "./workspace-pr-markdown.js";
@@ -351,10 +353,7 @@ function MergeTimelineRow({ item }: { item: GitHubPullRequestConversationMerged 
   return (
     <PrConversationTimelineShell
       node={
-        <PrConversationTimelineNode
-          icon={GitPullRequest}
-          iconClassName={GITHUB_PR_MERGED_ICON_CLASS}
-        />
+        <PrConversationTimelineNode icon={GitMerge} iconClassName={GITHUB_PR_MERGED_ICON_CLASS} />
       }
     >
       <div className="flex min-w-0 items-center gap-2">

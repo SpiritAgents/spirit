@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { GitBranch } from "lucide-react";
+import { GitBranch } from "@spiritagent/icons/git-branch";
 import { useTranslation } from "react-i18next";
 
 import { Tooltip, TooltipContent, useHasTooltipRegistration } from "@spiritagent/ui/tooltip";
