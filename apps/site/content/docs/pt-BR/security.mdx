@@ -25,7 +25,7 @@ As regras `deny` em `permission` são absolutas e sempre bloqueiam — mesmo no 
 
 ## Confiança de capacidades do workspace
 
-[Hooks](./customize/hooks.mdx) definidos no workspace (`{{product.workspaceDataFolderName}}/hooks.json` e scripts de Hook referenciados) e [Tarefas](./customize/tasks.mdx) do workspace (`{{product.workspaceDataFolderName}}/tasks.json` e `.vscode/tasks.json`) não são executados automaticamente quando você abre um repositório.
+[Hooks](./customize/hooks.mdx) definidos no workspace (`{{product.workspaceDataFolderName}}/hooks.json` e scripts de Hook referenciados) e servidores [MCP](./customize/mcp.mdx) do workspace (`{{product.workspaceDataFolderName}}/mcp.json`) não são executados automaticamente quando você abre um repositório.
 
 Antes da execução, o {{product.name|mdx}} calcula um hash SHA-256 de conteúdo sobre a configuração do workspace (e o conteúdo dos scripts de Hook para Hooks) e pede para você confiar nela na sessão atual ou permanentemente. Concessões permanentes são armazenadas por raiz de workspace e hash de conteúdo em `{spiritDataDir}/workspace-capability-trust.json`. Qualquer edição no arquivo do workspace ou em um script de Hook referenciado altera o hash e solicita confirmação novamente.
 

@@ -25,7 +25,7 @@ Siehe [Genehmigungen](./agent/approvals.mdx). **Standardgenehmigung** ist der si
 
 ## Vertrauen für Workspace-Funktionen
 
-Im Workspace definierte [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` und referenzierte Hook-Skripte) sowie Workspace-[Tasks](./customize/tasks.mdx) (`{{product.workspaceDataFolderName}}/tasks.json` und `.vscode/tasks.json`) werden beim Öffnen eines Repositorys nicht automatisch ausgeführt.
+Im Workspace definierte [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` und referenzierte Hook-Skripte) sowie Workspace-[MCP](./customize/mcp.mdx)-Server (`{{product.workspaceDataFolderName}}/mcp.json`) werden beim Öffnen eines Repositorys nicht automatisch ausgeführt.
 
 Vor der Ausführung berechnet {{product.name|mdx}} einen SHA-256-Inhalts-Hash über die Workspace-Konfiguration (und bei Hooks über den Inhalt der Hook-Skripte) und fragt, ob Sie ihr für die aktuelle Sitzung oder dauerhaft vertrauen möchten. Dauerhafte Freigaben werden pro Workspace-Root und Inhalts-Hash in `{spiritDataDir}/workspace-capability-trust.json` gespeichert. Jede Änderung an der Workspace-Datei oder an einem referenzierten Hook-Skript ändert den Hash und löst erneut eine Abfrage aus.
 

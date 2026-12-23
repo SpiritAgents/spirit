@@ -24,7 +24,7 @@ description: 키링, 승인, 작업 공간 신뢰, 원격 제어, 샌드박스 M
 
 ## 작업 공간 기능 신뢰
 
-작업 공간에 정의된 [Hook](./customize/hooks.mdx)(`{{product.workspaceDataFolderName}}/hooks.json` 및 참조된 훅 스크립트)과 작업 공간 [작업](./customize/tasks.mdx)(`{{product.workspaceDataFolderName}}/tasks.json` 및 `.vscode/tasks.json`)은 저장소를 열 때 자동으로 실행되지 않습니다.
+작업 공간에 정의된 [Hook](./customize/hooks.mdx)(`{{product.workspaceDataFolderName}}/hooks.json` 및 참조된 훅 스크립트)과 작업 공간 [MCP](./customize/mcp.mdx) 서버(`{{product.workspaceDataFolderName}}/mcp.json`)는 저장소를 열 때 자동으로 실행되지 않습니다.
 
 실행 전에 {{product.name|mdx}}은 작업 공간 구성(훅의 경우 훅 스크립트 내용 포함)의 SHA-256 콘텐츠 해시를 계산하고 현재 세션 동안 또는 영구적으로 신뢰할지 묻습니다. 영구 허용은 작업 공간 루트와 콘텐츠 해시별로 `{spiritDataDir}/workspace-capability-trust.json`에 저장됩니다. 작업 공간 파일이나 참조된 훅 스크립트를 수정하면 해시가 바뀌어 다시 확인을 요청합니다.
 

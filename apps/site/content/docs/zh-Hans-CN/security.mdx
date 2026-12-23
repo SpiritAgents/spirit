@@ -24,7 +24,7 @@ description: 钥匙串、审批、工作区信任、远程控制、沙箱化 MCP
 
 ## 工作区能力信任
 
-工作区定义的[挂钩](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 及引用的挂钩脚本）和工作区[任务](./customize/tasks.mdx)（`{{product.workspaceDataFolderName}}/tasks.json` 与 `.vscode/tasks.json`）在打开仓库时不会自动运行。
+工作区定义的[挂钩](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 及引用的挂钩脚本）和工作区 [MCP](./customize/mcp.mdx) 服务器（`{{product.workspaceDataFolderName}}/mcp.json`）在打开仓库时不会自动运行。
 
 执行前，{{product.name|mdx}} 会对工作区配置（对于挂钩还包括挂钩脚本内容）计算 SHA-256 内容哈希，并提示你选择仅在当前会话信任或永久信任。永久授权按工作区根目录和内容哈希存储在 `{spiritDataDir}/workspace-capability-trust.json` 中。只要工作区文件或引用的挂钩脚本发生任何改动，哈希就会变化并重新提示确认。
 

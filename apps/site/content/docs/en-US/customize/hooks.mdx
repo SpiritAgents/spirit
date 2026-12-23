@@ -37,7 +37,7 @@ Workspace Hooks (`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`) a
 
 - Approvals are verified against a SHA-256 content hash covering `hooks.json` and the referenced script files.
 - **Allow once** and **Deny** are remembered for that exact content hash for the current session.
-- **Always trust** saves a permanent grant in `{spiritDataDir}/workspace-capability-trust.json` (the same store used by [Tasks](./tasks.mdx), with Hooks and Tasks tracked independently).
+- **Always trust** saves a permanent grant in `{spiritDataDir}/workspace-capability-trust.json` (the same store used by workspace [MCP](./mcp.mdx) servers, with Hooks and MCP tracked independently).
 - Editing `hooks.json` or any referenced script changes the hash and prompts again (including if a file changes while the trust dialog is open). Non-interactive hosts without a trust prompt deny workspace Hooks by default.
 
 ## File fields

@@ -24,7 +24,7 @@ Las reglas `deny` en `permission` son absolutas y siempre bloquean — incluso e
 
 ## Confianza de capacidades del espacio de trabajo
 
-Los [Hooks](./customize/hooks.mdx) definidos en el espacio de trabajo (`{{product.workspaceDataFolderName}}/hooks.json` y los scripts de Hook referenciados) y las [Tareas](./customize/tasks.mdx) del espacio de trabajo (`{{product.workspaceDataFolderName}}/tasks.json` y `.vscode/tasks.json`) no se ejecutan automáticamente cuando abres un repositorio.
+Los [Hooks](./customize/hooks.mdx) definidos en el espacio de trabajo (`{{product.workspaceDataFolderName}}/hooks.json` y los scripts de Hook referenciados) y los servidores [MCP](./customize/mcp.mdx) del espacio de trabajo (`{{product.workspaceDataFolderName}}/mcp.json`) no se ejecutan automáticamente cuando abres un repositorio.
 
 Antes de la ejecución, {{product.name|mdx}} calcula un hash SHA-256 del contenido sobre la configuración del espacio de trabajo (y el contenido de los scripts de Hook en el caso de Hooks) y te pide que confíes en él para la sesión actual o de forma permanente. Las concesiones permanentes se guardan por raíz de espacio de trabajo y hash de contenido en `{spiritDataDir}/workspace-capability-trust.json`. Cualquier edición en el archivo del espacio de trabajo o en un script de Hook referenciado cambia el hash y vuelve a solicitar confirmación.
 
