@@ -104,6 +104,16 @@
             "authorization": "oauth"
           }
         ],
+        "search": [
+          {
+            "id": "pull-requests",
+            "name": { "message": "tabs.pullRequests.name" },
+            "placeholder": { "message": "workspace.prListSearchPlaceholder" },
+            "emptyMessage": { "message": "workspace.prListEmpty" },
+            "icon": { "type": "spirit", "name": "pull-request" },
+            "authorization": "oauth"
+          }
+        ],
         "linkHandlers": [
           {
             "id": "pull-request",

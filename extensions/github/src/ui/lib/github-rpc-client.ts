@@ -18,6 +18,7 @@ export const GITHUB_SERVICE_RPC_METHODS = {
   mergeGitHubPullRequest: true,
   markGitHubPullRequestReady: true,
   listGitHubPullRequests: true,
+  searchGitHubPullRequests: true,
   getGitHubPullRequestTabCounts: true,
   listGitHubAutomationRepositories: true,
   searchGitHubAutomationRepositories: true,

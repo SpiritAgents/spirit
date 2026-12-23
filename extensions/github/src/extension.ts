@@ -4,6 +4,7 @@ import type {
   SpiritDesktopOpenLinkContext,
   SpiritDesktopPageRequestContext,
   SpiritDesktopViewSession,
+  SpiritSearchProvider,
 } from "@spiritagent/extension-sdk";
 import type { AutomationTriggersApi } from "@spiritagent/extension-sdk/automation";
 import { GITHUB_OAUTH_CLIENT_ID } from "./oauth-config.js";
@@ -19,6 +20,7 @@ import {
 } from "./credentials.js";
 import { createGitHubRefreshScheduler } from "./refresh-scheduler.js";
 import { createGitHubService } from "./service.js";
+import { parsePullRequestItemId } from "./pull-request-search.js";
 import { parseGitHubPullRequestUrl } from "./pull-request-url.js";
 import type { GitHubAutomationIssuesEtagEntry } from "./automation-events.js";
 import { createGitHubAutomationProvider } from "./extension-automation.js";
@@ -218,7 +220,21 @@ export function createGitHubExtension(
       },
     });
   });
+  const pullRequestSearch: SpiritSearchProvider = {
+    query: ({ query, scope, cursor, workspaceRoot, signal }) =>
+      request(signal, () =>
+        service.searchGitHubPullRequests({ query, scope, cursor, workspaceRoot }),
+      ),
+    async run({ id, host }) {
+      await host.tabs.open({
+        contributionId: "pull-requests",
+        reuse: "context",
+        initialParams: parsePullRequestItemId(id),
+      });
+    },
+  };
   return {
+    search: { "pull-requests": pullRequestSearch },
     actions: {
       authorize(action: SpiritDesktopActionContext) {
         authorization ??= authorize(action).finally(() => {

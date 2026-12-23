@@ -4,6 +4,8 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import type { SpiritSearchResult } from "@spiritagent/extension-sdk";
+
 import { assertGitHubPullRequestMergeMethod, mergePullRequest } from "./pull-request-merge.js";
 import { findOpenPullRequestForHead, getPullRequestDetail } from "./pull-request.js";
 import { getPullRequestConversation } from "./conversation.js";
@@ -14,6 +16,7 @@ import { markPullRequestReadyForReview } from "./pull-request-ready.js";
 import { listPullRequests, getPullRequestTabCounts } from "./pull-request-list.js";
 import { listUserGitHubRepositories, searchGitHubRepositories } from "./automation-repositories.js";
 import { GitHubOAuthError } from "./oauth.js";
+import { searchPullRequests, type GitHubPullRequestSearchRequest } from "./pull-request-search.js";
 import { parseGitHubRemoteUrl } from "./remote.js";
 import type {
   GitHubAuthStatus,
@@ -242,20 +245,32 @@ export function createGitHubService(
     return { owner, repo, number };
   }
 
+  async function resolveRepository(workspaceRoot: string): Promise<GitHubRepositoryRef | null> {
+    if (!workspaceRoot) return null;
+    const remoteUrl = await (options.readOrigin ?? readGitOriginRemoteUrl)(workspaceRoot);
+    return remoteUrl ? parseGitHubRemoteUrl(remoteUrl) : null;
+  }
+
+  async function searchGitHubPullRequestsCommand({
+    workspaceRoot,
+    ...request
+  }: Omit<GitHubPullRequestSearchRequest, "repository"> & {
+    workspaceRoot: string;
+  }): Promise<SpiritSearchResult> {
+    try {
+      const accessToken = await requireGitHubAccessToken();
+      const repository = await resolveRepository(workspaceRoot);
+      return await searchPullRequests(accessToken, { ...request, repository });
+    } catch (error) {
+      throw await handleGitHubApiError(error);
+    }
+  }
+
   async function getGitHubPullRequestForCurrentBranchCommand(
     ctx: GitHubWorkspaceContext,
   ): Promise<GitHubPullRequestForBranchResult> {
     const branch = ctx.branch.trim() || null;
-    if (!ctx.workspaceRoot) {
-      return {
-        repository: null,
-        branch,
-        pullRequest: null,
-      };
-    }
-
-    const remoteUrl = await (options.readOrigin ?? readGitOriginRemoteUrl)(ctx.workspaceRoot);
-    const repository = remoteUrl ? parseGitHubRemoteUrl(remoteUrl) : null;
+    const repository = await resolveRepository(ctx.workspaceRoot);
     if (!repository) {
       return {
         repository: null,
@@ -510,6 +525,7 @@ export function createGitHubService(
     mergeGitHubPullRequest: mergeGitHubPullRequestCommand,
     markGitHubPullRequestReady: markGitHubPullRequestReadyCommand,
     listGitHubPullRequests: listGitHubPullRequestsCommand,
+    searchGitHubPullRequests: searchGitHubPullRequestsCommand,
     getGitHubPullRequestTabCounts: getGitHubPullRequestTabCountsCommand,
     listGitHubAutomationRepositories: listGitHubAutomationRepositoriesCommand,
     searchGitHubAutomationRepositories: searchGitHubAutomationRepositoriesCommand,
