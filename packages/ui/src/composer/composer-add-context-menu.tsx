@@ -12,11 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "../dropdown-menu.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip.js";
-import {
-  DESKTOP_COMPOSER_GHOST_HOVER,
-  DESKTOP_OVERLAY_LIST_LIST_PADDING,
-  instantHoverMotionClass,
-} from "../chrome.js";
+import { DESKTOP_COMPOSER_GHOST_HOVER, instantHoverMotionClass } from "../chrome.js";
 import { useComposerLabels } from "./labels.js";
 import { cn } from "../cn.js";
 
@@ -81,10 +77,7 @@ export function ComposerAddContextMenu({
         align="start"
         side="top"
         sideOffset={10}
-        className={cn(
-          "flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
-          DESKTOP_OVERLAY_LIST_LIST_PADDING,
-        )}
+        className="flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col"
       >
         <DropdownMenuItem
           disabled={!canPickLocalFile}
