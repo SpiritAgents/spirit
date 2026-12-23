@@ -21,8 +21,6 @@ test("concurrent persistPermanentWorkspaceCapabilityTrust calls are serialized a
     await Promise.all([
       persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", "/repo-1", "h1"),
       persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", "/repo-2", "h2"),
-      persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", "/repo-1", "t1"),
-      persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", "/repo-3", "t3"),
       persistPermanentWorkspaceCapabilityTrust(dataDir, "mcp", "/repo-1", "m1"),
       persistPermanentWorkspaceCapabilityTrust(dataDir, "mcp", "/repo-2", "m2"),
       persistPermanentWorkspaceCapabilityTrust(dataDir, "mcp", "/repo-3", "m3"),
@@ -36,10 +34,6 @@ test("concurrent persistPermanentWorkspaceCapabilityTrust calls are serialized a
       "/repo-1:h1",
       "/repo-2:h2",
     ]);
-    assert.deepEqual(asyncStore.tasks.map((e) => `${e.workspaceRoot}:${e.contentHash}`).sort(), [
-      "/repo-1:t1",
-      "/repo-3:t3",
-    ]);
     assert.deepEqual(asyncStore.mcp.map((e) => `${e.workspaceRoot}:${e.contentHash}`).sort(), [
       "/repo-1:m1",
       "/repo-2:m2",
@@ -50,7 +44,7 @@ test("concurrent persistPermanentWorkspaceCapabilityTrust calls are serialized a
   }
 });
 
-test("sync and async trust loaders default missing tasks and MCP entries to empty lists", async () => {
+test("sync and async trust loaders default missing MCP entries to an empty list", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "spirit-trust-partial-"));
   try {
     await writeFile(
@@ -73,7 +67,6 @@ test("sync and async trust loaders default missing tasks and MCP entries to empt
     const syncStore = loadWorkspaceCapabilityTrustStoreSync(dataDir);
     assert.deepEqual(syncStore, asyncStore);
     assert.equal(asyncStore.hooks.length, 1);
-    assert.deepEqual(asyncStore.tasks, []);
     assert.deepEqual(asyncStore.mcp, []);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
@@ -86,7 +79,7 @@ test("session decisions suppress prompts only for matching workspace content", a
   try {
     const target = {
       spiritDataDir: dataDir,
-      kind: "tasks" as const,
+      kind: "mcp" as const,
       workspaceRoot: "/repo",
       contentHash: "hash-1",
     };
@@ -121,7 +114,7 @@ test("session decisions suppress prompts only for matching workspace content", a
     assert.equal(itemCalls, 1);
 
     clearWorkspaceCapabilityTrustSessionForTests();
-    await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", "/repo", "hash-1");
+    await persistPermanentWorkspaceCapabilityTrust(dataDir, "mcp", "/repo", "hash-1");
     assert.deepEqual(await evaluateWorkspaceCapabilityTrustGate(request), {
       status: "allow",
       contentHash: "hash-1",
@@ -171,7 +164,6 @@ test("trust store cache invalidates on external edit/deletion, isolates mutation
             decidedAt: "2026-01-01T00:00:00.000Z",
           },
         ],
-        tasks: [],
         mcp: [],
       }),
       "utf8",
@@ -205,7 +197,6 @@ test("trust store cache invalidates on external edit/deletion, isolates mutation
             decidedAt: "2026-01-02T00:00:00.000Z",
           },
         ],
-        tasks: [],
         mcp: [],
       }),
       "utf8",

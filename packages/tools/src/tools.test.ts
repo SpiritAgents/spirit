@@ -1158,7 +1158,7 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
     const cfgPath = configFilePath(spiritDataDir);
     const trustPath = join(spiritDataDir, "workspace-capability-trust.json");
     const hooksPath = join(spiritDataDir, "hooks.json");
-    const tasksPath = join(spiritDataDir, "tasks.json");
+    const mcpPath = join(spiritDataDir, "mcp.json");
     const sessionsDbPath = join(spiritDataDir, "sessions.db");
 
     const bypassService = new NodeHostToolService(
@@ -1231,14 +1231,14 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
       /managed by the host/u,
     );
 
-    // Other spiritDataDir files (hooks.json, tasks.json, etc.) are denied under bypass-approval
+    // Other spiritDataDir files (hooks.json, mcp.json, etc.) are denied under bypass-approval
     // while still prompting for explicit user approval under default mode.
     assert.equal(
       (await bypassService.authorize({ name: "create_file", path: hooksPath, content: "{}" })).kind,
       "denied",
     );
     assert.equal(
-      (await bypassService.authorize({ name: "create_file", path: tasksPath, content: "{}" })).kind,
+      (await bypassService.authorize({ name: "create_file", path: mcpPath, content: "{}" })).kind,
       "denied",
     );
     assert.equal(
