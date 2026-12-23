@@ -611,8 +611,9 @@ func remoteSnapshotMapperCoverage() throws {
                 status: "ready",
                 contribution: nil,
                 models: [
-                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One")),
                     RemoteProviderInspectedModel(name: "manual-1", profile: nil),
+                    RemoteProviderInspectedModel(name: "core-2", profile: RemoteResolvedModelProfile(displayName: "core one")),
+                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One")),
                 ]
             ),
             RemoteProviderInspectedInstance(
@@ -639,8 +640,8 @@ func remoteSnapshotMapperCoverage() throws {
     )
     #expect(groups.count == 2)
     #expect(groups[0].providerName == "Alpha Studio")
-    #expect(groups[0].models.map(\.id) == ["inst-1::core-1", "inst-1::manual-1"])
-    #expect(groups[0].models.map(\.name) == ["Core One", "manual-1"])
+    #expect(groups[0].models.map(\.id) == ["inst-1::core-1", "inst-1::core-2", "inst-1::manual-1"])
+    #expect(groups[0].models.map(\.name) == ["Core One", "core one", "manual-1"])
     #expect(groups[1].providerName == "Fallback Hub")
     #expect(groups[1].models.map(\.id) == ["inst-fallback::fb-1"])
 }

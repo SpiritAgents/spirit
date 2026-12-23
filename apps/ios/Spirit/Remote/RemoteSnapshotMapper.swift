@@ -525,7 +525,7 @@ enum RemoteSnapshotMapper {
                         ModelProviderGroup(
                             id: instance.id,
                             providerName: providerTitle,
-                            models: options
+                            models: modelsInDisplayOrder(options)
                         )
                     )
                 }
@@ -565,11 +565,20 @@ enum RemoteSnapshotMapper {
                 ModelProviderGroup(
                     id: providerID,
                     providerName: providerTitle,
-                    models: models
+                    models: modelsInDisplayOrder(models)
                 )
             )
         }
 
         return groups
+    }
+
+    /// Case-insensitive title order, matching `modelsInDisplayOrder` in `packages/api`.
+    private static func modelsInDisplayOrder(_ models: [ModelOption]) -> [ModelOption] {
+        models.sorted { lhs, rhs in
+            let left = lhs.name.lowercased()
+            let right = rhs.name.lowercased()
+            return left == right ? lhs.modelName < rhs.modelName : left < right
+        }
     }
 }
