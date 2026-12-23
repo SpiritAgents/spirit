@@ -1,4 +1,4 @@
-import { GitBranch } from "lucide-react";
+import { GitBranch } from "@spiritagent/icons/git-branch";
 import { useMemo, useState } from "react";
 
 import { DESKTOP_GHOST_MENU_TRIGGER, DESKTOP_OVERLAY_LIST_ITEM_SELECTED } from "../chrome.js";

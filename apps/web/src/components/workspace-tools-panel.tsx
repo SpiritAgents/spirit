@@ -19,7 +19,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { FileText, GitBranch, Maximize2, Minimize2, Plug, Terminal } from "lucide-react";
+import type { SpiritIconComponent } from "@spiritagent/icons";
+import { GitBranch } from "@spiritagent/icons/git-branch";
+import { FileText, Maximize2, Minimize2, Plug, Terminal, type LucideIcon } from "lucide-react";
 import {
   NewToolTabShortcutKbd,
   WorkspaceToolsFullScreenShortcutKbd,
@@ -138,7 +140,10 @@ import type {
 
 export type { WorkspaceToolTab, WorkspaceToolTabKind };
 
-const TAB_KIND_META: Record<WorkspaceToolTabKind, { labelKey: string; icon: typeof FileText }> = {
+const TAB_KIND_META: Record<
+  WorkspaceToolTabKind,
+  { labelKey: string; icon: LucideIcon | SpiritIconComponent }
+> = {
   files: { labelKey: "workspace.files", icon: FileText },
   terminal: { labelKey: "workspace.terminal", icon: Terminal },
   git: { labelKey: "workspace.gitTab", icon: GitBranch },

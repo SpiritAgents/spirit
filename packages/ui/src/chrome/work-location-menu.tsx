@@ -1,4 +1,6 @@
-import { GitFork, Monitor, type LucideIcon } from "lucide-react";
+import type { SpiritIconComponent } from "@spiritagent/icons";
+import { GitFork } from "@spiritagent/icons/git-fork";
+import { Monitor, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -22,7 +24,7 @@ export type WorkLocationKind = "local" | "worktree";
 
 const WORK_LOCATION_OPTIONS: readonly WorkLocationKind[] = ["local", "worktree"];
 
-export const WORK_LOCATION_ICONS: Record<WorkLocationKind, LucideIcon> = {
+export const WORK_LOCATION_ICONS: Record<WorkLocationKind, LucideIcon | SpiritIconComponent> = {
   local: Monitor,
   worktree: GitFork,
 };

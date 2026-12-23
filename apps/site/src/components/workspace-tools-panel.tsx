@@ -13,7 +13,8 @@ import {
 import { useDirection } from "@spiritagent/ui/direction";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { FileText, GitBranch, Terminal } from "lucide-react";
+import { GitBranch } from "@spiritagent/icons/git-branch";
+import { FileText, Terminal } from "lucide-react";
 import dynamic from "next/dynamic";
 
 import { protectBrandTokens } from "@/components/no-translate";
@@ -86,7 +87,7 @@ export type WorkspaceToolsDockProps = {
 const LEGACY_TAB_ITEMS: Array<{
   id: WorkspaceToolsTab;
   labelKey: "filesTab" | "terminalTab" | "gitTab";
-  icon: typeof FileText;
+  icon: typeof FileText | SpiritIconComponent;
 }> = [
   { id: "files", labelKey: "filesTab", icon: FileText },
   { id: "terminal", labelKey: "terminalTab", icon: Terminal },

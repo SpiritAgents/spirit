@@ -1,7 +1,8 @@
 import { Check } from "@spiritagent/icons/check";
 import { Copy } from "@spiritagent/icons/copy";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { GitFork, Play } from "lucide-react";
+import { GitFork } from "@spiritagent/icons/git-fork";
+import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
