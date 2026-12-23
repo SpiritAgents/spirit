@@ -12,30 +12,25 @@ import { imagesToIco } from "png-to-ico";
 import { readPNG } from "png-to-ico/lib/png.js";
 import sharp from "sharp";
 
+import { readProduct } from "../../../packages/product/scripts/generate.mjs";
+
 const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(__dirname, "..");
-const buildDir = path.join(desktopRoot, "build");
 
 const brandRoot = path.join(desktopRoot, "..", "..", "packages", "brand");
 const brandAssetsDir = path.join(brandRoot, "assets");
-const appleIcon = path.join(brandAssetsDir, "Spirit.icon");
-const appIcons = {
-  light: path.join(brandAssetsDir, "app-icon-light.png"),
-  dark: path.join(brandAssetsDir, "app-icon-dark.png"),
-};
 const dmgBackgroundSvg = path.join(brandAssetsDir, "dmg-background.svg");
-const STAMP_FILE = path.join(buildDir, ".brand-assets-stamp.json");
 
-const BRAND_INPUT_FILES = [
-  ...Object.values(appIcons),
-  dmgBackgroundSvg,
-  path.join(appleIcon, "icon.json"),
-  path.join(appleIcon, "Assets", "Arrow.svg"),
-  path.join(brandRoot, "src", "mark.js"),
-  fileURLToPath(import.meta.url),
-];
+function appIconSources(quality) {
+  const dir = quality === "dev" ? path.join(brandAssetsDir, "dev") : brandAssetsDir;
+  return {
+    light: path.join(dir, "app-icon-light.png"),
+    dark: path.join(dir, "app-icon-dark.png"),
+    apple: path.join(dir, "Spirit.icon"),
+  };
+}
 
 export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = process.platform) {
   const outBuildDir = path.join(rootDir, "build");
@@ -57,14 +52,25 @@ export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = proc
   return outputs;
 }
 
-export function computeBrandAssetsStamp(
-  inputFiles = BRAND_INPUT_FILES,
-  platform = process.platform,
-) {
+function computeBrandAssetsStamp(icons, platform) {
+  const inputFiles = [
+    icons.light,
+    icons.dark,
+    dmgBackgroundSvg,
+    path.join(brandRoot, "src", "mark.js"),
+    fileURLToPath(import.meta.url),
+  ];
+  if (platform === "darwin") {
+    const layers = path.join(icons.apple, "Assets");
+    inputFiles.push(path.join(icons.apple, "icon.json"));
+    for (const file of fs.readdirSync(layers).sort()) {
+      inputFiles.push(path.join(layers, file));
+    }
+  }
   const hash = createHash("sha256");
   hash.update(`platform:${platform}\0`);
   for (const filePath of inputFiles) {
-    hash.update(path.basename(filePath));
+    hash.update(path.relative(brandRoot, filePath));
     hash.update("\0");
     hash.update(fs.readFileSync(filePath));
     hash.update("\0");
@@ -72,11 +78,7 @@ export function computeBrandAssetsStamp(
   return { version: 1, platform, inputHash: hash.digest("hex") };
 }
 
-export function isBrandAssetsUpToDate({
-  stampFile = STAMP_FILE,
-  expectedOutputs = expectedBrandAssetOutputs(),
-  stamp = computeBrandAssetsStamp(),
-} = {}) {
+function isBrandAssetsUpToDate({ stampFile, expectedOutputs, stamp }) {
   if (!fs.existsSync(stampFile)) return false;
   if (!expectedOutputs.every((filePath) => fs.existsSync(filePath))) return false;
   try {
@@ -95,19 +97,19 @@ const ICO_SIZES = [16, 32, 48, 256];
 /** DMG background bottom white band: content area 380pt + 28pt = window 408pt */
 const BG_BOTTOM_PAD = 28;
 
-export function renderAppIcon(theme, size) {
-  const icon = sharp(appIcons[theme]).resize(size);
+export function renderAppIcon(source, size) {
+  const icon = sharp(source).resize(size);
   // The 32-unit outline covers only half a pixel at the smallest ICO size.
   if (size === 16) icon.sharpen();
   return icon.png().toBuffer();
 }
 
-async function genPackagerIcons(outBuildDir) {
+async function genPackagerIcons(outBuildDir, icons) {
   // Launchers use the dark artwork. Running windows can select either appearance.
   const [dark, light, images] = await Promise.all([
-    renderAppIcon("dark", 512),
-    renderAppIcon("light", 512),
-    Promise.all(ICO_SIZES.map(async (size) => readPNG(await renderAppIcon("dark", size)))),
+    renderAppIcon(icons.dark, 512),
+    renderAppIcon(icons.light, 512),
+    Promise.all(ICO_SIZES.map(async (size) => readPNG(await renderAppIcon(icons.dark, size)))),
   ]);
   const ico = await imagesToIco(images);
   await Promise.all([
@@ -118,7 +120,7 @@ async function genPackagerIcons(outBuildDir) {
 }
 
 // Both bundles need the named catalog for appearance switching and the ICNS for older systems.
-async function genMacIcon({ rootDir, outBuildDir, platform }) {
+async function genMacIcon({ rootDir, outBuildDir, platform, appleIcon }) {
   if (platform !== "darwin") return;
   const output = await mkdtemp(path.join(outBuildDir, "apple-icon-"));
   try {
@@ -235,12 +237,16 @@ async function genDmgBackground({ rootDir, outBuildDir }) {
 export async function generateBrandAssets({
   rootDir = desktopRoot,
   platform = process.platform,
+  quality,
   force = false,
 } = {}) {
+  // This runs before the product package is built, including after a quality switch.
+  const product = await readProduct(quality);
+  const icons = appIconSources(product.quality);
   const outBuildDir = path.join(rootDir, "build");
   const outTrayDir = path.join(outBuildDir, "tray");
   const stampFile = path.join(outBuildDir, ".brand-assets-stamp.json");
-  const stamp = computeBrandAssetsStamp(BRAND_INPUT_FILES, platform);
+  const stamp = computeBrandAssetsStamp(icons, platform);
   const expectedOutputs = expectedBrandAssetOutputs(rootDir, platform);
 
   if (!force && isBrandAssetsUpToDate({ stampFile, expectedOutputs, stamp })) {
@@ -249,9 +255,11 @@ export async function generateBrandAssets({
   }
 
   await mkdir(outBuildDir, { recursive: true });
+  // A failed quality switch can leave some outputs overwritten by the other build.
+  await rm(stampFile, { force: true });
   await Promise.all([
-    genPackagerIcons(outBuildDir),
-    genMacIcon({ rootDir, outBuildDir, platform }),
+    genPackagerIcons(outBuildDir, icons),
+    genMacIcon({ rootDir, outBuildDir, platform, appleIcon: icons.apple }),
     genTrayIcons({ rootDir, outTrayDir }),
     genDmgBackground({ rootDir, outBuildDir }),
   ]);

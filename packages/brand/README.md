@@ -12,18 +12,20 @@ to refresh the standalone artwork, favicons and built-in Spirit extension icon.
 
 ## App Icons
 
-Open `assets/Spirit.icon` in Icon Composer. This shared square document keeps the
-same padded outline for macOS and iOS. Let the system render the glass and the
-appearance-specific lighting. Desktop compiles both the named asset catalog and
-the fallback ICNS with Xcode 26 or later.
+Open `assets/Spirit.icon` for Stable or `assets/dev/Spirit.icon` for Dev in Icon
+Composer. Both documents use the same padded outline and glass lighting. The Dev
+grid stops at the outer edge of the mark. Keep both documents named `Spirit.icon`
+so Xcode emits the catalog name and fallback ICNS that both macOS bundles use.
 
 Export the Default and Dark macOS appearances at 1024 × 1024 from Icon Composer
-as `assets/app-icon-light.png` and `assets/app-icon-dark.png`. These exports supply the
-README headers and Windows and Linux window icons. The fixed Windows and Linux
-launcher icons use the dark export.
+as `app-icon-light.png` and `app-icon-dark.png` next to the corresponding document.
+Windows and Linux windows follow the selected appearance. Their fixed launcher
+icons use the dark export.
 
-After exporting, run `pnpm --filter @spiritagent/brand generate` to update the small
-PNGs shared by the Site and Web Host favicons and the Windows title bar.
+After exporting, run `pnpm --filter @spiritagent/brand generate` to update the 64 px
+PNGs shared by the Web Host favicon and Windows title bar. Vite selects
+`apps/web/public` or `apps/web/public-dev` by product quality. The Site and README
+headers always use the Stable artwork.
 
 ## License
 

@@ -6,32 +6,40 @@ import { menuBarTemplateSvg, renderAppIcon } from "../../scripts/gen-brand-asset
 
 const assets = new URL("../../../../packages/brand/assets/", import.meta.url);
 
-test("window icons have transparent corners, opposite backgrounds and a visible hollow arrow", async () => {
-  for (const theme of ["light", "dark"]) {
-    const icon = sharp(await renderAppIcon(theme, 512));
-    const alpha = await icon.clone().extractChannel("alpha").raw().toBuffer();
-    assert.equal(alpha[0], 0);
-    assert.equal(alpha[256 * 512 + 256], 255);
-    const pixels = await icon.greyscale().raw().toBuffer();
-    const background = pixels[192 * 512 + 96];
-    assert.ok(theme === "dark" ? background < 32 : background > 224);
-    const contrast = (x, y) => Math.abs(pixels[y * 512 + x] - background);
-    assert.ok(contrast(224, 192) < 32);
-    assert.ok(contrast(144, 256) > 150);
-  }
-});
+for (const [quality, dir] of [
+  ["stable", assets],
+  ["dev", new URL("dev/", assets)],
+]) {
+  test(`${quality} window icons have transparent corners, opposite backgrounds and a visible hollow arrow`, async () => {
+    for (const theme of ["light", "dark"]) {
+      const source = readFileSync(new URL(`app-icon-${theme}.png`, dir));
+      const icon = sharp(await renderAppIcon(source, 512));
+      const alpha = await icon.clone().extractChannel("alpha").raw().toBuffer();
+      assert.equal(alpha[0], 0);
+      assert.equal(alpha[256 * 512 + 256], 255);
+      const pixels = await icon.greyscale().raw().toBuffer();
+      const background = pixels[170 * 512 + 96];
+      assert.ok(theme === "dark" ? background < 32 : background > 224);
+      const contrast = (x, y) => Math.abs(pixels[y * 512 + x] - background);
+      assert.ok(contrast(224, 192) < 32);
+      assert.ok(contrast(144, 256) > 150);
+      assert.equal(contrast(96, 192) > 48, quality === "dev");
+    }
+  });
 
-test("the smallest Windows icon keeps the left edge visible around the hollow center", async () => {
-  const pixels = await sharp(await renderAppIcon("dark", 16))
-    .greyscale()
-    .raw()
-    .toBuffer();
-  const ink = (x, y) => Math.abs(pixels[y * 16 + x] - pixels[5 * 16 + 2]);
-  assert.ok(ink(7, 6) < 20);
-  for (let y = 5; y <= 11; y++) {
-    assert.ok(ink(4, y) + ink(5, y) > 100);
-  }
-});
+  test(`the smallest ${quality} Windows icon keeps the left edge visible around the hollow center`, async () => {
+    const source = readFileSync(new URL("app-icon-dark.png", dir));
+    const pixels = await sharp(await renderAppIcon(source, 16))
+      .greyscale()
+      .raw()
+      .toBuffer();
+    const ink = (x, y) => Math.abs(pixels[y * 16 + x] - pixels[5 * 16 + 2]);
+    assert.ok(ink(7, 6) < 20);
+    for (let y = 5; y <= 11; y++) {
+      assert.ok(ink(4, y) + ink(5, y) > 100);
+    }
+  });
+}
 
 test("both standalone marks keep the same transparent negative space", async () => {
   const alpha = (file) =>

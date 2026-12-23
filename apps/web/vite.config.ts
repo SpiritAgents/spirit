@@ -204,6 +204,8 @@ export const webCodeSplittingGroups = [
 
 export default defineConfig(({ command }) => ({
   base: "./",
+  // The Web Host favicon and Windows title bar share the same theme-specific URLs.
+  publicDir: product.quality === "dev" ? "public-dev" : "public",
   plugins: [
     { name: "product-html", transformIndexHtml: renderProductHtml },
     katexWoff2Only(),
