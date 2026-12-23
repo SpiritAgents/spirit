@@ -74,6 +74,10 @@
       "types": "./dist/icons/git-commit.d.ts",
       "default": "./dist/icons/git-commit.js"
     },
+    "./git-fork": {
+      "types": "./dist/icons/git-fork.d.ts",
+      "default": "./dist/icons/git-fork.js"
+    },
     "./git-merge": {
       "types": "./dist/icons/git-merge.d.ts",
       "default": "./dist/icons/git-merge.js"
