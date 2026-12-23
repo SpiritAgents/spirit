@@ -55,8 +55,8 @@ pub use cli::{
 pub use cli_bootstrap::{GlobalCliOptions, bootstrap_config, resolve_session_tui_mode};
 pub use headless::run_headless_prompt;
 pub use parity_cli::{
-    AutomationCommand, GitCommand, SkillCommand, TaskCommand, handle_automation_cli,
-    handle_git_cli, handle_skill_cli, handle_task_cli,
+    AutomationCommand, GitCommand, SkillCommand, handle_automation_cli, handle_git_cli,
+    handle_skill_cli,
 };
 pub use serve::run_serve;
 pub use tui::TuiShell;

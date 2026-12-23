@@ -569,7 +569,6 @@ pub(in crate::ui) fn suggestion_summary(suggestion: &InputSuggestion) -> String 
         "/skill" => t!("ui.suggestion.summary.skills").into_owned(),
         "/extension" => t!("ui.suggestion.summary.extensions").into_owned(),
         "/automation" => t!("ui.suggestion.summary.automation").into_owned(),
-        "/task" => t!("ui.suggestion.summary.task").into_owned(),
         "/git" => t!("ui.suggestion.summary.git").into_owned(),
         "/log" => t!("ui.suggestion.summary.log").into_owned(),
         "/language" => t!("ui.suggestion.summary.language").into_owned(),
@@ -679,12 +678,6 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
             "    /automation list".to_string(),
             "    /automation run <id|title>".to_string(),
             "    /automation toggle <id|title> [on|off]".to_string(),
-        ],
-        "/task" => vec![
-            t!("ui.suggestion.usage.heading").into_owned(),
-            "    /task".to_string(),
-            "    /task list".to_string(),
-            "    /task run <key|label>".to_string(),
         ],
         "/git" => vec![
             t!("ui.suggestion.usage.heading").into_owned(),

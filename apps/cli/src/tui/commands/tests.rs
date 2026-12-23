@@ -120,57 +120,6 @@ fn handle_automation_slash_dispatches_list_run_and_toggle() {
 }
 
 #[test]
-fn handle_task_slash_dispatches_list_and_run() {
-    let (mut shell, server) = spawn_mock_rpc_shell(|method, params| match method {
-        "host.listWorkspaceTasks" => json!({
-            "trustStatus": "allow",
-            "items": [{
-                "key": "ws:test",
-                "label": "Test Suite",
-                "type": "shell",
-                "commandPreview": "cargo test",
-                "sourceFile": ".spirit/tasks.json",
-                "isBackground": false
-            }]
-        }),
-        "host.runWorkspaceTask" => json!({
-            "key": "ws:test",
-            "label": params["task"],
-            "exitCode": 0,
-            "stdout": "all green\n",
-            "stderr": "",
-            "timedOut": false,
-            "durationMs": 42
-        }),
-        other => panic!("unexpected RPC: {other}"),
-    });
-
-    shell.handle_task_slash(&["list"]);
-    assert!(
-        shell
-            .messages
-            .last()
-            .unwrap()
-            .content
-            .contains("Test Suite")
-    );
-
-    shell.handle_task_slash(&["run", "Test", "Suite"]);
-    let run_msg = &shell.messages.last().unwrap().content;
-    assert!(run_msg.contains("Test Suite"));
-    assert!(run_msg.contains("all green"));
-
-    shell.handle_task_slash(&["unknown"]);
-
-    drop(shell);
-    let calls = server.join().unwrap();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0].0, "host.listWorkspaceTasks");
-    assert_eq!(calls[1].0, "host.runWorkspaceTask");
-    assert_eq!(calls[1].1["task"], "Test Suite");
-}
-
-#[test]
 fn handle_git_slash_dispatches_status_and_worktrees() {
     let (mut shell, server) = spawn_mock_rpc_shell(|method, _params| match method {
         "host.gitStatus" => json!({

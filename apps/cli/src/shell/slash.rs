@@ -38,7 +38,6 @@ const BUILTIN_SLASH_COMMANDS: &[&str] = &[
     "/skill",
     "/extension",
     "/automation",
-    "/task",
     "/git",
     "/log",
     "/language",
@@ -141,8 +140,8 @@ fn command_suggestion(command: &str) -> InputSuggestion {
 fn command_replacement(command: &str) -> String {
     match command {
         "/model" | "/session" | "/rewind" | "/fork" | "/subagent" | "/image" | "/mcp" | "/hook"
-        | "/automation" | "/task" | "/git" | "/log" | "/language" | "/approval" | "/remote"
-        | "/tui" | "/extension" => {
+        | "/automation" | "/git" | "/log" | "/language" | "/approval" | "/remote" | "/tui"
+        | "/extension" => {
             format!("{} ", command)
         }
         _ => command.to_string(),
@@ -210,10 +209,6 @@ fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggest
 
     if matches_contextual_command(query, "/automation") {
         return vec![primary_help_suggestion("/automation", query)];
-    }
-
-    if matches_contextual_command(query, "/task") {
-        return vec![primary_help_suggestion("/task", query)];
     }
 
     if matches_contextual_command(query, "/git") {
@@ -422,7 +417,6 @@ pub(crate) fn help_text(can_continue_last_turn: bool) -> String {
         "- /skill".to_string(),
         "- /extension [marketplace|list|import <zip>|remove <id>]".to_string(),
         "- /automation [list|run <id|title>|toggle <id|title> [on|off]]".to_string(),
-        "- /task [list|run <key|label>]".to_string(),
         "- /git [status|worktrees]".to_string(),
         t!("tui.help.skill_usage").into_owned(),
         t!("tui.help.log_variants").into_owned(),
@@ -456,7 +450,6 @@ pub(crate) fn help_text(can_continue_last_turn: bool) -> String {
         t!("tui.help.extensions").into_owned(),
         t!("tui.help.marketplace").into_owned(),
         t!("tui.help.automation").into_owned(),
-        t!("tui.help.task").into_owned(),
         t!("tui.help.git").into_owned(),
         t!("tui.help.skill_alias").into_owned(),
         t!("tui.help.mcp_server_optional").into_owned(),
@@ -505,7 +498,6 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
         "/skill" => shell.handle_skills_slash(&parts[1..]),
         "/extension" => shell.handle_extensions_slash(message),
         "/automation" => shell.handle_automation_slash(&parts[1..]),
-        "/task" => shell.handle_task_slash(&parts[1..]),
         "/git" => shell.handle_git_slash(&parts[1..]),
         "/log" => shell.handle_log_slash(&parts[1..]),
         "/language" => shell.handle_language_slash(&parts[1..]),
