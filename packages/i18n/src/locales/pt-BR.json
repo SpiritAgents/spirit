@@ -812,6 +812,11 @@
     "placeholder": "Pesquisar threads",
     "empty": "Nenhuma thread correspondente"
   },
+  "settingsPicker": {
+    "description": "Pesquise e abra configurações.",
+    "placeholder": "Pesquisar configurações",
+    "empty": "Nenhuma configuração correspondente"
+  },
   "actionPicker": {
     "description": "Pesquise e execute ações do workspace.",
     "placeholder": "Pesquisar ações",

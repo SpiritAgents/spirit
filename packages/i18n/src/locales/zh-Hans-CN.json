@@ -812,6 +812,11 @@
     "placeholder": "搜索线程",
     "empty": "无匹配线程"
   },
+  "settingsPicker": {
+    "description": "搜索并打开设置。",
+    "placeholder": "搜索设置",
+    "empty": "无匹配设置"
+  },
   "actionPicker": {
     "description": "搜索并运行工作区动作。",
     "placeholder": "搜索动作",

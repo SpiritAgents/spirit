@@ -22,9 +22,11 @@ function optionId(listId: string, index: number): string {
 export function SettingsSearchField({
   search,
   disabled,
+  autoFocus,
 }: {
   search: SettingsSearch;
   disabled?: boolean;
+  autoFocus: boolean;
 }) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -33,11 +35,12 @@ export function SettingsSearchField({
   // The field only exists while settings are open. The next frame covers a menu that opened
   // settings and returns focus to its trigger as it closes.
   useLayoutEffect(() => {
+    if (!autoFocus) return;
     const focus = () => inputRef.current?.focus({ preventScroll: true });
     focus();
     const frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [autoFocus]);
 
   return (
     <div data-spirit-surface="settings-search" className="relative">
@@ -107,11 +110,11 @@ export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
       className="flex min-w-0 flex-col px-1.5 py-[5px] select-none"
       onMouseDown={(event) => event.preventDefault()}
     >
-      {items.map(({ page, anchor, title, pageTitle, icon: Icon }, index) => {
+      {items.map(({ id, title, pageTitle, icon: Icon }, index) => {
         const selected = index === selectedIndex;
         return (
           <div
-            key={JSON.stringify([page.kind, page.id, anchor])}
+            key={id}
             id={optionId(listId, index)}
             role="option"
             aria-selected={selected}

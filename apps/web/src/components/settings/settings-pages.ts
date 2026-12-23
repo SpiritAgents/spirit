@@ -16,7 +16,7 @@ import {
 
 import { isViteDev } from "@/lib/vite-dev";
 
-import type { SettingsSidebarTab } from "./types";
+import type { SettingsSidebarTab } from "@/components/thread-sidebar/types";
 
 export type SettingsPageIcon = LucideIcon | SpiritIconComponent;
 

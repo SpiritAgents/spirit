@@ -1,8 +1,7 @@
 import type { SettingsItemSource } from "@/components/settings/settings-items";
+import type { SettingsSearchTarget } from "@/components/settings/settings-search";
 import type { ExtensionPageDescriptor, ExtensionPageTarget } from "@/lib/extension-navigation";
 import type { SessionListItem } from "@spiritagent/api/types";
-
-import type { SettingsSearchTarget } from "./settings-search";
 
 export type SettingsSidebarTab =
   | "general"
@@ -46,6 +45,8 @@ export type ThreadSidebarProps = {
   onExtensionSettingsChange?: (extensionId: string) => void;
   /** Data behind the settings search; only needed in settings mode. */
   settingsItemSource?: SettingsItemSource;
+  /** False while a setting on the page is about to take focus. */
+  settingsSearchAutoFocus?: boolean;
   onSettingsSearchSelect?: (target: SettingsSearchTarget) => void;
   /** Windows Mica: the sidebar needs translucency + blur so content behind the window does not show through and look smeared */
   translucency?: boolean;

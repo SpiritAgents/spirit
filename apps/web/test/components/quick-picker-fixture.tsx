@@ -23,6 +23,10 @@ export function QuickPickerFixture(props: Partial<PickerProps>) {
         sessions={[]}
         userHomeDirectory="/home/user"
         onOpenThread={vi.fn()}
+        snapshot={null}
+        providerInstances={[]}
+        providerCatalog={[]}
+        onOpenSetting={vi.fn()}
         statHostTextFile={async () => ({ exists: false, isFile: false })}
         {...props}
       />

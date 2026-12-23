@@ -142,6 +142,7 @@ describe("useAppSurfaceNavigation history", () => {
 
     result.current.threadSidebarChromeApiRef.current = {
       openSidebar,
+      revealPage: vi.fn(),
       toggle: vi.fn(),
     };
 
@@ -1067,6 +1068,24 @@ describe("useAppSurfaceNavigation history", () => {
     expect(resetSession).toHaveBeenCalledTimes(1);
     expect(result.current.canGoBack).toBe(true);
     expect(result.current.canGoForward).toBe(true);
+  });
+
+  test("opens a setting from another surface in one history step and forgets it on leaving", () => {
+    const { result } = renderPageNavigation(makeRuntime(), makeSnapshot("session-a"));
+    act(() =>
+      result.current.handleOpenSettingsTarget({
+        page: { kind: "tab", id: "appearance" },
+        anchor: "font",
+      }),
+    );
+    expect(result.current.activeSurface).toBe("settings");
+    expect(result.current.settingsTab).toBe("appearance");
+    expect(result.current.settingsRevealRequest).toEqual({ anchor: "font" });
+    act(() => void result.current.goBack());
+    expect(result.current.activeSurface).toBe("conversation");
+    expect(result.current.canGoBack).toBe(false);
+    act(() => result.current.handleOpenSettings());
+    expect(result.current.settingsRevealRequest).toBeNull();
   });
 
   test("normalizes developer settingsTab to models when import.meta.env.DEV is false", () => {

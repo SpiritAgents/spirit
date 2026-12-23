@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type MutableRefObject, type ReactNode } from "react";
+import { useCallback, useMemo, type MutableRefObject, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 
 import { AppExtensionPageSurface } from "@/components/app-shell/app-extension-page-surface";
@@ -10,9 +10,7 @@ import { ConversationSessionFocusComposerBridge } from "@/components/conversatio
 import { ConversationTypingFocusRedirectBridge } from "@/components/conversation/conversation-typing-focus-redirect-bridge";
 import { DarwinPinnedTopChrome } from "@/components/layout/app-history-navigation-buttons";
 import { McpAppGlobalHostProvider } from "@/components/mcp-app/mcp-app-pane-host";
-import type { SettingsRevealRequest } from "@/components/settings/settings-anchor";
 import { ThreadSidebar } from "@/components/thread-sidebar";
-import type { SettingsSearchTarget } from "@/components/thread-sidebar/settings-search";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
 import { ConversationSplitProvider } from "@/contexts/conversation-split-context";
 import { FocusedPaneComposerProvider } from "@/contexts/focused-pane-composer-context";
@@ -209,25 +207,6 @@ export function AppMainFrame({
     () => (settingsMode ? { snapshot, providerInstances, providerCatalog } : undefined),
     [settingsMode, snapshot, providerInstances, providerCatalog],
   );
-  const [settingsRevealRequest, setSettingsRevealRequest] = useState<SettingsRevealRequest | null>(
-    null,
-  );
-  // A handled request must not run again when settings are reopened.
-  if (!settingsMode && settingsRevealRequest) {
-    setSettingsRevealRequest(null);
-  }
-
-  const handleSidebarSettingsSearchSelect = useCallback(
-    ({ page, anchor }: SettingsSearchTarget) => {
-      if (page.kind === "extension") {
-        handleSidebarExtensionSettingsChange(page.id);
-      } else {
-        handleSidebarSettingsTabChange(page.id);
-      }
-      setSettingsRevealRequest({ anchor });
-    },
-    [handleSidebarExtensionSettingsChange, handleSidebarSettingsTabChange],
-  );
 
   return (
     <div
@@ -289,7 +268,8 @@ export function AppMainFrame({
                   onSettingsTabChange={handleSidebarSettingsTabChange}
                   onExtensionSettingsChange={handleSidebarExtensionSettingsChange}
                   settingsItemSource={settingsItemSource}
-                  onSettingsSearchSelect={handleSidebarSettingsSearchSelect}
+                  settingsSearchAutoFocus={!surfaceNav.settingsRevealRequest?.anchor}
+                  onSettingsSearchSelect={surfaceNav.handleOpenSettingsTarget}
                   translucency={useTranslucency}
                   newThreadBusy={newThreadBusy}
                   deleteSessionBusy={sessionMutationBusy}
@@ -312,7 +292,6 @@ export function AppMainFrame({
                     runtime={runtime}
                     snapshot={snapshot}
                     surfaceNav={surfaceNav}
-                    revealRequest={settingsRevealRequest}
                     font={font}
                     onFontChange={onFontChange}
                     compactionDemo={compactionDemo}

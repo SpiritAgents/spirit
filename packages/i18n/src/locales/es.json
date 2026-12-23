@@ -812,6 +812,11 @@
     "placeholder": "Buscar hilos",
     "empty": "No hay hilos que coincidan"
   },
+  "settingsPicker": {
+    "description": "Busca y abre configuraciones.",
+    "placeholder": "Buscar configuraciones",
+    "empty": "No hay configuraciones que coincidan"
+  },
   "actionPicker": {
     "description": "Busca y ejecuta acciones del espacio de trabajo.",
     "placeholder": "Buscar acciones",

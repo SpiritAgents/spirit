@@ -7,17 +7,15 @@ import {
   filterSettingsSearchResults,
   listSettingsSearchResults,
   type SettingsSearchTarget,
-} from "./settings-search";
+} from "@/components/settings/settings-search";
 
 export function useSettingsSearch({
   enabled,
   source,
-  extensionSettingsItems,
   onSelect,
 }: {
   enabled: boolean;
   source: SettingsItemSource | undefined;
-  extensionSettingsItems: readonly { id: string; label: string }[];
   onSelect?: (target: SettingsSearchTarget) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -34,11 +32,8 @@ export function useSettingsSearch({
 
   const active = enabled && query.trim().length > 0;
   const allResults = useMemo(
-    () =>
-      active && source
-        ? listSettingsSearchResults(source, extensionSettingsItems, t, i18n.language)
-        : [],
-    [active, source, extensionSettingsItems, t, i18n.language],
+    () => (active && source ? listSettingsSearchResults(source, t, i18n.language) : []),
+    [active, source, t, i18n.language],
   );
   const items = useMemo(() => filterSettingsSearchResults(allResults, query), [allResults, query]);
 

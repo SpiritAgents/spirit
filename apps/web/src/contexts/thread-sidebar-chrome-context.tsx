@@ -46,6 +46,8 @@ const ThreadSidebarChromeContext = createContext<ThreadSidebarChromeContextValue
 
 export type ThreadSidebarChromeApi = {
   openSidebar(): void;
+  /** Keeps a page in view: opens the docked sidebar, but closes the drawer that would cover it. */
+  revealPage(): void;
   toggle(): void;
 };
 
@@ -114,7 +116,12 @@ export function ThreadSidebarChromeProvider({
     setOpen(false);
   }, []);
 
-  useImperativeHandle(apiRef, () => ({ openSidebar, toggle }), [openSidebar, toggle]);
+  const revealPage = compactViewport ? closeSidebar : openSidebar;
+  useImperativeHandle(apiRef, () => ({ openSidebar, revealPage, toggle }), [
+    openSidebar,
+    revealPage,
+    toggle,
+  ]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;

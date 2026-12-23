@@ -1,6 +1,5 @@
 import { Suspense, lazy } from "react";
 
-import type { SettingsRevealRequest } from "@/components/settings/settings-anchor";
 import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrome-bar";
 import type { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import type { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
@@ -26,7 +25,6 @@ export interface AppSettingsSurfaceProps {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   surfaceNav: SurfaceNav;
-  revealRequest: SettingsRevealRequest | null;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
   compactionDemo: ReturnType<typeof useCompactionUiDemo>;
@@ -42,7 +40,6 @@ export function AppSettingsSurface({
   runtime,
   snapshot,
   surfaceNav,
-  revealRequest,
   font,
   onFontChange,
   compactionDemo,
@@ -64,7 +61,7 @@ export function AppSettingsSurface({
           useTranslucency={useTranslucency}
           tab={surfaceNav.settingsTab}
           extensionSettingsId={surfaceNav.extensionSettingsId}
-          revealRequest={revealRequest}
+          revealRequest={surfaceNav.settingsRevealRequest}
           font={font}
           onFontChange={onFontChange}
           settings={runtime.settings}

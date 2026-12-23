@@ -79,7 +79,8 @@ test("Tab and Shift+Tab cycle through scopes while retaining the focused query a
   expect(screen.getByRole("tab", { selected: true }).textContent).toBe("All");
   expect(group("Actions").getByText("Appearance")).toBeTruthy();
   expect(group("Files").getByText("appearance.ts")).toBeTruthy();
-  expect(screen.getAllByRole("group")).toHaveLength(2);
+  expect(group("Settings").getAllByText("Appearance").length).toBeGreaterThan(0);
+  expect(screen.getAllByRole("group")).toHaveLength(3);
   cycle();
   expect(input.placeholder).toBe("Search actions");
   expect(screen.queryByText("appearance.ts")).toBeNull();
@@ -96,9 +97,9 @@ test("Tab and Shift+Tab cycle through scopes while retaining the focused query a
   expect(document.activeElement).toBe(input);
 });
 
-test("All navigates across both groups and can open the last indexed match", async () => {
+test("All navigates across groups and can open the last indexed match", async () => {
   const onOpenWorkspaceFile = vi.fn();
-  const matches = Array.from({ length: 80 }, (_, i) => "appearance-" + i + ".ts");
+  const matches = Array.from({ length: 80 }, (_, i) => "new-" + i + ".ts");
   render(<Picker searchWorkspaceFiles={() => matches} onOpenWorkspaceFile={onOpenWorkspaceFile} />);
   const input = screen.getByRole("combobox");
   const list = screen.getByRole("listbox");
@@ -111,10 +112,10 @@ test("All navigates across both groups and can open the last indexed match", asy
       },
     },
   });
-  fireEvent.change(input, { target: { value: "appearance" } });
+  fireEvent.change(input, { target: { value: "new" } });
   const active = () =>
     document.getElementById(input.getAttribute("aria-activedescendant")!)?.textContent;
-  expect(active()).toContain("Appearance");
+  expect(active()).toContain("New Thread");
   fireEvent.keyDown(input, { key: "ArrowDown" });
   expect(active()).toContain(matches[0]);
   fireEvent.keyDown(input, { key: "ArrowDown", metaKey: true });
@@ -148,6 +149,8 @@ test("Threads lists every workspace by recent activity and opens the chosen thre
 });
 
 test("All previews the three latest threads and searches the rest", () => {
+  // Threads sort last, so the list needs room for the groups above them.
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
   render(<Picker sessions={sessions} />);
   const titles = () =>
     group("Threads")
@@ -156,13 +159,40 @@ test("All previews the three latest threads and searches the rest", () => {
   expect(titles()).toEqual(["Newestalpha", "Loose", "Isolatedbeta"]);
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "oldest" } });
   expect(titles()).toEqual(["Oldestalpha"]);
+  height.mockRestore();
+});
+
+test("Settings lists every page with its settings and opens the chosen one", () => {
+  const onOpenSetting = vi.fn();
+  render(<Picker tab="settings" onOpenSetting={onOpenSetting} />);
+  const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+  expect(rows().slice(0, 3)).toEqual(["General", "UI LanguageGeneral", "Appearance"]);
+  const input = screen.getByRole("combobox", { name: "Search settings" });
+  fireEvent.change(input, { target: { value: "motion" } });
+  expect(rows()).toEqual(["Reduce MotionAppearance"]);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpenSetting).toHaveBeenCalledExactlyOnceWith({
+    page: { kind: "tab", id: "appearance" },
+    anchor: "reduceMotion",
+  });
+});
+
+test("All previews the first three entries of the Settings tab and searches the rest", () => {
+  render(<Picker />);
+  const rows = () =>
+    group("Settings")
+      .getAllByRole("option")
+      .map((row) => row.textContent);
+  expect(rows()).toEqual(["General", "UI LanguageGeneral", "Appearance"]);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "listen port" } });
+  expect(rows()).toEqual(["Listen PortRemote Control"]);
 });
 
 test.each([
-  { language: "en-US", order: ["Actions", "Files", "Threads"] },
-  { language: "ko", order: ["스레드", "작업", "파일"] },
+  { language: "en-US", order: ["Actions", "Files", "Settings", "Threads"] },
+  { language: "ko", order: ["설정", "스레드", "작업", "파일"] },
   // Stroke order, the default for Traditional Chinese, would put 動作 first.
-  { language: "zh-Hant-TW", order: ["檔案", "動作", "執行緒"] },
+  { language: "zh-Hant-TW", order: ["檔案", "動作", "設定", "執行緒"] },
 ] as const)("sources sort by their $language labels", async ({ language, order }) => {
   await act(() => changeLanguage(language));
   try {

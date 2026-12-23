@@ -812,6 +812,11 @@
     "placeholder": "Threads suchen",
     "empty": "Keine passenden Threads"
   },
+  "settingsPicker": {
+    "description": "Einstellungen suchen und öffnen.",
+    "placeholder": "Einstellungen suchen",
+    "empty": "Keine passenden Einstellungen"
+  },
   "actionPicker": {
     "description": "Suchen und Ausführen von Workspace-Aktionen.",
     "placeholder": "Aktionen suchen",

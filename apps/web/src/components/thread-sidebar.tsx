@@ -45,6 +45,7 @@ function ThreadSidebarInner({
   onSettingsTabChange,
   onExtensionSettingsChange,
   settingsItemSource,
+  settingsSearchAutoFocus = true,
   onSettingsSearchSelect,
   translucency,
   newThreadBusy = false,
@@ -114,7 +115,6 @@ function ThreadSidebarInner({
   const settingsSearch = useSettingsSearch({
     enabled: settingsMode && !narrow,
     source: settingsItemSource,
-    extensionSettingsItems,
     onSelect: onSettingsSearchSelect,
   });
 
@@ -158,7 +158,13 @@ function ThreadSidebarInner({
           translucency={translucency}
           onBackToSessions={onBackToSessions}
         >
-          {narrow ? null : <SettingsSearchField search={settingsSearch} disabled={disabled} />}
+          {narrow ? null : (
+            <SettingsSearchField
+              search={settingsSearch}
+              disabled={disabled}
+              autoFocus={settingsSearchAutoFocus}
+            />
+          )}
         </SettingsSidebarHeader>
       ) : (
         <SessionsSidebarHeader

@@ -812,6 +812,11 @@
     "placeholder": "搜尋執行緒",
     "empty": "沒有相符的執行緒"
   },
+  "settingsPicker": {
+    "description": "搜尋並開啟設定。",
+    "placeholder": "搜尋設定",
+    "empty": "沒有相符的設定"
+  },
   "actionPicker": {
     "description": "搜尋並執行工作區動作。",
     "placeholder": "搜尋動作",

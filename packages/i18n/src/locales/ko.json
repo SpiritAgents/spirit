@@ -812,6 +812,11 @@
     "placeholder": "스레드 검색",
     "empty": "일치하는 스레드 없음"
   },
+  "settingsPicker": {
+    "description": "설정을 검색하고 엽니다.",
+    "placeholder": "설정 검색",
+    "empty": "일치하는 설정 없음"
+  },
   "actionPicker": {
     "description": "작업공간에서 사용할 수 있는 작업을 검색하고 실행합니다.",
     "placeholder": "작업 검색",

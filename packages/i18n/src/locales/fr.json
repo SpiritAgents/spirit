@@ -812,6 +812,11 @@
     "placeholder": "Rechercher des fils",
     "empty": "Aucun fil correspondant"
   },
+  "settingsPicker": {
+    "description": "Rechercher et ouvrir des paramètres.",
+    "placeholder": "Rechercher des paramètres",
+    "empty": "Aucun paramètre correspondant"
+  },
   "actionPicker": {
     "description": "Rechercher et exécuter des actions de l'espace de travail.",
     "placeholder": "Rechercher des actions",

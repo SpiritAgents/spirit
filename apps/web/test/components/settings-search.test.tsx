@@ -15,7 +15,7 @@ import { listSettingsItems, type SettingsItemSource } from "@/components/setting
 import { SettingsView } from "@/components/settings/settings-view";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { ThreadSidebar } from "@/components/thread-sidebar";
-import { settingsTabGroups } from "@/components/thread-sidebar/settings-pages";
+import { settingsTabGroups } from "@/components/settings/settings-pages";
 import { shouldTriggerSettingsEscapeShortcut } from "@/lib/desktop-keyboard-shortcut-eligibility";
 import i18n from "@/lib/i18n";
 import type { DesktopSnapshot, ProviderInspectedInstanceDto } from "@spiritagent/api/types";
@@ -132,7 +132,6 @@ function sidebar(props: Partial<Parameters<typeof ThreadSidebar>[0]>) {
         onSelectSession={vi.fn()}
         onNewThread={vi.fn()}
         onOpenSettings={vi.fn()}
-        extensionSettingsItems={[{ id: EXTENSION.id, label: "Notes" }]}
         settingsItemSource={source}
         {...props}
       />

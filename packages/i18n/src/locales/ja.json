@@ -812,6 +812,11 @@
     "placeholder": "スレッドを検索",
     "empty": "一致するスレッドがありません"
   },
+  "settingsPicker": {
+    "description": "設定を検索して開きます。",
+    "placeholder": "設定を検索",
+    "empty": "一致する設定がありません"
+  },
   "actionPicker": {
     "description": "ワークスペースのアクションを検索して実行します。",
     "placeholder": "アクションを検索",

@@ -2,13 +2,14 @@ import type { TFunction } from "i18next";
 
 import {
   extensionSettingsItem,
+  listExtensionSettingsPages,
   listSettingsItems,
   type SettingsItem,
   type SettingsItemSource,
-} from "@/components/settings/settings-items";
+} from "./settings-items";
 
 import { ExtensionSettingsIcon, settingsTabGroups, type SettingsPageIcon } from "./settings-pages";
-import type { SettingsSidebarTab } from "./types";
+import type { SettingsSidebarTab } from "@/components/thread-sidebar/types";
 
 export type SettingsSearchTarget = {
   page: { kind: "tab"; id: SettingsSidebarTab } | { kind: "extension"; id: string };
@@ -17,6 +18,7 @@ export type SettingsSearchTarget = {
 };
 
 export type SettingsSearchResult = SettingsSearchTarget & {
+  id: string;
   title: string;
   icon: SettingsPageIcon;
   /** Set on settings; absent on pages. */
@@ -33,16 +35,23 @@ function pageResults(
   icon: SettingsPageIcon,
   items: readonly SettingsItem[],
 ): SettingsSearchResult[] {
+  const id = (anchor: string | null) => JSON.stringify([page.kind, page.id, anchor]);
   return [
-    { page, anchor: null, title, icon },
-    ...items.map(({ anchor, label }) => ({ page, anchor, title: label, icon, pageTitle: title })),
+    { id: id(null), page, anchor: null, title, icon },
+    ...items.map(({ anchor, label }) => ({
+      id: id(anchor),
+      page,
+      anchor,
+      title: label,
+      icon,
+      pageTitle: title,
+    })),
   ];
 }
 
 /** Every page followed by its settings, in the order the settings menu shows them. */
 export function listSettingsSearchResults(
   source: SettingsItemSource,
-  extensionPages: readonly { id: string; label: string }[],
   t: TFunction,
   language: string,
 ): SettingsSearchResult[] {
@@ -57,26 +66,24 @@ export function listSettingsSearchResults(
         ),
       ),
     ),
-    ...extensionPages.flatMap(({ id, label }) =>
-      pageResults(
-        { kind: "extension", id },
-        label,
-        ExtensionSettingsIcon,
-        (source.snapshot?.extensionsList.find((item) => item.id === id)?.settingsSchema ?? []).map(
-          extensionSettingsItem,
+    ...listExtensionSettingsPages(source.snapshot?.extensionsList).flatMap(
+      ({ id, label, settings }) =>
+        pageResults(
+          { kind: "extension", id },
+          label,
+          ExtensionSettingsIcon,
+          settings.map(extensionSettingsItem),
         ),
-      ),
     ),
   ];
 }
 
-/** Keeps results whose title contains every word of the query. */
-export function filterSettingsSearchResults(
-  results: readonly SettingsSearchResult[],
+/** Keeps results whose title contains every word of the query; an empty query keeps them all. */
+export function filterSettingsSearchResults<T extends SettingsSearchResult>(
+  results: readonly T[],
   query: string,
-): SettingsSearchResult[] {
+): T[] {
   const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
   return results.filter(({ title }) => {
     const text = normalizeSearchText(title);
     return words.every((word) => text.includes(word));

@@ -18,6 +18,9 @@ import {
 
 import { getElectronShellBridge } from "@/adapters/electron";
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
+import type { SettingsRevealRequest } from "@/components/settings/settings-anchor";
+import { listExtensionSettingsPages } from "@/components/settings/settings-items";
+import type { SettingsSearchTarget } from "@/components/settings/settings-search";
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import {
@@ -445,6 +448,13 @@ export function useAppSurfaceNavigation({
   useLayoutEffect(() => {
     extensionSettingsIdRef.current = extensionSettingsId;
   }, [extensionSettingsId]);
+  const [settingsRevealRequest, setSettingsRevealRequest] = useState<SettingsRevealRequest | null>(
+    null,
+  );
+  // A handled request must not run again when settings are reopened.
+  if (activeSurface !== "settings" && settingsRevealRequest) {
+    setSettingsRevealRequest(null);
+  }
   const threadSidebarChromeApiRef = useRef<ThreadSidebarChromeApi | null>(null);
 
   const historyState = navSync.history;
@@ -867,19 +877,23 @@ export function useAppSurfaceNavigation({
     [composerControlsRef, recordHistoryEntry],
   );
 
-  const handleOpenSettings = useCallback(() => {
-    threadSidebarChromeApiRef.current?.openSidebar();
+  const enterSettings = useCallback(() => {
     const current = activeSurfaceRef.current;
     if (current !== "settings") {
       setLastNonSettingsSurface(current);
     }
     setActiveSurface("settings");
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    threadSidebarChromeApiRef.current?.openSidebar();
+    enterSettings();
     recordHistoryEntry({
       surface: "settings",
       settingsTab: settingsTabRef.current,
       extensionSettingsId: extensionSettingsIdRef.current,
     });
-  }, [recordHistoryEntry]);
+  }, [enterSettings, recordHistoryEntry]);
 
   const handleCloseSettings = useCallback(() => {
     if (activeSurfaceRef.current !== "settings") {
@@ -1036,14 +1050,23 @@ export function useAppSurfaceNavigation({
     [recordHistoryEntry],
   );
 
+  /** Opens a settings page, or one setting on it, from any surface. */
+  const handleOpenSettingsTarget = useCallback(
+    ({ page, anchor }: SettingsSearchTarget) => {
+      threadSidebarChromeApiRef.current?.revealPage();
+      enterSettings();
+      if (page.kind === "extension") {
+        handleExtensionSettingsChange(page.id);
+      } else {
+        handleSettingsTabChange(page.id);
+      }
+      setSettingsRevealRequest({ anchor });
+    },
+    [enterSettings, handleExtensionSettingsChange, handleSettingsTabChange],
+  );
+
   const extensionSettingsItems = useMemo(
-    () =>
-      (snapshot?.extensionsList ?? [])
-        .filter((item) => item.enabled && item.desktopSettingsPage)
-        .map((item) => ({
-          id: item.id,
-          label: item.desktopSettingsPage?.title ?? item.displayName,
-        })),
+    () => listExtensionSettingsPages(snapshot?.extensionsList),
     [snapshot?.extensionsList],
   );
   const extensionSettingsItemsRef = useRef(extensionSettingsItems);
@@ -1178,7 +1201,9 @@ export function useAppSurfaceNavigation({
     handleNewThreadInWorkspace,
     handleNewThreadWithDraft: startNewThread,
     handlePrefillComposerSkillChip,
+    settingsRevealRequest,
     handleOpenSettings,
+    handleOpenSettingsTarget,
     handleCloseSettings,
     handleEnsureConversationSurface,
     handleOpenMarketplace,

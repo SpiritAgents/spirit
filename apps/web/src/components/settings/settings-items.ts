@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 import type {
+  DesktopExtensionListItem,
   DesktopExtensionSettingDefinition,
   DesktopHookListItem,
   DesktopLspProviderSnapshot,
@@ -141,6 +142,19 @@ export function deviceSettingsItem(
 
 export function providerSettingsAnchor(instanceId: string): string {
   return `provider:${instanceId}`;
+}
+
+/** Enabled extensions with a settings page of their own. */
+export function listExtensionSettingsPages(
+  extensions: readonly DesktopExtensionListItem[] | undefined,
+) {
+  return (extensions ?? [])
+    .filter((item) => item.enabled && item.desktopSettingsPage)
+    .map((item) => ({
+      id: item.id,
+      label: item.desktopSettingsPage?.title ?? item.displayName,
+      settings: item.settingsSchema ?? [],
+    }));
 }
 
 export function extensionSettingsItem(

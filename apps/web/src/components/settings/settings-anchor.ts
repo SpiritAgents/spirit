@@ -43,15 +43,18 @@ export function revealSettingsItem(
 
   const scroll = () => scrollElementIntoViewport(viewport, row, REVEAL_MARGIN_PX);
   scroll();
-  (row.querySelector<HTMLElement>(FOCUSABLE_CONTROL) ?? row).focus({ preventScroll: true });
+  const target = row.querySelector<HTMLElement>(FOCUSABLE_CONTROL) ?? row;
+  const focus = () => target.focus({ preventScroll: true });
+  focus();
+  // A picker that opened this setting still holds focus until it has closed.
+  const frame = requestAnimationFrame(focus);
 
   // Lazily loaded content above the row can push it back out of view until the user takes over.
-  const content = viewport.firstElementChild;
-  if (!content || typeof ResizeObserver === "undefined") return;
   const observer = new ResizeObserver(scroll);
-  observer.observe(content);
+  if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
   const userEvents = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
   const stop = () => {
+    cancelAnimationFrame(frame);
     observer.disconnect();
     window.clearTimeout(timer);
     for (const type of userEvents) window.removeEventListener(type, stop, true);

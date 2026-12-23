@@ -831,6 +831,11 @@
     "placeholder": "ابحث في المحادثات",
     "empty": "لا توجد محادثات مطابقة"
   },
+  "settingsPicker": {
+    "description": "ابحث في الإعدادات وافتحها.",
+    "placeholder": "ابحث في الإعدادات",
+    "empty": "لا توجد إعدادات مطابقة"
+  },
   "actionPicker": {
     "description": "ابحث عن إجراءات مساحة العمل وشغّلها.",
     "placeholder": "ابحث في الإجراءات",

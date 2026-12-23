@@ -517,6 +517,7 @@ export default function App() {
                           workspaceTools={workspaceTools}
                           shellUnderlayHidden={overlays.shellUnderlayHidden}
                           onSelectSession={handleSelectSession}
+                          onOpenSettingsTarget={surfaceNav.handleOpenSettingsTarget}
                         />
                       </div>
                     </div>

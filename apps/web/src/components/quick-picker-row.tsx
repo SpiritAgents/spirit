@@ -1,18 +1,21 @@
-import { MessageCircle } from "lucide-react";
+import type { SpiritIconComponent } from "@spiritagent/icons";
+import type { LucideIcon } from "lucide-react";
 
 import { DESKTOP_PICKER_ITEM_FOREGROUND } from "@/lib/desktop-chrome";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
 import { cn } from "@spiritagent/ui/cn";
 
-type ThreadPickerRowProps = {
+type QuickPickerRowProps = {
+  icon: LucideIcon | SpiritIconComponent;
   title: string;
-  workspace: string | null;
+  /** Where the result lives, such as a thread's workspace or a setting's page. */
+  parent?: string | null;
 };
 
-export function ThreadPickerRow({ title, workspace }: ThreadPickerRowProps) {
+export function QuickPickerRow({ icon: Icon, title, parent }: QuickPickerRowProps) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <MessageCircle
+      <Icon
         className={cn("size-3.5 shrink-0", DESKTOP_PICKER_ITEM_FOREGROUND)}
         aria-hidden
         strokeWidth={1.75}
@@ -26,11 +29,9 @@ export function ThreadPickerRow({ title, workspace }: ThreadPickerRowProps) {
       >
         {title}
       </span>
-      {workspace ? (
-        // Titles can fill the row, so the workspace keeps its width and the title truncates.
-        <span className="max-w-2/5 shrink-0 truncate text-xs text-muted-foreground">
-          {workspace}
-        </span>
+      {parent ? (
+        // Titles can fill the row, so the parent keeps its width and the title truncates.
+        <span className="max-w-2/5 shrink-0 truncate text-xs text-muted-foreground">{parent}</span>
       ) : null}
     </div>
   );

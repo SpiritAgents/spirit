@@ -73,7 +73,11 @@ function useHarnessShortcuts({
 }) {
   const activeSurfaceRef = useRef<AppSurface>(activeSurface);
   const abortEligibleRef = useRef(false);
-  const sidebarApiRef = useRef({ openSidebar: vi.fn(), toggle: onToggleSidebar });
+  const sidebarApiRef = useRef({
+    openSidebar: vi.fn(),
+    revealPage: vi.fn(),
+    toggle: onToggleSidebar,
+  });
 
   return useDesktopKeyboardShortcuts({
     disabled,

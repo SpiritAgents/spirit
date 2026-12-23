@@ -10,6 +10,7 @@ import { ExtensionViewHost } from "@/components/extension-view-host";
 import { TaskInstanceLimitDialog } from "@/components/task-instance-limit-dialog";
 import { WorkspaceCapabilityTrustDialog } from "@/components/workspace-capability-trust-dialog";
 import { useLatchedOpen } from "@/components/app-shell/use-shell-overlay-state";
+import type { SettingsSearchTarget } from "@/components/settings/settings-search";
 import type { useComposerController } from "@/hooks/useComposerController";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
@@ -32,6 +33,7 @@ export interface AppGlobalOverlaysProps {
   workspaceTools: ReturnType<typeof useWorkspaceToolsController>;
   shellUnderlayHidden: boolean;
   onSelectSession(sessionId: string): void;
+  onOpenSettingsTarget(target: SettingsSearchTarget): void;
 }
 
 export function AppGlobalOverlays({
@@ -43,6 +45,7 @@ export function AppGlobalOverlays({
   pickerTab,
   setPickerTab,
   onSelectSession,
+  onOpenSettingsTarget,
 }: AppGlobalOverlaysProps) {
   const tab = shellUnderlayHidden ? null : pickerTab;
   const pickerMounted = useLatchedOpen(tab !== null);
@@ -101,6 +104,10 @@ export function AppGlobalOverlays({
             sessions={runtime.sessions}
             userHomeDirectory={snapshot?.userHomeDirectory ?? null}
             onOpenThread={onSelectSession}
+            snapshot={snapshot}
+            providerInstances={runtime.providerInstances}
+            providerCatalog={runtime.providerCatalog}
+            onOpenSetting={onOpenSettingsTarget}
           />
         ) : null}
       </Suspense>

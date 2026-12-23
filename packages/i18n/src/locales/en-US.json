@@ -812,6 +812,11 @@
     "placeholder": "Search threads",
     "empty": "No matching threads"
   },
+  "settingsPicker": {
+    "description": "Search and open settings.",
+    "placeholder": "Search settings",
+    "empty": "No matching settings"
+  },
   "actionPicker": {
     "description": "Search and run workspace actions.",
     "placeholder": "Search actions",

@@ -10,14 +10,18 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Check } from "@spiritagent/icons/check";
+import { MessageCircle } from "lucide-react";
 
 import { toggleVariants } from "@spiritagent/ui/toggle";
 import { looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import { WorkspaceFilePickerRow } from "@/components/workspace-file-picker-row";
 import { usePickerFiles, type PickerFileSource } from "@/hooks/use-picker-files";
+import { usePickerSettings } from "@/hooks/use-picker-settings";
 import { usePickerThreads, type PickerThreadSource } from "@/hooks/use-picker-threads";
 import { ActionPickerRow } from "@/components/action-picker-row";
-import { ThreadPickerRow } from "@/components/thread-picker-row";
+import { QuickPickerRow } from "@/components/quick-picker-row";
+import type { SettingsItemSource } from "@/components/settings/settings-items";
+import type { SettingsSearchTarget } from "@/components/settings/settings-search";
 import {
   Command,
   CommandDialog,
@@ -64,6 +68,13 @@ const SOURCES = {
     placeholder: "workspace.filePickerPlaceholder",
     empty: "workspace.filePickerEmpty",
   },
+  settings: {
+    label: "settings.title",
+    title: "settings.title",
+    description: "settingsPicker.description",
+    placeholder: "settingsPicker.placeholder",
+    empty: "settingsPicker.empty",
+  },
   threads: {
     label: "common.threads",
     title: "common.threads",
@@ -77,10 +88,12 @@ const SOURCE_IDS = Object.keys(SOURCES) as QuickPickerSource[];
 export type QuickPickerTab = "all" | QuickPickerSource;
 
 type QuickPickerDialogProps = PickerFileSource &
-  PickerThreadSource & {
+  PickerThreadSource &
+  SettingsItemSource & {
     tab: QuickPickerTab | null;
     onTabChange(tab: QuickPickerTab | null): void;
     onOpenThread(sessionId: string): void;
+    onOpenSetting(target: SettingsSearchTarget): void;
     onOpenWorkspaceFile(relativePath: string): void;
     onOpenExternalFile(absolutePath: string): void;
     onSelect(item: ActionPickerItem): void;
@@ -135,6 +148,7 @@ function PickerContent(props: PickerContentProps) {
     source && source !== id ? "off" : preview ? "preview" : "search";
   const { files, emptyMessage } = usePickerFiles(props, modeOf("files"), query);
   const threads = usePickerThreads(props, modeOf("threads"), query);
+  const settings = usePickerSettings(props, modeOf("settings"), query);
   const localePreference = useSyncExternalStore(
     subscribeLocalePreference,
     getStoredLanguagePreference,
@@ -187,7 +201,7 @@ function PickerContent(props: PickerContentProps) {
       detail: item.kind === "task-option" ? item.detail : undefined,
       item,
     }));
-    const results = { actions, files, threads };
+    const results = { actions, files, settings, threads };
     type Entry = (typeof results)[QuickPickerSource][number] & {
       disabled?: boolean;
       heading?: string;
@@ -196,7 +210,7 @@ function PickerContent(props: PickerContentProps) {
     return sources.flatMap(({ id, label }) =>
       results[id].map((entry, index): Entry => (index ? entry : { ...entry, heading: label })),
     );
-  }, [source, sources, items, files, threads, isItemDisabled, t]);
+  }, [source, sources, items, files, settings, threads, isItemDisabled, t]);
   // Root actions are few and grouped, so they render without a virtual window.
   const virtual = source !== "actions" || view === "tasks";
   const { commandProps, listRef, renderRows } = useCommandList(virtual ? entries : undefined);
@@ -224,6 +238,12 @@ function PickerContent(props: PickerContentProps) {
     if (thread) {
       onTabChange(null);
       props.onOpenThread(thread.sessionId);
+      return;
+    }
+    const setting = settings.find((entry) => entry.value === value);
+    if (setting) {
+      onTabChange(null);
+      props.onOpenSetting({ page: setting.page, anchor: setting.anchor });
       return;
     }
     const item = items.find((entry) => entry.id === value);
@@ -368,7 +388,17 @@ function PickerContent(props: PickerContentProps) {
                   ) : (
                     <CommandItem value={entry.value} label={entry.label} index={index}>
                       {"sessionId" in entry ? (
-                        <ThreadPickerRow title={entry.label} workspace={entry.workspace} />
+                        <QuickPickerRow
+                          icon={MessageCircle}
+                          title={entry.label}
+                          parent={entry.workspace}
+                        />
+                      ) : "anchor" in entry ? (
+                        <QuickPickerRow
+                          icon={entry.icon}
+                          title={entry.label}
+                          parent={entry.pageTitle}
+                        />
                       ) : (
                         <WorkspaceFilePickerRow
                           path={entry.path}

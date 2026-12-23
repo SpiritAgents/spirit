@@ -7,6 +7,7 @@ import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 
+import { ExtensionSettingsIcon, settingsTabGroups } from "@/components/settings/settings-pages";
 import {
   sidebarInteractionMotionClass,
   sidebarItemDefaultTextClass,
@@ -14,7 +15,6 @@ import {
   sidebarItemSelectedClass,
   sidebarNavButtonVariant,
 } from "@spiritagent/ui/chrome/sidebar-styles";
-import { ExtensionSettingsIcon, settingsTabGroups } from "./settings-pages";
 import type { SettingsSidebarTab } from "./types";
 
 type SettingsSidebarHeaderProps = {
