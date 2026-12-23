@@ -188,6 +188,19 @@ test("All previews the first three entries of the Settings tab and searches the 
   expect(rows()).toEqual(["Listen PortRemote Control"]);
 });
 
+test("Settings matches English titles in other languages", async () => {
+  await act(() => changeLanguage("zh-Hans-CN"));
+  try {
+    render(<Picker tab="settings" />);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "language" } });
+    expect(screen.getAllByRole("option").map((row) => row.textContent)).toContain(
+      i18n.t("settings.uiLocale") + i18n.t("settings.general"),
+    );
+  } finally {
+    await act(() => changeLanguage("en-US"));
+  }
+});
+
 test.each([
   { language: "en-US", order: ["Actions", "Files", "Settings", "Threads"] },
   { language: "ko", order: ["설정", "스레드", "작업", "파일"] },

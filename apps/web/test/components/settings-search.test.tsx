@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@/components/dream-graph-card", () => ({ DreamGraphCard: () => null }));
@@ -17,7 +17,7 @@ import type { SettingsViewProps } from "@/components/settings/types";
 import { ThreadSidebar } from "@/components/thread-sidebar";
 import { settingsTabGroups } from "@/components/settings/settings-pages";
 import { shouldTriggerSettingsEscapeShortcut } from "@/lib/desktop-keyboard-shortcut-eligibility";
-import i18n from "@/lib/i18n";
+import i18n, { changeLanguage } from "@/lib/i18n";
 import type { DesktopSnapshot, ProviderInspectedInstanceDto } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
@@ -57,7 +57,10 @@ const source: SettingsItemSource = {
 };
 
 beforeEach(() => {
-  (window as unknown as { spiritDesktop?: object }).spiritDesktop = { platform: "darwin" };
+  (window as unknown as { spiritDesktop?: object }).spiritDesktop = {
+    platform: "darwin",
+    flushRendererStorage: () => true,
+  };
 });
 
 afterEach(() => {
@@ -178,6 +181,24 @@ test("search replaces the menu and opens a result only on Enter", () => {
   rerender(sidebar({ mode: "sessions" }));
   rerender(sidebar({}));
   expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+});
+
+test("search matches English titles as well as the localized ones it shows", async () => {
+  await act(() => changeLanguage("zh-Hans-CN"));
+  try {
+    render(sidebar({}));
+    const input = screen.getByRole("combobox");
+    const page = i18n.t("settings.appearance");
+    const result = [i18n.t("settings.reduceMotion") + page];
+    for (const query of ["Reduce Motion", i18n.t("settings.reduceMotion")]) {
+      fireEvent.change(input, { target: { value: query } });
+      expect(optionTexts()).toEqual(result);
+    }
+    fireEvent.change(input, { target: { value: "appearance" } });
+    expect(optionTexts()).toEqual([page, page + page]);
+  } finally {
+    await act(() => changeLanguage("en-US"));
+  }
 });
 
 test("opening settings focuses the search without giving up Escape to leave", () => {

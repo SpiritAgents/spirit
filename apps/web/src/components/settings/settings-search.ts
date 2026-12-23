@@ -1,5 +1,7 @@
 import type { TFunction } from "i18next";
 
+import i18n from "@/lib/i18n";
+
 import {
   extensionSettingsItem,
   listExtensionSettingsPages,
@@ -17,7 +19,7 @@ export type SettingsSearchTarget = {
   anchor: string | null;
 };
 
-export type SettingsSearchResult = SettingsSearchTarget & {
+type SettingsEntry = SettingsSearchTarget & {
   id: string;
   title: string;
   icon: SettingsPageIcon;
@@ -25,16 +27,21 @@ export type SettingsSearchResult = SettingsSearchTarget & {
   pageTitle?: string;
 };
 
+export type SettingsSearchResult = SettingsEntry & {
+  /** Normalized title in the UI language and in English. */
+  searchText: string;
+};
+
 function normalizeSearchText(value: string): string {
-  return value.normalize("NFKC").toLocaleLowerCase();
+  return value.normalize("NFKC").toLowerCase();
 }
 
-function pageResults(
+function pageEntries(
   page: SettingsSearchTarget["page"],
   title: string,
   icon: SettingsPageIcon,
   items: readonly SettingsItem[],
-): SettingsSearchResult[] {
+): SettingsEntry[] {
   const id = (anchor: string | null) => JSON.stringify([page.kind, page.id, anchor]);
   return [
     { id: id(null), page, anchor: null, title, icon },
@@ -49,16 +56,15 @@ function pageResults(
   ];
 }
 
-/** Every page followed by its settings, in the order the settings menu shows them. */
-export function listSettingsSearchResults(
+function listSettingsEntries(
   source: SettingsItemSource,
   t: TFunction,
   language: string,
-): SettingsSearchResult[] {
+): SettingsEntry[] {
   return [
     ...settingsTabGroups.flatMap(({ tabs }) =>
       tabs.flatMap(({ id, labelKey, icon }) =>
-        pageResults(
+        pageEntries(
           { kind: "tab", id },
           t(labelKey),
           icon,
@@ -68,7 +74,7 @@ export function listSettingsSearchResults(
     ),
     ...listExtensionSettingsPages(source.snapshot?.extensionsList).flatMap(
       ({ id, label, settings }) =>
-        pageResults(
+        pageEntries(
           { kind: "extension", id },
           label,
           ExtensionSettingsIcon,
@@ -78,14 +84,25 @@ export function listSettingsSearchResults(
   ];
 }
 
-/** Keeps results whose title contains every word of the query; an empty query keeps them all. */
+/** Every page followed by its settings, in the order the settings menu shows them. */
+export function listSettingsSearchResults(
+  source: SettingsItemSource,
+  t: TFunction,
+  language: string,
+): SettingsSearchResult[] {
+  // The order does not depend on the language, so both lists line up.
+  const english = listSettingsEntries(source, i18n.getFixedT("en-US"), "en-US");
+  return listSettingsEntries(source, t, language).map((entry, index) => ({
+    ...entry,
+    searchText: normalizeSearchText(`${entry.title} ${english[index]!.title}`),
+  }));
+}
+
+/** Keeps results that contain every word of the query; an empty query keeps them all. */
 export function filterSettingsSearchResults<T extends SettingsSearchResult>(
   results: readonly T[],
   query: string,
 ): T[] {
   const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
-  return results.filter(({ title }) => {
-    const text = normalizeSearchText(title);
-    return words.every((word) => text.includes(word));
-  });
+  return results.filter(({ searchText }) => words.every((word) => searchText.includes(word)));
 }
