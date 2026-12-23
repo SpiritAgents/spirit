@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "Points d’extension",
     "contributionStyleTitle": "Style",
     "contributionViewsTitle": "Vues",
+    "contributionSearchTitle": "Résultats de recherche",
     "declaredContribution": "Déclaré dans l'index du marché",
     "generateExtension": "Générer une extension",
     "importExtension": "Importer une extension",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "Terminer"
   },
   "quickPicker": {
-    "all": "Tous"
+    "all": "Tous",
+    "loadFailed": "Impossible de charger les résultats"
   },
   "threadPicker": {
     "description": "Rechercher et ouvrir des fils de tous les espaces de travail.",

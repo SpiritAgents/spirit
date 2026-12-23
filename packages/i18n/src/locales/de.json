@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "Erweiterungspunkte",
     "contributionStyleTitle": "Stil",
     "contributionViewsTitle": "Views",
+    "contributionSearchTitle": "Suchergebnisse",
     "declaredContribution": "Im Marketplace-Index deklariert",
     "generateExtension": "Erweiterung generieren",
     "importExtension": "Erweiterung importieren",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "Beenden"
   },
   "quickPicker": {
-    "all": "Alle"
+    "all": "Alle",
+    "loadFailed": "Ergebnisse konnten nicht geladen werden"
   },
   "threadPicker": {
     "description": "Threads aus allen Workspaces suchen und öffnen.",

@@ -159,8 +159,6 @@ test("Threads and Files match the words of a query in any order", () => {
 });
 
 test("All previews the three latest threads and searches the rest", () => {
-  // Threads sort last, so the list needs room for the groups above them.
-  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
   render(<Picker sessions={sessions} />);
   const titles = () =>
     group("Threads")
@@ -169,7 +167,6 @@ test("All previews the three latest threads and searches the rest", () => {
   expect(titles()).toEqual(["Newestalpha", "Loose", "Isolatedbeta"]);
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "oldest" } });
   expect(titles()).toEqual(["Oldestalpha"]);
-  height.mockRestore();
 });
 
 test("Settings lists every page with its settings and opens the chosen one", () => {

@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "Pontos de Extensão",
     "contributionStyleTitle": "Estilo",
     "contributionViewsTitle": "Views",
+    "contributionSearchTitle": "Resultados da pesquisa",
     "declaredContribution": "Declarado no índice do marketplace",
     "generateExtension": "Gerar Extensão",
     "importExtension": "Importar extensão",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "Encerrar"
   },
   "quickPicker": {
-    "all": "Todos"
+    "all": "Todos",
+    "loadFailed": "Não foi possível carregar os resultados"
   },
   "threadPicker": {
     "description": "Pesquise e abra threads de todos os workspaces.",

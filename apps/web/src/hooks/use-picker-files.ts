@@ -103,6 +103,7 @@ export function usePickerFiles(source: PickerFileSource, mode: PickerMode, query
   const showAbsolute = absolutePathExists !== false;
   const files = useMemo(() => {
     const results = suggestions.map((path) => ({
+      kind: "file" as const,
       value: `file:${path}`,
       label: path,
       path,
@@ -110,6 +111,7 @@ export function usePickerFiles(source: PickerFileSource, mode: PickerMode, query
     }));
     if (showAbsolute && absolutePathCandidate) {
       results.unshift({
+        kind: "file",
         value: `absolute:${absolutePathCandidate}`,
         label: t("workspace.filePickerOpenAbsolutePath", { path: absolutePathCandidate }),
         path: absolutePathCandidate,

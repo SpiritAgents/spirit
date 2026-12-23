@@ -46,6 +46,7 @@ type AppearanceMenuActionPickerItem = {
   kind: "appearance-menu";
   group: "appearance";
   labelKey: "actionPicker.appearance";
+  view: "appearance";
 };
 
 type LocaleMenuActionPickerItem = {
@@ -53,6 +54,7 @@ type LocaleMenuActionPickerItem = {
   kind: "locale-menu";
   group: "appearance";
   labelKey: "actionPicker.language";
+  view: "locale";
 };
 
 type AppearanceOptionActionPickerItem = {
@@ -74,6 +76,7 @@ type TaskMenuActionPickerItem = {
   kind: "task-menu";
   group: "workspace";
   labelKey: "actionPicker.runTask";
+  view: "tasks";
 };
 
 type TaskOptionActionPickerItem = {
@@ -111,6 +114,7 @@ const APPEARANCE_MENU_ITEM: AppearanceMenuActionPickerItem = {
   kind: "appearance-menu",
   group: "appearance",
   labelKey: "actionPicker.appearance",
+  view: "appearance",
 };
 
 const LOCALE_MENU_ITEM: LocaleMenuActionPickerItem = {
@@ -118,6 +122,7 @@ const LOCALE_MENU_ITEM: LocaleMenuActionPickerItem = {
   kind: "locale-menu",
   group: "appearance",
   labelKey: "actionPicker.language",
+  view: "locale",
 };
 
 const TASK_MENU_ITEM: TaskMenuActionPickerItem = {
@@ -125,6 +130,7 @@ const TASK_MENU_ITEM: TaskMenuActionPickerItem = {
   kind: "task-menu",
   group: "workspace",
   labelKey: "actionPicker.runTask",
+  view: "tasks",
 };
 
 const ROOT_ITEMS: ActionPickerItem[] = [
@@ -311,16 +317,6 @@ export function isAppearanceOptionAction(
 
 export function isLocaleOptionAction(item: ActionPickerItem): item is LocaleOptionActionPickerItem {
   return item.kind === "locale-option";
-}
-
-export function isSlashActionPickerItem(item: ActionPickerItem): item is SlashActionPickerItem {
-  return (
-    item.kind === "export-session" ||
-    item.kind === "compact" ||
-    item.kind === "fork" ||
-    item.kind === "side-chat" ||
-    item.kind === "skill"
-  );
 }
 
 export function isTaskMenuAction(item: ActionPickerItem): item is TaskMenuActionPickerItem {

@@ -14,6 +14,8 @@ import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionPageEvent,
   DesktopExtensionPageRequest,
+  DesktopExtensionSearchQueryRequest,
+  DesktopExtensionSearchRunRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopMarketplaceInstallResult,
@@ -352,6 +354,24 @@ export function useExtensionRuntime({
     [api],
   );
 
+  const queryExtensionSearch = useCallback(
+    async (request: DesktopExtensionSearchQueryRequest) =>
+      requireApi(api, "Desktop host is unavailable.").queryExtensionSearch(request),
+    [api],
+  );
+
+  const runExtensionSearchItem = useCallback(
+    async (request: DesktopExtensionSearchRunRequest) => {
+      try {
+        await requireApi(api, "Desktop host is unavailable.").runExtensionSearchItem(request);
+        setRuntimeError("");
+      } catch (error) {
+        setRuntimeError(describeError(error));
+      }
+    },
+    [api, setRuntimeError],
+  );
+
   const setExtensionTabChrome = useCallback(
     async (request: {
       extensionId: string;
@@ -410,6 +430,8 @@ export function useExtensionRuntime({
     subscribeWorkspaceToolTabsUpdates,
     invokeExtensionPageRequest,
     openExtensionLink,
+    queryExtensionSearch,
+    runExtensionSearchItem,
     setExtensionTabChrome,
     subscribeExtensionPageEvents,
     invokeExtensionWebView,

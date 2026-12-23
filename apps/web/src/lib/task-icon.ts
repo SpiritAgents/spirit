@@ -209,7 +209,7 @@ const TASK_LUCIDE_ICONS: Readonly<Record<string, TaskIconComponent>> = {
  * Pure icon resolution (no rendering): Spirit Icons first, then the curated Lucide registry by
  * kebab name. Tasks that declare no `icon.id` (or an unresolvable one) get no icon at all.
  */
-export type TaskIconResolution =
+type TaskIconResolution =
   | { kind: "spirit"; component: TaskIconComponent }
   | { kind: "lucide"; name: string; component: TaskIconComponent }
   | { kind: "none" };

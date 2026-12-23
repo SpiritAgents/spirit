@@ -464,6 +464,7 @@
     "contributionGroupContributionPoints": "Contribution Points",
     "contributionStyleTitle": "Style",
     "contributionViewsTitle": "Views",
+    "contributionSearchTitle": "Search Results",
     "declaredContribution": "Declared in the Marketplace Index",
     "generateExtension": "Generate Extension",
     "importExtension": "Import Extension",
@@ -805,7 +806,8 @@
     "terminateConfirmAction": "Terminate"
   },
   "quickPicker": {
-    "all": "All"
+    "all": "All",
+    "loadFailed": "Could not load results"
   },
   "threadPicker": {
     "description": "Search and open threads from every workspace.",

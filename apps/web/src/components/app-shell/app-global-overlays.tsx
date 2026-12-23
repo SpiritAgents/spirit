@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 
 import {
   isWorkspaceReferenceDirectoryPath,
@@ -15,6 +15,7 @@ import type { useComposerController } from "@/hooks/useComposerController";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
+import { pruneExtensionSearchCache } from "@/lib/extension-search";
 import { runTaskByKey } from "@/lib/task-run-service";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
@@ -49,6 +50,8 @@ export function AppGlobalOverlays({
 }: AppGlobalOverlaysProps) {
   const tab = shellUnderlayHidden ? null : pickerTab;
   const pickerMounted = useLatchedOpen(tab !== null);
+  const extensionsList = snapshot?.extensionsList;
+  useEffect(() => pruneExtensionSearchCache(extensionsList), [extensionsList]);
 
   return (
     <>
@@ -108,6 +111,9 @@ export function AppGlobalOverlays({
             providerInstances={runtime.providerInstances}
             providerCatalog={runtime.providerCatalog}
             onOpenSetting={onOpenSettingsTarget}
+            onQueryExtension={runtime.queryExtensionSearch}
+            onRunExtensionItem={runtime.runExtensionSearchItem}
+            onInvokeExtensionAction={runtime.invokeExtensionAction}
           />
         ) : null}
       </Suspense>

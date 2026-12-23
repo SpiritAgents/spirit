@@ -760,7 +760,7 @@ export function createWebHostApi(): HostApi {
       return post<boolean>(baseUrl, "/api/extensions/open-link", request);
     },
     queryExtensionSearch(request) {
-      return post<DesktopExtensionSearchResult>(baseUrl, "/api/extensions/search", {
+      return post<DesktopExtensionSearchResult | null>(baseUrl, "/api/extensions/search", {
         ...request,
         viewingSessionId: webViewingSessionId,
       });

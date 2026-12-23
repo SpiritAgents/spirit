@@ -1,128 +1,65 @@
 import { Compose } from "@spiritagent/icons/compose";
-import { ChevronRight } from "@spiritagent/icons/chevron-right";
+import { createElement, type ComponentType } from "react";
 import { Languages, Palette, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import {
-  DESKTOP_PICKER_ITEM_FOREGROUND,
-  DESKTOP_PICKER_ITEM_TONE,
-  DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
-} from "@/lib/desktop-chrome";
-import { cn } from "@spiritagent/ui/cn";
-import {
-  isAppearanceMenuAction,
-  isLocaleOptionAction,
-  isNewThreadAction,
-  isSlashActionPickerItem,
-  isTaskMenuAction,
-  isTaskOptionAction,
-  isAppearanceOptionAction,
-  type ActionPickerItem,
-} from "@/lib/action-picker";
-import { SLASH_ACTION_ICONS, type SlashActionKind } from "@spiritagent/ui/composer";
-import { resolveTaskIcon, type TaskIconResolution } from "@/lib/task-icon";
+import { QUICK_PICKER_ICON_CLASS, QuickPickerRow } from "@/components/quick-picker-row";
+import type { ActionPickerItem } from "@/lib/action-picker";
+import { resolveTaskIcon } from "@/lib/task-icon";
+import { SLASH_ACTION_ICONS } from "@spiritagent/ui/composer";
 
 type ActionPickerRowProps = {
   item: ActionPickerItem;
-  currentValueLabel?: string;
+  /** Current value of a menu, or whether an option is the current one. */
+  current?: string | boolean;
 };
 
-const actionPickerIconClass = cn("size-3.5 shrink-0", DESKTOP_PICKER_ITEM_FOREGROUND);
-const actionPickerPrimaryTitleClass = cn("min-w-0 truncate", DESKTOP_PICKER_ITEM_FOREGROUND);
+type ActionIcon = ComponentType<{
+  className?: string;
+  strokeWidth: number | string;
+  "aria-hidden"?: boolean;
+}>;
 
-function SlashActionIcon({ kind }: { kind: SlashActionKind }) {
-  const Icon = SLASH_ACTION_ICONS[kind];
-  return <Icon className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />;
-}
-
-function TaskOptionIcon({ resolution }: { resolution: TaskIconResolution }) {
-  if (resolution.kind === "lucide" || resolution.kind === "spirit") {
-    const Icon = resolution.component;
-    return (
-      <Icon className={cn("mt-[3px]", actionPickerIconClass)} aria-hidden strokeWidth={1.75} />
-    );
+function actionIcon(item: ActionPickerItem): ActionIcon | undefined {
+  switch (item.kind) {
+    case "new-thread":
+      return Compose;
+    case "appearance-menu":
+      return Palette;
+    case "locale-menu":
+      return Languages;
+    case "task-menu":
+      return Terminal;
+    case "appearance-option":
+    case "locale-option":
+      return undefined;
+    case "task-option": {
+      const resolution = resolveTaskIcon(item.iconId);
+      return resolution.kind === "none" ? undefined : resolution.component;
+    }
+    default:
+      return SLASH_ACTION_ICONS[item.kind];
   }
-  return null;
 }
 
-export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProps) {
+export function ActionPickerRow({ item, current }: ActionPickerRowProps) {
   const { t } = useTranslation();
-
-  if (isNewThreadAction(item)) {
-    return (
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <Compose className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />
-        <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
-      </div>
-    );
-  }
-
-  if (isAppearanceMenuAction(item) || isTaskMenuAction(item)) {
-    const Icon =
-      item.kind === "appearance-menu"
-        ? Palette
-        : item.kind === "locale-menu"
-          ? Languages
-          : Terminal;
-    return (
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <Icon className={actionPickerIconClass} aria-hidden strokeWidth={1.75} />
-        <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
-        <span
-          className={cn(
-            "ms-auto min-w-0 truncate text-xs text-muted-foreground",
-            DESKTOP_PICKER_ITEM_TONE,
-          )}
-        >
-          {currentValueLabel}
-        </span>
-        <ChevronRight
-          className={cn(
-            "size-3.5 shrink-0 text-popover-foreground rtl:scale-x-[-1]",
-            DESKTOP_PICKER_ITEM_TONE,
-          )}
-          aria-hidden
-          strokeWidth={1.75}
-        />
-      </div>
-    );
-  }
-
-  if (isAppearanceOptionAction(item) || isLocaleOptionAction(item)) {
-    return (
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>
-      </div>
-    );
-  }
-
-  if (isTaskOptionAction(item)) {
-    const resolution = resolveTaskIcon(item.iconId);
-    return (
-      <div className="flex min-w-0 flex-1 items-start gap-2 overflow-hidden">
-        {resolution.kind !== "none" ? <TaskOptionIcon resolution={resolution} /> : null}
-        <div className="min-w-0 flex-1">
-          <div className={actionPickerPrimaryTitleClass} title={item.label}>
-            {item.label}
-          </div>
-          {item.detail?.trim() ? (
-            <div className={DESKTOP_OVERLAY_LIST_ITEM_SECONDARY} title={item.detail}>
-              {item.detail}
-            </div>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  if (!isSlashActionPickerItem(item)) {
-    return null;
-  }
-
+  const icon = actionIcon(item);
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <SlashActionIcon kind={item.kind} />
-      <span className={actionPickerPrimaryTitleClass}>{item.name}</span>
-    </div>
+    <QuickPickerRow
+      icon={
+        icon &&
+        createElement(icon, {
+          className: QUICK_PICKER_ICON_CLASS,
+          "aria-hidden": true,
+          strokeWidth: 1.75,
+        })
+      }
+      title={"labelKey" in item ? t(item.labelKey) : "label" in item ? item.label : item.name}
+      detail={"detail" in item ? item.detail : undefined}
+      value={typeof current === "string" ? current : undefined}
+      submenu={"view" in item}
+      checked={typeof current === "boolean" ? current : undefined}
+    />
   );
 }

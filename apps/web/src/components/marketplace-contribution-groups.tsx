@@ -44,6 +44,7 @@ type ContributionItem = Pick<
   | "desktopViews"
   | "desktopPages"
   | "desktopTabs"
+  | "desktopSearch"
   | "authorizations"
   | "requestedCapabilities"
   | "registeredContributionPoints"
@@ -256,6 +257,13 @@ export function MarketplaceContributionGroups({
         title: entry.name,
       });
     }
+  }
+  if (item.desktopSearch?.length) {
+    desktopItems.push({
+      key: "desktop:search",
+      icon: Monitor,
+      title: t("marketplace.contributionSearchTitle"),
+    });
   }
   if (desktopItems.length > 0) {
     groups.push({
